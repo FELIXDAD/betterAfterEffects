@@ -27,8 +27,8 @@
 | 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
-| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9 | 重复边缘像素时的边缘亮带 |
-| 5 | Noise | `ADBE Noise2` | 432 (16) | 统计上一致：均匀分布、标准差、随幅度缩放、彩色各通道独立、逐帧变化，彩图和半透明图上逐通道均值和标准差差 < 0.0005。逐像素不同：AE 的随机数生成方式未知（不是 MSVC rand，也不是常见着色器哈希） | — |
+| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9。线性化工程里 AE 的数值和不线性化时一样（它自己的线性光步骤照样做），BAE 原来在线性化时跳过，差 79，已改。32 bpc 下 AE 的线性光求和在黑处截住，BAE 原来在硬边旁出负值（−0.22），差 56→8 | 重复边缘像素时的边缘亮带；32 bpc 下 AE 对均匀白色模糊后是 1.017–1.022（不是 1） |
+| 5 | Noise | `ADBE Noise2` | 432 (16) | 统计上一致：均匀分布、标准差、随幅度缩放、彩色各通道独立、逐帧变化，彩图和半透明图上逐通道均值和标准差差 < 0.0005。逐像素不同：AE 的随机数生成方式未知（不是 MSVC rand，也不是常见着色器哈希）。“裁剪结果值”在 32 bpc 也截到 1（BAE 原来不截，超白输入加杂色后到 1.49），关掉时 32 bpc 不回绕，两边一致 | — |
 | 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
 | 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 一致：7 组改写曲线记录的 AE 工程（S 曲线、单通道、3/5/6 点含非单调、反相），16 bpc 最大差 0.41/255。AE 按控制点重算曲线，不用记录里的 256 级查找表 | — |
 | 8 | Keylight (1.2) | `Keylight 906` | 258 (6) | 已对照 13 组：屏幕平衡方向原来反了（BAE 平衡 0 用蓝，AE 用红），屏幕增益在 AE 里是平方作用；改后平衡 20/80 最大差 74→6，增益 80 从 44→16。默认设置最大差 6 | 其余通道很亮时 AE 的屏幕遮罩有拐点（另一通道超过约 0.9×主通道后按斜率 1 下降），G=1 时封顶约 0.92；预模糊（147）、柔化、收缩、去溢色偏差 |
@@ -36,13 +36,13 @@
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
 | 11 | Lumetri Color | `ADBE Lumetri` | — | 最大差 65 | 曲线、色轮的计算；参数格式和 K 做的效果控件曲线编辑器一致 |
 | 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
-| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 最大差 45 | 修 |
-| 14 | Change Color | `ADBE Change Color` | 174 (6) | 最大差 255 | 修 |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
+| 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
 | 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
 | 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
-| 17 | Fill | `ADBE Fill` | 118 (22) | 最大差 4 | 修 |
+| 17 | Fill | `ADBE Fill` | 118 (22) | 9 组：只有单向羽化最大差 3，其余一致 | — |
 | 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
-| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 最大差 9 | 修 |
+| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 新版是每通道的色调曲线，和图像无关；先亮度后对比度；亮度每遍最多 100（150 = 先 100 再 50），负亮度是正亮度曲线的反函数。不是自然样条，改用 AE 实测曲线（亮度 0–100、对比度 −50–100，每 10 一条，中间插值）：78 组设置都在 0.8/255 内，原来的两组 5/8 → 1。旧版本来一致 | — |
 | 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 3 组一致 | — |
 | 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 最大差 6 | 修 |
 | 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 最大差 8 | 修 |
@@ -55,6 +55,8 @@
 | 29 | Mesh Warp | `ADBE MESH WARP` | 6 (6) | 没对照 | 对照 |
 | 30 | Median (Legacy) | `ADBE Median` | 6 (6) | 没对照 | 对照 |
 | 31 | Fast Box Blur | `ADBE Box Blur2` | 4 (2) | 最大差 8 | 修 |
+
+**32 bpc 检查（12-09，AE 26.2）**：输入先过曝光 +1 变成超白（峰值 1.33），再看效果有没有被截到 1。曲线（默认）、投影、CC Line Sweep 都保留超白，峰值和 AE 一样。发光、高斯、杂色的差别见上面各行，已改。缩小到 60% 的图层中心有 0.09 的差（超白下放大），投影和扫光两组一样，是图层重采样的问题，不在效果里。
 
 Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
@@ -111,7 +113,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
 | Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
 | Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |
-| Radial Blur | `ADBE Radial Blur` | Rust | 有对照 3 组，最大差 40 / 平均差 2.34（有偏差） |
+| Radial Blur | `ADBE Radial Blur` | Rust | 有对照 4 组。旋转：AE 的“低”和“高”一样，每像素弧长一个样本，超过 20 个时只取 20 个、位置按像素抖动（AE 26.2 脉冲响应实测）。BAE 原来“低”的样本减半，短弧最大差 83→40，长弧 40→30（抖动只能统计上一致）。剩下 40 在穿过中心的细线旁，“高”也有。缩放“低”在模糊长度约 5 像素以上和“高”不同，规律还没弄清，最大差 11 |
 | Sharpen | `ADBE Sharpen` | 声明式（计算） | 有对照 5 组，最大差 1 / 平均差 0.07（一致） |
 | Smart Blur | `ADBE Smart Blur` | Rust | 有实现，没对照 |
 | Unsharp Mask | `ADBE Unsharp Mask2` | Rust | 有对照 5 组，最大差 9 / 平均差 0.36（有偏差） |
@@ -154,7 +156,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Auto Contrast | `ADBE AutoContrast` | Rust | 有对照 9 组，最大差 27 / 平均差 18.63（有偏差） |
 | Auto Levels | `ADBE AutoLevels` | Rust | 有对照 10 组，最大差 41 / 平均差 26.21（有偏差） |
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
-| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 3 组，最大差 9 / 平均差 5.04（有偏差） |
+| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
 | CC Color Neutralizer | `CS Color Neutralizer` | 声明式（逐像素） | 有实现，没对照 |
 | CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 有实现，没对照 |
@@ -409,7 +411,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Color Emboss | `ADBE Color Emboss` | Rust | 有对照 5 组，最大差 2 / 平均差 0.39（一致） |
 | Emboss | `ADBE Emboss` | Rust | 有对照 6 组，最大差 2 / 平均差 0.91（一致） |
 | Find Edges | `ADBE Find Edges` | 声明式（计算） | 有对照 6 组，最大差 1 / 平均差 0.09（一致） |
-| Glow | `ADBE Glo2` | Rust | 有对照 15 组，最大差 5 / 平均差 0.57（有偏差） |
+| Glow | `ADBE Glo2` | Rust | 有对照 17 组，最大差 5 / 平均差 0.57（有偏差）。32 bpc 下 AE 的颜色辉光提取不封顶（白色过 60% 阈值是 3.69 倍，橙点红通道到 4.7），BAE 原来封顶在 1，差 182；已改，32 bpc 两组最大差 14 / 6（8/16 bpc 的模糊形状差被放大 3.69 倍）。基于 Alpha 的辉光 AE 仍封顶 |
 | Mosaic | `ADBE Mosaic` | Rust | 有对照 7 组，最大差 2 / 平均差 0.50（一致） |
 | Motion Tile | `ADBE Tile` | Rust | 有对照 15 组，最大差 2 / 平均差 0.56（一致） |
 | Posterize | `ADBE Posterize` | 声明式（逐像素） | 有对照 7 组，最大差 1 / 平均差 0.06（一致） |

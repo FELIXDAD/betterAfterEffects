@@ -518,7 +518,12 @@ impl EssentialGraphicsPanel {
 
 /// Reveal in Timeline: the property's comp, its layer selected and the
 /// property shown under it.
-fn reveal(cx: &mut PanelContext<'_>, session: &SharedSession, target: &PrimPath, attr: &str) {
+pub(crate) fn reveal(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    target: &PrimPath,
+    attr: &str,
+) {
     let Some(layer) = layer_of(target) else {
         return;
     };

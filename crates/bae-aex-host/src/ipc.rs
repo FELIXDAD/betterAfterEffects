@@ -118,7 +118,37 @@ pub struct LayerInfo {
     pub bounds: [f64; 4],
     /// The background colour of its comp (RGB, 0–1).
     pub comp_background: [f64; 3],
+    /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
+    /// `A_Matrix4`: row vectors, the translation in the last row.
+    pub to_world: [[f64; 4]; 4],
+    /// What it holds.
+    pub kind: LayerKind,
+    /// AE's layer id: the same for the layer in every frame, different for
+    /// other layers.
+    pub id: u32,
 }
+
+/// What a layer holds (AE's layer object types).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model.
+    Model,
+}
+
+/// [`LayerInfo::to_world`] of a layer placed as its comp.
+pub const IDENTITY: [[f64; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 
 /// A time of the effect's own layer, as a plug-in asks for it (`time /
 /// scale` seconds of layer time).
@@ -478,7 +508,29 @@ impl Runner {
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
     ) -> Result<&[u8], RunnerError> {
-        let len = frame.input_len() + others.iter().map(|(_, p)| p.len()).sum::<usize>();
+        self.render_with(
+            instance,
+            at,
+            values,
+            frame,
+            |m| m.copy_from_slice(input),
+            others,
+        )
+    }
+
+    /// [`Self::render`], with `input` writing the input frame straight into
+    /// the frame memory.
+    pub fn render_with(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        input: impl FnOnce(&mut [u8]),
+        others: &[(OtherFrame, &[u8])],
+    ) -> Result<&[u8], RunnerError> {
+        let input_len = frame.input_len();
+        let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
         let out_len = frame.output_len();
         if self
             .shm
@@ -491,8 +543,9 @@ impl Runner {
             self.mapped = false;
         }
         let shm = self.shm.as_mut().unwrap();
-        let mut at_byte = 0;
-        for pixels in std::iter::once(input).chain(others.iter().map(|(_, p)| *p)) {
+        input(&mut shm.map[..input_len]);
+        let mut at_byte = input_len;
+        for (_, pixels) in others {
             shm.map[at_byte..at_byte + pixels.len()].copy_from_slice(pixels);
             at_byte += pixels.len();
         }

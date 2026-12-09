@@ -204,6 +204,9 @@ pub enum Icon {
     LineJoinMiter,
     LineJoinRound,
     LineJoinBevel,
+    /// Crosshairs: an effect Point's button in Effect Controls (click, then
+    /// click in the Composition panel to place the point).
+    EffectPoint,
 }
 
 impl Icon {
@@ -368,6 +371,7 @@ impl Icon {
         Icon::LineJoinMiter,
         Icon::LineJoinRound,
         Icon::LineJoinBevel,
+        Icon::EffectPoint,
     ];
 }
 

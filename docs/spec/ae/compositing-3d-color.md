@@ -1993,14 +1993,16 @@
 - **Exact semantics:**
   - Available only when colour management is on. `Project.linearizeWorkingSpace` (scripting since AE 16.0). Help recommends combining it with 16 or 32 bpc.
   - Footage converted to the linearised working space: `v_lin = TRC_working^-1(v)` (AE-CMP-461 formulas) after profile conversion.
-  - Colour property values (picker colours, solid colours) are interpreted as already linear-space values (numbers unchanged ⇒ appearance changes when toggling). UNVERIFIED: AE may instead convert picker colours so they keep their appearance; verify against AE.
+  - Colour property values (picker colours, solid colours, Ramp colours) are interpreted as already linear-space values (numbers unchanged ⇒ appearance changes when toggling); measured in AE 26.2 (32 bpc, sRGB): solids, blend modes and precomps give the same numbers with and without Linearize.
+  - Effects run on the linear numbers as they are; Gaussian Blur gives the same numbers as without Linearize (its own linear-light step is applied to the buffer numbers either way).
+  - `CompItem.saveFrameToPng` writes the raw (linear) working values; the render queue converts (AE-CMP-456).
   - Display/output convert from linear working space through the monitor / output profile.
   - Recommended 16 or 32 bpc; in 8 bpc linear storage bands dark tones (AE allows it).
   - Mutually exclusive in effect with Blend Colors Using 1.0 Gamma (that option becomes irrelevant/disabled when linearized UNVERIFIED).
   - Output simulation presets "Legacy Macintosh RGB" and "Internet Standard RGB" are unavailable when linearized.
 - **Priority:** P1
 - **Owner:** bae-color (+ bae-render)
-- **Notes:** Implementation hint: BAE renders internally in linear float when linearize is on; with linearize off, keep gamma-encoded working values so effects and blend modes match AE numerically.
+- **Notes:** BAE (12-09): `RenderComp::working_space` from `/project` (and from an .aep: `lnrp`, working space from the profile JSON after `PwCs`); footage is converted into the buffers by `bae-color`'s input transform (`color_pass.rs`); effects get `EffectParams::linear`. Matches AE 26.2 within 0.3/255 on overlays, blend modes, precomps and sRGB footage.
 
 ### AE-CMP-452 · Blend Colors Using 1.0 Gamma (使用 1.0 灰度系数混合颜色)
 
@@ -2008,7 +2010,8 @@
 - **Exact semantics:**
   ```
   // per blend of layer src over dst (both in working space, gamma-encoded)
-  g = working space gamma (CM on: working TRC; CM off: gamma 2.2  UNVERIFIED for 2.4 working gamma)
+  g = 2.2 for an sRGB working space (pure power, not the sRGB curve: 50 % white over red = 0.7297, measured AE 26.2)
+      and with CM off; a pure-gamma working space uses its own gamma
   src_l = linearize(src.rgb); dst_l = linearize(dst.rgb)
   out_l = blend_mode(src_l, dst_l, opacity, alpha)        // see compositing-3d-color.md, Blend modes
   out.rgb = encode(out_l)
@@ -2016,9 +2019,10 @@
   - Works with colour management off (uses gamma 2.2) and on (uses the working space's curve). `Project.linearBlending`.
   - Affects opacity fades, motion blur, frame blending (Pixel Motion/Frame Mix), antialiased edges between layers, and all blend modes; does not affect effects, masks' feather inside a layer, or resampling within a layer.
   - Ignored when Linearize Working Space is on (already linear).
+  - Measured (AE 26.2, 32 bpc): Multiply is unchanged, Screen and Add follow the 2.2 power, a blurred layer's soft edge over black becomes `a^(1/2.2)`; effects (blur, glow) and adjustment layers at 100 % are unchanged.
 - **Priority:** P1
 - **Owner:** bae-color (+ bae-render)
-- **Notes:** —
+- **Notes:** BAE (12-09): `WorkingSpace::blend_gamma`; the compositor reads the backdrop for every blend and `composite.wgsl` raises source and backdrop straight colour to the gamma, blends, and raises the result to its inverse. .aep `lnrb`.
 
 ### AE-CMP-453 · Compensate for Scene-referred Profiles (补偿场景引用的配置文件)
 
@@ -2065,14 +2069,14 @@
   |---|---|---|---|---|---|
   | Output Color Space / Output Profile (输出色彩空间) | profile | Working Color Space | any profile / OCIO space | — | requires CM on |
   | Preserve RGB (保留 RGB) | bool | off | — | — | no conversion; numbers written as-is |
-  | Convert To Linear Light (转换为线性光) | enum | On for 32 bpc (help: default because linear output is seldom a good idea at 8/16 bpc) | Off, On, On for 32 bpc | — | output encoded with gamma 1.0 of the output profile |
+  | Convert To Linear Light (转换为线性光) | enum | On for 32 bpc (help: default because linear output is seldom a good idea at 8/16 bpc) | Off, On, On for 32 bpc | — | output encoded with gamma 1.0 of the output profile; "32 bpc" is the output's depth (measured AE 26.2, sRGB: 8-bit TIFF of a linearized project writes linear 0.5 as 188; a 32-bit float file keeps 0.5, and a non-linearized project's 0.5 is written as 0.2140) |
   | Embed Profile / Embed color space (嵌入色彩空间) | bool | on for formats that support it UNVERIFIED | — | — | PSD, PNG, TIFF, JPEG (ICC); CICP for PNG/MOV HDR |
   - Rendering intent chosen automatically: relative colorimetric with black-point compensation; absolute colorimetric for film-negative output profiles.
   - Multiple output modules on one render item may each use a different profile.
   - HDR10 metadata for PNG (Mastering Display Color Volume primaries/luminance, content light level) when output space is PQ (AE 25.x UNVERIFIED).
 - **Priority:** P0 (profile conversion), P1 (linear light, embed), P2 (HDR10 metadata)
 - **Owner:** bae-color (+ bae-media)
-- **Notes:** Output module UI and formats: see ui-preview-render-io.md, Render Queue / Output modules.
+- **Notes:** Output module UI and formats: see ui-preview-render-io.md, Render Queue / Output modules. BAE (12-09): exports follow the defaults (`export::output_color`: integer files get the working space, EXR and 32-bit TIFF its linear form); agent renders the working space.
 
 ### AE-CMP-457 · Display color management (显示色彩管理)
 

@@ -276,31 +276,15 @@ fn exposure() {
     });
 }
 
-fn bc_modern(x: f64, b: f64, c: f64) -> f64 {
-    let x = x.clamp(0.0, 1.0);
-    let x = 1.0 - (1.0 - x).powf(2f64.powf(1.8 * b));
-    let x = x + (-c / (3.0 * std::f64::consts::PI)) * (2.0 * std::f64::consts::PI * x).sin();
-    x.clamp(0.0, 1.0)
-}
-
+/// Modern Brightness & Contrast is AE's measured curves (AE goldens
+/// `bc_modern*`); at zero the pass is skipped. Legacy is linear.
 #[test]
 fn brightness_contrast() {
-    for (br, ct) in [(40.0, 30.0), (-80.0, -70.0), (150.0, 100.0)] {
-        check(
-            "ADBE Brightness & Contrast 2",
-            vec![(1, Value::Float(br)), (2, Value::Float(ct))],
-            |s| {
-                let b = br.clamp(-150.0, 150.0) / 150.0;
-                let c = ct.clamp(-50.0, 100.0) / 100.0;
-                [
-                    bc_modern(s[0], b, c),
-                    bc_modern(s[1], b, c),
-                    bc_modern(s[2], b, c),
-                    s[3],
-                ]
-            },
-        );
-    }
+    check(
+        "ADBE Brightness & Contrast 2",
+        vec![(1, Value::Float(0.0)), (2, Value::Float(0.0))],
+        |s| s,
+    );
     for (br, ct) in [(30.0, 40.0), (-20.0, -50.0)] {
         check(
             "ADBE Brightness & Contrast 2",

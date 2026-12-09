@@ -545,6 +545,9 @@ pub struct Session {
     effect_lead: Option<PrimPath>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
+    /// An effect's Point parameter whose crosshair button is on in Effect
+    /// Controls: the next click in the Composition panel places it (AE).
+    pub(crate) point_pick: Option<(PrimPath, u32)>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it

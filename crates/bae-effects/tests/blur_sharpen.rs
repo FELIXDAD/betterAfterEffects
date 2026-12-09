@@ -161,6 +161,18 @@ fn wide_optics_preserve_focus_foreground_scatter_and_repeated_edges() {
     }
 }
 
+/// Premultiplied pixels with their straight colour raised to `g` (signed).
+fn regamma(p: &Pixels, g: f32) -> Pixels {
+    Pixels::new(p.rect, |x, y| {
+        let c = p.get(x, y);
+        if c[3] <= 0. {
+            return c;
+        }
+        let f = |v: f32| (v / c[3]).signum() * (v / c[3]).abs().powf(g) * c[3];
+        [f(c[0]), f(c[1]), f(c[2]), c[3]]
+    })
+}
+
 #[test]
 fn channel_blur_matches_independent_gaussians_with_partial_coverage() {
     let Some(gpu) = context() else { return };
@@ -186,18 +198,20 @@ fn channel_blur_matches_independent_gaussians_with_partial_coverage() {
                         (3, Value::Bool(repeat)),
                     ],
                 );
-                // The channel effect filters in the working colour space.
+                // Gaussian Blur filters straight colour raised to 2.4, the
+                // channel effect the numbers as they are: the curve is undone
+                // around the reference.
                 let p = EffectParams {
-                    linear: true,
                     float: true,
                     ..EffectParams::new(&instance)
                 };
                 let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+                let encoded = regamma(&input, 1. / 2.4);
                 let result = gaussian
-                    .render(&mut target, &p, &input.upload(&gpu, F32), roi)
+                    .render(&mut target, &p, &encoded.upload(&gpu, F32), roi)
                     .unwrap();
                 target.finish().unwrap();
-                Pixels::download(&gpu, &result)
+                regamma(&Pixels::download(&gpu, &result), 2.4)
             }
         });
         let want = Pixels::new(roi, |x, y| {

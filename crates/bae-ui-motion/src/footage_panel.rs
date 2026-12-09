@@ -158,6 +158,7 @@ impl Gpu {
                     // The footage panel shows source frames as they are.
                     blend: None,
                     proxy_of: None,
+                    color: bae_render::input::FootageColor::of(stage, &footage.asset),
                 }),
             };
             let mut layer = RenderLayer::new(footage.asset.clone(), content);
