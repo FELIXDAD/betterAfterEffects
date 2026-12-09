@@ -128,6 +128,7 @@
     - setdown 最多等 5 秒。
 - [x] P3b 第七批（2026-12-09）：5090 任务 M 之后的修复。
   - Layer Suite 的 GetLayerToWorldXform（Deep Glow 2 要）：BAE 每帧把图层到合成的矩阵随帧发过去（`LayerInfo.to_world`，来自渲染器的 scene），只回答这一帧的时间。
+  - Layer Suite 的 GetLayerObjectType（Deep Glow 2 在 InitParams 里要）、IsLayer3D / 2D、IsVideoActive、GetLayerStretch、GetLayerID：渲染器的效果帧新增 `LayerKind`（素材、文字、形状、3D 模型），随帧发过去；图层 id 取图层路径的哈希。
   - Stream Suite 的效果参数流（FMT Liquid Glass 要）：GetEffectNumParamStreams、GetNewEffectStreamByIndex、DisposeStream、GetStreamType、GetNewStreamValue、DisposeStreamValue、DuplicateStreamRef、GetUniqueStreamID。值取正在渲染的这一帧的参数，点换算成全分辨率的图层像素；别的时间点不给。
   - Windows：runner 把最新 AE 的 Support Files 放到 PATH 最前面，插件按「自己的目录 → 系统目录 → PATH」找依赖（Sapphire 的加载器要 AE 目录里的 libmmd.dll）。
   - runner 在插件 setdown 之后直接结束进程，不再跑插件库的退出清理（Mocha Pro 的 try 挂在这里）。

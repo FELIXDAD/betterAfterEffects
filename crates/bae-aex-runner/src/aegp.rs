@@ -13,6 +13,8 @@ use std::ffi::c_void;
 
 use after_effects_sys as ae;
 
+use bae_aex_host::ipc::LayerKind;
+
 use crate::host::{When, call, running};
 
 // ---------------------------------------------------------------- stubbed suites
@@ -331,6 +333,22 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
             *mut ae::A_Matrix4,
         ) -> ae::A_Err;
         table[38] = std::mem::transmute::<ToWorld, Stub>(layer_to_world);
+        type Stretch = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Ratio) -> ae::A_Err;
+        table[20] = std::mem::transmute::<Stretch, Stub>(layer_stretch);
+        type Object = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_ObjectType) -> ae::A_Err;
+        table[28] = std::mem::transmute::<Object, Stub>(layer_object_type);
+        type Is = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Boolean) -> ae::A_Err;
+        table[29] = std::mem::transmute::<Is, Stub>(layer_is_3d::<true>);
+        table[30] = std::mem::transmute::<Is, Stub>(layer_is_3d::<false>);
+        type Active = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            *mut ae::A_Boolean,
+        ) -> ae::A_Err;
+        table[31] = std::mem::transmute::<Active, Stub>(layer_video_active);
+        type Id = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_LayerIDVal) -> ae::A_Err;
+        table[37] = std::mem::transmute::<Id, Stub>(layer_id);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
     }
@@ -492,6 +510,105 @@ unsafe extern "C" fn layer_to_comp_time(
                 value: (comp * f64::from(t.scale)).round() as ae::A_long,
                 scale: t.scale,
             };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerStretch: comp time per layer time, as a ratio.
+unsafe extern "C" fn layer_stretch(layer: ae::AEGP_LayerH, stretch: *mut ae::A_Ratio) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `stretch`
+    // is the plug-in's out value.
+    match unsafe { (layer.cast::<When>().as_ref(), stretch.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let den: u32 = 10_000;
+            let num = (when.layer.stretch * f64::from(den)).round() as i64;
+            let (mut a, mut b) = (num.unsigned_abs(), u64::from(den));
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            let g = a.max(1);
+            *out = ae::A_Ratio {
+                num: (num / g as i64) as ae::A_long,
+                den: (u64::from(den) / g) as ae::A_u_long,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerObjectType.
+unsafe extern "C" fn layer_object_type(
+    layer: ae::AEGP_LayerH,
+    ty: *mut ae::AEGP_ObjectType,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), ty.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = match when.layer.kind {
+                LayerKind::Av => ae::AEGP_ObjectType_AV,
+                LayerKind::Text => ae::AEGP_ObjectType_TEXT,
+                LayerKind::Shape => ae::AEGP_ObjectType_VECTOR,
+                LayerKind::Model => ae::AEGP_ObjectType_3D_MODEL,
+            } as ae::AEGP_ObjectType;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_IsLayer3D (`three_d`) and AEGP_IsLayer2D (not).
+unsafe extern "C" fn layer_is_3d<const THREE_D: bool>(
+    layer: ae::AEGP_LayerH,
+    is: *mut ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), is.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = ae::A_Boolean::from(when.layer.three_d == THREE_D);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_IsVideoActive: between its in and out points (its video is on).
+unsafe extern "C" fn layer_video_active(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *const ae::A_Time,
+    active: *mut ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`; `time` is the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            time.as_ref(),
+            active.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) if t.scale > 0 => {
+            let seconds = f64::from(t.value) / f64::from(t.scale);
+            let comp = if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+                when.layer.start + seconds * when.layer.stretch
+            } else {
+                seconds
+            };
+            *out = ae::A_Boolean::from((when.layer.in_point..when.layer.out_point).contains(&comp));
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerID.
+unsafe extern "C" fn layer_id(layer: ae::AEGP_LayerH, id: *mut ae::AEGP_LayerIDVal) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), id.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = when.layer.id as ae::AEGP_LayerIDVal;
             ok()
         }
         _ => bad(),
@@ -1552,6 +1669,8 @@ mod tests {
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: IDENTITY,
+                kind: LayerKind::Av,
+                id: 1,
             },
             linear: false,
         };
@@ -1572,6 +1691,56 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// A 3D text layer stretched to 200 %, shown from comp 2 s to 5 s: its
+    /// type, dimension, stretch, id and when its video is active.
+    #[test]
+    fn layer_queries_answer_from_the_frame() {
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 1.0,
+                in_point: 2.0,
+                out_point: 5.0,
+                stretch: 2.0,
+                adjustment: false,
+                three_d: true,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
+                kind: LayerKind::Text,
+                id: 42,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        let (mut ty, mut ratio, mut id) = (0, ae::A_Ratio { num: 0, den: 0 }, 0);
+        let (mut three, mut two, mut active) = (0, 1, 0);
+        let at = |value| ae::A_Time { value, scale: 30 };
+        let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
+        // SAFETY: `layer` is a live `When`; the rest are out values.
+        unsafe {
+            layer_object_type(layer, &mut ty);
+            layer_stretch(layer, &mut ratio);
+            layer_id(layer, &mut id);
+            layer_is_3d::<true>(layer, &mut three);
+            layer_is_3d::<false>(layer, &mut two);
+            assert_eq!(
+                (ty, ratio.num, ratio.den, id, three, two),
+                (3, 2, 1, 42, 1, 0)
+            );
+            // Layer time 1 s is comp time 3 s (inside), layer 0 s comp 1 s.
+            layer_video_active(layer, layer_time, &at(30), &mut active);
+            assert_eq!(active, 1);
+            layer_video_active(layer, layer_time, &at(0), &mut active);
+            assert_eq!(active, 0);
+        }
     }
 
     /// The layer's matrix is given at the frame's comp time (layer time 0
@@ -1597,6 +1766,8 @@ mod tests {
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world,
+                kind: LayerKind::Av,
+                id: 1,
             },
             linear: false,
         };
@@ -1632,6 +1803,8 @@ mod tests {
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
                 to_world: IDENTITY,
+                kind: LayerKind::Av,
+                id: 1,
             },
             linear: false,
         };

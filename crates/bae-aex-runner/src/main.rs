@@ -11,7 +11,9 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, Rect, Reply, Request};
+use bae_aex_host::ipc::{
+    Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
+};
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
@@ -176,6 +178,8 @@ fn try_cli(path: &Path) -> u8 {
             bounds: [0.0, 0.0, 64.0, 64.0],
             comp_background: [0.0, 0.0, 0.0],
             to_world: IDENTITY,
+            kind: LayerKind::Av,
+            id: 1,
         },
         linear: false,
     };
