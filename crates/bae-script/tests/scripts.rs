@@ -834,7 +834,7 @@ fn cpu_us() -> u64 {
 #[test]
 #[ignore = "benchmark: run in release, compare engines"]
 fn engine_speed() {
-    let engine = std::env::var("BAE_SCRIPT_ENGINE").unwrap_or_else(|_| "quickjs".into());
+    let engine = std::env::var("BAE_SCRIPT_ENGINE").unwrap_or_else(|_| "extendscript".into());
     for (name, source) in [
         ("empty script (engine + host code start)", "1"),
         (
