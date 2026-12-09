@@ -209,14 +209,19 @@ impl TimelinePanel {
                 // AE: a click on the swatch opens Edit ▸ Label (Select Label
                 // Group, the colors) for the layer.
                 if cols.visible(Column::Label) {
-                    let swatch = ui.interact(
-                        Rect::from_center_size(
-                            pos2(l + cols.x(Column::Label) + 10.0, cy),
-                            vec2(16.0, ROW_H),
-                        ),
-                        rid("label"),
-                        Sense::click(),
-                    );
+                    let swatch = ui
+                        .interact(
+                            Rect::from_center_size(
+                                pos2(l + cols.x(Column::Label) + 10.0, cy),
+                                vec2(16.0, ROW_H),
+                            ),
+                            rid("label"),
+                            Sense::click(),
+                        )
+                        .labeled(
+                            egui::WidgetType::Button,
+                            &bae_ui::a11y::context(&[&layer_ctx, tr("Label")]),
+                        );
                     if swatch.clicked() && !session.lock().selected_layers.contains(layer) {
                         select_layer(session, stage, layer, egui::Modifiers::NONE);
                     }
