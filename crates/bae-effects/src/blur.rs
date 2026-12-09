@@ -29,16 +29,17 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = include_str!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 15 * 16;
+const PARAMS_SIZE: u32 = 96 + 25 * 16;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;
 /// `conv_line` tile: outputs along the axis × lines across it.
 const TILE_ALONG: u32 = 128;
 const TILE_ACROSS: u32 = 4;
-/// Most taps per side `conv_line` handles (box blurs above use `box_line`).
-const MAX_TAPS: i32 = 24;
-/// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl).
-const WPAD: usize = 28;
+/// Box blurs with more taps per side run as `box_line` (running sums).
+const BOX_TAPS: i32 = 24;
+/// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl):
+/// `conv_line` takes up to 44 taps per side (`MAX_TAPS` there).
+const WPAD: usize = 48;
 
 /// Kernel radius (taps per side) for σ, as AE: taps with |x| ≤ 3σ (AE 26
 /// impulse responses end there; σ < 1/3 leaves the image unchanged).
@@ -48,6 +49,100 @@ pub fn radius(sigma: f64) -> i32 {
     } else {
         (3.0 * sigma + 1e-9).floor() as i32
     }
+}
+
+/// The shape a `conv_line` blur samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// exp(−x²/2σ²), taps with |x| ≤ 3σ.
+    Gaussian,
+    /// AE 26's Gaussian Blur: one fixed shape in units of σ ([`AE_GAUSSIAN`]),
+    /// sampled at whole pixels and normalised; flatter on top than a Gaussian,
+    /// with a −1 % lobe near 3.7σ. Taps to 7σ.
+    AeGaussianBlur,
+}
+
+impl Shape {
+    /// Taps per side. Below σ = 1/3 neither changes the image.
+    pub fn radius(self, sigma: f64) -> i32 {
+        match self {
+            Shape::Gaussian => radius(sigma),
+            Shape::AeGaussianBlur if radius(sigma) == 0 => 0,
+            // The planner keeps σ below 6 per pass: within `conv_line`'s taps.
+            Shape::AeGaussianBlur => (7.0 * sigma + 1e-9).floor() as i32,
+        }
+    }
+
+    /// Normalised weights for offsets 0..=r (the kernel spans -r..=r).
+    pub fn weights(self, sigma: f64, r: i32) -> Vec<f32> {
+        match self {
+            Shape::Gaussian => gaussian_weights(sigma, r),
+            Shape::AeGaussianBlur if r == 0 => vec![1.0],
+            Shape::AeGaussianBlur => {
+                let w: Vec<f64> = (0..=r).map(|k| ae_gaussian(f64::from(k) / sigma)).collect();
+                let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
+                w.into_iter().map(|x| (x / sum) as f32).collect()
+            }
+        }
+    }
+
+    /// σ at a pyramid level of `factor` that gives σ overall.
+    pub fn level_sigma(self, sigma: f64, factor: i32) -> f64 {
+        level_sigma_of(self, sigma, factor)
+    }
+
+    /// Variance of the shape in units of σ².
+    fn variance(self) -> f64 {
+        match self {
+            Shape::Gaussian => 1.0,
+            Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
+        }
+    }
+}
+
+/// AE 26 Gaussian Blur's kernel at |x| = i/32 σ (i = 0..=224), relative to
+/// the centre: measured in AE 26.2.1 from a 1-pixel line in a 32 bpc project,
+/// amplified with Levels before reading back (Blurriness 35; it predicts the
+/// kernels at Blurriness 10, 20 and 100 within 0.25 % of their peak).
+const AE_GAUSSIAN: [f64; 225] = [
+    1.000000, 1.009177, 1.018353, 1.027530, 1.029462, 1.029861, 1.030261, 1.026244, 1.019857,
+    1.013470, 1.004815, 0.993664, 0.982513, 0.970177, 0.955096, 0.940014, 0.924590, 0.906809,
+    0.889028, 0.871247, 0.852052, 0.832787, 0.813521, 0.793727, 0.773781, 0.753835, 0.733487,
+    0.712874, 0.692261, 0.671863, 0.651752, 0.631641, 0.611656, 0.592041, 0.572426, 0.552850,
+    0.533724, 0.514598, 0.495472, 0.477813, 0.460308, 0.442804, 0.425915, 0.409253, 0.392591,
+    0.376600, 0.361146, 0.345693, 0.330693, 0.316432, 0.302170, 0.288229, 0.275519, 0.262810,
+    0.250137, 0.238590, 0.227043, 0.215496, 0.204936, 0.194540, 0.184145, 0.174528, 0.165273,
+    0.156019, 0.147386, 0.139355, 0.131325, 0.123576, 0.116393, 0.109210, 0.102189, 0.096031,
+    0.089873, 0.083715, 0.078380, 0.073059, 0.067737, 0.062941, 0.058269, 0.053597, 0.049452,
+    0.045609, 0.041766, 0.038178, 0.034888, 0.031598, 0.028465, 0.025726, 0.022986, 0.020298,
+    0.018017, 0.015736, 0.013455, 0.011603, 0.009779, 0.007955, 0.006341, 0.004792, 0.003242,
+    0.001961, 0.000868, -0.000225, -0.001243, -0.002154, -0.003065, -0.003910, -0.004548,
+    -0.005185, -0.005816, -0.006363, -0.006909, -0.007455, -0.007839, -0.008203, -0.008567,
+    -0.008801, -0.008984, -0.009166, -0.009298, -0.009389, -0.009480, -0.009538, -0.009538,
+    -0.009538, -0.009538, -0.009538, -0.009538, -0.009535, -0.009353, -0.009171, -0.008989,
+    -0.008884, -0.008793, -0.008702, -0.008550, -0.008368, -0.008186, -0.008004, -0.007822,
+    -0.007640, -0.007458, -0.007276, -0.007094, -0.006912, -0.006730, -0.006548, -0.006366,
+    -0.006184, -0.006001, -0.005819, -0.005637, -0.005455, -0.005273, -0.005091, -0.004909,
+    -0.004727, -0.004545, -0.004363, -0.004181, -0.004023, -0.003932, -0.003841, -0.003741,
+    -0.003559, -0.003377, -0.003195, -0.003097, -0.003005, -0.002914, -0.002823, -0.002732,
+    -0.002641, -0.002498, -0.002316, -0.002134, -0.001988, -0.001897, -0.001806, -0.001715,
+    -0.001624, -0.001532, -0.001441, -0.001350, -0.001259, -0.001168, -0.001157, -0.001157,
+    -0.001157, -0.001093, -0.001002, -0.000911, -0.000820, -0.000729, -0.000638, -0.000578,
+    -0.000578, -0.000578, -0.000562, -0.000471, -0.000380, -0.000289, -0.000289, -0.000289,
+    -0.000289, -0.000289, -0.000289, -0.000289, -0.000289, -0.000289, -0.000289, -0.000246,
+    -0.000155, -0.000064, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000,
+    0.000000, 0.000000, 0.000000, 0.000000, 0.000000,
+];
+const AE_GAUSSIAN_VARIANCE: f64 = 0.7711;
+
+fn ae_gaussian(u: f64) -> f64 {
+    let x = u.abs() * 32.0;
+    let i = x.floor() as usize;
+    if i + 1 >= AE_GAUSSIAN.len() {
+        return 0.0;
+    }
+    let f = x - i as f64;
+    AE_GAUSSIAN[i] * (1.0 - f) + AE_GAUSSIAN[i + 1] * f
 }
 
 /// Edge addressing.
@@ -156,8 +251,9 @@ impl Step {
         }
     }
 
-    /// A Gaussian `conv_line` step.
-    fn gauss(
+    /// A `conv_line` step sampling `shape` at σ.
+    fn conv(
+        shape: Shape,
         src: usize,
         dst: Option<usize>,
         src_rect: IRect,
@@ -165,12 +261,12 @@ impl Step {
         axis: u32,
         sigma: f64,
     ) -> Self {
-        let r = radius(sigma);
+        let r = shape.radius(sigma);
         let mut s = Self::new("conv_line", src, dst, src_rect, dst_rect);
         s.axis = axis;
         s.radius = r;
         s.sigma = sigma as f32;
-        s.weights = gaussian_weights(sigma, r);
+        s.weights = shape.weights(sigma, r);
         s
     }
 }
@@ -230,28 +326,39 @@ pub fn level_factor(sigma: f64) -> i32 {
 
 /// σ at the pyramid level (in level texels) that gives σ overall.
 pub fn level_sigma(sigma: f64, factor: i32) -> f64 {
+    level_sigma_of(Shape::Gaussian, sigma, factor)
+}
+
+/// [`level_sigma`] for a shape whose variance is `shape.variance()` σ²: the
+/// downsample and upsample add their variance to the level kernel's.
+fn level_sigma_of(shape: Shape, sigma: f64, factor: i32) -> f64 {
     if factor <= 1 {
         return sigma;
     }
     let f = f64::from(factor);
-    let var = sigma * sigma - (f * f - 1.0) / 12.0 - f * f / 6.0;
-    var.max(0.25 * f * f).sqrt() / f
+    let added = ((f * f - 1.0) / 12.0 + f * f / 6.0) / shape.variance();
+    (sigma * sigma - added).max(0.25 * f * f).sqrt() / f
 }
 
 /// Plans a Gaussian blur of an input covering `input` (render px) with
 /// standard deviations `sigma` (render px, 0 = no blur on that axis) for the
 /// output region `output`.
 pub fn plan_gaussian(input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -> Plan {
+    plan_shape(Shape::Gaussian, input, sigma, edge, output)
+}
+
+/// [`plan_gaussian`] with another kernel shape.
+pub fn plan_shape(shape: Shape, input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -> Plan {
     let clamp = edge == Edge::Repeat;
     let factor = sigma.map(level_factor);
     if factor == [1, 1] {
-        return plan_direct(input, sigma, clamp, output);
+        return plan_direct(shape, input, sigma, clamp, output);
     }
     let lsigma = [
-        level_sigma(sigma[0], factor[0]),
-        level_sigma(sigma[1], factor[1]),
+        level_sigma_of(shape, sigma[0], factor[0]),
+        level_sigma_of(shape, sigma[1], factor[1]),
     ];
-    let r = [radius(lsigma[0]), radius(lsigma[1])];
+    let r = lsigma.map(|s| shape.radius(s));
     let [fx, fy] = factor;
     // Grid anchored to multiples of the factor (ROI-independent results).
     let base = [floor_div(output.x0, fx) * fx, floor_div(output.y0, fy) * fy];
@@ -313,14 +420,18 @@ pub fn plan_gaussian(input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -
     if r[0] > 0 {
         images.push(level_tmp);
         let dst = Some(images.len() - 1);
-        steps.push(Step::gauss(cur_src, dst, cur_rect, level_tmp, 0, lsigma[0]));
+        steps.push(Step::conv(
+            shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0],
+        ));
         cur_src = images.len();
         cur_rect = level_tmp;
     }
     if r[1] > 0 {
         images.push(level_out);
         let dst = Some(images.len() - 1);
-        steps.push(Step::gauss(cur_src, dst, cur_rect, level_out, 1, lsigma[1]));
+        steps.push(Step::conv(
+            shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1],
+        ));
         cur_src = images.len();
         cur_rect = level_out;
     }
@@ -366,8 +477,8 @@ pub(crate) fn reduce_level(
     .encode_steps(target, input)
 }
 
-fn plan_direct(input: IRect, sigma: [f64; 2], clamp: bool, output: IRect) -> Plan {
-    let r = [radius(sigma[0]), radius(sigma[1])];
+fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output: IRect) -> Plan {
+    let r = sigma.map(|s| shape.radius(s));
     let mut images = Vec::new();
     let mut steps = Vec::new();
     let read = inflate_xy(output, r[0], r[1]);
@@ -378,16 +489,16 @@ fn plan_direct(input: IRect, sigma: [f64; 2], clamp: bool, output: IRect) -> Pla
                 tmp = IRect::new(tmp.x0, tmp.y0.max(input.y0), tmp.x1, tmp.y1.min(input.y1));
             }
             images.push(tmp);
-            let mut h = Step::gauss(0, Some(0), input, tmp, 0, sigma[0]);
+            let mut h = Step::conv(shape, 0, Some(0), input, tmp, 0, sigma[0]);
             h.clamp = clamp;
-            let mut v = Step::gauss(1, None, tmp, output, 1, sigma[1]);
+            let mut v = Step::conv(shape, 1, None, tmp, output, 1, sigma[1]);
             v.clamp = clamp;
             steps.push(h);
             steps.push(v);
         }
         (true, false) | (false, true) => {
             let axis = u32::from(r[1] > 0);
-            let mut s = Step::gauss(0, None, input, output, axis, sigma[axis as usize]);
+            let mut s = Step::conv(shape, 0, None, input, output, axis, sigma[axis as usize]);
             s.clamp = clamp;
             steps.push(s);
         }
@@ -459,7 +570,7 @@ pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: 
             Some(images.len() - 1)
         };
         let (taps, weights) = box_weights(ra);
-        let mut s = if taps <= MAX_TAPS {
+        let mut s = if taps <= BOX_TAPS {
             let mut s = Step::new("conv_line", src, dst, src_rect, regions[k]);
             s.radius = taps;
             s.weights = weights;

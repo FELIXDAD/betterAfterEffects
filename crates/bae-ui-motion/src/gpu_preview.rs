@@ -127,6 +127,7 @@ impl RenderEngine {
     ) -> Result<(), bae_render::RenderError> {
         let request = RenderRequest {
             purpose: RenderPurpose::Preview,
+            depth: crate::project::render_depth(stage),
             ..RenderRequest::full()
         };
         let mut frames = bae_render::eval::EvaluatorFrames {
@@ -172,6 +173,7 @@ impl RenderEngine {
             },
             purpose: RenderPurpose::Preview,
             roi: sampled.map(|s| s.rect()).or(roi),
+            depth: crate::project::render_depth(stage),
             ..RenderRequest::full()
         };
         let mut frames = SampledFrames {

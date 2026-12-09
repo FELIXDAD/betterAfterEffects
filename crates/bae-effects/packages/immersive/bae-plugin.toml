@@ -103,7 +103,7 @@ range = [0, 100]
 id = 8
 key = "invert_falloff"
 type = "checkbox"
-name = "Invert Falloff"
+name = "Falloff Invert"
 default = false
 
 [[effect]]

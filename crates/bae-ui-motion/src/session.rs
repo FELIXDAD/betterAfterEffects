@@ -5,7 +5,7 @@
 //! project data; nothing here is saved in the project or synchronized. Project data
 //! changes only through commands ([`bae_ui::PanelContext::invoke_with`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,16 @@ pub enum Reveal {
     Attrs(Vec<String>),
     /// Exactly these properties (Reveal Expression Errors).
     Props(Vec<(PrimPath, String)>),
+}
+
+/// Digits typed on the numeric keypad in quick succession pick layer 1–999
+/// (AE); Shift toggles it in the selection held when typing began.
+#[derive(Clone, Debug)]
+pub(crate) struct LayerNumber {
+    pub at: Instant,
+    pub number: usize,
+    pub toggle: bool,
+    pub before: Vec<PrimPath>,
 }
 
 /// Window > Motion Sketch, armed by Start Capture.
@@ -49,6 +59,11 @@ pub fn group_prim(id: &str) -> Option<PrimPath> {
     (rest.starts_with('/') && !rest.contains('#'))
         .then(|| PrimPath::new(rest).ok())
         .flatten()
+}
+
+/// A property's key in [`Session::hidden_rows`].
+pub(crate) fn hidden_prop_key(path: &PrimPath, attr: &str) -> String {
+    format!("{path}\u{1f}{attr}")
 }
 
 /// The top-level shape groups of the shape layer `layer`.
@@ -387,8 +402,8 @@ pub struct KeyPreview {
     pub committed: Option<(u64, Instant)>,
 }
 
-/// Copied keyframes, or values of properties without keyframes, of one
-/// layer's properties (AE copies from one layer at a time).
+/// Copied keyframes (of one or more layers), or values of one layer's
+/// properties without keyframes.
 #[derive(Clone, Debug)]
 pub struct KeyClipboard {
     pub props: Vec<CopiedProp>,
@@ -400,6 +415,9 @@ pub struct KeyClipboard {
 /// One property's part of a [`KeyClipboard`].
 #[derive(Clone, Debug)]
 pub struct CopiedProp {
+    /// Which copied layer it is from, in selection order: Paste puts the
+    /// first copied layer's keys on the first selected layer, and so on (AE).
+    pub layer: usize,
     /// The property's prim relative to its layer (`""`: the layer itself,
     /// `effects/Blur`).
     pub rel: String,
@@ -492,6 +510,10 @@ pub struct Session {
     pub selected_keys: Vec<KeyRef>,
     /// Properties selected in the timeline outline (`path`, `attr`).
     pub selected_props: Vec<(PrimPath, String)>,
+    /// Per layer: outline rows hidden with Alt/Opt+Shift-click (group ids,
+    /// [`hidden_prop_key`] for properties) until the layer is twirled or a
+    /// reveal key is pressed.
+    pub(crate) hidden_rows: HashMap<PrimPath, HashSet<String>>,
     /// The Essential Graphics panel's primary comp (none chosen: the active
     /// comp).
     pub essential_comp: Option<PrimPath>,
@@ -646,6 +668,8 @@ pub struct Session {
     pub(crate) last_e: Option<Instant>,
     /// When S was last pressed (SS: only the selected properties).
     pub(crate) last_s: Option<Instant>,
+    /// A layer number being typed on the numeric keypad.
+    pub(crate) layer_number: Option<LayerNumber>,
     /// Motion Sketch armed (Start Capture): the next drag in the Composition
     /// panel records this layer's position.
     pub motion_sketch: Option<SketchArm>,

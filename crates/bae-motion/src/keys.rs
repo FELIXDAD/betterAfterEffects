@@ -305,6 +305,72 @@ impl Command for SetMany {
 
 // ---------------------------------------------------------------------------
 
+pub struct Constrain;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ConstrainParams {
+    pub paths: Vec<PrimPath>,
+    /// `transform:scale`, `size`, `repeater:scale` or `animator:scale`.
+    pub attr: String,
+    /// Constrain Proportions on (AE's default) or off.
+    pub on: bool,
+    /// Turning it on with Alt/Opt held: every dimension takes the first one's
+    /// value at `time`.
+    #[serde(default)]
+    pub match_dimensions: bool,
+    /// Keyframe time (flicks, layer time for layer attributes) of the match.
+    #[serde(default)]
+    pub time: Time,
+}
+
+impl Command for Constrain {
+    type Params = ConstrainParams;
+    type Output = ();
+    const ID: &'static str = "attr.constrain";
+    const TITLE: &'static str = "Constrain Proportions";
+    const DESCRIPTION: &'static str = "Turn the Constrain Proportions chain of Scale or Size on or off (AE: click the chain; Alt/Opt-click also sets every dimension to the first).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), &p.paths)?;
+        for path in &p.paths {
+            let flag = query::chain_attr(tx.stage(), path, &p.attr).ok_or_else(|| {
+                fail(format!("{path}: `{}` has no Constrain Proportions", p.attr))
+            })?;
+            crate::util::set(tx, path, &flag, Value::Bool(!p.on))?;
+            if p.on
+                && p.match_dimensions
+                && let Some(v) = query::sample_attr(tx.stage(), path, &p.attr, p.time)
+            {
+                // A 2D layer's Z keeps its value (AE).
+                let three_d = tx
+                    .stage()
+                    .prim(path)
+                    .and_then(|v| query::static_value(&v, "three_d"))
+                    .and_then(|v| v.as_bool())
+                    == Some(true);
+                let same = match v {
+                    Value::Vec2([x, _]) => Value::Vec2([x; 2]),
+                    Value::Vec3([x, _, z]) => Value::Vec3([x, x, if three_d { x } else { z }]),
+                    v => v,
+                };
+                SetAt.run(
+                    tx,
+                    SetAtParams {
+                        auto_key: false,
+                        path: path.clone(),
+                        attr: p.attr.clone(),
+                        time: p.time,
+                        value: same,
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 /// Which side(s) of the keyframes an ease applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

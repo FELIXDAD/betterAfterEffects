@@ -3,7 +3,7 @@
 //! gamma, time display style, expression engine. `project.set_settings`
 //! changes any of them in one undo step (creating `/project` the first time).
 
-use bae_model::{Command, CommandError, PrimPath, PrimType, Transaction, Value};
+use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -11,6 +11,24 @@ use crate::util::{create, fail, set};
 
 /// The project settings prim.
 pub const PROJECT: &str = "/project";
+
+/// The project's color depth in bits per channel (8, 16 or 32), as Project
+/// Settings shows it: 16, AE's default, when the project never set one.
+pub fn bit_depth(stage: &Stage) -> u8 {
+    let value = PrimPath::new(PROJECT)
+        .ok()
+        .and_then(|p| stage.prim(&p))
+        .and_then(|v| crate::query::static_value(&v, "bit_depth"))
+        .or_else(|| {
+            bae_model::schema::attr_def(&PrimType::PROJECT, "bit_depth")
+                .and_then(|d| d.default.to_value())
+        });
+    match value {
+        Some(Value::Enum(s) | Value::String(s)) if s == "8" => 8,
+        Some(Value::Enum(s) | Value::String(s)) if s == "32" => 32,
+        _ => 16,
+    }
+}
 
 pub struct SetProjectSettings;
 

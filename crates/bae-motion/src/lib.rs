@@ -140,8 +140,8 @@ pub use comp::{
     SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
-    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
-    copy_content,
+    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, ReorderContent,
+    UngroupShapes, copy_content,
 };
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
@@ -151,9 +151,10 @@ pub use import::{
 };
 pub use interpret::InterpretFootage;
 pub use keys::{
-    CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit, KeyRef,
-    KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys, SetAnimated, SetAt,
-    SetInterpolation, SetMany, ValueEdit, apply_key_edits, set_default_spatial_linear,
+    Constrain, CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit,
+    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys,
+    SetAnimated, SetAt, SetInterpolation, SetMany, ValueEdit, apply_key_edits,
+    set_default_spatial_linear,
 };
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
@@ -254,6 +255,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetAnimated),
         r.register(SetAt),
         r.register(SetMany),
+        r.register(Constrain),
         r.register(EaseKeys),
         r.register(SetInterpolation),
         r.register(MoveKeys),
@@ -290,6 +292,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
+        r.register(ReorderContent),
         r.register(PasteContent),
         r.register(DeleteContent),
         r.register(GroupShapes),

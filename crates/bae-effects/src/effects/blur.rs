@@ -141,6 +141,16 @@ impl GaussianBlur {
         };
         ([s * dx, s * dy], edge)
     }
+
+    /// The legacy effect is a plain Gaussian; the current one has AE 26's
+    /// own kernel shape.
+    fn shape(&self) -> blur::Shape {
+        if self.legacy {
+            blur::Shape::Gaussian
+        } else {
+            blur::Shape::AeGaussianBlur
+        }
+    }
 }
 
 impl Default for GaussianBlur {
@@ -173,11 +183,9 @@ impl Effect for GaussianBlur {
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let (sigma, edge) = self.setup(params);
-        grown(
-            input,
-            [blur::radius(sigma[0]), blur::radius(sigma[1])],
-            edge,
-        )
+        // AE's kernel is negative beyond 3.1σ: outside the layer that only
+        // clamps to nothing, so the output still grows by the Gaussian reach.
+        grown(input, sigma.map(blur::radius), edge)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
@@ -185,7 +193,7 @@ impl Effect for GaussianBlur {
         if sigma == [0.0, 0.0] || output_roi.is_empty() {
             return output_roi;
         }
-        blur::plan_gaussian(IRect::EMPTY, sigma, edge, output_roi).read
+        blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, output_roi).read
     }
 
     fn render(
@@ -236,7 +244,7 @@ impl TargetEffect for GaussianBlur {
             return Ok(input.clone());
         }
         let source = crate::common::premultiplied(target, &source)?;
-        let mut plan = blur::plan_gaussian(source.rect, sigma, edge, out);
+        let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
         if !self.legacy && !params.linear {
             plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
         }

@@ -188,6 +188,7 @@ impl GpuFrames {
         let request = RenderRequest {
             resolution: Resolution::Custom(factor),
             purpose: RenderPurpose::Final,
+            depth: bae_render::BitDepth::of_bits(bae_motion::project_settings::bit_depth(stage)),
             ..RenderRequest::default()
         };
         let samples = Arc::new(bae_anim::ImageSamples::new());
