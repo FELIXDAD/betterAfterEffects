@@ -79,6 +79,7 @@ fn comp_at(movies: &[PathBuf], frame: i64) -> RenderComp {
                     sequence: None,
                     blend: None,
                     proxy_of: None,
+                    color: Default::default(),
                 }),
             ));
         }

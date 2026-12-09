@@ -303,6 +303,27 @@ struct Target {
     size: [u32; 2],
 }
 
+/// The conversion of `stage`'s rendered frames into output files, as AE's
+/// default output module colour settings (Output Profile "Working Space",
+/// Convert To Linear Light "On for 32 bpc"): files with integer channels get
+/// the working space's curve (a linearized project's linear 0.5 is written
+/// as 188 of 255 in sRGB), `float` ones (EXR, 32-bit TIFF) its linear form
+/// (sRGB 0.5 is written as 0.2140). `None` when unmanaged or the buffers
+/// already hold the output's values.
+pub fn output_color(stage: &Stage, float: bool) -> Option<bae_color::ColorTransform> {
+    let context = bae_color::ColorContext::new(crate::input::project_working_space(stage));
+    let space = context.default_output_space()?;
+    let output = if float {
+        space.linearized().unwrap_or(space)
+    } else {
+        space
+    };
+    context
+        .output_transform(&output)
+        .ok()
+        .filter(|t| !t.is_identity())
+}
+
 /// Asynchronous readback of rendered frames for export, with reused output
 /// targets and staging buffers. Frames come out in submission order.
 pub struct ExportReadback {
@@ -320,6 +341,64 @@ pub struct ExportReadback {
     resize: Option<ExportResize>,
     crop: [i32; 4],
     resampler: Option<Resampler>,
+    /// [`Self::set_output_color`].
+    color: Option<OutputColor>,
+}
+
+/// Frames converted from the buffers' colour space to the output's.
+struct OutputColor {
+    prepared: crate::color_pass::Prepared,
+    passes: Arc<crate::color_pass::ColorPasses>,
+    /// The converted frame (reused while frames keep their size).
+    target: Option<GpuImage>,
+}
+
+impl OutputColor {
+    fn convert(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        image: &GpuImage,
+    ) -> GpuImage {
+        let [w, h] = image.texel_size();
+        let format = image.texture.format();
+        if !self
+            .target
+            .as_ref()
+            .is_some_and(|t| t.texture_size() == [w, h] && t.texture.format() == format)
+        {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae-render.export.color"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.target = Some(GpuImage::new(
+                texture,
+                view,
+                image.rect,
+                image.alpha,
+                image.pixel_scale,
+            ));
+        }
+        let mut out = self.target.clone().expect("just made");
+        out.rect = image.rect;
+        out.alpha = image.alpha;
+        out.pixel_scale = image.pixel_scale;
+        self.passes
+            .convert_into(device, encoder, image, &out, &self.prepared);
+        out
+    }
 }
 
 impl std::fmt::Debug for ExportReadback {
@@ -355,7 +434,18 @@ impl ExportReadback {
             resize: None,
             crop: [0; 4],
             resampler: None,
+            color: None,
         }
+    }
+
+    /// Frames are converted with `transform` from the buffers' colour space
+    /// to the output's (`None`: written as they are).
+    pub fn set_output_color(&mut self, transform: Option<&bae_color::ColorTransform>) {
+        self.color = transform.map(|t| OutputColor {
+            prepared: crate::color_pass::Prepared::new(self.gpu.device(), self.gpu.queue(), t),
+            passes: crate::gpu::Shared::get(&self.gpu).input_color.clone(),
+            target: None,
+        });
     }
 
     /// Frames are scaled to `resize` (when set), then `crop` ([top, left,
@@ -473,6 +563,10 @@ impl ExportReadback {
                 resampler.record(device, &mut encoder, &frame.image)
             }
             None => frame.image.clone(),
+        };
+        let image = match &mut self.color {
+            Some(color) => color.convert(device, &mut encoder, &image),
+            None => image,
         };
         let target = self.target.as_ref().expect("just ensured");
         renderer.record_output(
@@ -1973,6 +2067,9 @@ pub fn export_frames(
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
     let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
     readback.set_geometry(job.settings.resize, job.settings.crop);
+    let float_output = job.settings.format == ExportFormat::Exr
+        || (job.settings.format == ExportFormat::Tiff && job.settings.bits == Some(32));
+    readback.set_output_color(output_color(job.stage, float_output).as_ref());
     let mut run = Run {
         start_number: job.settings.start_number,
         readback,
