@@ -241,6 +241,9 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
     float("transform:position_y", 0.0),
     float("transform:position_z", 0.0),
     vec3("transform:scale", [100.0, 100.0, 100.0]).doc("Percent."),
+    boolean("transform:scale_unlinked", false).doc(
+        "AE Constrain Proportions off (the chain beside Scale): each dimension changes on its own.",
+    ),
     vec3("transform:orientation", [0.0, 0.0, 0.0]).doc("Degrees, 3D layers."),
     float("transform:rotation_x", 0.0),
     float("transform:rotation_y", 0.0),
@@ -488,6 +491,7 @@ const SHAPE_TRANSFORM: &[AttrDef] = &[
     vec2("transform:anchor_point", [0.0, 0.0]),
     vec2("transform:position", [0.0, 0.0]),
     vec2("transform:scale", [100.0, 100.0]),
+    boolean("transform:scale_unlinked", false),
     float("transform:skew", 0.0),
     float("transform:skew_axis", 0.0),
     float("transform:rotation", 0.0),
@@ -599,6 +603,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Rectangle path.",
         attrs: &[
             vec2("size", [100.0, 100.0]),
+            boolean("size_unlinked", false),
             vec2("position", [0.0, 0.0]),
             float("roundness", 0.0),
             choice("direction", "normal", DIRECTION),
@@ -609,6 +614,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Ellipse path.",
         attrs: &[
             vec2("size", [100.0, 100.0]),
+            boolean("size_unlinked", false),
             vec2("position", [0.0, 0.0]),
             choice("direction", "normal", DIRECTION),
         ],
@@ -736,6 +742,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice("repeater:composite", "below", COMPOSITE),
             vec2("repeater:position", [0.0, 0.0]),
             vec2("repeater:scale", [100.0, 100.0]),
+            boolean("repeater:scale_unlinked", false),
             float("repeater:rotation", 0.0),
             float("repeater:start_opacity", 100.0),
             float("repeater:end_opacity", 100.0),
@@ -962,6 +969,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec3("animator:anchor_point", [0.0, 0.0, 0.0]),
             vec3("animator:position", [0.0, 0.0, 0.0]),
             vec3("animator:scale", [100.0, 100.0, 100.0]),
+            boolean("animator:scale_unlinked", false),
             float("animator:skew", 0.0),
             float("animator:skew_axis", 0.0),
             // Per-character 3D: X and Y Rotation; Rotation is then Z (AE).

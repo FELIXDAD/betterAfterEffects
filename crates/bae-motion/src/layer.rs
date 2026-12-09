@@ -792,15 +792,11 @@ pub struct CopiedLayer {
     pub tree: bae_model::PrimTree,
 }
 
-/// The clipboard form of `layers` (top first), for [`PasteLayers`].
+/// The clipboard form of `layers` for [`PasteLayers`], in the given order:
+/// AE pastes layers in the order they were selected, the first on top.
 pub fn copy_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<CopiedLayer> {
-    let mut v: Vec<PrimPath> = layers.to_vec();
-    // Top first, as in the comp.
-    if let Some(folder) = v.first().and_then(PrimPath::parent) {
-        let order = stage.children(&folder);
-        v.sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
-    }
-    v.iter()
+    layers
+        .iter()
         .map(|l| CopiedLayer {
             path: l.clone(),
             tree: composed_tree(stage, l),

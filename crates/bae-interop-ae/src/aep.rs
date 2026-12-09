@@ -271,6 +271,17 @@ fn time(seconds: f64) -> Value {
     ))
 }
 
+/// Marks a property whose Constrain Proportions chain (Scale, Size) is off:
+/// `<property>#unlinked` (the importer maps it to `<attr>_unlinked`).
+pub(crate) const UNLINKED: &str = "#unlinked";
+
+/// A property's chain is off: `tdsb` bit 13.
+fn unlinked(tdbs: &Chunk<'_>) -> bool {
+    tdbs.child(b"tdsb")
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 0x2000 != 0)
+}
+
 fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
     spec.attrs
         .insert(attr.to_owned(), AttrSpec::with_value(value));
@@ -1079,6 +1090,9 @@ impl<'a> Reader<'a> {
                 _ if PERCENT_AS_FRACTION.contains(mn) => [100.0; 3],
                 _ => [1.0; 3],
             };
+            if props.transform.get(*mn).is_some_and(|raw| raw.unlinked) {
+                set(s, &format!("{key}{UNLINKED}"), Value::Bool(true));
+            }
             let attr = match props.transform.remove(*mn) {
                 Some(raw) => raw.into_attr(mn, units, &clock, info, report, layer_path),
                 None => {
@@ -1270,6 +1284,13 @@ impl PropContext<'_> {
             let mut at = prefix.to_vec();
             at.push(&mn);
             if c.is_list(b"tdbs") {
+                if unlinked(c) {
+                    set(
+                        spec,
+                        &format!("{}{UNLINKED}", names::encode_names(&at)),
+                        Value::Bool(true),
+                    );
+                }
                 if let Some(a) = self.plain(&mn, c, report) {
                     spec.attrs.insert(names::encode_names(&at), a);
                 }
@@ -1910,6 +1931,13 @@ fn shape_contents(
                     }
                 }
                 _ if p.is_list(b"tdbs") => {
+                    if unlinked(p) {
+                        set(
+                            &mut spec,
+                            &format!("{}{UNLINKED}", names::encode_names(&[&m])),
+                            Value::Bool(true),
+                        );
+                    }
                     if let Some(a) = at.plain(&m, p, report) {
                         spec.attrs.insert(names::encode_names(&[&m]), a);
                     }
@@ -2923,6 +2951,8 @@ struct RawProp<'a> {
     /// Orientation keys' values (`otda`, three doubles each).
     orientation: Vec<&'a [u8]>,
     expression: Option<String>,
+    /// Constrain Proportions off ([`unlinked`]).
+    unlinked: bool,
 }
 
 /// The layer's Transform properties (from its root property group).
@@ -2983,6 +3013,7 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
         keys,
         orientation,
         expression,
+        unlinked: unlinked(tdbs),
     }
 }
 

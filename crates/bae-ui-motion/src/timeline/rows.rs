@@ -1196,10 +1196,29 @@ impl TimelinePanel {
                 crate::dialogs::gradient_editor(cx, std::slice::from_ref(path), now);
             }
         } else if let Some(value) = value {
-            let vr = Rect::from_min_max(
+            // AE: Scale's and Size's chain opens the Switches column, the
+            // value after it.
+            let chained = query::chain_attr(stage, path, attr).is_some();
+            let mut vr = Rect::from_min_max(
                 pos2(l + cols.x(Column::Switches), rect.top()),
                 pos2(l + cols.end - 2.0, rect.bottom()),
             );
+            if chained {
+                let chain = Rect::from_min_size(vr.min + vec2(2.0, 0.0), vec2(14.0, rect.height()));
+                #[cfg(test)]
+                self.last_chains
+                    .push((path.clone(), attr.to_owned(), chain));
+                common::chain_switch(
+                    ui,
+                    cx,
+                    chain,
+                    std::slice::from_ref(path),
+                    attr,
+                    now,
+                    &prop_name,
+                );
+                vr.min.x += 18.0;
+            }
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(vr)
@@ -1304,7 +1323,7 @@ impl TimelinePanel {
                     common::Edit::None
                 }
             } else {
-                common::value_editor(
+                common::value_editor_styled(
                     &mut child,
                     id.with("ed"),
                     attr,
@@ -1312,6 +1331,10 @@ impl TimelinePanel {
                     dims,
                     &prop_name,
                     expression,
+                    common::NumStyle {
+                        unlinked: chained && !query::constrained(stage, path, attr),
+                        ..Default::default()
+                    },
                 )
             };
             common::apply_edit(cx, session, path, attr, now, edit);

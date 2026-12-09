@@ -626,6 +626,23 @@ impl TimelinePanel {
         {
             self.last_work_area = Some(wa);
         }
+        // AE: a click on the work area shows it in the Info panel.
+        if wa_resp.clicked() {
+            let (start, end) = (info.work_area.start, info.work_area.end);
+            let note = format!(
+                "{}\n{}",
+                tr("Start: {start}, End: {end}")
+                    .replace("{start}", &common::timecode(info, start))
+                    .replace(
+                        "{end}",
+                        &common::timecode(info, (end - info.frame_duration()).max(start)),
+                    ),
+                tr("Work Area Duration: {d}")
+                    .replace("{d}", &common::duration_code(info, end - start)),
+            );
+            let mut s = session.lock();
+            s.info.note = Some((s.selected_layers.clone(), note));
+        }
         // AE: double-click the work area: the whole comp.
         if bae_ui::clicks::double_clicked(&wa_resp)
             && (info.work_area.start, info.work_area.end) != (Time::ZERO, info.duration)

@@ -4890,16 +4890,27 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.layer_clipboard.clear();
             s.content_clipboard.clear();
             s.expression_clipboard.clear();
-            // Every selected property of the first key's layer (AE copies
-            // from one layer at a time), relative to the earliest key.
-            let layer = query::owning_layer(stage, &first.path);
-            let ours: Vec<&KeyRef> = keys
-                .iter()
-                .filter(|k| query::owning_layer(stage, &k.path) == layer)
-                .collect();
-            let t0 = ours.iter().map(|k| k.time).min().unwrap_or(first.time);
+            // The selected keys of each layer (the layers in selection
+            // order), relative to the earliest key of all (AE 26.2).
+            let mut from: Vec<Option<PrimPath>> = Vec::new();
+            for k in &keys {
+                let l = query::owning_layer(stage, &k.path);
+                if !from.contains(&l) {
+                    from.push(l);
+                }
+            }
+            from.sort_by_key(|l| {
+                l.as_ref()
+                    .and_then(|l| s.selected_layers.iter().position(|x| x == l))
+                    .unwrap_or(usize::MAX)
+            });
+            let t0 = keys.iter().map(|k| k.time).min().unwrap_or(first.time);
             let mut props: Vec<CopiedProp> = Vec::new();
-            for k in ours {
+            for k in &keys {
+                let layer = from
+                    .iter()
+                    .position(|l| *l == query::owning_layer(stage, &k.path))
+                    .unwrap();
                 let Some(keyframe) = query::attr_spec(stage, &k.path, &k.attr)
                     .and_then(|spec| spec.keyframes.get(&k.time))
                     .cloned()
@@ -4913,9 +4924,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     offset: k.time - t0,
                     keyframe,
                 };
-                match props.iter_mut().find(|p| p.rel == rel && p.attr == k.attr) {
+                match props
+                    .iter_mut()
+                    .find(|p| p.layer == layer && p.rel == rel && p.attr == k.attr)
+                {
                     Some(p) => p.keys.push(copied),
                     None => props.push(CopiedProp {
+                        layer,
                         rel,
                         attr: k.attr.clone(),
                         keys: vec![copied],
@@ -5122,6 +5137,7 @@ fn copy_values(
             let (_, rel) = crate::expr::relative_to_layer(stage, path)?;
             let value = common::current_value(&mut eval, stage, path, attr, now)?;
             Some(CopiedProp {
+                layer: 0,
                 rel,
                 attr: attr.clone(),
                 keys: vec![CopiedKey {
@@ -5171,9 +5187,12 @@ fn key_paste_items(
             return onto;
         }
     }
+    // Keys of several layers pair with the selected layers in order; one
+    // layer's go onto every selected layer.
+    let several = clip.props.iter().any(|p| p.layer > 0);
     let mut items = Vec::new();
-    for layer in layers {
-        for prop in &clip.props {
+    for (i, layer) in layers.iter().enumerate() {
+        for prop in clip.props.iter().filter(|p| !several || p.layer == i) {
             let path = if prop.rel.is_empty() {
                 Some(layer.clone())
             } else {

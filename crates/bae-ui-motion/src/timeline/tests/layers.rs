@@ -1090,3 +1090,45 @@ fn alt_shift_click_hides_a_row_from_the_outline() {
     reveal(&mut h, &mut tl, "transform:position");
     assert!(label(&h, "Position").is_some(), "P shows it again");
 }
+
+/// AE 26.2: layers paste in the order they were selected, the first on top
+/// (above the topmost selected layer, or at the top with none selected).
+#[test]
+fn layers_paste_in_selection_order() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    h.run("layer.delete", json!({"layers": [h.layer]}));
+    for n in (1..=5).rev() {
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "solid", "name": format!("L{n}")}),
+        );
+    }
+    let names = |h: &H| -> Vec<String> {
+        query::comp_layers(&h.stage, &comp)
+            .iter()
+            .map(|l| query::display_name_of(&h.stage, l))
+            .collect()
+    };
+    let by_name = |h: &H, n: &str| {
+        query::comp_layers(&h.stage, &comp)
+            .into_iter()
+            .find(|l| query::display_name_of(&h.stage, l) == n)
+            .unwrap()
+    };
+    assert_eq!(names(&h), ["L1", "L2", "L3", "L4", "L5"]);
+    let mut tl = h.bars();
+    let order = ["L4", "L1", "L3"].map(|n| by_name(&h, n)).to_vec();
+    h.session().lock().selected_layers = order;
+    let r = h.action(&mut tl, Invocation::new(ids::CUT));
+    h.apply(&r);
+    h.session().lock().selected_layers.clear();
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(&r);
+    let order: Vec<String> = names(&h)
+        .iter()
+        .map(|n| n.trim_end_matches(" 2").to_owned())
+        .collect();
+    assert_eq!(order, ["L4", "L1", "L3", "L2", "L5"]);
+}

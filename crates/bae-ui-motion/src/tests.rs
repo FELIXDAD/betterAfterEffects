@@ -6545,3 +6545,73 @@ fn r_reveals_every_rotation_of_3d_layers_and_cameras() {
         ["transform:point_of_interest"]
     );
 }
+
+/// AE 26.2: keyframes copied from several layers paste onto the selected
+/// layers pairwise, both in selection order; the earliest key lands at the
+/// current time and the others keep their offsets.
+#[test]
+fn keyframes_of_several_layers_paste_pairwise() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, a, b) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let solid = |h: &mut Harness| {
+        PrimPath::new(
+            h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (t1, t2) = (solid(&mut h), solid(&mut h));
+    let pos = |v: f64| json!({"type": "vec3", "value": [v, v, 0.0]});
+    let mut keys = Vec::new();
+    for (layer, times) in [(&a, [1.0, 2.0]), (&b, [1.5, 2.5])] {
+        for t in times {
+            let time = Time::from_seconds(t);
+            h.run(
+                "attr.set_animated",
+                json!({"path": layer, "attr": "transform:position", "animated": true, "time": time}),
+            );
+            h.run(
+                "attr.set_at",
+                json!({"path": layer, "attr": "transform:position", "time": time, "value": pos(t * 100.0)}),
+            );
+            keys.push(bae_motion::KeyRef::new(
+                layer.clone(),
+                "transform:position",
+                time,
+            ));
+        }
+    }
+    let times = |h: &Harness, l: &PrimPath| -> Vec<f64> {
+        query::attr_spec(&h.stage, l, "transform:position")
+            .map(|s| s.keyframes.keys().map(|t| t.as_seconds()).collect())
+            .unwrap_or_default()
+    };
+    let mut tl = TimelinePanel::default();
+    let session = h.session();
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![a.clone(), b.clone()];
+        s.selected_keys = keys;
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::COPY));
+    h.apply(r);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![t2.clone(), t1.clone()];
+        s.selected_keys.clear();
+        s.set_time(&info, Time::from_seconds(5.0));
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(r);
+    assert_eq!(times(&h, &t2), [5.0, 6.0], "the first copied layer's keys");
+    assert_eq!(times(&h, &t1), [5.5, 6.5]);
+    // One target: only the first copied layer's keys.
+    let t3 = solid(&mut h);
+    session.lock().selected_layers = vec![t3.clone()];
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(r);
+    assert_eq!(times(&h, &t3), [5.0, 6.0]);
+}

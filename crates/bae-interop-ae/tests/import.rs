@@ -981,3 +981,38 @@ fn aep_cameras_project_layers_where_ae_does() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// AE's Constrain Proportions chain (`tdsb` bit 13 when off) becomes
+/// `<attr>_unlinked`; the chains left on (AE's default) stay unset.
+#[test]
+fn constrain_proportions_off_imports_as_unlinked() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t19");
+    let layers = "/t19_aep/gui/layers";
+    let unlinked = Some(Value::Bool(true));
+    assert_eq!(
+        r.value(&format!("{layers}/S1"), "transform:scale_unlinked"),
+        unlinked,
+        "{report:#?}"
+    );
+    let group = format!("{layers}/Sh/contents/Group_1");
+    assert_eq!(r.value(&group, "transform:scale_unlinked"), unlinked);
+    for (path, attr) in [
+        (format!("{layers}/S3"), "transform:scale_unlinked"),
+        (
+            format!("{group}/contents/Rectangle_Path_1"),
+            "size_unlinked",
+        ),
+        (
+            format!("{layers}/Sh/contents/Repeater_1"),
+            "repeater:scale_unlinked",
+        ),
+        (
+            format!("{layers}/Tx/animators/Animator_1"),
+            "animator:scale_unlinked",
+        ),
+    ] {
+        assert!(r.stage.has_prim(&PrimPath::new(&path).unwrap()), "{path}");
+        assert_ne!(r.value(&path, attr), unlinked, "{path} {attr}");
+    }
+}
