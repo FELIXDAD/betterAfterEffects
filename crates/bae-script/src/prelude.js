@@ -86,6 +86,44 @@
     if (!cache.selected) cache.selected = new Set(H("context").selected);
     return cache.selected;
   }
+  // The properties selected in the Timeline, as [path, attr] pairs.
+  function selectedProps() {
+    var cache = reads();
+    if (!cache.selectedProps) cache.selectedProps = H("context").selectedProps;
+    return cache.selectedProps;
+  }
+  // The layer a property's prim belongs to (the layer itself, or one of its
+  // effects, masks or contents).
+  function layerOf(path) {
+    var m = /^.*?\/layers\/[^\/]+/.exec(path);
+    return m ? m[0] : null;
+  }
+  // A selected property as the object its layer's property tree holds.
+  function propertyAt(layer, path, attr) {
+    var queue = [layer];
+    while (queue.length) {
+      var gr = queue.shift();
+      for (var i = 1; i <= gr.numProperties; i++) {
+        var c = gr.property(i);
+        if (c instanceof Property) {
+          if (c._p === path && c._a === attr) return c;
+        } else if (c) {
+          queue.push(c);
+        }
+      }
+    }
+    return new Property(path, attr, attr, attr, null);
+  }
+  // `comp.selectedProperties` / `layer.selectedProperties`: those of layers
+  // `keep` accepts, in selection order.
+  function selectedProperties(keep) {
+    var out = [];
+    selectedProps().forEach(function (pa) {
+      var layer = layerOf(pa[0]);
+      if (layer && keep(layer)) out.push(propertyAt(mkLayer(layer), pa[0], pa[1]));
+    });
+    return out;
+  }
   var hide = function (obj, key, value) {
     Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
   };
@@ -246,6 +284,15 @@
     },
   });
 
+  // The Composition viewer a comp opens in (BAE has one per comp tab).
+  function Viewer(type) { hide(this, "_type", type); }
+  Viewer.prototype = {
+    constructor: Viewer,
+    get type() { return this._type; },
+    get active() { return true; },
+    get maximized() { return false; },
+    setActive: function () { return true; },
+  };
   function CompItem(path) { AVItem.call(this, path); }
   var compSetter = function (field) {
     return function (v) { H("setComp", { path: this._p, field: field, value: v }); };
@@ -322,7 +369,18 @@
         }).map(function (p) { return mkLayer(p); });
       },
     },
-    selectedProperties: { get: function () { return []; } },
+    selectedProperties: {
+      get: function () {
+        var comp = this._p;
+        return selectedProperties(function (layer) { return layerInfo(layer).comp === comp; });
+      },
+    },
+    openInViewer: {
+      value: function () {
+        H("openComp", { path: this._p });
+        return new Viewer(g.ViewerType.VIEWER_COMPOSITION);
+      },
+    },
     markerProperty: { get: function () { return markerProperty(this); } },
   });
 
@@ -390,6 +448,17 @@
         in: name(inType), out: name(outType === undefined ? inType : outType),
       });
     },
+    get selected() { return propInfo(this).selected; },
+    set selected(v) { H("selectProp", { path: this._p, attr: this._a, value: !!v }); },
+    get selectedKeys() {
+      var out = [];
+      keyTimes(this).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
+      return out;
+    },
+    keySelected: function (i) { return keyData(this, i).selected; },
+    setSelectedAtKey: function (i, on) {
+      H("selectKey", { path: this._p, attr: this._a, index: i, value: !!on });
+    },
     get expression() { return propInfo(this).expression; },
     set expression(src) {
       H("setExpression", { path: this._p, attr: this._a, source: String(src), enabled: true });
@@ -426,6 +495,54 @@
       if (e.length) return e.map(function (v) { return new KeyframeEase(v.speed, v.influence); });
       return Array.from({length: k.dimensions}, function () { return new KeyframeEase(0, 100 / 3); });
     };
+  });
+  // AE's keyframe options: keyTemporalContinuous(i) / setTemporalContinuousAtKey(i, on) …
+  [["TemporalContinuous", "temporal_continuous", "continuous"],
+   ["TemporalAutoBezier", "temporal_auto_bezier", "auto_bezier"],
+   ["SpatialContinuous", "spatial_continuous", "spatial_continuous"],
+   ["SpatialAutoBezier", "spatial_auto_bezier", "spatial_auto_bezier"],
+   ["Roving", "roving", "roving"]].forEach(function (o) {
+    Property.prototype["key" + o[0]] = function (i) { return keyData(this, i)[o[1]]; };
+    Property.prototype["set" + o[0] + "AtKey"] = function (i, on) {
+      var fields = {};
+      fields[o[2]] = !!on;
+      editKey(this, i, fields);
+    };
+  });
+  // Spatial tangents have as many dimensions as the value.
+  ["In", "Out"].forEach(function (side) {
+    Property.prototype["key" + side + "SpatialTangent"] = function (i) {
+      var k = keyData(this, i), t = k["spatial_" + side.toLowerCase()] || [0, 0, 0];
+      return t.slice(0, k.value.length);
+    };
+  });
+  Property.prototype.setSpatialTangentsAtKey = function (i, inTangent, outTangent) {
+    var pad = function (t) { return [Number(t[0]) || 0, Number(t[1]) || 0, Number(t[2]) || 0]; };
+    keyData(this, i);
+    editKey(this, i, { spatial_in: pad(inTangent), spatial_out: pad(outTangent === undefined ? inTangent : outTangent) });
+  };
+  Property.prototype.keyLabel = function (i) { return keyData(this, i).label; };
+  Property.prototype.setLabelAtKey = function (i, label) { editKey(this, i, { label: Number(label) }); };
+  Property.prototype.isInterpolationTypeValid = function (type) {
+    if (!INTERP[type]) throw new RangeError("invalid keyframe interpolation");
+    return type === KeyframeInterpolationType.HOLD || propInfo(this).interpolates;
+  };
+  Object.defineProperty(Property.prototype, "propertyValueType", {
+    get: function () { return g.PropertyValueType[propInfo(this).valueType]; },
+  });
+  Object.defineProperty(Property.prototype, "isSpatial", {
+    get: function () { return propInfo(this).spatial; },
+  });
+  // `position.dimensionsSeparated` (AE: on the Position property).
+  Object.defineProperty(Property.prototype, "dimensionsSeparated", {
+    get: function () {
+      return this._a === "transform:position" &&
+        fromHost(H("sample", { path: this._p, attr: "transform:separate_dimensions" })) === true;
+    },
+    set: function (v) {
+      if (this._a !== "transform:position") throw new Error("only Position can separate dimensions");
+      H("invoke", { id: "transform.separate_dimensions", params: { layers: [this._p], separated: !!v } });
+    },
   });
   Property.prototype.setTemporalEaseAtKey = function (i, incoming, outgoing) {
     var dims = keyData(this, i).dimensions;
@@ -698,6 +815,10 @@
     },
     get transform() { return transformGroup(this); },
     get marker() { return markerProperty(this); },
+    get selectedProperties() {
+      var self = this._p;
+      return selectedProperties(function (layer) { return layer === self; });
+    },
     get effect() { return effectsGroup(this); },
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
@@ -723,6 +844,12 @@
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
     blendingMode: { get: function () { return this._i().blendingMode; }, set: function (v) { layerSetter("blendingMode").call(this, String(v)); } },
     width: { get: function () { var s = this.source; return s ? s.width : this.containingComp.width; } },
+    sourceRectAtTime: {
+      value: function (t, includeExtents) {
+        var r = H("sourceRect", { path: this._p, time: t, extents: !!includeExtents });
+        return { top: r[1], left: r[0], width: r[2], height: r[3] };
+      },
+    },
     height: { get: function () { var s = this.source; return s ? s.height : this.containingComp.height; } },
   });
 
@@ -795,7 +922,13 @@
 
   // ---- globals --------------------------------------------------------------
 
+  Object.defineProperty(app, "activeViewer", {
+    get: function () {
+      return app.project.activeItem instanceof CompItem ? new Viewer(g.ViewerType.VIEWER_COMPOSITION) : null;
+    },
+  });
   g.app = app;
+  g.Viewer = Viewer;
   g.Application = Application;
   g.Project = Project;
   g.TextDocument = TextDocument;
@@ -857,6 +990,8 @@
   g.PropertyGroup = PropertyGroup;
   g.MaskPropertyGroup = MaskPropertyGroup;
   g.alert = function (msg) { H("alert", { text: String(msg) }); };
+  // ExtendScript's clearOutput(): empties the run's console log.
+  g.clearOutput = function () { H("clearOutput"); };
   // No modal questions during a run: confirm answers "no", prompt the default.
   g.confirm = function (msg) { H("log", { text: "confirm: " + String(msg) + " → false" }); return false; };
   g.prompt = function (msg, def) { return def === undefined ? null : def; };

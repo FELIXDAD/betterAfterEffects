@@ -245,6 +245,53 @@ fn keyframes_and_values() {
     assert_eq!(keys, vec![SEC, 2 * SEC]);
 }
 
+/// AE's keyframe options (continuous, auto-Bezier, roving, spatial tangents,
+/// labels), value types, interpolation validity and separated dimensions.
+#[test]
+fn keyframe_options_value_types_and_separated_dimensions() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var comp = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = comp.layers.addSolid([1, 1, 1], "S", 100, 100, 1);
+        var p = s.position, o = s.opacity, kit = KeyframeInterpolationType;
+        p.setValueAtTime(0, [0, 0]); p.setValueAtTime(1, [100, 50]); p.setValueAtTime(2, [10, 10]);
+        o.setValueAtTime(0, 0); o.setValueAtTime(1, 100);
+        p.setTemporalContinuousAtKey(2, true);
+        p.setSpatialAutoBezierAtKey(2, true);
+        p.setRovingAtKey(2, true);
+        p.setSpatialTangentsAtKey(1, [1, 2], [3, 4]);
+        p.setLabelAtKey(1, 5);
+        var separated = p.dimensionsSeparated;
+        p.dimensionsSeparated = true;
+        [p.keyTemporalContinuous(2), p.keySpatialAutoBezier(2), p.keyRoving(2),
+         p.keyTemporalAutoBezier(2), p.keyInSpatialTangent(1).slice(0, 2),
+         p.keyOutSpatialTangent(1).slice(0, 2), p.keyLabel(1),
+         p.isSpatial, o.isSpatial,
+         o.propertyValueType === PropertyValueType.OneD,
+         o.isInterpolationTypeValid(kit.BEZIER), o.isInterpolationTypeValid(kit.HOLD),
+         separated, s.position.dimensionsSeparated]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true,
+            true,
+            true,
+            false,
+            [1, 2],
+            [3, 4],
+            5,
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true
+        ]))
+    );
+}
+
 #[test]
 fn errors_keep_earlier_changes_and_report_the_line() {
     let mut fx = Fx::new();
