@@ -728,6 +728,33 @@ impl Vm {
         self.accessors = true;
     }
 
+    /// The getter of an accessor `key` on `o` or its prototypes when it is
+    /// a script function (called in the interpreter loop like any call).
+    fn script_getter(&self, o: Obj, key: Key) -> Option<Obj> {
+        if !self.accessors {
+            return None;
+        }
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let object = self.heap.get(c);
+            if object.has_accessors
+                && let Some((get, _)) = self.accessor(c, key)
+            {
+                return match get {
+                    Value::Object(f) if matches!(self.heap.get(f).kind, Kind::Closure { .. }) => {
+                        Some(f)
+                    }
+                    _ => None,
+                };
+            }
+            if self.get_own(c, key).is_some() {
+                return None;
+            }
+            cur = object.proto;
+        }
+        None
+    }
+
     /// The setter of an accessor `key` on `o` or its prototypes.
     fn setter(&self, o: Obj, key: Key) -> Option<Value> {
         let mut cur = Some(o);
@@ -2060,6 +2087,20 @@ impl Vm {
                 }
                 Op::GetPropHost(d, o, a) => {
                     let v = reg!(o).clone();
+                    if let Value::Object(obj) = v
+                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
+                    {
+                        self.enter_closure(
+                            getter,
+                            v,
+                            Args::Values(&[]),
+                            false,
+                            Some(base + d as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
                     reg!(d) = match self.get_value(&v, Key::Atom(a))? {
                         Value::Undefined => self.hidden_member(&v, a),
                         r => r,
@@ -2160,6 +2201,20 @@ impl Vm {
                 }
                 Op::GetProp(d, o, a) => {
                     let base_v = reg!(o).clone();
+                    if let Value::Object(obj) = base_v
+                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
+                    {
+                        self.enter_closure(
+                            getter,
+                            base_v,
+                            Args::Values(&[]),
+                            false,
+                            Some(base + d as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
                     reg!(d) = self.get_value(&base_v, Key::Atom(a))?;
                 }
                 Op::SetProp(o, a, s) => {

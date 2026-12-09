@@ -127,12 +127,26 @@ pub struct Props {
     keys: Vec<Key>,
     props: Vec<Prop>,
     index: Option<FxMap<Key, usize>>,
+    /// One bit per key hash: a name whose bit is clear is not here, which
+    /// most steps along a prototype chain find without a search.
+    mask: u64,
 }
 
 const INDEX_FROM: usize = 12;
 
+fn mask_bit(key: Key) -> u64 {
+    let n = match key {
+        Key::Atom(a) => a.0,
+        Key::Index(i) => i ^ 0x5555_5555,
+    };
+    1 << (n.wrapping_mul(0x9E37_79B9) >> 26)
+}
+
 impl Props {
     fn position(&self, key: Key) -> Option<usize> {
+        if self.mask & mask_bit(key) == 0 {
+            return None;
+        }
         match &self.index {
             Some(index) => index.get(&key).copied(),
             None => self.keys.iter().position(|k| *k == key),
@@ -162,6 +176,7 @@ impl Props {
         match self.position(key) {
             Some(i) => self.props[i].value = value,
             None => {
+                self.mask |= mask_bit(key);
                 self.keys.push(key);
                 self.props.push(Prop { value, flags });
                 if let Some(index) = &mut self.index {
