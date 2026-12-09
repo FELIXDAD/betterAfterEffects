@@ -426,6 +426,31 @@ unsafe extern "C" fn layer_duration(
     }
 }
 
+/// AEGP_ConvertEffectToCompTime: the effect's layer time to comp time
+/// (the layer's start and stretch), in the same time scale.
+unsafe extern "C" fn effect_to_comp_time(
+    effect_ref: ae::PF_ProgPtr,
+    what_time: ae::A_long,
+    time_scale: ae::A_u_long,
+    comp_time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: `effect_ref` is this command's `Call`; `comp_time` the
+    // plug-in's out time.
+    match unsafe { (call(effect_ref).frame.as_ref(), comp_time.as_mut()) } {
+        (Some(frame), Some(out)) if time_scale > 0 => {
+            let layer = frame.when.layer;
+            let seconds = f64::from(what_time) / f64::from(time_scale);
+            let comp = layer.start + seconds * layer.stretch;
+            *out = ae::A_Time {
+                value: (comp * f64::from(time_scale)).round() as ae::A_long,
+                scale: time_scale,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
 /// AEGP_GetLayerParentComp: the comp, a handle to the same frame timing.
 unsafe extern "C" fn layer_parent_comp(
     layer: ae::AEGP_LayerH,
@@ -529,7 +554,7 @@ static PF_INTERFACE_SUITE: std::sync::LazyLock<ae::AEGP_PFInterfaceSuite1> =
     std::sync::LazyLock::new(|| ae::AEGP_PFInterfaceSuite1 {
         AEGP_GetEffectLayer: Some(effect_layer),
         AEGP_GetNewEffectForEffect: Some(new_effect_for_effect),
-        AEGP_ConvertEffectToCompTime: missing!(PFInterfaceSuite.AEGP_ConvertEffectToCompTime),
+        AEGP_ConvertEffectToCompTime: Some(effect_to_comp_time),
         AEGP_GetEffectCamera: missing!(PFInterfaceSuite.AEGP_GetEffectCamera),
         AEGP_GetEffectCameraMatrix: missing!(PFInterfaceSuite.AEGP_GetEffectCameraMatrix),
     });
