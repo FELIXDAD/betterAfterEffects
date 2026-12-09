@@ -344,7 +344,6 @@ impl Panel for TrackerPanel {
                     std::slice::from_ref(layer),
                     bae_model::effect::stabilizer::MATCH_NAME,
                 );
-                cx.open_panel("effect_controls");
             }
         });
         let created = ui

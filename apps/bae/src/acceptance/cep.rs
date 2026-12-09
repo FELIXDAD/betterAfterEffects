@@ -171,3 +171,85 @@ fn page_keys_run_shortcuts() {
     settle(&mut h);
     assert!(!made(&h));
 }
+
+/// A `ModalDialog` extension opens as a modal dialog, as in AE: its menu
+/// name in the title bar, the page at the manifest's size below it, BAE
+/// blocked behind it until it closes.
+#[test]
+fn modal_dialog_extensions_open_as_modal_dialogs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("data/CEP/extensions/bae.test.modal");
+    fs::create_dir_all(dir.join("CSXS")).unwrap();
+    fs::write(dir.join("index.html"), "<p>modal</p>").unwrap();
+    fs::write(
+        dir.join("CSXS/manifest.xml"),
+        r#"<ExtensionManifest ExtensionBundleId="bae.test.modal" ExtensionBundleVersion="1.0">
+  <ExtensionList><Extension Id="bae.test.modal.dialog"/></ExtensionList>
+  <ExecutionEnvironment><HostList><Host Name="AEFT" Version="[18.0,99.9]"/></HostList></ExecutionEnvironment>
+  <DispatchInfoList><Extension Id="bae.test.modal.dialog"><DispatchInfo>
+    <Resources><MainPath>./index.html</MainPath></Resources>
+    <UI><Type>ModalDialog</Type><Menu>模态测试</Menu>
+      <Geometry><Size><Height>200</Height><Width>320</Width></Size></Geometry></UI>
+  </DispatchInfo></Extension></DispatchInfoList>
+</ExtensionManifest>"#,
+    )
+    .unwrap();
+    bae_cep::signature::sign(&dir).unwrap();
+    let key = crate::cep::key_of("bae.test.modal.dialog");
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(bae_platform::AppDirs::under_root(tmp.path()));
+    let mut h = gui_with(Gui::with_app(crate::assemble_modules(builder).build()));
+    let trust = h
+        .state()
+        .app
+        .resource::<Arc<crate::cep::Extensions>>()
+        .unwrap()
+        .by_key(&key)
+        .unwrap()
+        .trust
+        .clone();
+    while trust.get().is_none() {
+        std::thread::yield_now();
+    }
+    let item = h.state().menu_item(&format!("menu.window.{key}"));
+    assert_eq!(item.path, ["Window", "Extensions"]);
+    assert!(h.state_mut().menu(&format!("menu.window.{key}")));
+    settle(&mut h);
+    assert!(h.state().workspace.modal_open(h.state().app.resources()));
+    assert!(
+        !h.state()
+            .workspace
+            .open_panels()
+            .iter()
+            .any(|p| p.as_str() == key),
+        "not a panel"
+    );
+    // The title bar names it (as does its Window ▸ Extensions item).
+    assert_eq!(h.query_all_by_label("模态测试").count(), 2);
+    let frame = h
+        .state()
+        .app
+        .resource::<Arc<crate::cep::Frame>>()
+        .unwrap()
+        .clone();
+    let drawn = frame.take();
+    let placed = drawn
+        .placements
+        .iter()
+        .find(|p| p.key == key)
+        .expect("placed");
+    assert_eq!(placed.rect.size(), egui::vec2(320.0, 200.0));
+    assert!(!placed.covered);
+    assert_eq!(frame.modal_panel(), Some(placed.panel.clone()));
+
+    // The title bar's close button closes it.
+    let close = h
+        .root()
+        .get_by_label(crate::i18n::tr("Close Window"))
+        .rect()
+        .center();
+    click_at(&mut h, close);
+    settle(&mut h);
+    assert!(!h.state().workspace.modal_open(h.state().app.resources()));
+    assert_eq!(frame.modal_panel(), None);
+}
