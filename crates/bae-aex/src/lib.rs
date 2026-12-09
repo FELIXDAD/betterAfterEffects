@@ -63,6 +63,12 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
             tracing::info!("AE plug-in not loaded: {p}");
         }
         tracing::info!("AE plug-ins: {} effects", done.effects);
+        if !done.from_ae.is_empty() {
+            tracing::info!(
+                "effects that come with AE and BAE does not have yet, run from AE's plug-in: {}",
+                done.from_ae.join(", ")
+            );
+        }
     };
     if wait {
         register();

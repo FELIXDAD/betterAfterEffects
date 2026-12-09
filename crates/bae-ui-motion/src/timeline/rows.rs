@@ -261,6 +261,7 @@ impl TimelinePanel {
                     )
                     .clicked()
                 {
+                    session.lock().hidden_rows.remove(layer);
                     // A folded layer opens showing all its properties.
                     if folded {
                         session.lock().reveal.remove(layer);
@@ -779,7 +780,15 @@ impl TimelinePanel {
                         }
                     }
                 }
-                if name.clicked()
+                if name.clicked() && ui.input(|i| i.modifiers.alt && i.modifiers.shift) {
+                    // AE: Alt/Opt+Shift-click hides the group from the outline.
+                    session
+                        .lock()
+                        .hidden_rows
+                        .entry(layer.clone())
+                        .or_default()
+                        .insert(id.clone());
+                } else if name.clicked()
                     && query::locked_layer_of(stage, layer).is_none()
                     && let Some(effect) = &effect
                 {
@@ -1088,7 +1097,16 @@ impl TimelinePanel {
                 },
             );
         }
-        if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
+        let hide = nresp.clicked() && ui.input(|i| i.modifiers.alt && i.modifiers.shift);
+        if hide {
+            // AE: Alt/Opt+Shift-click hides the property from the outline.
+            session
+                .lock()
+                .hidden_rows
+                .entry(layer.clone())
+                .or_default()
+                .insert(crate::session::hidden_prop_key(path, attr));
+        } else if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
             let mods = ui.input(|i| i.modifiers);
             let keys: Vec<KeyRef> = spec
                 .keyframes

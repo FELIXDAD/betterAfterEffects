@@ -306,6 +306,33 @@ fn in_out_and_work_area_shortcuts() {
     h.session().lock().set_time(&info, Time::from_seconds(3.0));
     run(&mut h, &mut tl, Invocation::new(ids::STRETCH_OUT));
     assert_eq!(span(&h, &a), (0, 91));
+    // I / O with both: the earliest In point, the latest Out point.
+    h.session().lock().selected_layers = vec![b.clone(), a.clone()];
+    run(&mut h, &mut tl, Invocation::new(ids::GO_IN));
+    assert_eq!(now(&h), Time::ZERO);
+    run(&mut h, &mut tl, Invocation::new(ids::GO_OUT));
+    assert_eq!(now(&h), Time(7 * SEC) - frame);
+    // Ctrl+Alt+B with nothing selected: the whole comp.
+    h.session().lock().selected_layers.clear();
+    run(
+        &mut h,
+        &mut tl,
+        Invocation::new(ids::WORK_AREA_TO_SELECTION),
+    );
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // Double-clicking the work area bar does the same.
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time(3 * SEC), "end": Time(7 * SEC)}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let bar = tl.last_work_area.unwrap().center();
+    h.click(&mut tl, bar, Modifiers::NONE);
+    let r = h.click(&mut tl, bar, Modifiers::NONE);
+    h.apply(&r);
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
 }
 
 /// #769: Freeze Frame at 2:03 with Time Remapping on shows 0:00:02:03 in the

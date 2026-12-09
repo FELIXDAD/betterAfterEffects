@@ -129,6 +129,9 @@ struct RowsCache {
     expanded: HashSet<String>,
     folded: HashMap<PrimPath, Reveal>,
     search: String,
+    /// The selected layers while searching (only they are searched).
+    searched: Vec<PrimPath>,
+    hidden: HashMap<PrimPath, HashSet<String>>,
     rows: Vec<Row>,
 }
 
@@ -281,6 +284,8 @@ pub struct TimelinePanel {
     drag: Option<Drag>,
     switch_drag: Option<switches::SwitchDrag>,
     rename: Option<(PrimPath, String)>,
+    /// The current-time display being typed into (AE: click it).
+    time_edit: Option<String>,
     /// The search field's text: filters the outline (search.rs).
     pub(crate) search: String,
     /// Edit ▸ Find: focus the search field next frame.
@@ -332,6 +337,9 @@ pub struct TimelinePanel {
     /// Each layer row's label swatch, for tests.
     #[cfg(test)]
     pub(crate) last_label: Vec<(PrimPath, Rect)>,
+    /// The work area bar, for tests.
+    #[cfg(test)]
+    pub(crate) last_work_area: Option<Rect>,
     /// Where the last frame drew the markers (glyph centres), for tests.
     #[cfg(test)]
     pub(crate) last_markers: Vec<(PrimPath, Pos2)>,
@@ -720,6 +728,11 @@ impl TimelinePanel {
     }
 
     fn rows(&mut self, stage: &Stage, layers: &TimelineLayers, s: &Session) -> Vec<Row> {
+        let searched = if self.search.trim().is_empty() {
+            Vec::new()
+        } else {
+            s.selected_layers.clone()
+        };
         let fresh = self.rows.as_ref().is_some_and(|c| {
             c.revision == stage.revision()
                 && c.comp == layers.comp
@@ -727,6 +740,8 @@ impl TimelinePanel {
                 && c.expanded == self.expanded
                 && c.folded == self.folded
                 && c.search == self.search
+                && c.searched == searched
+                && c.hidden == s.hidden_rows
         });
         if !fresh {
             self.rows = Some(RowsCache {
@@ -736,6 +751,8 @@ impl TimelinePanel {
                 expanded: self.expanded.clone(),
                 folded: self.folded.clone(),
                 search: self.search.clone(),
+                searched,
+                hidden: s.hidden_rows.clone(),
                 rows: self.build_rows(stage, layers, s),
             });
         }
@@ -754,7 +771,10 @@ impl TimelinePanel {
                 continue;
             }
             // Searching: matching layers, and the matching properties opened.
-            let found = (!needle.is_empty()).then(|| {
+            // With layers selected only they are searched; the others stay
+            // as they are (AE).
+            let searched = s.selected_layers.is_empty() || s.selected_layers.contains(layer);
+            let found = (!needle.is_empty() && searched).then(|| {
                 let name = query::display_name_of(stage, layer).to_lowercase();
                 let props = search::matching(&props::layer_tree(stage, layer), &needle);
                 (name.contains(&needle), props)
@@ -876,6 +896,30 @@ impl TimelinePanel {
                     &mut out,
                 );
             }
+        }
+        if !s.hidden_rows.is_empty() {
+            // Alt/Opt+Shift-click: the hidden rows and what is inside them.
+            let mut inside: Option<(usize, usize)> = None;
+            out.retain(|row| {
+                if inside.is_some_and(|(l, d)| row.layer_index == l && row.depth > d) {
+                    return false;
+                }
+                inside = None;
+                let Some(hidden) = s.hidden_rows.get(&layers.paths[row.layer_index]) else {
+                    return true;
+                };
+                let hide = match &row.kind {
+                    RowKind::Group { id, .. } => hidden.contains(id),
+                    RowKind::Prop { path, attr, .. } => {
+                        hidden.contains(&crate::session::hidden_prop_key(path, attr))
+                    }
+                    _ => false,
+                };
+                if hide {
+                    inside = Some((row.layer_index, row.depth));
+                }
+                !hide
+            });
         }
         out
     }

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::io::{self, Read as _, Write as _};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// What a running program produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub enum Output {
 struct Running {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
+    /// Set when it ended.
+    ended: Arc<(Mutex<bool>, Condvar)>,
 }
 
 /// The programs pages started, by process id.
@@ -82,11 +84,13 @@ impl Processes {
         .collect();
         let stdin = child.stdin.take();
         let child = Arc::new(Mutex::new(child));
+        let ended = Arc::new((Mutex::new(false), Condvar::new()));
         self.running.lock().unwrap().insert(
             pid,
             Running {
                 child: child.clone(),
                 stdin,
+                ended: ended.clone(),
             },
         );
         let running = self.running.clone();
@@ -100,6 +104,8 @@ impl Processes {
                 .wait()
                 .map_or(-1, |s| s.code().unwrap_or(-1));
             running.lock().unwrap().remove(&pid);
+            *ended.0.lock().unwrap() = true;
+            ended.1.notify_all();
             output(pid, Output::Quit(code));
         });
         Ok(pid)
@@ -125,6 +131,17 @@ impl Processes {
     pub fn terminate(&self, pid: u32) -> bool {
         self.with(pid, |r| r.child.lock().unwrap().kill().is_ok())
             .unwrap_or(false)
+    }
+
+    /// Waits until process `pid` ended (`cep.process.waitfor`); at once when
+    /// it is not running.
+    pub fn wait(&self, pid: u32) {
+        if let Some(ended) = self.with(pid, |r| r.ended.clone()) {
+            let (done, signal) = &*ended;
+            let _done = signal
+                .wait_while(done.lock().unwrap(), |done| !*done)
+                .unwrap();
+        }
     }
 
     /// Writes `data` to process `pid`'s standard input.
@@ -195,6 +212,10 @@ mod tests {
         assert!(seen.contains(&Output::Stderr("oops\n".into())), "{seen:?}");
         assert_eq!(seen.last(), Some(&Output::Quit(3)));
         assert!(!processes.is_running(pid));
+        processes.wait(pid);
+        let slow = processes.create(&shell("sleep 0.2"), |_, _| {}).unwrap();
+        processes.wait(slow);
+        assert!(!processes.is_running(slow));
         assert_eq!(
             run("echo 你好").unwrap(),
             (0, "你好\n".into(), String::new())

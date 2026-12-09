@@ -185,7 +185,7 @@ pub(super) fn match_grain() -> DefBuilder {
     b.push(221, "", "", ParamKind::GroupEnd, None);
     b.push(205, "", "", ParamKind::GroupEnd, None);
     b.push(226, "Color", "颜色", ParamKind::GroupStart, None);
-    b = b.checkbox(31, "Monochrome", "单色", false);
+    b = b.checkbox(31, "Monochromatic", "单色", false);
     b = b.slider(
         20,
         "Saturation",

@@ -47,6 +47,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             layer_3d: layer.matrix_3d.is_some(),
+            comp_background: comp.background,
             scale: 1. / scale,
             layer_bounds: comp.rect().round_out(),
             frame_rate: comp.frame_rate,

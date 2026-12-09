@@ -3742,6 +3742,22 @@ fn keyframes_of_several_properties_copy_and_paste_as_ae() {
     run(&mut h, &mut tl, ids::PASTE);
     assert_eq!(times(&h, &solid, "transform:opacity"), [3.0, 4.0]);
     assert_eq!(times(&h, &solid_fx, "param:0001"), [3.5]);
+    let mut selected: Vec<(String, f64)> = session
+        .lock()
+        .selected_keys
+        .iter()
+        .map(|k| (k.attr.clone(), k.time.as_seconds()))
+        .collect();
+    selected.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        selected,
+        [
+            ("param:0001".to_owned(), 3.5),
+            ("transform:opacity".to_owned(), 3.0),
+            ("transform:opacity".to_owned(), 4.0)
+        ],
+        "the pasted keyframes are selected"
+    );
     h.stage.undo(&h.author).unwrap();
     assert!(
         times(&h, &solid, "transform:opacity").is_empty(),

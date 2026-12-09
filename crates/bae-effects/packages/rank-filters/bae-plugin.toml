@@ -47,7 +47,7 @@ range = [0, 1]
 id = 3
 key = "operate_on_alpha_channel"
 type = "checkbox"
-name = "Operate On Alpha Channel"
+name = "Operate on Alpha channel"
 default = false
 
 [[effect]]

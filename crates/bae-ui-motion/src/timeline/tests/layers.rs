@@ -1011,3 +1011,82 @@ fn label_swatch_opens_the_label_menu_with_select_label_group() {
     want.sort();
     assert_eq!(sel, want);
 }
+
+/// AE: Alt/Opt+Shift-click a group or property name hides it from the
+/// outline; twirling the layer or a reveal key shows it again.
+#[test]
+fn alt_shift_click_hides_a_row_from_the_outline() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let layer = path(&out["layer"]);
+    h.session().lock().selected_layers = vec![layer.clone()];
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let transform = format!("{layer}#transform");
+    let group = |tl: &TimelinePanel| {
+        tl.last_groups
+            .iter()
+            .find(|(g, ..)| *g == transform)
+            .cloned()
+    };
+    let (_, _, name) = group(&tl).expect("Transform drawn");
+    h.click(&mut tl, name, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_none(), "Transform hidden");
+    assert!(
+        tl.last_groups
+            .iter()
+            .any(|(g, ..)| g.ends_with("#contents"))
+    );
+    assert!(
+        h.session().lock().selected_groups.is_empty(),
+        "hiding does not select"
+    );
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == layer)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let twirl = pos2(5.0 + 63.0 + 7.0, y);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_some(), "twirling shows it again");
+
+    // A property: P, then hide Position; a reveal key resets what is hidden.
+    let reveal = |h: &mut H, tl: &mut TimelinePanel, what: &str| {
+        h.action(
+            tl,
+            Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": what})),
+        );
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+    };
+    h.painted_text = Some(Vec::new());
+    reveal(&mut h, &mut tl, "transform:position");
+    let label = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s == bae_ui::tr(text))
+            .map(|(_, r)| r.center())
+    };
+    let position = label(&h, "Position").expect("Position shown");
+    h.click(&mut tl, position, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(label(&h, "Position").is_none(), "Position hidden");
+    assert!(h.session().lock().selected_props.is_empty());
+    // P toggles: off, then on again with nothing hidden.
+    reveal(&mut h, &mut tl, "transform:position");
+    reveal(&mut h, &mut tl, "transform:position");
+    assert!(label(&h, "Position").is_some(), "P shows it again");
+}

@@ -557,12 +557,18 @@ pub(crate) fn key_menu(
         catalog_node(ui, cx, n);
     }
     ui.separator();
+    // AE: Previous / Following need a single selected keyframe.
+    let single = session.lock().selected_keys.len() <= 1;
     for (title, related) in [
         ("Select Equal Keyframes", Related::Equal),
         ("Select Previous Keyframes", Related::Previous),
         ("Select Following Keyframes", Related::Following),
     ] {
-        if ui.button(tr(title)).clicked() {
+        let enabled = single || related == Related::Equal;
+        if ui
+            .add_enabled(enabled, egui::Button::new(tr(title)))
+            .clicked()
+        {
             select_related(stage, session, clicked, related);
             ui.close();
         }

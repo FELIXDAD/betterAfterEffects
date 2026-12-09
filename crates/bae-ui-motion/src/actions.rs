@@ -3797,19 +3797,22 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
         }
         ids::DESELECT_KEYS => {
+            // AE: Shift+F2 deselects every component (keys, properties,
+            // masks, effects, shape groups); the layers stay selected.
             s.selected_keys.clear();
             s.selected_props.clear();
+            s.selected_groups.clear();
+            s.selected_effects.clear();
         }
-        ids::GO_IN | ids::GO_OUT => {
-            if let Some(l) = layers.first() {
-                let t = query::layer_timing(stage, l);
-                let to = if id == ids::GO_IN {
-                    t.in_point
-                } else {
-                    t.out_point - frame
-                };
-                s.set_time(&info, to);
-            }
+        ids::GO_IN | ids::GO_OUT if !layers.is_empty() => {
+            // AE: the earliest In point / the latest Out point of the layers.
+            let timings = layers.iter().map(|l| query::layer_timing(stage, l));
+            let to = if id == ids::GO_IN {
+                timings.map(|t| t.in_point.min(t.out_point)).min()
+            } else {
+                timings.map(|t| t.in_point.max(t.out_point) - frame).max()
+            };
+            s.set_time(&info, to.unwrap());
         }
         ids::WORK_AREA_START => {
             cx.invoke_with(
@@ -3980,7 +3983,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
             }
         }
-        ids::WORK_AREA_TO_SELECTION if !layers.is_empty() => {
+        // AE: nothing selected → the whole comp.
+        ids::WORK_AREA_TO_SELECTION if layers.is_empty() => {
+            cx.invoke_with(
+                "comp.set_work_area",
+                json!({"comp": info.path, "start": Time::ZERO, "end": info.duration}),
+            );
+        }
+        ids::WORK_AREA_TO_SELECTION => {
             let (mut start, mut end) = (Time::MAX, Time::MIN);
             for l in &layers {
                 let t = query::layer_timing(stage, l);
@@ -4342,6 +4352,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             } else {
                 layers.clone()
             };
+            for l in &targets {
+                s.hidden_rows.remove(l);
+            }
             // Double presses (AE): LL the waveform, MM every mask property, EE
             // the expressions.
             let double = |slot: &mut Option<Instant>| {
@@ -5050,10 +5063,35 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             let reversed = id == ids::PASTE_REVERSED;
             let items = key_paste_items(stage, &clip, &s.selected_props, &layers, now);
             if !items.is_empty() {
+                let reversed = reversed && !clip.values;
+                // AE: the pasted keyframes are selected.
+                let span = items
+                    .iter()
+                    .flat_map(|i| i.keys.iter().map(|k| k.offset))
+                    .max()
+                    .unwrap_or(Time::ZERO);
+                let landing: Vec<KeyRef> = items
+                    .iter()
+                    .filter(|i| {
+                        !clip.values
+                            || query::attr_spec(stage, &i.path, &i.attr)
+                                .is_some_and(|a| a.is_animated())
+                    })
+                    .flat_map(|i| {
+                        i.keys.iter().map(move |k| {
+                            let offset = if reversed { span - k.offset } else { k.offset };
+                            KeyRef::new(i.path.clone(), &i.attr, i.time.saturating_add(offset))
+                        })
+                    })
+                    .collect();
                 cx.invoke_with(
                     "key.paste_many",
-                    json!({"items": items, "reversed": reversed && !clip.values, "values": clip.values}),
+                    json!({"items": items, "reversed": reversed, "values": clip.values}),
                 );
+                if !landing.is_empty() {
+                    s.selected_keys = landing.clone();
+                    s.expect(Pending::Keys(landing));
+                }
             }
         }
         // This module's actions are handled even when there is nothing to do
