@@ -1621,3 +1621,19 @@ fn edit_value_sets_a_slider_and_its_range() {
         Some(Value::Float(30.0))
     );
 }
+
+/// AE 26.2: an 8-bpc effect (Lens Flare) in a 16 or 32 bpc project gets the
+/// warning triangle by its name; in an 8 bpc project, and for effects that
+/// work at the project's depth, none.
+#[test]
+fn eight_bpc_effects_are_marked_in_deeper_projects() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    fx.run("project.set_settings", json!({"bit_depth": "16"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    assert!(!below_project_depth(&fx.stage, "ADBE Gaussian Blur 2"));
+    fx.run("project.set_settings", json!({"bit_depth": "32"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    fx.run("project.set_settings", json!({"bit_depth": "8"}));
+    assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
+}

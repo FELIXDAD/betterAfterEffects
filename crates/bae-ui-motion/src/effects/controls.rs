@@ -13,7 +13,7 @@ use bae_motion::query;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{Accessible as _, PanelContext, tr};
-use egui::{Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
+use egui::{Color32, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::common::{self, Edit, EvalCache};
@@ -158,6 +158,8 @@ const NAME_X: f32 = 50.0;
 const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
 const STEP: f32 = 17.0;
+/// AE's warning triangle (an 8-bpc effect in a deeper project).
+const DEPTH_WARNING: Color32 = Color32::from_rgb(0xe8, 0xc4, 0x1c);
 /// A twirled-open slider: its range's row and the slider (AE: 17 + 24 pt).
 const SLIDER_AREA_H: f32 = 41.0;
 
@@ -376,8 +378,37 @@ fn header(
                 );
             }
             // AE's GPU badge: 12 x 11 pt, two points below the fx box's top;
-            // the name moves past it.
-            if super::gpu_accelerated(match_name, def) {
+            // the name moves past it. In its place, AE's yellow warning
+            // triangle when the effect works in fewer bits than the project.
+            if super::below_project_depth(cx.stage, match_name) {
+                let badge = Rect::from_min_size(pos2(left + 37.0, top + 2.0), vec2(13.0, 12.0));
+                let p = ui.painter();
+                p.add(egui::Shape::convex_polygon(
+                    vec![
+                        pos2(badge.center().x, badge.top()),
+                        badge.right_bottom(),
+                        badge.left_bottom(),
+                    ],
+                    DEPTH_WARNING,
+                    egui::Stroke::NONE,
+                ));
+                let x = badge.center().x;
+                p.line_segment(
+                    [pos2(x, badge.top() + 4.0), pos2(x, badge.bottom() - 4.5)],
+                    egui::Stroke::new(1.5, Color32::BLACK),
+                );
+                p.circle_filled(pos2(x, badge.bottom() - 2.3), 0.9, Color32::BLACK);
+                ui.interact(
+                    badge,
+                    ui.id().with(("depth", effect.as_str())),
+                    Sense::hover(),
+                )
+                .labeled(
+                    egui::WidgetType::Label,
+                    tr("This effect works in 8 bits per channel"),
+                );
+                goto(ui, left + 56.0);
+            } else if super::gpu_accelerated(match_name, def) {
                 let badge = Rect::from_min_size(pos2(left + 37.0, top + 3.0), vec2(12.0, 11.0));
                 ui.painter().rect_filled(badge, 2.0, color::ICON);
                 let band = if selected {

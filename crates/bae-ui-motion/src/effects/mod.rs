@@ -170,6 +170,21 @@ pub(crate) fn gpu_accelerated(match_name: &str, def: Option<&EffectDef>) -> bool
     }
 }
 
+/// Whether AE marks the effect with its warning triangle: it works in fewer
+/// bits per channel than the project (an 8-bpc effect in a 16 or 32 bpc
+/// project; the depths AE lists for its own effects).
+pub(crate) fn below_project_depth(stage: &bae_model::Stage, match_name: &str) -> bool {
+    let bit = match bae_motion::project_settings::bit_depth(stage) {
+        8 => return false,
+        32 => 4,
+        _ => 2,
+    };
+    directory()
+        .iter()
+        .find(|e| e.match_name == match_name)
+        .is_some_and(|e| e.capabilities & bit == 0)
+}
+
 /// The name an applied effect shows: its own, or — while it still has the
 /// effect's English default name ("Gaussian Blur", "Gaussian Blur 2") — the
 /// effect's name in the UI language (AE names effects in the language they

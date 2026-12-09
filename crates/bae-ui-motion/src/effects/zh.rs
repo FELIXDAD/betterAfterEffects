@@ -56,6 +56,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Apply Effect", "应用效果"),
     ("Remove All Effects", "移除全部效果"),
     (
+        "This effect works in 8 bits per channel",
+        "此效果仅支持每通道 8 位",
+    ),
+    (
         "Apply Recently Used Animation Preset",
         "应用最近使用的动画预设",
     ),
