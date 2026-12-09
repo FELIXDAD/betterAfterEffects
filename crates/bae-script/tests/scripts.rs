@@ -385,9 +385,8 @@ fn duplicate_move_stretch_points_and_effects() {
 
 /// `setPropertyParameters` stores a Dropdown Menu Control's own items on the
 /// effect (`menu_items`, a JSON list), as AE keeps them per instance.
-#[test]
-fn dropdown_menu_items_are_set_per_effect() {
-    let mut fx = Fx::new();
+/// AE's Dropdown Menu Control, registered on `fx`.
+fn register_dropdown(fx: &Fx) {
     let dropdown = EffectDef {
         match_name: "ADBE Dropdown Control".into(),
         name: "Dropdown Menu Control".into(),
@@ -409,6 +408,12 @@ fn dropdown_menu_items_are_set_per_effect() {
     fx.defs
         .register(Owner::Core, "ADBE%20Dropdown%20Control", dropdown)
         .unwrap();
+}
+
+#[test]
+fn dropdown_menu_items_are_set_per_effect() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
     fx.ok(r#"
         var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
         var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
@@ -468,7 +473,7 @@ fn active_comp_selection_alerts_and_commands() {
         for (var i = 0; i < sel.length; i++) sel[i].name = "Picked " + (i + 1);
         $.writeln("renamed " + sel.length);
         alert("done");
-        bae.commands.invoke("comp.set_settings", { comp: comp.id, width: 1280 });
+        bae.commands.invoke("comp.set_settings", { comp: comp.primPath, width: 1280 });
         var classes = [app instanceof Application, app.project instanceof Project,
             comp instanceof AVItem, comp.layers[2] instanceof ShapeLayer,
             app.project.renderQueue instanceof RenderQueue];
@@ -942,6 +947,60 @@ fn moved_items_track_mattes_selectors_indices_and_project_settings() {
             "Null 1",
             "After Effects error: Unable to set \u{201c}bitsPerChannel\u{201d}. Value is 12. It can only be 8, 16 or 32.",
             [32, true, "None", "sRGB IEC61966-2.1", true],
+        ]))
+    );
+}
+
+#[test]
+fn renamed_effects_ids_dropdowns_3d_selector_amount_orient_and_line_join() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var s = c.layers.addSolid([1, 0, 0], "S", 200, 100, 1);
+        var slider = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+        slider.name = "Speed";
+        var dd = s.property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        var ids = [typeof c.id, app.project.itemByID(c.id) === c, app.project.layerByID(s.id) === s, c.id !== s.id];
+        var before = c.id;
+        c.parentFolder = app.project.items.addFolder("F");
+        var bad;
+        try { app.project.itemByID(String(c.id)); } catch (e) { bad = e.message.indexOf("is not an unsigned integer") > 0; }
+        var t = c.layers.addText("Hi");
+        var sel = t.property("ADBE Text Properties").property("ADBE Text Animators")
+            .addProperty("ADBE Text Animator").property("ADBE Text Selectors")
+            .addProperty("ADBE Text Expressible Selector");
+        var amt = sel.property("ADBE Text Expressible Amount");
+        var initial = amt.value;
+        amt.setValueAtTime(0, [0, 0, 0]);
+        var doc = t.property("ADBE Text Properties").property("ADBE Text Document");
+        var d = doc.value;
+        d.lineJoinType = LineJoinType.LINE_JOIN_ROUND;
+        doc.setValue(d);
+        var orient = [s.autoOrient];
+        s.autoOrient = AutoOrientType.ALONG_PATH;
+        orient.push(s.autoOrient);
+        [s.effect("Speed").matchName, s.property("ADBE Effect Parade").property("Speed") === null,
+         dd.property(1).isDropdownEffect, slider.property(1).isDropdownEffect,
+         ids, c.id === before, bad, amt.propertyValueType, initial, amt.valueAtTime(0, true),
+         amt.expression !== "", doc.value.lineJoinType, orient]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "ADBE Gaussian Blur 2",
+            false,
+            true,
+            false,
+            ["number", true, true, true],
+            true,
+            true,
+            6414,
+            [100, 100, 100],
+            [0, 0, 0],
+            true,
+            11813,
+            [4212, 4213],
         ]))
     );
 }

@@ -8,14 +8,14 @@ function setAttr(path, attr, type, value) {
 }
 
 function addControl(layer, matchName, title) {
-    const path = invoke("effect.apply", {layers: [layer.id], match_name: matchName}).effects[0];
+    const path = invoke("effect.apply", {layers: [layer.primPath], match_name: matchName}).effects[0];
     setAttr(path, "name", "string", title);
     return path;
 }
 
 function link(layer, title, target) {
     const path = addControl(layer, "ADBE Layer Control", title);
-    setAttr(path, "param:0001", "prim_ref", target.id);
+    setAttr(path, "param:0001", "prim_ref", target.primPath);
 }
 
 // Shape group transforms are local to the Contents hierarchy, inside layer space.

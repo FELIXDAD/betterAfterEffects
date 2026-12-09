@@ -310,6 +310,7 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "motionBlur": bool_attr(&v, "motion_blur", false),
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
         "blendingMode": enum_attr("blend_mode"),
+        "autoOrient": enum_attr("auto_orient"),
         "quality": enum_attr("quality"),
         "parent": prim_ref(&v, "parent"),
         "source": prim_ref(&v, "source"),
@@ -945,6 +946,26 @@ fn forward(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &mut Json) {
     }
 }
 
+/// AE's integer id of an item or layer (`item.id`, `itemByID`): the prim's
+/// node in the sublayer that has it, which stays through renames and moves
+/// and is saved with the project, mixed into 53 bits (a number scripts keep
+/// exactly); prims without a node (the root, referenced ones) by their path.
+fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
+    fn mix(mut z: u64) -> u64 {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    let seed = match stage.sublayers().find_map(|s| s.node_id(path)) {
+        Some(node) => node.peer ^ mix(u64::from(node.counter as u32)),
+        None => path.as_str().bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
+        }),
+    };
+    (mix(seed) >> 11).max(1)
+}
+
 /// The effective track matte of a layer (`track_matte_layer`, else the layer
 /// above), when its type is not `none`.
 fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
@@ -1051,6 +1072,16 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "items" => Ok(Json::Array(items(s.stage()))),
         "item" => item(s.stage(), &path(args, "path")?),
+        "primId" => Ok(json!(prim_id(s.stage(), &path(args, "path")?))),
+        "primById" => {
+            let id = args["id"].as_u64().ok_or("expected an id")?;
+            let stage = s.stage();
+            Ok(stage
+                .traverse()
+                .into_iter()
+                .find(|p| prim_id(stage, p) == id)
+                .map_or(Json::Null, |p| json!(p.as_str())))
+        }
         // `app.project.bitsPerChannel = …` (checked by the prelude as AE
         // does); a working space BAE does not offer is None, as AE sets an
         // unknown name.

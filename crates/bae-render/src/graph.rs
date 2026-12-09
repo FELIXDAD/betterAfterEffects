@@ -794,6 +794,12 @@ pub fn build_layer_image(
     };
     let node = &builder.nodes[layer.index()];
     let content = node.rect.to_rect();
+    // Outside the layer's pixels samples are transparent (AE): only the part
+    // of the region over them is drawn, however large the sampled area.
+    let region = region.intersect(&node.rect);
+    if region.is_empty() {
+        return Ok(None);
+    }
     let mut h = FxHasher::default();
     (
         "layer image",
