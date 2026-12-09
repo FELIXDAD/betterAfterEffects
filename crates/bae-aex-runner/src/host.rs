@@ -520,6 +520,8 @@ pub(crate) struct FrameCall {
     others: Vec<(u32, LayerTime, ae::PF_EffectWorld)>,
     /// Layer parameters set to a layer: the parameter and the layer's id.
     layer_ids: Vec<(usize, u32)>,
+    /// What of the input the plug-in checked out (SMART_PRE_RENDER).
+    input_asked: Option<ae::PF_LRect>,
     /// Other times of the layer asked for that BAE did not send.
     wanted: Vec<LayerTime>,
     /// Arbitrary data made for this frame: the parameter, its handle.
@@ -751,7 +753,7 @@ unsafe extern "C" fn checkout_layer(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     checkout_id: ae::A_long,
-    _req: *const ae::PF_RenderRequest,
+    req: *const ae::PF_RenderRequest,
     what_time: ae::A_long,
     _time_step: ae::A_long,
     time_scale: ae::A_u_long,
@@ -794,6 +796,20 @@ unsafe extern "C" fn checkout_layer(
             }
         }
     };
+    if checkout == Checkout::Input {
+        // SAFETY: the plug-in's request, or null.
+        if let Some(r) = unsafe { req.as_ref() }.map(|r| r.rect) {
+            frame.input_asked = Some(match frame.input_asked {
+                Some(a) => ae::PF_LRect {
+                    left: a.left.min(r.left),
+                    top: a.top.min(r.top),
+                    right: a.right.max(r.right),
+                    bottom: a.bottom.max(r.bottom),
+                },
+                None => r,
+            });
+        }
+    }
     // The whole frame, whatever part was asked for (a missing one: as big
     // as the input).
     let rect = |w: &ae::PF_EffectWorld| ae::PF_LRect {
@@ -3061,6 +3077,7 @@ impl Module {
                     .map(|(p, t, w)| (*p, *t, w.layer()))
                     .collect(),
                 layer_ids,
+                input_asked: None,
                 wanted: Vec::new(),
                 arbitrary,
             }),
@@ -3122,21 +3139,24 @@ impl Module {
         self.out_flags2 & ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as u32 != 0
     }
 
-    /// What `instance`'s output covers for all of `input` (in layer pixels)
-    /// `when`: SmartFX effects say in SMART_PRE_RENDER, others draw over
-    /// their input.
+    /// What `instance`'s output covers for `input` (in layer pixels) `when`
+    /// and what of the input it needs for the `asked` output (all of what it
+    /// can make when `None`): SmartFX effects say in SMART_PRE_RENDER, others
+    /// draw over their whole input.
     pub fn bounds(
         &self,
         instance: &Instance,
         when: &When,
         values: &[ParamValue],
         input: Rect,
+        asked: Option<Rect>,
         depth: Depth,
     ) -> Result<PreRendered, Error> {
         if !self.smart() {
             return Ok(PreRendered {
                 bounds: input,
                 times: Vec::new(),
+                input: Some(input),
             });
         }
         let world = |pixels| World {
@@ -3157,16 +3177,17 @@ impl Module {
         )?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, *when);
-        let whole = ae::PF_LRect {
-            left: input.left,
-            top: input.top,
-            right: input.right,
-            bottom: input.bottom,
+        let r = asked.unwrap_or(input);
+        let request = ae::PF_LRect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
         };
-        let pre = self.pre_render(&mut in_data, whole, depth);
+        let pre = self.pre_render(&mut in_data, request, depth);
         // SAFETY: the pre-render is over; `call` is live.
-        let times = unsafe { (*call).frame.as_mut() }
-            .map(|f| std::mem::take(&mut f.wanted))
+        let (times, asked) = unsafe { (*call).frame.as_mut() }
+            .map(|f| (std::mem::take(&mut f.wanted), f.input_asked))
             .unwrap_or_default();
         let pre = self.end_frame(call, pre)?;
         let max = pre.max_result_rect;
@@ -3183,6 +3204,12 @@ impl Module {
                 bottom: r.bottom,
             },
             times,
+            input: asked.map(|a| Rect {
+                left: a.left,
+                top: a.top,
+                right: a.right,
+                bottom: a.bottom,
+            }),
         })
     }
 

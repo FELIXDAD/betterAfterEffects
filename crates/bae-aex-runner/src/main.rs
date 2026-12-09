@@ -242,7 +242,7 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, depth)
+                .bounds(&instance, &when, &values, input_rect, None, depth)
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -509,6 +509,9 @@ impl State {
                             },
                             &values,
                             input,
+                            // An empty output asks for all it can make.
+                            (frame.output.width() > 0 && frame.output.height() > 0)
+                                .then_some(frame.output),
                             frame.depth,
                         )
                         .map_err(|e| e.to_string())
