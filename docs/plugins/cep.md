@@ -25,7 +25,7 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 
   对不上的扩展不加载，面板里写明原因，比如哪个文件改过。这一步要读扩展的全部文件，在后台做，不拖慢启动；做完之前面板显示「正在检查扩展的签名…」。
 - 没签名或文件改过的扩展只在打开调试模式时加载：macOS 上 `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`，Windows 上把注册表 `HKEY_CURRENT_USER\Software\Adobe\CSXS.12` 的字符串值 `PlayerDebugMode` 设成 `1`。这和 AE 是同一个开关；打开时不做上面的检查。
-- 没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、签名不符、manifest.xml 读不了）。
+- 启动时日志写下扫描了哪些扩展文件夹、PlayerDebugMode 开没开、加载了哪些扩展；没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、签名不符、manifest.xml 读不了）。
 
 写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。`<UI><Type>` 是 `Panel`、`Modeless` 或 `ModalDialog` 的扩展是面板；没写 `<Menu>` 的只能由别的扩展用 `requestOpenExtension` 打开。`Custom` 和 `Invisible` 类型的扩展没有窗口，见下面的「后台扩展」。
 
@@ -63,9 +63,9 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64` |
 | `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto；CEP 也接受 file:，BAE 不接受，因为系统的「打开」会直接运行程序包）、`registerExtensionUnloadCallback`、`storeProxyCredentials`（WebView 用系统的代理设置，不需要） |
 
-读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
+和 AE 一样，页面读写文件、启动程序不受 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络** 限制：这个开关只管 ExtendScript（包括 `evalScript` 里的 `File` 写入），不管 CEP 自己的 `cep.fs`、`cep.process` 和 Node。
 
-manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身，同样经过上面的权限：
+manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身：
 
 | 模块 | 有的 |
 |---|---|

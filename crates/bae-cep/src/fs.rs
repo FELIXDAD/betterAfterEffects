@@ -52,20 +52,12 @@ fn answer(result: Result<Value, i32>) -> Value {
 }
 
 /// Runs `cep.fs.<op>` with `args` (`{path, data, encoding, from, to, mode}`).
-/// `may_write`: the Preferences permission.
-pub fn call(op: &str, args: &Value, may_write: bool) -> Value {
+pub fn call(op: &str, args: &Value) -> Value {
     let text = |key: &str| args.get(key).and_then(Value::as_str);
     let Some(path) = text("path").or_else(|| text("from")).map(Path::new) else {
         return answer(Err(err::INVALID_PARAMS));
     };
     let encoding = text("encoding").unwrap_or(UTF8);
-    let writes = matches!(
-        op,
-        "writeFile" | "makedir" | "rename" | "deleteFile" | "chmod"
-    );
-    if writes && !may_write {
-        return answer(Err(err::CANT_WRITE));
-    }
     let read = |e: io::Error| code(&e, false);
     let write = |e: io::Error| code(&e, true);
     answer(match op {
@@ -194,56 +186,44 @@ mod tests {
         let file = dir.path().join("子/a.txt");
         let path = |p: &Path| p.to_string_lossy().into_owned();
         let sub = path(&dir.path().join("子"));
-        assert_eq!(
-            call("makedir", &json!({"path": sub}), false)["err"],
-            err::CANT_WRITE
-        );
-        assert_eq!(
-            call("makedir", &json!({"path": sub}), true)["err"],
-            err::NO_ERROR
-        );
+        assert_eq!(call("makedir", &json!({"path": sub}))["err"], err::NO_ERROR);
         let write = json!({"path": path(&file), "data": "你好", "encoding": "UTF-8"});
-        assert_eq!(call("writeFile", &write, true)["err"], err::NO_ERROR);
-        let read = call("readFile", &json!({"path": path(&file)}), false);
+        assert_eq!(call("writeFile", &write)["err"], err::NO_ERROR);
+        let read = call("readFile", &json!({"path": path(&file)}));
         assert_eq!(read, json!({"err": 0, "data": "你好"}));
         let b64 = call(
             "readFile",
             &json!({"path": path(&file), "encoding": "Base64"}),
-            false,
         );
         assert_eq!(b64["data"], base64_encode("你好".as_bytes()));
         assert_eq!(
-            call("readdir", &json!({"path": sub}), false)["data"],
+            call("readdir", &json!({"path": sub}))["data"],
             json!(["a.txt"])
         );
-        let stat = call("stat", &json!({"path": path(&file)}), false);
+        let stat = call("stat", &json!({"path": path(&file)}));
         assert_eq!(
             (stat["data"]["isFile"].clone(), stat["data"]["size"].clone()),
             (json!(true), json!(6))
         );
-        let missing = call(
-            "readFile",
-            &json!({"path": path(&dir.path().join("x"))}),
-            false,
-        );
+        let missing = call("readFile", &json!({"path": path(&dir.path().join("x"))}));
         assert_eq!(missing["err"], err::NOT_FOUND);
         assert_eq!(
-            call("deleteFile", &json!({"path": sub}), true)["err"],
+            call("deleteFile", &json!({"path": sub}))["err"],
             err::NOT_FILE
         );
         let renamed = path(&dir.path().join("b.txt"));
         let rename = json!({"from": path(&file), "to": renamed});
-        assert_eq!(call("rename", &rename, true)["err"], err::NO_ERROR);
+        assert_eq!(call("rename", &rename)["err"], err::NO_ERROR);
         assert_eq!(
-            call("rename", &json!({"from": renamed, "to": renamed}), true)["err"],
+            call("rename", &json!({"from": renamed, "to": renamed}))["err"],
             err::FILE_EXISTS
         );
         assert_eq!(
-            call("deleteFile", &json!({"path": renamed}), true)["err"],
+            call("deleteFile", &json!({"path": renamed}))["err"],
             err::NO_ERROR
         );
         assert_eq!(
-            call("nope", &json!({"path": sub}), true)["err"],
+            call("nope", &json!({"path": sub}))["err"],
             err::INVALID_PARAMS
         );
     }

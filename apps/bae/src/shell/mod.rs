@@ -542,6 +542,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         cep_sessions: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
+    if let Some(discovery) = shell.app.resource::<Arc<crate::cep::Discovery>>() {
+        discovery.log();
+    }
     if global.smoke_test.is_none() {
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
@@ -1682,11 +1685,11 @@ impl Shell {
     /// The handler of CEP pages' synchronous calls, made once.
     #[cfg(any(target_os = "macos", windows))]
     fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
-        let (prefs, proxy) = (self.prefs.clone(), self.proxy.clone());
+        let proxy = self.proxy.clone();
         self.cep_host
             .get_or_insert_with(|| {
                 let proxy = std::sync::Mutex::new(proxy);
-                Arc::new(crate::cep::HostCalls::new(prefs, move || {
+                Arc::new(crate::cep::HostCalls::new(move || {
                     let proxy = proxy.lock().unwrap();
                     let _ = proxy.send_event(UserEvent::Repaint {
                         delay: Duration::ZERO,
