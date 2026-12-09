@@ -340,6 +340,9 @@ pub struct TimelinePanel {
     /// The work area bar, for tests.
     #[cfg(test)]
     pub(crate) last_work_area: Option<Rect>,
+    /// Each Scale / Size chain drawn (property, attribute, rect), for tests.
+    #[cfg(test)]
+    pub(crate) last_chains: Vec<(PrimPath, String, Rect)>,
     /// Where the last frame drew the markers (glyph centres), for tests.
     #[cfg(test)]
     pub(crate) last_markers: Vec<(PrimPath, Pos2)>,
@@ -1445,6 +1448,7 @@ impl TimelinePanel {
             self.last_modes.clear();
             self.last_in_out.clear();
             self.last_label.clear();
+            self.last_chains.clear();
             self.last_markers.clear();
             self.last_expr.clear();
             self.last_lang.clear();

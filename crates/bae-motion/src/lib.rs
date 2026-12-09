@@ -151,9 +151,10 @@ pub use import::{
 };
 pub use interpret::InterpretFootage;
 pub use keys::{
-    CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit, KeyRef,
-    KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys, SetAnimated, SetAt,
-    SetInterpolation, SetMany, ValueEdit, apply_key_edits, set_default_spatial_linear,
+    Constrain, CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit,
+    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys,
+    SetAnimated, SetAt, SetInterpolation, SetMany, ValueEdit, apply_key_edits,
+    set_default_spatial_linear,
 };
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
@@ -254,6 +255,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetAnimated),
         r.register(SetAt),
         r.register(SetMany),
+        r.register(Constrain),
         r.register(EaseKeys),
         r.register(SetInterpolation),
         r.register(MoveKeys),

@@ -85,6 +85,25 @@ pub fn static_value(view: &PrimView<'_>, attr: &str) -> Option<Value> {
     })
 }
 
+/// The flag of `attr`'s Constrain Proportions chain (`<attr>_unlinked`, AE's
+/// chain beside Scale and Size), when the prim has one.
+pub fn chain_attr(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let flag = format!("{attr}_unlinked");
+    let view = stage.prim(path)?;
+    attr_def(view.prim_type()?, &flag).map(|_| flag)
+}
+
+/// Whether `attr` keeps its proportions (its chain is on, AE's default).
+pub fn constrained(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
+    chain_attr(stage, path, attr).is_some_and(|flag| {
+        stage
+            .prim(path)
+            .and_then(|v| static_value(&v, &flag))
+            .and_then(|v| v.as_bool())
+            != Some(true)
+    })
+}
+
 /// The winning attribute opinion (value, keyframes, expression) of `attr`.
 pub fn attr_spec<'a>(stage: &'a Stage, path: &PrimPath, attr: &str) -> Option<&'a AttrSpec> {
     stage.prim(path)?.attr(attr)

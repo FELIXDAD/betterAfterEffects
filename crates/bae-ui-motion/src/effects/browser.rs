@@ -114,14 +114,11 @@ impl Options {
     }
 }
 
+/// The project's color depth as an effect capability bit.
 fn project_depth(stage: &bae_model::Stage) -> u8 {
-    let path = bae_model::PrimPath::new(bae_motion::project_settings::PROJECT).unwrap();
-    let depth = stage
-        .prim(&path)
-        .and_then(|v| bae_motion::query::static_value(&v, "bit_depth"));
-    match depth.as_ref().and_then(|v| v.as_str()) {
-        Some("8") => 1,
-        Some("32") => 4,
+    match bae_motion::project_settings::bit_depth(stage) {
+        8 => 1,
+        32 => 4,
         _ => 2,
     }
 }

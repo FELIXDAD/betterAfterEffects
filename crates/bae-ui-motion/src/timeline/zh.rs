@@ -2,6 +2,16 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Constrain Proportions (Option+Click sets all dimensions to the same value.)",
+        "约束比例（Option+单击将所有尺寸设置为相同的值。）",
+    ),
+    (
+        "Constrain Proportions (Alt+Click sets all dimensions to the same value.)",
+        "约束比例（Alt+单击将所有尺寸设置为相同的值。）",
+    ),
+    ("Start: {start}, End: {end}", "开始: {start}，结束: {end}"),
+    ("Work Area Duration: {d}", "工作区域持续时间: {d}"),
     ("Show Cache Indicators", "显示缓存指示器"),
     ("Rectified Audio Waveforms", "调整的音频波形"),
     ("Enable Auto-keyframe", "启用自动关键帧"),

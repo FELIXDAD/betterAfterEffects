@@ -702,3 +702,60 @@ fn alt_click_solo_solos_only_that_layer_in_one_step() {
     h.undo();
     assert_eq!(solo(&h), [true, true, false]);
 }
+
+/// AE's Constrain Proportions chain beside Scale: on by default (Scale
+/// scales proportionally); a click turns it off (one undo step), then X
+/// changes alone; Alt/Opt-click turns it on with Y = X (a 2D layer's Z
+/// stays); on a 3D layer Z follows too.
+#[test]
+fn scale_chain_toggles_and_alt_click_matches_dimensions() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let mut tl = h.bars();
+    h.session().lock().reveal.insert(
+        layer.clone(),
+        crate::session::Reveal::Attrs(vec!["transform:scale".into()]),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let chain = |tl: &TimelinePanel| {
+        tl.last_chains
+            .iter()
+            .find(|(p, a, _)| *p == layer && a == "transform:scale")
+            .map(|(.., r)| r.center())
+            .expect("Scale's chain")
+    };
+    let on = |h: &H| query::constrained(&h.stage, &layer, "transform:scale");
+    let scale = |h: &H| query::static_value(&h.stage.prim(&layer).unwrap(), "transform:scale");
+    assert!(on(&h), "AE's default");
+    let at = chain(&tl);
+    let r = h.click(&mut tl, at, Modifiers::NONE);
+    h.apply(&r);
+    assert!(!on(&h));
+    assert_eq!(h.stage.undo_label(&h.author), Some("Constrain Proportions"));
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "transform:scale", "value": Value::Vec3([50.0, 80.0, 100.0])}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let r = h.click(&mut tl, at, Modifiers::ALT);
+    h.apply(&r);
+    assert!(on(&h));
+    assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 100.0])));
+    h.undo();
+    assert!(!on(&h));
+    assert_eq!(
+        scale(&h),
+        Some(Value::Vec3([50.0, 80.0, 100.0])),
+        "one undo step"
+    );
+    // 3D: Z follows.
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let at = chain(&tl);
+    let r = h.click(&mut tl, at, Modifiers::ALT);
+    h.apply(&r);
+    assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 50.0])));
+}

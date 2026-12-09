@@ -193,7 +193,7 @@ pub fn message_lines(stage: &Stage, session: &crate::session::Session) -> Vec<St
         && let Some((layers, note)) = &session.info.note
         && *layers == session.selected_layers
     {
-        return vec![note.clone()];
+        return note.lines().map(str::to_owned).collect();
     }
     if let Some((layer, p, d)) = &session.info.moved
         && session.selected_layers.contains(layer)

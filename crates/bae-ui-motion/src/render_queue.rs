@@ -1418,6 +1418,7 @@ pub(crate) fn render_job(
             .resolution
             .resolve(crate::viewer::comp_resolution(stage, &job.comp)),
         purpose: RenderPurpose::Final,
+        depth: crate::project::render_depth(stage),
         ..RenderRequest::default()
     };
     let destinations = job

@@ -392,8 +392,8 @@ pub struct KeyPreview {
     pub committed: Option<(u64, Instant)>,
 }
 
-/// Copied keyframes, or values of properties without keyframes, of one
-/// layer's properties (AE copies from one layer at a time).
+/// Copied keyframes (of one or more layers), or values of one layer's
+/// properties without keyframes.
 #[derive(Clone, Debug)]
 pub struct KeyClipboard {
     pub props: Vec<CopiedProp>,
@@ -405,6 +405,9 @@ pub struct KeyClipboard {
 /// One property's part of a [`KeyClipboard`].
 #[derive(Clone, Debug)]
 pub struct CopiedProp {
+    /// Which copied layer it is from, in selection order: Paste puts the
+    /// first copied layer's keys on the first selected layer, and so on (AE).
+    pub layer: usize,
     /// The property's prim relative to its layer (`""`: the layer itself,
     /// `effects/Blur`).
     pub rel: String,

@@ -333,6 +333,16 @@ fn in_out_and_work_area_shortcuts() {
     h.apply(&r);
     let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
     assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // A click shows the work area in the Info panel (AE 26.2's wording).
+    let s = h.session();
+    let lines = crate::ae_panels::info::message_lines(&h.stage, &s.lock());
+    assert_eq!(
+        lines,
+        [
+            "Start: 0:00:03:00, End: 0:00:06:29",
+            "Work Area Duration: 0:00:04:00"
+        ]
+    );
 }
 
 /// #769: Freeze Frame at 2:03 with Time Remapping on shows 0:00:02:03 in the
