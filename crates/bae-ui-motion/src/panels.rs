@@ -488,6 +488,32 @@ impl Panel for EffectControlsPanel {
             }
             return true;
         }
+        // Cmd+`: the selected effects open with all their groups and
+        // twirled rows, or all close (AE 26.2).
+        if action.id == ids::TWIRL
+            && let Some(layer) = self.layer(cx.stage, &session)
+            && let Some(registries) = crate::effects::registries(cx.resources)
+        {
+            let selected = session.lock().selected_effects.clone();
+            let defs: Vec<_> = bae_motion::effect::effects_of(cx.stage, &layer)
+                .into_iter()
+                .filter(|e| selected.contains(e))
+                .filter_map(|e| {
+                    let prim = cx.stage.prim(&e)?;
+                    let name = bae_motion::query::static_value(&prim, "match_name")?;
+                    let def = registries.def(name.as_str()?)?;
+                    Some((e, def))
+                })
+                .collect();
+            // The top selected effect decides: open, everything closes.
+            if let Some((top, _)) = defs.first() {
+                let open = !self.controls.is_open(top);
+                for (e, def) in &defs {
+                    self.controls.twirl_all(e, def, open);
+                }
+                return true;
+            }
+        }
         // Select All here: all of the layer's effects (AE 26.2).
         if action.id == ids::SELECT_ALL
             && let Some(layer) = self.layer(cx.stage, &session)
