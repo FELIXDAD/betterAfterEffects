@@ -23,7 +23,7 @@ use crate::parser::SyntaxError;
 pub type Reg = u16;
 
 /// Where a variable lives.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Slot {
     Reg(Reg),
     /// Environment slot `index`, `depth` environments out.
@@ -36,7 +36,7 @@ pub enum Slot {
     Dynamic(Atom),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Op {
     Undefined(Reg),
     Null(Reg),
@@ -201,6 +201,9 @@ pub struct Code {
     pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
     /// Host code ([`Script::host`]).
     pub host: bool,
+    /// Entering it only fills registers: no activation, environment,
+    /// `arguments` or nested declarations (the VM's fast call).
+    pub plain: bool,
 }
 
 /// A regular expression literal, compiled the first time it runs.
@@ -708,6 +711,7 @@ fn compile_function(
             callee: None,
             param_count: f.params.len() as u16,
             cache: Box::new([]),
+            plain: false,
             line: f.line,
             is_script,
             is_eval,
@@ -865,6 +869,15 @@ fn compile_function(
     c.code.cache = (0..c.code.ops.len())
         .map(|_| std::cell::Cell::new(u32::MAX))
         .collect();
+    let code = &c.code;
+    c.code.plain = !code.dynamic
+        && !code.is_script
+        && !code.is_eval
+        && code.env_names.is_empty()
+        && code.arguments.is_none()
+        && code.declared.is_empty()
+        && code.params.iter().all(|s| matches!(s, Slot::Reg(_)))
+        && code.callee.is_none_or(|s| matches!(s, Slot::Reg(_)));
     Ok(Rc::new(c.code))
 }
 

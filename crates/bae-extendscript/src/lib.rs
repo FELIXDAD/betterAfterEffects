@@ -262,3 +262,18 @@ fn with_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }
+
+/// Local only (temporary): the ops of `source` and its functions.
+pub fn zz_disassemble(source: &str) -> String {
+    let script = parser::parse(source).unwrap();
+    let mut atoms = heap::Atoms::default();
+    let code = compile::compile_script(&script, &mut atoms).unwrap();
+    fn dump(c: &compile::Code, out: &mut String, depth: usize) {
+        out.push_str(&format!("{}-- code regs {} consts {:?}\n", "  ".repeat(depth), c.registers, c.consts));
+        for (i, op) in c.ops.iter().enumerate() { out.push_str(&format!("{}{i:3} {op:?}\n", "  ".repeat(depth))); }
+        for f in &c.functions { dump(f, out, depth + 1); }
+    }
+    let mut out = format!("size Op {} Value {}\n", std::mem::size_of::<compile::Op>(), std::mem::size_of::<heap::Value>());
+    dump(&code, &mut out, 0);
+    out
+}

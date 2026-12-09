@@ -45,7 +45,7 @@ impl JsString {
 pub struct Obj(pub(crate) u32);
 
 /// An interned property name.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Atom(pub(crate) u32);
 
 #[derive(Clone)]

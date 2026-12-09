@@ -2323,12 +2323,21 @@ impl Vm {
                         }
                     }
                     let r = match (&reg!(a), &reg!(b)) {
-                        (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
-                            Value::Number(x + y)
-                        }
-                        (Value::Number(x), Value::Number(y)) if op == BinaryOp::Lt => {
-                            Value::Bool(x < y)
-                        }
+                        (&Value::Number(x), &Value::Number(y)) => match op {
+                            BinaryOp::Add => Value::Number(x + y),
+                            BinaryOp::Sub => Value::Number(x - y),
+                            BinaryOp::Mul => Value::Number(x * y),
+                            BinaryOp::Div => Value::Number(x / y),
+                            // Rust's float remainder is ECMAScript's %.
+                            BinaryOp::Mod => Value::Number(x % y),
+                            BinaryOp::Lt => Value::Bool(x < y),
+                            BinaryOp::Le => Value::Bool(x <= y),
+                            BinaryOp::Gt => Value::Bool(x > y),
+                            BinaryOp::Ge => Value::Bool(x >= y),
+                            BinaryOp::Eq | BinaryOp::StrictEq => Value::Bool(x == y),
+                            BinaryOp::Ne | BinaryOp::StrictNe => Value::Bool(x != y),
+                            _ => self.binary(op, &Value::Number(x), &Value::Number(y))?,
+                        },
                         _ => {
                             let (x, y) = (reg!(a).clone(), reg!(b).clone());
                             self.binary(op, &x, &y)?
@@ -2387,6 +2396,57 @@ impl Vm {
                     let this_v = reg!(this).clone();
                     // A script function takes its arguments straight from
                     // these registers.
+                    if let Value::Object(o) = f
+                        && let Kind::Closure { code: callee, env } = &self.heap.get(o).kind
+                        && callee.plain
+                    {
+                        // A plain function only needs its registers filled.
+                        let (callee, env) = (callee.clone(), *env);
+                        if self.frames.len() >= MAX_FRAMES {
+                            return self.throw(ErrorKind::Internal, "Stack overrun");
+                        }
+                        let this = match this_v {
+                            Value::Undefined | Value::Null | Value::Hole => {
+                                Value::Object(self.realm.global)
+                            }
+                            Value::Object(_) => this_v,
+                            other => Value::Object(self.to_object(&other)?),
+                        };
+                        let at = self.stack.len();
+                        self.stack
+                            .resize(at + callee.registers as usize, Value::Undefined);
+                        for &(r, n) in &callee.consts {
+                            self.stack[at + r as usize] = Value::Number(n);
+                        }
+                        for (i, slot) in callee.params.iter().take(argc as usize).enumerate() {
+                            if let Slot::Reg(r) = *slot
+                                && r != u16::MAX
+                            {
+                                let v = reg!(args as usize + i).clone();
+                                self.stack[at + r as usize] = v;
+                            }
+                        }
+                        if let Some(Slot::Reg(r)) = callee.callee {
+                            self.stack[at + r as usize] = Value::Object(o);
+                        }
+                        let global = self.realm.global;
+                        self.frames.last_mut().unwrap().pc = pc;
+                        self.frames.push(Frame {
+                            code: callee,
+                            pc: 0,
+                            base: at,
+                            this,
+                            scope: env,
+                            callee: Some(o),
+                            variables: global,
+                            construct: false,
+                            dst: Some(base + dst as usize),
+                            entry: false,
+                        });
+                        self.pc = 0;
+                        switch_frame!();
+                        continue;
+                    }
                     if let Value::Object(o) = f
                         && let Kind::Closure { .. } = self.heap.get(o).kind
                     {

@@ -20,7 +20,7 @@ pub type Name = Arc<str>;
 /// A whole script: its statements and the preprocessor directives
 /// (`#include`, `#targetengine` …) in source order.
 #[derive(Clone, Default, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Script {
     pub body: Vec<Stmt>,
     pub directives: Vec<Directive>,
@@ -32,7 +32,7 @@ pub struct Script {
 
 /// A preprocessor directive: `#name argument` or `//@name argument`.
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Directive {
     pub name: String,
     /// The argument, without the quotes when it was quoted.
@@ -42,7 +42,7 @@ pub struct Directive {
 
 /// A function: a declaration, an expression or a script's body.
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Function {
     pub name: Option<Name>,
     pub params: Vec<Name>,
@@ -54,14 +54,14 @@ pub struct Function {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Stmt {
     pub line: u32,
     pub kind: StmtKind,
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum StmtKind {
     Empty,
     Expr(Expr),
@@ -125,7 +125,7 @@ pub enum StmtKind {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum ForInit {
     Var {
         constant: bool,
@@ -135,7 +135,7 @@ pub enum ForInit {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum ForInTarget {
     /// `for (var x in …)`, with the initializer ES3 allows.
     Var(Name, Option<Expr>),
@@ -144,7 +144,7 @@ pub enum ForInTarget {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Case {
     /// `None` for `default`.
     pub test: Option<Expr>,
@@ -153,7 +153,7 @@ pub struct Case {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub struct Catch {
     pub param: Name,
     /// `catch (e if condition)`.
@@ -162,7 +162,7 @@ pub struct Catch {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum Lit {
     Undefined,
     Null,
@@ -172,7 +172,7 @@ pub enum Lit {
 }
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum Expr {
     Lit(Lit),
     Name(Name),
@@ -219,7 +219,7 @@ pub enum Expr {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum UnaryOp {
     Neg,
     Plus,
@@ -231,7 +231,7 @@ pub enum UnaryOp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -257,7 +257,7 @@ pub enum BinaryOp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Debug)]
 pub enum LogicalOp {
     And,
     Or,
