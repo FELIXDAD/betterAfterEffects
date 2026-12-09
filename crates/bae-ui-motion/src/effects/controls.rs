@@ -1177,6 +1177,9 @@ fn value_control(
             } else {
                 2
             };
+            if matches!(param.kind, ParamKind::Point | ParamKind::Point3d) {
+                point_button(ui, cx, effect, param.id, label);
+            }
             common::value_editor(ui, id, "param", &v, dims, label, expression)
         }
         ParamKind::Layer => {
@@ -1207,6 +1210,34 @@ fn value_control(
         }
         ParamKind::GroupStart | ParamKind::GroupEnd | ParamKind::Display => Edit::None,
     }
+}
+
+/// A Point parameter's crosshair button (AE): on, the next click in the
+/// Composition panel places the point; clicked again, it is off.
+fn point_button(ui: &mut Ui, cx: &PanelContext<'_>, effect: &PrimPath, id: u32, label: &str) {
+    let session = common::session(cx.resources);
+    let on = session
+        .lock()
+        .point_pick
+        .as_ref()
+        .is_some_and(|(e, i)| e == effect && *i == id);
+    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, ROW_H), Sense::click());
+    let resp = resp.labeled_toggle(egui::WidgetType::Button, label, on);
+    let ink = if on || resp.hovered() {
+        color::ACCENT
+    } else {
+        color::TEXT
+    };
+    bae_ui::icons::paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), vec2(13.0, 13.0)),
+        bae_ui::icons::Icon::EffectPoint,
+        ink,
+    );
+    if resp.clicked() {
+        session.lock().point_pick = (!on).then(|| (effect.clone(), id));
+    }
+    ui.add_space(9.0);
 }
 
 /// An effect's text parameter: previewed while typing, one command on Enter
