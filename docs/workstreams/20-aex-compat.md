@@ -147,6 +147,12 @@
     - 预读的帧不知道图层在那一刻的矩阵：插件要问就报错，这个插件从此不再预读。
     - runner 池的大小 = min(核数/2, 内存GB/8, 4)，在途帧（输入加输出）不超过内存的 1/16。本机（10 核、16 GB）是 2 个。
     - 4K 导出 20 帧（release，本机，2 个 runner）：每帧 40 ms 的测试插件 8/16/32 bpc 从 1569/1476/1829 ms 降到 828/848/1125 ms；SDK_Noise（每帧约 7 ms）从 782/729/1196 ms 降到 624/761/1123 ms。没有帧被丢弃。预读的帧和单独渲染的同一帧逐像素一致（关键帧动画的 Fill 加 Slow Copy）。
+- [x] FMT 原生插件（2026-12-09）：
+  - 插件参数有 AE 的 match name：`<效果 match name>-<四位参数 id>`（C 的 `%04d`，负数是 `-042`），例如 `com.rimlight.glyph-flow-0006`。脚本按 match name 能找到参数，导出 .aep 也用得上。
+  - AEGP Compute Cache Suite：Swarm Builder 在 GLOBAL_SETUP 里注册缓存类，以前因此载入失败。
+    - 值按插件的 generate_key 对号，没有才调用 compute（在锁外算，算的时候也能用缓存）。
+    - CheckoutCached 没有就报 A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING。
+    - 收据持有值，交回后可以回收。超过 512 MiB 删掉最旧的、没人持有的值。注销类时全部删掉。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
