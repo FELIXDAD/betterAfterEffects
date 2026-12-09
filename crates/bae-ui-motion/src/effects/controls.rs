@@ -43,10 +43,108 @@ impl ControlsState {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn is_open(&self, effect: &PrimPath) -> bool {
         !self.collapsed.contains(effect.as_str())
     }
+
+    /// Opens or closes `effect` with all its groups and twirled rows (AE:
+    /// Cmd+` on the selected effects, Cmd-clicking the effect's twirl).
+    pub(crate) fn twirl_all(&mut self, effect: &PrimPath, def: &EffectDef, open: bool) {
+        self.set_open(effect, open);
+        self.twirl_params(effect, def, &def.params, open);
+    }
+
+    /// Opens or closes the group at `def.params[index]` with everything in
+    /// it (AE: Cmd-clicking the group's twirl).
+    pub(crate) fn twirl_group(
+        &mut self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        index: usize,
+        open: bool,
+    ) {
+        self.twirl_params(effect, def, group_tree(&def.params, index), open);
+    }
+
+    /// Whether the group `group` shows its contents (AE's START_COLLAPSED
+    /// groups open only when twirled).
+    pub(crate) fn group_open(&self, effect: &PrimPath, group: &EffectParamDef) -> bool {
+        group.flags.collapsed == self.toggled_groups.contains(&param_key(effect, group))
+    }
+
+    /// Whether `param`'s row is twirled open (its slider, dial or area shown).
+    pub(crate) fn row_open(
+        &self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        param: &EffectParamDef,
+    ) -> bool {
+        row_twirl(def, param)
+            .is_some_and(|default| default != self.open_params.contains(&param_key(effect, param)))
+    }
+
+    /// Opens or closes every group and twirled row in `params`.
+    fn twirl_params(
+        &mut self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        params: &[EffectParamDef],
+        open: bool,
+    ) {
+        for p in params {
+            // Both sets hold what is twirled away from its default.
+            let (toggled, default) = if matches!(p.kind, ParamKind::GroupStart) {
+                (&mut self.toggled_groups, !p.flags.collapsed)
+            } else if let Some(default) = row_twirl(def, p) {
+                (&mut self.open_params, default)
+            } else {
+                continue;
+            };
+            let key = param_key(effect, p);
+            if open == default {
+                toggled.remove(&key);
+            } else {
+                toggled.insert(key);
+            }
+        }
+    }
+}
+
+fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
+    format!("{effect}#{}", param.id)
+}
+
+/// Whether `param`'s row has a twirl, and then whether it starts open:
+/// sliders and angles show their slider or dial when twirled, Lumetri's
+/// custom areas start open unless collapsed.
+fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
+    if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
+        Some(!param.flags.collapsed)
+    } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The group starting at `params[start]` with everything inside it, up to
+/// its end.
+fn group_tree(params: &[EffectParamDef], start: usize) -> &[EffectParamDef] {
+    let mut depth = 0usize;
+    for (i, p) in params.iter().enumerate().skip(start + 1) {
+        match p.kind {
+            ParamKind::GroupStart => depth += 1,
+            ParamKind::GroupEnd if depth == 0 => return &params[start..i],
+            ParamKind::GroupEnd => depth -= 1,
+            _ => {}
+        }
+    }
+    &params[start..]
+}
+
+/// AE: Cmd-clicking a twirl opens or closes everything under it as well.
+fn recursive_click(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command)
 }
 
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
@@ -239,10 +337,9 @@ fn header(
             goto(ui, left + 3.0);
             let mut open = !state.collapsed.contains(effect.as_str());
             if widgets::disclosure(ui, &mut open).clicked() {
-                if open {
-                    state.collapsed.remove(effect.as_str());
-                } else {
-                    state.collapsed.insert(effect.as_str().to_owned());
+                match def {
+                    Some(def) if recursive_click(ui) => state.twirl_all(effect, def, open),
+                    _ => state.set_open(effect, open),
                 }
             }
             // The fx box is the effect's on/off switch (AE: 14 pt, one point
@@ -401,7 +498,7 @@ fn params(
     let mut depth = 1usize;
     // Depth at which a closed group hides its contents.
     let mut hidden_from: Option<usize> = None;
-    for param in &def.params {
+    for (index, param) in def.params.iter().enumerate() {
         match param.kind {
             ParamKind::GroupEnd => {
                 depth = depth.saturating_sub(1).max(1);
@@ -412,15 +509,15 @@ fn params(
             }
             ParamKind::GroupStart => {
                 if hidden_from.is_none() && !param.flags.hidden {
-                    let key = format!("{effect}#{}", param.id);
-                    // AE's START_COLLAPSED groups open only when twirled.
-                    let mut open = param.flags.collapsed == state.toggled_groups.contains(&key);
+                    let mut open = state.group_open(effect, param);
                     ae_row(ui, |ui, left| {
                         goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
-                        if widgets::disclosure(ui, &mut open).clicked()
-                            && !state.toggled_groups.remove(&key)
-                        {
-                            state.toggled_groups.insert(key.clone());
+                        if widgets::disclosure(ui, &mut open).clicked() {
+                            if recursive_click(ui) {
+                                state.twirl_group(effect, def, index, open);
+                            } else {
+                                state.twirl_params(effect, def, std::slice::from_ref(param), open);
+                            }
                         }
                         // AE: a group's name follows its twirl.
                         goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
@@ -548,7 +645,6 @@ fn param_row(
             let layer = super::layer_of(effect)?;
             bae_motion::effect::instance_default(stage, &layer, param)
         });
-    let key = format!("{effect}#{}", param.id);
     // A layer's source menu (Source, Masks, Effects & Masks): its id, the
     // chosen option and the options.
     let source_menu = matches!(param.kind, ParamKind::Layer)
@@ -572,18 +668,17 @@ fn param_row(
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let area = lumetri && super::lumetri_ui::has_area(param.id);
-    let twirl = area || matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
-    // Slider rows start closed; custom areas start open unless collapsed.
-    let open_now = (area && !param.flags.collapsed) != state.open_params.contains(&key);
+    let twirl = row_twirl(def, param);
+    let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
     let row = ae_row(ui, |ui, left| {
         let x = left + STEP * depth.saturating_sub(1) as f32;
-        if twirl {
+        if twirl.is_some() {
             goto(ui, x + 18.0);
             let mut open = open_now;
-            if widgets::disclosure(ui, &mut open).clicked() && !state.open_params.remove(&key) {
-                state.open_params.insert(key.clone());
+            if widgets::disclosure(ui, &mut open).clicked() {
+                state.twirl_params(effect, def, std::slice::from_ref(param), open);
             }
         }
         // AE's layer and mask popups have no stopwatch.
@@ -606,7 +701,11 @@ fn param_row(
         goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
             let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
-            let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+            let (r, name) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+            // AE: double-clicking a property name reveals it in the Timeline.
+            if bae_ui::clicks::double_clicked(&name) {
+                crate::essential_graphics::reveal(cx, session, effect, &attr);
+            }
             widgets::clipped_text(
                 ui.painter(),
                 pos2(r.left(), r.center().y),
@@ -808,7 +907,7 @@ fn param_row(
         }
         return;
     }
-    if twirl && state.open_params.contains(&key) {
+    if open_now {
         ae_row(ui, |ui, left| {
             goto(ui, left + VALUE_X);
             if let Some(e) = expanded_control(ui, param, value.as_ref()) {
@@ -998,7 +1097,7 @@ fn value_control(
             }
         }
         ParamKind::Popup { .. } => {
-            let options = super::option_labels(&def.match_name, param);
+            let options = super::popup_items(cx.stage, effect, def, param);
             let lut = (def.match_name == "ADBE Lumetri")
                 .then(|| bae_effects::LumetriLut::from_menu(param.id))
                 .flatten();

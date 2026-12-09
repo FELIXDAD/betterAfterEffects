@@ -35,6 +35,9 @@ use crate::session::SharedSession;
 pub const APPLY: &str = "motion.effect.apply";
 /// Action: Effect ▸ Last Effect (apply the last applied effect again).
 pub const LAST_EFFECT: &str = "motion.effect.last_effect";
+/// Action: Apply Recently Used Animation Preset (AE: Cmd+Opt+Shift+F, the
+/// newest of Animation ▸ Recent Animation Presets).
+pub const LAST_PRESET: &str = "motion.anim.recent_animation_preset";
 /// Action: Effect ▸ Remove All (every effect of the selected layers).
 pub const REMOVE_ALL: &str = "motion.effect.remove_all";
 
@@ -232,6 +235,37 @@ pub(crate) fn option_labels(match_name: &str, param: &EffectParamDef) -> Vec<Str
         return zh.clone();
     }
     options.iter().map(|o| i18n::tr(o).to_owned()).collect()
+}
+
+/// The items of the popup `param` of the effect `prim`: a Dropdown Menu
+/// Control's own (`menu_items`, a JSON list written by scripts'
+/// setPropertyParameters and the .aep reader), else the definition's.
+pub(crate) fn popup_items(
+    stage: &Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    param: &EffectParamDef,
+) -> Vec<String> {
+    if def.match_name == "ADBE Dropdown Control"
+        && param.id == 1
+        && let Some(items) = stage
+            .prim(effect)
+            .and_then(|p| bae_motion::query::static_value(&p, "menu_items"))
+        && let Some(items) = items.as_str().and_then(|s| serde_json::from_str(s).ok())
+    {
+        return items;
+    }
+    option_labels(&def.match_name, param)
+}
+
+/// The items of `attr` when it is a popup of the effect `effect` (the
+/// Timeline's dropdown).
+pub(crate) fn popup_of(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<Vec<String>> {
+    let match_name = bae_motion::query::static_value(&stage.prim(effect)?, "match_name")?;
+    let def = global()?.def(match_name.as_str()?)?;
+    let param = def.param(bae_model::effect::param_id(attr)?)?;
+    matches!(param.kind, bae_model::effect::ParamKind::Popup { .. })
+        .then(|| popup_items(stage, effect, &def, param))
 }
 
 /// The layer an effect instance belongs to.
@@ -455,6 +489,7 @@ pub(crate) fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
 pub(crate) const ACTIONS: &[(&str, &str)] = &[
     (APPLY, "Apply Effect"),
     (LAST_EFFECT, "Last Effect"),
+    (LAST_PRESET, "Apply Recently Used Animation Preset"),
     (REMOVE_ALL, "Remove All"),
 ];
 
@@ -466,6 +501,7 @@ impl ActionHandler for EffectActions {
         vec![
             APPLY.into(),
             LAST_EFFECT.into(),
+            LAST_PRESET.into(),
             REMOVE_ALL.into(),
             lut::BROWSE.into(),
         ]
@@ -492,6 +528,13 @@ impl ActionHandler for EffectActions {
                 let last = common::session(cx.resources).lock().last_effect.clone();
                 if let Some(m) = last {
                     apply(cx, &layers, &m);
+                }
+                true
+            }
+            LAST_PRESET => {
+                let last = common::session(cx.resources).lock().last_preset.clone();
+                if let Some(effects) = last {
+                    crate::presets::apply_to_layers(cx, &layers, &effects);
                 }
                 true
             }
