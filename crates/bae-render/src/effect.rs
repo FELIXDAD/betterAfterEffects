@@ -216,7 +216,9 @@ impl LayerKind {
         use crate::input::LayerContent;
         match content {
             LayerContent::Custom(c) if c.provider == crate::anim::TEXT_PROVIDER => LayerKind::Text,
-            LayerContent::Custom(c) if c.provider == crate::anim::SHAPE_PROVIDER => LayerKind::Shape,
+            LayerContent::Custom(c) if c.provider == crate::anim::SHAPE_PROVIDER => {
+                LayerKind::Shape
+            }
             LayerContent::Model(_) | LayerContent::Mesh(_) => LayerKind::Model,
             _ => LayerKind::Av,
         }
