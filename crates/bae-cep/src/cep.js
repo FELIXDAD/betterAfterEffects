@@ -171,7 +171,7 @@
     waitfor: function (pid) {
       return host("process/waitfor", { pid: pid });
     },
-    writeStdin: function (pid, data) {
+    stdin: function (pid, data) {
       return host("process/stdin", { pid: pid, data: String(data) });
     },
     getWorkingDirectory: function () {
@@ -425,7 +425,7 @@
     child.stderr = emitter();
     child.stdin = {
       write: function (data) {
-        cep.process.writeStdin(pid, data);
+        cep.process.stdin(pid, data);
       },
       end: function () {},
     };

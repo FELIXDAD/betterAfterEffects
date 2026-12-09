@@ -59,7 +59,7 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | 接口 | 说明 |
 |---|---|
 | `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
-| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`writeStdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
+| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`stdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
 | `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto）、`registerExtensionUnloadCallback` |
 
 读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
