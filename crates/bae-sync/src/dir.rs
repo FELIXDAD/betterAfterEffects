@@ -120,6 +120,17 @@ pub struct DirConfig {
     /// hub), never on the UI thread, but on a slow SMB share one poll can
     /// still take a second or two.
     pub cleanup_budget: Duration,
+    /// This client was linked to the folder before (a reconnect, set by
+    /// [`crate::Connection`]): [`DirTransport::open`] and
+    /// [`DirTransport::open_read_only`] then require `updates/` to be there
+    /// already instead of creating it, and a read-only link checks it on
+    /// every poll like a writable one. Without it, a folder that went away
+    /// and left an empty directory in its place (the mount point of a NAS
+    /// share unmounted on Linux) would be joined as a new, empty project
+    /// folder: online, synced, every edit written only to the local disk
+    /// (spec 4.4, 7.4). `false` (the default): the first join, which creates
+    /// `updates/` and `presence/` in an existing project directory.
+    pub rejoin: bool,
 }
 
 impl DirConfig {
@@ -140,6 +151,7 @@ impl Default for DirConfig {
             absorb_departed: true,
             absorb_per_pass: 1,
             cleanup_budget: Duration::from_millis(50),
+            rejoin: false,
         }
     }
 }
@@ -356,6 +368,10 @@ pub struct DirTransport {
     config: DirConfig,
     /// Held while attached (one session per client ID). `None`: read-only.
     lock: Option<File>,
+    /// Read-only: `updates/` was there when the folder was opened (or
+    /// `DirConfig::rejoin`), so [`check_folder`](Self::check_folder) requires
+    /// it, not just the project directory. Always set when writable.
+    has_updates: bool,
     own: BTreeMap<DocKey, OwnLog>,
     sources: BTreeMap<PathBuf, Source>,
     /// Union of the versions of everything read from or written to the folder.
@@ -414,6 +430,12 @@ impl DirTransport {
     /// systems without locking are accepted as they are. With the lock held,
     /// removes the temporary files a dead earlier session with this ID left.
     ///
+    /// Creates `updates/` and `presence/` in the project directory if they
+    /// are not there yet, never the project directory itself. With
+    /// [`DirConfig::rejoin`] `updates/` must be there already: a folder
+    /// without it fails with [`SyncError::Io`] of kind `NotFound`, and
+    /// nothing is created (spec 7.4).
+    ///
     /// Blocks: besides creating directories on the share, a lock that is held
     /// is retried for up to 2 seconds before `ClientIdInUse` (another client's
     /// cleanup pass holds it for a moment while it deletes one of our files,
@@ -429,9 +451,12 @@ impl DirTransport {
             return Err(SyncError::NotADirectory(root));
         }
         let updates = root.join(UPDATES);
-        fs::create_dir_all(&updates).map_err(SyncError::io(&updates))?;
-        let presence = root.join(PRESENCE);
-        fs::create_dir_all(&presence).map_err(SyncError::io(&presence))?;
+        if config.rejoin {
+            require_dir(&updates)?;
+        } else {
+            make_dir(&updates)?;
+        }
+        make_dir(&root.join(PRESENCE))?;
         let (lock, locked) = lock_client(&updates.join(format!("{client}.{LOCK_EXT}")), &client)?;
         Ok(Self::new(root, client, config, Some(lock), locked))
     }
@@ -448,6 +473,11 @@ impl DirTransport {
     /// taken, and there is no cleanup of departed clients' files (§4.7: no
     /// compaction, no absorbing, nothing deleted, not even stale presence
     /// files). Run the session without [`crate::SessionConfig::send_data`].
+    ///
+    /// A folder with no `updates/` yet is joined (nobody wrote to it yet),
+    /// except with [`DirConfig::rejoin`]: then it fails like
+    /// [`open`](Self::open). If `updates/` is there, later polls require it
+    /// ([`check_folder`](Self::check_folder)).
     pub fn open_read_only(
         project: impl AsRef<Path>,
         client: ClientId,
@@ -457,7 +487,16 @@ impl DirTransport {
         if !root.is_dir() {
             return Err(SyncError::NotADirectory(root));
         }
-        Ok(Self::new(root, client, config, None, false))
+        let updates = root.join(UPDATES);
+        let has_updates = if config.rejoin {
+            require_dir(&updates)?;
+            true
+        } else {
+            updates.is_dir()
+        };
+        let mut t = Self::new(root, client, config, None, false);
+        t.has_updates = has_updates;
+        Ok(t)
     }
 
     /// Whether `client` may write in the `updates/` folder of `project`:
@@ -534,6 +573,7 @@ impl DirTransport {
             root,
             client,
             config,
+            has_updates: lock.is_some(),
             lock,
             own: BTreeMap::new(),
             sources: BTreeMap::new(),
@@ -604,6 +644,13 @@ impl DirTransport {
         self.lock.is_none()
     }
 
+    /// The folder had `updates/` when it was opened (always, when writable):
+    /// a later open of it by the same connection is a
+    /// [`DirConfig::rejoin`].
+    pub fn has_updates(&self) -> bool {
+        self.has_updates
+    }
+
     pub fn client(&self) -> &ClientId {
         &self.client
     }
@@ -648,6 +695,22 @@ impl DirTransport {
         self.root.join(UPDATES).join(doc.as_str())
     }
 
+    /// Create the directory of `doc`'s logs where it is missing, one level at
+    /// a time below `updates/` (`anim/shot010`: `updates/anim`, then
+    /// `updates/anim/shot010`), and never `updates/` or the project
+    /// directory: a folder that went away (a NAS share unmounted) is not
+    /// recreated on the local disk with our log in it, where nobody reads it
+    /// and where it would keep the real folder from coming back. A missing
+    /// `updates/` fails the write with `NotFound` (spec 4.3, 4.4).
+    fn make_doc_dir(&self, doc: &DocKey) -> Result<PathBuf, SyncError> {
+        let mut dir = self.root.join(UPDATES);
+        for part in doc.as_str().split('/') {
+            dir.push(part);
+            make_dir(&dir)?;
+        }
+        Ok(dir)
+    }
+
     #[cfg(feature = "watch")]
     fn start_watcher(&mut self) {
         use notify::{RecursiveMode, Watcher};
@@ -682,20 +745,17 @@ impl DirTransport {
     /// The folder is there: one that is gone (a NAS share unmounted, a
     /// drive pulled out) or cannot be read fails the link instead of
     /// reading as empty, so the connection goes offline, retries, and
-    /// catches up once the folder is back (spec 4.4, 7.4).
+    /// catches up once the folder is back (spec 4.4, 7.4). What is checked
+    /// is `updates/` (the project directory only for a folder opened
+    /// read-only before anyone wrote to it): an empty directory left in the
+    /// folder's place (the mount point of an unmounted share) is not the
+    /// folder.
     fn check_folder(&self) -> Result<(), SyncError> {
-        // A folder opened read-only may have no `updates/` yet.
-        let dir = if self.is_read_only() {
-            self.root.clone()
+        if self.has_updates {
+            require_dir(&self.root.join(UPDATES))
         } else {
-            self.root.join(UPDATES)
-        };
-        match fs::metadata(&dir) {
-            Ok(meta) if meta.is_dir() => Ok(()),
-            Ok(_) => Err(SyncError::io(&dir)(io::Error::from(
-                io::ErrorKind::NotADirectory,
-            ))),
-            Err(e) => Err(SyncError::io(&dir)(e)),
+            // Opened read-only before anyone wrote to it: no `updates/` yet.
+            require_dir(&self.root)
         }
     }
 
@@ -862,7 +922,12 @@ impl DirTransport {
         }
         let dir = self.root.join(PRESENCE);
         let path = dir.join(format!("{}.{PRESENCE_EXT}", self.client));
-        fs::create_dir_all(&dir).map_err(SyncError::io(&dir))?;
+        // Never the project directory: one that went away is not recreated.
+        // Nor into an empty directory left in its place (the mount point of
+        // an unmounted share) between two polls: files there would be hidden
+        // by the next mount and keep the folder from being moved back.
+        self.check_folder()?;
+        make_dir(&dir)?;
         let tmp = dir.join(format!("{}.tmp-{}", self.client, new_generation()));
         let bytes = encode_record(&msg.encode());
         let write = || -> io::Result<()> {
@@ -1093,6 +1158,11 @@ impl DirTransport {
         msg: &Message,
     ) -> Result<(), SyncError> {
         if !self.put(doc, version, &encode_record(&msg.encode()))? {
+            // The whole folder may have gone (a NAS share unmounted): then
+            // fail the link now, as the next poll would. Asking our session
+            // for a snapshot instead would only fail later, when that is
+            // written (`write_fresh` does not create `updates/`).
+            self.check_folder()?;
             // Our log vanished or was replaced (§4.7 took us for gone): get the
             // full state back in. The record alone is not written: it claims our
             // whole version, and a log holding only it would claim ops it lacks,
@@ -1309,8 +1379,7 @@ impl DirTransport {
             // Cannot tell what is there: do not replace it.
             Err(e) => return Err(SyncError::io(&path)(e)),
         }
-        let dir = self.doc_dir(doc);
-        fs::create_dir_all(&dir).map_err(SyncError::io(&dir))?;
+        let dir = self.make_doc_dir(doc)?;
         let generation = new_generation();
         let header = LogHeader {
             format: LOG_FORMAT.to_owned(),
@@ -2095,6 +2164,32 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     }
     own.len = expected;
     Ok(true)
+}
+
+/// Create the directory `dir` if it is not there; its parent must be.
+/// Writes create directories only like this, so a folder that went away is
+/// never recreated (spec 4.3).
+fn make_dir(dir: &Path) -> Result<(), SyncError> {
+    match fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        // Some file systems (NFS) report an existing directory in a parent
+        // we may not write as `PermissionDenied`, as `create_dir_all` allows.
+        Err(_) if dir.is_dir() => Ok(()),
+        Err(e) => Err(SyncError::io(dir)(e)),
+    }
+}
+
+/// `dir` is there and is a directory (following links): `NotFound`,
+/// `NotADirectory` or whatever else looking at it gave otherwise.
+fn require_dir(dir: &Path) -> Result<(), SyncError> {
+    match fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(SyncError::io(dir)(io::Error::from(
+            io::ErrorKind::NotADirectory,
+        ))),
+        Err(e) => Err(SyncError::io(dir)(e)),
+    }
 }
 
 /// Take the advisory lock at `path` for `client`'s session. File systems without
@@ -3799,5 +3894,170 @@ mod tests {
         assert!(tmp.path().join(UPDATES).join("anim/a/x.log").exists());
         // Nor is it taken over (our session could not hold what it cannot read).
         assert_eq!(a.stats().absorb_requests, 0);
+    }
+
+    // ---- a folder that goes away ----
+
+    /// A poll interval no test reaches: only `poll_soon` (or the first
+    /// `recv`) polls, so writes happen between two polls, before the next
+    /// one could notice that the folder is gone.
+    #[cfg(unix)]
+    fn no_polls() -> DirConfig {
+        DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            watch: false,
+            ..DirConfig::default()
+        }
+    }
+
+    fn not_found(r: Result<(), SyncError>) -> bool {
+        matches!(r, Err(SyncError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound)
+    }
+
+    /// A transport of "a" on `<tmp>/Film.bae` that wrote to its log of
+    /// `root`, after the project directory was moved away to
+    /// `<tmp>/Away.bae` (a NAS share unmounted) before the next poll.
+    /// Unix: Windows does not let a folder with an open lock file be moved.
+    #[cfg(unix)]
+    fn gone_after_a_write(tmp: &Path) -> (DirTransport, PathBuf, PathBuf) {
+        let dir = tmp.join("Film.bae");
+        fs::create_dir(&dir).unwrap();
+        let b = blobs();
+        let mut t = transport(&dir, "a", no_polls());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let away = tmp.join("Away.bae");
+        fs::rename(&dir, &away).unwrap();
+        (t, dir, away)
+    }
+
+    /// An edit to a document whose log the folder lost with the folder:
+    /// the send fails at once, instead of asking our session for a
+    /// snapshot whose rewrite would recreate the folder on the local disk,
+    /// and nothing is created where the folder was. The edit stays unwritten
+    /// (`close` says so), and the folder can be moved back (spec 4.3, 4.4).
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_after_the_folder_went_away_fails_and_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut t, dir, away) = gone_after_a_write(tmp.path());
+        let b = blobs();
+        assert!(not_found(t.send(updates(&b.v2, &b.update))));
+        assert_eq!(t.stats().repairs, 0);
+        assert!(!dir.exists());
+        assert!(t.close().is_err());
+        fs::rename(&away, &dir).unwrap();
+    }
+
+    /// The first write to a document this session, with the folder gone:
+    /// starting its log does not create the folder again either.
+    #[cfg(unix)]
+    #[test]
+    fn a_first_log_after_the_folder_went_away_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut t, dir, away) = gone_after_a_write(tmp.path());
+        let b = blobs();
+        let anim = DocKey::parse("anim/a").unwrap();
+        let sent = t.send(Message::Updates {
+            doc: anim.clone(),
+            version: b.v1.clone(),
+            data: b.snap1.clone(),
+        });
+        assert!(not_found(sent));
+        assert!(!dir.exists());
+        assert!(t.close().is_err());
+        fs::rename(&away, &dir).unwrap();
+    }
+
+    /// A snapshot (compaction, or the answer to a repair request) with the
+    /// folder gone: not written to a folder recreated on the local disk; the
+    /// log stays behind and `close` reports it.
+    #[cfg(unix)]
+    #[test]
+    fn a_snapshot_after_the_folder_went_away_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut t, dir, away) = gone_after_a_write(tmp.path());
+        let b = blobs();
+        assert!(not_found(t.send(snapshot(&b.v2, &b.snap2))));
+        assert!(!dir.exists());
+        assert!(t.behind.contains_key(&root()));
+        assert!(t.close().is_err());
+        fs::rename(&away, &dir).unwrap();
+    }
+
+    /// A presence heartbeat with the folder gone fails instead of creating
+    /// the project directory with `presence/` in it; with an empty directory
+    /// in its place (the mount point of an unmounted share) it fails too and
+    /// writes nothing into it, so the folder can be moved back (spec 4.3).
+    #[cfg(unix)]
+    #[test]
+    fn presence_after_the_folder_went_away_creates_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut t, dir, away) = gone_after_a_write(tmp.path());
+        let presence = || Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        };
+        assert!(not_found(t.send(presence())));
+        assert!(!dir.exists());
+
+        fs::create_dir(&dir).unwrap();
+        assert!(not_found(t.send(presence())));
+        assert!(fs::read_dir(&dir).unwrap().next().is_none());
+        fs::remove_dir(&dir).unwrap();
+        fs::rename(&away, &dir).unwrap();
+    }
+
+    /// An empty directory where the folder was (the mount point of an
+    /// unmounted share): a rejoin (`DirConfig::rejoin`, a reconnect) fails,
+    /// writable or read-only, and creates nothing in it; the first join
+    /// still creates `updates/` and `presence/` (spec 7.4).
+    #[test]
+    fn a_rejoin_does_not_take_an_empty_directory_for_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let id = ClientId::new("a").unwrap();
+        let rejoin = DirConfig {
+            rejoin: true,
+            ..quick()
+        };
+        let empty = |dir: &Path| fs::read_dir(dir).unwrap().next().is_none();
+        let opened = DirTransport::open(tmp.path(), id.clone(), rejoin.clone());
+        assert!(not_found(opened.map(drop)));
+        assert!(empty(tmp.path()));
+        let opened = DirTransport::open_read_only(tmp.path(), id.clone(), rejoin.clone());
+        assert!(not_found(opened.map(drop)));
+        assert!(empty(tmp.path()));
+
+        // Joined read-only before anyone wrote to it: fine, nothing created.
+        let t = DirTransport::open_read_only(tmp.path(), id.clone(), quick()).unwrap();
+        assert!(!t.has_updates());
+        drop(t);
+        assert!(empty(tmp.path()));
+
+        let t = DirTransport::open(tmp.path(), id.clone(), quick()).unwrap();
+        assert!(t.has_updates());
+        drop(t);
+        assert!(tmp.path().join(UPDATES).is_dir());
+        assert!(tmp.path().join(PRESENCE).is_dir());
+        DirTransport::open(tmp.path(), id.clone(), rejoin.clone()).unwrap();
+        DirTransport::open_read_only(tmp.path(), id, rejoin).unwrap();
+    }
+
+    /// A folder opened read-only with `updates/` in it: once `updates/` is
+    /// gone (an empty directory in the folder's place), the next poll fails
+    /// the link like a writable one's, not just when the project directory
+    /// itself is gone (spec 4.4).
+    #[test]
+    fn a_read_only_link_needs_the_updates_it_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        drop(transport(tmp.path(), "w", quick()));
+        let mut t =
+            DirTransport::open_read_only(tmp.path(), ClientId::new("a").unwrap(), quick()).unwrap();
+        assert!(t.has_updates());
+        drain(&mut t);
+        fs::remove_dir_all(tmp.path().join(UPDATES)).unwrap();
+        assert!(not_found(t.recv().map(drop)));
     }
 }

@@ -379,6 +379,9 @@ pub struct ConnectionOutcome {
 struct Link {
     transport: ThreadedTransport,
     access: Access,
+    /// A shared folder with `updates/` in it ([`DirTransport::has_updates`]):
+    /// later connects to it are [`DirConfig::rejoin`]s.
+    has_updates: bool,
     /// Until adopted, nobody may be going to use the link (the connection was
     /// closed or dropped meanwhile): a folder link counts as being let go.
     /// Dropped after `transport` (field order).
@@ -598,10 +601,12 @@ impl Worker {
                     }
                 };
                 let tick = self.io_tick.unwrap_or(FOLDER_TICK);
+                let has_updates = dir.has_updates();
                 Ok(Link {
                     transport: ThreadedTransport::try_spawn(dir, tick, wake)
                         .map_err(SyncError::io(path))?,
                     access,
+                    has_updates,
                     _releasing: Releasing::new(target, &self.client),
                 })
             }
@@ -625,6 +630,7 @@ impl Worker {
                     transport: ThreadedTransport::try_spawn(hub, tick, wake)
                         .map_err(SyncError::io(std::path::Path::new(url)))?,
                     access,
+                    has_updates: false,
                     _releasing: Releasing(None),
                 })
             }
@@ -799,6 +805,10 @@ pub struct Connection {
     /// Connect attempts in a row that failed on our own lock file in a
     /// shared folder we can write ([`LOCK_DENIED_ATTEMPTS`]).
     lock_denied: u32,
+    /// A link to the shared folder had `updates/` in it: every later connect
+    /// is a [`DirConfig::rejoin`], which does not take a folder without it
+    /// (an empty mount point left by an unmounted share) for a new one.
+    rejoin: bool,
     attempts: u64,
     unsynced: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
@@ -853,6 +863,7 @@ impl Connection {
             failures: 0,
             in_use_since: None,
             lock_denied: 0,
+            rejoin: false,
             attempts: 0,
             unsynced: false,
             link_notes: LinkNotes::default(),
@@ -1229,6 +1240,7 @@ impl Connection {
                 };
                 self.in_use_since = None;
                 self.lock_denied = 0;
+                self.rejoin |= link.has_updates;
                 // Ours now: no longer counts as being let go.
                 let Link {
                     transport,
@@ -1281,9 +1293,11 @@ impl Connection {
         self.attempts += 1;
         self.attempt_started = now;
         self.unresponsive = false;
+        let mut folder = self.config.folder.clone();
+        folder.rejoin |= self.rejoin;
         let worker = Worker {
             client: self.config.client.clone(),
-            folder: self.config.folder.clone(),
+            folder,
             read_only_if_denied: self.lock_denied >= LOCK_DENIED_ATTEMPTS,
             io_tick: self.config.io_tick,
             #[cfg(feature = "hub")]
@@ -1880,6 +1894,7 @@ mod tests {
             tx.send(Ok(Link {
                 transport,
                 access: Access::Write,
+                has_updates: true,
                 _releasing: Releasing(None),
             }))
             .ok()
