@@ -13,7 +13,7 @@ use std::ffi::c_void;
 
 use after_effects_sys as ae;
 
-use crate::host::{When, call};
+use crate::host::{When, call, running};
 
 // ---------------------------------------------------------------- stubbed suites
 
@@ -325,6 +325,12 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
         type ToComp =
             unsafe extern "C" fn(ae::AEGP_LayerH, *const ae::A_Time, *mut ae::A_Time) -> ae::A_Err;
         table[35] = std::mem::transmute::<ToComp, Stub>(layer_to_comp_time);
+        type ToWorld = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            *const ae::A_Time,
+            *mut ae::A_Matrix4,
+        ) -> ae::A_Err;
+        table[38] = std::mem::transmute::<ToWorld, Stub>(layer_to_world);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
     }
@@ -388,6 +394,7 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
+        n if n == ae::kAEGPStreamSuite => (&raw const *STREAM_SUITE).cast(),
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
             (&raw const *COMP_SUITE).cast()
         }
@@ -485,6 +492,43 @@ unsafe extern "C" fn layer_to_comp_time(
                 value: (comp * f64::from(t.scale)).round() as ae::A_long,
                 scale: t.scale,
             };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// Whether `t` (in `mode`) is the frame's time, to its time unit.
+fn is_now(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> bool {
+    t.scale > 0
+        && (f64::from(t.value) / f64::from(t.scale)
+            - layer_seconds(when, mode, when.comp_seconds()))
+        .abs()
+            <= 0.5 / f64::from(t.scale)
+}
+
+/// AEGP_GetLayerToWorldXform: the layer's matrix at the frame's time (BAE
+/// sends no other).
+unsafe extern "C" fn layer_to_world(
+    layer: ae::AEGP_LayerH,
+    comp_time: *const ae::A_Time,
+    transform: *mut ae::A_Matrix4,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; the time
+    // and matrix are the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            comp_time.as_ref(),
+            transform.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) => {
+            if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
+                eprintln!("bae-aex-runner: the layer's transform at another time is not provided");
+                return bad();
+            }
+            out.mat = when.layer.to_world;
             ok()
         }
         _ => bad(),
@@ -591,6 +635,272 @@ static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         &[
             (3, slot!(effect_param, Param)),
             (8, slot!(dispose_effect, Dispose)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- streams
+
+/// A stream: the index of a parameter of the effect (0 is the input
+/// layer). Its values are the frame's being rendered when it is read.
+type Stream = usize;
+
+fn new_stream(index: Stream) -> ae::AEGP_StreamRefH {
+    Box::into_raw(Box::new(index)).cast()
+}
+
+/// The parameter definition a stream reads, with the frame's value.
+///
+/// # Safety
+/// `stream` is from `new_stream` and not disposed; called while the
+/// plug-in runs a command.
+unsafe fn stream_def<'a>(stream: ae::AEGP_StreamRefH) -> Option<(&'a ae::PF_ParamDef, &'a When)> {
+    // SAFETY: as the caller accepts.
+    let index = *unsafe { stream.cast::<Stream>().as_ref() }?;
+    // SAFETY: as the caller accepts.
+    let frame = unsafe { running() }?.frame.as_ref()?;
+    Some((frame.defs.get(index)?, &frame.when))
+}
+
+/// AEGP_GetEffectNumParamStreams: the effect's parameters, the input layer
+/// included.
+unsafe extern "C" fn effect_streams(
+    effect: ae::AEGP_EffectRefH,
+    count: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: effect handles are calls (`new_effect_for_effect`); `count`
+    // is the plug-in's out value.
+    match (unsafe { call(effect.cast()) }.frame.as_ref(), unsafe {
+        count.as_mut()
+    }) {
+        (Some(frame), Some(out)) => {
+            *out = frame.defs.len() as ae::A_long;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetNewEffectStreamByIndex.
+unsafe extern "C" fn effect_stream(
+    _: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    index: ae::PF_ParamIndex,
+    stream: *mut ae::AEGP_StreamRefH,
+) -> ae::A_Err {
+    // SAFETY: as in `effect_streams`.
+    let (frame, out) = unsafe { (call(effect.cast()).frame.as_ref(), stream.as_mut()) };
+    match (frame, out) {
+        (Some(frame), Some(out)) if (0..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
+            *out = new_stream(index as Stream);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_DisposeStream.
+unsafe extern "C" fn dispose_stream(stream: ae::AEGP_StreamRefH) -> ae::A_Err {
+    if stream.is_null() {
+        return bad();
+    }
+    // SAFETY: streams are boxes from `new_stream`, disposed once.
+    drop(unsafe { Box::from_raw(stream.cast::<Stream>()) });
+    ok()
+}
+
+/// AEGP_DuplicateStreamRef.
+unsafe extern "C" fn duplicate_stream(
+    _: ae::AEGP_PluginID,
+    stream: ae::AEGP_StreamRefH,
+    copy: *mut ae::AEGP_StreamRefH,
+) -> ae::A_Err {
+    // SAFETY: `stream` is from `new_stream`; `copy` the plug-in's out handle.
+    match unsafe { (stream.cast::<Stream>().as_ref(), copy.as_mut()) } {
+        (Some(&index), Some(out)) => {
+            *out = new_stream(index);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetUniqueStreamID: the parameter's index.
+unsafe extern "C" fn stream_id(stream: ae::AEGP_StreamRefH, id: *mut i32) -> ae::A_Err {
+    // SAFETY: as in `duplicate_stream`.
+    match unsafe { (stream.cast::<Stream>().as_ref(), id.as_mut()) } {
+        (Some(&index), Some(out)) => {
+            *out = index as i32;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetStreamType.
+unsafe extern "C" fn stream_type(
+    stream: ae::AEGP_StreamRefH,
+    ty: *mut ae::AEGP_StreamType,
+) -> ae::A_Err {
+    // SAFETY: as `stream_def` needs; `ty` is the plug-in's out value.
+    match unsafe { (stream_def(stream), ty.as_mut()) } {
+        (Some((def, _)), Some(out)) => {
+            let t = def.param_type;
+            let one_d = [
+                ae::PF_Param_SLIDER,
+                ae::PF_Param_FIX_SLIDER,
+                ae::PF_Param_FLOAT_SLIDER,
+                ae::PF_Param_ANGLE,
+                ae::PF_Param_CHECKBOX,
+                ae::PF_Param_POPUP,
+            ];
+            *out = if one_d.contains(&t) {
+                ae::AEGP_StreamType_OneD
+            } else if t == ae::PF_Param_COLOR {
+                ae::AEGP_StreamType_COLOR
+            } else if t == ae::PF_Param_POINT {
+                ae::AEGP_StreamType_TwoD_SPATIAL
+            } else if t == ae::PF_Param_POINT_3D {
+                ae::AEGP_StreamType_ThreeD_SPATIAL
+            } else if t == ae::PF_Param_ARBITRARY_DATA {
+                ae::AEGP_StreamType_ARB
+            } else if t == ae::PF_Param_LAYER {
+                ae::AEGP_StreamType_LAYER_ID
+            } else if t == ae::PF_Param_PATH {
+                ae::AEGP_StreamType_MASK_ID
+            } else {
+                ae::AEGP_StreamType_NO_DATA
+            } as ae::AEGP_StreamType;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// A parameter's value as a stream's, points in full-resolution layer
+/// pixels; `None` for kinds whose values are not given yet.
+fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal2> {
+    let t = def.param_type;
+    let fixed = |v: ae::PF_Fixed| f64::from(v) / 65536.0;
+    let one = |v: f64| ae::AEGP_StreamVal2 { one_d: v };
+    let u = &def.u;
+    // SAFETY: each arm reads the union member of the definition's type.
+    unsafe {
+        Some(match t {
+            x if x == ae::PF_Param_SLIDER => one(f64::from(u.sd.value)),
+            x if x == ae::PF_Param_FIX_SLIDER => one(fixed(u.fd.value)),
+            x if x == ae::PF_Param_FLOAT_SLIDER => one(u.fs_d.value),
+            x if x == ae::PF_Param_ANGLE => one(fixed(u.ad.value)),
+            x if x == ae::PF_Param_CHECKBOX => one(f64::from(u.bd.value)),
+            x if x == ae::PF_Param_POPUP => one(f64::from(u.pd.value)),
+            x if x == ae::PF_Param_COLOR => {
+                let c = u.cd.value;
+                let f = |v: u8| f64::from(v) / 255.0;
+                ae::AEGP_StreamVal2 {
+                    color: ae::AEGP_ColorVal {
+                        alphaF: f(c.alpha),
+                        redF: f(c.red),
+                        greenF: f(c.green),
+                        blueF: f(c.blue),
+                    },
+                }
+            }
+            x if x == ae::PF_Param_POINT => ae::AEGP_StreamVal2 {
+                two_d: ae::AEGP_TwoDVal {
+                    x: fixed(u.td.x_value) / when.scale,
+                    y: fixed(u.td.y_value) / when.scale,
+                },
+            },
+            x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
+                three_d: ae::AEGP_ThreeDVal {
+                    x: u.point3d_d.x_value / when.scale,
+                    y: u.point3d_d.y_value / when.scale,
+                    z: u.point3d_d.z_value,
+                },
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// AEGP_GetNewStreamValue: at the frame's time (BAE sends no other).
+unsafe extern "C" fn new_stream_value(
+    _: ae::AEGP_PluginID,
+    stream: ae::AEGP_StreamRefH,
+    mode: ae::AEGP_LTimeMode,
+    time: *const ae::A_Time,
+    _pre_expression: ae::A_Boolean,
+    value: *mut ae::AEGP_StreamValue2,
+) -> ae::A_Err {
+    // SAFETY: as `stream_def` needs; `time` and `value` are the plug-in's.
+    let (Some((def, when)), Some(t), Some(out)) = (
+        unsafe { stream_def(stream) },
+        unsafe { time.as_ref() },
+        unsafe { value.as_mut() },
+    ) else {
+        return bad();
+    };
+    if !is_now(when, mode, t) {
+        eprintln!("bae-aex-runner: a parameter's value at another time is not provided");
+        return bad();
+    }
+    let Some(val) = stream_value(def, when) else {
+        eprintln!(
+            "bae-aex-runner: the value of a parameter of type {} is not provided",
+            def.param_type
+        );
+        return bad();
+    };
+    *out = ae::AEGP_StreamValue2 {
+        streamH: stream,
+        val,
+    };
+    ok()
+}
+
+/// AEGP_DisposeStreamValue: values own nothing.
+unsafe extern "C" fn dispose_stream_value(_: *mut ae::AEGP_StreamValue2) -> ae::A_Err {
+    ok()
+}
+
+/// The Stream suite: its slots are the same in AEGP_StreamSuite1 to 6
+/// (versions 4 to 11).
+static STREAM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Count = unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::A_long) -> ae::A_Err;
+    type ByIndex = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        ae::PF_ParamIndex,
+        *mut ae::AEGP_StreamRefH,
+    ) -> ae::A_Err;
+    type Dispose = unsafe extern "C" fn(ae::AEGP_StreamRefH) -> ae::A_Err;
+    type Type = unsafe extern "C" fn(ae::AEGP_StreamRefH, *mut ae::AEGP_StreamType) -> ae::A_Err;
+    type Value = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_StreamRefH,
+        ae::AEGP_LTimeMode,
+        *const ae::A_Time,
+        ae::A_Boolean,
+        *mut ae::AEGP_StreamValue2,
+    ) -> ae::A_Err;
+    type DisposeValue = unsafe extern "C" fn(*mut ae::AEGP_StreamValue2) -> ae::A_Err;
+    type Duplicate = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_StreamRefH,
+        *mut ae::AEGP_StreamRefH,
+    ) -> ae::A_Err;
+    type Id = unsafe extern "C" fn(ae::AEGP_StreamRefH, *mut i32) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPStreamSuite),
+        &[
+            (4, slot!(effect_streams, Count)),
+            (5, slot!(effect_stream, ByIndex)),
+            (7, slot!(dispose_stream, Dispose)),
+            (12, slot!(stream_type, Type)),
+            (13, slot!(new_stream_value, Value)),
+            (14, slot!(dispose_stream_value, DisposeValue)),
+            (21, slot!(duplicate_stream, Duplicate)),
+            (22, slot!(stream_id, Id)),
         ],
     )
 });
@@ -1219,7 +1529,7 @@ static APP_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bae_aex_host::ipc::{FrameTime, LayerInfo};
+    use bae_aex_host::ipc::{FrameTime, IDENTITY, LayerInfo};
 
     /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
     /// to twice its length: AEGP's in point and duration in both modes.
@@ -1241,6 +1551,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
             },
             linear: false,
         };
@@ -1261,6 +1572,86 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// The layer's matrix is given at the frame's comp time (layer time 0
+    /// is comp time 1 s), and refused at other times.
+    #[test]
+    fn layer_matrix_answers_at_the_frame_time() {
+        let mut to_world = IDENTITY;
+        to_world[3] = [120.0, 80.0, 0.0, 1.0];
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 0.5,
+            layer: LayerInfo {
+                start: 1.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 2.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        let mut m = ae::A_Matrix4 { mat: [[0.0; 4]; 4] };
+        let at = |value| ae::A_Time { value, scale: 30 };
+        // SAFETY: `layer` is a live `When`; the time and matrix are ours.
+        unsafe {
+            assert_eq!(layer_to_world(layer, &at(30), &mut m), ok());
+            assert_eq!(m.mat, to_world);
+            assert_eq!(layer_to_world(layer, &at(45), &mut m), bad());
+        }
+    }
+
+    /// Stream values are AE's: slider values as they are, points in
+    /// full-resolution layer pixels (the frame is at half resolution).
+    #[test]
+    fn stream_values_are_full_resolution() {
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 0.5,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
+            },
+            linear: false,
+        };
+        // SAFETY: all-zero is a valid PF_ParamDef; each write and read is
+        // the union member of the definition's type.
+        unsafe {
+            let mut point: ae::PF_ParamDef = std::mem::zeroed();
+            point.param_type = ae::PF_Param_POINT;
+            point.u.td.x_value = 10 << 16;
+            point.u.td.y_value = 3 << 15;
+            let v = stream_value(&point, &when).unwrap().two_d;
+            assert_eq!((v.x, v.y), (20.0, 3.0));
+            let mut slider: ae::PF_ParamDef = std::mem::zeroed();
+            slider.param_type = ae::PF_Param_FLOAT_SLIDER;
+            slider.u.fs_d.value = 0.25;
+            assert_eq!(stream_value(&slider, &when).unwrap().one_d, 0.25);
+            let mut group: ae::PF_ParamDef = std::mem::zeroed();
+            group.param_type = ae::PF_Param_GROUP_START;
+            assert!(stream_value(&group, &when).is_none());
+        }
     }
 
     /// Plug-ins' preferences: a missing value is the default, stored; a set

@@ -10,25 +10,74 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
-use std::process::ExitCode;
 
-use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, LayerInfo, Rect, Reply, Request};
+use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, Rect, Reply, Request};
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
-fn main() -> ExitCode {
+fn main() {
+    #[cfg(windows)]
+    find_ae_libraries();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match &args[..] {
+    let code = match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
         [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
         [command] if command == "scan" => scan_cli(),
         _ => {
             eprintln!("usage: bae-aex-runner [describe <plugin> | try <plugin> | scan]");
-            ExitCode::FAILURE
+            1
         }
+    };
+    end(code)
+}
+
+/// Ends the runner once its plug-ins are set down, without the teardown
+/// of their libraries at exit (C++ statics, DLL detach), which hangs in
+/// some (Mocha Pro).
+fn end(code: u8) -> ! {
+    unsafe extern "C" {
+        fn fflush(stream: *mut std::ffi::c_void) -> i32;
+    }
+    let _ = io::Write::flush(&mut io::stdout());
+    // SAFETY: a null stream flushes every C stream (plug-ins' logs too).
+    unsafe { fflush(std::ptr::null_mut()) };
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn _exit(status: i32) -> !;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { _exit(code.into()) }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn TerminateProcess(process: *mut std::ffi::c_void, code: u32) -> i32;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+        unreachable!("the process has ended")
+    }
+}
+
+/// AE's plug-ins may link to libraries next to AfterFX.exe (Intel's
+/// libmmd.dll for Sapphire's loader), which AE finds in its own folder: the
+/// runner puts that folder first on its PATH.
+#[cfg(windows)]
+fn find_ae_libraries() {
+    let Some(app) = bae_aex_host::scan::newest_ae() else {
+        return;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(app.join("Support Files")).chain(std::env::split_paths(&path));
+    if let Ok(path) = std::env::join_paths(folders) {
+        // SAFETY: the runner has one thread yet.
+        unsafe { std::env::set_var("PATH", path) };
     }
 }
 
@@ -54,7 +103,7 @@ fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
         .collect())
 }
 
-fn describe_cli(path: &Path) -> ExitCode {
+fn describe_cli(path: &Path) -> u8 {
     match describe(path) {
         Ok(effects) => {
             for e in effects {
@@ -74,11 +123,11 @@ fn describe_cli(path: &Path) -> ExitCode {
                     Err(e) => println!("{e}"),
                 }
             }
-            ExitCode::SUCCESS
+            0
         }
         Err(e) => {
             eprintln!("{e}");
-            ExitCode::FAILURE
+            1
         }
     }
 }
@@ -102,12 +151,12 @@ fn grey(depth: Depth) -> Vec<u8> {
 /// Loads each effect of `path` and renders a grey 64 × 64 frame with its
 /// defaults at every depth it supports; says what worked. What the plug-in
 /// asked for that the runner does not give goes to stderr.
-fn try_cli(path: &Path) -> ExitCode {
+fn try_cli(path: &Path) -> u8 {
     let file = match read_plugin(path) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("{e}");
-            return ExitCode::FAILURE;
+            return 1;
         }
     };
     let when = When {
@@ -126,6 +175,7 @@ fn try_cli(path: &Path) -> ExitCode {
             three_d: false,
             bounds: [0.0, 0.0, 64.0, 64.0],
             comp_background: [0.0, 0.0, 0.0],
+            to_world: IDENTITY,
         },
         linear: false,
     };
@@ -254,7 +304,7 @@ fn try_cli(path: &Path) -> ExitCode {
                     "  its setdowns did not finish within {} s",
                     SETDOWN.as_secs()
                 );
-                std::process::exit(2);
+                end(2);
             }
         });
         module.forget(instance);
@@ -262,18 +312,14 @@ fn try_cli(path: &Path) -> ExitCode {
         let _ = done.send(());
         let _ = watchdog.join();
     }
-    if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    if failed { 1 } else { 0 }
 }
 
 /// How long `try` waits for an effect's setdowns.
 const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The effects BAE finds in AE's plug-in folders.
-fn scan_cli() -> ExitCode {
+fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
     let (found, skipped) = bae_aex_host::scan::scan(&folders);
     for f in &folders {
@@ -293,7 +339,7 @@ fn scan_cli() -> ExitCode {
     for s in &skipped {
         println!("skipped {s}");
     }
-    ExitCode::SUCCESS
+    0
 }
 
 /// The loaded effect, its instances and the frame memory.
@@ -465,12 +511,12 @@ impl Drop for State {
     }
 }
 
-fn serve() -> ExitCode {
+fn serve() -> u8 {
     let mut output = match protocol_output() {
         Ok(f) => f,
         Err(e) => {
             eprintln!("bae-aex-runner: {e}");
-            return ExitCode::FAILURE;
+            return 1;
         }
     };
     // Unix also carries the frame memory's descriptor on stdin: read exactly
@@ -480,7 +526,7 @@ fn serve() -> ExitCode {
         use std::os::fd::AsFd;
         match io::stdin().as_fd().try_clone_to_owned() {
             Ok(fd) => File::from(fd),
-            Err(_) => return ExitCode::FAILURE,
+            Err(_) => return 1,
         }
     };
     #[cfg(windows)]
@@ -488,18 +534,18 @@ fn serve() -> ExitCode {
     let mut state = State::default();
     loop {
         let Ok(bytes) = read_message(&mut input) else {
-            return ExitCode::SUCCESS;
+            return 0;
         };
         let request: Request = match serde_json::from_slice(&bytes) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("bae-aex-runner: bad request: {e}");
-                return ExitCode::FAILURE;
+                return 1;
             }
         };
         let reply = state.handle(request);
         if write_message(&mut output, &reply).is_err() {
-            return ExitCode::SUCCESS;
+            return 0;
         }
     }
 }

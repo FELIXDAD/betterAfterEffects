@@ -12,7 +12,7 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 
 use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
@@ -74,13 +74,10 @@ unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
     #[cfg(windows)]
     // SAFETY: as the caller accepts.
     let opened = unsafe {
-        use libloading::os::windows::{
-            LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, Library,
-        };
-        Library::load_with_flags(
-            path,
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-        )
+        use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+        // Its libraries are found next to it, then where Windows looks,
+        // then on PATH (where the runner put AE's folder).
+        Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH)
     }
     .map(libloading::Library::from);
     #[cfg(not(windows))]
@@ -490,6 +487,11 @@ pub struct When {
 }
 
 impl When {
+    /// The frame's comp time, in seconds.
+    pub(crate) fn comp_seconds(&self) -> f64 {
+        self.layer.start + f64::from(self.at.time) / f64::from(self.at.scale) * self.layer.stretch
+    }
+
     /// `seconds` of comp time in the frame's time scale.
     pub(crate) fn time(&self, seconds: f64) -> ae::A_Time {
         ae::A_Time {
@@ -552,6 +554,19 @@ enum Checkout {
 fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
     call.unsupported.get_or_insert_with(|| what.to_owned());
     ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+}
+
+/// The call of the command a plug-in is in, for suite functions that are
+/// given no effect (streams).
+static RUNNING: AtomicPtr<Call> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The call of the command a plug-in is in.
+///
+/// # Safety
+/// Only while the plug-in runs a command, on its thread.
+pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
+    // SAFETY: `run` sets it for the duration of the command.
+    unsafe { RUNNING.load(Ordering::Relaxed).as_mut() }
 }
 
 /// # Safety
@@ -2202,9 +2217,11 @@ impl Module {
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
         let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        let outer = RUNNING.swap(in_data.effect_ref.cast(), Ordering::Relaxed);
         // SAFETY: the protocol call; every pointer is valid for its duration.
         let code =
             unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
+        RUNNING.store(outer, Ordering::Relaxed);
         if code != ae::PF_Err_NONE as ae::PF_Err {
             return Err(Error::Plugin {
                 command: name,

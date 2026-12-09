@@ -39,23 +39,34 @@ pub struct Installed {
 /// Where AE keeps plug-ins on this machine: the shared MediaCore folder and
 /// the newest After Effects' own Plug-ins folder.
 pub fn ae_folders() -> Vec<PathBuf> {
-    let (common, apps, inner) = if cfg!(windows) {
-        let programs = std::env::var_os("ProgramFiles")
-            .map_or(PathBuf::from(r"C:\Program Files"), PathBuf::from);
+    let (common, inner) = if cfg!(windows) {
         (
-            programs.join(r"Adobe\Common\Plug-ins\7.0\MediaCore"),
-            programs.join("Adobe"),
+            program_files().join(r"Adobe\Common\Plug-ins\7.0\MediaCore"),
             r"Support Files\Plug-ins",
         )
     } else {
         (
             PathBuf::from("/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"),
-            PathBuf::from("/Applications"),
             "Plug-ins",
         )
     };
     let mut folders = vec![common];
-    let newest = std::fs::read_dir(&apps)
+    folders.extend(newest_ae().map(|app| app.join(inner)));
+    folders
+}
+
+fn program_files() -> PathBuf {
+    std::env::var_os("ProgramFiles").map_or(PathBuf::from(r"C:\Program Files"), PathBuf::from)
+}
+
+/// The newest After Effects' application folder.
+pub fn newest_ae() -> Option<PathBuf> {
+    let apps = if cfg!(windows) {
+        program_files().join("Adobe")
+    } else {
+        PathBuf::from("/Applications")
+    };
+    std::fs::read_dir(apps)
         .into_iter()
         .flatten()
         .flatten()
@@ -65,9 +76,7 @@ pub fn ae_folders() -> Vec<PathBuf> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("Adobe After Effects 20"))
         })
-        .max();
-    folders.extend(newest.map(|app| app.join(inner)));
-    folders
+        .max()
 }
 
 fn is_plugin(path: &Path) -> bool {

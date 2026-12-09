@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    Depth, Frame, FrameTime, LayerInfo, LayerTime, OtherFrame, PreRendered, Rect, Runner,
+    Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerTime, OtherFrame, PreRendered, Rect, Runner,
     RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
@@ -205,6 +205,11 @@ impl AexEffect {
                 f64::from(params.layer_bounds.y1),
             ],
             comp_background: [0, 1, 2].map(|i| f64::from(params.comp_background[i])),
+            // Without a comp (an effect rendered on its own) the layer is
+            // the comp.
+            to_world: params
+                .scene
+                .map_or(IDENTITY, |s| s.world.to_cols_array_2d()),
         }
     }
 
@@ -439,6 +444,12 @@ impl Effect for AexEffect {
                 input
             }
         }
+    }
+
+    /// Plug-ins may ask where their layer is (AEGP_GetLayerToWorldXform):
+    /// the scene carries its matrix.
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
     }
 
     /// The effect's layer at the other times a SmartFX plug-in checks it

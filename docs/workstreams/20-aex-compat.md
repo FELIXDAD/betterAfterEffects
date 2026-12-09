@@ -126,6 +126,12 @@
     - 检查 BAE 是否注册这个效果；
     - 把插件要的其他时间点的帧也给它；
     - setdown 最多等 5 秒。
+- [x] P3b 第七批（2026-12-09）：5090 任务 M 之后的修复。
+  - Layer Suite 的 GetLayerToWorldXform（Deep Glow 2 要）：BAE 每帧把图层到合成的矩阵随帧发过去（`LayerInfo.to_world`，来自渲染器的 scene），只回答这一帧的时间。
+  - Stream Suite 的效果参数流（FMT Liquid Glass 要）：GetEffectNumParamStreams、GetNewEffectStreamByIndex、DisposeStream、GetStreamType、GetNewStreamValue、DisposeStreamValue、DuplicateStreamRef、GetUniqueStreamID。值取正在渲染的这一帧的参数，点换算成全分辨率的图层像素；别的时间点不给。
+  - Windows：runner 把最新 AE 的 Support Files 放到 PATH 最前面，插件按「自己的目录 → 系统目录 → PATH」找依赖（Sapphire 的加载器要 AE 目录里的 libmmd.dll）。
+  - runner 在插件 setdown 之后直接结束进程，不再跑插件库的退出清理（Mocha Pro 的 try 挂在这里）。
+  - FilmConvert 和 AE 的差别：5090 上 AE 的测试工程是 32 bpc，BAE 的是 8 bpc，两边设置不同。BAE 这边的底图和原样输出的插件都对得上，等两边位深对齐后重测。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
