@@ -1,7 +1,6 @@
 //! The renderer: builds and executes render graphs on the shared GPU context,
 //! caches frames, and reads frames back for export.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -580,8 +579,7 @@ impl Renderer {
         self.frames.invalidate(event)
     }
 
-    /// Shares the app's media library (`bae_media::MediaModule` resource) so
-    /// footage frames are decoded and cached once for every consumer.
+    /// Shares a media library so footage frames are decoded and cached once for every consumer.
     #[cfg(feature = "media")]
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {
         self.footage.set_library(library);
@@ -1007,11 +1005,6 @@ impl Renderer {
         self.sample_jobs.wait(&self.gpu, samples)
     }
 
-    /// Whether `sampleImage` read-backs are in flight.
-    pub fn samples_pending(&self) -> bool {
-        !self.sample_jobs.is_empty()
-    }
-
     /// Blocks until the GPU has finished all submitted work.
     pub fn wait_idle(&self) -> Result<(), RenderError> {
         Ok(self.gpu.wait_idle()?)
@@ -1185,18 +1178,6 @@ impl Renderer {
             uniform,
             None,
         );
-    }
-
-    /// Writes a frame as an 8-bit RGBA PNG (straight alpha unless `alpha` says
-    /// otherwise).
-    pub fn write_png(
-        &mut self,
-        frame: &RenderedFrame,
-        path: &Path,
-        alpha: OutputAlpha,
-    ) -> Result<(), RenderError> {
-        let image = self.read_rgba8(frame, alpha)?;
-        crate::png_out::write_rgba8(path, &image)
     }
 }
 

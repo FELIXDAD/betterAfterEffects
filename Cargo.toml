@@ -79,6 +79,7 @@ bae-aex = { path = "crates/bae-aex" }
 bae-aex-host = { path = "crates/bae-aex-host" }
 bae-ipc = { path = "crates/bae-ipc" }
 bae-script = { path = "crates/bae-script" }
+bae-cep = { path = "crates/bae-cep" }
 bae-package = { path = "crates/bae-package" }
 bae-motion = { path = "crates/bae-motion" }
 bae-vision = { path = "crates/bae-vision" }
@@ -121,10 +122,15 @@ muda = { version = "0.21.2", default-features = false }
 # IFileDialog / MessageBoxW). No default features: the Linux GTK / portal backends
 # are not built; the app depends on it only on macOS and Windows.
 rfd = { version = "0.18.0", default-features = false }
+# CEP extension panels in the system WebView (WKWebView / WebView2), created
+# only when a panel opens; no bundled browser (AGENTS.md, ARCHITECTURE §11).
+# No default features: they are Linux's WebKitGTK.
+wry = { version = "=0.57.3", default-features = false }
 
 # ---- document model, collaboration, scripting ----
 loro = "1.18.0"
 rquickjs = "0.14.0"
+rquickjs-sys = "0.14.0"
 
 # ---- serialization, errors, logging, CLI ----
 serde = { version = "1.0.229", features = ["derive"] }
@@ -334,6 +340,20 @@ opt-level = "s"
 [profile.release.package.zlib-rs]
 opt-level = "s"
 [profile.release.package.blake3]
+opt-level = "s"
+# CEP panels: the bridge answers a page's calls, the system WebView renders;
+# nothing here is per frame.
+[profile.release.package.bae-cep]
+opt-level = "s"
+[profile.release.package.wry]
+opt-level = "s"
+[profile.release.package.webview2-com]
+opt-level = "s"
+[profile.release.package.webview2-com-sys]
+opt-level = "s"
+[profile.release.package.cookie]
+opt-level = "s"
+[profile.release.package.time]
 opt-level = "s"
 [profile.release.package.muda]
 opt-level = "s"

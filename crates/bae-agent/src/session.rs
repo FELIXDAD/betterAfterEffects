@@ -36,12 +36,6 @@ pub enum AgentError {
     Invalid(String),
 }
 
-impl AgentError {
-    pub fn is_denied(&self) -> bool {
-        matches!(self, AgentError::Denied(_))
-    }
-}
-
 /// One command invocation inside [`AgentSession::execute`].
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -120,10 +114,6 @@ impl AgentSession {
 
     pub fn permission(&self) -> Permission {
         self.permission
-    }
-
-    pub fn set_permission(&mut self, permission: Permission) {
-        self.permission = permission;
     }
 
     /// The sublayer this agent's edits are written to (its proposal layer unless it
@@ -479,10 +469,16 @@ mod tests {
             let err = s
                 .execute(&mut ws.view(), None, &[step(&id, json!({}))])
                 .unwrap_err();
-            assert!(err.is_denied(), "{id}: {err}");
+            assert!(matches!(err, AgentError::Denied(_)), "{id}: {err}");
         }
-        assert!(s.undo(&mut ws.view()).unwrap_err().is_denied());
-        assert!(s.redo(&mut ws.view()).unwrap_err().is_denied());
+        assert!(matches!(
+            s.undo(&mut ws.view()).unwrap_err(),
+            AgentError::Denied(_)
+        ));
+        assert!(matches!(
+            s.redo(&mut ws.view()).unwrap_err(),
+            AgentError::Denied(_)
+        ));
         assert_eq!(snapshot(&ws), before);
     }
 
@@ -519,7 +515,7 @@ mod tests {
             let err = s
                 .execute(&mut ws.view(), None, std::slice::from_ref(&d))
                 .unwrap_err();
-            assert!(err.is_denied(), "{}: {err}", d.command);
+            assert!(matches!(err, AgentError::Denied(_)), "{}: {err}", d.command);
             assert_eq!(snapshot(&ws), before, "{}", d.command);
         }
         // A batch is all-or-nothing: the allowed first step is rolled back too.
@@ -536,7 +532,7 @@ mod tests {
                 ],
             )
             .unwrap_err();
-        assert!(err.is_denied());
+        assert!(matches!(err, AgentError::Denied(_)));
         assert_eq!(snapshot(&ws), before);
         // Deleting its own prim is fine.
         s.execute(

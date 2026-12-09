@@ -155,7 +155,7 @@ pub struct Code {
     /// `(first op, line)`, in op order.
     pub lines: Vec<(u32, u32)>,
     pub strings: Vec<Str>,
-    pub regexps: Vec<(Str, String)>,
+    pub regexps: Vec<RegexpLiteral>,
     pub unsupported: Vec<&'static str>,
     pub functions: Vec<Rc<Code>>,
     pub handlers: Vec<Handler>,
@@ -184,10 +184,17 @@ pub struct Code {
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
     pub is_eval: bool,
-    /// Read from JSXBIN: names stay out of error messages.
-    pub hidden: bool,
     /// Names of the variables kept in registers (for error messages).
     pub locals: Vec<(Reg, Atom)>,
+    /// The function's `.jsx` text: the script source and its range.
+    pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
+}
+
+/// A regular expression literal, compiled the first time it runs.
+pub struct RegexpLiteral {
+    pub pattern: Str,
+    pub flags: Str,
+    pub compiled: std::cell::OnceCell<Rc<crate::regexp::Regex>>,
 }
 
 impl Op {
@@ -576,6 +583,8 @@ struct FnCompiler<'a> {
     /// Script and eval code: where expression statements leave their
     /// value (the script's result), while it can still matter.
     completion: Option<Reg>,
+    /// The `.jsx` source the functions inside are in.
+    source: Option<Arc<str>>,
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -588,15 +597,15 @@ fn error<T>(line: u32, message: &str) -> R<T> {
 }
 
 /// Compiles a whole script (its variables are global properties).
-/// `hidden`: the script was read from JSXBIN.
-pub fn compile_script(script: &Script, atoms: &mut Atoms, hidden: bool) -> R<Rc<Code>> {
+pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
     let f = Function {
         name: None,
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
+        text: None,
     };
-    compile_function(&f, atoms, &[], true, false, hidden)
+    compile_function(&f, atoms, &[], true, false, script.source.as_ref())
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
@@ -606,8 +615,9 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
+        text: None,
     };
-    compile_function(&f, atoms, &[], false, true, false)
+    compile_function(&f, atoms, &[], false, true, script.source.as_ref())
 }
 
 fn compile_function(
@@ -616,7 +626,7 @@ fn compile_function(
     outer: &[Scope],
     is_script: bool,
     is_eval: bool,
-    hidden: bool,
+    source: Option<&Arc<str>>,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -644,9 +654,10 @@ fn compile_function(
             line: f.line,
             is_script,
             is_eval,
-            hidden,
             locals: Vec::new(),
+            text: source.cloned().zip(f.text.clone()),
         },
+        source: source.cloned(),
         atoms,
         scopes: outer,
         names: HashMap::new(),
@@ -882,7 +893,8 @@ impl FnCompiler<'_> {
                 });
             }
         }
-        let code = compile_function(f, self.atoms, &scopes, false, false, self.code.hidden)?;
+        let source = self.source.clone();
+        let code = compile_function(f, self.atoms, &scopes, false, false, source.as_ref())?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }
@@ -1859,9 +1871,11 @@ impl FnCompiler<'_> {
                 self.emit(Op::Move(dst, o));
             }
             Expr::RegExp { pattern, flags } => {
-                self.code
-                    .regexps
-                    .push((JsString::new(pattern.to_vec()), flags.clone()));
+                self.code.regexps.push(RegexpLiteral {
+                    pattern: JsString::new(pattern.to_vec()),
+                    flags: JsString::of(flags),
+                    compiled: std::cell::OnceCell::new(),
+                });
                 let i = self.code.regexps.len() as u32 - 1;
                 self.emit(Op::RegExp(dst, i));
             }

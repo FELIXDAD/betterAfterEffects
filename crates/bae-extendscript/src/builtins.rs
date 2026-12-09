@@ -9,6 +9,18 @@ use crate::number::{
 };
 use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
+mod date;
+mod dollar;
+mod global;
+mod reflect;
+mod regexp;
+mod source;
+mod unit_value;
+
+pub(crate) use dollar::{dollar_property, find_file, run_file};
+pub(crate) use reflect::reflection;
+pub(crate) use regexp::{regexp_exec, regexp_static};
+
 type R = Result<Value, Value>;
 
 fn method(vm: &mut Vm, o: Obj, name: &str, length: u32, f: NativeFn) {
@@ -63,6 +75,13 @@ pub fn install(vm: &mut Vm) {
     function(vm);
     array(vm);
     string(vm);
+    regexp::install(vm);
+    date::install(vm);
+    global::install(vm);
+    reflect::install(vm);
+    source::install(vm);
+    dollar::install(vm);
+    unit_value::install(vm);
     number(vm);
     boolean(vm);
     math(vm);
@@ -163,12 +182,13 @@ fn function(vm: &mut Vm) {
         let Value::Object(o) = &c.this else {
             unreachable!()
         };
-        let n = vm.get(*o, Key::Atom(vm.names.name))?;
-        let n = vm.to_str(&n)?.to_rust();
-        // No body text: a JSXBIN function never shows its source.
-        Ok(str_value(&format!(
-            "function {n}() {{\n    [native code]\n}}"
-        )))
+        // AE gives a `.jsx` function's text with a line break before and
+        // after it.
+        let text = source::function_text(vm, *o)?;
+        Ok(str_value(&match vm.function_source(*o) {
+            Some(_) => format!("\n{text}\n"),
+            None => text,
+        }))
     });
 }
 
@@ -597,71 +617,6 @@ fn string(vm: &mut Vm) {
     method(vm, proto, "toLocaleLowerCase", 0, lower);
     method(vm, proto, "toUpperCase", 0, upper);
     method(vm, proto, "toLocaleUpperCase", 0, upper);
-    method(vm, proto, "split", 2, |vm, c| {
-        let s = vm.to_str(&c.this)?;
-        let limit = match c.arg(1) {
-            Value::Undefined | Value::Hole => u32::MAX,
-            v => vm.to_uint32(&v)?,
-        } as usize;
-        let parts: Vec<Value> = match c.arg(0) {
-            Value::Undefined | Value::Hole => vec![Value::String(s.clone())],
-            sep => {
-                let sep = vm.to_str(&sep)?;
-                if sep.units.is_empty() {
-                    s.units
-                        .iter()
-                        .map(|u| Value::String(JsString::new(vec![*u])))
-                        .collect()
-                } else {
-                    let mut out = Vec::new();
-                    let mut from = 0;
-                    while let Some(i) = find(&s.units, &sep.units, from) {
-                        out.push(Value::String(JsString::new(s.units[from..i].to_vec())));
-                        from = i + sep.units.len();
-                    }
-                    out.push(Value::String(JsString::new(s.units[from..].to_vec())));
-                    out
-                }
-            }
-        };
-        let parts = parts.into_iter().take(limit).collect();
-        Ok(Value::Object(vm.new_array(parts)))
-    });
-    method(vm, proto, "replace", 2, |vm, c| {
-        let s = vm.to_str(&c.this)?;
-        let pattern = vm.to_str(&c.arg(0))?;
-        let Some(at) = find(&s.units, &pattern.units, 0) else {
-            return Ok(Value::String(s));
-        };
-        let matched = &s.units[at..at + pattern.units.len()];
-        let replacement: Vec<u16> = match c.arg(1) {
-            f if vm.is_callable(&f) => {
-                let r = vm.call(
-                    &f,
-                    Value::Undefined,
-                    vec![
-                        Value::String(JsString::new(matched.to_vec())),
-                        Value::Number(at as f64),
-                        Value::String(s.clone()),
-                    ],
-                )?;
-                vm.to_str(&r)?.units.to_vec()
-            }
-            v => {
-                let r = vm.to_str(&v)?;
-                expand_replacement(
-                    &r.units,
-                    matched,
-                    &s.units[..at],
-                    &s.units[at + matched.len()..],
-                )
-            }
-        };
-        let mut out = s.units[..at].to_vec();
-        out.extend(replacement);
-        out.extend_from_slice(&s.units[at + matched.len()..]);
-        Ok(Value::String(JsString::new(out)))
-    });
 }
 
 fn string_ctor(vm: &mut Vm, c: &NativeCall) -> R {
@@ -689,37 +644,11 @@ fn relative_from(n: f64, len: usize) -> usize {
     }
 }
 
-fn find(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
+pub(crate) fn find(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return (from <= haystack.len()).then_some(from);
     }
     (from..=haystack.len().checked_sub(needle.len())?).find(|&i| haystack[i..].starts_with(needle))
-}
-
-/// `$&`, `` $` ``, `$'` and `$$` in a replacement string.
-fn expand_replacement(r: &[u16], matched: &[u16], before: &[u16], after: &[u16]) -> Vec<u16> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < r.len() {
-        if r[i] == u16::from(b'$') && i + 1 < r.len() {
-            match r[i + 1] {
-                x if x == u16::from(b'$') => out.push(x),
-                x if x == u16::from(b'&') => out.extend_from_slice(matched),
-                x if x == u16::from(b'`') => out.extend_from_slice(before),
-                x if x == u16::from(b'\'') => out.extend_from_slice(after),
-                _ => {
-                    out.push(r[i]);
-                    i += 1;
-                    continue;
-                }
-            }
-            i += 2;
-        } else {
-            out.push(r[i]);
-            i += 1;
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- Number

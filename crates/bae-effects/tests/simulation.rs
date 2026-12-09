@@ -201,7 +201,11 @@ fn simulation_presets_render_finite_pixels_in_both_working_formats() {
     for format in [TextureFormat::Rgba16Float, TextureFormat::Rgba32Float] {
         let input = test_image(rect).upload(&gpu, format);
         let mut target = Standalone::new(gpu.clone(), format);
-        for info in bae_effects::catalog().filter(|fx| fx.category == "Simulation") {
+        for info in bae_effects::builtins()
+            .iter()
+            .map(|b| &b.info)
+            .filter(|fx| fx.category == "Simulation")
+        {
             let values = if info.match_name == "CC Scatterize" {
                 vec![(1, Value::Float(8.))]
             } else {

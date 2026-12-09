@@ -172,19 +172,6 @@ impl ToolResult {
         }
     }
 
-    /// All text content, joined by newlines.
-    pub fn joined_text(&self) -> String {
-        let parts: Vec<&str> = self
-            .content
-            .iter()
-            .filter_map(|c| match c {
-                Content::Text(t) => Some(t.as_str()),
-                Content::Image { .. } => None,
-            })
-            .collect();
-        parts.join("\n")
-    }
-
     /// MCP JSON shape: `{content, structuredContent?, isError}`.
     pub fn to_json(&self) -> Json {
         let content: Vec<Json> = self
@@ -287,14 +274,6 @@ impl BaeMcpServer {
     pub fn with_renderer(mut self, renderer: Arc<dyn FrameRenderer>) -> Self {
         self.renderer = renderer;
         self
-    }
-
-    pub fn audit_log(&self) -> &Arc<AuditLog> {
-        &self.audit
-    }
-
-    pub fn options(&self) -> &McpOptions {
-        &self.options
     }
 
     /// The connected agent's name, once it has introduced itself.

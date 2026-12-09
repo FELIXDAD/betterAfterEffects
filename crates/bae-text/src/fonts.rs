@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
-use skrifa::raw::TableProvider;
 use skrifa::{MetadataProvider, string::StringId};
 
 /// One installed font face.
@@ -73,6 +72,7 @@ static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Cheap: font systems register them the next time they resolve a font.
 pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     let mut list = PROJECT_FONTS.lock();
+    #[cfg(feature = "render")]
     let before = list.len();
     for data in fonts {
         if !list.iter().any(|f| f.data() == data.as_slice()) {
@@ -214,12 +214,6 @@ pub fn chinese_family_name(data: &[u8], index: u32) -> Option<String> {
                 .max_by_key(|(rank, _)| *rank)
                 .map(|(_, name)| name)
         })
-}
-
-/// `unitsPerEm` of face `index` in `data`.
-pub fn units_per_em(data: &[u8], index: u32) -> Option<u16> {
-    let font = skrifa::FontRef::from_index(data, index).ok()?;
-    font.head().ok().map(|h| h.units_per_em())
 }
 
 fn squash(s: &str) -> String {

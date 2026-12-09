@@ -11,6 +11,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use crate::compile::Code;
+use crate::regexp::Regex;
 use crate::vm::NativeFn;
 
 /// An immutable UTF-16 string.
@@ -268,6 +269,10 @@ pub enum Kind {
     String(Str),
     /// A for-in walk: the keys left.
     Keys(Vec<Value>, usize),
+    /// A regular expression (callable: `re(s)` is `re.exec(s)`).
+    RegExp(Rc<Regex>),
+    /// A Date's time value (ms since 1970 UTC, NaN when invalid).
+    Date(f64),
 }
 
 pub struct Object {
@@ -275,6 +280,8 @@ pub struct Object {
     pub class: Class,
     pub props: Props,
     pub kind: Kind,
+    /// `watch` handlers by property.
+    pub watchers: Option<Box<Vec<(Key, Value)>>>,
     marked: bool,
 }
 
@@ -285,6 +292,7 @@ impl Object {
             class,
             props: Props::default(),
             kind,
+            watchers: None,
             marked: false,
         }
     }
@@ -348,6 +356,8 @@ pub struct Heap {
     /// Objects allocated since the last collection.
     pub allocated: usize,
     pub live: usize,
+    /// A collection was asked for (`$.gc()`).
+    pub requested: bool,
 }
 
 impl Heap {
@@ -376,11 +386,12 @@ impl Heap {
 
     /// Whether a collection is due.
     pub fn wants_gc(&self) -> bool {
-        self.allocated > 20_000.max(self.live)
+        self.requested || self.allocated > 20_000.max(self.live)
     }
 
     /// Marks everything reachable from `roots`, frees the rest.
     pub fn collect(&mut self, roots: impl Iterator<Item = Obj>) {
+        self.requested = false;
         let mut stack: Vec<Obj> = roots.collect();
         while let Some(o) = stack.pop() {
             let Some(object) = self.objects[o.0 as usize].as_mut() else {
@@ -401,6 +412,9 @@ impl Heap {
             for prop in object.props.values() {
                 push_value(&prop.value, &mut stack);
             }
+            for (_, handler) in object.watchers.iter().flat_map(|w| w.iter()) {
+                push_value(handler, &mut stack);
+            }
             match &object.kind {
                 Kind::Array { elems, .. } => elems.iter().for_each(|v| push_value(v, &mut stack)),
                 Kind::Closure { env, .. } => stack.extend(env.iter().copied()),
@@ -418,7 +432,9 @@ impl Heap {
                 | Kind::Native { .. }
                 | Kind::Boolean(_)
                 | Kind::Number(_)
-                | Kind::String(_) => {}
+                | Kind::String(_)
+                | Kind::RegExp(_)
+                | Kind::Date(_) => {}
             }
         }
         let mut live = 0;

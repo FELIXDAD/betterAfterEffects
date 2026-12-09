@@ -861,11 +861,6 @@ impl ShapeProvider {
         Self::default()
     }
 
-    /// Problems found while building sources since the last call.
-    pub fn take_warnings(&self) -> Vec<String> {
-        std::mem::take(&mut self.warnings.lock())
-    }
-
     /// The display list for custom content: an `EvaluatedLayer` from 03 or a
     /// ready `VectorScene`.
     pub fn scene_of(&self, content: &CustomContent) -> Result<Arc<VectorScene>, RenderError> {

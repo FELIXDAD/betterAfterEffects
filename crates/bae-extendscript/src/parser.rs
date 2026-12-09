@@ -45,6 +45,7 @@ fn parse_here(src: &str) -> R<Script> {
     Ok(Script {
         body,
         directives: std::mem::take(&mut p.lx.directives),
+        source: Some(Arc::from(src)),
     })
 }
 
@@ -191,9 +192,10 @@ impl<'s> Parser<'s> {
                 StmtKind::Var { constant, decls }
             }
             Tok::Keyword("function") => {
+                let start = self.cur.start;
                 self.advance()?;
                 let name = self.ident()?;
-                StmtKind::Function(self.function(Some(name), line)?)
+                StmtKind::Function(self.function(Some(name), line, start)?)
             }
             Tok::Keyword("if") => {
                 self.advance()?;
@@ -315,6 +317,11 @@ impl<'s> Parser<'s> {
     }
 
     fn block(&mut self) -> R<Vec<Stmt>> {
+        Ok(self.block_to_end()?.0)
+    }
+
+    /// A block and the offset just past its `}`.
+    fn block_to_end(&mut self) -> R<(Vec<Stmt>, usize)> {
         self.expect("{")?;
         let mut body = Vec::new();
         while !self.is("}") {
@@ -323,8 +330,9 @@ impl<'s> Parser<'s> {
             }
             body.push(self.statement()?);
         }
+        let end = self.cur.start + 1;
         self.advance()?;
-        Ok(body)
+        Ok((body, end))
     }
 
     fn declarations(&mut self, no_in: bool) -> R<Vec<(Name, Option<Expr>)>> {
@@ -485,7 +493,9 @@ impl<'s> Parser<'s> {
     }
 
     /// Parameters and body after the name; `line` is the `function` keyword's.
-    fn function(&mut self, name: Option<Name>, line: u32) -> R<Arc<Function>> {
+    /// A function's parameters and body; `start`: where its `function`
+    /// keyword is.
+    fn function(&mut self, name: Option<Name>, line: u32, start: usize) -> R<Arc<Function>> {
         self.expect("(")?;
         let mut params = Vec::new();
         if !self.is(")") {
@@ -497,12 +507,13 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect(")")?;
-        let body = self.block()?;
+        let (body, end) = self.block_to_end()?;
         Ok(Arc::new(Function {
             name,
             params,
             body,
             line,
+            text: Some(start..end),
         }))
     }
 
@@ -778,7 +789,11 @@ impl<'s> Parser<'s> {
                     }
                     _ => None,
                 };
-                Ok(Expr::Function(self.function(name, token.line)?))
+                Ok(Expr::Function(self.function(
+                    name,
+                    token.line,
+                    token.start,
+                )?))
             }
             Tok::Punct("(") => {
                 self.advance()?;

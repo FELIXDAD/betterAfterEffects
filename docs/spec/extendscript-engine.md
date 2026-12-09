@@ -1,6 +1,6 @@
 # 原生 ExtendScript 引擎（bae-extendscript）设计
 
-状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成。
+状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。
 
 ## 1. 目标
 
@@ -9,7 +9,7 @@
 - 表达式（图层属性上的 expression）继续用 QuickJS（`bae-anim`），不动。
 - 新 crate 不依赖 GPU、窗口和平台界面 API，可以在 `bae-script` 里、headless 和测试里使用。
 
-不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志，不出现在错误信息里（错误只带文件名和行号）。
+不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志。错误提示框里的文字和 AE 一致（AE 对 JSXBIN 也写被调用的表达式，例如 `Function o.f is undefined`，所以显示的不比 AE 多）；写进日志文件、崩溃报告和 MCP 返回的错误，对 JSXBIN 只带文件名、行号和错误号，不带表达式（`ScriptError::log_text`）。
 
 ## 2. AE 26.2 的 ExtendScript：要对齐的行为
 
@@ -74,7 +74,7 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 | for-in 顺序 | 插入顺序，数字键不提前：`{b,a,1,0}` → `b,a,1,0` |
 | `Array.prototype.sort` | 不稳定 |
 | 错误 | `null.x` → `TypeError`，message `null is not an object`，`number` 21；未声明变量 → `ReferenceError`，`nope is undefined`，`number` 2；`String(new Error("m"))` → `Error: m` |
-| 调用不是函数的值（2026-12-08 补测） | `ReferenceError`，`number` 24，message 是 `Function <被调用的表达式> is undefined`：`o.foo()` → `Function o.foo is undefined`（值是数字、字符串、null 时也一样），`nope()`（未声明）→ `Function nope is undefined`，`o.a.f().g()` → `Function o.a.f().g is undefined`，`o["k"]()` → `Function o.k is undefined`，`o[i]()` → `Function o[i] is undefined`，参数不写出来；值是对象时写类名：`Function Object is undefined`。`new` 不是构造函数的值：`ReferenceError`，`number` 22，`o.foo does not have a constructor`。`Function.prototype.call.call(5)` → `Error`，`number` 26，`Function Function.call() cannot work with this class`。BAE 对 JSXBIN 里的代码不写被调用的表达式（错误信息不带反编译出的源码，见第 1 节），写值本身（`Function undefined is undefined`）。 |
+| 调用不是函数的值（2026-12-08 补测） | `ReferenceError`，`number` 24，message 是 `Function <被调用的表达式> is undefined`：`o.foo()` → `Function o.foo is undefined`（值是数字、字符串、null 时也一样），`nope()`（未声明）→ `Function nope is undefined`，`o.a.f().g()` → `Function o.a.f().g is undefined`，`o["k"]()` → `Function o.k is undefined`，`o[i]()` → `Function o[i] is undefined`，参数不写出来；值是对象时写类名：`Function Object is undefined`。`new` 不是构造函数的值：`ReferenceError`，`number` 22，`o.foo does not have a constructor`。`Function.prototype.call.call(5)` → `Error`，`number` 26，`Function Function.call() cannot work with this class`。JSXBIN 里的代码在错误提示框里也这样写；日志、崩溃报告和 MCP 只带文件名、行号和错误号（见第 1 节）。 |
 | `toSource()` | `({a:1, b:"x", c:[1, 2]})`；函数的 `toSource` 是从语法树重新生成的（空白被规整），`toString` 是原文前后加换行 |
 | 运算符重载 | `V.prototype["+"]` 生效 |
 | `watch` | 生效（回调返回值作为新值） |
@@ -97,6 +97,21 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 后三项在 AE 里是平方级的慢。新引擎的目标是每一项都不慢于 AE；属性和 `push` 是线性的，会快几个数量级。
 
 探测脚本在 scratch 里，实现第 3 批时整理进 `crates/bae-script/tests/compat`，在 BAE 里跑出同样的结果（时间除外）。
+
+### 2.4 待在 AE 里核对（第 3 批按 ES3/Mozilla 或 Adobe 文档实现的部分）
+
+2026-12-08 本机 AE 自动化不可用（`sample`/spindump 卡住，AE 不处理 AppleEvent），下面这些先按 ES3、Mozilla 或 Adobe 的 JavaScript Tools Guide 写，恢复后用探测脚本核对（脚本在 `/private/tmp/bae-es-probe/batch3.jsx` 的写法）：
+
+- Date：`toDateString`、`toTimeString`、`toLocaleString/DateString/TimeString` 的格式（现在同 `toString` 的各部分）；`Date.parse` 还能读哪些格式；年份 0–99、负年份的打印。
+- 正则：同一个字面量每次求值是不是同一个对象（ES3 是同一个，现在每次新建）；`RegExp.multiline`、`$*`；`exec()` 不带参数。
+- `toSource/uneval`：属性名的引号（现在不是标识符的用双引号）、字符串里非 ASCII 和控制字符的转义（现在是 `\xHH`、`\uHHHH`）、`undefined` 写成 `(void 0)`、Error 的写法、循环引用写成 `{}`；函数的 `toSource` AE 是从语法树重新生成（空白被规整），现在给原文。
+- 反射：`ReflectionInfo` 有哪些字段、`reflect.properties/methods` 列哪些成员（现在列对象和原型链上 `Object.prototype` 以前的全部成员）。
+- `__class__` 的取值、`__count__` 是否只数可枚举的自有属性。
+- `$`：`os`、`locale` 的具体字符串，`stack` 的格式，`error`、`screens`、`appEncoding`、`memCache`、`dictionary` 等还没做的成员。
+- `#include`：现在在主脚本之前按顺序执行被包含的文件；AE 是在指令的位置插入原文（只有指令不在文件开头时才有差别）。
+- UnitValue：未知单位、两个 UnitValue 相乘、`==` 是否精确比较、`toSource` 的写法、`px`/`%` 和 `baseUnit` 的换算。
+- 运算符重载：左边是字符串等原始值时是否调用右边对象的方法（`'s' + v`），一元 `-` 调用时有没有参数。
+- `Error.prototype` 的 `source`、`start`、`end`、`description` 还没做。
 
 ## 3. JSXBIN 1.0/2.0 节点集与 AST 的对应
 

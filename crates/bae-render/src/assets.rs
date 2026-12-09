@@ -50,13 +50,6 @@ impl AssetFiles {
         Self { locator, cache_dir }
     }
 
-    /// Extract packaged assets under `dir` instead of the temporary directory.
-    #[must_use]
-    pub fn with_cache_dir(mut self, dir: PathBuf) -> Self {
-        self.cache_dir = dir;
-        self
-    }
-
     /// The locator (for reports and relinking).
     pub fn locator(&self) -> &AssetLocator {
         &self.locator

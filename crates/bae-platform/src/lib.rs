@@ -36,8 +36,6 @@ pub use single_instance::SingleInstance;
 pub const APP_NAME: &str = "BAE";
 /// Executable / CLI name.
 pub const BINARY_NAME: &str = "bae";
-/// Reverse-DNS application identifier (macOS bundle id, Windows AppUserModelID).
-pub const APP_ID: &str = "io.github.felixdad.bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

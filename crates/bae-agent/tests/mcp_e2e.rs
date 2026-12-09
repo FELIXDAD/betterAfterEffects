@@ -361,9 +361,9 @@ async fn agent_builds_animates_renders_and_proposes() {
     );
 
     // Everything is audited, including refusals and errors.
-    let entries = audit.entries();
+    let entries = audit.entries_since(0);
     assert!(entries.iter().any(|e| e.tool == "command.batch"
-        && e.outcome.is_ok()
+        && matches!(e.outcome, AuditOutcome::Ok)
         && e.sublayers == vec![SublayerId::new("agent/test-agent").unwrap()]));
     assert_eq!(
         entries
@@ -536,12 +536,12 @@ async fn agent_builds_animates_renders_and_proposes() {
     );
     let scan = ok_json(&call(&client, "package_scan", json!({})).await);
     let audit_scan = audit
-        .entries()
+        .entries_since(0)
         .into_iter()
         .rev()
         .find(|e| e.tool == "package.scan")
         .unwrap();
-    assert!(audit_scan.outcome.is_ok(), "{scan}");
+    assert!(matches!(audit_scan.outcome, AuditOutcome::Ok), "{scan}");
 
     client.cancel().await.unwrap();
 }

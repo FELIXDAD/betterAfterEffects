@@ -11,12 +11,16 @@
 pub mod ast;
 mod builtins;
 mod compile;
+mod date;
 pub mod heap;
 pub mod jsxbin;
 mod lexer;
 mod number;
 mod parser;
+mod regexp;
 pub mod vm;
+
+use std::path::Path;
 
 pub use heap::{Obj, Value};
 pub use parser::{SyntaxError, parse};
@@ -25,10 +29,27 @@ pub use vm::{ErrorKind, NativeCall, NativeFn, Vm};
 /// An error a script ended with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptError {
-    /// As AE shows it (`ReferenceError: x is undefined`).
+    /// As AE shows it (`ReferenceError: Function o.f is undefined`), for
+    /// the error dialog.
     pub message: String,
     pub line: u32,
     pub file: String,
+    /// ExtendScript's error number (`e.number`), when the error has one.
+    pub number: Option<u32>,
+    /// The script was read from JSXBIN.
+    pub jsxbin: bool,
+}
+
+impl ScriptError {
+    /// For logs, crash reports and MCP: a JSXBIN script's error carries
+    /// only its file, line and error number (the message can quote code).
+    pub fn log_text(&self) -> String {
+        match (self.jsxbin, self.number) {
+            (false, _) => format!("{}: {self}", self.file),
+            (true, Some(n)) => format!("{}: error {n} (line {})", self.file, self.line),
+            (true, None) => format!("{}: error (line {})", self.file, self.line),
+        }
+    }
 }
 
 impl std::fmt::Display for ScriptError {
@@ -57,54 +78,94 @@ impl Engine {
     /// Runs a script (`.jsx` source or JSXBIN); its completion is the value
     /// of its last `return` (or undefined).
     pub fn run(&mut self, source: &str, file: &str) -> Result<Value, ScriptError> {
-        let hidden = jsxbin::is_jsxbin(source);
-        let script = if hidden {
-            jsxbin::read(source).map_err(|message| ScriptError {
-                message,
-                line: 0,
-                file: file.to_owned(),
-            })?
-        } else {
-            parse(source).map_err(|e| ScriptError {
-                message: format!("SyntaxError: {}", e.message),
-                line: e.line,
-                file: file.to_owned(),
-            })?
+        let jsxbin = jsxbin::is_jsxbin(source);
+        let error = |message: String, line: u32| ScriptError {
+            message,
+            line,
+            file: file.to_owned(),
+            number: None,
+            jsxbin,
         };
-        let code = compile::compile_script(&script, &mut self.vm.atoms, hidden).map_err(|e| {
-            ScriptError {
-                message: format!("SyntaxError: {}", e.message),
-                line: e.line,
-                file: file.to_owned(),
-            }
-        })?;
+        let script = if jsxbin {
+            jsxbin::read(source).map_err(|message| error(message, 0))?
+        } else {
+            parse(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?
+        };
+        let code = compile::compile_script(&script, &mut self.vm.atoms)
+            .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
         self.vm.file = file.into();
-        self.vm
-            .run_script(code)
-            .map_err(|thrown| self.script_error(&thrown, file))
+        self.directives(&script.directives)
+            .and_then(|()| self.vm.run_script(code))
+            .map_err(|thrown| self.script_error(&thrown, file, jsxbin))
     }
 
-    /// A thrown value as an error: an Error's name, message and line.
-    fn script_error(&mut self, thrown: &Value, file: &str) -> ScriptError {
+    /// The preprocessor directives: `#include` files run first, in order,
+    /// at global scope; `#includepath`, `#targetengine` and `#strict` set
+    /// `$`; `#target`, `#script` and `#engine` change nothing here.
+    fn directives(&mut self, directives: &[ast::Directive]) -> Result<(), Value> {
+        for d in directives {
+            match d.name.as_str() {
+                "include" => {
+                    let Some(path) = builtins::find_file(&self.vm, Path::new(&d.argument)) else {
+                        return self.vm.throw(
+                            vm::ErrorKind::Io,
+                            &format!("File or folder does not exist: {}", d.argument),
+                        );
+                    };
+                    builtins::run_file(&mut self.vm, &path)?;
+                }
+                "includepath" => {
+                    let here = Path::new(&*self.vm.file).parent().map(Path::to_owned);
+                    self.vm.include_path = d
+                        .argument
+                        .split(';')
+                        .filter(|p| !p.is_empty())
+                        .map(|p| match &here {
+                            Some(h) => h.join(p),
+                            None => p.into(),
+                        })
+                        .collect();
+                }
+                "targetengine" => self.vm.engine_name = d.argument.clone(),
+                "strict" => {
+                    let on = Value::Bool(d.argument.eq_ignore_ascii_case("on"));
+                    let d = self.vm.realm.dollar;
+                    let key = heap::Key::Atom(self.vm.atoms.intern_str("strict"));
+                    self.vm.put(d, key, on)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// A thrown value as an error: an Error's name, message, line and
+    /// number.
+    fn script_error(&mut self, thrown: &Value, file: &str, jsxbin: bool) -> ScriptError {
         let line = self.vm.throw_line;
-        let (message, line) = match thrown {
+        let (message, line, number) = match thrown {
             Value::Object(o) if self.vm.heap.get(*o).class == heap::Class::Error => {
                 let text = self.display(thrown);
-                let l = self
-                    .vm
-                    .get_own(*o, heap::Key::Atom(self.vm.names.line))
-                    .and_then(|v| match v {
-                        Value::Number(n) => Some(n as u32),
-                        _ => None,
-                    });
-                (text, l.unwrap_or(line))
+                let own_number = |key| match self.vm.get_own(*o, heap::Key::Atom(key)) {
+                    Some(Value::Number(n)) => Some(n as u32),
+                    _ => None,
+                };
+                let l = own_number(self.vm.names.line);
+                let number = own_number(self.vm.names.number);
+                (text, l.unwrap_or(line), number)
             }
-            other => (format!("Uncaught exception {}", self.display(other)), line),
+            other => (
+                format!("Uncaught exception {}", self.display(other)),
+                line,
+                None,
+            ),
         };
         ScriptError {
             message,
             line,
             file: file.to_owned(),
+            number,
+            jsxbin,
         }
     }
 

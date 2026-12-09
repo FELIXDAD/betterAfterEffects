@@ -207,9 +207,14 @@ impl Enc {
 }
 
 /// The tree with every line set to 0 (JSXBIN keeps the lines of a source
-/// these tests do not have).
+/// these tests do not have) and no function text ranges (JSXBIN has no
+/// text).
 fn shape(body: &[crate::ast::Stmt]) -> String {
-    let text = format!("{body:?}");
+    let mut text = format!("{body:?}");
+    while let Some(at) = text.find("text: Some(") {
+        let end = at + text[at..].find(')').unwrap() + 1;
+        text.replace_range(at..end, "text: None");
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     while let Some(at) = rest.find("line: ") {
@@ -334,6 +339,30 @@ fn damaged_data_is_an_error_not_a_panic() {
     assert!(read(&deep).is_err());
 }
 
+/// A JSXBIN script's error reads as in AE in the dialog; its log text
+/// keeps only the file, line and error number.
+#[test]
+fn jsxbin_errors_show_as_in_ae_and_log_without_code() {
+    let mut e = Enc::default();
+    // var o = {}; o.foo();
+    let obj = format!("W{}A", e.id("Object"));
+    let s1 = e.assign("o", obj, true);
+    let s1 = e.expr(1, s1);
+    let s2 = {
+        let o = e.name("o");
+        let f = e.member(o, "foo");
+        let call = e.call(f, vec![], false);
+        e.expr(2, call)
+    };
+    let source = e.script(&["o"], vec![], vec![s1, s2]);
+    let Err(err) = crate::Engine::new().run(&source, "tool.jsxbin") else {
+        panic!("the call should fail");
+    };
+    assert_eq!(err.message, "ReferenceError: Function o.foo is undefined");
+    assert_eq!((err.line, err.number), (2, Some(24)));
+    assert_eq!(err.log_text(), "tool.jsxbin: error 24 (line 2)");
+}
+
 /// Reads every `.jsxbin` in `BAE_JSXBIN_CORPUS` (a local folder; nothing
 /// from it is in the repository) into the syntax tree and compiles it.
 #[test]
@@ -366,7 +395,7 @@ fn local_corpus_reads() {
                     .collect();
                 let start = std::time::Instant::now();
                 let mut atoms = crate::heap::Atoms::default();
-                if let Err(e) = crate::compile::compile_script(&tree, &mut atoms, true) {
+                if let Err(e) = crate::compile::compile_script(&tree, &mut atoms) {
                     failed.push(format!(
                         "{}: line {}: {}",
                         path.display(),

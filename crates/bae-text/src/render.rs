@@ -53,11 +53,6 @@ pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height
         .collect()
 }
 
-/// Appends `text` to `scene` with `transform` (layer space → target pixels).
-pub fn encode(scene: &mut vello::Scene, text: &TextLayout, transform: Affine) {
-    encode_clipped(scene, text, transform, None);
-}
-
 fn encode_clipped(
     scene: &mut vello::Scene,
     text: &TextLayout,
@@ -668,14 +663,6 @@ impl TextProvider {
         Self::default()
     }
 
-    /// A provider using `fonts` (e.g. with project or test fonts registered).
-    pub fn with_fonts(fonts: FontSystem) -> Self {
-        Self {
-            fonts: Arc::new(Mutex::new(Some(fonts))),
-            cache: Mutex::default(),
-        }
-    }
-
     /// Expressions' `sourceRectAtTime` measures text and shapes with this
     /// provider (process-wide).
     pub fn measure_expressions(self: &Arc<Self>) {
@@ -750,13 +737,6 @@ impl PlaceholderProvider {
         Arc::new(Self {
             fonts: crate::fonts::system_fonts(),
         })
-    }
-
-    /// A provider using `fonts`.
-    pub fn with_fonts(fonts: FontSystem) -> Self {
-        Self {
-            fonts: Arc::new(Mutex::new(Some(fonts))),
-        }
     }
 }
 

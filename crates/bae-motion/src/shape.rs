@@ -462,11 +462,6 @@ const ADD_ITEMS: &[(&str, &str, &str, Option<&str>)] = &[
     ("zig_zag", "Zig Zag", "ShapeOperator", Some("zig_zag")),
 ];
 
-/// The ids [`AddShapeItem`] takes, in AE's Add menu order.
-pub fn add_item_ids() -> impl Iterator<Item = &'static str> {
-    ADD_ITEMS.iter().map(|(id, ..)| *id)
-}
-
 pub struct AddShapeItem;
 
 #[derive(Deserialize, JsonSchema)]

@@ -313,7 +313,7 @@ mod imp {
             }
         }
 
-        /// Uses a shared library (the app's `MediaModule` resource).
+        /// Uses a shared library.
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
             self.sources.clear();

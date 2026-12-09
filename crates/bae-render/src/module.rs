@@ -61,6 +61,20 @@ impl AppModule for RenderModule {
         ) {
             tracing::warn!("QuickTime warm-up not registered: {e}");
         }
+        #[cfg(feature = "media")]
+        if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>(
+            "bae.media.psd",
+            std::sync::Arc::new(bae_media::psd::Photoshop),
+        ) {
+            tracing::warn!("PSD decoder warm-up not registered: {e}");
+        }
+        #[cfg(all(windows, feature = "media"))]
+        if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>(
+            "bae.media.windows.decoders",
+            std::sync::Arc::new(bae_media::media_foundation::DecoderWarmUp),
+        ) {
+            tracing::warn!("Windows decoder warm-up not registered: {e}");
+        }
         // The compositor's pipelines, compiled in the app's warm-up.
         for (id, task) in [
             (

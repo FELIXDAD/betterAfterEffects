@@ -43,7 +43,7 @@ const STAGGER_SECONDS: i64 = 1;
 fn library() -> Arc<MediaLibrary> {
     Arc::new(MediaLibrary::new(
         MediaFormats::builtin(),
-        Arc::new(FrameCache::new(bae_media::DEFAULT_CACHE_BUDGET)),
+        Arc::new(FrameCache::new(1 << 30)),
     ))
 }
 
