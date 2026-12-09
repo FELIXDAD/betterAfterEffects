@@ -185,6 +185,32 @@ pub(crate) fn below_project_depth(stage: &bae_model::Stage, match_name: &str) ->
         .is_some_and(|e| e.capabilities & bit == 0)
 }
 
+/// Whether the applied effect `effect` has no definition: its plug-in is not
+/// loaded (AE shows it as missing).
+pub(crate) fn is_missing(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> bool {
+    let Some(match_name) = stage
+        .prim(effect)
+        .and_then(|p| bae_motion::query::static_value(&p, "match_name"))
+    else {
+        return false;
+    };
+    let Some(match_name) = match_name.as_str() else {
+        return false;
+    };
+    global().is_some_and(|r| r.def(match_name).is_none())
+}
+
+/// The name Effect Controls and the Timeline show: [`instance_name`], after
+/// AE's "Missing: " when the effect's plug-in is not loaded.
+pub(crate) fn shown_name(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> String {
+    let name = instance_name(stage, effect);
+    if is_missing(stage, effect) {
+        format!("{}{name}", i18n::tr("Missing: "))
+    } else {
+        name
+    }
+}
+
 /// The name an applied effect shows: its own, or — while it still has the
 /// effect's English default name ("Gaussian Blur", "Gaussian Blur 2") — the
 /// effect's name in the UI language (AE names effects in the language they

@@ -448,10 +448,13 @@ fn header(
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.add(
-                                egui::Label::new(egui::RichText::new(&name).color(color::TEXT))
-                                    .truncate()
-                                    .selectable(false)
-                                    .sense(Sense::click_and_drag()),
+                                egui::Label::new(
+                                    egui::RichText::new(super::shown_name(stage, effect))
+                                        .color(color::TEXT),
+                                )
+                                .truncate()
+                                .selectable(false)
+                                .sense(Sense::click_and_drag()),
                             )
                         },
                     )

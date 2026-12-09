@@ -899,27 +899,46 @@ impl TimelinePanel {
                     }
                 }
                 // E: the Effects group, open, its effects as twirled (AE shows
-                // them above the revealed transform properties).
-                if let Reveal::Attrs(v) = r
-                    && v.iter().any(|a| a == "effects")
-                    && let Some(Node::Group {
-                        id,
-                        label,
-                        children,
-                    }) = props::layer_tree(stage, layer)
-                        .into_iter()
-                        .find(|n| matches!(n, Node::Group { id, .. } if id.ends_with("#effects")))
+                // them above the revealed transform properties). FF: only
+                // the effects whose plug-in is missing, in the layers that
+                // have one.
+                let missing =
+                    matches!(r, Reveal::Attrs(v) if v.iter().any(|a| a == "missing_effects"));
+                let group = match r {
+                    Reveal::Attrs(v)
+                        if v.iter().any(|a| a == "effects" || a == "missing_effects") =>
+                    {
+                        props::layer_tree(stage, layer).into_iter().find(
+                            |n| matches!(n, Node::Group { id, .. } if id.ends_with("#effects")),
+                        )
+                    }
+                    _ => None,
+                };
+                if let Some(Node::Group {
+                    id,
+                    label,
+                    mut children,
+                }) = group
                 {
-                    out.push(Row {
-                        kind: RowKind::Group {
-                            id,
-                            label,
-                            open: true,
-                        },
-                        layer_index,
-                        depth: 1,
-                    });
-                    flatten_tree(&children, layer_index, 2, &self.expanded, stage, &mut out);
+                    if missing {
+                        children.retain(|n| {
+                            matches!(n, Node::Group { id, .. }
+                                if id.split_once('#').and_then(|(_, e)| PrimPath::new(e).ok())
+                                    .is_some_and(|e| crate::effects::is_missing(stage, &e)))
+                        });
+                    }
+                    if !children.is_empty() {
+                        out.push(Row {
+                            kind: RowKind::Group {
+                                id,
+                                label,
+                                open: true,
+                            },
+                            layer_index,
+                            depth: 1,
+                        });
+                        flatten_tree(&children, layer_index, 2, &self.expanded, stage, &mut out);
+                    }
                 }
                 if matches!(r, Reveal::Attrs(attrs) if attrs.iter().any(|a| a == "audio:waveform"))
                     && bae_media::audio::layer_file(stage, layer).is_some()

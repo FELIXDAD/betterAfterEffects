@@ -1637,3 +1637,61 @@ fn eight_bpc_effects_are_marked_in_deeper_projects() {
     fx.run("project.set_settings", json!({"bit_depth": "8"}));
     assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
 }
+
+/// AE 26.2: an effect whose plug-in is not loaded shows as "Missing: <name>"
+/// in Effect Controls and the Timeline; FF reveals the missing effects.
+#[test]
+fn missing_effects_are_named_and_revealed_by_ff() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let folder = layer.child("effects").unwrap();
+    let missing = folder.child("glow").unwrap();
+    fx.run(
+        "prim.create",
+        json!({"path": missing, "prim_type": "Effect"}),
+    );
+    for (attr, value) in [
+        ("match_name", "VENDOR Unknown Glow"),
+        ("name", "Unknown Glow"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": attr, "value": {"type": "string", "value": value}}),
+        );
+    }
+    assert!(is_missing(&fx.stage, &missing));
+    let shown = shown_name(&fx.stage, &missing);
+    assert!(
+        matches!(
+            shown.as_str(),
+            "Missing: Unknown Glow" | "缺失: Unknown Glow"
+        ),
+        "{shown}"
+    );
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
+    assert!(!is_missing(&fx.stage, &blur));
+    // F, then F again at once: the missing effects.
+    let reveal =
+        Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    for _ in 0..2 {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("timeline");
+        let mut cx = PanelContext::new(
+            &id,
+            "Timeline",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        assert!(crate::actions::handle(&reveal, &mut cx, &session));
+    }
+    let s = session.lock();
+    assert!(
+        matches!(s.reveal.get(&layer), Some(crate::session::Reveal::Attrs(v)) if v == &["missing_effects"]),
+        "{:?}",
+        s.reveal.get(&layer)
+    );
+}

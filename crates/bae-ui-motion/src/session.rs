@@ -672,6 +672,7 @@ pub struct Session {
     pub(crate) last_m: Option<Instant>,
     /// When E was last pressed (EE: the expressions).
     pub(crate) last_e: Option<Instant>,
+    pub(crate) last_f: Option<Instant>,
     /// When S was last pressed (SS: only the selected properties).
     pub(crate) last_s: Option<Instant>,
     /// A layer number being typed on the numeric keypad.
