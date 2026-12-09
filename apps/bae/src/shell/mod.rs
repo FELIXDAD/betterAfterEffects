@@ -77,6 +77,7 @@ use bae_ui::action::ids;
 use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 
 /// The alert after a failed GPU allocation.
+pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
@@ -2081,6 +2082,13 @@ impl Shell {
                 }
                 view.window.request_redraw();
                 self.view = Some(view);
+                // Said once per run; later losses recover silently.
+                if self.recoveries == 1 {
+                    self.workspace.alert(PendingAlert::new(Alert::ok(
+                        AlertKind::Warning,
+                        tr(GPU_LOST_NOTICE),
+                    )));
+                }
             }
             Err(error) => self.fail(event_loop, &error),
         }
@@ -2316,7 +2324,7 @@ impl Shell {
                         smoke.offscreen += 1;
                     }
                     presented = true;
-                } else {
+                } else if !device_lost {
                     view.renderer
                         .apply_textures(&view.gpu, ui_output.textures_delta);
                 }
@@ -2372,7 +2380,17 @@ impl Shell {
         if presented && let Some(smoke) = &mut self.smoke {
             smoke.rendered += 1;
             smoke.last_progress = Instant::now();
-            if smoke.rendered >= smoke.target {
+            // `BAE_SMOKE_LOSE_GPU=<frame>`: the device is lost after that
+            // frame, and the run passes only if the app recovers.
+            if std::env::var("BAE_SMOKE_LOSE_GPU")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                == Some(smoke.rendered)
+            {
+                view.gpu.simulate_device_loss();
+            }
+            // Once: a frame may still arrive while the loop exits.
+            if smoke.rendered == smoke.target {
                 let elapsed = smoke.started.elapsed();
                 let summary = format!(
                     "smoke test passed: {} frames in {:.1} ms ({} offscreen) on {}",

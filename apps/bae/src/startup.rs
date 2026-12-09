@@ -79,7 +79,12 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
     } else {
-        bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
+        let (store, status) = bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME));
+        // First launch: the scripting preferences come from After Effects.
+        if status == bae_platform::settings::LoadStatus::Missing {
+            crate::ae_prefs::import_scripting(&store);
+        }
+        store
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".

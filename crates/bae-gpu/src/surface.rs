@@ -199,6 +199,8 @@ pub struct WindowSurface {
     color: SurfaceColorInfo,
     /// `false` while the window has zero area (minimized).
     configured: bool,
+    /// The last configure failed (see [`WindowSurface::reconfigure`]).
+    unconfigured: bool,
     /// The window edge is being dragged (see [`WindowSurface::set_live_resize`]).
     live_resize: bool,
 }
@@ -271,6 +273,7 @@ impl WindowSurface {
             options,
             color,
             configured: false,
+            unconfigured: false,
             live_resize: false,
         };
         this.resize(width, height);
@@ -341,9 +344,27 @@ impl WindowSurface {
         }
     }
 
+    /// wgpu waits for the GPU to go idle before configuring and refuses when
+    /// another thread submitted meanwhile (the warm-ups at startup, playback
+    /// workers), leaving the surface unconfigured: that is tried again here,
+    /// and at the next acquire.
     fn reconfigure(&mut self) {
-        self.surface.configure(self.ctx.device(), &self.config);
+        const TRIES: u32 = 3;
+        let device = self.ctx.device();
+        let mut error = None;
+        for _ in 0..TRIES {
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            self.surface.configure(device, &self.config);
+            error = pollster::block_on(scope.pop());
+            if error.is_none() {
+                break;
+            }
+        }
+        if let Some(error) = &error {
+            tracing::warn!("surface not configured, again at the next frame: {error}");
+        }
         self.configured = true;
+        self.unconfigured = error.is_some();
     }
 
     /// Acquires the next frame. Returns `Ok(None)` when this frame should be
@@ -357,6 +378,12 @@ impl WindowSurface {
         }
         if let Some(info) = self.ctx.lost_info() {
             return Err(GpuError::DeviceLost(info));
+        }
+        if self.unconfigured {
+            self.reconfigure();
+            if self.unconfigured {
+                return Ok(None);
+            }
         }
         for attempt in 0..2 {
             match self.surface.get_current_texture() {

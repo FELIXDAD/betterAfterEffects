@@ -17,7 +17,7 @@
 //! The cache is generic over the stored value so it can be tested without a GPU;
 //! the renderer stores frame textures in it.
 
-use bae_model::{Change, PrimPath, StageEvent, Time};
+use bae_model::{Change, PrimPath, StageEvent, Time, TimeRange};
 use rustc_hash::FxHashMap;
 
 use crate::GpuImage;
@@ -416,13 +416,46 @@ impl<T> FrameCache<T> {
 
     /// Drops every frame `event` affects; returns how many were dropped.
     pub fn invalidate(&mut self, event: &StageEvent) -> usize {
+        self.invalidate_with(event, |_| None)
+    }
+
+    /// [`FrameCache::invalidate`] knowing where the layers the event created
+    /// show: `span` gives a new layer's comp-time range (`None`: every frame,
+    /// a soloed layer or one it cannot tell). AE redraws only the frames a new
+    /// layer shows in, so its creation and first values count as a change of
+    /// its comp over that range.
+    pub fn invalidate_with(
+        &mut self,
+        event: &StageEvent,
+        span: impl Fn(&PrimPath) -> Option<TimeRange>,
+    ) -> usize {
         if event.changes.is_empty() {
             return 0;
         }
+        let created: Vec<(&PrimPath, PrimPath, TimeRange)> = event
+            .changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::PrimCreated { path } => {
+                    let range = span(path)?;
+                    Some((path, path.parent()?.parent()?, range))
+                }
+                _ => None,
+            })
+            .collect();
         let before = self.entries.len();
         let mut freed = 0;
         self.entries.retain(|_, entry| {
             let hit = event.changes.iter().any(|c| {
+                if let Some((_, comp, range)) = created
+                    .iter()
+                    .find(|(layer, ..)| layer.is_prefix_of(c.path()))
+                {
+                    return entry
+                        .deps
+                        .iter()
+                        .any(|d| d.path == *comp && range.contains(d.time));
+                }
                 if entry.history
                     && let Change::AttrChanged { path, .. } = c
                 {
@@ -496,6 +529,10 @@ pub fn affects(change: &Change, deps: &[Dependency]) -> bool {
         Change::PrimMoved { from, to } => deps
             .iter()
             .any(|d| related(&d.path, from) || related(&d.path, to)),
+        // A removed layer changes only the frames it showed in (AE).
+        Change::PrimRemoved { path } if deps.iter().any(|d| d.path == *path) => deps
+            .iter()
+            .any(|d| path.is_prefix_of(&d.path) && d.time != Dependency::INACTIVE),
         other => {
             let path = other.path();
             deps.iter().any(|d| related(&d.path, path))
@@ -657,6 +694,46 @@ mod tests {
             &set("/comps/main/layers/a/contents/fill", "color"),
             &deps
         ));
+    }
+
+    /// AE 26.2: a new layer only drops the frames it shows in, its first
+    /// values included; a removed layer only those it showed in.
+    #[test]
+    fn new_and_removed_layers_drop_only_their_frames() {
+        let mut cache = filled();
+        let new = p("/comps/main/layers/b");
+        let created = event(vec![
+            Change::PrimCreated { path: new.clone() },
+            Change::AttrChanged {
+                path: new.clone(),
+                attr: "in_point".into(),
+                range: TimeRange::ALL,
+            },
+            Change::PrimCreated {
+                path: new.child("contents").unwrap(),
+            },
+        ]);
+        let span = TimeRange::new(Time::from_flicks(100), Time::from_flicks(250));
+        let n = cache.invalidate_with(&created, |path| (*path == new).then_some(span));
+        assert_eq!(n, 2);
+        assert_eq!(
+            cache.cached_times(&p("/comps/main")),
+            [0, 300, 400].map(Time::from_flicks)
+        );
+        // A layer not showing in a frame (inert there) leaves it on removal.
+        let mut cache = FrameCache::new(1_000);
+        for (t, shown) in [(0, false), (100, true)] {
+            let mut deps = deps(t);
+            if !shown {
+                deps[1].time = Dependency::INACTIVE;
+            }
+            cache.insert(key(t), t as u32, 10, deps, 0);
+        }
+        let removed = event(vec![Change::PrimRemoved {
+            path: p("/comps/main/layers/a"),
+        }]);
+        assert_eq!(cache.invalidate(&removed), 1);
+        assert_eq!(cache.cached_times(&p("/comps/main")), [Time::ZERO]);
     }
 
     #[test]
