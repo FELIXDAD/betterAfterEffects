@@ -1742,3 +1742,47 @@ fn a_locked_effect_controls_opens_another_for_a_new_layer() {
         "a closed panel leaves the list"
     );
 }
+
+/// AE: an animation preset double-clicked with no layer selected goes on a
+/// new layer: a comp-size solid named after the preset, selected (one undo
+/// step).
+#[test]
+fn a_preset_with_no_layer_selected_goes_on_a_new_solid() {
+    let mut fx = Fx::new();
+    let first = fx.comp_with_layer();
+    let comp = bae_motion::query::owning_comp(&fx.stage, &first).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().selected_layers.clear();
+    let recipe = &crate::presets::builtins::LIBRARY[0];
+    let source = crate::presets::PresetSource::Builtin(recipe.name.into());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects & Presets",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    crate::presets::apply_to_new_layer(&mut cx, &source, &[recipe.build()]);
+    let steps = commands(requests);
+    assert_eq!(steps.len(), 1, "one undo step");
+    for inv in steps {
+        fx.run(&inv.id, inv.params);
+    }
+    let layers = bae_motion::query::comp_layers(&fx.stage, &comp);
+    assert_eq!(layers.len(), 2);
+    let new = layers.iter().find(|l| **l != first).unwrap().clone();
+    assert_eq!(
+        bae_motion::query::display_name_of(&fx.stage, &new),
+        source.name()
+    );
+    assert_eq!(
+        bae_motion::query::layer_kind(&fx.stage, &new).as_deref(),
+        Some("solid")
+    );
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &new).len(), 1);
+    session.lock().sync(&fx.stage);
+    assert_eq!(session.lock().selected_layers, [new]);
+}

@@ -183,6 +183,17 @@ pub struct ApplyPresetParams {
     pub effects: Vec<PresetEffect>,
     #[serde(default)]
     pub time: Time,
+    /// With no `layers`: a new comp-size solid in this comp, named after the
+    /// preset, takes it (AE: a preset double-clicked with no layer selected).
+    #[serde(default)]
+    pub new_layer: Option<NewPresetLayer>,
+}
+
+/// The solid [`ApplyPreset`] makes for a preset applied with no layer.
+#[derive(Deserialize, JsonSchema)]
+pub struct NewPresetLayer {
+    pub comp: PrimPath,
+    pub name: String,
 }
 
 impl bae_model::Command for ApplyPreset {
@@ -195,13 +206,20 @@ impl bae_model::Command for ApplyPreset {
     fn run(
         &self,
         tx: &mut Transaction<'_>,
-        p: Self::Params,
+        mut p: Self::Params,
     ) -> Result<EffectsOutput, CommandError> {
-        if p.layers.is_empty() {
-            return Err(fail("no layers given"));
-        }
         if p.effects.is_empty() {
             return Err(fail("the preset has no effects"));
+        }
+        if p.layers.is_empty() {
+            let Some(new) = &p.new_layer else {
+                return Err(fail("no layers given"));
+            };
+            let params = serde_json::from_value(serde_json::json!({
+                "comp": new.comp, "kind": "solid", "name": new.name,
+            }))
+            .map_err(|e| fail(e.to_string()))?;
+            p.layers = vec![crate::layer::CreateLayer.run(tx, params)?.path];
         }
         let defs: Vec<_> = p
             .effects
