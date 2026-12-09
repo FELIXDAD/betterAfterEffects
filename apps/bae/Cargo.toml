@@ -77,6 +77,8 @@ objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "obj
 cc.workspace = true
 
 [dev-dependencies]
+# Signs test extensions as ZXPSignCmd does (bae-cep's test key).
+bae-cep = { workspace = true, features = ["test-signing"] }
 png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true

@@ -39,8 +39,8 @@ const ZH: &[(&str, &str)] = &[
     // CEP extension panels (`crate::cep`): AE's signature rule.
     ("Checking the extension’s signature…", "正在检查扩展的签名…"),
     (
-        "The files of this extension changed after it was signed ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.",
-        "此扩展签名后文件有改动（{}），因此未加载。After Effects 只在打开 PlayerDebugMode 时加载它。",
+        "This extension’s signature does not match ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.",
+        "此扩展的签名不符（{}），因此未加载。After Effects 只在打开 PlayerDebugMode 时加载它。",
     ),
     // File > Import > File: the options of the import dialog (AE 26's terms).
     ("{} Sequence", "{} 序列"),

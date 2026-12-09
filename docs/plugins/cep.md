@@ -18,9 +18,14 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 照 AE 26（CEP 12）的规则：
 
 - `manifest.xml` 的 `<HostList>` 里要有 `AEFT`，版本范围包含 26.2（`[16.0,99.9]` 这种写法，方括号含端点，圆括号不含；只写一个版本表示最低版本）。
-- 扩展要签过名（有 `META-INF/signatures.xml`），而且文件和签名时一样：签名里列出的每个文件的 SHA-256 摘要都要对得上，也不能多出没签名的文件（Finder 的 `.DS_Store`、资源管理器的 `Thumbs.db` 不算）。签名后改过文件的扩展不加载，面板里写明是哪个文件。这一步要读扩展的全部文件，在后台做，不拖慢启动；做完之前面板显示「正在检查扩展的签名…」。签名本身（RSA 和证书）还没有校验。
+- 扩展要签过名（有 `META-INF/signatures.xml`，Adobe 的 ZXPSignCmd 签的 XML 签名），而且签名对得上：
+  - 签名是它带的证书做的（RSA，按 XML 规范化 C14N 1.0 的内容核对）。和 CEP 一样，证书可以是 ZXPSignCmd 生成的自签名证书。
+  - 签名里的文件清单没被改过。
+  - 清单里每个文件的摘要（SHA-256 或 SHA-1）都对得上，也没有多出没签名的文件。Finder 的 `.DS_Store`、资源管理器的 `Thumbs.db` 不算。
+
+  对不上的扩展不加载，面板里写明原因，比如哪个文件改过。这一步要读扩展的全部文件，在后台做，不拖慢启动；做完之前面板显示「正在检查扩展的签名…」。
 - 没签名或文件改过的扩展只在打开调试模式时加载：macOS 上 `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`，Windows 上把注册表 `HKEY_CURRENT_USER\Software\Adobe\CSXS.12` 的字符串值 `PlayerDebugMode` 设成 `1`。这和 AE 是同一个开关；打开时不做上面的检查。
-- 没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、文件和签名不符、manifest.xml 读不了）。
+- 没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、签名不符、manifest.xml 读不了）。
 
 写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。`<UI><Type>` 是 `Panel`、`Modeless` 或 `ModalDialog` 的扩展是面板；没写 `<Menu>` 的只能由别的扩展用 `requestOpenExtension` 打开。`Custom` 和 `Invisible` 类型的扩展没有窗口，见下面的「后台扩展」。
 
@@ -54,8 +59,9 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | 接口 | 说明 |
 |---|---|
 | `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
-| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`writeStdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
-| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto）、`registerExtensionUnloadCallback` |
+| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`stdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
+| `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64` |
+| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto；CEP 也接受 file:，BAE 不接受，因为系统的「打开」会直接运行程序包）、`registerExtensionUnloadCallback`、`storeProxyCredentials`（WebView 用系统的代理设置，不需要） |
 
 读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
 
@@ -70,6 +76,8 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 
 其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
 
+页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
+
 ## 后台扩展
 
 `<UI><Type>` 是 `Custom` 或 `Invisible` 的扩展没有窗口，页面在后台运行：`<Lifecycle><StartOn>` 写了 `com.adobe.csxs.events.ApplicationActivate`（或 `applicationActivate`）的随 BAE 启动；写了别的事件的，在有面板发出这个事件时启动；别的扩展也可以用 `requestOpenExtension` 启动它。它和面板一样能用上面的全部接口，调用 `closeExtension()` 结束。
@@ -77,6 +85,6 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 ## 和 AE 的差别
 
 - Node 只有上面四个模块的替身，没有完整的 Node 运行时。
-- 签名只核对文件摘要，还没有校验 RSA 签名和证书。
+- 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
 - `ModalDialog` 打开成浮动面板，不挡住 BAE 的其他操作。
 - AE 自己的事件（比如 `documentAfterActivate`）还不会发给扩展，后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。

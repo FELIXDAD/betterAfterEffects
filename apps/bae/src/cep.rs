@@ -301,8 +301,8 @@ pub fn install(app: &mut AppBuilder) {
     app.insert_resource(frame);
 }
 
-/// Checks the bundles' files against their signatures on a thread of its
-/// own (it reads every file) and sets their trust.
+/// Checks the bundles' signatures and files on a thread of its own (it
+/// reads every file) and sets their trust.
 fn check_signatures(bundles: &[(Arc<Bundle>, Trust)]) {
     let bundles = bundles.to_vec();
     let spawned = std::thread::Builder::new()
@@ -319,10 +319,10 @@ fn check_signatures(bundles: &[(Arc<Bundle>, Trust)]) {
                     Signature::Broken(why) => why,
                 };
                 tracing::info!(
-                    "CEP extension {} is not loaded: its signature does not match its files ({why})",
+                    "CEP extension {} is not loaded: its signature does not match ({why})",
                     bundle.folder.display()
                 );
-                let _ = trust.set(Err(tr("The files of this extension changed after it was signed ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.")
+                let _ = trust.set(Err(tr("This extension’s signature does not match ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.")
                     .replace("{}", &why)));
             }
         });
