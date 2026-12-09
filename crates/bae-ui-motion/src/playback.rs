@@ -666,7 +666,7 @@ impl PlaybackPreview {
             ram_budget(
                 reserved_gb,
                 bae_platform::memory::total_bytes(),
-                other_resident_bytes(),
+                memory_sample(),
             ),
         );
         let frame_key = key.frame(time);
@@ -1583,7 +1583,7 @@ fn cache_worker(
             match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
                 Ok((frame, buffers)) => {
                     let _ = recycle.try_send(buffers);
-                    Some(Arc::new(frame))
+                    frame.map(Arc::new)
                 }
                 Err(error) => {
                     tracing::warn!(%error, "RAM preview readback failed");
@@ -1694,33 +1694,82 @@ fn publish(
     shared.changed.notify_all();
 }
 
-/// Sample once per second across viewers. RAM already charged to the
-/// preview must not be subtracted again from the application's allowance.
-fn other_resident_bytes() -> Option<u64> {
-    static SAMPLE: Mutex<Option<(Instant, Option<u64>)>> = Mutex::new(None);
-    let mut sample = SAMPLE.lock().unwrap();
-    if let Some((at, bytes)) = *sample
-        && at.elapsed() < Duration::from_secs(1)
-    {
-        return bytes;
-    }
-    let bytes = bae_platform::memory::resident_bytes()
-        .map(|rss| rss.saturating_sub(bae_media::memory::preview_ram().bytes()));
-    *sample = Some((Instant::now(), bytes));
-    bytes
+/// The process's memory outside the preview cache and what the system can
+/// still give out, with the cache's size when they were read.
+#[derive(Clone, Copy, Debug, Default)]
+struct MemorySample {
+    cached: u64,
+    other_resident: Option<u64>,
+    available: Option<u64>,
 }
 
-fn ram_budget(reserved_gb: i64, installed: Option<u64>, other_resident: Option<u64>) -> u64 {
+/// Sampled once per second across viewers. RAM already charged to the
+/// preview must not be subtracted again from the application's allowance.
+fn memory_sample() -> MemorySample {
+    static SAMPLE: Mutex<Option<(Instant, MemorySample)>> = Mutex::new(None);
+    static LOGGED: Mutex<MemorySample> = Mutex::new(MemorySample {
+        cached: 0,
+        other_resident: None,
+        available: None,
+    });
+    let mut sample = SAMPLE.lock().unwrap();
+    if let Some((at, s)) = *sample
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return s;
+    }
+    let ram = bae_media::memory::preview_ram();
+    let cached = ram.bytes();
+    let s = MemorySample {
+        cached,
+        other_resident: bae_platform::memory::resident_bytes()
+            .map(|rss| rss.saturating_sub(cached)),
+        available: bae_platform::memory::available_bytes(),
+    };
+    *sample = Some((Instant::now(), s));
+    // A line whenever the cache or the rest of the process moved by 512 MB,
+    // so a log tells growth inside the cache from growth outside it.
+    let mut logged = LOGGED.lock().unwrap();
+    let moved = |a: u64, b: u64| a.abs_diff(b) >= 512 << 20;
+    if moved(s.cached, logged.cached)
+        || moved(
+            s.other_resident.unwrap_or(0),
+            logged.other_resident.unwrap_or(0),
+        )
+    {
+        let mib = |b: Option<u64>| b.map_or(-1, |b| (b >> 20) as i64);
+        tracing::info!(
+            "preview memory: cache {} MiB of {} MiB, rest of the process {} MiB, system available {} MiB",
+            s.cached >> 20,
+            ram.budget() >> 20,
+            mib(s.other_resident),
+            mib(s.available),
+        );
+        *logged = s;
+    }
+    s
+}
+
+/// The RAM preview's budget: installed RAM less the reserve for other
+/// programs and the rest of this process; and, as other programs' memory
+/// counts too, no more than keeps the reserve (at least 1 GiB) free in the
+/// system now. A smaller budget evicts the least recently used frames.
+fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) -> u64 {
     // Leave room for in-flight transfers and round up non-cache residency
     // so small fluctuations do not cause repeated eviction.
     const BLOCK: u64 = 256 << 20;
-    installed.map_or(512 << 20, |total| {
-        let available = total.saturating_sub((reserved_gb.max(0) as u64).saturating_mul(1 << 30));
-        other_resident.map_or(available / 2, |other| {
+    let reserved = (reserved_gb.max(0) as u64).saturating_mul(1 << 30);
+    let installed = installed.map_or(512 << 20, |total| {
+        let available = total.saturating_sub(reserved);
+        sample.other_resident.map_or(available / 2, |other| {
             available
                 .saturating_sub(other.div_ceil(BLOCK).saturating_mul(BLOCK))
                 .saturating_sub(BLOCK)
         })
+    });
+    sample.available.map_or(installed, |available| {
+        let room = (sample.cached + available).saturating_sub(reserved.max(1 << 30));
+        installed.min(room / BLOCK * BLOCK)
     })
 }
 
@@ -1729,12 +1778,48 @@ mod tests {
     #[test]
     fn the_cache_leaves_the_reserved_ram_alone() {
         let gib = 1u64 << 30;
+        let sample =
+            |other: Option<u64>, cached: u64, available: Option<u64>| super::MemorySample {
+                cached,
+                other_resident: other,
+                available,
+            };
         assert_eq!(
-            super::ram_budget(24, Some(128 * gib), Some(4 * gib)),
+            super::ram_budget(24, Some(128 * gib), sample(Some(4 * gib), 0, None)),
             100 * gib - (256 << 20)
         );
-        assert_eq!(super::ram_budget(64, Some(16 * gib), Some(gib)), 0);
-        assert_eq!(super::ram_budget(6, None, None), 512 << 20);
+        assert_eq!(
+            super::ram_budget(64, Some(16 * gib), sample(Some(gib), 0, None)),
+            0
+        );
+        assert_eq!(super::ram_budget(6, None, sample(None, 0, None)), 512 << 20);
+    }
+
+    /// The 5090 case: 128 GB installed, but other programs have committed
+    /// all but 70 GB. The cache stops where the reserve would be used up
+    /// (it holds 10 GB: 10 + 70 - 24), and shrinks when the system has less
+    /// free than the reserve.
+    #[test]
+    fn the_cache_leaves_the_reserve_free_in_the_system() {
+        let gib = 1u64 << 30;
+        let sample = |cached: u64, available: u64| super::MemorySample {
+            cached,
+            other_resident: Some(gib),
+            available: Some(available),
+        };
+        assert_eq!(
+            super::ram_budget(24, Some(128 * gib), sample(10 * gib, 70 * gib)),
+            56 * gib
+        );
+        assert_eq!(
+            super::ram_budget(24, Some(128 * gib), sample(30 * gib, 4 * gib)),
+            10 * gib
+        );
+        // At least 1 GiB stays free with no reserve.
+        assert_eq!(
+            super::ram_budget(0, Some(16 * gib), sample(0, 3 * gib)),
+            2 * gib
+        );
     }
 
     use super::*;
