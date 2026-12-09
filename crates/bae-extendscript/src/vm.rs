@@ -180,7 +180,11 @@ pub struct Vm {
     pub atoms: Atoms,
     pub realm: Realm,
     pub names: Names,
+    /// Registers of the frames, up to `top`. Slots above it are dead (never
+    /// read before a frame writes them); they keep their length so calls do
+    /// not resize the vector.
     stack: Vec<Value>,
+    top: usize,
     frames: Vec<Frame>,
     /// The top frame's program counter (`Frame::pc` holds it for the
     /// frames below).
@@ -310,6 +314,7 @@ impl Vm {
             realm,
             names,
             stack: Vec::new(),
+            top: 0,
             frames: Vec::new(),
             reentry: 0,
             interrupt: Arc::new(AtomicBool::new(false)),
@@ -1658,9 +1663,8 @@ impl Vm {
         if self.frames.len() >= MAX_FRAMES {
             return self.throw(ErrorKind::Internal, "Stack overrun");
         }
-        let base = self.stack.len();
-        self.stack
-            .resize(base + code.registers as usize, Value::Undefined);
+        let base = self.top;
+        self.push_registers(code.registers as usize);
         for &(r, n) in &code.consts {
             self.stack[base + r as usize] = Value::Number(n);
         }
@@ -1896,7 +1900,7 @@ impl Vm {
         ];
         roots.extend(self.host_lib.values().filter_map(Value::as_object));
         roots.extend(self.realm.error_protos);
-        for v in &self.stack {
+        for v in &self.stack[..self.top] {
             if let Value::Object(o) = v {
                 roots.push(*o);
             }
@@ -1950,7 +1954,7 @@ impl Vm {
                 return Ok(None);
             }
             let frame = self.frames.pop().expect("frame");
-            self.stack.truncate(frame.base);
+            self.top = frame.base;
             self.resume_caller();
             if frame.entry {
                 return Err(exception);
@@ -2015,17 +2019,21 @@ impl Vm {
 
     /// Runs one instruction; `Some` when the entry frame returned.
     fn step(&mut self) -> Result<Option<Value>, Value> {
-        let frame = self.frames.last().expect("frame");
-        let mut code = frame.code.clone();
-        let mut base = frame.base;
+        // The top frame's code, borrowed from the frame: the frame keeps its
+        // `Rc` while its ops run, and a return switches to the caller's code
+        // before this one is used again.
+        let current = |vm: &Self| {
+            let frame = vm.frames.last().expect("frame");
+            // SAFETY: see above.
+            (unsafe { &*Rc::as_ptr(&frame.code) }, frame.base)
+        };
+        let (mut code, mut base): (&Code, usize) = current(self);
         let mut pc = self.pc;
         // Calls and returns between script functions switch frames here,
         // without leaving the loop.
         macro_rules! switch_frame {
             () => {{
-                let frame = self.frames.last().expect("frame");
-                code = frame.code.clone();
-                base = frame.base;
+                (code, base) = current(self);
                 pc = self.pc;
             }};
         }
@@ -2356,6 +2364,55 @@ impl Vm {
                         jump!(t);
                     }
                 }
+                Op::BinaryImm(op, d, a, n) => {
+                    let y = f64::from(n);
+                    let r = match reg!(a) {
+                        Value::Number(x) => match op {
+                            BinaryOp::Add => Value::Number(x + y),
+                            BinaryOp::Sub => Value::Number(x - y),
+                            BinaryOp::Mul => Value::Number(x * y),
+                            BinaryOp::Div => Value::Number(x / y),
+                            BinaryOp::Mod => Value::Number(x % y),
+                            BinaryOp::Lt => Value::Bool(x < y),
+                            BinaryOp::Le => Value::Bool(x <= y),
+                            BinaryOp::Gt => Value::Bool(x > y),
+                            BinaryOp::Ge => Value::Bool(x >= y),
+                            BinaryOp::Eq | BinaryOp::StrictEq => Value::Bool(x == y),
+                            _ => Value::Bool(x != y),
+                        },
+                        _ => {
+                            let x = reg!(a).clone();
+                            self.binary(op, &x, &Value::Number(y))?
+                        }
+                    };
+                    reg!(d) = r;
+                }
+                Op::BranchImm {
+                    op,
+                    a,
+                    n,
+                    when,
+                    target,
+                } => {
+                    let y = f64::from(n);
+                    let holds = match reg!(a) {
+                        Value::Number(x) => match op {
+                            BinaryOp::Lt => x < y,
+                            BinaryOp::Le => x <= y,
+                            BinaryOp::Gt => x > y,
+                            BinaryOp::Ge => x >= y,
+                            BinaryOp::Eq | BinaryOp::StrictEq => x == y,
+                            _ => x != y,
+                        },
+                        _ => {
+                            let x = reg!(a).clone();
+                            matches!(self.binary(op, &x, &Value::Number(y))?, Value::Bool(true))
+                        }
+                    };
+                    if holds == when {
+                        jump!(target);
+                    }
+                }
                 Op::Branch {
                     op,
                     a,
@@ -2393,7 +2450,11 @@ impl Vm {
                     }
                     self.safe_point();
                     let f = reg!(func).clone();
-                    let this_v = reg!(this).clone();
+                    let this_v = if this == crate::compile::NO_THIS {
+                        Value::Undefined
+                    } else {
+                        reg!(this).clone()
+                    };
                     // A script function takes its arguments straight from
                     // these registers.
                     if let Value::Object(o) = f
@@ -2412,9 +2473,8 @@ impl Vm {
                             Value::Object(_) => this_v,
                             other => Value::Object(self.to_object(&other)?),
                         };
-                        let at = self.stack.len();
-                        self.stack
-                            .resize(at + callee.registers as usize, Value::Undefined);
+                        let at = self.top;
+                        self.push_registers(callee.registers as usize);
                         for &(r, n) in &callee.consts {
                             self.stack[at + r as usize] = Value::Number(n);
                         }
@@ -2494,10 +2554,22 @@ impl Vm {
                 }
                 Op::Return(r) => {
                     let v = reg!(r).clone();
-                    if self.frames.last().unwrap().entry {
+                    let frame = self.frames.last().unwrap();
+                    if frame.entry {
                         return Ok(self.return_from_frame(v));
                     }
-                    self.return_from_frame(v);
+                    if frame.construct {
+                        self.return_from_frame(v);
+                    } else {
+                        // A call's result goes to the caller's register.
+                        let (top, dst) = (frame.base, frame.dst);
+                        self.frames.pop();
+                        self.top = top;
+                        self.resume_caller();
+                        if let Some(dst) = dst {
+                            self.stack[dst] = v;
+                        }
+                    }
                     switch_frame!();
                 }
                 Op::Throw(r) => {
@@ -2758,8 +2830,12 @@ impl Vm {
     /// it, as AE writes it in error messages (for JSXBIN code too); `None`
     /// for a value that is not a name, property or call chain.
     fn describe(&self, code: &Code, at: usize, reg: Reg) -> Option<String> {
-        let writer = writer_of(code, at, reg)?;
         let name = |a: Atom| self.atoms.name(a).to_rust();
+        // A variable kept in a register (a callee called from there).
+        if let Some((_, a)) = code.locals.iter().find(|(r, _)| *r == reg) {
+            return Some(name(*a));
+        }
+        let writer = writer_of(code, at, reg)?;
         Some(match code.ops[writer] {
             Op::GetGlobal(_, a)
             | Op::GetName(_, a)
@@ -2792,6 +2868,20 @@ impl Vm {
         })
     }
 
+    /// `n` registers above `top`, undefined: dead slots are overwritten, the
+    /// vector grows only past its longest use.
+    fn push_registers(&mut self, n: usize) {
+        let (at, end) = (self.top, self.top + n);
+        let reuse = end.min(self.stack.len());
+        if at < reuse {
+            self.stack[at..reuse].fill(Value::Undefined);
+        }
+        if end > self.stack.len() {
+            self.stack.resize_with(end, || Value::Undefined);
+        }
+        self.top = end;
+    }
+
     fn resume_caller(&mut self) {
         if let Some(top) = self.frames.last() {
             self.pc = top.pc;
@@ -2802,7 +2892,7 @@ impl Vm {
     /// entry frame.
     fn return_from_frame(&mut self, v: Value) -> Option<Value> {
         let frame = self.frames.pop().expect("frame");
-        self.stack.truncate(frame.base);
+        self.top = frame.base;
         self.resume_caller();
         let v = if frame.construct && !matches!(v, Value::Object(_)) {
             frame.this
