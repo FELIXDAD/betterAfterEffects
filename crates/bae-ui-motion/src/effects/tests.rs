@@ -642,6 +642,51 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
     );
+    // Applied from a preset file, then Cmd+Opt+Shift+F on a third layer:
+    // the same preset again (AE: Apply Recently Used Animation Preset), and
+    // Animation ▸ Recent Animation Presets lists it by name, kept on disk.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Blur 25.baepreset");
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let recent_file = dir.path().join("recent-presets.json");
+    let recent = std::sync::Arc::new(crate::presets::RecentPresets::load(recent_file.clone()));
+    fx.resources.insert(recent.clone());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects & Presets",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let source = crate::presets::PresetSource::File(file.clone());
+    crate::presets::apply_to_layers(
+        &mut cx,
+        std::slice::from_ref(&other),
+        &source,
+        &preset.effects.clone().into(),
+    );
+    fx.exec_all(requests);
+    assert_eq!(recent.names(), ["Blur 25"]);
+    let third = fx.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+    let third = PrimPath::new(third["path"].as_str().unwrap()).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().selected_layers = vec![third.clone()];
+    let r = fx.handle(Invocation::new(LAST_PRESET));
+    fx.exec_all(r);
+    let applied = bae_motion::effect::effects_of(&fx.stage, &third);
+    assert_eq!(applied.len(), 1, "one effect on the third layer");
+    let v = fx.stage.prim(&applied[0]).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, "param:1"),
+        Some(Value::Float(25.0))
+    );
+    assert_eq!(
+        crate::presets::RecentPresets::load(recent_file).names(),
+        ["Blur 25"]
+    );
 }
 
 /// The text and enabled state users get from the actual panel menu.
@@ -707,6 +752,18 @@ fn panel_menus_match_chinese_and_selection() {
         "effect.apply",
         json!({"layers":[layer],"match_name":"ADBE Gaussian Blur 2"}),
     );
+    // AE 26.2: Save Animation Preset needs selected properties of one layer.
+    let save = |fx: &Fx, browser: &mut browser::EffectsPanel| menu_states(fx, browser)[0].1;
+    assert!(!save(&fx, &mut browser), "the layer alone");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let other = fx.solid();
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let tint = fx.apply(&other, "ADBE Tint");
+    session
+        .lock()
+        .select_effects([blur.clone(), vec![tint]].concat());
+    assert!(!save(&fx, &mut browser), "effects of two layers");
+    session.lock().select_effects(blur);
     let before = menu_states(&fx, &mut browser);
     let expected = [
         ("保存动画预设...", true, false),
@@ -1351,5 +1408,216 @@ fn arrange_moves_the_selected_effects() {
         bae_motion::query::comp_layers(&fx.stage, &a.parent().unwrap().parent().unwrap()).len(),
         1,
         "the layer did not move"
+    );
+}
+
+/// AE 26.2: Cmd+` opens the selected effects with all their groups and
+/// slider rows when the top one is closed, and otherwise closes them all;
+/// Cmd-clicking a group's twirl does the same for the group.
+#[test]
+fn cmd_grave_and_cmd_click_twirl_everything_under_them() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let sh = fx.apply(&layer, "ADBE ShadowHighlight");
+    let invert = fx.apply(&layer, "ADBE Invert");
+    let reg = registries(&fx.resources).unwrap();
+    let sh_def = reg.def("ADBE ShadowHighlight").unwrap();
+    let invert_def = reg.def("ADBE Invert").unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![sh.clone(), invert.clone()]);
+    let mut panel = crate::EffectControlsPanel::default();
+    let twirl = |panel: &mut crate::EffectControlsPanel| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let twirl = Invocation::new(crate::actions::ids::TWIRL);
+        assert!(panel.on_action(&twirl, &mut cx));
+    };
+    let param = |def: &bae_model::EffectDef, id| def.param(id).unwrap().clone();
+    let row = |panel: &crate::EffectControlsPanel, e, def: &bae_model::EffectDef, id| {
+        panel.controls.row_open(e, def, &param(def, id))
+    };
+    let more_options = param(&sh_def, 6);
+    // Shadow/Highlight is open with its rows closed: everything closes.
+    twirl(&mut panel);
+    assert!(!panel.controls.is_open(&sh) && !panel.controls.is_open(&invert));
+    // Closed: the effects open with their groups and slider rows.
+    twirl(&mut panel);
+    assert!(panel.controls.is_open(&sh) && panel.controls.is_open(&invert));
+    assert!(panel.controls.group_open(&sh, &more_options));
+    for id in [2, 7, 14, 16] {
+        assert!(row(&panel, &sh, &sh_def, id), "Shadow/Highlight {id}");
+    }
+    assert!(row(&panel, &invert, &invert_def, 2));
+    // Cmd-click on More Options: it and its sliders close, the rest stays.
+    let index = sh_def.params.iter().position(|p| p.id == 6).unwrap();
+    panel.controls.twirl_group(&sh, &sh_def, index, false);
+    assert!(!panel.controls.group_open(&sh, &more_options));
+    assert!(!row(&panel, &sh, &sh_def, 7) && !row(&panel, &sh, &sh_def, 14));
+    assert!(row(&panel, &sh, &sh_def, 2) && row(&panel, &sh, &sh_def, 16));
+}
+
+/// A Dropdown Menu Control shows its own items (`menu_items`, written by
+/// scripts' setPropertyParameters and the .aep reader) instead of the
+/// definition's Item 1–3.
+#[test]
+fn a_dropdown_control_shows_its_own_items() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let dropdown = fx.apply(&layer, "ADBE Dropdown Control");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    assert!(drawn_texts(&fx, &mut panel).iter().any(|t| t == "Item 1"));
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "menu_items",
+               "value": {"type": "string", "value": r#"["Small","(-","Large"]"#}}),
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "param:0001", "value": {"type": "int", "value": 3}}),
+    );
+    fx.frame("effect_controls", &mut panel);
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Item 3"), "{texts:?}");
+    // The Timeline's Menu row: the same dropdown.
+    let comp = bae_motion::query::owning_comp(&fx.stage, &layer).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().open_comp(&comp);
+    let mut timeline = crate::timeline::TimelinePanel::default();
+    for row in [
+        layer.to_string(),
+        format!("{layer}#effects"),
+        format!("{layer}#{dropdown}"),
+    ] {
+        timeline.expanded.insert(row);
+    }
+    fx.frame("timeline", &mut timeline);
+    let texts = drawn_texts(&fx, &mut timeline);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
+}
+
+/// AE 26.2: a preset keeps its keyframes; applied, its earliest keyframe
+/// lands at the current time and the others keep their distance from it,
+/// across all its parameters.
+#[test]
+fn animation_presets_keep_their_keyframes_from_the_current_time() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let secs = bae_model::Time::from_seconds;
+    let key = |fx: &mut Fx, attr: &str, t: f64, v: serde_json::Value| {
+        fx.run(
+            "attr.set_at",
+            json!({"path": blur, "attr": attr, "time": secs(t), "value": v}),
+        );
+    };
+    // The stopwatch keys the value at its time.
+    for (attr, t) in [("param:0001", 1.0), ("param:0002", 1.5)] {
+        fx.run(
+            "attr.set_animated",
+            json!({"path": blur, "attr": attr, "animated": true, "time": secs(t)}),
+        );
+    }
+    key(
+        &mut fx,
+        "param:0001",
+        1.0,
+        json!({"type": "float", "value": 10.0}),
+    );
+    key(
+        &mut fx,
+        "param:0001",
+        2.0,
+        json!({"type": "float", "value": 20.0}),
+    );
+    key(
+        &mut fx,
+        "param:0002",
+        1.5,
+        json!({"type": "int", "value": 2}),
+    );
+    let preset = crate::presets::preset_of(&fx.stage, std::slice::from_ref(&blur), secs(0.5));
+    let other = fx.solid();
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [other], "effects": preset.effects, "time": secs(3.0)}),
+    );
+    let applied = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let times = |attr: &str| -> Vec<f64> {
+        let spec = bae_motion::query::attr_spec(&fx.stage, &applied, attr).unwrap();
+        spec.keyframes.keys().map(|t| t.as_seconds()).collect()
+    };
+    assert_eq!(times("param:0001"), [3.0, 4.0]);
+    assert_eq!(times("param:0002"), [3.5]);
+}
+
+/// AE 26.2: right-clicking an effect property in Effect Controls shows the
+/// property menu (Edit Properties…, Reveal in Timeline, expression entries
+/// only with an expression); Edit Value… on a slider sets the value and the
+/// slider's range for this effect, which the twirled-open slider then uses.
+#[test]
+fn edit_value_sets_a_slider_and_its_range() {
+    use crate::timeline::menus::{MenuPlace, property_menu_entries};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let attr = bae_model::effect::param_attr(1);
+    let entries = property_menu_entries(
+        &fx.stage,
+        &blur,
+        &attr,
+        bae_model::Time::ZERO,
+        MenuPlace::EffectControls,
+    );
+    let enabled = |title: &str| {
+        entries
+            .iter()
+            .find(|(t, _)| *t == Some(title))
+            .unwrap_or_else(|| panic!("{title} missing: {entries:?}"))
+            .1
+    };
+    assert!(enabled("Edit Value..."));
+    assert!(!enabled("Edit Properties..."));
+    assert!(enabled("Reveal in Timeline"));
+    assert!(!enabled("Edit Expression") && !enabled("Copy Expression Only"));
+    assert!(
+        !entries
+            .iter()
+            .any(|(t, _)| *t == Some("Reveal in Effect Controls"))
+    );
+    let (_, param) = crate::effects::param_of(&fx.stage, &blur, &attr).unwrap();
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 50.0])
+    );
+    let mut dialog = crate::dialogs::SliderValue::new(
+        &fx.stage,
+        &blur,
+        &param,
+        "Blurriness".into(),
+        bae_model::Time::ZERO,
+    )
+    .unwrap();
+    dialog.set_for_test(30.0, [0.0, 200.0]);
+    fx.run("attr.set_many", json!({ "edits": dialog.edits() }));
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 200.0])
+    );
+    let v = fx.stage.prim(&blur).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, &attr),
+        Some(Value::Float(30.0))
     );
 }

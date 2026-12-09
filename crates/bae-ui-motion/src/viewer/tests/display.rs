@@ -27,6 +27,17 @@ fn show_channel_toggles_and_a_drag_draws_the_region_of_interest() {
 
 #[test]
 fn a_new_composition_viewer_can_present_previews_from_disk() {
+    previews_from_disk(true);
+}
+
+/// With no RAM to spare (a small machine, other programs' memory) frames
+/// still go to the disk cache, as in AE.
+#[test]
+fn previews_reach_the_disk_cache_without_ram_to_spare() {
+    previews_from_disk(false);
+}
+
+fn previews_from_disk(ram: bool) {
     use bae_gpu::{WarmUp, testing::shared_context, viewport::ViewportTextureRegistry};
     use std::{
         sync::Arc,
@@ -49,6 +60,9 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
         dir.path().to_string_lossy().as_ref(),
     );
     p.set(bae_prefs::keys::DISK_LIMIT_GB, 1);
+    if !ram {
+        p.set(bae_prefs::keys::RAM_RESERVED_GB, 1024);
+    }
     let prefs = Arc::new(bae_prefs::PrefsStore::new(p));
     let cache = crate::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
     cache.run(&gpu).unwrap();

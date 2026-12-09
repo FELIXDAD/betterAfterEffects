@@ -45,6 +45,10 @@ struct View {
     loaded: Arc<Loaded>,
     /// Bounds (logical pixels) and visibility last given to the WebView.
     shown: Option<([f64; 4], bool)>,
+    /// Whether the panel is drawn (its tab shown, also while something BAE
+    /// draws covers it); the page hears `WindowVisibilityChanged` when this
+    /// changes.
+    drawn: bool,
     /// The page of an extension without a window: never shown, kept until
     /// it closes itself.
     background: bool,
@@ -117,6 +121,7 @@ impl CepViews {
                             webview,
                             loaded,
                             shown: None,
+                            drawn: false,
                             background: true,
                         },
                     );
@@ -142,6 +147,10 @@ impl CepViews {
         }
         for view in self.views.values_mut() {
             if !placements.iter().any(|p| p.key == view.loaded.key) {
+                if view.drawn {
+                    view.drawn = false;
+                    evaluate(view, &bridge::visibility_changed(false));
+                }
                 show(view, None);
             }
         }
@@ -164,6 +173,7 @@ impl CepViews {
                                 webview,
                                 loaded: loaded.clone(),
                                 shown: Some((bounds, true)),
+                                drawn: true,
                                 background: false,
                             },
                         );
@@ -178,6 +188,10 @@ impl CepViews {
                 }
             }
             if let Some(view) = self.views.get_mut(&placement.panel) {
+                if !view.drawn {
+                    view.drawn = true;
+                    evaluate(view, &bridge::visibility_changed(true));
+                }
                 show(view, Some((bounds, !placement.covered)));
             }
         }

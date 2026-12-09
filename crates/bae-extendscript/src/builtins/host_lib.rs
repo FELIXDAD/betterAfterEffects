@@ -467,7 +467,7 @@ fn descriptor(vm: &mut Vm, value: Option<Value>, pair: Option<(Value, Value)>, f
 #[derive(Default)]
 pub struct MapData {
     pub entries: Vec<Option<(Value, Value)>>,
-    pub index: HashMap<MapKey, usize>,
+    pub index: FxMap<MapKey, usize>,
 }
 
 impl MapData {
@@ -489,8 +489,25 @@ pub enum MapKey {
     Null,
     Bool(bool),
     Number(u64),
-    String(Vec<u16>),
+    String(KeyStr),
     Object(Obj),
+}
+
+/// A string key: the string itself, compared and hashed by its characters.
+pub struct KeyStr(Str);
+
+impl PartialEq for KeyStr {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.units == other.0.units
+    }
+}
+
+impl Eq for KeyStr {}
+
+impl std::hash::Hash for KeyStr {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.0.units.hash(h);
+    }
 }
 
 fn map_key(v: &Value) -> MapKey {
@@ -502,7 +519,7 @@ fn map_key(v: &Value) -> MapKey {
         Value::Number(n) if *n == 0.0 => MapKey::Number(0),
         Value::Number(n) if n.is_nan() => MapKey::Number(f64::NAN.to_bits()),
         Value::Number(n) => MapKey::Number(n.to_bits()),
-        Value::String(s) => MapKey::String(s.units.to_vec()),
+        Value::String(s) => MapKey::String(KeyStr(s.clone())),
         Value::Object(o) => MapKey::Object(*o),
     }
 }
@@ -737,9 +754,21 @@ fn quote(units: &[u16], out: &mut Vec<u16>) {
     out.push(u16::from(b'"'));
 }
 
-/// Writes `v` as JSON; `false` when it has no JSON form (undefined,
-/// functions).
+/// Writes `v` as JSON, through its `toJSON` method when it has one;
+/// `false` when it has no JSON form (undefined, functions).
 fn stringify(
+    vm: &mut Vm,
+    v: &Value,
+    out: &mut Vec<u16>,
+    seen: &mut Vec<Obj>,
+) -> Result<bool, Value> {
+    match vm.to_json_value(v)? {
+        Some(v) => write_json(vm, &v, out, seen),
+        None => write_json(vm, v, out, seen),
+    }
+}
+
+fn write_json(
     vm: &mut Vm,
     v: &Value,
     out: &mut Vec<u16>,

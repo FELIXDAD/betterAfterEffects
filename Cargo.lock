@@ -604,6 +604,7 @@ dependencies = [
  "bae-render",
  "half",
  "parking_lot",
+ "rayon",
  "serde",
  "serde_json",
  "tracing",

@@ -209,14 +209,19 @@ impl TimelinePanel {
                 // AE: a click on the swatch opens Edit ▸ Label (Select Label
                 // Group, the colors) for the layer.
                 if cols.visible(Column::Label) {
-                    let swatch = ui.interact(
-                        Rect::from_center_size(
-                            pos2(l + cols.x(Column::Label) + 10.0, cy),
-                            vec2(16.0, ROW_H),
-                        ),
-                        rid("label"),
-                        Sense::click(),
-                    );
+                    let swatch = ui
+                        .interact(
+                            Rect::from_center_size(
+                                pos2(l + cols.x(Column::Label) + 10.0, cy),
+                                vec2(16.0, ROW_H),
+                            ),
+                            rid("label"),
+                            Sense::click(),
+                        )
+                        .labeled(
+                            egui::WidgetType::Button,
+                            &bae_ui::a11y::context(&[&layer_ctx, tr("Label")]),
+                        );
                     if swatch.clicked() && !session.lock().selected_layers.contains(layer) {
                         select_layer(session, stage, layer, egui::Modifiers::NONE);
                     }
@@ -1177,7 +1182,7 @@ impl TimelinePanel {
         // expressions …).
         if query::locked_layer_of(stage, path).is_none() {
             crate::common::context_menu(&nresp, &mut |ui| {
-                menus::property_menu(ui, cx, session, path, attr, now);
+                menus::property_menu(ui, cx, session, path, attr, now, menus::MenuPlace::Timeline);
             });
         }
         // Value.
@@ -1278,6 +1283,28 @@ impl TimelinePanel {
             let style_edit = crate::layer_styles::edit(&mut child, id, path, attr, &value);
             let edit = if let Some(edit) = style_edit {
                 edit
+            } else if let Some(items) = crate::effects::popup_of(stage, path, attr) {
+                // An effect's popup: AE's dropdown here too, its value the
+                // 1-based item.
+                let cur = value.as_f64().map_or(1, |n| n.round() as usize);
+                let shown = items.get(cur.saturating_sub(1)).map_or("", String::as_str);
+                let menu: Vec<Option<&str>> = items
+                    .iter()
+                    .map(|i| (!i.starts_with("(-")).then_some(i.as_str()))
+                    .collect();
+                match widgets::menu_dropdown(
+                    &mut child,
+                    id.with("fx_popup"),
+                    shown,
+                    &menu,
+                    160.0,
+                    &prop_name,
+                ) {
+                    Some(i) if i + 1 != cur => {
+                        common::Edit::Commit(bae_model::Value::Int(i as i64 + 1))
+                    }
+                    _ => common::Edit::None,
+                }
             } else if let Some(choices) = common::int_choices(attr) {
                 // AE's dropdowns stored as numbers (Off / On / Only, Iris
                 // Shape); older projects stored the shadow switches as booleans.
@@ -1389,7 +1416,15 @@ impl TimelinePanel {
                     vresp.flags |= egui::response::Flags::CLICKED;
                 }
                 crate::common::context_menu(&vresp, &mut |ui| {
-                    menus::property_menu(ui, cx, session, path, attr, now);
+                    menus::property_menu(
+                        ui,
+                        cx,
+                        session,
+                        path,
+                        attr,
+                        now,
+                        menus::MenuPlace::Timeline,
+                    );
                 });
             }
         }

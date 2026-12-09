@@ -543,6 +543,44 @@ fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>) {
     }
 }
 
+/// Project Settings: color depth (`nnhd`), the working space (the profile
+/// AE names in the JSON after `PwCs`; `{}` = None), Linearize Working Space
+/// (`lnrp`) and Blend Colors Using 1.0 Gamma (`lnrb`).
+fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
+    let mut spec = PrimSpec::def(PrimType::PROJECT);
+    if let Some(depth) = root
+        .iter()
+        .find(|c| c.is(b"nnhd"))
+        .and_then(|c| c.data.get(24))
+        .and_then(|&i| ["8", "16", "32"].get(usize::from(i)))
+    {
+        set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
+    }
+    if let Some(name) = root
+        .iter()
+        .skip_while(|c| !c.is(b"PwCs"))
+        .nth(1)
+        .filter(|c| c.is(b"Utf8"))
+        .and_then(|c| serde_json::from_slice::<serde_json::Value>(c.data).ok())
+        .and_then(|j| {
+            j["baseColorProfile"]["colorProfileName"]
+                .as_str()
+                .map(str::to_owned)
+        })
+    {
+        set(&mut spec, "working_space", Value::String(name));
+    }
+    for (id, attr) in [
+        (b"lnrp", "linearize"),
+        (b"lnrb", "blend_colors_using_gamma_1"),
+    ] {
+        if root.iter().any(|c| c.is(id) && c.data.first() == Some(&1)) {
+            set(&mut spec, attr, Value::Bool(true));
+        }
+    }
+    spec
+}
+
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
 /// names the project (the folder it is imported into).
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
@@ -588,14 +626,8 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_path: None,
         project_name: Some(file_name.to_owned()),
     });
-    if let Some(depth) = root
-        .iter()
-        .find(|c| c.is(b"nnhd"))
-        .and_then(|c| c.data.get(24))
-        .and_then(|&i| ["8", "16", "32"].get(usize::from(i)))
-    {
-        let mut spec = PrimSpec::def(PrimType::PROJECT);
-        set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
+    let spec = project_settings(&root);
+    if !spec.attrs.is_empty() {
         doc.prims.push(PrimTree {
             name: "project".into(),
             spec,
@@ -3269,6 +3301,53 @@ mod tests {
         );
         assert_eq!(param_key("ADBE Glo2-0000"), Some((0, "param:0000".into())));
         assert_eq!(param_key("ADBE Group End"), None);
+    }
+
+    /// AE 26.2 projects (32 bpc, sRGB, linearized / 1.0-gamma blending).
+    #[test]
+    fn project_color_settings() {
+        let chunk = |id: &[u8; 4], data: &'static [u8]| Chunk {
+            id: *id,
+            list: None,
+            data,
+            children: Vec::new(),
+        };
+        let mut nnhd = [0u8; 40];
+        nnhd[24] = 2;
+        let nnhd: &'static [u8] = Box::leak(Box::new(nnhd));
+        let srgb =
+            br#"{"baseColorProfile":{"colorProfileName":"sRGB IEC61966-2.1"},"baseProfileType":2}"#;
+        let root = [
+            chunk(b"nnhd", nnhd),
+            chunk(b"lnrp", &[1]),
+            chunk(b"PwCs", &[1]),
+            chunk(b"Utf8", srgb),
+            chunk(b"pdvc", &[1]),
+            chunk(b"Utf8", b"{}"),
+        ];
+        let spec = project_settings(&root);
+        let get = |a: &str| spec.attrs.get(a).and_then(|s| s.value.clone());
+        assert_eq!(get("bit_depth"), Some(Value::Enum("32".into())));
+        assert_eq!(
+            get("working_space"),
+            Some(Value::String("sRGB IEC61966-2.1".into()))
+        );
+        assert_eq!(get("linearize"), Some(Value::Bool(true)));
+        assert_eq!(get("blend_colors_using_gamma_1"), None);
+        // Working space None, linear blending.
+        let none = [
+            chunk(b"lnrb", &[1]),
+            chunk(b"PwCs", &[1]),
+            chunk(b"Utf8", b"{}"),
+        ];
+        let spec = project_settings(&none);
+        assert_eq!(spec.attrs.get("working_space"), None);
+        assert_eq!(
+            spec.attrs
+                .get("blend_colors_using_gamma_1")
+                .and_then(|s| s.value.clone()),
+            Some(Value::Bool(true))
+        );
     }
 
     /// Every Curves block in T11 (AE's own presets): each point lies on the

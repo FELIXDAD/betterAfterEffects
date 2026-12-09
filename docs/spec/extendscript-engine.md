@@ -1,6 +1,6 @@
 # 原生 ExtendScript 引擎（bae-extendscript）设计
 
-状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。第 4 批（宿主模式、`BAE_SCRIPT_ENGINE=extendscript` 开关，bae-script 全部测试在新引擎上通过）已完成，默认仍是 QuickJS；ScriptUI 的 graphics、图标按钮、图片和悬停接着做。
+状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。第 4 批（宿主模式、`BAE_SCRIPT_ENGINE=extendscript` 开关，bae-script 全部测试在新引擎上通过）已完成；ScriptUI 的 graphics、图标按钮、图片和悬停已完成。2026-12-09 默认切到新引擎（启动 705 µs → 24 µs），`BAE_SCRIPT_ENGINE=quickjs` 仍可切回 QuickJS 路径，QuickJS 路径暂不删除。
 
 ## 1. 目标
 
@@ -254,7 +254,7 @@ ExtendScript 的正则是 ES3 语法。候选：
 
 ## 11. 迁移
 
-1. 新引擎和 QuickJS 脚本路径并存，开关 `BAE_SCRIPT_ENGINE=extendscript|quickjs`（开发用环境变量；不进首选项界面）。默认先保持 QuickJS。
+1. 新引擎和 QuickJS 脚本路径并存，开关 `BAE_SCRIPT_ENGINE=extendscript|quickjs`（开发用环境变量；不进首选项界面）。2026-12-09 起默认是新引擎，`quickjs` 切回旧路径。
 2. 用这些脚本对比两条路径，直到新引擎全部通过：
    - `crates/bae-script/tests/compat/*.jsx`；
    - `bae-script`、`bae-ui-motion` 和验收测试里所有跑脚本的测试；

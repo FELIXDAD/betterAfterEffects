@@ -32,6 +32,13 @@ use crate::util::{child, composed_tree, create, ensure_unlocked, fail, set, writ
 pub const EFFECTS_FOLDER: &str = "effects";
 
 /// The effect instances of `layer`, in stack order (top first).
+/// The attribute holding an effect instance's own slider range for its
+/// parameter `id` (AE: Edit Value… ▸ Slider Range), a `Vec2` of the slider's
+/// ends; without it the definition's range applies.
+pub fn slider_range_attr(id: u32) -> String {
+    format!("slider_range:{id:04}")
+}
+
 pub fn effects_of(stage: &Stage, layer: &PrimPath) -> Vec<PrimPath> {
     let Ok(folder) = layer.child(EFFECTS_FOLDER) else {
         return Vec::new();
@@ -518,7 +525,7 @@ impl bae_model::Command for RemoveAllEffects {
     type Params = RemoveAllEffectsParams;
     type Output = ();
     const ID: &'static str = "effect.remove_all";
-    const TITLE: &'static str = "Remove All";
+    const TITLE: &'static str = "Remove All Effects";
     const DESCRIPTION: &'static str =
         "Delete every effect of the layers (AE: Effect > Remove All).";
 

@@ -60,6 +60,28 @@ pub struct RenderComp {
     /// Enable Motion Blur switch is off (or no layer is blurred). Blurred layers
     /// carry their placements in [`RenderLayer::motion_samples`].
     pub motion_blur: Option<Arc<CompMotionBlur>>,
+    /// The project's colour settings ([`project_working_space`]): with
+    /// Linearize Working Space the buffers hold linear light (footage is
+    /// decoded into them, effects get [`crate::EffectParams::linear`]); with
+    /// Blend Colors Using 1.0 Gamma only layer blending is linear.
+    pub working_space: bae_color::WorkingSpace,
+}
+
+/// The project's colour settings (AE Project Settings ▸ Color: Working Space,
+/// Linearize Working Space, Blend Colors Using 1.0 Gamma) from `/project`.
+pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpace {
+    let project = PrimPath::new("/project").ok().and_then(|p| stage.prim(&p));
+    let value = |attr: &str| project.as_ref().and_then(|v| v.value(attr).cloned());
+    let flag = |attr: &str| matches!(value(attr), Some(Value::Bool(true)));
+    let name = match value("working_space") {
+        Some(Value::String(s) | Value::Enum(s)) => s,
+        _ => String::new(),
+    };
+    bae_color::WorkingSpace::from_ae_project(
+        &name,
+        flag("linearize"),
+        flag("blend_colors_using_gamma_1"),
+    )
 }
 
 impl RenderComp {
@@ -78,6 +100,7 @@ impl RenderComp {
             camera: None,
             lights: Vec::new(),
             motion_blur: None,
+            working_space: bae_color::WorkingSpace::unmanaged(),
         }
     }
 
@@ -139,6 +162,7 @@ impl RenderComp {
         self.width.hash(h);
         self.height.hash(h);
         self.pixel_aspect.to_bits().hash(h);
+        self.working_space.hash(h);
         self.layers.len().hash(h);
         let mut scene_used = false;
         let has_scene = self.camera.is_some() || !self.lights.is_empty();
@@ -387,6 +411,7 @@ impl RenderLayer {
             psd_layer: Some(selection),
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         };
         let mut stencil = Self::new(mask.path, LayerContent::Footage(footage));
         stencil.blend_mode = BlendMode::StencilAlpha;
@@ -727,6 +752,7 @@ impl LayerContent {
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
+                f.color.hash(h);
                 if f.proxy_of.is_some() {
                     f.size.hash(h);
                 }
@@ -786,6 +812,38 @@ pub struct FootageRef {
     /// Proxy): `file` is the proxy, drawn at `size`, the item's own size,
     /// whatever the proxy's resolution.
     pub proxy_of: Option<PrimPath>,
+    /// How its pixels enter the buffers.
+    pub color: Arc<FootageColor>,
+}
+
+/// How footage pixels are converted into the buffers: AE's Interpret Footage
+/// ▸ Color against the project's working space (decoded to linear light
+/// with Linearize Working Space). Unmanaged projects take the numbers as
+/// they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FootageColor {
+    /// The item's interpretation (its `color_space` override).
+    pub interpretation: bae_color::Interpretation,
+    /// The project's colour settings.
+    pub working: bae_color::WorkingSpace,
+}
+
+impl FootageColor {
+    /// The footage item `asset` of `stage`'s project.
+    pub fn of(stage: &bae_model::Stage, asset: &PrimPath) -> Arc<Self> {
+        let space = stage
+            .prim(asset)
+            .and_then(|v| {
+                v.value("color_space")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        Arc::new(FootageColor {
+            interpretation: bae_color::Interpretation::from_footage_attr(&space),
+            working: project_working_space(stage),
+        })
+    }
 }
 
 /// Frame blending of a footage layer (AE-CMP-065): the source frames one comp
@@ -1020,6 +1078,7 @@ mod tests {
                 file_revision: 0,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         ));
         let deps = comp.dependencies();
