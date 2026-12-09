@@ -187,7 +187,7 @@ impl Panel for CepPanel {
 }
 
 /// Whether another layer is on top somewhere in `rect` (sampled on a grid:
-/// menus, dialogs and floating panels are rectangles).
+/// menus, dialogs and floating panels are rectangles), above `layer`.
 fn covered(ctx: &egui::Context, rect: egui::Rect, layer: egui::LayerId) -> bool {
     const STEPS: usize = 6;
     (0..=STEPS).any(|i| {
@@ -198,7 +198,10 @@ fn covered(ctx: &egui::Context, rect: egui::Rect, layer: egui::LayerId) -> bool 
                     rect.height() * j as f32 / STEPS as f32,
                 );
             let inside = rect.shrink(1.0).clamp(at);
-            ctx.layer_id_at(inside).is_some_and(|top| top != layer)
+            // Only what is drawn at the panel's order or above covers it: a
+            // floating window's rounded corner shows the dock below.
+            ctx.layer_id_at(inside)
+                .is_some_and(|top| top != layer && top.order >= layer.order)
         })
     })
 }

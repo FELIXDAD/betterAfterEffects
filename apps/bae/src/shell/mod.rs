@@ -535,6 +535,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
         #[cfg(any(target_os = "macos", windows))]
+        cep_synced: 0,
+        #[cfg(any(target_os = "macos", windows))]
         cep_host: None,
         #[cfg(any(target_os = "macos", windows))]
         cep_sessions: Default::default(),
@@ -664,6 +666,9 @@ struct Shell {
     /// The WebViews of open CEP panels (`crate::cep`).
     #[cfg(any(target_os = "macos", windows))]
     cep: cep_views::CepViews,
+    /// The UI pass the CEP pages were last placed after (`ui_passes`).
+    #[cfg(any(target_os = "macos", windows))]
+    cep_synced: u64,
     /// Answers CEP pages' synchronous calls (made with the first page).
     #[cfg(any(target_os = "macos", windows))]
     cep_host: Option<Arc<crate::cep::HostCalls>>,
@@ -1610,6 +1615,12 @@ impl Shell {
     /// over their areas.
     #[cfg(any(target_os = "macos", windows))]
     fn sync_cep(&mut self) {
+        // Nothing drawn since the last sync: the pages stay as they are (with
+        // no placements they would all be hidden).
+        if self.ui_passes == self.cep_synced {
+            return;
+        }
+        self.cep_synced = self.ui_passes;
         let (Some(placements), Some(extensions)) = (
             self.app.resource::<Arc<crate::cep::Placements>>(),
             self.app.resource::<Arc<crate::cep::Extensions>>().cloned(),
