@@ -279,3 +279,99 @@ fn jsx_include_and_eval_file_run_other_scripts() {
         }),
     );
 }
+
+/// As in AE, a docked panel that never calls `layout.layout()` shows its
+/// controls at their bounds and leaves out those without; a number given as
+/// a control's text shows as text; an iconbutton draws
+/// the PNG embedded in the script, its mouseover listener runs under the
+/// pointer and its click runs the callback.
+#[test]
+fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
+    let mut icon = Vec::new();
+    let mut png = png::Encoder::new(&mut icon, 4, 4);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    let mut png = png.write_header().unwrap();
+    png.write_image_data(&[255, 0, 0, 255].repeat(16)).unwrap();
+    png.finish().unwrap();
+    let icon: String = icon.iter().map(|b| format!("\\x{b:02x}")).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let folder = dirs.data.join("Scripts/ScriptUI Panels");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Bounds.jsx"),
+        format!(
+            r#"(function (panel) {{
+    var top = panel.add("statictext", [10, 10, 200, 30], "Top label");
+    panel.add("statictext", [10, 40, 200, 60], "Lower label");
+    panel.add("statictext", undefined, "Without bounds");
+    panel.add("edittext", [60, 70, 120, 90], 4217);
+    var b = panel.add("iconbutton", [10, 70, 42, 102], "{icon}", {{style: "toolbutton"}});
+    b.addEventListener("mouseover", function () {{ top.text = "Hovered"; }});
+    b.onClick = function () {{ app.project.items.addComp("From icon", 320, 180, 1, 1, 24); }};
+}})(this);"#
+        ),
+    )
+    .unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let app = crate::assemble_modules(builder).build();
+    let mut h = gui_with(Gui::with_app(app));
+    let id = h
+        .state()
+        .menu_items()
+        .into_iter()
+        .find(|i| i.title == "Bounds.jsx")
+        .unwrap()
+        .id;
+    assert!(h.state_mut().menu(&id));
+    let wait_for = |h: &mut Ui, text: &str| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while find_texts(h, |t| t == text).is_empty() {
+            assert!(std::time::Instant::now() < until, "{text} never shown");
+            settle(h);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        find_texts(h, |t| t == text)[0]
+    };
+    let top = wait_for(&mut h, "Top label");
+    let lower = wait_for(&mut h, "Lower label");
+    assert_eq!((lower.min.x, lower.min.y - top.min.y), (top.min.x, 30.0));
+    assert!(find_texts(&h, |t| t == "Without bounds").is_empty());
+    // A number as the text shows as text, as in AE.
+    wait_for(&mut h, "4217");
+    // The 4×4 icon, centered in the 32×32 button.
+    let center = top.min + egui::vec2(16.0, 76.0);
+    let textured = |shape: &egui::Shape| match shape {
+        egui::Shape::Mesh(m) => {
+            m.texture_id != egui::TextureId::default() && m.calc_bounds().contains(center)
+        }
+        _ => false,
+    };
+    fn any(shape: &egui::Shape, f: &dyn Fn(&egui::Shape) -> bool) -> bool {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().any(|s| any(s, f)),
+            s => f(s),
+        }
+    }
+    assert!(
+        h.output().shapes.iter().any(|c| any(&c.shape, &textured)),
+        "no icon at {center:?}"
+    );
+    send(&mut h, egui::Event::PointerMoved(center));
+    wait_for(&mut h, "Hovered");
+    click_at(&mut h, center);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !query::comps(h.state().stage())
+        .iter()
+        .any(|p| query::display_name_of(h.state().stage(), p) == "From icon")
+    {
+        assert!(
+            std::time::Instant::now() < until,
+            "the icon's click made no comp"
+        );
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

@@ -12,4 +12,5 @@
         app.project.items.addComp("Pass " + (++count), 320, 180, 1, 1, 24);
         progress.value = count;
     };
+    panel.layout.layout(true);
 })(this);

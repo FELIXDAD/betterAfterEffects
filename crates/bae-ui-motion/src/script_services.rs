@@ -136,6 +136,14 @@ fn known_folder(name: &str) -> Option<PathBuf> {
     })
 }
 
+/// `File.encoding = "BINARY"`: a character is one byte (0–255), as AE reads
+/// and writes such files.
+fn binary(args: &Value) -> bool {
+    args["encoding"]
+        .as_str()
+        .is_some_and(|e| e.eq_ignore_ascii_case("BINARY"))
+}
+
 fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> Value {
     t.ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -352,6 +360,11 @@ impl Desktop {
                         if bytes.len() > READ_LIMIT {
                             return Err("script text file exceeds 16 MiB".into());
                         }
+                        if binary(args) {
+                            return Ok(json!(
+                                bytes.iter().map(|&b| char::from(b)).collect::<String>()
+                            ));
+                        }
                         let text = String::from_utf8_lossy(&bytes);
                         Ok(json!(text.trim_start_matches('\u{feff}')))
                     }
@@ -372,11 +385,16 @@ impl Desktop {
             "append" => {
                 self.check_write()?;
                 let text = args["text"].as_str().ok_or("expected text")?;
+                let bytes: Vec<u8> = if binary(args) {
+                    text.chars().map(|c| c as u32 as u8).collect()
+                } else {
+                    text.as_bytes().to_vec()
+                };
                 std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
                     .open(self.path(args)?)
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
+                    .and_then(|mut f| f.write_all(&bytes))
                     .map(|()| json!(true))
                     .map_err(io)
             }
@@ -675,6 +693,34 @@ mod file_tests {
         assert_eq!(d.resolve("~/x y.txt"), home.join("x y.txt"));
         assert_eq!(d.resolve("~"), home);
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
+    }
+
+    /// `encoding = "BINARY"`: each character is one byte, as scripts write
+    /// their PNG icons; text stays UTF-8.
+    #[test]
+    fn binary_files_hold_one_byte_per_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("icon.png");
+        let (d, _prefs) = desktop(true);
+        let png = "\u{89}PNG\r\n\u{1a}\n\u{ff}";
+        d.file("open", &json!({"path": file, "mode": "w"})).unwrap();
+        d.file(
+            "append",
+            &json!({"path": file, "text": png, "encoding": "BINARY"}),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"\x89PNG\r\n\x1a\n\xff");
+        let read = |encoding: &str| {
+            d.file(
+                "open",
+                &json!({"path": file, "mode": "r", "encoding": encoding}),
+            )
+            .unwrap()
+        };
+        assert_eq!(read("binary"), json!(png));
+        std::fs::write(&file, "\u{e9}").unwrap();
+        assert_eq!(read("UTF-8"), json!("\u{e9}"));
+        assert_eq!(read("BINARY"), json!("\u{c3}\u{a9}"));
     }
 
     #[test]

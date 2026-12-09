@@ -348,7 +348,7 @@ pub(crate) fn interactive_file(
             let dock = matches!(&source, crate::panel_program::InteractiveSource::Panel(_));
             let result = match source {
                 crate::panel_program::InteractiveSource::Panel(program) => program.eval(&ctx)?,
-                crate::panel_program::InteractiveSource::Text(source) => {
+                crate::panel_program::InteractiveSource::Text(source, _) => {
                     Program::File(&source).eval(&ctx, host)?
                 }
             };
