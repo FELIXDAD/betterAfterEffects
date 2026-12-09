@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerTimes, Rect, Runner};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerInfo, Rect, Runner};
 use bae_aex_host::params::{ParamKind, ParamValue};
 use bae_aex_runner::host::{Module, When, World};
 
@@ -64,11 +64,13 @@ const AT: FrameTime = FrameTime {
     scale: 30,
 };
 
-const LAYER: LayerTimes = LayerTimes {
+const LAYER: LayerInfo = LayerInfo {
     start: 0.0,
     in_point: 0.0,
     out_point: 10.0,
     stretch: 1.0,
+    adjustment: false,
+    three_d: false,
 };
 
 const WHEN: When = When {

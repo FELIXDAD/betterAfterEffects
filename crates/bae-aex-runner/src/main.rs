@@ -11,7 +11,7 @@ use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, LayerTimes, Rect, Reply, Request};
+use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, LayerInfo, Rect, Reply, Request};
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
@@ -110,11 +110,13 @@ fn try_cli(path: &Path) -> ExitCode {
             scale: 30,
         },
         scale: 1.0,
-        layer: LayerTimes {
+        layer: LayerInfo {
             start: 0.0,
             in_point: 0.0,
             out_point: 10.0,
             stretch: 1.0,
+            adjustment: false,
+            three_d: false,
         },
         linear: false,
     };

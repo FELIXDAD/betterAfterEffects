@@ -97,10 +97,10 @@ impl Rect {
     }
 }
 
-/// Where an effect's layer is in its comp, in comp seconds (what AEGP's
-/// layer queries answer).
+/// The effect's layer: where it is in its comp, in comp seconds, and what
+/// it is (what AEGP's layer queries answer).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct LayerTimes {
+pub struct LayerInfo {
     /// Comp time of the layer's time 0.
     pub start: f64,
     /// In point.
@@ -109,6 +109,10 @@ pub struct LayerTimes {
     pub out_point: f64,
     /// Comp seconds per layer second (time stretch).
     pub stretch: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -129,7 +133,7 @@ pub struct Frame {
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
     /// Where the effect's layer is in its comp.
-    pub layer: LayerTimes,
+    pub layer: LayerInfo,
     /// The working colour space is linear (else gamma-encoded).
     pub linear: bool,
 }

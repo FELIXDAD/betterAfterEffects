@@ -274,6 +274,8 @@ mod tests {
             layer_start_time: Time::ZERO,
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
             layer_time_scale: 1.,
             scale: 1.,
             layer_bounds: crate::IRect::from_size(64, 64),
