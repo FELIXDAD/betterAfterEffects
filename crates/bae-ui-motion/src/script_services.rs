@@ -191,6 +191,9 @@ struct State {
     /// draws what scripts' `sampleImage` reads.
     gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
     sampler: Mutex<Option<crate::gpu_preview::RenderEngine>>,
+    /// Quits the app as its Quit command does (`app.quit()`), once the app
+    /// has a window (`use_quit`).
+    quit: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -230,7 +233,68 @@ impl Desktop {
             picker: Mutex::default(),
             gpu: Mutex::default(),
             sampler: Mutex::default(),
+            quit: Mutex::default(),
         }))
+    }
+
+    /// Runs `f` with the renderer scripts draw with (`sampleImage`,
+    /// `saveFrameToPng`) on the app's GPU.
+    fn with_engine(
+        &self,
+        f: impl FnOnce(
+            &mut crate::gpu_preview::RenderEngine,
+        ) -> std::result::Result<(), bae_render::RenderError>,
+    ) -> Result<()> {
+        let gpu = self.0.gpu.lock().unwrap().clone();
+        let gpu = gpu.ok_or("rendering needs the GPU")?;
+        let mut engine = self.0.sampler.lock().unwrap();
+        f(engine.get_or_insert_with(|| crate::gpu_preview::RenderEngine::new(gpu, 0)))
+            .map_err(|e| e.to_string())
+    }
+
+    /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
+    /// 8-bit PNG, without the output module's colour conversion (AE).
+    fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
+        let comp = PrimPath::new(args["comp"].as_str().ok_or("expected a composition")?)
+            .map_err(|e| e.to_string())?;
+        let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
+        let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
+        let samples = Arc::new(bae_anim::ImageSamples::new());
+        self.with_engine(|engine| {
+            use bae_render::CompEvaluator;
+            engine.anim.set_image_samples(Some(samples.clone()));
+            let mut rc = engine.anim.evaluate(stage, &comp, time)?;
+            for _ in 0..4 {
+                if !samples.has_requests() {
+                    break;
+                }
+                engine.read_samples(stage, &rc, &samples)?;
+                engine.renderer.wait_samples(&samples)?;
+                rc = engine.anim.evaluate(stage, &comp, time)?;
+            }
+            let request = bae_render::RenderRequest {
+                purpose: bae_render::RenderPurpose::Final,
+                depth: crate::project::render_depth(stage),
+                ..bae_render::RenderRequest::full()
+            };
+            let mut frames = bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut engine.anim,
+            };
+            let frame = engine
+                .renderer
+                .render_frame_with(&rc, &request, Some(&mut frames))?;
+            let image = engine
+                .renderer
+                .read_rgba8(&frame, bae_render::OutputAlpha::Straight)?;
+            bae_render::png_out::write_rgba8(&path, &image)
+        })?;
+        Ok(Value::Null)
+    }
+
+    /// What `app.quit()` does: the app's Quit command.
+    pub fn use_quit(&self, quit: impl Fn() + Send + Sync + 'static) {
+        *self.0.quit.lock().unwrap() = Some(Arc::new(quit));
     }
 
     /// The app's GPU: scripts' `sampleImage` draws with it.
@@ -558,23 +622,24 @@ impl bae_script::ScriptApplication for Desktop {
         time: bae_model::Time,
         samples: &Arc<bae_anim::ImageSamples>,
     ) -> Result<()> {
-        let gpu = self.0.gpu.lock().unwrap().clone();
-        let gpu = gpu.ok_or("sampleImage needs the GPU")?;
-        let mut sampler = self.0.sampler.lock().unwrap();
-        let engine = sampler.get_or_insert_with(|| crate::gpu_preview::RenderEngine::new(gpu, 0));
-        bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
-        let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)
-            .map_err(|e| e.to_string())?;
-        engine
-            .read_samples(stage, &rc, samples)
-            .and_then(|()| engine.renderer.wait_samples(samples))
-            .map_err(|e| e.to_string())
+        self.with_engine(|engine| {
+            bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
+            let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)?;
+            engine.read_samples(stage, &rc, samples)?;
+            engine.renderer.wait_samples(samples)
+        })
     }
 
     fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
         match op {
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
+            "saveFrameToPng" => self.save_frame(stage, args),
+            "quit" => {
+                let quit = self.0.quit.lock().unwrap().clone();
+                quit.ok_or("quitting is unavailable without the app window")?();
+                Ok(Value::Null)
+            }
             // From a session (`desktopDialog`); interactive runs show them
             // through their windows (`actions::Actions::perform`).
             "folder" | "pickFile" => {

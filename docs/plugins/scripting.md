@@ -171,7 +171,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 ## 和 AE 的差别
 
-- `item.id`、`layer.id` 是工程里的路径字符串（例如 `/comps/Comp_1`），不是数字；`app.project.itemByID()` 接受它。
+- `item.id`、`layer.id` 和 AE 一样是整数，改名、移动后不变；`app.project.itemByID()`、`app.project.layerByID()` 收这个数。工程里的路径（例如 `/comps/Comp_1`，`bae.commands.invoke` 的参数用它）是 BAE 扩展的 `item.primPath`、`layer.primPath`。
 - ScriptUI 支持窗口、面板、分组、按钮、静态和可编辑文本、复选框、单选按钮、下拉框、列表、滑块和进度条。布局使用 `orientation`、`alignChildren`、`margins` 和 `spacing`；控件可绑定 `onClick` 和 `onChange`。
 - ExtendScript 的预处理行（`#target aftereffects`、`#include`、`#targetengine`）会被忽略；可以使用现代 JavaScript 语法（`let`、箭头函数、模板字符串……）。
 - 脚本等待用户输入或应用操作时会结束当前事务；恢复执行后的修改并入同一个撤销步骤（见“撤销、错误和提示”）。

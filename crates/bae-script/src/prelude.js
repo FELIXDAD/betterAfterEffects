@@ -239,6 +239,18 @@
     });
   }
 
+  // AE's id of an item or layer: an integer that stays through renames and
+  // moves (the prim's identity in the project).
+  function primId(o) {
+    if (o._id === undefined) hide(o, "_id", H("primId", { path: o._p }));
+    return o._id;
+  }
+  function byId(what, id) {
+    if (typeof id !== "number" || id < 0 || id % 1 !== 0)
+      throw new Error("After Effects error: Unable to call \u201c" + what + "\u201d because of parameter 1. " + id + " is not an unsigned integer.");
+    return H("primById", { id: id });
+  }
+
   function Item(path) { hide(this, "_p", path); }
   Item.prototype = {
     constructor: Item,
@@ -246,7 +258,9 @@
       if (this._p === "/") return { type: "folder", name: "Root", parent: null, items: folderItems("/") };
       return itemInfo(this._p);
     },
-    get id() { return this._p; },
+    get id() { return primId(this); },
+    // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
+    get primPath() { return this._p; },
     get name() { return (reads().itemRows.get(this._p) || this._i()).name; },
     set name(v) {
       if (this instanceof CompItem) H("setComp", { path: this._p, field: "name", value: String(v) });
@@ -440,6 +454,7 @@
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
     get isModified() { return true; },
+    get isDropdownEffect() { return this._a === "param:0001" && !!this._parent && this._parent._m === "ADBE Dropdown Control"; },
     get canVaryOverTime() { return true; },
     get canSetExpression() { return true; },
     get enabled() { return true; },
@@ -732,6 +747,8 @@
       set enabled(v) { H("setEffectEnabled", { path: e.path, value: !!v }); },
       get active() { return this.enabled; },
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get name() { return effectInfo(e.path).name; },
+      set name(v) { H("invoke", { id: "attr.set", params: { path: e.path, attr: "name", value: { type: "string", value: String(v) } } }); },
       remove: function () { H("removeEffect", { path: e.path }); },
       moveTo: mover("effect.reorder", "effects", e.path),
     });
@@ -1009,7 +1026,7 @@
       if (it.matchName === "ADBE Text Expressible Selector") {
         return [
           new Property(it.path, "based_on", "Based On", "ADBE Text Range Type2", sel),
-          new Property(it.path, "amount", "Amount", "ADBE Text Expressible Amount", sel),
+          new Property(it.path, "expression_amount", "Amount", "ADBE Text Expressible Amount", sel),
         ];
       }
       var props = nested(it.path, aeProps("TextSelector"), [], sel);
@@ -1055,6 +1072,7 @@
     return function (v) { H("setLayer", { path: this._p, field: field, value: toHost(v) }); };
   };
 
+  var AUTO_ORIENT = { off: 4212, along_path: 4213, towards_point_of_interest: 4214 };
   function Layer(path) { hide(this, "_p", path); }
   Layer.prototype = {
     constructor: Layer,
@@ -1062,7 +1080,20 @@
     get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
-    get id() { return this._p; },
+    get autoOrient() { return AUTO_ORIENT[this._i().autoOrient || "off"]; },
+    set autoOrient(v) {
+      for (var mode in AUTO_ORIENT) {
+        if (AUTO_ORIENT[mode] === v) {
+          H("invoke", { id: "layer.auto_orient", params: { layers: [this._p], mode: mode } });
+          return;
+        }
+      }
+      if (v === g.AutoOrientType.CHARACTERS_TOWARD_CAMERA) unsupported("AutoOrientType.CHARACTERS_TOWARD_CAMERA");
+      throw new Error("After Effects error: Unable to set \u201cautoOrient\u201d. The enum is of the incorrect type.");
+    },
+    get id() { return primId(this); },
+    // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
+    get primPath() { return this._p; },
     get inPoint() { return this._i().inPoint; },
     set inPoint(v) { layerSetter("inPoint").call(this, v); },
     get outPoint() { return this._i().outPoint; },
@@ -1229,7 +1260,8 @@
     },
     get numItems() { return projectItems().length; },
     item: function (i) { return this.items[i]; },
-    itemByID: function (id) { return mkItem(id); },
+    itemByID: function (id) { var p = byId("itemByID", id); return p ? mkItem(p) : null; },
+    layerByID: function (id) { var p = byId("layerByID", id); return p ? mkLayer(p) : null; },
     layerByPath: function (path) { return mkLayer(path); },
     get rootFolder() { return new FolderItem("/"); },
     get activeItem() {
@@ -1319,6 +1351,7 @@
   g.ParagraphJustification = Object.freeze({ MULTIPLE_JUSTIFICATIONS: 7412, LEFT_JUSTIFY: 7413, RIGHT_JUSTIFY: 7414, CENTER_JUSTIFY: 7415, FULL_JUSTIFY_LASTLINE_LEFT: 7416, FULL_JUSTIFY_LASTLINE_RIGHT: 7417, FULL_JUSTIFY_LASTLINE_CENTER: 7418, FULL_JUSTIFY_LASTLINE_FULL: 7419 });
   // Measured in AE 26.2.
   g.ParagraphDirection = Object.freeze({ DIRECTION_LEFT_TO_RIGHT: 10212, DIRECTION_RIGHT_TO_LEFT: 10213 });
+  g.LineJoinType = Object.freeze({ LINE_JOIN_MITER: 11812, LINE_JOIN_ROUND: 11813, LINE_JOIN_BEVEL: 11814 });
   g.BaselineDirection = Object.freeze({ BASELINE_WITH_STREAM: 11612, BASELINE_VERTICAL_ROTATED: 11613, BASELINE_VERTICAL_CROSS_STREAM: 11614 });
   g.FontBaselineOption = Object.freeze({ FONT_NORMAL_BASELINE: 11212, FONT_FAUXED_SUPERSCRIPT: 11213, FONT_FAUXED_SUBSCRIPT: 11214 });
   g.FontCapsOption = Object.freeze({ FONT_NORMAL_CAPS: 11012, FONT_SMALL_CAPS: 11013, FONT_ALL_CAPS: 11014, FONT_ALL_SMALL_CAPS: 11015 });

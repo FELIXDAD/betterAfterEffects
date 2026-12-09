@@ -722,7 +722,10 @@ fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
                         "random_seed",
                     ]),
                 ),
-                "expression" => ("Expression Selector", props(&["based_on", "amount"])),
+                "expression" => (
+                    "Expression Selector",
+                    props(&["based_on", "expression_amount"]),
+                ),
                 _ => (
                     "Range Selector",
                     vec![
