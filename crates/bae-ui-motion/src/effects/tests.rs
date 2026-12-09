@@ -1621,3 +1621,124 @@ fn edit_value_sets_a_slider_and_its_range() {
         Some(Value::Float(30.0))
     );
 }
+
+/// AE 26.2: an 8-bpc effect (Lens Flare) in a 16 or 32 bpc project gets the
+/// warning triangle by its name; in an 8 bpc project, and for effects that
+/// work at the project's depth, none.
+#[test]
+fn eight_bpc_effects_are_marked_in_deeper_projects() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    fx.run("project.set_settings", json!({"bit_depth": "16"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    assert!(!below_project_depth(&fx.stage, "ADBE Gaussian Blur 2"));
+    fx.run("project.set_settings", json!({"bit_depth": "32"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    fx.run("project.set_settings", json!({"bit_depth": "8"}));
+    assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
+}
+
+/// AE 26.2: an effect whose plug-in is not loaded shows as "Missing: <name>"
+/// in Effect Controls and the Timeline; FF reveals the missing effects.
+#[test]
+fn missing_effects_are_named_and_revealed_by_ff() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let folder = layer.child("effects").unwrap();
+    let missing = folder.child("glow").unwrap();
+    fx.run(
+        "prim.create",
+        json!({"path": missing, "prim_type": "Effect"}),
+    );
+    for (attr, value) in [
+        ("match_name", "VENDOR Unknown Glow"),
+        ("name", "Unknown Glow"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": attr, "value": {"type": "string", "value": value}}),
+        );
+    }
+    assert!(is_missing(&fx.stage, &missing));
+    let shown = shown_name(&fx.stage, &missing);
+    assert!(
+        matches!(
+            shown.as_str(),
+            "Missing: Unknown Glow" | "缺失: Unknown Glow"
+        ),
+        "{shown}"
+    );
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
+    assert!(!is_missing(&fx.stage, &blur));
+    // F, then F again at once: the missing effects.
+    let reveal =
+        Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    for _ in 0..2 {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("timeline");
+        let mut cx = PanelContext::new(
+            &id,
+            "Timeline",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        assert!(crate::actions::handle(&reveal, &mut cx, &session));
+    }
+    let s = session.lock();
+    assert!(
+        matches!(s.reveal.get(&layer), Some(crate::session::Reveal::Attrs(v)) if v == &["missing_effects"]),
+        "{:?}",
+        s.reveal.get(&layer)
+    );
+}
+
+/// AE: Effect Controls is a viewer. Unlocked it follows the selection and
+/// shows a new layer's effects itself; locked to a layer, effects applied to
+/// another layer open another Effect Controls beside it.
+#[test]
+fn a_locked_effect_controls_opens_another_for_a_new_layer() {
+    let mut fx = Fx::new();
+    let red = fx.comp_with_layer();
+    let blue = fx.solid();
+    fx.apply(&red, "ADBE Gaussian Blur 2");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let opened = |fx: &Fx, layer: &PrimPath| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effects");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effects & Presets",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        open_controls(&mut cx, layer);
+        requests
+            .invocations
+            .iter()
+            .find(|i| i.id == bae_ui::action::ids::OPEN_PANEL)
+            .and_then(|i| i.id_param().map(str::to_owned))
+            .unwrap()
+    };
+    assert_eq!(
+        opened(&fx, &blue),
+        "effect_controls",
+        "it follows the selection"
+    );
+    bae_ui::Panel::set_locked(&mut panel, true);
+    assert_eq!(opened(&fx, &red), "effect_controls", "locked to that layer");
+    let other = opened(&fx, &blue);
+    assert!(other.starts_with("effect_controls:"), "{other}");
+    drop(panel);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert!(
+        session.lock().controls_views.is_empty(),
+        "a closed panel leaves the list"
+    );
+}
