@@ -10,10 +10,14 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use after_effects_sys as ae;
 
-use crate::host::{When, call};
+use bae_aex_host::ipc::LayerKind;
+
+use crate::host::{When, call, running};
 
 // ---------------------------------------------------------------- stubbed suites
 
@@ -65,23 +69,228 @@ const LAYER_SUITE_STUBS: usize = 7;
 const COLOR_SETTINGS_STUBS: usize = 5;
 
 /// Function slots of a stubbed suite (more than any of them has).
-const STUB_SLOTS: usize = 96;
+const STUB_SLOTS: usize = 64;
+/// Tables for suites AE has that the runner does not, handed out in
+/// discover mode only.
+const SPARE_TABLES: usize = 12;
 
-type Stub = unsafe extern "C" fn() -> ae::PF_Err;
+/// A suite function slot. Stubs read the first eight integer arguments
+/// (registers or stack slots of the call; those a caller did not pass are
+/// never dereferenced); a slot's real function has the suite's signature.
+type Stub =
+    unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> ae::PF_Err;
 
-unsafe extern "C" fn stub<const S: usize, const I: usize>() -> ae::PF_Err {
-    stub_called(S, I)
+/// The integer arguments a stub saw.
+pub(crate) type Args = [usize; 8];
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn stub<const S: usize, const I: usize>(
+    a0: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+    a7: usize,
+) -> ae::PF_Err {
+    stub_called(S, I, &[a0, a1, a2, a3, a4, a5, a6, a7])
 }
 
 /// What every stub does (one copy, so each stub is only a jump here).
 #[inline(never)]
-fn stub_called(suite: usize, slot: usize) -> ae::PF_Err {
-    let name = STUBBED_SUITES[suite];
+fn stub_called(suite: usize, slot: usize, args: &Args) -> ae::PF_Err {
+    let name = suite_name(suite);
+    if discovering() {
+        return discovered_slot(&name, slot, args);
+    }
     eprintln!(
         "bae-aex-runner: callback not provided: {} #{slot}",
-        String::from_utf8_lossy(&name[..name.len() - 1])
+        printable(&name)
     );
     ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+/// A `missing!` callback `path` (`struct.field`) was called.
+pub(crate) fn missing_called(path: &str, args: &Args) -> ae::PF_Err {
+    if discovering() {
+        return discovered_callback(path, args);
+    }
+    eprintln!("bae-aex-runner: callback not provided: {path}");
+    ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+/// A suite's name without its NUL.
+fn printable(name: &[u8]) -> String {
+    String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
+}
+
+/// The name of stub table `index`'s suite.
+fn suite_name(index: usize) -> Vec<u8> {
+    match STUBBED_SUITES.get(index) {
+        Some(name) => name.to_vec(),
+        None => {
+            SPARES.lock().unwrap_or_else(|e| e.into_inner())[index - STUBBED_SUITES.len()].clone()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- discover mode
+
+/// A suite version's functions in order, as indices into
+/// `suite_table::FUNS`.
+pub(crate) struct SuiteFns {
+    pub(crate) name: &'static [u8],
+    pub(crate) version: i32,
+    pub(crate) fns: &'static [u16],
+}
+
+/// A suite function: its name and output pointers.
+pub(crate) struct Fun {
+    pub(crate) name: &'static str,
+    pub(crate) outs: &'static [Out],
+}
+
+/// An output pointer: its argument slot on Windows x64, its integer
+/// register on Apple arm64 (255: none), and the bytes it points to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Out {
+    pub(crate) win: u8,
+    pub(crate) mac: u8,
+    pub(crate) size: usize,
+}
+
+/// `try --discover`: functions the runner does not provide return no
+/// error with their outputs zeroed, so a plug-in goes on and one run lists
+/// every function its path uses.
+static DISCOVER: AtomicBool = AtomicBool::new(false);
+
+/// Turns discover mode on (`try --discover`; never in the app).
+pub fn discover() {
+    DISCOVER.store(true, Ordering::Relaxed);
+}
+
+fn discovering() -> bool {
+    DISCOVER.load(Ordering::Relaxed)
+}
+
+/// Suites given spare tables, in order.
+static SPARES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// Suite versions plug-ins asked for and got.
+static ACQUIRED: Mutex<Vec<(Vec<u8>, i32)>> = Mutex::new(Vec::new());
+
+/// Unprovided functions called in discover mode, in the order of their
+/// first call, with their call counts.
+static DISCOVERED: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+
+/// The unprovided functions called so far, and how often.
+pub fn discovered() -> Vec<(String, usize)> {
+    DISCOVERED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn note(call: String) {
+    let mut found = DISCOVERED.lock().unwrap_or_else(|e| e.into_inner());
+    match found.iter_mut().find(|(c, _)| *c == call) {
+        Some((_, n)) => *n += 1,
+        None => {
+            eprintln!("bae-aex-runner: discover: {call}");
+            found.push((call, 1));
+        }
+    }
+}
+
+/// Slot `slot` of suite `name` in discover mode: logged with its name in
+/// each version the plug-in got, outputs zeroed when those agree on them.
+fn discovered_slot(name: &[u8], slot: usize, args: &Args) -> ae::PF_Err {
+    let versions: Vec<i32> = ACQUIRED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(n, _)| n == name)
+        .map(|(_, v)| *v)
+        .collect();
+    let funs: Vec<&Fun> = versions
+        .iter()
+        .filter_map(|v| {
+            crate::suite_table::SUITES
+                .iter()
+                .find(|s| s.name == name && s.version == *v)
+                .and_then(|s| s.fns.get(slot))
+                .map(|&i| &crate::suite_table::FUNS[usize::from(i)])
+        })
+        .collect();
+    let mut names: Vec<&str> = funs.iter().map(|f| f.name).collect();
+    names.dedup();
+    let numbers: Vec<String> = versions.iter().map(i32::to_string).collect();
+    note(format!(
+        "{} v{} #{slot} {}",
+        printable(name),
+        numbers.join("/"),
+        if names.is_empty() {
+            "?".to_owned()
+        } else {
+            names.join("/")
+        }
+    ));
+    if funs.len() == versions.len()
+        && funs.windows(2).all(|w| w[0].outs == w[1].outs)
+        && let Some(f) = funs.first()
+    {
+        zero(f.outs, args);
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// A `missing!` callback `path` in discover mode: logged, outputs zeroed
+/// when every suite function of that name agrees on them.
+fn discovered_callback(path: &str, args: &Args) -> ae::PF_Err {
+    note(format!("callback {path}"));
+    let field = path.rsplit('.').next().unwrap_or(path);
+    let mut outs = crate::suite_table::FUNS
+        .iter()
+        .filter(|f| f.name == field)
+        .map(|f| f.outs);
+    if let Some(first) = outs.next()
+        && outs.all(|o| o == first)
+    {
+        zero(first, args);
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Zeroes outputs `outs` among a call's integer arguments.
+fn zero(outs: &[Out], args: &Args) {
+    for out in outs {
+        let at = if cfg!(all(windows, target_arch = "x86_64")) {
+            out.win
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            out.mac
+        } else {
+            u8::MAX
+        };
+        if let Some(&p) = args.get(usize::from(at))
+            && p != 0
+        {
+            // SAFETY: the suite's signature says this argument points to
+            // `size` bytes the function writes.
+            unsafe { std::ptr::write_bytes(p as *mut u8, 0, out.size) };
+        }
+    }
+}
+
+/// A spare table for suite `name` (one AE has), in discover mode.
+fn spare(name: &[u8]) -> Option<*const c_void> {
+    let mut spares = SPARES.lock().unwrap_or_else(|e| e.into_inner());
+    let i = match spares.iter().position(|n| n == name) {
+        Some(i) => i,
+        None if spares.len() < SPARE_TABLES => {
+            spares.push(name.to_vec());
+            spares.len() - 1
+        }
+        None => return None,
+    };
+    Some((&raw const STUB_TABLES[STUBBED_SUITES.len() + i]).cast())
 }
 
 macro_rules! stub_table {
@@ -92,43 +301,55 @@ macro_rules! stub_table {
 
 /// One table per stubbed suite; a table is laid out as a suite of function
 /// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 36] = [
-    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
+    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(36; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(37; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(38; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(39; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(40; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(41; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(42; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(43; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(44; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(45; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(46; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(47; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
@@ -315,6 +536,38 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
         table[6] = std::mem::transmute::<ParentComp, Stub>(layer_parent_comp);
         type Flags = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_LayerFlags) -> ae::A_Err;
         table[10] = std::mem::transmute::<Flags, Stub>(layer_flags);
+        type Bounds = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            *mut ae::A_FloatRect,
+        ) -> ae::A_Err;
+        table[27] = std::mem::transmute::<Bounds, Stub>(layer_masked_bounds);
+        type ToComp =
+            unsafe extern "C" fn(ae::AEGP_LayerH, *const ae::A_Time, *mut ae::A_Time) -> ae::A_Err;
+        table[35] = std::mem::transmute::<ToComp, Stub>(layer_to_comp_time);
+        type ToWorld = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            *const ae::A_Time,
+            *mut ae::A_Matrix4,
+        ) -> ae::A_Err;
+        table[38] = std::mem::transmute::<ToWorld, Stub>(layer_to_world);
+        type Stretch = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Ratio) -> ae::A_Err;
+        table[20] = std::mem::transmute::<Stretch, Stub>(layer_stretch);
+        type Object = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_ObjectType) -> ae::A_Err;
+        table[28] = std::mem::transmute::<Object, Stub>(layer_object_type);
+        type Is = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Boolean) -> ae::A_Err;
+        table[29] = std::mem::transmute::<Is, Stub>(layer_is_3d::<true>);
+        table[30] = std::mem::transmute::<Is, Stub>(layer_is_3d::<false>);
+        type Active = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            *mut ae::A_Boolean,
+        ) -> ae::A_Err;
+        table[31] = std::mem::transmute::<Active, Stub>(layer_video_active);
+        type Id = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_LayerIDVal) -> ae::A_Err;
+        table[37] = std::mem::transmute::<Id, Stub>(layer_id);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
     }
@@ -370,18 +623,30 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion5) => {
             (&raw const *UTILITY_SUITE5).cast()
         }
+        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion3) => {
+            (&raw const *UTILITY_SUITE3).cast()
+        }
+        n if n == ae::kAEGPRegisterSuite && v(ae::kAEGPRegisterSuiteVersion5) => {
+            (&raw const *REGISTER_SUITE5).cast()
+        }
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
-        n => (&raw const STUB_TABLES[STUBBED_SUITES.iter().position(|s| *s == n)?]).cast(),
+        n if n == ae::kAEGPStreamSuite => (&raw const *STREAM_SUITE).cast(),
+        n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
+            (&raw const *COMP_SUITE).cast()
+        }
+        n => match STUBBED_SUITES.iter().position(|s| *s == n) {
+            Some(i) => (&raw const STUB_TABLES[i]).cast(),
+            None if discovering() && crate::suite_table::SUITES.iter().any(|s| s.name == n) => {
+                spare(n)?
+            }
+            None => return None,
+        },
     };
-    static SEEN: std::sync::Mutex<Vec<(Vec<u8>, i32)>> = std::sync::Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(n, v)| n == name && *v == version) {
         seen.push((name.to_vec(), version));
-        eprintln!(
-            "bae-aex-runner: suite {} v{version}",
-            String::from_utf8_lossy(&name[..name.len() - 1])
-        );
+        eprintln!("bae-aex-runner: suite {} v{version}", printable(name));
     }
     Some(found)
 }
@@ -419,6 +684,228 @@ unsafe extern "C" fn layer_flags(
         _ => bad(),
     }
 }
+
+/// AEGP_GetLayerMaskedBounds: the layer's content bounds, in its pixels.
+unsafe extern "C" fn layer_masked_bounds(
+    layer: ae::AEGP_LayerH,
+    _: ae::AEGP_LTimeMode,
+    _: *const ae::A_Time,
+    bounds: *mut ae::A_FloatRect,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `bounds` is
+    // the plug-in's out value.
+    match unsafe { (layer.cast::<When>().as_ref(), bounds.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let [left, top, right, bottom] = when.layer.bounds;
+            *out = ae::A_FloatRect {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_ConvertLayerToCompTime: through the layer's start and stretch.
+unsafe extern "C" fn layer_to_comp_time(
+    layer: ae::AEGP_LayerH,
+    layer_time: *const ae::A_Time,
+    comp_time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; the times
+    // are the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            layer_time.as_ref(),
+            comp_time.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) if t.scale > 0 => {
+            let seconds = f64::from(t.value) / f64::from(t.scale);
+            let comp = when.layer.start + seconds * when.layer.stretch;
+            *out = ae::A_Time {
+                value: (comp * f64::from(t.scale)).round() as ae::A_long,
+                scale: t.scale,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerStretch: comp time per layer time, as a ratio.
+unsafe extern "C" fn layer_stretch(layer: ae::AEGP_LayerH, stretch: *mut ae::A_Ratio) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `stretch`
+    // is the plug-in's out value.
+    match unsafe { (layer.cast::<When>().as_ref(), stretch.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let den: u32 = 10_000;
+            let num = (when.layer.stretch * f64::from(den)).round() as i64;
+            let (mut a, mut b) = (num.unsigned_abs(), u64::from(den));
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            let g = a.max(1);
+            *out = ae::A_Ratio {
+                num: (num / g as i64) as ae::A_long,
+                den: (u64::from(den) / g) as ae::A_u_long,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerObjectType.
+unsafe extern "C" fn layer_object_type(
+    layer: ae::AEGP_LayerH,
+    ty: *mut ae::AEGP_ObjectType,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), ty.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = match when.layer.kind {
+                LayerKind::Av => ae::AEGP_ObjectType_AV,
+                LayerKind::Text => ae::AEGP_ObjectType_TEXT,
+                LayerKind::Shape => ae::AEGP_ObjectType_VECTOR,
+                LayerKind::Model => ae::AEGP_ObjectType_3D_MODEL,
+            } as ae::AEGP_ObjectType;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_IsLayer3D (`three_d`) and AEGP_IsLayer2D (not).
+unsafe extern "C" fn layer_is_3d<const THREE_D: bool>(
+    layer: ae::AEGP_LayerH,
+    is: *mut ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), is.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = ae::A_Boolean::from(when.layer.three_d == THREE_D);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_IsVideoActive: between its in and out points (its video is on).
+unsafe extern "C" fn layer_video_active(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *const ae::A_Time,
+    active: *mut ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`; `time` is the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            time.as_ref(),
+            active.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) if t.scale > 0 => {
+            let seconds = f64::from(t.value) / f64::from(t.scale);
+            let comp = if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+                when.layer.start + seconds * when.layer.stretch
+            } else {
+                seconds
+            };
+            *out = ae::A_Boolean::from((when.layer.in_point..when.layer.out_point).contains(&comp));
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerID.
+unsafe extern "C" fn layer_id(layer: ae::AEGP_LayerH, id: *mut ae::AEGP_LayerIDVal) -> ae::A_Err {
+    // SAFETY: as in `layer_stretch`.
+    match unsafe { (layer.cast::<When>().as_ref(), id.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = when.layer.id as ae::AEGP_LayerIDVal;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// Whether `t` (in `mode`) is the frame's time, to its time unit.
+fn is_now(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> bool {
+    t.scale > 0
+        && (f64::from(t.value) / f64::from(t.scale)
+            - layer_seconds(when, mode, when.comp_seconds()))
+        .abs()
+            <= 0.5 / f64::from(t.scale)
+}
+
+/// AEGP_GetLayerToWorldXform: the layer's matrix at the frame's time (BAE
+/// sends no other).
+unsafe extern "C" fn layer_to_world(
+    layer: ae::AEGP_LayerH,
+    comp_time: *const ae::A_Time,
+    transform: *mut ae::A_Matrix4,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; the time
+    // and matrix are the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            comp_time.as_ref(),
+            transform.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) => {
+            if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
+                eprintln!("bae-aex-runner: the layer's transform at another time is not provided");
+                return bad();
+            }
+            out.mat = when.layer.to_world;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+// ---------------------------------------------------------------- comps
+
+/// AEGP_GetCompBGColor: the comp's background, opaque.
+unsafe extern "C" fn comp_bg_color(
+    comp: ae::AEGP_CompH,
+    color: *mut ae::AEGP_ColorVal,
+) -> ae::A_Err {
+    // SAFETY: the comp handle is a `When` from `layer_parent_comp`; `color`
+    // is the plug-in's out value.
+    match unsafe { (comp.cast::<When>().as_ref(), color.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let [r, g, b] = when.layer.comp_background;
+            *out = ae::AEGP_ColorVal {
+                alphaF: 1.0,
+                redF: r,
+                greenF: g,
+                blueF: b,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The Comp suite: its slot 4 is GetCompBGColor in AEGP_CompSuite2 to 12
+/// (every version but 4).
+static COMP_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Bg = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::AEGP_ColorVal) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPCompSuite),
+        &[(4, slot!(comp_bg_color, Bg))],
+    )
+});
 
 // ---------------------------------------------------------------- effects
 
@@ -486,6 +973,272 @@ static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         &[
             (3, slot!(effect_param, Param)),
             (8, slot!(dispose_effect, Dispose)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- streams
+
+/// A stream: the index of a parameter of the effect (0 is the input
+/// layer). Its values are the frame's being rendered when it is read.
+type Stream = usize;
+
+fn new_stream(index: Stream) -> ae::AEGP_StreamRefH {
+    Box::into_raw(Box::new(index)).cast()
+}
+
+/// The parameter definition a stream reads, with the frame's value.
+///
+/// # Safety
+/// `stream` is from `new_stream` and not disposed; called while the
+/// plug-in runs a command.
+unsafe fn stream_def<'a>(stream: ae::AEGP_StreamRefH) -> Option<(&'a ae::PF_ParamDef, &'a When)> {
+    // SAFETY: as the caller accepts.
+    let index = *unsafe { stream.cast::<Stream>().as_ref() }?;
+    // SAFETY: as the caller accepts.
+    let frame = unsafe { running() }?.frame.as_ref()?;
+    Some((frame.defs.get(index)?, &frame.when))
+}
+
+/// AEGP_GetEffectNumParamStreams: the effect's parameters, the input layer
+/// included.
+unsafe extern "C" fn effect_streams(
+    effect: ae::AEGP_EffectRefH,
+    count: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: effect handles are calls (`new_effect_for_effect`); `count`
+    // is the plug-in's out value.
+    match (unsafe { call(effect.cast()) }.frame.as_ref(), unsafe {
+        count.as_mut()
+    }) {
+        (Some(frame), Some(out)) => {
+            *out = frame.defs.len() as ae::A_long;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetNewEffectStreamByIndex.
+unsafe extern "C" fn effect_stream(
+    _: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    index: ae::PF_ParamIndex,
+    stream: *mut ae::AEGP_StreamRefH,
+) -> ae::A_Err {
+    // SAFETY: as in `effect_streams`.
+    let (frame, out) = unsafe { (call(effect.cast()).frame.as_ref(), stream.as_mut()) };
+    match (frame, out) {
+        (Some(frame), Some(out)) if (0..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
+            *out = new_stream(index as Stream);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_DisposeStream.
+unsafe extern "C" fn dispose_stream(stream: ae::AEGP_StreamRefH) -> ae::A_Err {
+    if stream.is_null() {
+        return bad();
+    }
+    // SAFETY: streams are boxes from `new_stream`, disposed once.
+    drop(unsafe { Box::from_raw(stream.cast::<Stream>()) });
+    ok()
+}
+
+/// AEGP_DuplicateStreamRef.
+unsafe extern "C" fn duplicate_stream(
+    _: ae::AEGP_PluginID,
+    stream: ae::AEGP_StreamRefH,
+    copy: *mut ae::AEGP_StreamRefH,
+) -> ae::A_Err {
+    // SAFETY: `stream` is from `new_stream`; `copy` the plug-in's out handle.
+    match unsafe { (stream.cast::<Stream>().as_ref(), copy.as_mut()) } {
+        (Some(&index), Some(out)) => {
+            *out = new_stream(index);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetUniqueStreamID: the parameter's index.
+unsafe extern "C" fn stream_id(stream: ae::AEGP_StreamRefH, id: *mut i32) -> ae::A_Err {
+    // SAFETY: as in `duplicate_stream`.
+    match unsafe { (stream.cast::<Stream>().as_ref(), id.as_mut()) } {
+        (Some(&index), Some(out)) => {
+            *out = index as i32;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetStreamType.
+unsafe extern "C" fn stream_type(
+    stream: ae::AEGP_StreamRefH,
+    ty: *mut ae::AEGP_StreamType,
+) -> ae::A_Err {
+    // SAFETY: as `stream_def` needs; `ty` is the plug-in's out value.
+    match unsafe { (stream_def(stream), ty.as_mut()) } {
+        (Some((def, _)), Some(out)) => {
+            let t = def.param_type;
+            let one_d = [
+                ae::PF_Param_SLIDER,
+                ae::PF_Param_FIX_SLIDER,
+                ae::PF_Param_FLOAT_SLIDER,
+                ae::PF_Param_ANGLE,
+                ae::PF_Param_CHECKBOX,
+                ae::PF_Param_POPUP,
+            ];
+            *out = if one_d.contains(&t) {
+                ae::AEGP_StreamType_OneD
+            } else if t == ae::PF_Param_COLOR {
+                ae::AEGP_StreamType_COLOR
+            } else if t == ae::PF_Param_POINT {
+                ae::AEGP_StreamType_TwoD_SPATIAL
+            } else if t == ae::PF_Param_POINT_3D {
+                ae::AEGP_StreamType_ThreeD_SPATIAL
+            } else if t == ae::PF_Param_ARBITRARY_DATA {
+                ae::AEGP_StreamType_ARB
+            } else if t == ae::PF_Param_LAYER {
+                ae::AEGP_StreamType_LAYER_ID
+            } else if t == ae::PF_Param_PATH {
+                ae::AEGP_StreamType_MASK_ID
+            } else {
+                ae::AEGP_StreamType_NO_DATA
+            } as ae::AEGP_StreamType;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// A parameter's value as a stream's, points in full-resolution layer
+/// pixels; `None` for kinds whose values are not given yet.
+fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal2> {
+    let t = def.param_type;
+    let fixed = |v: ae::PF_Fixed| f64::from(v) / 65536.0;
+    let one = |v: f64| ae::AEGP_StreamVal2 { one_d: v };
+    let u = &def.u;
+    // SAFETY: each arm reads the union member of the definition's type.
+    unsafe {
+        Some(match t {
+            x if x == ae::PF_Param_SLIDER => one(f64::from(u.sd.value)),
+            x if x == ae::PF_Param_FIX_SLIDER => one(fixed(u.fd.value)),
+            x if x == ae::PF_Param_FLOAT_SLIDER => one(u.fs_d.value),
+            x if x == ae::PF_Param_ANGLE => one(fixed(u.ad.value)),
+            x if x == ae::PF_Param_CHECKBOX => one(f64::from(u.bd.value)),
+            x if x == ae::PF_Param_POPUP => one(f64::from(u.pd.value)),
+            x if x == ae::PF_Param_COLOR => {
+                let c = u.cd.value;
+                let f = |v: u8| f64::from(v) / 255.0;
+                ae::AEGP_StreamVal2 {
+                    color: ae::AEGP_ColorVal {
+                        alphaF: f(c.alpha),
+                        redF: f(c.red),
+                        greenF: f(c.green),
+                        blueF: f(c.blue),
+                    },
+                }
+            }
+            x if x == ae::PF_Param_POINT => ae::AEGP_StreamVal2 {
+                two_d: ae::AEGP_TwoDVal {
+                    x: fixed(u.td.x_value) / when.scale,
+                    y: fixed(u.td.y_value) / when.scale,
+                },
+            },
+            x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
+                three_d: ae::AEGP_ThreeDVal {
+                    x: u.point3d_d.x_value / when.scale,
+                    y: u.point3d_d.y_value / when.scale,
+                    z: u.point3d_d.z_value,
+                },
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// AEGP_GetNewStreamValue: at the frame's time (BAE sends no other).
+unsafe extern "C" fn new_stream_value(
+    _: ae::AEGP_PluginID,
+    stream: ae::AEGP_StreamRefH,
+    mode: ae::AEGP_LTimeMode,
+    time: *const ae::A_Time,
+    _pre_expression: ae::A_Boolean,
+    value: *mut ae::AEGP_StreamValue2,
+) -> ae::A_Err {
+    // SAFETY: as `stream_def` needs; `time` and `value` are the plug-in's.
+    let (Some((def, when)), Some(t), Some(out)) = (
+        unsafe { stream_def(stream) },
+        unsafe { time.as_ref() },
+        unsafe { value.as_mut() },
+    ) else {
+        return bad();
+    };
+    if !is_now(when, mode, t) {
+        eprintln!("bae-aex-runner: a parameter's value at another time is not provided");
+        return bad();
+    }
+    let Some(val) = stream_value(def, when) else {
+        eprintln!(
+            "bae-aex-runner: the value of a parameter of type {} is not provided",
+            def.param_type
+        );
+        return bad();
+    };
+    *out = ae::AEGP_StreamValue2 {
+        streamH: stream,
+        val,
+    };
+    ok()
+}
+
+/// AEGP_DisposeStreamValue: values own nothing.
+unsafe extern "C" fn dispose_stream_value(_: *mut ae::AEGP_StreamValue2) -> ae::A_Err {
+    ok()
+}
+
+/// The Stream suite: its slots are the same in AEGP_StreamSuite1 to 6
+/// (versions 4 to 11).
+static STREAM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Count = unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::A_long) -> ae::A_Err;
+    type ByIndex = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        ae::PF_ParamIndex,
+        *mut ae::AEGP_StreamRefH,
+    ) -> ae::A_Err;
+    type Dispose = unsafe extern "C" fn(ae::AEGP_StreamRefH) -> ae::A_Err;
+    type Type = unsafe extern "C" fn(ae::AEGP_StreamRefH, *mut ae::AEGP_StreamType) -> ae::A_Err;
+    type Value = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_StreamRefH,
+        ae::AEGP_LTimeMode,
+        *const ae::A_Time,
+        ae::A_Boolean,
+        *mut ae::AEGP_StreamValue2,
+    ) -> ae::A_Err;
+    type DisposeValue = unsafe extern "C" fn(*mut ae::AEGP_StreamValue2) -> ae::A_Err;
+    type Duplicate = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_StreamRefH,
+        *mut ae::AEGP_StreamRefH,
+    ) -> ae::A_Err;
+    type Id = unsafe extern "C" fn(ae::AEGP_StreamRefH, *mut i32) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPStreamSuite),
+        &[
+            (4, slot!(effect_streams, Count)),
+            (5, slot!(effect_stream, ByIndex)),
+            (7, slot!(dispose_stream, Dispose)),
+            (12, slot!(stream_type, Type)),
+            (13, slot!(new_stream_value, Value)),
+            (14, slot!(dispose_stream_value, DisposeValue)),
+            (21, slot!(duplicate_stream, Duplicate)),
+            (22, slot!(stream_id, Id)),
         ],
     )
 });
@@ -979,7 +1732,10 @@ static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
             (4, slot!(start_quiet_errors, StartQuiet)),
             (5, slot!(end_quiet_errors, EndQuiet)),
             (7, slot!(start_undo_group, StartUndo)),
-            (8, end_undo_group as Stub),
+            (
+                8,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
             (9, slot!(register_with_aegp, Register)),
         ],
     )
@@ -994,9 +1750,55 @@ static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
             (3, slot!(start_quiet_errors, StartQuiet)),
             (4, slot!(end_quiet_errors, EndQuiet)),
             (6, slot!(start_undo_group, StartUndo)),
-            (7, end_undo_group as Stub),
+            (
+                7,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
             (8, slot!(register_with_aegp, Register)),
         ],
+    )
+});
+
+/// Slots of AEGP_UtilitySuite3 (version 7).
+static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    table(
+        stubs_of(ae::kAEGPUtilitySuite),
+        &[
+            (0, slot!(report_info, Report)),
+            (3, slot!(start_quiet_errors, StartQuiet)),
+            (4, slot!(end_quiet_errors, EndQuiet)),
+            (5, slot!(start_undo_group, StartUndo)),
+            (
+                6,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
+            (7, slot!(register_with_aegp, Register)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- register
+
+/// AEGP_RegisterIdleHook: taken; the runner only renders and has no idle
+/// time, so it is never called.
+unsafe extern "C" fn register_idle_hook(
+    _: ae::AEGP_PluginID,
+    _: ae::AEGP_IdleHook,
+    _: ae::AEGP_IdleRefcon,
+) -> ae::A_Err {
+    ok()
+}
+
+/// Slots of AEGP_RegisterSuite5 (version 6).
+static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Idle = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_IdleHook,
+        ae::AEGP_IdleRefcon,
+    ) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPRegisterSuite),
+        &[(8, slot!(register_idle_hook, Idle))],
     )
 });
 
@@ -1074,7 +1876,7 @@ static APP_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bae_aex_host::ipc::{FrameTime, LayerInfo};
+    use bae_aex_host::ipc::{FrameTime, IDENTITY, LayerInfo};
 
     /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
     /// to twice its length: AEGP's in point and duration in both modes.
@@ -1094,6 +1896,11 @@ mod tests {
                 stretch: 2.0,
                 adjustment: false,
                 three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
+                kind: LayerKind::Av,
+                id: 1,
             },
             linear: false,
         };
@@ -1114,6 +1921,168 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// Discover mode: an unprovided function's output is zeroed and the
+    /// call is named after the suite version the plug-in got.
+    #[test]
+    fn discover_mode_zeroes_outputs_and_names_the_call() {
+        let suite = b"AEGP Layer Suite\0";
+        ACQUIRED.lock().unwrap().push((suite.to_vec(), 11));
+        let mut layers: ae::A_long = 7;
+        let mut args = [0; 8];
+        args[1] = (&raw mut layers) as usize;
+        assert_eq!(
+            discovered_slot(suite, 0, &args),
+            ae::PF_Err_NONE as ae::PF_Err
+        );
+        if cfg!(any(
+            all(windows, target_arch = "x86_64"),
+            all(target_os = "macos", target_arch = "aarch64")
+        )) {
+            assert_eq!(layers, 0);
+        }
+        assert!(
+            discovered()
+                .iter()
+                .any(|(call, _)| call.ends_with("#0 AEGP_GetCompNumLayers")),
+            "{:?}",
+            discovered()
+        );
+    }
+
+    /// A 3D text layer stretched to 200 %, shown from comp 2 s to 5 s: its
+    /// type, dimension, stretch, id and when its video is active.
+    #[test]
+    fn layer_queries_answer_from_the_frame() {
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 1.0,
+                in_point: 2.0,
+                out_point: 5.0,
+                stretch: 2.0,
+                adjustment: false,
+                three_d: true,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
+                kind: LayerKind::Text,
+                id: 42,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        let (mut ty, mut ratio, mut id) = (0, ae::A_Ratio { num: 0, den: 0 }, 0);
+        let (mut three, mut two, mut active) = (0, 1, 0);
+        let at = |value| ae::A_Time { value, scale: 30 };
+        let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
+        // SAFETY: `layer` is a live `When`; the rest are out values.
+        unsafe {
+            layer_object_type(layer, &mut ty);
+            layer_stretch(layer, &mut ratio);
+            layer_id(layer, &mut id);
+            layer_is_3d::<true>(layer, &mut three);
+            layer_is_3d::<false>(layer, &mut two);
+            assert_eq!(
+                (ty, ratio.num, ratio.den, id, three, two),
+                (3, 2, 1, 42, 1, 0)
+            );
+            // Layer time 1 s is comp time 3 s (inside), layer 0 s comp 1 s.
+            layer_video_active(layer, layer_time, &at(30), &mut active);
+            assert_eq!(active, 1);
+            layer_video_active(layer, layer_time, &at(0), &mut active);
+            assert_eq!(active, 0);
+        }
+    }
+
+    /// The layer's matrix is given at the frame's comp time (layer time 0
+    /// is comp time 1 s), and refused at other times.
+    #[test]
+    fn layer_matrix_answers_at_the_frame_time() {
+        let mut to_world = IDENTITY;
+        to_world[3] = [120.0, 80.0, 0.0, 1.0];
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 0.5,
+            layer: LayerInfo {
+                start: 1.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 2.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        let mut m = ae::A_Matrix4 { mat: [[0.0; 4]; 4] };
+        let at = |value| ae::A_Time { value, scale: 30 };
+        // SAFETY: `layer` is a live `When`; the time and matrix are ours.
+        unsafe {
+            assert_eq!(layer_to_world(layer, &at(30), &mut m), ok());
+            assert_eq!(m.mat, to_world);
+            assert_eq!(layer_to_world(layer, &at(45), &mut m), bad());
+        }
+    }
+
+    /// Stream values are AE's: slider values as they are, points in
+    /// full-resolution layer pixels (the frame is at half resolution).
+    #[test]
+    fn stream_values_are_full_resolution() {
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 0.5,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: IDENTITY,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        // SAFETY: all-zero is a valid PF_ParamDef; each write and read is
+        // the union member of the definition's type.
+        unsafe {
+            let mut point: ae::PF_ParamDef = std::mem::zeroed();
+            point.param_type = ae::PF_Param_POINT;
+            point.u.td.x_value = 10 << 16;
+            point.u.td.y_value = 3 << 15;
+            let v = stream_value(&point, &when).unwrap().two_d;
+            assert_eq!((v.x, v.y), (20.0, 3.0));
+            let mut slider: ae::PF_ParamDef = std::mem::zeroed();
+            slider.param_type = ae::PF_Param_FLOAT_SLIDER;
+            slider.u.fs_d.value = 0.25;
+            assert_eq!(stream_value(&slider, &when).unwrap().one_d, 0.25);
+            let mut group: ae::PF_ParamDef = std::mem::zeroed();
+            group.param_type = ae::PF_Param_GROUP_START;
+            assert!(stream_value(&group, &when).is_none());
+        }
     }
 
     /// Plug-ins' preferences: a missing value is the default, stored; a set

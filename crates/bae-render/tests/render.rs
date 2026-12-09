@@ -488,6 +488,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
             sequence: None,
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         }),
     );
     l.transform = DAffine2::from_translation(DVec2::new(2.0, 1.0));
@@ -567,6 +568,7 @@ fn movie_footage_decodes_downscaled_at_half_resolution() {
             sequence: None,
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         }),
     ));
     for (resolution, s) in [(Resolution::Full, 1), (Resolution::Half, 2)] {
@@ -650,6 +652,7 @@ fn renderers_on_one_gpu_share_footage_decoders() {
                     sequence: None,
                     blend: None,
                     proxy_of: None,
+                    color: Default::default(),
                 }),
             ));
         }
@@ -705,6 +708,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
             }),
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         })
     };
     comp.layers.push(RenderLayer::new(
@@ -787,6 +791,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
             sequence: Some(fps),
             blend,
             proxy_of: None,
+            color: Default::default(),
         })
     };
     comp.layers
@@ -904,6 +909,44 @@ fn empty_stencil_clears_layers_below_and_keeps_layers_above() {
                 assert_eq!(img.px(3, 3), [0; 4]);
             }
         }
+    }
+}
+
+/// Blend Colors Using 1.0 Gamma (AE 26.2, sRGB working space): 50 % white
+/// over red blends in gamma 2.2, G = 0.5^(1 / 2.2) = 0.7297; with Linearize
+/// Working Space the buffer numbers blend as they are (0.5).
+#[test]
+fn linear_blending_mixes_in_gamma_2_2() {
+    use bae_color::{WorkingSpace, builtin};
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu.clone());
+    let mut c = RenderComp::new(p("/comps/main"), 2, 2);
+    c.layers = vec![
+        solid("white", [1.; 4], [2, 2], [0., 0.]),
+        solid("red", [1., 0., 0., 1.], [2, 2], [0., 0.]),
+    ];
+    c.layers[0].opacity = 0.5;
+    let req = RenderRequest {
+        depth: BitDepth::Float32,
+        format: bae_render::WorkFormat::Rgba32Float,
+        ..Default::default()
+    };
+    for (working, green) in [
+        (
+            WorkingSpace::managed(builtin::SRGB).blend_gamma_1(true),
+            0.7297,
+        ),
+        (WorkingSpace::unmanaged().blend_gamma_1(true), 0.7297),
+        (WorkingSpace::managed(builtin::SRGB).linearized(true), 0.5),
+        (WorkingSpace::managed(builtin::SRGB), 0.5),
+    ] {
+        c.working_space = working;
+        let image = r.render_frame(&c, &req).unwrap().image;
+        let got = bae_render::testing::read_pixels(&gpu, &image).unwrap()[0];
+        assert!(
+            (got[0] - 1.).abs() < 1e-4 && (got[1] - green).abs() < 1e-4,
+            "{got:?}"
+        );
     }
 }
 
@@ -1047,6 +1090,7 @@ fn bicubic_sampling_matches_ae() {
                 sequence: None,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         );
         l.transform = DAffine2::from_scale(DVec2::splat(10.0));
@@ -1096,6 +1140,7 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
                 sequence: None,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         ));
         let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();

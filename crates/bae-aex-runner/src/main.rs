@@ -1,7 +1,8 @@
 //! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
-//! try <plugin>` renders a test frame with each effect; `bae-aex-runner
+//! try <plugin>` checks that BAE registers each effect and renders a test
+//! frame with it; `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -9,25 +10,87 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
-use std::process::ExitCode;
 
-use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, LayerInfo, Rect, Reply, Request};
+use bae_aex_host::ipc::{
+    Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
+};
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
-fn main() -> ExitCode {
+fn main() {
+    #[cfg(windows)]
+    find_ae_libraries();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match &args[..] {
+    let code = match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
         [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
+        [command, flag, plugin] if command == "try" && flag == "--discover" => {
+            bae_aex_runner::discover();
+            let code = try_cli(Path::new(plugin));
+            println!("Functions BAE does not provide yet, as first called (calls):");
+            for (call, n) in bae_aex_runner::discovered() {
+                println!("  {call} ({n})");
+            }
+            code
+        }
         [command] if command == "scan" => scan_cli(),
         _ => {
-            eprintln!("usage: bae-aex-runner [describe <plugin> | try <plugin> | scan]");
-            ExitCode::FAILURE
+            eprintln!(
+                "usage: bae-aex-runner [describe <plugin> | try [--discover] <plugin> | scan]"
+            );
+            1
         }
+    };
+    end(code)
+}
+
+/// Ends the runner once its plug-ins are set down, without the teardown
+/// of their libraries at exit (C++ statics, DLL detach), which hangs in
+/// some (Mocha Pro).
+fn end(code: u8) -> ! {
+    unsafe extern "C" {
+        fn fflush(stream: *mut std::ffi::c_void) -> i32;
+    }
+    let _ = io::Write::flush(&mut io::stdout());
+    // SAFETY: a null stream flushes every C stream (plug-ins' logs too).
+    unsafe { fflush(std::ptr::null_mut()) };
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn _exit(status: i32) -> !;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { _exit(code.into()) }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn TerminateProcess(process: *mut std::ffi::c_void, code: u32) -> i32;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+        unreachable!("the process has ended")
+    }
+}
+
+/// AE's plug-ins may link to libraries next to AfterFX.exe (Intel's
+/// libmmd.dll for Sapphire's loader), which AE finds in its own folder: the
+/// runner puts that folder first on its PATH.
+#[cfg(windows)]
+fn find_ae_libraries() {
+    let Some(app) = bae_aex_host::scan::newest_ae() else {
+        return;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(app.join("Support Files")).chain(std::env::split_paths(&path));
+    if let Ok(path) = std::env::join_paths(folders) {
+        // SAFETY: the runner has one thread yet.
+        unsafe { std::env::set_var("PATH", path) };
     }
 }
 
@@ -53,7 +116,7 @@ fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
         .collect())
 }
 
-fn describe_cli(path: &Path) -> ExitCode {
+fn describe_cli(path: &Path) -> u8 {
     match describe(path) {
         Ok(effects) => {
             for e in effects {
@@ -61,17 +124,23 @@ fn describe_cli(path: &Path) -> ExitCode {
                     Ok(e) => {
                         println!("{} ({}) in {}", e.name, e.match_name, e.category);
                         for p in e.params {
-                            println!("  {} {:?}", p.name.as_str(), p.kind);
+                            println!(
+                                "  #{} id {} {} {:?}",
+                                p.index,
+                                p.disk_id.0 as i32,
+                                p.name.as_str(),
+                                p.kind
+                            );
                         }
                     }
                     Err(e) => println!("{e}"),
                 }
             }
-            ExitCode::SUCCESS
+            0
         }
         Err(e) => {
             eprintln!("{e}");
-            ExitCode::FAILURE
+            1
         }
     }
 }
@@ -95,12 +164,12 @@ fn grey(depth: Depth) -> Vec<u8> {
 /// Loads each effect of `path` and renders a grey 64 × 64 frame with its
 /// defaults at every depth it supports; says what worked. What the plug-in
 /// asked for that the runner does not give goes to stderr.
-fn try_cli(path: &Path) -> ExitCode {
+fn try_cli(path: &Path) -> u8 {
     let file = match read_plugin(path) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("{e}");
-            return ExitCode::FAILURE;
+            return 1;
         }
     };
     let when = When {
@@ -117,11 +186,17 @@ fn try_cli(path: &Path) -> ExitCode {
             stretch: 1.0,
             adjustment: false,
             three_d: false,
+            bounds: [0.0, 0.0, 64.0, 64.0],
+            comp_background: [0.0, 0.0, 0.0],
+            to_world: IDENTITY,
+            kind: LayerKind::Av,
+            id: 1,
         },
         linear: false,
     };
     let mut failed = false;
     for i in 0..file.effects.len() {
+        let loading = std::time::Instant::now();
         let module = match Module::load(path, i) {
             Ok(m) => m,
             Err(e) => {
@@ -132,13 +207,20 @@ fn try_cli(path: &Path) -> ExitCode {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
-            caps.float_color
+            caps.float_color,
+            seconds(loading)
         );
+        // What BAE's registration makes of it (as the app would).
+        if let Err(e) = bae_aex_host::model::effect_def(&module.descriptor, &caps, &module.params())
+        {
+            println!("  BAE does not register it: {e}");
+            failed = true;
+        }
         let mut instance = match module.instance() {
             Ok(i) => i,
             Err(e) => {
@@ -156,10 +238,33 @@ fn try_cli(path: &Path) -> ExitCode {
             depths.push(Depth::Float);
         }
         for depth in depths {
+            let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
                 .bounds(&instance, &when, &values, input_rect, depth)
-                .and_then(|bounds| {
+                .and_then(|pre| {
+                    let bounds = pre.bounds;
+                    // The layer at the other times it asks for (BAE renders
+                    // them first): here the same grey frame.
+                    let mut other_pixels: Vec<Vec<u8>> =
+                        pre.times.iter().map(|_| grey(depth)).collect();
+                    let mut others: Vec<_> = pre
+                        .times
+                        .iter()
+                        .zip(other_pixels.iter_mut())
+                        .map(|(t, p)| {
+                            (
+                                *t,
+                                World {
+                                    width: 64,
+                                    height: 64,
+                                    depth,
+                                    origin: [0, 0],
+                                    pixels: p,
+                                },
+                            )
+                        })
+                        .collect();
                     let mut pixels = grey(depth);
                     let mut out = vec![
                         0;
@@ -179,6 +284,7 @@ fn try_cli(path: &Path) -> ExitCode {
                                 origin: [0, 0],
                                 pixels: &mut pixels,
                             },
+                            &mut others,
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -187,15 +293,21 @@ fn try_cli(path: &Path) -> ExitCode {
                                 pixels: &mut out,
                             },
                         )
-                        .map(|()| bounds)
+                        .map(|()| (bounds, pre.times.len()))
                 });
             match rendered {
-                Ok(b) => println!(
-                    "  {depth:?}: rendered {}×{} at ({}, {})",
+                Ok((b, times)) => println!(
+                    "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
                     b.width(),
                     b.height(),
                     b.left,
-                    b.top
+                    b.top,
+                    if times > 0 {
+                        format!(", with the layer at {times} other times")
+                    } else {
+                        String::new()
+                    },
+                    seconds(rendering)
                 ),
                 Err(e) => {
                     println!("  {depth:?}: {e}");
@@ -203,17 +315,37 @@ fn try_cli(path: &Path) -> ExitCode {
                 }
             }
         }
+        // The setdowns AE does at quit, given the time BAE gives them.
+        let (done, waiting) = std::sync::mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if waiting.recv_timeout(SETDOWN).is_err() {
+                println!(
+                    "  its setdowns did not finish within {} s",
+                    SETDOWN.as_secs()
+                );
+                end(2);
+            }
+        });
+        let setting_down = std::time::Instant::now();
         module.forget(instance);
+        drop(module);
+        let _ = done.send(());
+        let _ = watchdog.join();
+        println!("  set down in {}", seconds(setting_down));
     }
-    if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    if failed { 1 } else { 0 }
 }
 
+/// Time since `start`, for people.
+fn seconds(start: std::time::Instant) -> String {
+    format!("{:.2} s", start.elapsed().as_secs_f64())
+}
+
+/// How long `try` waits for an effect's setdowns.
+const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The effects BAE finds in AE's plug-in folders.
-fn scan_cli() -> ExitCode {
+fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
     let (found, skipped) = bae_aex_host::scan::scan(&folders);
     for f in &folders {
@@ -233,7 +365,7 @@ fn scan_cli() -> ExitCode {
     for s in &skipped {
         println!("skipped {s}");
     }
-    ExitCode::SUCCESS
+    0
 }
 
 /// The loaded effect, its instances and the frame memory.
@@ -276,6 +408,7 @@ impl State {
                 at,
                 values,
                 frame,
+                others,
                 shm,
             } => {
                 if let Some(spec) = shm {
@@ -288,11 +421,13 @@ impl State {
                     Some(m) => m,
                     None => return Reply::Failed("no frame memory".into()),
                 };
-                let (len, out_len) = (frame.input_len(), frame.output_len());
-                let reply = if shm.len() < len + out_len {
+                let len = frame.input_len();
+                let others_len: usize = others.iter().map(|o| o.len(frame.depth)).sum();
+                let out_len = frame.output_len();
+                let reply = if shm.len() < len + others_len + out_len {
                     Reply::Failed("the frame does not fit the frame memory".into())
                 } else {
-                    let (input, rest) = shm.split_at_mut(len);
+                    let (input, mut rest) = shm.split_at_mut(len);
                     let mut input = World {
                         width: frame.width,
                         height: frame.height,
@@ -300,6 +435,21 @@ impl State {
                         origin: frame.origin,
                         pixels: input,
                     };
+                    let mut other_worlds = Vec::with_capacity(others.len());
+                    for o in &others {
+                        let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
+                        rest = after;
+                        other_worlds.push((
+                            o.at,
+                            World {
+                                width: o.width,
+                                height: o.height,
+                                depth: frame.depth,
+                                origin: o.origin,
+                                pixels,
+                            },
+                        ));
+                    }
                     let o = frame.output;
                     let mut output = World {
                         width: o.width(),
@@ -320,6 +470,7 @@ impl State {
                                 },
                                 &values,
                                 &mut input,
+                                &mut other_worlds,
                                 &mut output,
                             )
                             .map_err(|e| e.to_string())
@@ -386,12 +537,12 @@ impl Drop for State {
     }
 }
 
-fn serve() -> ExitCode {
+fn serve() -> u8 {
     let mut output = match protocol_output() {
         Ok(f) => f,
         Err(e) => {
             eprintln!("bae-aex-runner: {e}");
-            return ExitCode::FAILURE;
+            return 1;
         }
     };
     // Unix also carries the frame memory's descriptor on stdin: read exactly
@@ -401,7 +552,7 @@ fn serve() -> ExitCode {
         use std::os::fd::AsFd;
         match io::stdin().as_fd().try_clone_to_owned() {
             Ok(fd) => File::from(fd),
-            Err(_) => return ExitCode::FAILURE,
+            Err(_) => return 1,
         }
     };
     #[cfg(windows)]
@@ -409,18 +560,18 @@ fn serve() -> ExitCode {
     let mut state = State::default();
     loop {
         let Ok(bytes) = read_message(&mut input) else {
-            return ExitCode::SUCCESS;
+            return 0;
         };
         let request: Request = match serde_json::from_slice(&bytes) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("bae-aex-runner: bad request: {e}");
-                return ExitCode::FAILURE;
+                return 1;
             }
         };
         let reply = state.handle(request);
         if write_message(&mut output, &reply).is_err() {
-            return ExitCode::SUCCESS;
+            return 0;
         }
     }
 }

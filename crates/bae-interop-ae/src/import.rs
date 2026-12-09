@@ -742,6 +742,14 @@ impl Importer<'_> {
         {
             return (name.clone(), self.effect_param(def, id, &name, a, crumbs));
         }
+        // AE's Constrain Proportions chain off (Scale, Size).
+        if let Some(m) = name
+            .strip_suffix(crate::aep::UNLINKED)
+            .and_then(names::decode)
+            .and_then(|path| mapping::property(ty, &path))
+        {
+            return (format!("{}_unlinked", m.attr), a);
+        }
         if let Some(m) = mapping::setting(ty, &name) {
             if let Some(v) = a.value.as_ref().and_then(|v| m.import(v)) {
                 return (m.attr.to_owned(), AttrSpec::with_value(v));
@@ -1227,5 +1235,6 @@ pub const COMPARED_SETTINGS: &[&str] = &[
     "bit_depth",
     "working_space",
     "linearize",
+    "blend_colors_using_gamma_1",
     "expression_engine",
 ];

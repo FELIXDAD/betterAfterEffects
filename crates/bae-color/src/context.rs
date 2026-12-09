@@ -4,7 +4,7 @@
 //!
 //! * [`ColorContext::input_transform`] (via [`crate::interpret`]) — footage →
 //!   buffer values, applied when a footage texture enters the graph;
-//! * [`ColorContext::blend_space`] / [`ColorContext::blend_linearization`] —
+//! * [`WorkingSpace::blend_space`] / [`WorkingSpace::blend_gamma`] —
 //!   how layer blending treats the buffer values (AE's two modes, below);
 //! * [`ColorContext::display_transform`] — buffer → swapchain, applied in the
 //!   final viewer pass (never baked into cached frames, AE-CMP-457);
@@ -22,15 +22,18 @@
 //!   blending needs no extra conversion.
 //! * **Blend Colors Using 1.0 Gamma** (without linearize). Buffers stay
 //!   encoded, only layer blending happens in linear light: decode both inputs,
-//!   blend, re-encode. [`BlendSpace::LinearBlend`] with a
-//!   [`BlendLinearization`]. With colour management off AE uses gamma 2.2 for
-//!   this (AE-CMP-452).
+//!   blend, re-encode. [`BlendSpace::LinearBlend`] with the power of
+//!   [`WorkingSpace::blend_gamma`]. With colour management off, and with an
+//!   sRGB working space, AE uses a pure gamma 2.2 for this (AE-CMP-452;
+//!   measured in AE 26.2: 50 % white over red gives 0.7297, not the sRGB
+//!   curve's 0.7354).
 
 use std::hash::{Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
 use crate::ColorError;
+use crate::primaries::Chromaticities;
 use crate::space::{ColorSpace, builtin};
 use crate::transfer::TransferFunction;
 use crate::transform::{ColorOp, ColorTransform};
@@ -65,6 +68,30 @@ impl UnmanagedGamma {
     }
 }
 
+/// AE's working space names (Project Settings ▸ Working Space, as an .aep
+/// stores them) → colour spaces; other names are tried as colour space ids.
+pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
+    Some(match name {
+        "sRGB IEC61966-2.1" => builtin::SRGB,
+        "HDTV (Rec. 709)" => builtin::REC709,
+        "Adobe RGB (1998)" => builtin::ADOBE_RGB,
+        "image P3" => builtin::DISPLAY_P3,
+        "ProPhoto RGB" => ColorSpace::custom_rgb(
+            "prophoto",
+            "ProPhoto RGB",
+            Chromaticities {
+                red: [0.7347, 0.2653],
+                green: [0.1596, 0.8404],
+                blue: [0.0366, 0.0001],
+                white: crate::primaries::white::D50,
+            },
+            TransferFunction::Gamma(1.8),
+        ),
+        n if n.starts_with("ACEScg") => builtin::ACESCG,
+        other => return builtin::by_id(other),
+    })
+}
+
 /// How layer blending treats buffer values. See the module docs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,17 +104,6 @@ pub enum BlendSpace {
     /// Buffers are encoded; blending decodes to linear and re-encodes ("Blend
     /// Colors Using 1.0 Gamma").
     LinearBlend,
-}
-
-/// Decode / encode pair around a blend for [`BlendSpace::LinearBlend`]. Both are
-/// per-channel curves (no matrix), so 04 may apply them to straight colour
-/// right before and after the blend-mode maths.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BlendLinearization {
-    /// Buffer values → linear.
-    pub decode: ColorTransform,
-    /// Linear → buffer values.
-    pub encode: ColorTransform,
 }
 
 /// Project colour settings (AE Project Settings > Color, Adobe engine), as
@@ -157,6 +173,18 @@ impl WorkingSpace {
         })
     }
 
+    /// From an AE project's settings: the working space by AE's name
+    /// ([`ae_working_space`]; empty = None). An unknown name is unmanaged.
+    pub fn from_ae_project(name: &str, linearize: bool, blend_colors_using_gamma_1: bool) -> Self {
+        Self::from_project_attrs(
+            name,
+            linearize,
+            blend_colors_using_gamma_1,
+            ae_working_space,
+        )
+        .unwrap_or_else(|_| Self::unmanaged().blend_gamma_1(blend_colors_using_gamma_1))
+    }
+
     /// `true` when colour management is on.
     pub fn is_managed(&self) -> bool {
         self.space.is_some()
@@ -186,21 +214,18 @@ impl WorkingSpace {
         }
     }
 
-    /// The curve pair for [`BlendSpace::LinearBlend`]; `None` otherwise.
-    pub fn blend_linearization(&self) -> Option<BlendLinearization> {
+    /// The power of [`BlendSpace::LinearBlend`] (`None` otherwise): blending
+    /// raises straight colour to it, blends, and raises the result to its
+    /// inverse. A pure-gamma working space blends with its own gamma; the
+    /// others (sRGB measured in AE 26.2) and unmanaged projects with 2.2.
+    pub fn blend_gamma(&self) -> Option<f64> {
         if self.blend_space() != BlendSpace::LinearBlend {
             return None;
         }
-        let tf = match self.buffer_space() {
-            Some(space) => space.transfer().unwrap_or(TransferFunction::Linear),
-            None => TransferFunction::Gamma(self.unmanaged_gamma.exponent()),
-        };
-        if tf.is_linear() {
-            return None;
-        }
-        Some(BlendLinearization {
-            decode: ColorTransform::from_ops([ColorOp::Decode(tf)]),
-            encode: ColorTransform::from_ops([ColorOp::Encode(tf)]),
+        Some(match self.buffer_space().and_then(|s| s.transfer()) {
+            Some(TransferFunction::Gamma(g)) => g,
+            Some(_) => 2.2,
+            None => self.unmanaged_gamma.exponent(),
         })
     }
 }
@@ -420,25 +445,22 @@ mod tests {
     fn ae_blend_modes() {
         let ws = WorkingSpace::unmanaged();
         assert_eq!(ws.blend_space(), BlendSpace::Stored);
-        assert!(ws.blend_linearization().is_none());
+        assert_eq!(ws.blend_gamma(), None);
 
         let ws = WorkingSpace::unmanaged().blend_gamma_1(true);
         assert_eq!(ws.blend_space(), BlendSpace::LinearBlend);
-        let lin = ws.blend_linearization().unwrap();
-        assert_eq!(
-            lin.decode.ops(),
-            &[ColorOp::Decode(TransferFunction::Gamma(2.2))]
-        );
+        assert_eq!(ws.blend_gamma(), Some(2.2));
 
         let ws = WorkingSpace::managed(builtin::SRGB).blend_gamma_1(true);
-        let lin = ws.blend_linearization().unwrap();
-        assert_eq!(lin.encode.ops(), &[ColorOp::Encode(TransferFunction::Srgb)]);
+        assert_eq!(ws.blend_gamma(), Some(2.2));
+        let ws = WorkingSpace::managed(builtin::ADOBE_RGB).blend_gamma_1(true);
+        assert_eq!(ws.blend_gamma(), Some(563.0 / 256.0));
 
         let ws = WorkingSpace::managed(builtin::SRGB)
             .linearized(true)
             .blend_gamma_1(true);
         assert_eq!(ws.blend_space(), BlendSpace::LinearBuffers);
-        assert!(ws.blend_linearization().is_none());
+        assert_eq!(ws.blend_gamma(), None);
         assert_eq!(
             ws.buffer_space().unwrap().transfer(),
             Some(TransferFunction::Linear)

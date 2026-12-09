@@ -113,6 +113,93 @@ pub struct LayerInfo {
     pub adjustment: bool,
     /// A 3D layer.
     pub three_d: bool,
+    /// Its content's bounds in its pixels at full resolution (left, top,
+    /// right, bottom), before effects.
+    pub bounds: [f64; 4],
+    /// The background colour of its comp (RGB, 0–1).
+    pub comp_background: [f64; 3],
+    /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
+    /// `A_Matrix4`: row vectors, the translation in the last row.
+    pub to_world: [[f64; 4]; 4],
+    /// What it holds.
+    pub kind: LayerKind,
+    /// AE's layer id: the same for the layer in every frame, different for
+    /// other layers.
+    pub id: u32,
+}
+
+/// What a layer holds (AE's layer object types).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model.
+    Model,
+}
+
+/// [`LayerInfo::to_world`] of a layer placed as its comp.
+pub const IDENTITY: [[f64; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
+
+/// A time of the effect's own layer, as a plug-in asks for it (`time /
+/// scale` seconds of layer time).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerTime {
+    /// Time in `scale` units.
+    pub time: i32,
+    /// Units per second.
+    pub scale: u32,
+}
+
+impl LayerTime {
+    /// Seconds of layer time.
+    pub fn seconds(&self) -> f64 {
+        f64::from(self.time) / f64::from(self.scale)
+    }
+
+    /// The same time as `time / scale`.
+    pub fn is(&self, time: i32, scale: u32) -> bool {
+        i64::from(self.time) * i64::from(scale) == i64::from(time) * i64::from(self.scale)
+    }
+}
+
+/// The effect's layer at another time (a SmartFX checkout at that time),
+/// rows of pixels after the input's in the frame memory.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OtherFrame {
+    /// When, as the plug-in asked.
+    pub at: LayerTime,
+    /// Pixels across.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+    /// Where its first pixel is, in the same pixels as the input's.
+    pub origin: [i32; 2],
+}
+
+impl OtherFrame {
+    /// Bytes of its pixels at `depth`.
+    pub fn len(&self, depth: Depth) -> usize {
+        self.width as usize * self.height as usize * depth.pixel_bytes()
+    }
+}
+
+/// What SMART_PRE_RENDER says about a frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PreRendered {
+    /// What the output covers.
+    pub bounds: Rect,
+    /// The other times of its own layer the plug-in asks for.
+    pub times: Vec<LayerTime>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -190,11 +277,14 @@ pub enum Request {
         values: Vec<ParamValue>,
         /// Input and output frame.
         frame: Frame,
+        /// The layer at the other times the plug-in asks for, in the frame
+        /// memory after the input.
+        others: Vec<OtherFrame>,
         /// Shared memory to map first (the first frame, or after growing).
         shm: Option<ShmSpec>,
     },
-    /// What an instance's output covers for the whole input `frame` at
-    /// this time (`frame.output` is ignored).
+    /// What SMART_PRE_RENDER says for the whole input `frame` at this time
+    /// (`frame.output` is ignored).
     Bounds {
         /// Which use of the effect.
         instance: u64,
@@ -222,7 +312,7 @@ pub enum Reply {
     /// The output is in the shared memory.
     Rendered,
     /// [`Request::Bounds`].
-    Bounds(Rect),
+    Bounds(PreRendered),
     /// Done.
     Done,
     /// The plug-in or the runner failed.
@@ -255,7 +345,8 @@ impl std::error::Error for RunnerError {}
 /// A running `bae-aex-runner`.
 pub struct Runner {
     child: Child,
-    stdin: RunnerInput,
+    /// Open until the runner is let go.
+    stdin: Option<RunnerInput>,
     replies: Receiver<io::Result<Vec<u8>>>,
     shm: Option<Shm>,
     /// The runner mapped the current `shm`.
@@ -303,7 +394,7 @@ impl Runner {
             .map_err(|e| RunnerError::Start(e.to_string()))?;
         Ok(Runner {
             child,
-            stdin,
+            stdin: Some(stdin),
             replies,
             shm: None,
             mapped: false,
@@ -330,12 +421,13 @@ impl Runner {
                 "the plug-in runner has stopped".into(),
             ));
         }
-        if let Err(e) = write_message(&mut self.stdin, request) {
+        let stdin = self.stdin.as_mut().expect("open until dropped");
+        if let Err(e) = write_message(stdin, request) {
             return Err(self.stop(format!("the plug-in runner is gone: {e}")));
         }
         #[cfg(unix)]
         if let (Request::Render { shm: Some(_), .. }, Some(shm)) = (request, &self.shm)
-            && let Err(e) = shm.send_fd(&self.stdin)
+            && let Err(e) = shm.send_fd(self.stdin.as_ref().expect("open until dropped"))
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
@@ -391,7 +483,7 @@ impl Runner {
         at: FrameTime,
         values: &[ParamValue],
         frame: Frame,
-    ) -> Result<Rect, RunnerError> {
+    ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
             at,
@@ -399,13 +491,14 @@ impl Runner {
             frame,
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
-            Reply::Bounds(r) => Ok(r),
+            Reply::Bounds(p) => Ok(p),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
 
-    /// Renders `input` (`frame.input_len()` bytes) for `instance`; the
-    /// output is in the returned slice until the next call.
+    /// Renders `input` (`frame.input_len()` bytes) and the layer at
+    /// `others` times for `instance`; the output is in the returned slice
+    /// until the next call.
     pub fn render(
         &mut self,
         instance: u64,
@@ -413,8 +506,32 @@ impl Runner {
         values: &[ParamValue],
         frame: Frame,
         input: &[u8],
+        others: &[(OtherFrame, &[u8])],
     ) -> Result<&[u8], RunnerError> {
-        let (len, out_len) = (frame.input_len(), frame.output_len());
+        self.render_with(
+            instance,
+            at,
+            values,
+            frame,
+            |m| m.copy_from_slice(input),
+            others,
+        )
+    }
+
+    /// [`Self::render`], with `input` writing the input frame straight into
+    /// the frame memory.
+    pub fn render_with(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        input: impl FnOnce(&mut [u8]),
+        others: &[(OtherFrame, &[u8])],
+    ) -> Result<&[u8], RunnerError> {
+        let input_len = frame.input_len();
+        let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
+        let out_len = frame.output_len();
         if self
             .shm
             .as_ref()
@@ -426,12 +543,18 @@ impl Runner {
             self.mapped = false;
         }
         let shm = self.shm.as_mut().unwrap();
-        shm.map[..len].copy_from_slice(input);
+        input(&mut shm.map[..input_len]);
+        let mut at_byte = input_len;
+        for (_, pixels) in others {
+            shm.map[at_byte..at_byte + pixels.len()].copy_from_slice(pixels);
+            at_byte += pixels.len();
+        }
         let request = Request::Render {
             instance,
             at,
             values: values.to_vec(),
             frame,
+            others: others.iter().map(|(o, _)| *o).collect(),
             shm: (!self.mapped).then(|| shm.spec()),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
@@ -450,8 +573,24 @@ impl Runner {
     }
 }
 
+/// How long a runner that is let go has to set its plug-in down (sequence
+/// and global setdowns, as AE does at quit) and exit.
+const SETDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
 impl Drop for Runner {
     fn drop(&mut self) {
+        // The end of its input: the runner sets the plug-in down and exits.
+        drop(self.stdin.take());
+        if self.alive {
+            let end = std::time::Instant::now() + SETDOWN_TIMEOUT;
+            while std::time::Instant::now() < end {
+                match self.child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(_) => break,
+                }
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

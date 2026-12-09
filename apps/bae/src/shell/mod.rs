@@ -77,6 +77,7 @@ use bae_ui::action::ids;
 use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 
 /// The alert after a failed GPU allocation.
+pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
@@ -542,6 +543,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         cep_sessions: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
+    if let Some(discovery) = shell.app.resource::<Arc<crate::cep::Discovery>>() {
+        discovery.log();
+    }
     if global.smoke_test.is_none() {
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
@@ -1628,17 +1632,19 @@ impl Shell {
             return;
         }
         self.cep_synced = self.ui_passes;
-        let (Some(placements), Some(extensions)) = (
-            self.app.resource::<Arc<crate::cep::Placements>>(),
+        let (Some(frame), Some(extensions)) = (
+            self.app.resource::<Arc<crate::cep::Frame>>().cloned(),
             self.app.resource::<Arc<crate::cep::Extensions>>().cloned(),
         ) else {
             return;
         };
-        let placements = placements.take();
-        if placements.is_empty() && self.cep.is_empty() {
+        let drawn = frame.take();
+        if drawn.placements.is_empty() && self.cep.is_idle() {
             return;
         }
-        let open = self.workspace.open_panels();
+        // The modal dialog's page stays while it is open.
+        let mut open = self.workspace.open_panels();
+        open.extend(frame.modal_panel());
         let proxy = self.proxy.clone();
         let wake: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
             let _ = proxy.send_event(UserEvent::Repaint {
@@ -1653,14 +1659,20 @@ impl Shell {
         let closed = self.cep.sync(
             &view.window,
             view.egui_ctx.zoom_factor(),
-            placements,
+            drawn.placements,
             &open,
             &pages,
             &wake,
         );
+        self.cep.flyouts(drawn.menus, drawn.chosen);
+        if self.cep.waiting() {
+            view.egui_ctx
+                .request_repaint_after(Duration::from_millis(100));
+        }
         // A closed panel's own engine (`#targetengine`) goes once no open
         // panel uses it; AE's shared "main" stays.
         for panel in closed {
+            frame.forget(&panel);
             if let Some(session) = self.cep_sessions.remove(&panel)
                 && session != "main"
                 && !self.cep_sessions.values().any(|s| *s == session)
@@ -1671,14 +1683,23 @@ impl Shell {
         }
     }
 
+    /// Between the CEP panels and the shell (`crate::cep::install` made it).
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_frame(&self) -> Arc<crate::cep::Frame> {
+        self.app
+            .resource::<Arc<crate::cep::Frame>>()
+            .cloned()
+            .expect("CEP panels installed")
+    }
+
     /// The handler of CEP pages' synchronous calls, made once.
     #[cfg(any(target_os = "macos", windows))]
     fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
-        let (prefs, proxy) = (self.prefs.clone(), self.proxy.clone());
+        let proxy = self.proxy.clone();
         self.cep_host
             .get_or_insert_with(|| {
                 let proxy = std::sync::Mutex::new(proxy);
-                Arc::new(crate::cep::HostCalls::new(prefs, move || {
+                Arc::new(crate::cep::HostCalls::new(move || {
                     let proxy = proxy.lock().unwrap();
                     let _ = proxy.send_event(UserEvent::Repaint {
                         delay: Duration::ZERO,
@@ -1693,6 +1714,10 @@ impl Shell {
     #[cfg(any(target_os = "macos", windows))]
     fn run_cep_messages(&mut self) {
         use bae_cep::bridge::{self, Message};
+        use bae_cep::menu;
+        let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>().cloned() else {
+            return;
+        };
         if let Some(host) = &self.cep_host {
             for (panel, script) in host.take_outbox() {
                 self.cep.run(&panel, &script);
@@ -1709,24 +1734,84 @@ impl Shell {
                 Message::Event { event } => {
                     let script = bridge::dispatch(&event);
                     self.cep.broadcast(|_| script.clone());
+                    // Extensions without a window that start on it.
+                    for loaded in &extensions.0 {
+                        if loaded.is_background() && loaded.starts_on(&event.kind) {
+                            self.cep.start(loaded.clone());
+                        }
+                    }
                 }
-                Message::Open { extension, .. } => {
-                    let target = self
-                        .app
-                        .resource::<Arc<crate::cep::Extensions>>()
-                        .and_then(|e| e.by_id(&extension).map(|l| l.key.clone()));
-                    if let Some(key) = target {
+                Message::Open { extension, .. } => match extensions.by_id(&extension) {
+                    Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
+                    Some(loaded) => self.pending.push(Invocation::with_params(
+                        crate::cep::open_action(&loaded.extension),
+                        crate::cep::open_params(&loaded.key, &loaded.extension),
+                    )),
+                    None => {}
+                },
+                Message::Close => {
+                    if self.cep_frame().modal_panel().as_ref() == Some(&panel) {
+                        self.cep_frame().close_modal();
+                    } else if !self.cep.stop(&panel) {
                         self.pending.push(Invocation::with_params(
                             ids::OPEN_PANEL,
-                            serde_json::json!({ "id": key }),
+                            serde_json::json!({ "id": panel.as_str(), "toggle": true }),
                         ));
                     }
                 }
-                Message::Close => self.pending.push(Invocation::with_params(
-                    ids::OPEN_PANEL,
-                    serde_json::json!({ "id": panel.as_str(), "toggle": true }),
-                )),
-                Message::Title { .. } => {}
+                Message::Title { title } => self.cep_frame().set_title(&panel, title),
+                Message::TextFocus { on } => self.cep.set_text_focus(&panel, on),
+                Message::PageError { message } => {
+                    tracing::warn!("CEP panel {}: {message}", loaded.extension.id)
+                }
+                Message::Key(press) => {
+                    if let Some(events) = crate::cep::page_key_events(&press)
+                        && let Some(view) = self.view.as_mut()
+                    {
+                        view.egui_state.egui_input_mut().events.extend(events);
+                        view.window.request_redraw();
+                    }
+                }
+                Message::Resize { width, height } => self
+                    .cep_frame()
+                    .resize(&panel, [width as f32, height as f32]),
+                Message::Flyout { xml } => match menu::parse_xml(&xml) {
+                    Ok(items) => self.cep_frame().set_flyout(&panel, items),
+                    Err(error) => {
+                        tracing::info!("CEP panel {}: flyout menu: {error}", loaded.extension.id)
+                    }
+                },
+                Message::FlyoutItem {
+                    label,
+                    enabled,
+                    checked,
+                } => self
+                    .cep_frame()
+                    .update_flyout(&panel, &label, enabled, checked),
+                Message::ContextMenu { menu, json } => {
+                    let items = if json {
+                        menu::parse_json(&menu).map_err(|e| e.to_string())
+                    } else {
+                        menu::parse_xml(&menu).map_err(|e| e.to_string())
+                    };
+                    match items {
+                        Ok(items) => self.cep.set_context_menu(&panel, items),
+                        Err(error) => tracing::info!(
+                            "CEP panel {}: context menu: {error}",
+                            loaded.extension.id
+                        ),
+                    }
+                }
+                Message::ContextItem {
+                    id,
+                    enabled,
+                    checked,
+                } => self.cep.update_context_menu(&panel, &id, enabled, checked),
+                Message::ShowContextMenu => {
+                    if let Some(view) = &self.view {
+                        self.cep.show_context_menu(&view.window, &panel);
+                    }
+                }
             }
         }
     }
@@ -2008,6 +2093,13 @@ impl Shell {
                 }
                 view.window.request_redraw();
                 self.view = Some(view);
+                // Said once per run; later losses recover silently.
+                if self.recoveries == 1 {
+                    self.workspace.alert(PendingAlert::new(Alert::ok(
+                        AlertKind::Warning,
+                        tr(GPU_LOST_NOTICE),
+                    )));
+                }
             }
             Err(error) => self.fail(event_loop, &error),
         }
@@ -2123,7 +2215,13 @@ impl Shell {
                 workspace.active_workspace(),
             )
             .with_open_panels(&open);
-            menu.sync(workspace.keymap(), &cx, view.egui_ctx.text_edit_focused());
+            #[cfg(target_os = "macos")]
+            let text_focus =
+                view.egui_ctx.text_edit_focused() || self.cep.page_takes_edit_keys(&view.window);
+            #[cfg(not(target_os = "macos"))]
+            let text_focus = view.egui_ctx.text_edit_focused();
+            menu.sync(workspace.keymap(), &cx, text_focus);
+            menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
@@ -2238,7 +2336,7 @@ impl Shell {
                         smoke.offscreen += 1;
                     }
                     presented = true;
-                } else {
+                } else if !device_lost {
                     view.renderer
                         .apply_textures(&view.gpu, ui_output.textures_delta);
                 }
@@ -2294,7 +2392,17 @@ impl Shell {
         if presented && let Some(smoke) = &mut self.smoke {
             smoke.rendered += 1;
             smoke.last_progress = Instant::now();
-            if smoke.rendered >= smoke.target {
+            // `BAE_SMOKE_LOSE_GPU=<frame>`: the device is lost after that
+            // frame, and the run passes only if the app recovers.
+            if std::env::var("BAE_SMOKE_LOSE_GPU")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                == Some(smoke.rendered)
+            {
+                view.gpu.simulate_device_loss();
+            }
+            // Once: a frame may still arrive while the loop exits.
+            if smoke.rendered == smoke.target {
                 let elapsed = smoke.started.elapsed();
                 let summary = format!(
                     "smoke test passed: {} frames in {:.1} ms ({} offscreen) on {}",
@@ -2687,6 +2795,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::Menu(event, keys) => {
                 let id = event.id.as_ref();
+                #[cfg(any(target_os = "macos", windows))]
+                if let Some(index) = id.strip_prefix(cep_views::CONTEXT_MENU) {
+                    self.cep.context_menu_chosen(index);
+                    return;
+                }
                 // The key equivalent fired on a chord with more modifiers than
                 // its own (⌃⌥8 on the ⌃8 item): the UI's keymap gets that press.
                 let chord = self.menu.as_ref().and_then(|m| m.contributed_chord(id));
@@ -2706,6 +2819,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .workspace
                     .accepts_native_menu(self.app.resources(), &inv)
                 {
+                    return;
+                }
+                // A CEP page with the keyboard gets them (macOS: the menu
+                // takes their keys first).
+                #[cfg(target_os = "macos")]
+                if menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
+                    && self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| self.cep.page_takes_edit_keys(&v.window))
+                {
+                    cep_views::page_edit(&inv.id);
                     return;
                 }
                 // Undo / Redo, Cut / Copy / Paste and Select All (their native

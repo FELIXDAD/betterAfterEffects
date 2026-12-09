@@ -281,6 +281,7 @@ impl<'a> MockPass<'a> {
             camera: None,
             lights: Vec::new(),
             motion_blur: None,
+            working_space: crate::input::project_working_space(stage),
         };
 
         let layer_paths = layer_paths(stage, path);
@@ -470,6 +471,7 @@ impl<'a> MockPass<'a> {
                 };
                 Ok(LayerContent::Footage(FootageRef {
                     name: crate::input::item_name(&src),
+                    color: crate::input::FootageColor::of(self.stage, &source),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),

@@ -122,8 +122,9 @@ impl Optics {
         (match self.mode {
             Mode::Lens => v.f(1) * v.f(5).max(1.) + 1.,
             Mode::Cross => v.f(1).max(v.f(2)) * 3.,
+            // Gaussian Blur's AE kernel reaches 7σ.
             Mode::Channel => {
-                (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 4. + 4.
+                (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 7. + 4.
             }
             Mode::Vector => v.f(2).abs() + v.f(4) + v.f(7) * 2. + 2.,
             _ => v.f(1),
@@ -196,7 +197,15 @@ impl Effect for Optics {
             _ => false,
         };
         if grow && !input.is_empty() {
-            input.inflate(self.radius(v).ceil() as i32)
+            // Beyond 4σ the AE kernel is negative: nothing shows outside.
+            let reach = match self.mode {
+                Mode::Channel => {
+                    (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 4. * p.scale
+                        + 4. * p.scale
+                }
+                _ => self.radius(v),
+            };
+            input.inflate(reach.ceil() as i32)
         } else {
             input
         }

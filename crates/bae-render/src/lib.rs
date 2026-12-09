@@ -38,6 +38,7 @@ pub mod bars;
 pub mod blend;
 pub mod cache;
 pub mod camera;
+mod color_pass;
 mod display_color;
 pub mod effect;
 mod error;
@@ -90,8 +91,9 @@ pub use gpu::CompositorWarmUp;
 pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
-    CustomContent, Dependency, FootageRef, FrameBlend, LayerContent, ModelRef, RenderComp,
-    RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER, VectorFootageRef,
+    CustomContent, Dependency, FootageColor, FootageRef, FrameBlend, LayerContent, ModelRef,
+    RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER,
+    VectorFootageRef, project_working_space,
 };
 pub use light::{Light, LightKind, Material};
 pub use module::RenderModule;
@@ -101,9 +103,7 @@ pub use renderer::{
     Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, RenderedFrame, Renderer,
     RendererConfig,
 };
-pub use request::{
-    BitDepth, BlendSpace, ColorContext, RenderPurpose, RenderRequest, Resolution, WorkFormat,
-};
+pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{
     ContentPlane, EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider,
     SourceProviders, SourceRequest,

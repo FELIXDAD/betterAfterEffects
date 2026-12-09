@@ -629,9 +629,19 @@ fn mask_reveals_mask_keys_and_keyframe_selection_shortcuts() {
     h.action(&mut tl, Invocation::new(ids::SELECT_VISIBLE_KEYS));
     let selected = h.session().lock().selected_keys.len();
     assert!(selected >= 3, "{selected}");
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_groups = vec![format!("{}#effects", h.layer)];
+        s.selected_effects = vec![h.layer.child("effects").unwrap()];
+    }
     h.action(&mut tl, Invocation::new(ids::DESELECT_KEYS));
-    assert!(h.session().lock().selected_keys.is_empty());
-    assert!(h.session().lock().selected_props.is_empty());
+    let s = h.session();
+    let s = s.lock();
+    assert!(s.selected_keys.is_empty());
+    assert!(s.selected_props.is_empty());
+    assert!(s.selected_groups.is_empty() && s.selected_effects.is_empty());
+    assert!(!s.selected_layers.is_empty(), "the layers stay selected");
 }
 
 /// Ctrl+Down / Ctrl+Shift+Up select through the stack, numpad 3 picks layer 3,
@@ -771,4 +781,61 @@ fn add_and_reveal_a_new_keyframe_only_adds() {
     );
     h.apply(&r);
     assert!(h.spec(POS).keyframes.is_empty());
+}
+
+/// AE: a closed group whose properties have keyframes shows them as gray
+/// summary dots on its row.
+#[test]
+fn closed_groups_summarize_their_keyframes() {
+    let mut h = H::new();
+    h.keys(ROT, &[(1.0, float(0.0)), (2.0, float(90.0))]);
+    let layer = h.layer.clone();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().reveal.clear();
+    tl.expanded.insert(layer.to_string());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let transform = format!("{layer}#transform");
+    let summary = |tl: &TimelinePanel| {
+        tl.last_summary
+            .iter()
+            .find(|(g, _)| *g == transform)
+            .map(|(_, t)| t.iter().map(|t| t.as_seconds()).collect::<Vec<_>>())
+    };
+    assert_eq!(summary(&tl), Some(vec![1.0, 2.0]));
+    tl.expanded.insert(transform.clone());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert_eq!(
+        summary(&tl),
+        None,
+        "an open group shows its properties' keys instead"
+    );
+}
+
+/// AE: double-clicking a keyframe opens its property's value dialog for that
+/// keyframe, wherever the current time is.
+#[test]
+fn double_clicking_a_keyframe_edits_its_value() {
+    let mut h = H::new();
+    h.keys(ROT, &[(1.0, float(0.0)), (2.0, float(90.0))]);
+    let mut tl = h.bars();
+    let key = h.key(ROT, 2.0);
+    let at = tl
+        .last_keys
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, p)| *p)
+        .expect("drawn");
+    h.click(&mut tl, at, Modifiers::NONE);
+    h.click(&mut tl, at, Modifiers::NONE);
+    assert!(
+        crate::dialogs::shared(&h.resources).is_open(),
+        "the Rotation dialog"
+    );
+    assert_eq!(
+        h.session().lock().time(&h.comp),
+        Time::ZERO,
+        "the current time stays"
+    );
+    assert_eq!(h.session().lock().selected_keys, [key]);
+    crate::dialogs::shared(&h.resources).lock().open = None;
 }

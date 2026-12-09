@@ -13,7 +13,7 @@ mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod delete_items;
 pub(crate) mod fields;
-mod go_to_time;
+pub(crate) mod go_to_time;
 pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
 mod layer_time;
@@ -29,6 +29,7 @@ pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
 pub(crate) mod scene_edit;
+mod slider_value;
 mod solid_settings;
 mod transform_value;
 
@@ -44,6 +45,7 @@ pub use comp_settings::{CompSettings, CompSettingsMemory};
 pub use light_settings::{LightSettings, LightSettingsMemory, LightValues};
 pub use mask_value::{Kind as MaskKind, MaskValue};
 pub use precompose::{PrecomposeDialog, PrecomposeMemory};
+pub use slider_value::SliderValue;
 pub use solid_settings::{SolidSettings, SolidSettingsMemory, Units};
 pub use transform_value::{Kind as TransformKind, TransformValue};
 
@@ -86,6 +88,8 @@ pub enum Dialog {
     TransformValue(Box<TransformValue>),
     /// Layer ▸ Mask ▸ Mask Shape… / Feather… / Opacity… / Expansion….
     MaskValue(Box<MaskValue>),
+    /// Edit Value… on an effect's slider.
+    SliderValue(Box<SliderValue>),
     /// A gradient fill's or stroke's Colors (Edit Gradient...).
     GradientEditor(Box<gradient_editor::GradientEditor>),
     /// A Render Queue item's Render Settings.
@@ -582,6 +586,25 @@ pub(crate) fn transform_value(
     }
 }
 
+/// Edit Value… on the slider `param` of `effect`, titled `title` (the
+/// property's name).
+pub(crate) fn slider_value(
+    cx: &PanelContext<'_>,
+    effect: &PrimPath,
+    param: &bae_model::effect::EffectParamDef,
+    title: String,
+    now: bae_model::Time,
+) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = SliderValue::new(cx.stage, effect, param, title, now) {
+        d.open = Some(Dialog::SliderValue(Box::new(v)));
+    }
+}
+
 /// File ▸ New Comp from Selection… for `items` (Project panel selection, or
 /// items dropped on the Project panel's New Composition button). One item makes
 /// its comp at once; several open the dialog (AE).
@@ -658,6 +681,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         project_settings::STRINGS,
         transform_value::STRINGS,
         mask_value::STRINGS,
+        slider_value::STRINGS,
         gradient_editor::STRINGS,
         render_output::STRINGS,
         comp_from_selection::STRINGS,
@@ -738,6 +762,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::EffectManager(d) => d.ui(ctx, cx),
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
+            Dialog::SliderValue(d) => d.ui(ctx, cx),
             Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx, &session),

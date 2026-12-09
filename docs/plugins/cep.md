@@ -18,16 +18,30 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 照 AE 26（CEP 12）的规则：
 
 - `manifest.xml` 的 `<HostList>` 里要有 `AEFT`，版本范围包含 26.2（`[16.0,99.9]` 这种写法，方括号含端点，圆括号不含；只写一个版本表示最低版本）。
-- 扩展要签过名（有 `META-INF/signatures.xml`）。没签名的扩展只在打开调试模式时加载：macOS 上 `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`，Windows 上把注册表 `HKEY_CURRENT_USER\Software\Adobe\CSXS.12` 的字符串值 `PlayerDebugMode` 设成 `1`。这和 AE 是同一个开关。
-- 没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、manifest.xml 读不了）。
+- 扩展要签过名（有 `META-INF/signatures.xml`，Adobe 的 ZXPSignCmd 签的 XML 签名），而且签名对得上：
+  - 签名是它带的证书做的（RSA，按 XML 规范化 C14N 1.0 的内容核对）。和 CEP 一样，证书可以是 ZXPSignCmd 生成的自签名证书。
+  - 签名里的文件清单没被改过。
+  - 清单里每个文件的摘要（SHA-256 或 SHA-1）都对得上，也没有多出没签名的文件。Finder 的 `.DS_Store`、资源管理器的 `Thumbs.db` 不算。
 
-`<UI><Type>` 是 `Panel` 或 `Modeless`、写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。
+  对不上的扩展不加载，面板里写明原因，比如哪个文件改过。这一步要读扩展的全部文件，在后台做，不拖慢启动；做完之前面板显示「正在检查扩展的签名…」。
+- 没签名或文件改过的扩展只在打开调试模式时加载：macOS 上 `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`，Windows 上把注册表 `HKEY_CURRENT_USER\Software\Adobe\CSXS.12` 的字符串值 `PlayerDebugMode` 设成 `1`。这和 AE 是同一个开关；打开时不做上面的检查。
+- 启动时日志写下扫描了哪些扩展文件夹、PlayerDebugMode 开没开、加载了哪些扩展；没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、签名不符、manifest.xml 读不了）。
+
+写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。`<UI><Type>` 是 `Panel` 或 `Modeless` 的扩展是面板；`ModalDialog` 的扩展打开成模态对话框（见下面）；没写 `<Menu>` 的只能由别的扩展用 `requestOpenExtension` 打开。`Custom` 和 `Invisible` 类型的扩展没有窗口，见下面的「后台扩展」。
 
 ## 面板
 
-CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮动，布局随工作区保存，下次启动还在。页面从扩展文件夹里读，相对路径的脚本、样式、图片照常可用。
+CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮动，布局随工作区保存，下次启动还在。manifest 写了 `<Size>` 的面板，第一次打开时和 AE 一样是这个大小的浮动面板（当前工作区放了它的除外）；`<MinSize>` 是面板的最小尺寸。页面从扩展文件夹里读，相对路径的脚本、样式、图片照常可用。
+
+面板菜单（☰）的最后是页面用 `setPanelFlyoutMenu` 设的项目（子菜单、分隔线、勾选都照 XML），点了发 `com.adobe.csxs.events.flyoutMenuClicked`（`data` 是 `{menuId, menuName}`），打开、关上发 `flyoutMenuOpened`、`flyoutMenuClosed`；`updatePanelMenuItem` 改启用和勾选。页面用 `setContextMenu` 或 `setContextMenuByJSON` 设了右键菜单时，右键弹出系统原生菜单，选中的项目的 id 交给回调；没设时只在文本框里有剪切、拷贝、粘贴这类菜单。`setWindowTitle` 改标签上的名字，`resizeContent` 改浮动面板的大小（停靠的面板大小不变，和 AE 一样）。
+
+**按键**：和 CEP 一样，焦点不在文本框或下拉框时，在面板里按的键交给 BAE，BAE 的快捷键照常可用（比如空格预览、Cmd/Ctrl+Z 撤销）；页面用 `registerKeyEventsInterest` 登记过的键留给页面（`keyCode` 用平台的键码：macOS 的虚拟键码，Windows 的虚拟键码）。焦点在页面的文本框里时，编辑菜单的撤销、重做、剪切、拷贝、粘贴、全选作用于文本框。
 
 BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂时隐藏，挡住的东西拿开后再显示：系统 WebView 总是盖在 BAE 自己画的界面上面。
+
+## 模态对话框
+
+`<UI><Type>` 是 `ModalDialog` 的扩展和 AE 一样打开成模态对话框：标题栏写菜单名（页面用 `setWindowTitle` 可以改），右上角有关闭按钮，下面是页面，大小取清单里的 `<Size>`（没写时取 `<MinSize>`，都没写是 400×300），`resizeContent` 在 `<MinSize>`、`<MaxSize>` 之间改它。对话框开着时 BAE 的其他部分不能操作：快捷键不起作用，菜单栏变灰，其他 CEP 面板暂时隐藏。页面调用 `closeExtension()` 或点关闭按钮时关上。同一时间只开一个。
 
 ## 已经可用的接口
 
@@ -39,21 +53,24 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | `evalScript(script, callback)` | 在 BAE 的 ExtendScript 引擎里对当前工程执行，回调拿到结果的字符串；出错时是 `EvalScript error.`，和 AE 一样。扩展的主机脚本（manifest 的 `ScriptPath`）在第一次调用前执行一次，之后的调用共用同一个环境：主机脚本和之前的调用定义的函数、全局变量都还在。各扩展默认共用 AE 的 main 引擎；主机脚本写了 `#targetengine "名字"` 的进同名的独立引擎，最后一个用它的面板关掉时释放。每次调用是一个撤销步骤，`app.beginUndoGroup` 的名字照用。`alert()` 显示成 BAE 的提示框 |
 | `addEventListener` / `removeEventListener` / `dispatchEvent` | CSXS 事件，在所有打开的 CEP 面板之间传递 |
 | 主题变化事件 | `com.adobe.csxs.events.ThemeColorChanged`：BAE 的界面语言变化时，新的主机环境连同这个事件一起发给每个面板 |
-| `requestOpenExtension(id)` / `closeExtension()` | 打开另一个扩展的面板，关闭自己 |
+| 面板显示、隐藏事件 | `com.adobe.csxs.events.WindowVisibilityChanged`：面板因为换了标签、折叠、所在的面板组关闭而看不见时发 `data` 为 `false`，重新显示时发 `true`（`appId` 是 `CSXS`，`data` 是布尔值，同 AE 26.2）。BAE 自己的菜单、弹出框临时盖住面板时不发。 |
+| `requestOpenExtension(id)` / `closeExtension()` | 打开另一个扩展的面板（或启动后台扩展），关闭自己 |
 | `getSystemPath(type)` | `userData`、`commonFiles`、`myDocuments`、`application`、`hostApplication`、`extension` |
-| `getExtensions()`、`getExtensionId()`、`getCurrentApiVersion()`（12.0.0）、`initResourceBundle()`、`getScaleFactor()` | 和 AE 的格式相同 |
+| `getExtensions()`、`getExtensionId()`、`getCurrentApiVersion()`（12.0.0）、`initResourceBundle()`、`getScaleFactor()`、`getHostCapabilities()` | 和 AE 的格式相同 |
+| `setPanelFlyoutMenu`、`updatePanelMenuItem`、`setContextMenu`、`setContextMenuByJSON`、`updateContextMenuItem`、`setWindowTitle`、`resizeContent`、`registerKeyEventsInterest` | 见上面「面板」 |
 
 `window.cep`（所有扩展都有，和 CEP 一样）：
 
 | 接口 | 说明 |
 |---|---|
 | `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
-| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`writeStdin`、`getWorkingDirectory`：启动程序，输出随时回调 |
-| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto）、`registerExtensionUnloadCallback` |
+| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`stdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
+| `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64` |
+| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto；CEP 也接受 file:，BAE 不接受，因为系统的「打开」会直接运行程序包）、`registerExtensionUnloadCallback`、`storeProxyCredentials`（WebView 用系统的代理设置，不需要） |
 
-读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
+和 AE 一样，页面读写文件、启动程序不受 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络** 限制：这个开关只管 ExtendScript（包括 `evalScript` 里的 `File` 写入），不管 CEP 自己的 `cep.fs`、`cep.process` 和 Node。
 
-manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身，同样经过上面的权限：
+manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身：
 
 | 模块 | 有的 |
 |---|---|
@@ -64,9 +81,14 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 
 其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
 
-## 和 AE 的差别（后续批次补上）
+页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
+
+## 后台扩展
+
+`<UI><Type>` 是 `Custom` 或 `Invisible` 的扩展没有窗口，页面在后台运行：`<Lifecycle><StartOn>` 写了 `com.adobe.csxs.events.ApplicationActivate`（或 `applicationActivate`）的随 BAE 启动；写了别的事件的，在有面板发出这个事件时启动；别的扩展也可以用 `requestOpenExtension` 启动它。它和面板一样能用上面的全部接口，调用 `closeExtension()` 结束。
+
+## 和 AE 的差别
 
 - Node 只有上面四个模块的替身，没有完整的 Node 运行时。
-- `cep.process.waitfor` 还没有。
-- 签名只看有没有 `META-INF/signatures.xml`，还没有校验签名本身。
-- 面板菜单（`setPanelFlyoutMenu`）、右键菜单、按键事件、`ModalDialog` 和不可见扩展还没有。
+- 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
+- AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

@@ -909,6 +909,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "items" => Ok(Json::Array(items(s.stage()))),
         "item" => item(s.stage(), &path(args, "path")?),
+        // Null once a later edit removed it.
+        "nameOf" => Ok(s
+            .stage()
+            .prim(&path(args, "path")?)
+            .map_or(Json::Null, |v| json!(query::display_name(&v)))),
         "pathInfo" => path_info(s.stage(), &path(args, "path")?),
         "copyLayersToComp" => {
             let layers: Vec<PrimPath> = serde_json::from_value(arg(args, "layers")?.clone())

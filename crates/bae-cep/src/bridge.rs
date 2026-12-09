@@ -92,6 +92,46 @@ pub enum Message {
     Close,
     /// `setWindowTitle(title)`.
     Title { title: String },
+    /// `setPanelFlyoutMenu(xml)`.
+    Flyout { xml: String },
+    /// `updatePanelMenuItem(label, enabled, checked)`.
+    FlyoutItem {
+        label: String,
+        enabled: bool,
+        checked: bool,
+    },
+    /// `setContextMenu(xml)` / `setContextMenuByJSON(json)`.
+    ContextMenu { menu: String, json: bool },
+    /// `updateContextMenuItem(id, enabled, checked)`.
+    ContextItem {
+        id: String,
+        enabled: bool,
+        checked: bool,
+    },
+    /// A right-click with a context menu set: show it at the mouse.
+    ShowContextMenu,
+    /// `resizeContent(width, height)`: the panel's content size in pixels.
+    Resize { width: f64, height: f64 },
+    /// An uncaught error or unhandled rejection in the page.
+    PageError { message: String },
+    /// The page's focus went into (`on`) or out of a text field or dropdown.
+    TextFocus { on: bool },
+    /// A key pressed or released in the page outside a text field, not one
+    /// the page registered interest in: for BAE's shortcuts.
+    Key(KeyPress),
+}
+
+/// A key a page passes on ([`Message::Key`]).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct KeyPress {
+    /// DOM `KeyboardEvent.code` (`KeyV`, `Space`, `Numpad1` …).
+    pub code: String,
+    pub down: bool,
+    pub repeat: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub meta: bool,
 }
 
 impl Message {
@@ -131,6 +171,54 @@ pub fn reply(id: u64, result: &str) -> String {
 /// Script delivering `event` to the page's listeners.
 pub fn dispatch(event: &Event) -> String {
     format!("window.__bae_cep.dispatch({});", json!(event))
+}
+
+/// The flyout menu was opened, closed or clicked
+/// (`com.adobe.csxs.events.flyoutMenu…`).
+pub const FLYOUT_OPENED: &str = "com.adobe.csxs.events.flyoutMenuOpened";
+pub const FLYOUT_CLOSED: &str = "com.adobe.csxs.events.flyoutMenuClosed";
+pub const FLYOUT_CLICKED: &str = "com.adobe.csxs.events.flyoutMenuClicked";
+
+/// Script delivering a host event of `kind` from `app_id` with `data` (any
+/// JSON value) to the page's listeners.
+fn host_event(kind: &str, app_id: &str, data: Value) -> String {
+    format!(
+        "window.__bae_cep.hostEvent({}, {}, {});",
+        json!(kind),
+        json!(app_id),
+        data
+    )
+}
+
+/// Script telling the page its flyout menu opened (`true`) or closed.
+pub fn flyout_shown(open: bool) -> String {
+    let kind = if open { FLYOUT_OPENED } else { FLYOUT_CLOSED };
+    host_event(kind, crate::HOST, Value::Null)
+}
+
+/// Script telling the page its flyout item `id` (labelled `name`) was
+/// chosen; the event's data is `{menuId, menuName}`.
+pub fn flyout_clicked(id: &str, name: &str) -> String {
+    host_event(
+        FLYOUT_CLICKED,
+        crate::HOST,
+        json!({ "menuId": id, "menuName": name }),
+    )
+}
+
+/// The panel was shown or hidden (its tab chosen or another one, its frame
+/// or panel closed).
+pub const WINDOW_VISIBILITY_CHANGED: &str = "com.adobe.csxs.events.WindowVisibilityChanged";
+
+/// Script telling the page its panel is now shown or hidden. As AE 26.2
+/// sends it: `appId` "CSXS", `data` a boolean.
+pub fn visibility_changed(visible: bool) -> String {
+    host_event(WINDOW_VISIBILITY_CHANGED, "CSXS", json!(visible))
+}
+
+/// Script calling the context menu's callback with the chosen item's id.
+pub fn context_clicked(id: &str) -> String {
+    format!("window.__bae_cep.contextMenu({});", json!(id))
 }
 
 /// Script giving the page a new host environment (the theme changed), then
@@ -175,6 +263,33 @@ mod tests {
             ("my.ping", r#"{"n":1}"#)
         );
         assert_eq!(Message::parse(r#"{"op":"close"}"#).unwrap(), Message::Close);
+        assert_eq!(
+            Message::parse(r#"{"op":"pageError","message":"x is not defined (app.js:3)"}"#)
+                .unwrap(),
+            Message::PageError {
+                message: "x is not defined (app.js:3)".into()
+            }
+        );
+        let Message::Key(key) = Message::parse(
+            r#"{"op":"key","code":"Space","down":true,"repeat":false,"alt":false,"ctrl":false,"shift":true,"meta":false}"#,
+        )
+        .unwrap() else {
+            panic!()
+        };
+        assert!(key.code == "Space" && key.down && key.shift);
+        assert_eq!(
+            Message::parse(r#"{"op":"flyoutItem","label":"A","enabled":false,"checked":true}"#)
+                .unwrap(),
+            Message::FlyoutItem {
+                label: "A".into(),
+                enabled: false,
+                checked: true
+            }
+        );
+        assert_eq!(
+            Message::parse(r#"{"op":"showContextMenu"}"#).unwrap(),
+            Message::ShowContextMenu
+        );
         assert!(Message::parse(r#"{"op":"nope"}"#).is_err());
     }
 
@@ -217,5 +332,17 @@ mod tests {
             r#"window.__bae_cep.reply(7, "a\"b\n");"#
         );
         assert!(set_environment("{}", "com.a.panel").contains(THEME_COLOR_CHANGED));
+        assert_eq!(
+            flyout_clicked("one", "First"),
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.flyoutMenuClicked", "AEFT", {"menuId":"one","menuName":"First"});"#
+        );
+        assert_eq!(
+            visibility_changed(false),
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.WindowVisibilityChanged", "CSXS", false);"#
+        );
+        assert_eq!(
+            context_clicked("a\""),
+            r#"window.__bae_cep.contextMenu("a\"");"#
+        );
     }
 }

@@ -306,6 +306,43 @@ fn in_out_and_work_area_shortcuts() {
     h.session().lock().set_time(&info, Time::from_seconds(3.0));
     run(&mut h, &mut tl, Invocation::new(ids::STRETCH_OUT));
     assert_eq!(span(&h, &a), (0, 91));
+    // I / O with both: the earliest In point, the latest Out point.
+    h.session().lock().selected_layers = vec![b.clone(), a.clone()];
+    run(&mut h, &mut tl, Invocation::new(ids::GO_IN));
+    assert_eq!(now(&h), Time::ZERO);
+    run(&mut h, &mut tl, Invocation::new(ids::GO_OUT));
+    assert_eq!(now(&h), Time(7 * SEC) - frame);
+    // Ctrl+Alt+B with nothing selected: the whole comp.
+    h.session().lock().selected_layers.clear();
+    run(
+        &mut h,
+        &mut tl,
+        Invocation::new(ids::WORK_AREA_TO_SELECTION),
+    );
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // Double-clicking the work area bar does the same.
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time(3 * SEC), "end": Time(7 * SEC)}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let bar = tl.last_work_area.unwrap().center();
+    h.click(&mut tl, bar, Modifiers::NONE);
+    let r = h.click(&mut tl, bar, Modifiers::NONE);
+    h.apply(&r);
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // A click shows the work area in the Info panel (AE 26.2's wording).
+    let s = h.session();
+    let lines = crate::ae_panels::info::message_lines(&h.stage, &s.lock());
+    assert_eq!(
+        lines,
+        [
+            "Start: 0:00:03:00, End: 0:00:06:29",
+            "Work Area Duration: 0:00:04:00"
+        ]
+    );
 }
 
 /// #769: Freeze Frame at 2:03 with Time Remapping on shows 0:00:02:03 in the
@@ -368,4 +405,44 @@ fn freeze_frame_shows_the_held_source_time() {
         "row shows {on_row:?}"
     );
     let _ = info;
+}
+
+/// AE's Time Navigator: double-click zooms to frames and back; dragging its
+/// middle scrolls, dragging an end zooms.
+#[test]
+fn the_time_navigator_zooms_and_scrolls() {
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let axis = |tl: &TimelinePanel| tl.last_axis.unwrap();
+    let full = axis(&tl).span;
+    let nav = tl.last_navigator.unwrap();
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let frames = axis(&tl).span;
+    assert!(frames < full, "zoomed to frames: {frames:?} < {full:?}");
+    // Drag the right end out: a wider span, the start stays.
+    let nav = tl.last_navigator.unwrap();
+    let start = axis(&tl).start;
+    h.drag(
+        &mut tl,
+        nav.right_center(),
+        nav.right_center() + vec2(200.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(axis(&tl).span > frames);
+    assert_eq!(axis(&tl).start, start);
+    // Drag the middle: same span, later start.
+    let (span, start) = (axis(&tl).span, axis(&tl).start);
+    let nav = tl.last_navigator.unwrap();
+    h.drag(
+        &mut tl,
+        nav.center(),
+        nav.center() + vec2(100.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert_eq!(axis(&tl).span, span);
+    assert!(axis(&tl).start > start);
 }

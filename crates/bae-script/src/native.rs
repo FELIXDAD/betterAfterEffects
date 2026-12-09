@@ -1,7 +1,8 @@
-//! The native ExtendScript path (`BAE_SCRIPT_ENGINE=extendscript`, spec
-//! section 11): the same host code (`prelude.js` …) and host methods as
-//! the QuickJS path, run by bae-extendscript. JSXBIN runs from its syntax
-//! tree and never becomes text.
+//! The native ExtendScript path (the default; `BAE_SCRIPT_ENGINE=quickjs`
+//! goes back to QuickJS, spec section 11): the same host code
+//! (`prelude.js` …) and host methods as the QuickJS path, run by
+//! bae-extendscript. JSXBIN runs from its syntax tree and never becomes
+//! text.
 
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -19,7 +20,7 @@ use crate::panel_program::InteractiveSource;
 /// Whether scripts run on the native engine.
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("BAE_SCRIPT_ENGINE").is_ok_and(|v| v == "extendscript"))
+    *ON.get_or_init(|| !std::env::var("BAE_SCRIPT_ENGINE").is_ok_and(|v| v == "quickjs"))
 }
 
 /// How host calls get to the host.
@@ -114,6 +115,13 @@ fn host_value_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
 
 /// A value as JSON (as `JSON.stringify` would write it).
 fn to_json(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
+    match vm.to_json_value(v)? {
+        Some(v) => json_of(vm, &v),
+        None => json_of(vm, v),
+    }
+}
+
+fn json_of(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
     Ok(match v {
         Value::Undefined | Value::Hole | Value::Null => Json::Null,
         Value::Bool(b) => Json::Bool(*b),

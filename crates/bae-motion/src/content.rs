@@ -202,6 +202,47 @@ impl Command for PasteContent {
     }
 }
 
+pub struct ReorderContent;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ReorderContentParams {
+    /// Siblings (a layer's masks, or the shape items of one group); they keep
+    /// their relative order.
+    pub prims: Vec<PrimPath>,
+    /// Where the first moved one ends up among the others, 0 = the top.
+    pub index: usize,
+}
+
+impl Command for ReorderContent {
+    type Params = ReorderContentParams;
+    type Output = ();
+    const ID: &'static str = "content.reorder";
+    const TITLE: &'static str = "Arrange";
+    const DESCRIPTION: &'static str = "Move masks or shape items within their stack (AE: Layer > Arrange, Cmd/Ctrl+Alt+Up/Down with masks selected).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), &p.prims)?;
+        let parent = p
+            .prims
+            .first()
+            .and_then(PrimPath::parent)
+            .ok_or_else(|| fail("nothing to move"))?;
+        if p.prims.iter().any(|q| q.parent().as_ref() != Some(&parent)) {
+            return Err(fail("the prims must share their parent"));
+        }
+        let all = tx.stage().children(&parent);
+        let mut order: Vec<PrimPath> = all
+            .iter()
+            .filter(|c| !p.prims.contains(c))
+            .cloned()
+            .collect();
+        let moved: Vec<PrimPath> = all.into_iter().filter(|c| p.prims.contains(c)).collect();
+        let at = p.index.min(order.len());
+        order.splice(at..at, moved);
+        crate::layer::apply_order(tx, &parent, &order)
+    }
+}
+
 pub struct DeleteContent;
 
 #[derive(Deserialize, JsonSchema)]
@@ -364,7 +405,7 @@ impl Command for GroupShapes {
             [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]
         });
         crate::layer::delete_prims(tx, &items, Time::ZERO)?;
-        let name = query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Group"));
+        let name = crate::names::next_numbered(tx, &parent, crate::names::localized("Group"));
         let group = child(
             &parent,
             &query::unique_child_name(tx.stage(), &parent, &name),

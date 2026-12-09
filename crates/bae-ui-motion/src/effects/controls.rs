@@ -13,7 +13,7 @@ use bae_motion::query;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{Accessible as _, PanelContext, tr};
-use egui::{Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
+use egui::{Color32, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::common::{self, Edit, EvalCache};
@@ -43,10 +43,108 @@ impl ControlsState {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn is_open(&self, effect: &PrimPath) -> bool {
         !self.collapsed.contains(effect.as_str())
     }
+
+    /// Opens or closes `effect` with all its groups and twirled rows (AE:
+    /// Cmd+` on the selected effects, Cmd-clicking the effect's twirl).
+    pub(crate) fn twirl_all(&mut self, effect: &PrimPath, def: &EffectDef, open: bool) {
+        self.set_open(effect, open);
+        self.twirl_params(effect, def, &def.params, open);
+    }
+
+    /// Opens or closes the group at `def.params[index]` with everything in
+    /// it (AE: Cmd-clicking the group's twirl).
+    pub(crate) fn twirl_group(
+        &mut self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        index: usize,
+        open: bool,
+    ) {
+        self.twirl_params(effect, def, group_tree(&def.params, index), open);
+    }
+
+    /// Whether the group `group` shows its contents (AE's START_COLLAPSED
+    /// groups open only when twirled).
+    pub(crate) fn group_open(&self, effect: &PrimPath, group: &EffectParamDef) -> bool {
+        group.flags.collapsed == self.toggled_groups.contains(&param_key(effect, group))
+    }
+
+    /// Whether `param`'s row is twirled open (its slider, dial or area shown).
+    pub(crate) fn row_open(
+        &self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        param: &EffectParamDef,
+    ) -> bool {
+        row_twirl(def, param)
+            .is_some_and(|default| default != self.open_params.contains(&param_key(effect, param)))
+    }
+
+    /// Opens or closes every group and twirled row in `params`.
+    fn twirl_params(
+        &mut self,
+        effect: &PrimPath,
+        def: &EffectDef,
+        params: &[EffectParamDef],
+        open: bool,
+    ) {
+        for p in params {
+            // Both sets hold what is twirled away from its default.
+            let (toggled, default) = if matches!(p.kind, ParamKind::GroupStart) {
+                (&mut self.toggled_groups, !p.flags.collapsed)
+            } else if let Some(default) = row_twirl(def, p) {
+                (&mut self.open_params, default)
+            } else {
+                continue;
+            };
+            let key = param_key(effect, p);
+            if open == default {
+                toggled.remove(&key);
+            } else {
+                toggled.insert(key);
+            }
+        }
+    }
+}
+
+fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
+    format!("{effect}#{}", param.id)
+}
+
+/// Whether `param`'s row has a twirl, and then whether it starts open:
+/// sliders and angles show their slider or dial when twirled, Lumetri's
+/// custom areas start open unless collapsed.
+fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
+    if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
+        Some(!param.flags.collapsed)
+    } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The group starting at `params[start]` with everything inside it, up to
+/// its end.
+fn group_tree(params: &[EffectParamDef], start: usize) -> &[EffectParamDef] {
+    let mut depth = 0usize;
+    for (i, p) in params.iter().enumerate().skip(start + 1) {
+        match p.kind {
+            ParamKind::GroupStart => depth += 1,
+            ParamKind::GroupEnd if depth == 0 => return &params[start..i],
+            ParamKind::GroupEnd => depth -= 1,
+            _ => {}
+        }
+    }
+    &params[start..]
+}
+
+/// AE: Cmd-clicking a twirl opens or closes everything under it as well.
+fn recursive_click(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command)
 }
 
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
@@ -60,6 +158,10 @@ const NAME_X: f32 = 50.0;
 const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
 const STEP: f32 = 17.0;
+/// AE's warning triangle (an 8-bpc effect in a deeper project).
+const DEPTH_WARNING: Color32 = Color32::from_rgb(0xe8, 0xc4, 0x1c);
+/// A twirled-open slider: its range's row and the slider (AE: 17 + 24 pt).
+const SLIDER_AREA_H: f32 = 41.0;
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -239,10 +341,9 @@ fn header(
             goto(ui, left + 3.0);
             let mut open = !state.collapsed.contains(effect.as_str());
             if widgets::disclosure(ui, &mut open).clicked() {
-                if open {
-                    state.collapsed.remove(effect.as_str());
-                } else {
-                    state.collapsed.insert(effect.as_str().to_owned());
+                match def {
+                    Some(def) if recursive_click(ui) => state.twirl_all(effect, def, open),
+                    _ => state.set_open(effect, open),
                 }
             }
             // The fx box is the effect's on/off switch (AE: 14 pt, one point
@@ -277,8 +378,37 @@ fn header(
                 );
             }
             // AE's GPU badge: 12 x 11 pt, two points below the fx box's top;
-            // the name moves past it.
-            if super::gpu_accelerated(match_name, def) {
+            // the name moves past it. In its place, AE's yellow warning
+            // triangle when the effect works in fewer bits than the project.
+            if super::below_project_depth(cx.stage, match_name) {
+                let badge = Rect::from_min_size(pos2(left + 37.0, top + 2.0), vec2(13.0, 12.0));
+                let p = ui.painter();
+                p.add(egui::Shape::convex_polygon(
+                    vec![
+                        pos2(badge.center().x, badge.top()),
+                        badge.right_bottom(),
+                        badge.left_bottom(),
+                    ],
+                    DEPTH_WARNING,
+                    egui::Stroke::NONE,
+                ));
+                let x = badge.center().x;
+                p.line_segment(
+                    [pos2(x, badge.top() + 4.0), pos2(x, badge.bottom() - 4.5)],
+                    egui::Stroke::new(1.5, Color32::BLACK),
+                );
+                p.circle_filled(pos2(x, badge.bottom() - 2.3), 0.9, Color32::BLACK);
+                ui.interact(
+                    badge,
+                    ui.id().with(("depth", effect.as_str())),
+                    Sense::hover(),
+                )
+                .labeled(
+                    egui::WidgetType::Label,
+                    tr("This effect works in 8 bits per channel"),
+                );
+                goto(ui, left + 56.0);
+            } else if super::gpu_accelerated(match_name, def) {
                 let badge = Rect::from_min_size(pos2(left + 37.0, top + 3.0), vec2(12.0, 11.0));
                 ui.painter().rect_filled(badge, 2.0, color::ICON);
                 let band = if selected {
@@ -318,10 +448,13 @@ fn header(
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.add(
-                                egui::Label::new(egui::RichText::new(&name).color(color::TEXT))
-                                    .truncate()
-                                    .selectable(false)
-                                    .sense(Sense::click_and_drag()),
+                                egui::Label::new(
+                                    egui::RichText::new(super::shown_name(stage, effect))
+                                        .color(color::TEXT),
+                                )
+                                .truncate()
+                                .selectable(false)
+                                .sense(Sense::click_and_drag()),
                             )
                         },
                     )
@@ -401,7 +534,7 @@ fn params(
     let mut depth = 1usize;
     // Depth at which a closed group hides its contents.
     let mut hidden_from: Option<usize> = None;
-    for param in &def.params {
+    for (index, param) in def.params.iter().enumerate() {
         match param.kind {
             ParamKind::GroupEnd => {
                 depth = depth.saturating_sub(1).max(1);
@@ -412,15 +545,15 @@ fn params(
             }
             ParamKind::GroupStart => {
                 if hidden_from.is_none() && !param.flags.hidden {
-                    let key = format!("{effect}#{}", param.id);
-                    // AE's START_COLLAPSED groups open only when twirled.
-                    let mut open = param.flags.collapsed == state.toggled_groups.contains(&key);
+                    let mut open = state.group_open(effect, param);
                     ae_row(ui, |ui, left| {
                         goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
-                        if widgets::disclosure(ui, &mut open).clicked()
-                            && !state.toggled_groups.remove(&key)
-                        {
-                            state.toggled_groups.insert(key.clone());
+                        if widgets::disclosure(ui, &mut open).clicked() {
+                            if recursive_click(ui) {
+                                state.twirl_group(effect, def, index, open);
+                            } else {
+                                state.twirl_params(effect, def, std::slice::from_ref(param), open);
+                            }
                         }
                         // AE: a group's name follows its twirl.
                         goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
@@ -548,22 +681,40 @@ fn param_row(
             let layer = super::layer_of(effect)?;
             bae_motion::effect::instance_default(stage, &layer, param)
         });
-    let key = format!("{effect}#{}", param.id);
+    // A layer's source menu (Source, Masks, Effects & Masks): its id, the
+    // chosen option and the options.
+    let source_menu = matches!(param.kind, ParamKind::Layer)
+        .then(|| def.param(bae_effects::layer_stage_id(param.id)))
+        .flatten()
+        .and_then(|p| match &p.kind {
+            ParamKind::Popup { options } => {
+                let attr = param_attr(p.id);
+                let current = common::current_value(eval.get(stage), stage, effect, &attr, now)
+                    .or_else(|| p.default.clone())
+                    .and_then(|v| match v {
+                        Value::Int(n) => Some(n),
+                        _ => None,
+                    })
+                    .unwrap_or(1);
+                Some((p.id, current, options.clone()))
+            }
+            _ => None,
+        });
+    let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let area = lumetri && super::lumetri_ui::has_area(param.id);
-    let twirl = area || matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
-    // Slider rows start closed; custom areas start open unless collapsed.
-    let open_now = (area && !param.flags.collapsed) != state.open_params.contains(&key);
+    let twirl = row_twirl(def, param);
+    let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
     let row = ae_row(ui, |ui, left| {
         let x = left + STEP * depth.saturating_sub(1) as f32;
-        if twirl {
+        if twirl.is_some() {
             goto(ui, x + 18.0);
             let mut open = open_now;
-            if widgets::disclosure(ui, &mut open).clicked() && !state.open_params.remove(&key) {
-                state.open_params.insert(key.clone());
+            if widgets::disclosure(ui, &mut open).clicked() {
+                state.twirl_params(effect, def, std::slice::from_ref(param), open);
             }
         }
         // AE's layer and mask popups have no stopwatch.
@@ -586,7 +737,22 @@ fn param_row(
         goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
             let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
-            let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+            let (r, name) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+            // AE: double-clicking a property name reveals it in the Timeline.
+            if bae_ui::clicks::double_clicked(&name) {
+                crate::essential_graphics::reveal(cx, session, effect, &attr);
+            }
+            name.context_menu(|ui| {
+                crate::timeline::menus::property_menu(
+                    ui,
+                    cx,
+                    session,
+                    effect,
+                    &attr,
+                    now,
+                    crate::timeline::menus::MenuPlace::EffectControls,
+                );
+            });
             widgets::clipped_text(
                 ui.painter(),
                 pos2(r.left(), r.center().y),
@@ -641,7 +807,7 @@ fn param_row(
                 }
                 return;
             }
-            if param.name == "Reset Controls" {
+            if param.name == "Reset Control" {
                 if ui.button(tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
@@ -695,6 +861,28 @@ fn param_row(
                     );
                     return;
                 }
+                if let Some((_, current, options)) = &source_menu {
+                    // AE 26: the layer menu and its source menu side by side.
+                    let half =
+                        ((value_right(ui) - ui.cursor().left()) / 2.0 - 2.0).clamp(50.0, 120.0);
+                    let id = ui.id().with(("fx-param", effect.as_str(), param.id));
+                    edit = layer_picker(ui, cx, effect, id, value.as_ref(), half);
+                    let options: Vec<String> = options.iter().map(|o| tr(o).to_owned()).collect();
+                    let text = options
+                        .get(*current as usize - 1)
+                        .cloned()
+                        .unwrap_or_default();
+                    stage_choice = popup_well(
+                        ui,
+                        id.with("stage"),
+                        &label,
+                        &text,
+                        &options,
+                        *current,
+                        half,
+                    );
+                    return;
+                }
                 edit = value_control(
                     ui,
                     cx,
@@ -726,6 +914,16 @@ fn param_row(
         session.lock().scrub = None;
         return;
     }
+    if let (Some((id, ..)), Some(n)) = (&source_menu, stage_choice) {
+        common::apply_edit(
+            cx,
+            session,
+            effect,
+            &param_attr(*id),
+            now,
+            Edit::Commit(Value::Int(n)),
+        );
+    }
     // An expression pick whip dragged from the Timeline.
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
@@ -756,13 +954,20 @@ fn param_row(
         }
         return;
     }
-    if twirl && state.open_params.contains(&key) {
-        ae_row(ui, |ui, left| {
-            goto(ui, left + VALUE_X);
-            if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+    if open_now {
+        if let Some(range) = super::slider_range(stage, effect, param) {
+            let indent = STEP * depth.saturating_sub(1) as f32;
+            if let Some(e) = slider_area(ui, param, &label, range, value.as_ref(), indent) {
                 edit = e;
             }
-        });
+        } else {
+            ae_row(ui, |ui, left| {
+                goto(ui, left + VALUE_X);
+                if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+                    edit = e;
+                }
+            });
+        }
     }
     if def.match_name == "ADBE Lumetri"
         && let Edit::Commit(Value::Color(sample)) = &edit
@@ -805,8 +1010,25 @@ fn popup_field(
     options: &[String],
     current: i64,
 ) -> Option<i64> {
-    let right = ui.max_rect().right() - GUTTER - 5.0;
-    let width = (right - ui.cursor().left()).clamp(60.0, 200.0);
+    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+    popup_well(ui, id, label, text, options, current, width)
+}
+
+/// Right edge of the value column's controls.
+fn value_right(ui: &Ui) -> f32 {
+    ui.max_rect().right() - GUTTER - 5.0
+}
+
+/// [`popup_field`] `width` points wide.
+fn popup_well(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    text: &str,
+    options: &[String],
+    current: i64,
+    width: f32,
+) -> Option<i64> {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);
     if ui.is_rect_visible(rect) {
@@ -917,16 +1139,19 @@ fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            // AE: the box 1 pt into the value column, the name 4 pt after it.
+            // AE: the box 1 pt into the value column, its text 4 pt after it
+            // (the name, or AE's own box label where that differs).
+            let text = bae_effects::box_label(&def.match_name, param.id)
+                .map_or(label, |(en, zh)| if super::chinese() { zh } else { en });
             ui.add_space(1.0);
-            if widgets::checkbox_spaced(ui, &mut now_on, label, 4.0).changed() {
+            if widgets::checkbox_spaced(ui, &mut now_on, text, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None
             }
         }
         ParamKind::Popup { .. } => {
-            let options = super::option_labels(&def.match_name, param);
+            let options = super::popup_items(cx.stage, effect, def, param);
             let lut = (def.match_name == "ADBE Lumetri")
                 .then(|| bae_effects::LumetriLut::from_menu(param.id))
                 .flatten();
@@ -986,9 +1211,15 @@ fn value_control(
             } else {
                 2
             };
+            if matches!(param.kind, ParamKind::Point | ParamKind::Point3d) {
+                point_button(ui, cx, effect, param.id, label);
+            }
             common::value_editor(ui, id, "param", &v, dims, label, expression)
         }
-        ParamKind::Layer => layer_picker(ui, cx, effect, id, value),
+        ParamKind::Layer => {
+            let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+            layer_picker(ui, cx, effect, id, value, width)
+        }
         ParamKind::Path => mask_picker(ui, cx, effect, id, value),
         ParamKind::Button => {
             let caption = if label.is_empty() {
@@ -1013,6 +1244,34 @@ fn value_control(
         }
         ParamKind::GroupStart | ParamKind::GroupEnd | ParamKind::Display => Edit::None,
     }
+}
+
+/// A Point parameter's crosshair button (AE): on, the next click in the
+/// Composition panel places the point; clicked again, it is off.
+fn point_button(ui: &mut Ui, cx: &PanelContext<'_>, effect: &PrimPath, id: u32, label: &str) {
+    let session = common::session(cx.resources);
+    let on = session
+        .lock()
+        .point_pick
+        .as_ref()
+        .is_some_and(|(e, i)| e == effect && *i == id);
+    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, ROW_H), Sense::click());
+    let resp = resp.labeled_toggle(egui::WidgetType::Button, label, on);
+    let ink = if on || resp.hovered() {
+        color::ACCENT
+    } else {
+        color::TEXT
+    };
+    bae_ui::icons::paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), vec2(13.0, 13.0)),
+        bae_ui::icons::Icon::EffectPoint,
+        ink,
+    );
+    if resp.clicked() {
+        session.lock().point_pick = (!on).then(|| (effect.clone(), id));
+    }
+    ui.add_space(9.0);
 }
 
 /// An effect's text parameter: previewed while typing, one command on Enter
@@ -1046,35 +1305,72 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 }
 
 /// The twirled-open row: a slider over AE's slider range, or an angle dial.
+/// A twirled-open slider as AE 26 draws it: the range's ends on a row under
+/// the parameter (at the name column and the right edge), the slider across
+/// the panel below them.
+fn slider_area(
+    ui: &mut Ui,
+    param: &EffectParamDef,
+    label: &str,
+    [min, max]: [f64; 2],
+    value: Option<&Value>,
+    indent: f32,
+) -> Option<Edit> {
+    let ParamKind::Slider {
+        precision, integer, ..
+    } = &param.kind
+    else {
+        return None;
+    };
+    let decimals = usize::from(*precision);
+    let left = ui.max_rect().left() + NAME_X + indent;
+    let right = ui.max_rect().right() - GUTTER - 8.0;
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), SLIDER_AREA_H), Sense::hover());
+    let labels_y = rect.top() + ROW_H / 2.0;
+    let p = ui.painter();
+    for (x, align, end) in [
+        (left, egui::Align2::LEFT_CENTER, min),
+        (right, egui::Align2::RIGHT_CENTER, max),
+    ] {
+        p.text(
+            pos2(x, labels_y),
+            align,
+            format!("{end:.decimals$}"),
+            theme::body(),
+            color::TEXT,
+        );
+    }
+    let track = Rect::from_min_max(pos2(left, rect.top() + ROW_H), pos2(right, rect.bottom()));
+    let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
+    let resp = widgets::ae_slider(ui, track, &mut v, min..=max, label);
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            pos2(rect.left(), rect.bottom()),
+            pos2(rect.right() - GUTTER, rect.bottom() + 1.0),
+        ),
+        0.0,
+        color::SEPARATOR,
+    );
+    ui.add_space(1.0);
+    let to_value = |v: f64| {
+        if *integer {
+            Value::Int(v.round() as i64)
+        } else {
+            Value::Float(v)
+        }
+    };
+    if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
+        Some(Edit::Commit(to_value(v)))
+    } else if resp.dragged() {
+        Some(Edit::Live(to_value(v)))
+    } else {
+        None
+    }
+}
+
 fn expanded_control(ui: &mut Ui, param: &EffectParamDef, value: Option<&Value>) -> Option<Edit> {
     match &param.kind {
-        ParamKind::Slider {
-            slider_min,
-            slider_max,
-            integer,
-            ..
-        } => {
-            let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
-            let resp = ui.add(
-                egui::Slider::new(&mut v, *slider_min..=*slider_max)
-                    .show_value(false)
-                    .clamping(egui::SliderClamping::Never),
-            );
-            let to_value = |v: f64| {
-                if *integer {
-                    Value::Int(v.round() as i64)
-                } else {
-                    Value::Float(v)
-                }
-            };
-            if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
-                Some(Edit::Commit(to_value(v)))
-            } else if resp.dragged() {
-                Some(Edit::Live(to_value(v)))
-            } else {
-                None
-            }
-        }
         ParamKind::Angle => {
             let v = value.and_then(Value::as_f64).unwrap_or(0.0);
             angle_dial(ui, v)
@@ -1125,6 +1421,7 @@ fn layer_picker(
     effect: &PrimPath,
     id: egui::Id,
     value: Option<&Value>,
+    width: f32,
 ) -> Edit {
     let layers = super::layer_of(effect)
         .and_then(|l| query::owning_comp(cx.stage, &l))
@@ -1136,7 +1433,7 @@ fn layer_picker(
         .enumerate()
         .map(|(i, l)| (l.clone(), format!("{}. {}", i + 1, name(l))))
         .collect();
-    prim_picker(ui, cx, id, value, &items)
+    prim_picker(ui, cx, id, value, &items, width)
 }
 
 /// A Path parameter: "None" or a mask of the effect's layer (AE).
@@ -1154,17 +1451,20 @@ fn mask_picker(
             (m, name)
         })
         .collect();
-    prim_picker(ui, cx, id, value, &items)
+    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+    prim_picker(ui, cx, id, value, &items, width)
 }
 
-/// "None" or one of `items` (prim, menu text). A reference to a prim that no
-/// longer exists shows as "None"; choosing "None" writes an empty string.
+/// "None" or one of `items` (prim, menu text) in AE's popup well, `width`
+/// points wide. A reference to a prim that no longer exists shows as "None";
+/// choosing "None" writes an empty string.
 fn prim_picker(
     ui: &mut Ui,
     cx: &PanelContext<'_>,
     id: egui::Id,
     value: Option<&Value>,
     items: &[(PrimPath, String)],
+    width: f32,
 ) -> Edit {
     let current = match value {
         Some(Value::PrimRef(p)) if cx.stage.prim(p).is_some() => Some(p),
@@ -1174,20 +1474,17 @@ fn prim_picker(
         || tr("None").to_owned(),
         |p| query::display_name_of(cx.stage, p),
     );
-    let mut out = Edit::None;
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), tr("None")).clicked() {
-                out = Edit::Commit(Value::String(String::new()));
-            }
-            for (p, text) in items {
-                if ui.selectable_label(current == Some(p), text).clicked() {
-                    out = Edit::Commit(Value::PrimRef(p.clone()));
-                }
-            }
-        });
-    out
+    let options: Vec<String> = std::iter::once(tr("None").to_owned())
+        .chain(items.iter().map(|(_, text)| text.clone()))
+        .collect();
+    let index = current
+        .and_then(|c| items.iter().position(|(p, _)| p == c))
+        .map_or(1, |i| i as i64 + 2);
+    match popup_well(ui, id, &shown, &shown, &options, index, width) {
+        Some(1) => Edit::Commit(Value::String(String::new())),
+        Some(n) => Edit::Commit(Value::PrimRef(items[n as usize - 2].0.clone())),
+        None => Edit::None,
+    }
 }
 
 enum Num {

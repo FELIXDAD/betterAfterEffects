@@ -50,7 +50,7 @@ impl Resolution {
 /// at AE's clamping points (AE-CMP-005), so results match an 8/16-bpc AE project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BitDepth {
-    /// 8 bpc (AE default): clamp.
+    /// 8 bpc: clamp.
     #[default]
     Bpc8,
     /// 16 bpc: clamp.
@@ -60,6 +60,16 @@ pub enum BitDepth {
 }
 
 impl BitDepth {
+    /// A project's color depth of `bits` per channel (8, 16 or 32; others
+    /// are 16, AE's default).
+    pub fn of_bits(bits: u8) -> Self {
+        match bits {
+            8 => BitDepth::Bpc8,
+            32 => BitDepth::Float32,
+            _ => BitDepth::Bpc16,
+        }
+    }
+
     /// True when results are clamped to `[0, 1]` after each blend.
     pub fn clamps(self) -> bool {
         !matches!(self, BitDepth::Float32)
@@ -86,26 +96,6 @@ impl WorkFormat {
     }
 }
 
-/// How blending treats colour values. Colour *conversion* (input/working/display
-/// spaces, OCIO) belongs to workstream 06 (`bae-color`); the compositor only needs
-/// to know whether blending happens on encoded or linear values.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum BlendSpace {
-    /// Blend the working space's encoded values (AE default, non-linear).
-    #[default]
-    Encoded,
-    /// Blend in linear light ("Blend Colors Using 1.0 Gamma" / "Linearize Working
-    /// Space"). Reserved: needs 06's transfer functions; renders as `Encoded`.
-    Linear,
-}
-
-/// Colour context of a render (filled in by 06 later).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ColorContext {
-    /// Blending space.
-    pub blend: BlendSpace,
-}
-
 /// Why a frame is rendered. Final renders exclude guide layers (evaluator) and
 /// never use draft shortcuts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -129,8 +119,6 @@ pub struct RenderRequest {
     pub depth: BitDepth,
     /// Working buffer format.
     pub format: WorkFormat,
-    /// Colour context.
-    pub color: ColorContext,
     /// Preview or final.
     pub purpose: RenderPurpose,
 }
@@ -148,7 +136,6 @@ impl RenderRequest {
         self.roi.hash(&mut h);
         self.depth.hash(&mut h);
         self.format.hash(&mut h);
-        self.color.hash(&mut h);
         self.purpose.hash(&mut h);
         h.finish()
     }

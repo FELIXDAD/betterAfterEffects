@@ -464,8 +464,13 @@ fn property_name_menu_matches_ae() {
         (Some("向基本图形添加属性"), true),
     ];
     for attr in ["transform:anchor_point", POS] {
-        let ours =
-            crate::timeline::menus::property_menu_entries(&h.stage, &h.layer, attr, Time::ZERO);
+        let ours = crate::timeline::menus::property_menu_entries(
+            &h.stage,
+            &h.layer,
+            attr,
+            Time::ZERO,
+            crate::timeline::menus::MenuPlace::Timeline,
+        );
         assert_eq!(ours.len(), ae.len(), "{attr}");
         for ((title, enabled), (ae_title, ae_enabled)) in ours.iter().zip(ae) {
             assert_eq!(title.map(zh_of).as_deref(), ae_title, "{attr}");
@@ -1010,4 +1015,246 @@ fn label_swatch_opens_the_label_menu_with_select_label_group() {
     let mut want = vec![a, c];
     want.sort();
     assert_eq!(sel, want);
+}
+
+/// AE: Alt/Opt+Shift-click a group or property name hides it from the
+/// outline; twirling the layer or a reveal key shows it again.
+#[test]
+fn alt_shift_click_hides_a_row_from_the_outline() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let layer = path(&out["layer"]);
+    h.session().lock().selected_layers = vec![layer.clone()];
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let transform = format!("{layer}#transform");
+    let group = |tl: &TimelinePanel| {
+        tl.last_groups
+            .iter()
+            .find(|(g, ..)| *g == transform)
+            .cloned()
+    };
+    let (_, _, name) = group(&tl).expect("Transform drawn");
+    h.click(&mut tl, name, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_none(), "Transform hidden");
+    assert!(
+        tl.last_groups
+            .iter()
+            .any(|(g, ..)| g.ends_with("#contents"))
+    );
+    assert!(
+        h.session().lock().selected_groups.is_empty(),
+        "hiding does not select"
+    );
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == layer)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let twirl = pos2(5.0 + 63.0 + 7.0, y);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_some(), "twirling shows it again");
+
+    // A property: P, then hide Position; a reveal key resets what is hidden.
+    let reveal = |h: &mut H, tl: &mut TimelinePanel, what: &str| {
+        h.action(
+            tl,
+            Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": what})),
+        );
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+    };
+    h.painted_text = Some(Vec::new());
+    reveal(&mut h, &mut tl, "transform:position");
+    let label = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s == bae_ui::tr(text))
+            .map(|(_, r)| r.center())
+    };
+    let position = label(&h, "Position").expect("Position shown");
+    h.click(&mut tl, position, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(label(&h, "Position").is_none(), "Position hidden");
+    assert!(h.session().lock().selected_props.is_empty());
+    // P toggles: off, then on again with nothing hidden.
+    reveal(&mut h, &mut tl, "transform:position");
+    reveal(&mut h, &mut tl, "transform:position");
+    assert!(label(&h, "Position").is_some(), "P shows it again");
+}
+
+/// AE 26.2: layers paste in the order they were selected, the first on top
+/// (above the topmost selected layer, or at the top with none selected).
+#[test]
+fn layers_paste_in_selection_order() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    h.run("layer.delete", json!({"layers": [h.layer]}));
+    for n in (1..=5).rev() {
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "solid", "name": format!("L{n}")}),
+        );
+    }
+    let names = |h: &H| -> Vec<String> {
+        query::comp_layers(&h.stage, &comp)
+            .iter()
+            .map(|l| query::display_name_of(&h.stage, l))
+            .collect()
+    };
+    let by_name = |h: &H, n: &str| {
+        query::comp_layers(&h.stage, &comp)
+            .into_iter()
+            .find(|l| query::display_name_of(&h.stage, l) == n)
+            .unwrap()
+    };
+    assert_eq!(names(&h), ["L1", "L2", "L3", "L4", "L5"]);
+    let mut tl = h.bars();
+    let order = ["L4", "L1", "L3"].map(|n| by_name(&h, n)).to_vec();
+    h.session().lock().selected_layers = order;
+    let r = h.action(&mut tl, Invocation::new(ids::CUT));
+    h.apply(&r);
+    h.session().lock().selected_layers.clear();
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(&r);
+    let order: Vec<String> = names(&h)
+        .iter()
+        .map(|n| n.trim_end_matches(" 2").to_owned())
+        .collect();
+    assert_eq!(order, ["L4", "L1", "L3", "L2", "L5"]);
+}
+
+/// AE: keypad digits typed quickly select layer 1–999 (numpad 0 then counts
+/// as a digit, not Preview); with Shift they toggle that layer in the
+/// selection held when typing began.
+#[test]
+fn keypad_digits_select_layers_past_nine() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    for _ in 0..11 {
+        h.run("layer.create", json!({"comp": comp, "kind": "null"}));
+    }
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!(layers.len(), 12);
+    let mut tl = h.bars();
+    let digit = |h: &mut H, tl: &mut TimelinePanel, n: u64, toggle: bool| {
+        h.action(
+            tl,
+            Invocation::with_params(ids::SELECT_LAYER_N, json!({"index": n, "toggle": toggle})),
+        );
+    };
+    let zero = |h: &mut H, tl: &mut TimelinePanel, shift: bool| {
+        let preview = if shift { "shift_numpad0" } else { "numpad0" };
+        h.action(
+            tl,
+            Invocation::with_params(ids::PLAY, json!({"preview": preview})),
+        );
+    };
+    let selected = |h: &H| h.session().lock().selected_layers.clone();
+    digit(&mut h, &mut tl, 1, false);
+    assert_eq!(selected(&h), [layers[0].clone()]);
+    digit(&mut h, &mut tl, 2, false);
+    assert_eq!(selected(&h), [layers[11].clone()], "1, 2: layer 12");
+    h.session().lock().layer_number = None;
+    digit(&mut h, &mut tl, 1, false);
+    zero(&mut h, &mut tl, false);
+    assert_eq!(selected(&h), [layers[9].clone()], "1, 0: layer 10");
+    assert!(!h.session().lock().is_playing());
+    // Shift: toggles in the selection held before the digits.
+    h.session().lock().layer_number = None;
+    h.session().lock().selected_layers = vec![layers[2].clone()];
+    digit(&mut h, &mut tl, 1, true);
+    assert_eq!(selected(&h), [layers[2].clone(), layers[0].clone()]);
+    zero(&mut h, &mut tl, true);
+    assert_eq!(selected(&h), [layers[2].clone(), layers[9].clone()]);
+}
+
+/// AE: Arrange (Cmd/Ctrl+Alt+Up/Down, Cmd/Ctrl+]/[) with masks selected moves
+/// the masks, not the layer.
+#[test]
+fn arrange_moves_the_selected_masks() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    for x in [10.0, 40.0, 70.0] {
+        h.run(
+            "mask.create",
+            json!({"layer": solid, "kind": "rect", "position": [x, 10.0], "size": [20.0, 20.0]}),
+        );
+    }
+    let masks = |h: &H| -> Vec<String> {
+        h.stage
+            .children(&solid.child("masks").unwrap())
+            .iter()
+            .map(|m| query::display_name_of(&h.stage, m))
+            .collect()
+    };
+    assert_eq!(masks(&h), ["Mask 1", "Mask 2", "Mask 3"]);
+    let third = h.stage.children(&solid.child("masks").unwrap())[2].clone();
+    let mut tl = h.bars();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_groups = vec![format!("{solid}#{third}")];
+    }
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::ORDER, json!({"to": "forward"})),
+    );
+    h.apply(&r);
+    assert_eq!(masks(&h), ["Mask 1", "Mask 3", "Mask 2"]);
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::ORDER, json!({"to": "front"})),
+    );
+    h.apply(&r);
+    assert_eq!(masks(&h), ["Mask 3", "Mask 1", "Mask 2"]);
+    h.undo();
+    assert_eq!(masks(&h), ["Mask 1", "Mask 3", "Mask 2"]);
+}
+
+/// AE: Return with a shape group (or an effect or mask) selected renames it,
+/// not its layer.
+#[test]
+fn return_renames_the_selected_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (layer, group) = (path(&out["layer"]), path(&out["group"]));
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    tl.expanded.insert(format!("{layer}#contents"));
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.selected_groups = vec![format!("{layer}#{group}")];
+    }
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, vec![Event::Text("Box".into())], Modifiers::NONE);
+    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+    h.apply(&r);
+    assert_eq!(query::display_name_of(&h.stage, &group), "Box");
+    assert_ne!(query::display_name_of(&h.stage, &layer), "Box");
 }

@@ -132,7 +132,7 @@ pub(super) fn lens() -> DefBuilder {
         "none",
     );
     b.push(20, "Highlight", "高光", ParamKind::GroupEnd, None);
-    b = b.checkbox(21, "Repeat Edge Pixels", "边缘特性", true);
+    b = b.checkbox(21, "Edge Behavior", "边缘特性", true);
     b = b.checkbox(22, "Use Linear Working Space", "使用“线性”工作空间", true);
     b
 }
@@ -237,7 +237,7 @@ pub(super) fn channel() -> DefBuilder {
         2,
         "none",
     );
-    b = b.checkbox(5, "Repeat Edge Pixels", "边缘特性", true);
+    b = b.checkbox(5, "Edge Behavior", "边缘特性", true);
     b = b.popup(
         6,
         "Blur Dimensions",

@@ -289,7 +289,7 @@ fn prop_row(
             }
             common::goto(ui, left + PROP_NAME);
             // Scale's and a rectangle's or ellipse's Size's link (AE).
-            let linked = attr.ends_with("scale") || attr == "size";
+            let linked = query::chain_attr(stage, path, attr).is_some();
             let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
             let (r, _) = ui.allocate_exact_size(
                 vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
@@ -304,10 +304,11 @@ fn prop_row(
                 r.width(),
             );
             if linked {
-                // AE's Constrain Proportions link (BAE's scale stays linked).
+                // AE's Constrain Proportions chain.
                 common::goto(ui, left + PROP_LINK);
                 let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                icons::paint(ui.painter(), r, Icon::Link, color::ACCENT);
+                let paths: Vec<PrimPath> = std::iter::once(path).chain(also).cloned().collect();
+                common::chain_switch(ui, cx, r, &paths, attr, now, tr(label));
             }
             common::goto(ui, left + PROP_VALUE);
             let value = session
@@ -324,6 +325,7 @@ fn prop_row(
                     field: Some(PROP_FIELD),
                     trim: true,
                     mixed,
+                    unlinked: !query::constrained(stage, path, attr),
                 };
                 let right = left + size.x - PROP_MARGIN;
                 let edit = match choice(ui, id, stage, path, attr, &v, label, right) {
@@ -421,6 +423,17 @@ pub struct EffectControlsPanel {
     locked: Option<PrimPath>,
     /// The layer shown last (what the tab's lock locks to).
     shown: Option<PrimPath>,
+    /// Where it is listed among the open Effect Controls (`controls_views`),
+    /// until it closes.
+    listed: Option<(SharedSession, String)>,
+}
+
+impl Drop for EffectControlsPanel {
+    fn drop(&mut self) {
+        if let Some((session, id)) = &self.listed {
+            session.lock().controls_views.remove(id);
+        }
+    }
 }
 
 impl Panel for EffectControlsPanel {
@@ -443,6 +456,12 @@ impl Panel for EffectControlsPanel {
 
     fn set_locked(&mut self, locked: bool) {
         self.locked = if locked { self.shown.clone() } else { None };
+        if let Some((session, id)) = &self.listed {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -488,6 +507,32 @@ impl Panel for EffectControlsPanel {
             }
             return true;
         }
+        // Cmd+`: the selected effects open with all their groups and
+        // twirled rows, or all close (AE 26.2).
+        if action.id == ids::TWIRL
+            && let Some(layer) = self.layer(cx.stage, &session)
+            && let Some(registries) = crate::effects::registries(cx.resources)
+        {
+            let selected = session.lock().selected_effects.clone();
+            let defs: Vec<_> = bae_motion::effect::effects_of(cx.stage, &layer)
+                .into_iter()
+                .filter(|e| selected.contains(e))
+                .filter_map(|e| {
+                    let prim = cx.stage.prim(&e)?;
+                    let name = bae_motion::query::static_value(&prim, "match_name")?;
+                    let def = registries.def(name.as_str()?)?;
+                    Some((e, def))
+                })
+                .collect();
+            // The top selected effect decides: open, everything closes.
+            if let Some((top, _)) = defs.first() {
+                let open = !self.controls.is_open(top);
+                for (e, def) in &defs {
+                    self.controls.twirl_all(e, def, open);
+                }
+                return true;
+            }
+        }
         // Select All here: all of the layer's effects (AE 26.2).
         if action.id == ids::SELECT_ALL
             && let Some(layer) = self.layer(cx.stage, &session)
@@ -524,6 +569,14 @@ impl Panel for EffectControlsPanel {
         if self.locked.as_ref().is_some_and(|l| !stage.has_prim(l)) {
             self.locked = None;
         }
+        let id = cx.panel.as_str().to_owned();
+        if session.lock().controls_views.get(&id) != Some(&self.locked) {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
+        self.listed = Some((session.clone(), id));
         self.shown = self.layer(stage, &session);
         let Some(layer) = self.shown.clone() else {
             common::empty_hint(
@@ -690,6 +743,12 @@ impl Panel for PreviewPanel {
                 .on_hover_text(tr(tip))
                 .clicked()
             {
+                // AE: Shift-click the frame buttons steps 10 frames.
+                let mut inv = inv;
+                if inv.id == ids::STEP && ui.input(|i| i.modifiers.shift) {
+                    let step = inv.params["frames"].as_i64().unwrap_or(1);
+                    inv = Invocation::with_params(ids::STEP, json!({"frames": step * 10}));
+                }
                 actions::handle(&inv, cx, &session);
             }
         }
@@ -1056,7 +1115,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
                 .and_then(|v| v["show_presets"].as_bool())
                 .unwrap_or(false);
             Box::new(panel)
-        }),
+        })
+        .multi_instance(),
     );
     crate::register_panel(
         app,

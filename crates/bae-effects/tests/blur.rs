@@ -1,7 +1,7 @@
 //! Gaussian Blur and Fast Box Blur on the GPU vs exact CPU references
-//! (AE-FX-300, AE-FX-302): separable kernels cut at 3σ (Gaussian Blur in linear
-//! light), transparent or clamped (Repeat Edge Pixels) addressing, output
-//! bounds.
+//! (AE-FX-300, AE-FX-302): separable kernels (Gaussian Blur: AE's measured
+//! shape, in linear light), transparent or clamped (Repeat Edge Pixels)
+//! addressing, output bounds.
 
 mod common;
 
@@ -24,8 +24,8 @@ fn regamma(c: [f32; 4], g: f64) -> [f32; 4] {
     [f(c[0]), f(c[1]), f(c[2]), c[3]]
 }
 
-/// Exact separable Gaussian, taps |x| ≤ 3σ, weights normalised, filtering the
-/// straight colour raised to `gamma` (1 = as is).
+/// Exact separable AE Gaussian Blur kernel (taps to 7σ, weights normalised),
+/// filtering the straight colour raised to `gamma` (1 = as is).
 fn gauss_reference(
     input: &Pixels,
     sigma: [f64; 2],
@@ -34,15 +34,13 @@ fn gauss_reference(
     gamma: f64,
 ) -> Pixels {
     let kernel = |s: f64| -> Vec<f64> {
-        if s <= 0.0 {
-            return vec![1.0];
-        }
-        let r = (3.0 * s + 1e-9).floor() as i32;
-        let w: Vec<f64> = (-r..=r)
-            .map(|k| (-(k * k) as f64 / (2.0 * s * s)).exp())
-            .collect();
-        let sum: f64 = w.iter().sum();
-        w.into_iter().map(|x| x / sum).collect()
+        let shape = bae_effects::BlurShape::AeGaussianBlur;
+        let half = shape.weights(s, shape.radius(s));
+        half.iter()
+            .rev()
+            .chain(&half[1..])
+            .map(|&w| f64::from(w))
+            .collect()
     };
     let (kx, ky) = (kernel(sigma[0]), kernel(sigma[1]));
     let (rx, ry) = ((kx.len() / 2) as i32, (ky.len() / 2) as i32);
@@ -80,7 +78,14 @@ fn gauss_reference(
                 acc[k] += w * f64::from(c[k]);
             }
         }
-        regamma(acc.map(|v| v as f32), 1.0 / gamma)
+        // In linear light the sum stops at black (AE 26.2, 32 bpc).
+        let mut c = acc.map(|v| v as f32);
+        if gamma != 1.0 {
+            for v in &mut c[..3] {
+                *v = v.max(0.0);
+            }
+        }
+        regamma(c, 1.0 / gamma)
     })
 }
 
@@ -171,8 +176,7 @@ fn gaussian_direct() {
 fn gaussian_pyramid() {
     // σ ≥ 6: downsample / blur / upsample. Values up to 3.0 (HDR spots); the
     // bound is relative to that range. Linear light (2.4) magnifies the
-    // pyramid's small linear error in dark tones when converting back
-    // (≈ 4/255 at worst next to an HDR spot, < 1/255 on 0..1 edges).
+    // pyramid's small linear error in dark tones when converting back.
     gauss_case(20.0, 1, false, 1.0, 0.016);
     gauss_case(25.0, 1, true, 1.0, 0.016);
     gauss_case(30.0, 1, false, 1.0, 0.016);

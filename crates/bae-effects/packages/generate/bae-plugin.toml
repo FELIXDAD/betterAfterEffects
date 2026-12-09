@@ -285,7 +285,7 @@ default = false
 id = 20
 key = "composite_on_original"
 type = "checkbox"
-name = "Composite On Original"
+name = "Composite on Original"
 default = false
 
 [[effect.param]]
@@ -326,7 +326,7 @@ range = [0.25, 100]
 id = 25
 key = "main_core_collisions_only"
 type = "checkbox"
-name = "Main Core Collisions Only"
+name = "Main Core Collision Only"
 group = "expert_settings"
 default = false
 

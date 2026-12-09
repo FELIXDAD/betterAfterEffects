@@ -35,6 +35,9 @@ use crate::session::SharedSession;
 pub const APPLY: &str = "motion.effect.apply";
 /// Action: Effect ▸ Last Effect (apply the last applied effect again).
 pub const LAST_EFFECT: &str = "motion.effect.last_effect";
+/// Action: Apply Recently Used Animation Preset (AE: Cmd+Opt+Shift+F, the
+/// newest of Animation ▸ Recent Animation Presets).
+pub const LAST_PRESET: &str = "motion.anim.recent_animation_preset";
 /// Action: Effect ▸ Remove All (every effect of the selected layers).
 pub const REMOVE_ALL: &str = "motion.effect.remove_all";
 
@@ -167,6 +170,72 @@ pub(crate) fn gpu_accelerated(match_name: &str, def: Option<&EffectDef>) -> bool
     }
 }
 
+/// Whether AE marks the effect with its warning triangle: it works in fewer
+/// bits per channel than the project (an 8-bpc effect in a 16 or 32 bpc
+/// project; the depths AE lists for its own effects).
+pub(crate) fn below_project_depth(stage: &bae_model::Stage, match_name: &str) -> bool {
+    let bit = match bae_motion::project_settings::bit_depth(stage) {
+        8 => return false,
+        32 => 4,
+        _ => 2,
+    };
+    directory()
+        .iter()
+        .find(|e| e.match_name == match_name)
+        .is_some_and(|e| e.capabilities & bit == 0)
+}
+
+/// Brings to the front the Effect Controls that shows `layer`: one locked to
+/// it, else one following the selection; when every one is locked to another
+/// layer, a new one beside them (AE: Effect Controls is a viewer, and a locked
+/// viewer opens another for a new layer).
+pub(crate) fn open_controls(cx: &mut PanelContext<'_>, layer: &PrimPath) {
+    let views = common::session(cx.resources).lock().controls_views.clone();
+    let id = views
+        .iter()
+        .find(|(_, locked)| locked.as_ref() == Some(layer))
+        .or_else(|| views.iter().find(|(_, locked)| locked.is_none()))
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| {
+            if views.is_empty() {
+                "effect_controls".to_owned()
+            } else {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_micros();
+                format!("effect_controls:layer-{stamp}")
+            }
+        });
+    cx.invoke_with(bae_ui::action::ids::OPEN_PANEL, json!({ "id": id }));
+}
+
+/// Whether the applied effect `effect` has no definition: its plug-in is not
+/// loaded (AE shows it as missing).
+pub(crate) fn is_missing(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> bool {
+    let Some(match_name) = stage
+        .prim(effect)
+        .and_then(|p| bae_motion::query::static_value(&p, "match_name"))
+    else {
+        return false;
+    };
+    let Some(match_name) = match_name.as_str() else {
+        return false;
+    };
+    global().is_some_and(|r| r.def(match_name).is_none())
+}
+
+/// The name Effect Controls and the Timeline show: [`instance_name`], after
+/// AE's "Missing: " when the effect's plug-in is not loaded.
+pub(crate) fn shown_name(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> String {
+    let name = instance_name(stage, effect);
+    if is_missing(stage, effect) {
+        format!("{}{name}", i18n::tr("Missing: "))
+    } else {
+        name
+    }
+}
+
 /// The name an applied effect shows: its own, or — while it still has the
 /// effect's English default name ("Gaussian Blur", "Gaussian Blur 2") — the
 /// effect's name in the UI language (AE names effects in the language they
@@ -234,6 +303,75 @@ pub(crate) fn option_labels(match_name: &str, param: &EffectParamDef) -> Vec<Str
     options.iter().map(|o| i18n::tr(o).to_owned()).collect()
 }
 
+/// The items of the popup `param` of the effect `prim`: a Dropdown Menu
+/// Control's own (`menu_items`, a JSON list written by scripts'
+/// setPropertyParameters and the .aep reader), else the definition's.
+pub(crate) fn popup_items(
+    stage: &Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    param: &EffectParamDef,
+) -> Vec<String> {
+    if def.match_name == "ADBE Dropdown Control"
+        && param.id == 1
+        && let Some(items) = stage
+            .prim(effect)
+            .and_then(|p| bae_motion::query::static_value(&p, "menu_items"))
+        && let Some(items) = items.as_str().and_then(|s| serde_json::from_str(s).ok())
+    {
+        return items;
+    }
+    option_labels(&def.match_name, param)
+}
+
+/// The items of `attr` when it is a popup of the effect `effect` (the
+/// Timeline's dropdown).
+pub(crate) fn popup_of(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<Vec<String>> {
+    let match_name = bae_motion::query::static_value(&stage.prim(effect)?, "match_name")?;
+    let def = global()?.def(match_name.as_str()?)?;
+    let param = def.param(bae_model::effect::param_id(attr)?)?;
+    matches!(param.kind, bae_model::effect::ParamKind::Popup { .. })
+        .then(|| popup_items(stage, effect, &def, param))
+}
+
+/// The match name and definition of the parameter `attr` of the effect
+/// `effect` (`None` for other attributes and prims).
+pub(crate) fn param_of(
+    stage: &Stage,
+    effect: &PrimPath,
+    attr: &str,
+) -> Option<(String, EffectParamDef)> {
+    let match_name = bae_motion::query::static_value(&stage.prim(effect)?, "match_name")?;
+    let match_name = match_name.as_str()?.to_owned();
+    let def = global()?.def(&match_name)?;
+    let param = def.param(bae_model::effect::param_id(attr)?)?.clone();
+    Some((match_name, param))
+}
+
+/// A slider's range in Effect Controls: the instance's own (Edit Value…),
+/// else the definition's. `None` for other parameters.
+pub(crate) fn slider_range(
+    stage: &Stage,
+    effect: &PrimPath,
+    param: &EffectParamDef,
+) -> Option<[f64; 2]> {
+    let bae_model::effect::ParamKind::Slider {
+        slider_min,
+        slider_max,
+        ..
+    } = param.kind
+    else {
+        return None;
+    };
+    let own = stage.prim(effect).and_then(|p| {
+        bae_motion::query::static_value(&p, &bae_motion::effect::slider_range_attr(param.id))
+    });
+    Some(match own {
+        Some(bae_model::Value::Vec2(range)) => range,
+        _ => [slider_min, slider_max],
+    })
+}
+
 /// The layer an effect instance belongs to.
 pub(crate) fn layer_of(effect: &PrimPath) -> Option<PrimPath> {
     bae_motion::effect::layer_of_effect(effect)
@@ -257,7 +395,10 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
 #[derive(Clone, Debug)]
 pub(crate) enum EffectDrag {
     Effect(String),
-    Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+    Preset(
+        crate::presets::PresetSource,
+        std::sync::Arc<[bae_motion::effect::PresetEffect]>,
+    ),
     /// Effect instances, in stack order: reordered within their layer, copied
     /// onto another (AE).
     Existing(std::sync::Arc<[PrimPath]>),
@@ -269,7 +410,9 @@ impl EffectDrag {
     pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
         match self {
             EffectDrag::Effect(m) => apply(cx, layers, m),
-            EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+            EffectDrag::Preset(source, effects) => {
+                crate::presets::apply_to_layers(cx, layers, source, effects)
+            }
             EffectDrag::Existing(effects) => {
                 let own: Vec<PrimPath> = effects
                     .iter()
@@ -430,10 +573,9 @@ pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: 
         json!({"layers": layers, "match_name": match_name}),
     );
     // AE brings Effect Controls to the front with the new effect.
-    cx.invoke_with(
-        bae_ui::action::ids::OPEN_PANEL,
-        json!({"id": "effect_controls"}),
-    );
+    if let Some(layer) = layers.first() {
+        open_controls(cx, layer);
+    }
     common::session(cx.resources).lock().last_effect = Some(match_name.to_owned());
 }
 
@@ -455,6 +597,7 @@ pub(crate) fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
 pub(crate) const ACTIONS: &[(&str, &str)] = &[
     (APPLY, "Apply Effect"),
     (LAST_EFFECT, "Last Effect"),
+    (LAST_PRESET, "Apply Recently Used Animation Preset"),
     (REMOVE_ALL, "Remove All"),
 ];
 
@@ -466,6 +609,7 @@ impl ActionHandler for EffectActions {
         vec![
             APPLY.into(),
             LAST_EFFECT.into(),
+            LAST_PRESET.into(),
             REMOVE_ALL.into(),
             lut::BROWSE.into(),
         ]
@@ -493,6 +637,15 @@ impl ActionHandler for EffectActions {
                 if let Some(m) = last {
                     apply(cx, &layers, &m);
                 }
+                true
+            }
+            LAST_PRESET => {
+                let index = inv
+                    .params
+                    .get("index")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                crate::presets::apply_recent(cx, &layers, index as usize);
                 true
             }
             REMOVE_ALL => {

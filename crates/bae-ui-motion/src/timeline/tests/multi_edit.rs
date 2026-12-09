@@ -163,3 +163,64 @@ fn value_drags_are_evaluated_live_and_commit_once() {
         "one undo step"
     );
 }
+
+/// AE: with the current time on one of several selected keyframes of a
+/// property, a typed value goes to all of them and a drag moves each by as
+/// much; unselected keys stay (one undo step).
+#[test]
+fn editing_a_value_changes_every_selected_keyframe_of_the_property() {
+    use crate::common::Edit;
+    let mut h = H::new();
+    h.keys(
+        ROT,
+        &[(0.0, float(0.0)), (1.0, float(10.0)), (2.0, float(20.0))],
+    );
+    let layer = h.layer.clone();
+    let values = |h: &H| -> Vec<f64> {
+        h.spec(ROT)
+            .keyframes
+            .values()
+            .map(|k| k.value.as_f64().unwrap())
+            .collect()
+    };
+    h.session().lock().selected_keys = vec![h.key(ROT, 0.0), h.key(ROT, 2.0)];
+    h.edit(&layer, ROT, Edit::Live(Value::Float(5.0)));
+    let r = h.edit(&layer, ROT, Edit::Commit(Value::Float(5.0)));
+    h.apply(&r);
+    assert_eq!(
+        values(&h),
+        [5.0, 10.0, 25.0],
+        "a drag moves each by as much"
+    );
+    let r = h.edit(&layer, ROT, Edit::Commit(Value::Float(50.0)));
+    h.apply(&r);
+    assert_eq!(
+        values(&h),
+        [50.0, 10.0, 50.0],
+        "a typed value sets them all"
+    );
+    h.undo();
+    assert_eq!(values(&h), [5.0, 10.0, 25.0]);
+}
+
+/// AE: with Timeline ▸ Enable Auto-keyframe on, changing a number keys it
+/// at the current time; off (the default) it sets the value.
+#[test]
+fn auto_keyframe_keys_edited_numbers() {
+    use crate::common::Edit;
+    const OP: &str = "transform:opacity";
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let r = h.edit(&layer, OP, Edit::Commit(Value::Float(60.0)));
+    h.apply(&r);
+    assert!(!h.spec(OP).is_animated(), "off by default");
+    h.session().lock().auto_key = true;
+    let r = h.edit(&layer, OP, Edit::Commit(Value::Float(40.0)));
+    h.apply(&r);
+    let spec = h.spec(OP);
+    assert!(spec.is_animated());
+    assert_eq!(
+        spec.keyframes.get(&Time::ZERO).map(|k| k.value.clone()),
+        Some(Value::Float(40.0))
+    );
+}

@@ -211,3 +211,34 @@ fn alt_and_cmd_click_on_in_out_move_and_stretch_to_the_current_time() {
     assert_eq!(stretched.out_point, Time::from_seconds(2.0) + frame);
     assert_ne!(stretched.stretch, before.stretch);
 }
+
+/// AE: click the current time, type "+20" (frames on) or "300" (3:00), Enter.
+#[test]
+fn clicking_the_current_time_lets_you_type_a_time() {
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let info = query::comp_info(&h.stage, &h.comp).unwrap();
+    let now = |h: &H| h.session().lock().time(&h.comp);
+    let display = pos2(40.0, 12.0);
+    for (typed, want) in [
+        ("+20", info.frame_rate.frame_to_time(20)),
+        ("300", Time::from_seconds(3.0)),
+        ("-1", Time::from_seconds(3.0) - info.frame_duration()),
+    ] {
+        h.click(&mut tl, display, Modifiers::NONE);
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        assert!(
+            h.ctx.memory(|m| m.focused()).is_some(),
+            "the time is a field"
+        );
+        h.frame(&mut tl, vec![Event::Text(typed.into())], Modifiers::NONE);
+        h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+        assert_eq!(now(&h), want, "{typed}");
+    }
+    // Esc leaves the time as it was.
+    h.click(&mut tl, display, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, vec![Event::Text("0".into())], Modifiers::NONE);
+    h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert_eq!(now(&h), Time::from_seconds(3.0) - info.frame_duration());
+}

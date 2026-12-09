@@ -256,7 +256,7 @@
     get comment() { return ""; },
     set comment(v) {},
     remove: function () { H("deleteItem", { path: this._p }); },
-    toJSON: function () { return { item: this._p, name: this.name }; },
+    toJSON: function () { return { item: this._p, name: this._p === "/" ? "Root" : H("nameOf", { path: this._p }) }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
 
@@ -545,6 +545,17 @@
     var pad = function (t) { return [Number(t[0]) || 0, Number(t[1]) || 0, Number(t[2]) || 0]; };
     keyData(this, i);
     editKey(this, i, { spatial_in: pad(inTangent), spatial_out: pad(outTangent === undefined ? inTangent : outTangent) });
+  };
+  // A Dropdown Menu Control's own menu items (`menu_items` on the effect, a
+  // JSON list; Effect Controls shows them).
+  Property.prototype.setPropertyParameters = function (items) {
+    if (this._a !== "param:0001" || !this._parent || this._parent.matchName !== "ADBE Dropdown Control")
+      throw new Error("setPropertyParameters only sets a Dropdown Menu Control's menu");
+    var list = Array.prototype.map.call(items, String);
+    if (!list.length) throw new RangeError("a menu needs at least one item");
+    H("invoke", { id: "attr.set", params: { path: this._p, attr: "menu_items",
+      value: { type: "string", value: JSON.stringify(list) } } });
+    return this;
   };
   Property.prototype.keyLabel = function (i) { return keyData(this, i).label; };
   Property.prototype.setLabelAtKey = function (i, label) { editKey(this, i, { label: Number(label) }); };
@@ -1045,7 +1056,9 @@
     get Masks() { return masksGroup(this); },
     applyPreset: function () { unsupported("Layer.applyPreset"); },
     copyToComp: function () { unsupported("Layer.copyToComp"); },
-    toJSON: function () { return { layer: this._p, name: this.name }; },
+    // A layer moved or deleted later in the script (the completion value of
+    // a precompose script) is reported by path, with a null name.
+    toJSON: function () { return { layer: this._p, name: H("nameOf", { path: this._p }) }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
   // Transform properties directly on the layer (`layer.position`), as AE allows.
