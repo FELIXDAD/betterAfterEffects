@@ -73,6 +73,20 @@ fn key_of(id: &str) -> String {
     )
 }
 
+/// What the scan found and why bundles were left out, for the log: the scan
+/// runs while the app is assembled, before logging starts, so the shell
+/// writes it ([`Discovery::log`]).
+#[derive(Debug)]
+pub struct Discovery(Vec<String>);
+
+impl Discovery {
+    pub fn log(&self) {
+        for line in &self.0 {
+            tracing::info!("{line}");
+        }
+    }
+}
+
 /// Every loaded extension (an app resource).
 #[derive(Debug, Default)]
 pub struct Extensions(pub Vec<Arc<Loaded>>);
@@ -185,20 +199,25 @@ pub fn install(app: &mut AppBuilder) {
         return;
     };
     let debug_mode = debug_mode();
+    let folders = folders(&dirs);
     let found = bae_cep::discover::scan(
-        &folders(&dirs),
+        &folders,
         &Rules {
             host_version: HOST_VERSION,
             debug_mode,
             locale: locale(),
         },
     );
+    let mut discovery = vec![format!(
+        "CEP extension folders {folders:?}, PlayerDebugMode {}",
+        if debug_mode { "on" } else { "off" }
+    )];
     for skipped in &found.skipped {
-        tracing::info!(
+        discovery.push(format!(
             "CEP extension {} is not loaded: {}",
             skipped.folder.display(),
             skipped.reason
-        );
+        ));
     }
     let owner = app.current_owner();
     let panels = app.registry::<PanelKind>();
@@ -235,11 +254,11 @@ pub fn install(app: &mut AppBuilder) {
                 panels_found.push((bundle, trust, extension))
             }
             UiKind::Invisible | UiKind::Custom => {
-                tracing::info!(
+                discovery.push(format!(
                     "CEP extension {} without a window ({})",
                     extension.id,
                     bundle.folder.display()
-                );
+                ));
                 loaded.push(Arc::new(Loaded {
                     key: key_of(&extension.id),
                     bundle,
@@ -285,11 +304,11 @@ pub fn install(app: &mut AppBuilder) {
         panels
             .replace(owner.clone(), key.clone(), Arc::new(kind))
             .expect("valid panel id");
-        tracing::info!(
+        discovery.push(format!(
             "CEP extension {} ({})",
             extension.id,
             bundle.folder.display()
-        );
+        ));
         loaded.push(Arc::new(Loaded {
             key,
             bundle,
@@ -298,6 +317,7 @@ pub fn install(app: &mut AppBuilder) {
         }));
     }
     app.insert_resource(Arc::new(Extensions(loaded)));
+    app.insert_resource(Arc::new(Discovery(discovery)));
     app.insert_resource(frame);
 }
 
@@ -676,16 +696,14 @@ pub const PAGE_ORIGIN: &str = if cfg!(windows) {
 /// answered with CEP's `{err, data}`. Programs' output goes to their page
 /// through the outbox, which the shell empties when woken.
 pub struct HostCalls {
-    prefs: Arc<bae_prefs::PrefsStore>,
     processes: bae_cep::process::Processes,
     outbox: Arc<Mutex<Vec<(PanelId, String)>>>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl HostCalls {
-    pub fn new(prefs: Arc<bae_prefs::PrefsStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         HostCalls {
-            prefs,
             processes: Default::default(),
             outbox: Default::default(),
             wake: Arc::new(wake),
@@ -697,21 +715,12 @@ impl HostCalls {
         std::mem::take(&mut self.outbox.lock().unwrap())
     }
 
-    /// AE's rule for scripts: writing files and running programs need
-    /// Preferences ▸ Scripting & Expressions ▸ Allow Scripts to Write Files
-    /// and Access Network.
-    fn allowed(&self) -> bool {
-        self.prefs
-            .current()
-            .bool("scripting_expressions.allow_scripts_to_write_files")
-    }
-
     /// The answer to `path` (`fs/readFile`, `process/create`,
     /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
     pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         let args: serde_json::Value = serde_json::from_slice(body).unwrap_or(json!({}));
         if let Some(op) = path.strip_prefix("fs/") {
-            return Some(bae_cep::fs::call(op, &args, self.allowed()));
+            return Some(bae_cep::fs::call(op, &args));
         }
         if let Some(op) = path.strip_prefix("process/") {
             return Some(self.process(panel, op, &args));
@@ -800,7 +809,6 @@ impl HostCalls {
                     .write_stdin(pid, args.get("data").and_then(|d| d.as_str()).unwrap_or(""))
                     .is_ok(),
             ),
-            _ if !self.allowed() => json!({ "err": bae_cep::fs::err::CANT_WRITE }),
             "create" => {
                 let list: Vec<String> = args
                     .get("args")
@@ -962,25 +970,21 @@ mod tests {
         assert!(page_file(dir.path(), "/client%201/missing.js").is_none());
     }
 
-    /// `cep.fs` reads always; it writes only with Allow Scripts to Write
-    /// Files and Access Network on. `cep.util` opens web URLs only.
+    /// As in CEP, a page reads and writes files whatever AE's scripting
+    /// preference says (it governs ExtendScript only). `cep.util` opens web
+    /// URLs only.
     #[test]
-    fn host_calls_follow_the_scripting_permission() {
+    fn host_calls_read_and_write_files() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.txt");
         std::fs::write(&file, "hi").unwrap();
-        let prefs = Arc::new(bae_prefs::PrefsStore::default());
-        let host = HostCalls::new(prefs.clone(), || {});
+        let host = HostCalls::new(|| {});
         let panel = PanelId::new("cep.70");
         let body = |v: serde_json::Value| v.to_string().into_bytes();
         let path = file.to_string_lossy().into_owned();
         let read = host.call(&panel, "fs/readFile", &body(json!({ "path": path })));
         assert_eq!(read, Some(json!({"err": 0, "data": "hi"})));
         let write = body(json!({ "path": path, "data": "new" }));
-        assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 6);
-        let mut allowed = prefs.current().as_ref().clone();
-        allowed.set("scripting_expressions.allow_scripts_to_write_files", true);
-        prefs.set(allowed).unwrap();
         assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 0);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         let url = body(json!({ "url": "file:///etc/passwd" }));

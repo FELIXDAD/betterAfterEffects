@@ -573,6 +573,50 @@ pub(crate) fn edge_to_time(
     }
 }
 
+/// How soon the next keypad digit must follow to extend the layer number.
+const LAYER_DIGITS: Duration = Duration::from_millis(600);
+
+/// A keypad digit: layer `digit`, or the number typed so far extended by it.
+fn type_layer_digit(
+    stage: &bae_model::Stage,
+    s: &mut crate::session::Session,
+    comp: &PrimPath,
+    digit: usize,
+    toggle: bool,
+) {
+    let pending = s.layer_number.take().filter(|n| {
+        n.at.elapsed() < LAYER_DIGITS && n.toggle == toggle && n.number * 10 + digit <= 999
+    });
+    let (number, before) = match pending {
+        Some(n) => (n.number * 10 + digit, n.before),
+        None => (digit, s.selected_layers.clone()),
+    };
+    s.layer_number = Some(crate::session::LayerNumber {
+        at: Instant::now(),
+        number,
+        toggle,
+        before: before.clone(),
+    });
+    let Some(layer) = number
+        .checked_sub(1)
+        .and_then(|i| query::comp_layers(stage, comp).get(i).cloned())
+    else {
+        return;
+    };
+    s.selected_layers = if toggle {
+        let mut v = before;
+        match v.iter().position(|x| *x == layer) {
+            Some(i) => {
+                v.remove(i);
+            }
+            None => v.push(layer),
+        }
+        v
+    } else {
+        vec![layer]
+    };
+}
+
 pub(crate) fn set_layer_switch(
     cx: &mut PanelContext<'_>,
     layers: impl serde::Serialize,
@@ -3713,6 +3757,19 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 );
             }
         }
+        // Numpad 0 right after a layer digit is the digit (layer 10, 20 …).
+        ids::PLAY
+            if matches!(
+                inv.params.get("preview").and_then(|v| v.as_str()),
+                Some("numpad0" | "shift_numpad0")
+            ) && s
+                .layer_number
+                .as_ref()
+                .is_some_and(|n| n.at.elapsed() < LAYER_DIGITS && n.number * 10 <= 999) =>
+        {
+            let toggle = inv.params["preview"] == "shift_numpad0";
+            type_layer_digit(stage, &mut s, &info.path, 0, toggle);
+        }
         ids::PLAY => {
             if s.is_playing() {
                 s.stop_preview(&info);
@@ -3861,23 +3918,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
         }
         ids::SELECT_LAYER_N => {
-            let all = query::comp_layers(stage, &info.path);
-            let n = inv
+            let digit = inv
                 .params
                 .get("index")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(1) as usize;
-            if let Some(l) = n.checked_sub(1).and_then(|i| all.get(i)).cloned() {
-                if inv.params.get("toggle").and_then(|v| v.as_bool()) == Some(true) {
-                    if let Some(i) = s.selected_layers.iter().position(|x| *x == l) {
-                        s.selected_layers.remove(i);
-                    } else {
-                        s.selected_layers.push(l);
-                    }
-                } else {
-                    s.selected_layers = vec![l];
-                }
-            }
+            let toggle = inv.params.get("toggle").and_then(|v| v.as_bool()) == Some(true);
+            type_layer_digit(stage, &mut s, &info.path, digit, toggle);
         }
         ids::NUDGE_TIME | ids::NUDGE_KEYS => {
             let frames = inv
@@ -4575,6 +4622,36 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     r.push(reveal_as.to_owned());
                 }
                 s.reveal.insert(l.clone(), Reveal::Attrs(r));
+            }
+        }
+        // AE: with effects, masks or shape items selected, Arrange moves
+        // them within their own stack.
+        ids::ORDER if !content.is_empty() => {
+            let parent = content[0].parent();
+            let siblings = parent
+                .as_ref()
+                .map(|p| stage.children(p))
+                .unwrap_or_default();
+            let moved: Vec<PrimPath> = content
+                .iter()
+                .filter(|c| c.parent() == parent)
+                .cloned()
+                .collect();
+            let first = moved
+                .iter()
+                .filter_map(|c| siblings.iter().position(|x| x == c))
+                .min()
+                .unwrap_or(0);
+            let index = match inv.params.get("to").and_then(|v| v.as_str()) {
+                Some("front") => 0,
+                Some("back") => siblings.len(),
+                Some("backward") => first + 1,
+                _ => first.saturating_sub(1),
+            };
+            if all_effects(&moved) {
+                cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
+            } else {
+                cx.invoke_with("content.reorder", json!({"prims": moved, "index": index}));
             }
         }
         ids::ORDER if !s.selected_layers.is_empty() => {

@@ -692,6 +692,12 @@ impl Panel for PreviewPanel {
                 .on_hover_text(tr(tip))
                 .clicked()
             {
+                // AE: Shift-click the frame buttons steps 10 frames.
+                let mut inv = inv;
+                if inv.id == ids::STEP && ui.input(|i| i.modifiers.shift) {
+                    let step = inv.params["frames"].as_i64().unwrap_or(1);
+                    inv = Invocation::with_params(ids::STEP, json!({"frames": step * 10}));
+                }
                 actions::handle(&inv, cx, &session);
             }
         }

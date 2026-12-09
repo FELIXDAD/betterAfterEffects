@@ -343,6 +343,9 @@ pub struct TimelinePanel {
     /// Each Scale / Size chain drawn (property, attribute, rect), for tests.
     #[cfg(test)]
     pub(crate) last_chains: Vec<(PrimPath, String, Rect)>,
+    /// Closed groups' keyframe summaries (group id, comp times), for tests.
+    #[cfg(test)]
+    pub(crate) last_summary: Vec<(String, Vec<Time>)>,
     /// Where the last frame drew the markers (glyph centres), for tests.
     #[cfg(test)]
     pub(crate) last_markers: Vec<(PrimPath, Pos2)>,
@@ -406,6 +409,35 @@ fn rename_comp(cx: &mut PanelContext<'_>, session: &SharedSession, comp: &PrimPa
         s.rename_item = Some(comp.clone());
     }
     cx.open_panel("project");
+}
+
+/// What the outline group `id` holds.
+fn group_children<'n>(nodes: &'n [Node], id: &str) -> Option<&'n [Node]> {
+    nodes.iter().find_map(|n| match n {
+        Node::Group {
+            id: g, children, ..
+        } if g == id => Some(&children[..]),
+        Node::Group { children, .. } => group_children(children, id),
+        Node::Prop { .. } => None,
+    })
+}
+
+/// Comp times of the keyframes of every property in `nodes`.
+fn key_times(stage: &Stage, nodes: &[Node], out: &mut std::collections::BTreeSet<Time>) {
+    for n in nodes {
+        match n {
+            Node::Group { children, .. } => key_times(stage, children, out),
+            Node::Prop { path, attr, .. } => {
+                if let Some(spec) = query::attr_spec(stage, path, attr) {
+                    out.extend(
+                        spec.keyframes
+                            .keys()
+                            .map(|t| query::to_comp_time(stage, path, *t)),
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn flatten_tree(
@@ -988,20 +1020,11 @@ impl TimelinePanel {
     /// Cmd/Ctrl-click on a twirl (AE): `id` (a layer or a group of `layer`)
     /// and every group under it open, or all close when `id` was open.
     fn toggle_all(&mut self, stage: &Stage, layer: &PrimPath, id: &str) {
-        fn find<'n>(nodes: &'n [props::Node], id: &str) -> Option<&'n [props::Node]> {
-            nodes.iter().find_map(|n| match n {
-                props::Node::Group {
-                    id: g, children, ..
-                } if g == id => Some(&children[..]),
-                props::Node::Group { children, .. } => find(children, id),
-                props::Node::Prop { .. } => None,
-            })
-        }
         let tree = props::layer_tree(stage, layer);
         let children = if id == layer.as_str() {
             Some(&tree[..])
         } else {
-            find(&tree, id)
+            group_children(&tree, id)
         };
         let mut ids: HashSet<String> = HashSet::from([id.to_owned()]);
         if let Some(children) = children {
@@ -1449,6 +1472,7 @@ impl TimelinePanel {
             self.last_in_out.clear();
             self.last_label.clear();
             self.last_chains.clear();
+            self.last_summary.clear();
             self.last_markers.clear();
             self.last_expr.clear();
             self.last_lang.clear();

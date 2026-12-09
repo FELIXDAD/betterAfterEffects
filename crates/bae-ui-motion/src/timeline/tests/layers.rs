@@ -1132,3 +1132,94 @@ fn layers_paste_in_selection_order() {
         .collect();
     assert_eq!(order, ["L4", "L1", "L3", "L2", "L5"]);
 }
+
+/// AE: keypad digits typed quickly select layer 1–999 (numpad 0 then counts
+/// as a digit, not Preview); with Shift they toggle that layer in the
+/// selection held when typing began.
+#[test]
+fn keypad_digits_select_layers_past_nine() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    for _ in 0..11 {
+        h.run("layer.create", json!({"comp": comp, "kind": "null"}));
+    }
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!(layers.len(), 12);
+    let mut tl = h.bars();
+    let digit = |h: &mut H, tl: &mut TimelinePanel, n: u64, toggle: bool| {
+        h.action(
+            tl,
+            Invocation::with_params(ids::SELECT_LAYER_N, json!({"index": n, "toggle": toggle})),
+        );
+    };
+    let zero = |h: &mut H, tl: &mut TimelinePanel, shift: bool| {
+        let preview = if shift { "shift_numpad0" } else { "numpad0" };
+        h.action(
+            tl,
+            Invocation::with_params(ids::PLAY, json!({"preview": preview})),
+        );
+    };
+    let selected = |h: &H| h.session().lock().selected_layers.clone();
+    digit(&mut h, &mut tl, 1, false);
+    assert_eq!(selected(&h), [layers[0].clone()]);
+    digit(&mut h, &mut tl, 2, false);
+    assert_eq!(selected(&h), [layers[11].clone()], "1, 2: layer 12");
+    h.session().lock().layer_number = None;
+    digit(&mut h, &mut tl, 1, false);
+    zero(&mut h, &mut tl, false);
+    assert_eq!(selected(&h), [layers[9].clone()], "1, 0: layer 10");
+    assert!(!h.session().lock().is_playing());
+    // Shift: toggles in the selection held before the digits.
+    h.session().lock().layer_number = None;
+    h.session().lock().selected_layers = vec![layers[2].clone()];
+    digit(&mut h, &mut tl, 1, true);
+    assert_eq!(selected(&h), [layers[2].clone(), layers[0].clone()]);
+    zero(&mut h, &mut tl, true);
+    assert_eq!(selected(&h), [layers[2].clone(), layers[9].clone()]);
+}
+
+/// AE: Arrange (Cmd/Ctrl+Alt+Up/Down, Cmd/Ctrl+]/[) with masks selected moves
+/// the masks, not the layer.
+#[test]
+fn arrange_moves_the_selected_masks() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    for x in [10.0, 40.0, 70.0] {
+        h.run(
+            "mask.create",
+            json!({"layer": solid, "kind": "rect", "position": [x, 10.0], "size": [20.0, 20.0]}),
+        );
+    }
+    let masks = |h: &H| -> Vec<String> {
+        h.stage
+            .children(&solid.child("masks").unwrap())
+            .iter()
+            .map(|m| query::display_name_of(&h.stage, m))
+            .collect()
+    };
+    assert_eq!(masks(&h), ["Mask 1", "Mask 2", "Mask 3"]);
+    let third = h.stage.children(&solid.child("masks").unwrap())[2].clone();
+    let mut tl = h.bars();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_groups = vec![format!("{solid}#{third}")];
+    }
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::ORDER, json!({"to": "forward"})),
+    );
+    h.apply(&r);
+    assert_eq!(masks(&h), ["Mask 1", "Mask 3", "Mask 2"]);
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::ORDER, json!({"to": "front"})),
+    );
+    h.apply(&r);
+    assert_eq!(masks(&h), ["Mask 3", "Mask 1", "Mask 2"]);
+    h.undo();
+    assert_eq!(masks(&h), ["Mask 1", "Mask 3", "Mask 2"]);
+}
