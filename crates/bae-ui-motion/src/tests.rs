@@ -896,8 +896,11 @@ fn motion_menu_tree() -> bae_ui::MenuTree {
     b.add_module(bae_ui::UiModule)
         .add_module(crate::MotionUiModule);
     let mut app = b.build();
-    let tree =
-        bae_ui::menu::build_menus(&app.registry::<bae_ui::MenuItemSpec>().snapshot(), "motion");
+    let tree = bae_ui::menu::build_menus_localized(
+        &app.registry::<bae_ui::MenuItemSpec>().snapshot(),
+        "motion",
+        &|t| t.to_owned(),
+    );
     assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
     tree
 }

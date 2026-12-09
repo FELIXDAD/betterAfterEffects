@@ -2934,7 +2934,7 @@ impl Builder<'_, '_> {
         if effects.is_empty() || canvas.is_empty() || layer.opacity <= 0.0 {
             return Ok(below);
         }
-        if layer.blend_mode.effective() != BlendMode::Normal {
+        if layer.blend_mode != BlendMode::Normal {
             self.warn(format!(
                 "{}: adjustment layers blend in Normal mode for now (`{}`)",
                 layer.path, layer.blend_mode

@@ -460,13 +460,9 @@ pub fn eval(s: &str) -> Option<f64> {
     acc.filter(|v| v.is_finite())
 }
 
-/// Stopwatch toggle that enables keyframing for a property.
-pub fn stopwatch(ui: &mut Ui, on: &mut bool) -> Response {
-    stopwatch_for(ui, on, "")
-}
-
-/// [`stopwatch`] of the property `name` ("Layer “Solid 1” · Position"), so
-/// screen readers tell the stopwatches apart.
+/// Stopwatch toggle that enables keyframing for the property `name`
+/// ("Layer “Solid 1” · Position"), so screen readers tell the stopwatches
+/// apart.
 pub fn stopwatch_for(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
     if resp.clicked() {
@@ -496,12 +492,8 @@ pub enum KeyNav {
     Next,
 }
 
-/// The ◀ ◆ ▶ keyframe navigator shown left of animated properties.
-pub fn keyframe_nav(ui: &mut Ui, has_prev: bool, on_key: bool, has_next: bool) -> Option<KeyNav> {
-    keyframe_nav_for(ui, has_prev, on_key, has_next, "")
-}
-
-/// [`keyframe_nav`] of the property `name` (screen-reader names include it).
+/// The ◀ ◆ ▶ keyframe navigator shown left of the animated property `name`
+/// (screen-reader names include it).
 pub fn keyframe_nav_for(
     ui: &mut Ui,
     has_prev: bool,
