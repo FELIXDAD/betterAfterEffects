@@ -182,3 +182,64 @@ fn ae_presets_turn_layer_styles_on_with_their_values() {
     // BAE has no Pattern Overlay.
     assert_eq!(preset.skipped, ["Pattern Overlay"]);
 }
+
+#[test]
+fn ae_presets_bring_text_animators_with_bae_attributes() {
+    let animator = list(
+        b"tdgp",
+        &[
+            cstr(b"tdmn", "ADBE Text Animator Properties"),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", "ADBE Text Opacity"),
+                    tdbs(0.0),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+            cstr(b"tdmn", "ADBE Text Selectors"),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", "ADBE Text Selector"),
+                    list(
+                        b"tdgp",
+                        &[
+                            cstr(b"tdmn", "ADBE Text Percent End"),
+                            tdbs(50.0),
+                            cstr(b"tdmn", "ADBE Group End"),
+                        ],
+                    ),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+            cstr(b"tdmn", "ADBE Group End"),
+        ],
+    );
+    let bytes = ffx(
+        &[(
+            &[
+                "ADBE Text Properties",
+                "ADBE Text Animators",
+                "ADBE Text Animator",
+            ],
+            "Fade Up",
+        )],
+        &[animator],
+    );
+    let none = |_: &str| -> Option<Arc<EffectDef>> { None };
+    let preset = read_preset(&bytes, &none).unwrap();
+    assert!(preset.skipped.is_empty(), "{:?}", preset.skipped);
+    let [content] = preset.contents.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert_eq!(content.container, "animators");
+    let value =
+        |t: &bae_model::PrimTree, a: &str| t.spec.attrs.get(a).and_then(|s| s.value.clone());
+    assert_eq!(
+        value(&content.tree, "animator:opacity"),
+        Some(Value::Float(0.0))
+    );
+    let selector = &content.tree.children[0].children[0];
+    assert_eq!(value(selector, "end"), Some(Value::Float(50.0)));
+}

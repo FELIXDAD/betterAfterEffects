@@ -3051,3 +3051,66 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
     );
     assert!(err.unwrap_err().contains("unknown effect"));
 }
+
+/// An AE preset's contents: a mask (in fractions of a sourced layer's size)
+/// and a text path naming it. On a text layer the path follows the pasted
+/// mask; a solid takes the mask scaled to its size and has no text path.
+#[test]
+fn preset_contents_paste_into_each_layer_and_references_follow() {
+    use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"size": [200, 100]}));
+    let text = fx.layer(&comp, "text", json!({"text": "Hi"}));
+    let mut spec = PrimSpec::def(PrimType::MASK);
+    spec.attrs.insert(
+        "name".into(),
+        bae_model::AttrSpec::with_value(Value::String("Circle".into())),
+    );
+    let square = BezierPath {
+        vertices: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        in_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[0.0, 0.0]; 4],
+        closed: true,
+        ..Default::default()
+    };
+    spec.attrs.insert(
+        "path".into(),
+        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+    );
+    let mask = PrimTree {
+        name: "Circle".into(),
+        spec,
+        children: Vec::new(),
+    };
+    let preset_mask = p(&format!(
+        "{}/masks/Circle",
+        bae_interop_ae::aep::PRESET_LAYER
+    ));
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid, text],
+            "contents": [{"container": "masks", "tree": mask}],
+            "properties": [{"attr": "text:path", "value": Value::PrimRef(preset_mask)}],
+        }),
+    );
+    let masks = |l: &PrimPath| fx.stage.children(&l.child("masks").unwrap());
+    let [solid_mask] = &masks(&solid)[..] else {
+        panic!("{:?}", masks(&solid))
+    };
+    match fx.value(solid_mask, "path") {
+        Some(Value::Bezier(b)) => assert_eq!(b.vertices[2], [200.0, 100.0]),
+        other => panic!("{other:?}"),
+    }
+    let [text_mask] = &masks(&text)[..] else {
+        panic!("{:?}", masks(&text))
+    };
+    assert_eq!(
+        fx.value(&text, "text:path"),
+        Some(Value::PrimRef(text_mask.clone()))
+    );
+    assert_eq!(fx.value(&solid, "text:path"), None);
+}

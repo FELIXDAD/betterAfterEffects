@@ -39,7 +39,7 @@ mod ffx;
 mod pard;
 use crate::import::{sanitize, unique_name};
 use crate::names;
-pub use ffx::{Ffx, FfxEffect, FfxProperty, is_ffx, read_ffx};
+pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
 pub use pard::is_pseudo;
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
@@ -1423,55 +1423,67 @@ fn text_animators(
             unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
             continue;
         }
-        let display = group_name(a).unwrap_or_else(|| format!("Animator {}", out.len() + 1));
-        let name = unique_name(&sanitize(&display, "animator"), |n| {
-            out.iter().any(|t| t.name == n)
-        });
-        let path = format!("{}/animators/{name}", cx.path);
-        let at = PropContext { path: &path, ..*cx };
-        let mut spec = PrimSpec::def(PrimType::TEXT_ANIMATOR);
-        set(&mut spec, "match_name", Value::String(mn.clone()));
-        set(&mut spec, "name", Value::String(display));
-        set(&mut spec, "enabled", Value::Bool(group_enabled(a)));
-        let mut selectors: Vec<PrimTree> = Vec::new();
-        for (m, c) in items(a) {
-            match m.as_str() {
-                "ADBE Text Animator Properties" if c.is_list(b"tdgp") => {
-                    at.group(c, &[&m], &mut spec, report);
-                }
-                "ADBE Text Selectors" if c.is_list(b"tdgp") => {
-                    for (sm, sel) in items(c) {
-                        let display = group_name(sel).unwrap_or_else(|| sm.clone());
-                        let name = unique_name(&sanitize(&display, "selector"), |n| {
-                            selectors.iter().any(|t| t.name == n)
-                        });
-                        let path = format!("{path}/selectors/{name}");
-                        let mut s = PrimSpec::def(PrimType::TEXT_SELECTOR);
-                        set(&mut s, "match_name", Value::String(sm.clone()));
-                        set(&mut s, "name", Value::String(display));
-                        set(&mut s, "enabled", Value::Bool(group_enabled(sel)));
-                        PropContext { path: &path, ..*cx }.group(sel, &[], &mut s, report);
-                        selectors.push(PrimTree {
-                            name,
-                            spec: s,
-                            children: Vec::new(),
-                        });
-                    }
-                }
-                _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
-            }
-        }
-        let mut children = Vec::new();
-        if !selectors.is_empty() {
-            children.push(container("selectors", selectors));
-        }
-        out.push(PrimTree {
-            name,
-            spec,
-            children,
-        });
+        let animator = text_animator(a, &out, cx, report);
+        out.push(animator);
     }
     out
+}
+
+/// One text animator (`a`: its group) named apart from `taken`.
+fn text_animator(
+    a: &Chunk<'_>,
+    taken: &[PrimTree],
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> PrimTree {
+    let mn = "ADBE Text Animator".to_owned();
+    let display = group_name(a).unwrap_or_else(|| format!("Animator {}", taken.len() + 1));
+    let name = unique_name(&sanitize(&display, "animator"), |n| {
+        taken.iter().any(|t| t.name == n)
+    });
+    let path = format!("{}/animators/{name}", cx.path);
+    let at = PropContext { path: &path, ..*cx };
+    let mut spec = PrimSpec::def(PrimType::TEXT_ANIMATOR);
+    set(&mut spec, "match_name", Value::String(mn.clone()));
+    set(&mut spec, "name", Value::String(display));
+    set(&mut spec, "enabled", Value::Bool(group_enabled(a)));
+    let mut selectors: Vec<PrimTree> = Vec::new();
+    for (m, c) in items(a) {
+        match m.as_str() {
+            "ADBE Text Animator Properties" if c.is_list(b"tdgp") => {
+                at.group(c, &[&m], &mut spec, report);
+            }
+            "ADBE Text Selectors" if c.is_list(b"tdgp") => {
+                for (sm, sel) in items(c) {
+                    let display = group_name(sel).unwrap_or_else(|| sm.clone());
+                    let name = unique_name(&sanitize(&display, "selector"), |n| {
+                        selectors.iter().any(|t| t.name == n)
+                    });
+                    let path = format!("{path}/selectors/{name}");
+                    let mut s = PrimSpec::def(PrimType::TEXT_SELECTOR);
+                    set(&mut s, "match_name", Value::String(sm.clone()));
+                    set(&mut s, "name", Value::String(display));
+                    set(&mut s, "enabled", Value::Bool(group_enabled(sel)));
+                    PropContext { path: &path, ..*cx }.group(sel, &[], &mut s, report);
+                    selectors.push(PrimTree {
+                        name,
+                        spec: s,
+                        children: Vec::new(),
+                    });
+                }
+            }
+            _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
+        }
+    }
+    let mut children = Vec::new();
+    if !selectors.is_empty() {
+        children.push(container("selectors", selectors));
+    }
+    PrimTree {
+        name,
+        spec,
+        children,
+    }
 }
 
 /// Source Text (`btds`): key times in the `tdbs`, the documents (one per key,
@@ -1484,12 +1496,19 @@ fn source_text(
     report: &mut Vec<ReportItem>,
 ) -> Option<AttrSpec> {
     const MN: &str = "ADBE Text Document";
+    let raw = btds.list_child(b"tdbs").map(raw_prop);
+    let mut spec = AttrSpec::default();
+    if let Some(e) = raw.as_ref().and_then(|r| r.expression.clone()) {
+        spec.expression = Some(Expression::new(e));
+    }
     let (docs, notes) = match btds
         .list_child(b"btdk")
         .ok_or("no text data")
         .and_then(|b| crate::aep_text::documents(b.data))
     {
         Ok(d) => d,
+        // An animation preset's Source Text may be its expression alone.
+        Err("no text document") if spec.expression.is_some() => return Some(spec),
         Err(_) => {
             unsupported(report, path, Some(MN), NOT_READ_YET);
             return None;
@@ -1497,11 +1516,6 @@ fn source_text(
     };
     for what in notes {
         unsupported(report, path, Some(what), NOT_READ_YET);
-    }
-    let raw = btds.list_child(b"tdbs").map(raw_prop);
-    let mut spec = AttrSpec::default();
-    if let Some(e) = raw.as_ref().and_then(|r| r.expression.clone()) {
-        spec.expression = Some(Expression::new(e));
     }
     let keys = raw.as_ref().and_then(|r| r.keys);
     let count = keys.map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
@@ -1899,102 +1913,116 @@ fn shape_contents(
 ) -> Vec<PrimTree> {
     let mut out: Vec<PrimTree> = Vec::new();
     for (mn, c) in items(group) {
-        let operator = mn.strip_prefix("ADBE Vector Filter - ");
-        let ty = match mn.as_str() {
-            "ADBE Vector Group" => PrimType::SHAPE_GROUP,
-            "ADBE Vector Shape - Group" => PrimType::PATH,
-            "ADBE Vector Shape - Rect" => PrimType::RECT,
-            "ADBE Vector Shape - Ellipse" => PrimType::ELLIPSE,
-            "ADBE Vector Shape - Star" => PrimType::STAR,
-            "ADBE Vector Graphic - Fill" => PrimType::FILL,
-            "ADBE Vector Graphic - Stroke" => PrimType::STROKE,
-            "ADBE Vector Graphic - G-Fill" => PrimType::GRADIENT_FILL,
-            "ADBE Vector Graphic - G-Stroke" => PrimType::GRADIENT_STROKE,
-            _ if operator.is_some() => PrimType::SHAPE_OPERATOR,
-            _ => {
-                unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
-                continue;
-            }
-        };
-        if !c.is_list(b"tdgp") {
-            unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
-            continue;
+        if let Some(item) = shape_item(&mn, c, &out, cx, report) {
+            out.push(item);
         }
-        let display = group_name(c).unwrap_or_else(|| mn.clone());
-        let name = unique_name(&sanitize(&display, "item"), |n| {
-            out.iter().any(|t| t.name == n)
-        });
-        let path = format!("{}/contents/{name}", cx.path);
-        let at = PropContext { path: &path, ..*cx };
-        let mut spec = PrimSpec::def(ty);
-        set(&mut spec, "match_name", Value::String(mn.clone()));
-        set(&mut spec, "name", Value::String(display));
-        set(&mut spec, "enabled", Value::Bool(group_enabled(c)));
-        if let Some(op) = operator {
-            let token = SHAPE_OPERATORS
-                .iter()
-                .find(|(m, _)| *m == op)
-                .map_or(mn.as_str(), |(_, t)| t);
-            set(&mut spec, "operator", Value::Enum(token.into()));
-        }
-        let mut children = Vec::new();
-        for (m, p) in items(c) {
-            match m.as_str() {
-                "ADBE Vectors Group" if p.is_list(b"tdgp") => {
-                    let inner = shape_contents(p, &at, report);
-                    if !inner.is_empty() {
-                        children.push(container("contents", inner));
-                    }
-                }
-                // Paths in shape layers are in the layer's pixels.
-                "ADBE Vector Shape" if p.is_list(b"om-s") => {
-                    let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
-                    if let Some(a) = a {
-                        spec.attrs.insert(names::encode_names(&[&m]), a);
-                    }
-                }
-                "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
-                    if let Some((a, stops, opacity)) =
-                        gradient_colors(p, cx.clock, cx.layer, &path, report)
-                    {
-                        spec.attrs.insert(names::encode_names(&[&m]), a);
-                        set(
-                            &mut spec,
-                            crate::export::GRAD_STOPS,
-                            Value::Int(stops as i64),
-                        );
-                        if opacity > 0 {
-                            set(
-                                &mut spec,
-                                crate::export::GRAD_OPACITY_STOPS,
-                                Value::Int(opacity as i64),
-                            );
-                        }
-                    }
-                }
-                _ if p.is_list(b"tdbs") => {
-                    if unlinked(p) {
-                        set(
-                            &mut spec,
-                            &format!("{}{UNLINKED}", names::encode_names(&[&m])),
-                            Value::Bool(true),
-                        );
-                    }
-                    if let Some(a) = at.plain(&m, p, report) {
-                        spec.attrs.insert(names::encode_names(&[&m]), a);
-                    }
-                }
-                _ if p.is_list(b"tdgp") => at.group(p, &[&m], &mut spec, report),
-                _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
-            }
-        }
-        out.push(PrimTree {
-            name,
-            spec,
-            children,
-        });
     }
     out
+}
+
+/// One shape item (group, path, fill, operator …) named apart from `taken`.
+fn shape_item(
+    mn: &str,
+    c: &Chunk<'_>,
+    taken: &[PrimTree],
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> Option<PrimTree> {
+    let mn = mn.to_owned();
+    let operator = mn.strip_prefix("ADBE Vector Filter - ");
+    let ty = match mn.as_str() {
+        "ADBE Vector Group" => PrimType::SHAPE_GROUP,
+        "ADBE Vector Shape - Group" => PrimType::PATH,
+        "ADBE Vector Shape - Rect" => PrimType::RECT,
+        "ADBE Vector Shape - Ellipse" => PrimType::ELLIPSE,
+        "ADBE Vector Shape - Star" => PrimType::STAR,
+        "ADBE Vector Graphic - Fill" => PrimType::FILL,
+        "ADBE Vector Graphic - Stroke" => PrimType::STROKE,
+        "ADBE Vector Graphic - G-Fill" => PrimType::GRADIENT_FILL,
+        "ADBE Vector Graphic - G-Stroke" => PrimType::GRADIENT_STROKE,
+        _ if operator.is_some() => PrimType::SHAPE_OPERATOR,
+        _ => {
+            unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
+            return None;
+        }
+    };
+    if !c.is_list(b"tdgp") {
+        unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
+        return None;
+    }
+    let display = group_name(c).unwrap_or_else(|| mn.clone());
+    let name = unique_name(&sanitize(&display, "item"), |n| {
+        taken.iter().any(|t| t.name == n)
+    });
+    let path = format!("{}/contents/{name}", cx.path);
+    let at = PropContext { path: &path, ..*cx };
+    let mut spec = PrimSpec::def(ty);
+    set(&mut spec, "match_name", Value::String(mn.clone()));
+    set(&mut spec, "name", Value::String(display));
+    set(&mut spec, "enabled", Value::Bool(group_enabled(c)));
+    if let Some(op) = operator {
+        let token = SHAPE_OPERATORS
+            .iter()
+            .find(|(m, _)| *m == op)
+            .map_or(mn.as_str(), |(_, t)| t);
+        set(&mut spec, "operator", Value::Enum(token.into()));
+    }
+    let mut children = Vec::new();
+    for (m, p) in items(c) {
+        match m.as_str() {
+            "ADBE Vectors Group" if p.is_list(b"tdgp") => {
+                let inner = shape_contents(p, &at, report);
+                if !inner.is_empty() {
+                    children.push(container("contents", inner));
+                }
+            }
+            // Paths in shape layers are in the layer's pixels.
+            "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
+                if let Some(a) = a {
+                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                }
+            }
+            "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
+                if let Some((a, stops, opacity)) =
+                    gradient_colors(p, cx.clock, cx.layer, &path, report)
+                {
+                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                    set(
+                        &mut spec,
+                        crate::export::GRAD_STOPS,
+                        Value::Int(stops as i64),
+                    );
+                    if opacity > 0 {
+                        set(
+                            &mut spec,
+                            crate::export::GRAD_OPACITY_STOPS,
+                            Value::Int(opacity as i64),
+                        );
+                    }
+                }
+            }
+            _ if p.is_list(b"tdbs") => {
+                if unlinked(p) {
+                    set(
+                        &mut spec,
+                        &format!("{}{UNLINKED}", names::encode_names(&[&m])),
+                        Value::Bool(true),
+                    );
+                }
+                if let Some(a) = at.plain(&m, p, report) {
+                    spec.attrs.insert(names::encode_names(&[&m]), a);
+                }
+            }
+            _ if p.is_list(b"tdgp") => at.group(p, &[&m], &mut spec, report),
+            _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
+        }
+    }
+    Some(PrimTree {
+        name,
+        spec,
+        children,
+    })
 }
 
 // ---------------------------------------------------------------- masks
@@ -2030,51 +2058,80 @@ fn masks(
         if c.is(b"mkif") {
             info = Some(c.data);
         } else if c.is_list(b"tdgp") {
-            let mkif = Fields(info.take().unwrap_or(&[]));
-            let index = out.len() + 1;
-            let display = c
-                .child(b"tdsn")
-                .and_then(|n| nested_utf8(n.data))
-                .filter(|n| !n.is_empty() && n != "-_0_/-")
-                .unwrap_or_else(|| format!("Mask {index}"));
-            let name = unique_name(&sanitize(&display, "mask"), |n| {
-                out.iter().any(|t| t.name == n)
-            });
-            let path = format!("{layer_path}/masks/{name}");
-            let mut spec = PrimSpec::def(PrimType::MASK);
-            let s = &mut spec;
-            set(s, "match_name", Value::String("ADBE Mask Atom".into()));
-            set(s, "name", Value::String(display));
-            if let Some(m) = mkif.u32(4).and_then(|m| MASK_MODES.get(m as usize)) {
-                set(s, "mode", Value::Enum((*m).into()));
+            let (tree, id) = mask(
+                c,
+                info.take().unwrap_or(&[]),
+                &out,
+                units,
+                clock,
+                layer,
+                layer_path,
+                report,
+            );
+            if let Some(id) = id {
+                ids.push((id, tree.name.clone()));
             }
-            set(s, "inverted", Value::Bool(mkif.u8(0).unwrap_or(0) != 0));
-            set(s, "locked", Value::Bool(mkif.u8(1).unwrap_or(0) != 0));
-            if let Some(b) = mkif
-                .u8(2)
-                .and_then(|b| MASK_MOTION_BLUR.get(usize::from(b)))
-            {
-                set(s, "ae:maskMotionBlur", Value::Enum((*b).into()));
-            }
-            if let Some(f) = mkif.u8(3).and_then(|f| MASK_FALLOFF.get(usize::from(f))) {
-                set(s, "ae:maskFeatherFalloff", Value::Enum((*f).into()));
-            }
-            if let (Some(r), Some(g), Some(b)) = (mkif.u8(45), mkif.u8(46), mkif.u8(47)) {
-                let c = |v: u8| f64::from(v) / 255.0;
-                set(s, "color", Value::Color([c(r), c(g), c(b), 1.0]));
-            }
-            mask_properties(c, s, units, clock, layer, &path, report);
-            if let Some(id) = mkif.u32(8) {
-                ids.push((id, name.clone()));
-            }
-            out.push(PrimTree {
-                name,
-                spec,
-                children: Vec::new(),
-            });
+            out.push(tree);
         }
     }
     (out, ids)
+}
+
+/// One mask (its group and the `mkif` before it) named apart from `taken`,
+/// and its id.
+#[allow(clippy::too_many_arguments)]
+fn mask(
+    c: &Chunk<'_>,
+    info: &[u8],
+    taken: &[PrimTree],
+    units: (f64, f64),
+    clock: &Clock,
+    layer: &LayerInfo,
+    layer_path: &str,
+    report: &mut Vec<ReportItem>,
+) -> (PrimTree, Option<u32>) {
+    let mkif = Fields(info);
+    let index = taken.len() + 1;
+    let display = c
+        .child(b"tdsn")
+        .and_then(|n| nested_utf8(n.data))
+        .filter(|n| !n.is_empty() && n != "-_0_/-")
+        .unwrap_or_else(|| format!("Mask {index}"));
+    let name = unique_name(&sanitize(&display, "mask"), |n| {
+        taken.iter().any(|t| t.name == n)
+    });
+    let path = format!("{layer_path}/masks/{name}");
+    let mut spec = PrimSpec::def(PrimType::MASK);
+    let s = &mut spec;
+    set(s, "match_name", Value::String("ADBE Mask Atom".into()));
+    set(s, "name", Value::String(display));
+    if let Some(m) = mkif.u32(4).and_then(|m| MASK_MODES.get(m as usize)) {
+        set(s, "mode", Value::Enum((*m).into()));
+    }
+    set(s, "inverted", Value::Bool(mkif.u8(0).unwrap_or(0) != 0));
+    set(s, "locked", Value::Bool(mkif.u8(1).unwrap_or(0) != 0));
+    if let Some(b) = mkif
+        .u8(2)
+        .and_then(|b| MASK_MOTION_BLUR.get(usize::from(b)))
+    {
+        set(s, "ae:maskMotionBlur", Value::Enum((*b).into()));
+    }
+    if let Some(f) = mkif.u8(3).and_then(|f| MASK_FALLOFF.get(usize::from(f))) {
+        set(s, "ae:maskFeatherFalloff", Value::Enum((*f).into()));
+    }
+    if let (Some(r), Some(g), Some(b)) = (mkif.u8(45), mkif.u8(46), mkif.u8(47)) {
+        let c = |v: u8| f64::from(v) / 255.0;
+        set(s, "color", Value::Color([c(r), c(g), c(b), 1.0]));
+    }
+    mask_properties(c, s, units, clock, layer, &path, report);
+    (
+        PrimTree {
+            name,
+            spec,
+            children: Vec::new(),
+        },
+        mkif.u32(8),
+    )
 }
 
 /// A mask's Shape, Feather, Opacity and Expansion.

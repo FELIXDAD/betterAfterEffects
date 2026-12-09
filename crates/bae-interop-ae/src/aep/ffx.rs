@@ -6,19 +6,22 @@
 //! property (`tdbs`), a group (`tdgp`; a mask's is preceded by `mkif`) or
 //! text (`btds` + `btgu`).
 //!
-//! Read so far: effects (values, keys, expressions; pseudo effects with
-//! their definitions), the layer's own properties BAE has (Transform …) and
-//! Photoshop layer styles (their static values). Everything else is listed
-//! in [`Ffx::skipped`].
+//! Read: effects (values, keys, expressions; pseudo effects with their
+//! definitions), the layer's properties (Transform, Source Text, text
+//! options …; those BAE does not use yet kept as AE data and listed in
+//! [`Ffx::unused`]), layer contents (masks, shape items, text animators, as
+//! the .aep reader reads them) and Photoshop layer styles (their static
+//! values). What is not read is listed in [`Ffx::skipped`].
 
 use std::collections::{BTreeMap, HashMap};
 
 use bae_model::layer_styles::{self, Control};
-use bae_model::{AttrSpec, EffectDef, Value};
+use bae_model::{AttrSpec, EffectDef, PrimTree, Value};
 
 use super::{
-    Chunk, Clock, Effects, Fields, LayerFlags, LayerInfo, PERCENT_AS_FRACTION, ReportItem, items,
-    param_types, pard, parse_chunks, raw_prop,
+    Chunk, Clock, Effects, Fields, LayerFlags, LayerInfo, PERCENT_AS_FRACTION, PropContext,
+    ReportItem, UNLINKED, items, mask, masks, param_types, pard, parse_chunks, raw_prop,
+    shape_contents, shape_item, source_text, text_animator, text_animators,
 };
 use crate::Error;
 use crate::names::Segment;
@@ -29,8 +32,26 @@ pub struct Ffx {
     pub effects: Vec<FfxEffect>,
     pub properties: Vec<FfxProperty>,
     pub styles: Vec<FfxStyle>,
+    pub contents: Vec<FfxContent>,
     /// Parts not read yet, by their names in the preset.
     pub skipped: Vec<String>,
+    /// Layer properties read but not used by BAE yet (kept as AE data), by
+    /// their AE matchNames.
+    pub unused: Vec<String>,
+    /// The masks' ids and names (a text path names its mask by id).
+    mask_ids: Vec<(u32, String)>,
+    /// Text paths, by their mask's id, until every mask is read.
+    text_paths: Vec<(Vec<String>, u32)>,
+}
+
+/// Layer contents a preset adds (masks, shape items, text animators), with
+/// BAE's attributes. Mask paths are as AE keeps them: fractions of a
+/// sourced layer's size, pixels on text and shape layers.
+#[derive(Clone, Debug)]
+pub struct FfxContent {
+    /// The layer's folder they go in: `masks`, `contents` or `animators`.
+    pub container: &'static str,
+    pub tree: PrimTree,
 }
 
 /// An effect of a preset.
@@ -102,7 +123,9 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         });
     // The targets, then their parts in the same order.
     let mut targets: Vec<(Vec<String>, String)> = Vec::new();
-    let mut parts: Vec<&Chunk<'_>> = Vec::new();
+    // Each part, with the `mkif` before it (a mask's settings).
+    let mut parts: Vec<(&Chunk<'_>, &[u8])> = Vec::new();
+    let mut mkif: &[u8] = &[];
     let mut ended = false;
     for c in &besc.children {
         if c.is_list(b"tdsp") {
@@ -125,10 +148,11 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
             if let Some(t) = targets.last_mut() {
                 t.1 = pard::text(c.data);
             }
+        } else if ended && c.is(b"mkif") {
+            mkif = c.data;
         } else if ended && c.list.is_some() && !c.is_list(b"btgu") {
-            // `btgu` belongs to the text before it; `mkif` (a leaf) to the
-            // mask group after it.
-            parts.push(c);
+            // `btgu` belongs to the text before it.
+            parts.push((c, std::mem::take(&mut mkif)));
         }
     }
     let layer = LayerInfo {
@@ -152,94 +176,311 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     };
     let mut out = Ffx::default();
     let mut report = Vec::new();
-    for ((path, name), part) in targets.iter().zip(parts) {
-        let shown = if name.is_empty() {
-            path.join(" > ")
-        } else {
-            name.clone()
-        };
-        match (path.as_slice(), part.list.as_ref()) {
-            ([parade, mn], Some(b"sspc")) if parade == "ADBE Effect Parade" => {
-                let mut types = HashMap::new();
-                param_types(std::slice::from_ref(part), &mut types);
-                let definition = if pard::is_pseudo(mn) {
-                    pard::definition(mn, part)
-                } else {
-                    None
-                };
-                let none = HashMap::new();
-                let fx = Effects {
-                    types: &types,
-                    defs: &none,
-                    layer_path: "",
-                    size: [1.0; 3],
-                    layer_ref: &|_| None,
-                    clock: &clock,
-                    layer: &layer,
-                };
-                let tree = fx.effect(mn, part, &[], &mut report);
-                let instance = tree
-                    .spec
-                    .attrs
-                    .get("name")
-                    .and_then(|a| a.value.as_ref())
-                    .and_then(|v| v.as_str())
-                    .map(str::to_owned);
-                let params = tree
-                    .spec
-                    .attrs
-                    .into_iter()
-                    .filter(|(k, _)| k.starts_with("param:"))
-                    .collect();
-                out.effects.push(FfxEffect {
-                    match_name: mn.clone(),
-                    name: if name.is_empty() {
-                        instance.unwrap_or_else(|| mn.clone())
-                    } else {
-                        name.clone()
-                    },
-                    definition,
-                    params,
-                });
-            }
-            (_, Some(b"tdbs")) if !path.is_empty() => {
-                let mn = path.last().expect("not empty");
-                let units = if PERCENT_AS_FRACTION.contains(&mn.as_str()) {
-                    [100.0; 3]
-                } else {
-                    [1.0; 3]
-                };
-                let segments: Vec<Segment> = path
-                    .iter()
-                    .map(|m| Segment {
-                        match_name: m.clone(),
-                        occurrence: 1,
-                    })
-                    .collect();
-                let mapped = crate::mapping::property("Layer", &segments).and_then(|m| {
-                    let spec =
-                        raw_prop(part).into_attr(mn, units, &clock, &layer, &mut report, "")?;
-                    Some((m.attr, crate::import::convert(&spec, m.conv)?))
-                });
-                match mapped {
-                    Some((attr, spec)) => out.properties.push(FfxProperty {
-                        path: path.clone(),
-                        attr: attr.to_owned(),
-                        spec,
-                    }),
-                    None => out.skipped.push(shown),
-                }
-            }
-            ([styles, group], Some(b"tdgp")) if styles == "ADBE Layer Styles" => {
-                match style(group, part, &clock, &layer, &mut report) {
-                    Some(style) => out.styles.push(style),
-                    None => out.skipped.push(shown),
-                }
-            }
-            _ => out.skipped.push(shown),
+    let cx = PropContext {
+        clock: &clock,
+        layer: &layer,
+        path: LAYER,
+    };
+    for ((path, name), (part, mkif)) in targets.iter().zip(parts) {
+        let at: Vec<&str> = path.iter().map(String::as_str).collect();
+        if !read_part(&mut out, &at, name, part, mkif, &cx, &mut report) {
+            out.skipped.push(if name.is_empty() {
+                path.join(" > ")
+            } else {
+                name.clone()
+            });
+        }
+    }
+    // A text path naming a mask the preset does not have names one of the
+    // layer it was saved from: another layer has none with its id, so AE
+    // sets no path.
+    for (path, id) in std::mem::take(&mut out.text_paths) {
+        if let Some((_, mask)) = out.mask_ids.iter().find(|(i, _)| *i == id) {
+            let target = bae_model::PrimPath::new(&format!("{LAYER}/masks/{mask}"))
+                .map_err(|e| error(&e.to_string()))?;
+            out.properties.push(FfxProperty {
+                path,
+                attr: "text:path".into(),
+                spec: AttrSpec::with_value(Value::PrimRef(target)),
+            });
         }
     }
     Ok(out)
+}
+
+/// The layer a preset's paths start from: references between its parts
+/// (a text path's mask) point under it, and applying a preset moves them to
+/// where the parts went.
+pub const PRESET_LAYER: &str = "/comps/preset/layers/preset";
+const LAYER: &str = PRESET_LAYER;
+
+/// Reads one part of a preset, at `path` (AE's matchNames from the layer,
+/// `name` its name in the preset), into `out`; false when BAE cannot read
+/// it.
+fn read_part(
+    out: &mut Ffx,
+    path: &[&str],
+    name: &str,
+    part: &Chunk<'_>,
+    mkif: &[u8],
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> bool {
+    let taken = |out: &Ffx, container: &str| -> Vec<PrimTree> {
+        out.contents
+            .iter()
+            .filter(|c| c.container == container)
+            .map(|c| c.tree.clone())
+            .collect()
+    };
+    let add = |out: &mut Ffx, container: &'static str, tree: PrimTree| {
+        out.contents.push(FfxContent {
+            container,
+            tree: bae_tree(tree),
+        });
+    };
+    match (path, part.list.as_ref()) {
+        (["ADBE Effect Parade", mn], Some(b"sspc")) => {
+            out.effects.push(effect(mn, name, part, cx, report));
+            true
+        }
+        (["ADBE Mask Parade", "ADBE Mask Atom"], Some(b"tdgp")) => {
+            let (tree, id) = mask(
+                part,
+                mkif,
+                &taken(out, "masks"),
+                (1.0, 1.0),
+                cx.clock,
+                cx.layer,
+                LAYER,
+                report,
+            );
+            if let Some(id) = id {
+                out.mask_ids.push((id, tree.name.clone()));
+            }
+            add(out, "masks", tree);
+            true
+        }
+        (["ADBE Mask Parade"], Some(b"tdgp")) => {
+            let (trees, ids) = masks(part, (1.0, 1.0), cx.clock, cx.layer, LAYER, report);
+            out.mask_ids.extend(ids);
+            for tree in trees {
+                add(out, "masks", tree);
+            }
+            true
+        }
+        (["ADBE Root Vectors Group"], Some(b"tdgp")) => {
+            for tree in shape_contents(part, cx, report) {
+                add(out, "contents", tree);
+            }
+            true
+        }
+        (["ADBE Root Vectors Group", mn], Some(b"tdgp")) => {
+            match shape_item(mn, part, &taken(out, "contents"), cx, report) {
+                Some(tree) => {
+                    add(out, "contents", tree);
+                    true
+                }
+                None => false,
+            }
+        }
+        (
+            [
+                "ADBE Text Properties",
+                "ADBE Text Animators",
+                "ADBE Text Animator",
+            ],
+            Some(b"tdgp"),
+        ) => {
+            let tree = text_animator(part, &taken(out, "animators"), cx, report);
+            add(out, "animators", tree);
+            true
+        }
+        (["ADBE Text Properties", "ADBE Text Animators"], Some(b"tdgp")) => {
+            for tree in text_animators(part, cx, report) {
+                add(out, "animators", tree);
+            }
+            true
+        }
+        (["ADBE Text Properties", "ADBE Text Document"], Some(b"btds")) => {
+            match source_text(part, cx.clock, cx.layer, LAYER, report) {
+                Some(spec) => property(out, path, spec),
+                None => false,
+            }
+        }
+        // A text path: a mask of the preset, by its id (0: none).
+        ([.., "ADBE Text Path"], Some(b"tdbs")) => {
+            let id = part
+                .child(b"tdli")
+                .and_then(|t| Fields(t.data).u32(0))
+                .unwrap_or(0);
+            if id != 0 {
+                let path = path.iter().map(|m| (*m).to_owned()).collect();
+                out.text_paths.push((path, id));
+            }
+            true
+        }
+        ([styles, group], Some(b"tdgp")) if *styles == "ADBE Layer Styles" => {
+            match style(group, part, cx.clock, cx.layer, report) {
+                Some(style) => {
+                    out.styles.push(style);
+                    true
+                }
+                None => false,
+            }
+        }
+        // `otst`: Orientation.
+        ([.., mn], Some(b"tdbs" | b"otst")) => {
+            let units = if PERCENT_AS_FRACTION.contains(mn) {
+                [100.0; 3]
+            } else {
+                [1.0; 3]
+            };
+            match raw_prop(part).into_attr(mn, units, cx.clock, cx.layer, report, LAYER) {
+                Some(spec) => property(out, path, spec),
+                None => false,
+            }
+        }
+        // A group of them (Transform, the Effects, text options …): each
+        // member, read as if it were a part of its own.
+        ([_, ..], Some(b"tdgp")) => {
+            let mut all = true;
+            for (mn, c) in items(part) {
+                let mut at = path.to_vec();
+                at.push(&mn);
+                all &= read_part(out, &at, "", c, &[], cx, report);
+            }
+            all
+        }
+        _ => false,
+    }
+}
+
+/// A layer property at `path`: as BAE's attribute, else kept as AE data
+/// (listed in [`Ffx::unused`]), as the .aep importer keeps it.
+fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
+    let segments: Vec<Segment> = path
+        .iter()
+        .map(|m| Segment {
+            match_name: (*m).to_owned(),
+            occurrence: 1,
+        })
+        .collect();
+    let mapped = crate::mapping::property("Layer", &segments)
+        .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m.conv)?)));
+    let (attr, spec) = mapped.unwrap_or_else(|| {
+        out.unused
+            .push((*path.last().expect("a property")).to_owned());
+        (crate::names::encode_names(path), spec)
+    });
+    out.properties.push(FfxProperty {
+        path: path.iter().map(|m| (*m).to_owned()).collect(),
+        attr,
+        spec,
+    });
+    true
+}
+
+/// A tree the .aep reader made (AE's names) with BAE's attributes, as the
+/// importer maps them; text animator properties AE lists but nobody added
+/// are left out.
+fn bae_tree(mut tree: PrimTree) -> PrimTree {
+    let ty = tree
+        .spec
+        .prim_type
+        .as_ref()
+        .map(|t| t.as_str().to_owned())
+        .unwrap_or_default();
+    for (name, a) in std::mem::take(&mut tree.spec.attrs) {
+        if let Some(m) = name
+            .strip_suffix(UNLINKED)
+            .and_then(crate::names::decode)
+            .and_then(|path| crate::mapping::property(&ty, &path))
+        {
+            tree.spec.attrs.insert(format!("{}_unlinked", m.attr), a);
+            continue;
+        }
+        if let Some(m) = crate::mapping::setting(&ty, &name) {
+            match a.value.as_ref().and_then(|v| m.import(v)) {
+                Some(v) => tree
+                    .spec
+                    .attrs
+                    .insert(m.attr.to_owned(), AttrSpec::with_value(v)),
+                None => tree.spec.attrs.insert(name, a),
+            };
+            continue;
+        }
+        let Some(m) =
+            crate::names::decode(&name).and_then(|path| crate::mapping::property(&ty, &path))
+        else {
+            tree.spec.attrs.insert(name, a);
+            continue;
+        };
+        // AE lists every animator property, added or not.
+        if ty == "TextAnimator"
+            && !crate::import::is_authored(&a)
+            && crate::import::is_animator_default(m.attr, &a)
+        {
+            continue;
+        }
+        match crate::import::convert(&a, m.conv) {
+            Some(b) => tree.spec.attrs.insert(m.attr.to_owned(), b),
+            None => tree.spec.attrs.insert(name, a),
+        };
+    }
+    tree.children = tree.children.into_iter().map(bae_tree).collect();
+    tree
+}
+
+/// An effect (`sspc`) of a preset; `name` its name in the preset, if any.
+fn effect(
+    mn: &str,
+    name: &str,
+    part: &Chunk<'_>,
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> FfxEffect {
+    let mut types = HashMap::new();
+    param_types(std::slice::from_ref(part), &mut types);
+    let definition = if pard::is_pseudo(mn) {
+        pard::definition(mn, part)
+    } else {
+        None
+    };
+    let none = HashMap::new();
+    let fx = Effects {
+        types: &types,
+        defs: &none,
+        layer_path: "",
+        size: [1.0; 3],
+        layer_ref: &|_| None,
+        clock: cx.clock,
+        layer: cx.layer,
+    };
+    let tree = fx.effect(mn, part, &[], report);
+    let instance = tree
+        .spec
+        .attrs
+        .get("name")
+        .and_then(|a| a.value.as_ref())
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    let params = tree
+        .spec
+        .attrs
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("param:"))
+        .collect();
+    FfxEffect {
+        match_name: mn.to_owned(),
+        name: if name.is_empty() {
+            instance.unwrap_or_else(|| mn.to_owned())
+        } else {
+            name.to_owned()
+        },
+        definition,
+        params,
+    }
 }
 
 /// A style group (`dropShadow/enabled`) as BAE's style and its values; `None`
@@ -345,12 +586,12 @@ mod tests {
             &[
                 (&["ADBE Effect Parade", mn], "Look"),
                 (&["ADBE Transform Group", "ADBE Rotate Z"], "Rotation"),
-                (&["ADBE Text Properties"], "Text"),
+                (&["ADBE Mystery Group"], "Mystery"),
             ],
             &[
                 sspc(mn, "My Controls", &values),
                 tdbs(45.0, None),
-                list(b"tdgp", &[]),
+                list(b"Odd!", &[]),
             ],
         );
         assert!(is_ffx(&bytes));
@@ -378,7 +619,7 @@ mod tests {
         };
         assert_eq!(rotation.attr, "transform:rotation");
         assert_eq!(rotation.spec.value, Some(Value::Float(45.0)));
-        assert_eq!(ffx.skipped, ["Text"]);
+        assert_eq!(ffx.skipped, ["Mystery"]);
     }
 
     #[test]
