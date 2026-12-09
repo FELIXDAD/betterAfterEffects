@@ -73,16 +73,6 @@ pub mod lens {
         dim / (2.0 * (degrees.to_radians() / 2.0).tan())
     }
 
-    /// Pixels to film units (mm when `film` is in mm).
-    pub fn to_film(px: f64, film: f64, dim: f64) -> f64 {
-        px * film / dim
-    }
-
-    /// Film units to pixels.
-    pub fn from_film(v: f64, film: f64, dim: f64) -> f64 {
-        v * dim / film
-    }
-
     /// F-stop of an aperture (px) at a focal length (mm). AE measures the
     /// aperture in millimeters at 72 pixels per inch, not on the film: its
     /// default 25.31 px aperture is 8.93 mm, f/5.6 at 50 mm.

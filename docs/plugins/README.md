@@ -24,6 +24,7 @@ BAE 的效果、导入导出器、命令、面板都可以由插件提供。内�
 | [原生插件（C ABI）](native-c.md) | 入口函数、版本协商、套件、效果 vtable 与 AE 命令的对应、ABI 规则、进程内 / 进程外、失败处理、纯 C 示例 |
 | [原生插件（Rust）](native-rust.md) | 用 `bae-plugin-sdk` 写原生效果：参数、渲染、线程、错误和 panic、调试 |
 | [脚本](scripting.md) | 运行 AE 风格脚本（文件 ▸ 脚本、脚本文件夹、MCP `script.run`）、支持的 AE 脚本 API、撤销与错误、和 AE 的差别 |
+| [CEP 扩展面板](cep.md) | 在 BAE 里打开 AE 的 HTML 扩展面板：扩展文件夹、加载规则（AEFT 版本、签名、PlayerDebugMode）、窗口 ▸ 扩展、已支持的 `__adobe_cep__` 接口、和 AE 的差别 |
 | [打包、安装与版本](publishing.md) | 插件目录、`.baeplugin` 包、版本选择、卸载与"缺失插件"占位、兼容性承诺 |
 
 ## 示例

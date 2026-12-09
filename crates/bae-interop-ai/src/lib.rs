@@ -47,11 +47,6 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 
-use bae_model::Stage;
-
-/// File extensions the importer accepts (for file dialogs and the importer registry).
-pub const EXTENSIONS: &[&str] = &["ai", "pdf", "json"];
-
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
@@ -107,11 +102,4 @@ pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
         )),
         FileKind::Unknown => Err(Error::UnknownFormat(name.to_owned())),
     }
-}
-
-/// Reads `path` and plans its import into `stage` (`import_ai(path) -> command
-/// batch` of the workstream interface). Run the batch with
-/// [`CommandBatch::execute`].
-pub fn import_ai(path: &Path, stage: &Stage, options: &ImportOptions) -> Result<ImportPlan, Error> {
-    plan_import(&read_document(path)?, stage, options)
 }

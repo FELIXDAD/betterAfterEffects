@@ -516,6 +516,8 @@ pub enum ParamValue {
     Point3([f64; 3]),
     /// Popup choice, 1-based.
     Choice(u32),
+    /// Arbitrary data, flattened by the plug-in.
+    Arbitrary(#[serde(with = "bae_model::base64_bytes")] Vec<u8>),
 }
 
 #[cfg(test)]

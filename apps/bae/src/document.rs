@@ -247,12 +247,19 @@ impl Document {
 
     /// Run a command id: undo/redo or a registered model command.
     pub fn run(&mut self, inv: &Invocation) -> Outcome {
+        self.run_with_output(inv).0
+    }
+
+    /// [`Self::run`], with what the command returned (`null` for undo and
+    /// redo, and when it did not run).
+    pub fn run_with_output(&mut self, inv: &Invocation) -> (Outcome, serde_json::Value) {
         let stage = &mut self.project.stage;
         let label = |text: Option<&str>| {
             if let (Some(log), Some(text)) = (&self.history, text) {
                 log.label_next(text);
             }
         };
+        let mut output = serde_json::Value::Null;
         let changed = match inv.id.as_str() {
             ids::UNDO => {
                 label(stage.undo_label(&self.author));
@@ -269,7 +276,7 @@ impl Document {
                     .cloned()
                     .or_else(|| self.module_commands.as_ref()?.get(id))
                 else {
-                    return Outcome::Unknown;
+                    return (Outcome::Unknown, output);
                 };
                 let params = if inv.params.is_null() {
                     serde_json::json!({})
@@ -290,16 +297,20 @@ impl Document {
                 // `CommandRegistry::execute` with our label (same transaction, same
                 // lock and write checks inside `Stage::transact`).
                 match stage.transact(&self.author, &text, |tx| cmd.run_json(tx, params)) {
-                    Ok((_, event)) => !event.is_empty(),
-                    Err(error) => return Outcome::Failed(error),
+                    Ok((value, event)) => {
+                        output = value;
+                        !event.is_empty()
+                    }
+                    Err(error) => return (Outcome::Failed(error), output),
                 }
             }
         };
-        if changed {
+        let outcome = if changed {
             Outcome::Changed
         } else {
             Outcome::Unchanged
-        }
+        };
+        (outcome, output)
     }
 
     /// Run `f` on the project as an agent connected over MCP sees it: every
@@ -368,7 +379,7 @@ impl Document {
     /// file, or the `project.json` inside a `.bae` folder.
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
         let path = project_path(path);
-        bae_package::open_project(&path).map_err(|error| {
+        let opened = bae_package::open_project(&path).map_err(|error| {
             // Name the file unless the error already does.
             let shown = path.display().to_string();
             if error.to_string().contains(&shown) {
@@ -376,7 +387,11 @@ impl Document {
             } else {
                 anyhow::Error::new(error).context(shown)
             }
-        })
+        })?;
+        if path.is_dir() {
+            crate::file_association::mark_project_folder(&path);
+        }
+        Ok(opened)
     }
 
     /// Read an After Effects project as a new, untitled project (File ▸ Open
@@ -533,12 +548,13 @@ impl Document {
         let mut copy = self.detached_copy()?;
         copy.save_as(path)
             .with_context(|| path.display().to_string())?;
-        if path.is_dir()
-            && let Some(pkg) = self.assets.package()
-        {
-            for entry in pkg.entries() {
-                pkg.extract_entry(&entry.name, &path.join(native(&entry.name)))?;
+        if path.is_dir() {
+            if let Some(pkg) = self.assets.package() {
+                for entry in pkg.entries() {
+                    pkg.extract_entry(&entry.name, &path.join(native(&entry.name)))?;
+                }
             }
+            crate::file_association::mark_project_folder(path);
         }
         Ok(())
     }
@@ -551,6 +567,7 @@ impl Document {
         self.write_copy(target, true)?;
         let context = || target.display().to_string();
         self.project.save_as(target).with_context(context)?;
+        crate::file_association::mark_project_folder(target);
         self.saved = SavePoint::of(&self.project.stage);
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
@@ -692,6 +709,7 @@ impl Document {
                         .with_context(context)?;
                 }
             }
+            crate::file_association::mark_project_folder(target);
         }
         self.saved = SavePoint::of(&self.project.stage);
         // New base directory, or new entry offsets in a rewritten `.baez`.

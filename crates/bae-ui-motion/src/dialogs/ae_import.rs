@@ -107,12 +107,17 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
 }
 
 /// BAE's effect definitions by AE matchName, for reading an AE project off
-/// the UI thread (File ▸ Open Project on an `.aep`).
+/// the UI thread (File ▸ Open Project on an `.aep`). Effects still being
+/// registered in the background (AE plug-ins) are waited for.
 pub fn ae_effect_lookup(
     resources: &bae_app::Resources,
 ) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
     let defs = crate::effects::registries(resources).map(|r| r.defs);
+    let pending = resources.get::<bae_app::PendingRegistrations>().cloned();
     move |m: &str| {
+        if let Some(p) = &pending {
+            p.wait();
+        }
         defs.as_ref()?
             .snapshot()
             .iter()

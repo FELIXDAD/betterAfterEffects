@@ -425,7 +425,6 @@ impl Stage {
         let target = self.edit_target.clone();
         let mut tx = Transaction {
             stage: self,
-            author: author.clone(),
             target,
             inverse: Vec::new(),
             changes: Vec::new(),
@@ -673,7 +672,6 @@ impl Stage {
 /// An open, undoable step. Created by [`Stage::transact`].
 pub struct Transaction<'s> {
     stage: &'s mut Stage,
-    author: AuthorId,
     target: SublayerId,
     inverse: Vec<Edit>,
     changes: Vec<Change>,
@@ -695,10 +693,6 @@ impl Transaction<'_> {
         self.stage
     }
 
-    pub fn author(&self) -> &AuthorId {
-        &self.author
-    }
-
     /// Make this transaction part of `group`: when it commits right after
     /// another of the group by the same author (nothing else done in between),
     /// both are one undo step ([`UndoGroup`]).
@@ -715,13 +709,6 @@ impl Transaction<'_> {
     /// Sublayer that [`Transaction::apply`] writes to.
     pub fn target(&self) -> &SublayerId {
         &self.target
-    }
-
-    /// Write subsequent [`Transaction::apply`] calls to another sublayer.
-    pub fn set_target(&mut self, id: &SublayerId) -> Result<()> {
-        self.stage.check_in_stack(id)?;
-        self.target = id.clone();
-        Ok(())
     }
 
     /// Apply an op to the target sublayer.

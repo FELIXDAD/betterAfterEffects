@@ -42,7 +42,7 @@ pub fn runner_exe() -> Option<PathBuf> {
 /// (startup must not wait for plug-ins to be described), before returning
 /// with `wait` (a command-line render needs them). Needs the plugin runtime
 /// and the app's folders in the resources.
-pub fn load_installed(app: &bae_app::App, wait: bool) {
+pub fn load_installed(app: &mut bae_app::App, wait: bool) {
     let (Some(runtime), Some(dirs)) = (
         app.resource::<bae_plugin::PluginRuntime>(),
         app.resource::<bae_platform::AppDirs>(),
@@ -66,9 +66,24 @@ pub fn load_installed(app: &bae_app::App, wait: bool) {
     };
     if wait {
         register();
-    } else if let Err(e) = std::thread::Builder::new()
+        return;
+    }
+    // Projects read meanwhile wait, so their AE effects are not placeholders.
+    let pending = match app.resource::<bae_app::PendingRegistrations>() {
+        Some(p) => p.clone(),
+        None => {
+            let p = bae_app::PendingRegistrations::default();
+            app.insert_resource(p.clone());
+            p
+        }
+    };
+    let registering = pending.begin();
+    if let Err(e) = std::thread::Builder::new()
         .name("bae-aex-scan".into())
-        .spawn(register)
+        .spawn(move || {
+            register();
+            drop(registering);
+        })
     {
         tracing::warn!("AE plug-ins are not loaded: {e}");
     }

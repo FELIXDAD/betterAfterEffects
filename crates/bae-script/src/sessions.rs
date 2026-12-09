@@ -30,11 +30,6 @@ struct Session {
 pub struct ScriptSessions(Arc<Mutex<HashMap<String, Session>>>);
 
 impl ScriptSessions {
-    /// Ends session `name`: its globals go.
-    pub fn close(&self, name: &str) {
-        self.0.lock().unwrap().remove(name);
-    }
-
     pub(crate) fn run(
         &self,
         state: &mut RunState<'_, '_, '_>,

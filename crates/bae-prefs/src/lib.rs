@@ -410,7 +410,6 @@ pub mod keys {
     /// account name).
     pub const COLLABORATOR_NAME: &str = "project.collaborator_name";
     // Import
-    pub const STILL_LENGTH: &str = "import.still_footage_duration_mode";
     pub const STILL_DURATION: &str = "import.still_footage_duration_timecode";
     pub const SEQUENCE_FPS: &str = "import.sequence_footage_fps";
     // Scripting & Expressions

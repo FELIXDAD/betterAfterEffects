@@ -97,6 +97,20 @@ impl Rect {
     }
 }
 
+/// Where an effect's layer is in its comp, in comp seconds (what AEGP's
+/// layer queries answer).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerTimes {
+    /// Comp time of the layer's time 0.
+    pub start: f64,
+    /// In point.
+    pub in_point: f64,
+    /// Out point.
+    pub out_point: f64,
+    /// Comp seconds per layer second (time stretch).
+    pub stretch: f64,
+}
+
 /// The input and output of a frame (rows of pixels, no padding), placed in
 /// AE's layer pixels at the render scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,6 +128,10 @@ pub struct Frame {
     pub scale: f64,
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
+    /// Where the effect's layer is in its comp.
+    pub layer: LayerTimes,
+    /// The working colour space is linear (else gamma-encoded).
+    pub linear: bool,
 }
 
 impl Frame {

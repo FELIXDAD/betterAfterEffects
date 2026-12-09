@@ -97,16 +97,7 @@ pub enum LogError {
 /// Keeps logging alive; dropping it flushes and stops the file writer thread.
 #[must_use = "dropping the guard stops file logging"]
 #[derive(Debug)]
-pub struct LogGuard {
-    file: Option<PathBuf>,
-}
-
-impl LogGuard {
-    /// The current session's log file, if file logging is enabled.
-    pub fn file(&self) -> Option<&Path> {
-        self.file.as_deref()
-    }
-}
+pub struct LogGuard;
 
 impl Drop for LogGuard {
     fn drop(&mut self) {
@@ -208,7 +199,7 @@ pub fn init(options: &LogOptions) -> Result<LogGuard, LogError> {
     let _ = RELOAD.set((handle, targets));
 
     tracing::debug!(filter = %filter_str, file = ?file_path, "logging initialized");
-    Ok(LogGuard { file: file_path })
+    Ok(LogGuard)
 }
 
 /// Path of the current session log file (if file logging is active).

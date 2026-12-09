@@ -400,16 +400,7 @@ pub enum MenuEntry {
     },
 }
 
-impl MenuEntry {
-    /// English title (empty for a separator).
-    pub fn title(&self) -> &str {
-        match self {
-            MenuEntry::Item { spec, .. } => &spec.title,
-            MenuEntry::Submenu { title, .. } => title,
-            MenuEntry::Separator => "",
-        }
-    }
-}
+impl MenuEntry {}
 
 /// The contributed menus, ready to render.
 #[derive(Clone, Debug, Default)]

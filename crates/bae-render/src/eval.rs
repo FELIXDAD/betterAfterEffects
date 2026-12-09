@@ -204,13 +204,6 @@ impl MockEvaluator {
         }
     }
 
-    /// Uses `assets` to find footage files (e.g. [`AssetFiles::for_project`]).
-    #[must_use]
-    pub fn with_assets(mut self, assets: AssetFiles) -> Self {
-        self.assets = assets;
-        self
-    }
-
     /// Preview or final (guide layers render only in a top-level preview).
     #[must_use]
     pub fn with_purpose(mut self, purpose: RenderPurpose) -> Self {
@@ -317,6 +310,7 @@ impl<'a> MockPass<'a> {
             out.start_time = start;
             out.time_scale = if stretch == 0.0 { 1.0 } else { stretch / 100.0 };
             out.in_point = in_point;
+            out.out_point = out_point;
             out.active = in_point <= time && time < out_point && solo_ok && guide_ok;
             out.visible = boolean(layer, "enabled", local).unwrap_or(true);
             out.adjustment =

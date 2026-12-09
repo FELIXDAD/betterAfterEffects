@@ -170,7 +170,7 @@ pub use orient::AutoOrient;
 pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
-pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind, add_item_ids};
+pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
 pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};

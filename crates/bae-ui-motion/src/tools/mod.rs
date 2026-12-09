@@ -273,18 +273,6 @@ impl Tool {
     pub fn is_camera(self) -> bool {
         matches!(self.group(), Group::Orbit | Group::Pan | Group::Dolly)
     }
-
-    /// Tools that do something in the Composition viewer in this version. The
-    /// others can be chosen (AE does too) but clicks in the viewer do nothing.
-    pub fn acts_in_viewer(self) -> bool {
-        matches!(
-            self.group(),
-            Group::Selection | Group::Hand | Group::Zoom | Group::Rotation | Group::PanBehind
-        ) || self.is_shape()
-            || self.is_pen()
-            || self.is_camera()
-            || self.is_type()
-    }
 }
 
 /// What a tool shortcut does.
@@ -1312,11 +1300,6 @@ impl ToolState {
             self.last.insert(previous.group(), previous);
         }
         false
-    }
-
-    /// The action whose key is held for a momentary tool.
-    pub fn momentary_action(&self) -> Option<&str> {
-        self.momentary.as_ref().map(|m| m.action.as_str())
     }
 
     fn save(&self) -> serde_json::Value {

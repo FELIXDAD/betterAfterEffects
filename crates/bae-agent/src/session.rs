@@ -122,10 +122,6 @@ impl AgentSession {
         self.permission
     }
 
-    pub fn set_permission(&mut self, permission: Permission) {
-        self.permission = permission;
-    }
-
     /// The sublayer this agent's edits are written to (its proposal layer unless it
     /// switched with `sublayer.set_edit_target`).
     pub fn edit_target(&self) -> &SublayerId {

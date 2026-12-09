@@ -49,11 +49,6 @@ impl Owner {
     pub fn plugin(id: impl Into<Arc<str>>) -> Self {
         Self::Plugin(id.into())
     }
-
-    /// Returns `true` for [`Owner::Plugin`].
-    pub fn is_plugin(&self) -> bool {
-        matches!(self, Self::Plugin(_))
-    }
 }
 
 impl fmt::Display for Owner {

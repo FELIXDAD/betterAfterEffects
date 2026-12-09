@@ -791,15 +791,6 @@ impl Dock {
         self.id = id;
     }
 
-    pub fn with_id(mut self, id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id = Id::new(id);
-        self
-    }
-
-    pub fn focused_frame(&self) -> Option<FrameId> {
-        self.focused
-    }
-
     /// The active panel of the focused frame, used to route shortcuts.
     pub fn focused_panel(&self) -> Option<&PanelId> {
         self.frame(self.focused?)?.active_panel()
