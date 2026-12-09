@@ -65,7 +65,10 @@ fn hide_shy_layers_switch_hides_shy_layers_from_the_timeline() {
     assert_eq!(tl.last_modes[0].0, other);
     // Select All leaves the hidden shy layer out.
     h.action(&mut tl, Invocation::new(crate::actions::ids::SELECT_ALL));
-    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&other));
+    assert_eq!(
+        h.session().lock().selected_layers,
+        std::slice::from_ref(&other)
+    );
     h.undo();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert_eq!(drawn(&tl), 2);
