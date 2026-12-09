@@ -551,6 +551,7 @@ dependencies = [
  "bae-cep",
  "bae-effects",
  "bae-gpu",
+ "bae-hub",
  "bae-interop-ae",
  "bae-interop-ai",
  "bae-media",
@@ -565,6 +566,7 @@ dependencies = [
  "bae-sync",
  "bae-text",
  "bae-ui",
+ "bae-ui-collab",
  "bae-ui-motion",
  "bae-vector",
  "cc",
@@ -1111,6 +1113,20 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "bae-ui-collab"
+version = "0.1.0"
+dependencies = [
+ "bae-app",
+ "bae-model",
+ "bae-motion",
+ "bae-sync",
+ "bae-ui",
+ "chrono",
+ "egui",
+ "serde_json",
 ]
 
 [[package]]

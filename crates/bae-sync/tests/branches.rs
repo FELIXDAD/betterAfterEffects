@@ -314,7 +314,7 @@ fn branches_are_saved_and_loaded() {
     proj.edit(set(&layer("title"), "opacity", 30.0));
     proj.switch(&Line::Main);
     proj.lines
-        .save(dir.path(), &proj.line, &proj.stage)
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage)
         .unwrap();
     proj.history.save(dir.path()).unwrap();
 
@@ -343,7 +343,7 @@ fn branches_are_saved_and_loaded() {
         .unwrap();
     assert_eq!(r.removed, std::slice::from_ref(gone));
     proj.lines
-        .save(dir.path(), &proj.line, &proj.stage)
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage)
         .unwrap();
     assert!(!dir.path().join("branches").join(gone.as_str()).exists());
     assert!(

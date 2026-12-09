@@ -11,7 +11,7 @@ use bae_model::{PrimPath, Time};
 use egui::Color32;
 
 /// Another person on the shared project.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Collaborator {
     /// Stable while they stay connected (their client ID).
     pub id: String,
@@ -26,6 +26,9 @@ pub struct Collaborator {
     pub property: Option<(PrimPath, String)>,
     /// The panel in front (panel kind).
     pub panel: Option<String>,
+    /// The branch they work on when it is not the line edited here: where
+    /// they are means nothing here, so nothing of it is set or shown.
+    pub elsewhere: Option<String>,
 }
 
 impl Collaborator {

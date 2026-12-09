@@ -248,6 +248,17 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// Preferences ▸ Project ▸ Version History on the open project's
+/// automatic snapshots.
+fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
+    use bae_prefs::keys;
+    document.versions().lock().apply_prefs(
+        prefs.bool(keys::AUTO_SNAPSHOTS),
+        prefs.int(keys::AUTO_SNAPSHOT_MINUTES).max(1) as u64,
+        prefs.str(keys::KEEP_SNAPSHOTS) == "all",
+    );
+}
+
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
@@ -380,6 +391,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
+    // The Version History panel reads the open project's versions.
+    app.insert_resource(document.versions().clone());
+    apply_version_prefs(&document, &prefs.current());
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -529,6 +543,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         reading: None,
         closings: Vec::new(),
         join_read: false,
+        merging: None,
+        merge_preview: None,
         presence_sent: None,
         presence_due: None,
         collab_client: None,
@@ -612,6 +628,10 @@ struct Shell {
     closings: Vec<bae_sync::Closing>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// The offline merge being summarized on a worker.
+    merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
+    /// The merge dialog's preview being worked out.
+    merge_preview: Option<crate::collab::MergeJob>,
     /// The presence last sent to the shared folder and when; a playhead
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
@@ -958,6 +978,7 @@ impl Shell {
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if crate::collab::is_command(id) => self.run_collab(&inv),
+            id if crate::collab::is_version_command(id) => self.run_version(&inv),
             id if files::is_file_command(id) => {
                 self.run_file_command(&inv);
             }
@@ -994,6 +1015,10 @@ impl Shell {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::ReadOnly => self.set_notice(
+                    tr("This version is read-only. Return to the current version to edit.")
+                        .to_owned(),
+                ),
                 Outcome::Failed(error) => {
                     tracing::warn!("command `{}` failed: {error}", inv.id);
                     self.set_notice(ui::failure_notice(&error));
@@ -1023,6 +1048,12 @@ impl Shell {
         if let Some(files::FileOutcome::Read(path)) = &outcome {
             self.join_read = inv.params.get("join").and_then(|j| j.as_bool()) == Some(true);
             self.start_read(path.clone());
+        }
+        if let (Some(files::FileOutcome::Replaced), Some(hub)) =
+            (&outcome, inv.params.get("join_hub"))
+        {
+            let text = |key: &str| hub[key].as_str().unwrap_or("").to_owned();
+            self.start_hub(&text("address"), &text("project"));
         }
         if self.smoke.is_none()
             && inv.id != ids::SAVE_A_COPY
@@ -1058,6 +1089,29 @@ impl Shell {
         outcome
     }
 
+    /// Window ▸ Version History and File ▸ Save Version… (the panel's and
+    /// the dialogs' invocations); a new named version of a project on disk
+    /// is saved with it.
+    fn run_version(&mut self, inv: &Invocation) {
+        match crate::collab::run_version(&mut self.document, inv) {
+            Ok(crate::collab::VersionDone::Save) => {
+                self.run_file_command(&Invocation::new(bae_ui::action::ids::SAVE));
+            }
+            Ok(crate::collab::VersionDone::Changed) => self.set_notice(String::new()),
+            Ok(crate::collab::VersionDone::Nothing) => {}
+            Err(error) => {
+                tracing::warn!("{}: {error:#}", inv.id);
+                self.set_notice(crate::collab::version_error(&error));
+            }
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
+        // A switch to another line: the others' marks are of that line.
+        self.publish_collaborators();
+        self.request_redraw();
+    }
+
     /// File ▸ Collaborate and the status popup's buttons.
     fn run_collab(&mut self, inv: &Invocation) {
         match inv.id.as_str() {
@@ -1085,17 +1139,40 @@ impl Shell {
                 self.publish_collaborators();
             }
             crate::collab::ids::RETRY => {
-                if let Some(sharing) = self.document.sharing_mut() {
-                    sharing.connection.retry();
+                if let Some(connection) =
+                    self.document.sharing_mut().and_then(|s| s.connection_mut())
+                {
+                    connection.retry();
                 }
+            }
+            bae_ui_collab::ids::SHARE_HUB => {
+                let text = |key: &str| inv.params[key].as_str().unwrap_or("").to_owned();
+                self.start_hub(&text("address"), &text("project"));
+            }
+            // A new project first (after the unsaved-changes question),
+            // which joins the hub's once it is open (`run_file_command`).
+            bae_ui_collab::ids::JOIN_HUB => {
+                self.run_file_command(&Invocation::with_params(
+                    ids::NEW_PROJECT,
+                    serde_json::json!({ "join_hub": inv.params }),
+                ));
+            }
+            crate::collab::ids::OFFLINE => {
+                if self.document.is_offline() {
+                    self.document.work_online();
+                } else {
+                    self.closings.extend(self.document.work_offline());
+                }
+                self.publish_collaborators();
             }
             _ => {}
         }
         self.publish_sync();
     }
 
-    /// Share the open project's folder; the link wakes the event loop.
-    fn start_sharing(&mut self) {
+    /// This installation's client ID and what wakes the event loop for a
+    /// link.
+    fn link_parts(&mut self) -> (bae_sync::ClientId, Arc<dyn Fn() + Send + Sync>) {
         let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
         let client = self
             .collab_client
@@ -1103,11 +1180,29 @@ impl Shell {
             .clone();
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let wake = Arc::new(move || {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = proxy.send_event(UserEvent::Sync);
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
         });
+        (client, wake)
+    }
+
+    /// Share the open project as `project` on the hub at `address` (in a
+    /// new project: join it), with the token the dialog left.
+    fn start_hub(&mut self, address: &str, project: &str) {
+        let (client, wake) = self.link_parts();
+        let token = self
+            .app
+            .resource::<Arc<bae_ui_collab::HubLogin>>()
+            .and_then(|l| l.take_token());
+        self.document
+            .share_hub(address, project, token, client, wake);
+        self.publish_collaborators();
+        self.publish_sync();
+        self.request_redraw();
+    }
+
+    /// Share the open project's folder; the link wakes the event loop.
+    fn start_sharing(&mut self) {
+        let (client, wake) = self.link_parts();
         if let Err(error) = self.document.share(client, wake) {
             self.workspace
                 .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
@@ -1121,10 +1216,34 @@ impl Shell {
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        self.preview_merge();
         self.publish_presence();
-        let Some(outcome) = self.document.pump_sync() else {
+        self.show_merge();
+        let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        if pumped.branch_gone {
+            self.set_notice(
+                tr("The branch you were working on was deleted. You are on the main line now.")
+                    .to_owned(),
+            );
+            self.request_redraw();
+        }
+        // Someone else's edit met one of ours: the newest says so.
+        if let Some(edit) = pumped.notices.last() {
+            let mut text =
+                bae_ui_collab::notice_text(self.document.stage(), edit, self.document.author());
+            if pumped.notices.len() > 1 {
+                text.push_str(
+                    &tr(" ({n} more)").replace("{n}", &(pumped.notices.len() - 1).to_string()),
+                );
+            }
+            self.set_notice(text);
+        }
+        if let Some(merge) = pumped.merge {
+            self.summarize_merge(merge);
+        }
+        let outcome = pumped.outcome;
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
         }
@@ -1139,6 +1258,56 @@ impl Shell {
             self.request_redraw();
         }
         self.publish_sync();
+    }
+
+    /// The merge dialog's preview: worked out on a worker, handed over when
+    /// done.
+    fn preview_merge(&mut self) {
+        if self
+            .merge_preview
+            .as_ref()
+            .is_some_and(|job| job.deliver(&self.document))
+        {
+            self.merge_preview = None;
+            self.request_redraw();
+        }
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let wake = move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        };
+        if let Some(job) =
+            crate::collab::start_merge_preview(&self.document, self.merge_preview.as_ref(), wake)
+        {
+            self.merge_preview = Some(job);
+        }
+    }
+
+    /// Back online after being offline: what merged is summarized on a
+    /// worker (it reads old versions of the project), then shown.
+    fn summarize_merge(&mut self, merge: bae_sync::DetachedMerge) {
+        let (send, receive) = std::sync::mpsc::channel();
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(merge.summarize());
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        });
+        self.merging = Some(receive);
+    }
+
+    /// The offline merge's summary, once the worker has it.
+    fn show_merge(&mut self) {
+        let Some(result) = self.merging.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.merging = None;
+        match result {
+            Ok(summary) if !summary.is_empty() => {
+                bae_ui_collab::show_merge_summary(self.app.resources(), summary);
+                self.request_redraw();
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("offline merge summary: {error}"),
+        }
     }
 
     /// Tell the others what this user selected, has open and edits, when it
@@ -1178,6 +1347,10 @@ impl Shell {
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
+        let presence = bae_sync::PresenceState {
+            line: self.document.line().branch().cloned(),
+            ..presence
+        };
         if let Some((sent, at)) = &self.presence_sent {
             if *sent == presence {
                 return;
@@ -1187,8 +1360,8 @@ impl Shell {
                 return;
             }
         }
-        if let Some(sharing) = self.document.sharing_mut() {
-            sharing.connection.set_presence(presence.clone());
+        if let Some(connection) = self.document.sharing_mut().and_then(|s| s.connection_mut()) {
+            connection.set_presence(presence.clone());
         }
         self.presence_sent = Some((presence, now));
         self.presence_due = None;
@@ -1202,9 +1375,16 @@ impl Shell {
         let peers = self
             .document
             .sharing()
-            .map(|s| s.connection.presence())
+            .and_then(|s| s.connection())
+            .map(bae_sync::Connection::presence)
             .unwrap_or_default();
-        collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
+        let versions = self.document.versions().lock();
+        collaborators.set(
+            peers
+                .into_iter()
+                .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
+                .collect(),
+        );
     }
 
     /// What the toolbar shows of the shared project.
@@ -1213,12 +1393,12 @@ impl Shell {
             return;
         };
         shared.set(self.document.sharing().map(|s| {
-            let notes = s.connection.link_notes();
+            let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
-                folder: s.folder.clone(),
-                status: s.connection.status(),
-                last_error: notes.last_error.clone(),
-                not_written: notes.not_written.len(),
+                place: s.place.clone(),
+                status: s.connection().map(bae_sync::Connection::status),
+                last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
+                not_written: notes.map_or(0, |n| n.not_written.len()),
             }
         }));
     }
@@ -1240,6 +1420,7 @@ impl Shell {
             mac_panels::system_shortcuts(standard);
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
@@ -2901,6 +3082,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        let snapshot_at = self.document.tick_versions(Instant::now());
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
@@ -2940,6 +3122,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = autosave_at {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if let Some(at) = snapshot_at {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // A shared project's link is pumped at least once a second, also
