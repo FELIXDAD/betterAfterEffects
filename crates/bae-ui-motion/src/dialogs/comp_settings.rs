@@ -213,7 +213,7 @@ impl Values {
     /// 59.94 fps, so other rates switch it off (AE locks Non-Drop Frame).
     fn set_fps(&mut self, fps: f64) {
         self.fps = fps;
-        if !fields::supports_drop_frame(fps) {
+        if !bae_ui::widgets::supports_drop_frame(fps) {
             self.drop_frame = false;
         }
     }
@@ -753,7 +753,7 @@ impl CompSettings {
                 self.fps_text = None;
             }
             ui.label(tr("frames per second"));
-            let df = fields::supports_drop_frame(v.fps);
+            let df = bae_ui::widgets::supports_drop_frame(v.fps);
             ui.add_enabled_ui(df, |ui| {
                 let names = [tr("Drop Frame").to_owned(), tr("Non-Drop Frame").to_owned()];
                 let label = if v.drop_frame && df {
@@ -807,12 +807,15 @@ impl CompSettings {
             );
         });
         ui.add_space(4.0);
-        let df = v.drop_frame && fields::supports_drop_frame(v.fps);
-        let base = fields::timecode_base(v.fps);
+        let df = v.drop_frame && bae_ui::widgets::supports_drop_frame(v.fps);
+        let base = bae_ui::widgets::timecode_base(v.fps);
         let fps = v.fps;
         let is_text = move |frames: i64| {
             tr("is {time}  Base {base}")
-                .replace("{time}", &fields::format_timecode(frames, fps, df))
+                .replace(
+                    "{time}",
+                    &bae_ui::widgets::TimeFormat::timecode_drop(fps, df).format(frames),
+                )
                 .replace("{base}", &base.to_string())
         };
         dialog::row(ui, LW, tr("Start Timecode:"), |ui| {

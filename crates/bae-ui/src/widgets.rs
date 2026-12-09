@@ -1117,15 +1117,163 @@ pub fn workspace_bar(
     event
 }
 
-/// `0:00:01:00` style timecode for a frame number.
+/// How AE shows a time (Project Settings ▸ Time Display Style).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimeDisplay {
+    /// `0:00:10:00`, or `0;00;10;00` drop-frame at 29.97 / 59.94 fps.
+    #[default]
+    Timecode,
+    /// Frame numbers counted from `start` (Frame Count: Start at 0 / 1), five
+    /// digits: `00240`.
+    Frames { start: i64 },
+    /// Film feet and frames counted from `start`: `0015+00`. `per_foot` is 16
+    /// for 35 mm, 40 for 16 mm.
+    FeetFrames { per_foot: i64, start: i64 },
+}
+
+/// A time format: the display style at a frame rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeFormat {
+    pub fps: f64,
+    pub display: TimeDisplay,
+    /// Drop-frame timecode (only at 29.97 and 59.94 fps).
+    pub drop_frame: bool,
+}
+
+/// Frames per second of the timecode digits (30 for 29.97).
+pub fn timecode_base(fps: f64) -> i64 {
+    (fps.round() as i64).max(1)
+}
+
+/// Whether a rate can use drop-frame timecode (29.97, 59.94).
+pub fn supports_drop_frame(fps: f64) -> bool {
+    let base = fps.round();
+    (base == 30.0 || base == 60.0)
+        && (fps - base).abs() > 1e-3
+        && (fps - base * 1000.0 / 1001.0).abs() < 1e-2
+}
+
+impl TimeFormat {
+    /// Non-drop-frame timecode.
+    pub fn timecode(fps: f64) -> Self {
+        Self {
+            fps,
+            display: TimeDisplay::Timecode,
+            drop_frame: false,
+        }
+    }
+
+    /// Timecode, drop-frame when `drop_frame` and the rate allows it.
+    pub fn timecode_drop(fps: f64, drop_frame: bool) -> Self {
+        Self {
+            drop_frame,
+            ..Self::timecode(fps)
+        }
+    }
+
+    fn drop(&self) -> Option<i64> {
+        (self.drop_frame && supports_drop_frame(self.fps)).then(|| timecode_base(self.fps) / 15)
+    }
+
+    /// `frame` (from 0) as text.
+    pub fn format(&self, frame: i64) -> String {
+        match self.display {
+            TimeDisplay::Timecode => self.format_timecode(frame),
+            TimeDisplay::Frames { start } => format!("{:05}", frame + start),
+            TimeDisplay::FeetFrames { per_foot, start } => {
+                let n = frame + start;
+                // C's "%04d+%02d" of a truncated division, like AE.
+                let (feet, rest) = (n / per_foot, n % per_foot);
+                let width = (per_foot - 1).to_string().len();
+                format!("{feet:04}+{rest:0width$}")
+            }
+        }
+    }
+
+    fn format_timecode(&self, frame: i64) -> String {
+        let base = timecode_base(self.fps);
+        let mut f = frame.abs();
+        if let Some(d) = self.drop() {
+            // Skip the dropped frame numbers: `d` per minute, except every
+            // tenth minute.
+            let per_min = base * 60 - d;
+            let per_10 = per_min * 10 + d;
+            let rem = f % per_10;
+            f += 9 * d * (f / per_10);
+            if rem > d {
+                f += d * ((rem - d) / per_min);
+            }
+        }
+        let sep = if self.drop().is_some() { ';' } else { ':' };
+        let s = f / base;
+        format!(
+            "{}{}{sep}{:02}{sep}{:02}{sep}{:02}",
+            if frame < 0 { "-" } else { "" },
+            s / 3600,
+            (s / 60) % 60,
+            s % 60,
+            f % base
+        )
+    }
+
+    /// A typed time as a frame (from 0). Timecode takes `0:00:10:00`,
+    /// `10:00`, `10.00` or digits only (`1000` = 10 seconds: pairs of digits
+    /// from the right, like AE); drop-frame skips the dropped frame numbers.
+    /// Frames take a frame number, feet + frames `15+08` or a frame number.
+    pub fn parse(&self, text: &str) -> Option<i64> {
+        let t = text.trim();
+        let (neg, t) = match t.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, t.strip_prefix('+').unwrap_or(t)),
+        };
+        if t.is_empty() {
+            return None;
+        }
+        let frame = match self.display {
+            TimeDisplay::Timecode => self.parse_timecode(t)?,
+            TimeDisplay::Frames { start } => t.parse::<i64>().ok()? - start,
+            TimeDisplay::FeetFrames { per_foot, start } => match t.split_once('+') {
+                Some((feet, rest)) => {
+                    feet.trim().parse::<i64>().ok()? * per_foot + rest.trim().parse::<i64>().ok()?
+                        - start
+                }
+                None => t.parse::<i64>().ok()? - start,
+            },
+        };
+        Some(if neg { -frame } else { frame })
+    }
+
+    fn parse_timecode(&self, t: &str) -> Option<i64> {
+        let mut parts: Vec<i64> = Vec::new();
+        if t.chars().all(|c| c.is_ascii_digit()) {
+            // Pairs from the right: frames, seconds, minutes, hours.
+            let mut end = t.len();
+            while end > 0 {
+                let start = end.saturating_sub(2);
+                parts.push(t[start..end].parse().ok()?);
+                end = start;
+            }
+        } else {
+            for p in t.split([':', ';', '.']).rev() {
+                parts.push(if p.is_empty() { 0 } else { p.parse().ok()? });
+            }
+        }
+        if parts.len() > 4 {
+            return None;
+        }
+        let get = |i: usize| parts.get(i).copied().unwrap_or(0);
+        let minutes = get(3) * 60 + get(2);
+        let mut frames = (minutes * 60 + get(1)) * timecode_base(self.fps) + get(0);
+        if let Some(d) = self.drop() {
+            frames -= d * (minutes - minutes / 10);
+        }
+        Some(frames)
+    }
+}
+
+/// Non-drop-frame timecode of `frame` at `fps`: `0:00:10:00`.
 pub fn timecode(frame: i64, fps: f64) -> String {
-    let fps_i = fps.round().max(1.0) as i64;
-    let sign = if frame < 0 { "-" } else { "" };
-    let f = frame.abs();
-    let (h, rem) = (f / (3600 * fps_i), f % (3600 * fps_i));
-    let (m, rem) = (rem / (60 * fps_i), rem % (60 * fps_i));
-    let (s, fr) = (rem / fps_i, rem % fps_i);
-    format!("{sign}{h}:{m:02}:{s:02}:{fr:02}")
+    TimeFormat::timecode(fps).format(frame)
 }
 
 /// Paint text whose width is clipped with an ellipsis, e.g. column headers.
@@ -1195,6 +1343,84 @@ mod hot_number_tests {
                 }
             });
             out.textures_delta.clear();
+    #[test]
+    fn timecodes_format_and_parse() {
+        let tc = |fps| TimeFormat::timecode(fps);
+        assert_eq!(timecode(300, 30.0), "0:00:10:00");
+        assert_eq!(timecode(30 * 3600 + 15, 30.0), "1:00:00:15");
+        assert_eq!(timecode(-30, 30.0), "-0:00:01:00");
+        assert_eq!(tc(30.0).parse("0:00:10:00"), Some(300));
+        assert_eq!(tc(30.0).parse("10:00"), Some(300));
+        // Digits only: pairs from the right, like AE.
+        assert_eq!(tc(30.0).parse("1000"), Some(300));
+        assert_eq!(tc(25.0).parse("5"), Some(5));
+        assert_eq!(tc(24.0).parse("1.12"), Some(36));
+        assert_eq!(tc(30.0).parse("-1:00"), Some(-30));
+        // A drop-frame separator in a non-drop format counts every frame.
+        assert_eq!(tc(30.0).parse("0;00;02;15"), Some(75));
+        assert_eq!(tc(30.0).parse("abc"), None);
+        assert_eq!(tc(30.0).parse(""), None);
+        assert_eq!(tc(30.0).parse("1:2:3:4:5"), None);
+    }
+
+    #[test]
+    fn drop_frame_timecode_skips_frame_numbers() {
+        let fps = 30000.0 / 1001.0;
+        assert!(supports_drop_frame(fps));
+        assert!(supports_drop_frame(60000.0 / 1001.0));
+        assert!(!supports_drop_frame(30.0));
+        assert!(!supports_drop_frame(25.0));
+        let df = TimeFormat::timecode_drop(fps, true);
+        // Minute 1 starts at ;02 (frames 00 and 01 are dropped).
+        assert_eq!(df.format(1800), "0;01;00;02");
+        assert_eq!(df.format(1799), "0;00;59;29");
+        // Every tenth minute keeps them.
+        assert_eq!(df.format(17982), "0;10;00;00");
+        for f in [0, 1799, 1800, 17982, 107892, 123456] {
+            let text = df.format(f);
+            assert_eq!(df.parse(&text), Some(f), "{text}");
+        }
+        // 59.94 drops four.
+        let df60 = TimeFormat::timecode_drop(60000.0 / 1001.0, true);
+        assert_eq!(df60.format(3600), "0;01;00;04");
+        // Non-drop at 29.97 counts 30 per second; drop-frame needs the rate.
+        assert_eq!(
+            TimeFormat::timecode_drop(fps, false).format(1800),
+            "0:01:00:00"
+        );
+        assert_eq!(
+            TimeFormat::timecode_drop(30.0, true).format(1800),
+            "0:01:00:00"
+        );
+    }
+
+    #[test]
+    fn frames_and_feet_frames_count_from_their_start() {
+        let frames = |start| TimeFormat {
+            fps: 24.0,
+            display: TimeDisplay::Frames { start },
+            drop_frame: false,
+        };
+        assert_eq!(frames(0).format(240), "00240");
+        assert_eq!(frames(1).format(0), "00001");
+        assert_eq!(frames(1).parse("00241"), Some(240));
+        assert_eq!(frames(0).parse("x"), None);
+        let feet = |per_foot, start| TimeFormat {
+            fps: 24.0,
+            display: TimeDisplay::FeetFrames { per_foot, start },
+            drop_frame: false,
+        };
+        // 35 mm: 16 frames per foot.
+        assert_eq!(feet(16, 0).format(248), "0015+08");
+        assert_eq!(feet(16, 0).parse("15+08"), Some(248));
+        assert_eq!(feet(16, 0).parse("248"), Some(248));
+        assert_eq!(feet(16, 1).format(0), "0000+01");
+        // 16 mm: 40 frames per foot.
+        assert_eq!(feet(40, 0).format(81), "0002+01");
+        // AE's truncated division below zero.
+        assert_eq!(feet(16, 0).format(-30), "-001+-14");
+    }
+
             self.rects = rects;
         }
 

@@ -221,7 +221,7 @@ fn the_marker_dialog_edits_and_creates_markers() {
 fn timecode_fields_parse_timecode_and_frames() {
     let h = H::new();
     let info = query::comp_info(&h.stage, &h.comp).unwrap();
-    let p = |s: &str| crate::timeline::parse_timecode(&info, s);
+    let p = |s: &str| bae_ui::widgets::TimeFormat::timecode(info.frame_rate.as_f64()).parse(s);
     assert_eq!(p("0:00:01:00"), Some(30));
     assert_eq!(p("0;00;02;15"), Some(75));
     assert_eq!(p("1:10"), Some(40));
