@@ -176,6 +176,13 @@
   - SmartFX 插件的 `required_input` 带着要的输出范围做一次 SMART_PRE_RENDER，插件 checkout 自己图层时给的范围就是它要的输入。渲染器只渲那一块，读回、转换、共享内存也都只有那一块。
   - 输出覆盖了整个输入时不问（全帧导出不多一次调用）。非 SmartFX 插件照 AE 拿整个输入。
   - 4K 合成取 960×540 的区域，导出 20 帧（SDK_Noise，release，本机）：8/16/32 bpc 从 213–244/216–227/366–373 ms 降到 77/87–94/105 ms。全帧没有变化。
+- [x] 插件在 GPU 上渲染，第 1 步（2026-12-09；默认关，`BAE_AEX_GPU=1` 打开，在 5090 上量过比 CPU 快才默认打开）：
+  - runner 自己开一个设备：macOS 用 Metal；Windows 用 CUDA，运行时加载显卡驱动自带的 nvcuda.dll，不链接也不打包 CUDA SDK。DirectX 12 还没做。
+  - 提供 PF GPU Device Suite：设备信息（Metal 给 device 和 command queue；CUDA 给 device、primary context 和 stream）、设备内存和主机内存、GPU 世界（只有 PF_PixelFormat_GPU_BGRA128，行字节数 = 宽 × 16）。
+  - 插件声明了 SUPPORTS_GPU_RENDER_F32 时，第一次 32 bpc 渲染前调 GPU_DEVICE_SETUP；插件在返回的 out_flags2 里再声明一次才走 GPU。SMART_PRE_RENDER 告诉插件框架；插件回 GPU_RENDER_POSSIBLE 时，把这一帧的输入、其他帧和输出各拷一份到 GPU 世界（ARGB → BGRA），调 SMART_RENDER_GPU，再读回输出。卸载插件时调 GPU_DEVICE_SETDOWN。
+  - GPU 渲染失败时（设备打不开、SMART_RENDER_GPU 报错）这一帧在 CPU 上重渲，日志里记一行，整帧不失败。
+  - 第 2 步（零拷贝，直接用 BAE 的 wgpu 设备）要先和 K 商量 bae-gpu 的 as_hal。
+  - 本机测试插件（Metal 计算着色器把 B 设成 1）：32 bpc 走 GPU，结果和 CPU 一样；插件的 GPU 渲染报错时退回 CPU，结果相同。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

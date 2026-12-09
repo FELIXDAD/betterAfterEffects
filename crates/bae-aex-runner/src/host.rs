@@ -285,7 +285,11 @@ unsafe extern "C" fn suite_pixel_format(
     // SAFETY: both pointers come from the plug-in for this call.
     match unsafe { (world.as_ref(), format.as_mut()) } {
         (Some(w), Some(f)) => {
-            *f = world_format(w) as _;
+            *f = if crate::gpu::is_gpu(w) {
+                ae::PF_PixelFormat_GPU_BGRA128 as _
+            } else {
+                world_format(w) as _
+            };
             ae::PF_Err_NONE as ae::PF_Err
         }
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
@@ -368,6 +372,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFIterateFloatSuite => Some((&raw const *ITERATE_FLOAT_SUITE).cast()),
         n if n == ae::kPFEffectSequenceDataSuite => Some((&raw const SEQUENCE_DATA_SUITE).cast()),
         n if n == ae::kPFChannelSuite1 => Some((&raw const *CHANNEL_SUITE).cast()),
+        n if n == ae::kPFGPUDeviceSuite && version == ae::kPFGPUDeviceSuiteVersion1 as i32 => {
+            Some((&raw const crate::gpu::GPU_DEVICE_SUITE).cast())
+        }
         n if n == ae::kPFANSISuite && version == ae::kPFANSISuiteVersion1 as i32 => {
             Some((&raw const ANSI_SUITE).cast())
         }
@@ -729,6 +736,64 @@ fn delete_pre_render(pre: &ae::PF_PreRenderOutput) {
         // SAFETY: the plug-in's own deleter for its own data, once.
         unsafe { delete(pre.pre_render_data) };
     }
+}
+
+/// A plug-in's GPU set up (GPU_DEVICE_SETUP): its data and the framework.
+struct GpuSetup {
+    data: usize,
+    framework: ae::PF_GPU_Framework,
+}
+
+/// A float world (ARGB) as tightly packed GPU rows (BGRA float).
+///
+/// # Safety
+/// `world` is a valid float world.
+unsafe fn to_bgra(world: &ae::PF_EffectWorld) -> Vec<u8> {
+    let (w, h) = (world.width.max(0) as usize, world.height.max(0) as usize);
+    let mut out = vec![0u8; w * h * 16];
+    let rows = out.as_mut_ptr() as usize;
+    let world_at = Shared(std::ptr::from_ref(world));
+    in_bands(0, h as i32, &|y0, y1| {
+        // SAFETY: the world outlives the call; each band writes its rows.
+        let world = unsafe { &*world_at.get() };
+        for y in y0..y1 {
+            for x in 0..w as i32 {
+                // SAFETY: (x, y) is inside the world and the rows.
+                unsafe {
+                    let [a, r, g, b] = load_pixel(world, x, y);
+                    let at = (rows as *mut f32).add((y as usize * w + x as usize) * 4);
+                    for (k, v) in [b, g, r, a].into_iter().enumerate() {
+                        at.add(k).write_unaligned(v);
+                    }
+                }
+            }
+        }
+    });
+    out
+}
+
+/// GPU rows (BGRA float) into a float world (ARGB).
+///
+/// # Safety
+/// `world` is a valid float world as big as the rows.
+unsafe fn from_bgra(bytes: &[u8], world: &ae::PF_EffectWorld) {
+    let w = world.width.max(0) as usize;
+    let rows = bytes.as_ptr() as usize;
+    let world_at = Shared(std::ptr::from_ref(world));
+    in_bands(0, world.height, &|y0, y1| {
+        // SAFETY: the world outlives the call; each band writes its rows.
+        let world = unsafe { &*world_at.get() };
+        for y in y0..y1 {
+            for x in 0..w as i32 {
+                // SAFETY: (x, y) is inside the rows and the world.
+                unsafe {
+                    let at = (rows as *const f32).add((y as usize * w + x as usize) * 4);
+                    let [b, g, r, a] = std::array::from_fn(|k| at.add(k).read_unaligned());
+                    store_pixel(world, x, y, [a, r, g, b]);
+                }
+            }
+        }
+    });
 }
 
 /// A command's result, with what the plug-in asked for that BAE does not
@@ -2659,6 +2724,8 @@ pub struct Module {
     params: Vec<ae::PF_ParamDef>,
     /// The strings `params` point to.
     _strings: Vec<CString>,
+    /// The plug-in's set-up GPU (GPU_DEVICE_SETUP), once asked.
+    gpu: std::sync::OnceLock<Option<GpuSetup>>,
     // Last: the code stays loaded until everything above is gone.
     _library: libloading::Library,
 }
@@ -2702,6 +2769,7 @@ impl Module {
             out_flags2: 0,
             params: Vec::new(),
             _strings: Vec::new(),
+            gpu: std::sync::OnceLock::new(),
             _library: library,
         };
         let out = module.command(
@@ -3184,7 +3252,7 @@ impl Module {
             right: r.right,
             bottom: r.bottom,
         };
-        let pre = self.pre_render(&mut in_data, request, depth);
+        let pre = self.pre_render(&mut in_data, request, depth, None);
         // SAFETY: the pre-render is over; `call` is live.
         let (times, asked) = unsafe { (*call).frame.as_mut() }
             .map(|f| (std::mem::take(&mut f.wanted), f.input_asked))
@@ -3233,7 +3301,17 @@ impl Module {
         // SAFETY: the frame was set above; `call` outlives every command.
         let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
         let rendered = if self.smart() {
-            self.smart_render(&mut in_data, frame, input.depth)
+            // AE's GPU worlds are 32-bit float: only float frames.
+            let gpu = (input.depth == Depth::Float).then(|| self.gpu()).flatten();
+            match self.smart_render(&mut in_data, frame, input.depth, gpu) {
+                Err(e) if gpu.is_some() => {
+                    eprintln!("bae-aex-runner: the GPU render failed ({e}); rendering on the CPU");
+                    // SAFETY: `frame` is the live call's frame.
+                    unsafe { (*frame).checkouts.clear() };
+                    self.smart_render(&mut in_data, frame, input.depth, None)
+                }
+                rendered => rendered,
+            }
         } else {
             self.render_frame(&mut in_data, frame)
         };
@@ -3290,12 +3368,13 @@ impl Module {
         in_data: &mut ae::PF_InData,
         rect: ae::PF_LRect,
         depth: Depth,
+        gpu: Option<&GpuSetup>,
     ) -> Result<ae::PF_PreRenderOutput, Error> {
         let mut input = ae::PF_PreRenderInput {
             output_request: request(rect),
             bitdepth: bitdepth(depth),
-            gpu_data: std::ptr::null(),
-            what_gpu: ae::PF_GPU_Framework_NONE as _,
+            gpu_data: gpu.map_or(std::ptr::null(), |g| g.data as *const c_void),
+            what_gpu: gpu.map_or(ae::PF_GPU_Framework_NONE as _, |g| g.framework),
             device_index: 0,
         };
         // SAFETY: all-zero is a valid PF_PreRenderOutput.
@@ -3332,6 +3411,7 @@ impl Module {
         in_data: &mut ae::PF_InData,
         frame: *mut FrameCall,
         depth: Depth,
+        gpu: Option<&GpuSetup>,
     ) -> Result<(), Error> {
         // SAFETY: `frame` is the live call's frame.
         let target = unsafe { (*frame).output };
@@ -3341,7 +3421,10 @@ impl Module {
             right: target.origin_x + target.width,
             bottom: target.origin_y + target.height,
         };
-        let pre = self.pre_render(in_data, wanted, depth)?;
+        let pre = self.pre_render(in_data, wanted, depth, gpu)?;
+        // It renders on the GPU when it says it can.
+        let gpu = gpu
+            .filter(|_| pre.flags as u32 & ae::PF_RenderOutputFlag_GPU_RENDER_POSSIBLE as u32 != 0);
         // The plug-in's world: what it renders of the request, or all it
         // renders when it said it returns more.
         let extra = pre.flags as u32 & ae::PF_RenderOutputFlag_RETURNS_EXTRA_PIXELS as u32 != 0;
@@ -3394,14 +3477,20 @@ impl Module {
             input: &mut smart_input,
             cb: &mut callbacks,
         };
-        let rendered = self.run(
-            ae::PF_Cmd_SMART_RENDER as u32,
-            "SMART_RENDER",
-            in_data,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            (&raw mut extra).cast(),
-        );
+        let rendered = match gpu {
+            // SAFETY: `frame` is the live call's frame.
+            Some(setup) => unsafe { self.render_on_gpu(in_data, frame, &mut extra, setup) },
+            None => self
+                .run(
+                    ae::PF_Cmd_SMART_RENDER as u32,
+                    "SMART_RENDER",
+                    in_data,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    (&raw mut extra).cast(),
+                )
+                .map(drop),
+        };
         delete_pre_render(&pre);
         if part {
             // SAFETY: `frame` is the live call's frame; its output is the
@@ -3429,6 +3518,153 @@ impl Module {
         rendered.map(drop)
     }
 
+    /// The plug-in's GPU, set up on first use (GPU_DEVICE_SETUP): only
+    /// when GPUs are on, the plug-in renders on one, and it takes the
+    /// runner's device.
+    fn gpu(&self) -> Option<&GpuSetup> {
+        self.gpu
+            .get_or_init(|| {
+                if !crate::gpu::enabled()
+                    || self.out_flags2 & ae::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 as u32 == 0
+                {
+                    return None;
+                }
+                let device = crate::gpu::device()?;
+                let framework = device.framework();
+                let mut input = ae::PF_GPUDeviceSetupInput {
+                    what_gpu: framework,
+                    device_index: 0,
+                };
+                let mut output = ae::PF_GPUDeviceSetupOutput {
+                    gpu_data: std::ptr::null_mut(),
+                };
+                let mut extra = ae::PF_GPUDeviceSetupExtra {
+                    input: &mut input,
+                    output: &mut output,
+                };
+                let mut call = Call::default();
+                let mut in_data = self.in_data(&mut call);
+                match self.run(
+                    ae::PF_Cmd_GPU_DEVICE_SETUP as u32,
+                    "GPU_DEVICE_SETUP",
+                    &mut in_data,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    (&raw mut extra).cast(),
+                ) {
+                    Ok(out)
+                        if out.out_flags2 as u32
+                            & ae::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 as u32
+                            != 0 =>
+                    {
+                        eprintln!(
+                            "bae-aex-runner: {} renders on the GPU ({})",
+                            self.descriptor.name,
+                            crate::gpu::framework_name(framework)
+                        );
+                        Some(GpuSetup {
+                            data: output.gpu_data as usize,
+                            framework,
+                        })
+                    }
+                    Ok(_) => {
+                        eprintln!("bae-aex-runner: the plug-in does not render on this GPU");
+                        None
+                    }
+                    Err(e) => {
+                        eprintln!("bae-aex-runner: {e}");
+                        None
+                    }
+                }
+            })
+            .as_ref()
+    }
+
+    /// SMART_RENDER_GPU: the frame's worlds as GPU worlds (BGRA float)
+    /// while it runs, the output read back into the frame's own.
+    ///
+    /// # Safety
+    /// `frame` is the live call's frame, its worlds float.
+    unsafe fn render_on_gpu(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+        extra: &mut ae::PF_SmartRenderExtra,
+        setup: &GpuSetup,
+    ) -> Result<(), Error> {
+        let gpu_error = |e: String| Error::Plugin {
+            command: "SMART_RENDER_GPU",
+            code: ae::PF_Err_INTERNAL_STRUCT_DAMAGED as i32,
+            message: e,
+        };
+        let device = crate::gpu::device().ok_or_else(|| gpu_error("no GPU".into()))?;
+        // SAFETY: as the caller accepts.
+        let frame = unsafe { &mut *frame };
+        let mut made: Vec<ae::PF_EffectWorld> = Vec::new();
+        let mut upload =
+            |cpu: &ae::PF_EffectWorld, copy: bool| -> Result<ae::PF_EffectWorld, String> {
+                let mut w = crate::gpu::new_world(device, cpu.width, cpu.height, !copy)?;
+                w.origin_x = cpu.origin_x;
+                w.origin_y = cpu.origin_y;
+                made.push(w);
+                if copy {
+                    // SAFETY: a float CPU world.
+                    device.write(w.data.cast(), &unsafe { to_bgra(cpu) })?;
+                }
+                Ok(w)
+            };
+        let cpu_input = frame.input;
+        let cpu_output = frame.output;
+        let cpu_others: Vec<ae::PF_EffectWorld> = frame.others.iter().map(|o| o.2).collect();
+        let swapped = (|| -> Result<(), String> {
+            frame.input = upload(&cpu_input, true)?;
+            for (o, cpu) in frame.others.iter_mut().zip(&cpu_others) {
+                o.2 = upload(cpu, true)?;
+            }
+            frame.output = upload(&cpu_output, false)?;
+            Ok(())
+        })();
+        let gpu_output = frame.output;
+        let result = match swapped {
+            Ok(()) => {
+                // SAFETY: the extra's input is the smart render's.
+                unsafe {
+                    (*extra.input).gpu_data = setup.data as *const c_void;
+                    (*extra.input).what_gpu = setup.framework;
+                    (*extra.input).device_index = 0;
+                }
+                self.run(
+                    ae::PF_Cmd_SMART_RENDER_GPU as u32,
+                    "SMART_RENDER_GPU",
+                    in_data,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    (extra as *mut ae::PF_SmartRenderExtra).cast(),
+                )
+                .and_then(|_| {
+                    let mut bytes =
+                        vec![0u8; gpu_output.rowbytes as usize * gpu_output.height.max(0) as usize];
+                    device
+                        .read(gpu_output.data.cast(), &mut bytes)
+                        .map_err(gpu_error)?;
+                    // SAFETY: the frame's float output world.
+                    unsafe { from_bgra(&bytes, &cpu_output) };
+                    Ok(())
+                })
+            }
+            Err(e) => Err(gpu_error(e)),
+        };
+        frame.input = cpu_input;
+        frame.output = cpu_output;
+        for (o, cpu) in frame.others.iter_mut().zip(cpu_others) {
+            o.2 = cpu;
+        }
+        for w in made {
+            device.free(w.data.cast());
+        }
+        result
+    }
+
     /// `instance` is no longer used (its sequence setdown).
     pub fn forget(&self, instance: Instance) {
         let mut call = Call::default();
@@ -3447,6 +3683,24 @@ impl Module {
 
 impl Drop for Module {
     fn drop(&mut self) {
+        if let Some(Some(setup)) = self.gpu.get() {
+            let mut input = ae::PF_GPUDeviceSetdownInput {
+                gpu_data: setup.data as *mut c_void,
+                what_gpu: setup.framework,
+                device_index: 0,
+            };
+            let mut extra = ae::PF_GPUDeviceSetdownExtra { input: &mut input };
+            let mut call = Call::default();
+            let mut in_data = self.in_data(&mut call);
+            let _ = self.run(
+                ae::PF_Cmd_GPU_DEVICE_SETDOWN as u32,
+                "GPU_DEVICE_SETDOWN",
+                &mut in_data,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                (&raw mut extra).cast(),
+            );
+        }
         let _ = self.command(
             ae::PF_Cmd_GLOBAL_SETDOWN as u32,
             "GLOBAL_SETDOWN",
