@@ -1182,7 +1182,7 @@ impl TimelinePanel {
         // expressions …).
         if query::locked_layer_of(stage, path).is_none() {
             crate::common::context_menu(&nresp, &mut |ui| {
-                menus::property_menu(ui, cx, session, path, attr, now);
+                menus::property_menu(ui, cx, session, path, attr, now, menus::MenuPlace::Timeline);
             });
         }
         // Value.
@@ -1416,7 +1416,15 @@ impl TimelinePanel {
                     vresp.flags |= egui::response::Flags::CLICKED;
                 }
                 crate::common::context_menu(&vresp, &mut |ui| {
-                    menus::property_menu(ui, cx, session, path, attr, now);
+                    menus::property_menu(
+                        ui,
+                        cx,
+                        session,
+                        path,
+                        attr,
+                        now,
+                        menus::MenuPlace::Timeline,
+                    );
                 });
             }
         }

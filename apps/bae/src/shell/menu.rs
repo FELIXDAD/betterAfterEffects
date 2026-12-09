@@ -40,6 +40,8 @@ const CONTRIBUTED: &str = "bae.menu:";
 const RECENT: &str = "bae.recent:";
 /// The File submenu that lists the recent projects.
 const OPEN_RECENT: &str = "Open Recent";
+const RECENT_PRESET: &str = "bae.recent-preset:";
+const RECENT_PRESETS: &str = "Recent Animation Presets";
 
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
@@ -238,6 +240,8 @@ pub struct AppMenu {
     assign: Option<Submenu>,
     /// File ▸ Open Recent and the projects it lists.
     recent: Option<(Submenu, Vec<std::path::PathBuf>)>,
+    /// Animation ▸ Recent Animation Presets and the list generation it shows.
+    recent_presets: Option<(Submenu, Option<u64>)>,
     assign_slots: Vec<(String, &'static str, Chord)>,
     /// Action ids modules handle (`bae_ui::menu::handled_actions`).
     actions: HashSet<String>,
@@ -308,6 +312,7 @@ impl AppMenu {
             reset,
             assign: special.assign,
             recent: special.recent.map(|sub| (sub, Vec::new())),
+            recent_presets: special.recent_presets.map(|sub| (sub, None)),
             assign_slots,
             actions,
             generation: 0,
@@ -358,6 +363,12 @@ impl AppMenu {
         if menu_id.starts_with(RECENT) {
             return recent_invocation(&self.recent.as_ref()?.1, menu_id);
         }
+        if let Some(index) = menu_id.strip_prefix(RECENT_PRESET) {
+            return Some(Invocation::with_params(
+                bae_ui_motion::effects::LAST_PRESET,
+                serde_json::json!({ "index": index.parse::<usize>().ok()? }),
+            ));
+        }
         let id = menu_id.strip_prefix(CONTRIBUTED)?;
         self.contributed.get(id).map(|c| c.spec.invocation())
     }
@@ -382,6 +393,30 @@ impl AppMenu {
         }
         sub.set_enabled(!paths.is_empty());
         *shown = paths;
+    }
+
+    /// Animation ▸ Recent Animation Presets lists the presets applied last
+    /// (newest first, greyed when none), refilled when the list changed.
+    pub fn sync_recent_presets(&mut self, resources: &bae_app::Resources) {
+        let (Some(recent), Some((sub, shown))) = (
+            resources.get::<Arc<bae_ui_motion::RecentPresets>>(),
+            &mut self.recent_presets,
+        ) else {
+            return;
+        };
+        let generation = recent.generation();
+        if *shown == Some(generation) {
+            return;
+        }
+        *shown = Some(generation);
+        while sub.remove_at(0).is_some() {}
+        let names = recent.names();
+        for (i, name) in names.iter().enumerate() {
+            let item =
+                MenuItem::with_id(format!("{RECENT_PRESET}{i}"), native_text(name), true, None);
+            let _ = sub.append(&item);
+        }
+        sub.set_enabled(!names.is_empty());
     }
 
     /// The shortcut shown on a contributed item (its native key equivalent).
@@ -661,6 +696,7 @@ fn recent_invocation(paths: &[std::path::PathBuf], menu_id: &str) -> Option<Invo
 struct Special {
     assign: Option<Submenu>,
     recent: Option<Submenu>,
+    recent_presets: Option<Submenu>,
 }
 
 fn append_entries(
@@ -722,6 +758,9 @@ fn append_entries(
                 if title == OPEN_RECENT {
                     // Its items are the recent projects (AppMenu::set_recent).
                     special.recent = Some(sub.clone());
+                } else if title == RECENT_PRESETS {
+                    // AppMenu::sync_recent_presets fills it.
+                    special.recent_presets = Some(sub.clone());
                 } else {
                     append_entries(&sub, entries, items, special)?;
                 }
