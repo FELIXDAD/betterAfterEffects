@@ -21,6 +21,13 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub access: crate::ProjectAccess,
     /// Selected layers (`layer.selected = …` changes it for the rest of the run).
     pub selected: Vec<PrimPath>,
+    /// Properties (`path`, `attr`) and keyframes selected in the Timeline;
+    /// `prop.selected = …` and `setSelectedAtKey` change them for the rest
+    /// of the run.
+    pub selected_props: Vec<(PrimPath, String)>,
+    pub selected_keys: Vec<bae_motion::keys::KeyRef>,
+    /// The comp `comp.openInViewer()` opened (`app.project.activeItem`).
+    pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
     pub generation: u32,
     pub playheads: std::collections::BTreeMap<PrimPath, Time>,
@@ -431,7 +438,12 @@ impl RunState<'_, '_, '_> {
                 s.keyframes
                     .iter()
                     .map(|(t, k)| {
+                        let selected = self
+                            .selected_keys
+                            .iter()
+                            .any(|key| key.path == *path && key.attr == attr && key.time == *t);
                         json!({
+                            "selected": selected,
                             "time": secs(query::to_comp_time(stage, path, *t)),
                             "value": to_js(&k.value),
                             "interp_in": k.interp_in, "interp_out": k.interp_out,
@@ -443,8 +455,10 @@ impl RunState<'_, '_, '_> {
             })
             .unwrap_or_default();
         let expr = spec.and_then(|s| s.expression.as_ref());
+        let selected = self.selected_props.iter().any(|(p, a)| p == path && a == attr);
         Ok(json!({
             "keys": keys,
+            "selected": selected,
             "expression": expr.map_or("", |e| e.source.as_str()),
             "expressionEnabled": expr.is_some_and(|e| e.enabled),
         }))
@@ -740,14 +754,19 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
         "context" => Ok(json!({
-            "activeComp": s.env.active_comp.as_ref().map(PrimPath::as_str),
+            "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+            "selectedProps": s.selected_props.iter().map(|(p, a)| json!([p, a])).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
         })),
         // `$.evalFile` / `#include`: a script file's text as JavaScript
         // (JSXBIN decoded in memory).
         "scriptText" => Ok(json!(crate::engine::script_text(&string(args, "source")?)?)),
+        "clearOutput" => {
+            s.report.log.clear();
+            Ok(Json::Null)
+        }
         "log" | "alert" => {
             const MAX_ENTRIES: usize = 256;
             const MAX_BYTES: usize = 64 * 1024;
@@ -799,6 +818,52 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "layer" => layer(s.stage(), &path(args, "path")?),
         "prop" => s.prop(&path(args, "path")?, &string(args, "attr")?),
+        "selectProp" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.generation += 1;
+            s.selected_props.retain(|(q, a)| *q != p || *a != attr);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_props.push((p, attr));
+            }
+            Ok(Json::Null)
+        }
+        "selectKey" => {
+            let (p, attr, time) = s.key_at(args)?;
+            let key = bae_motion::keys::KeyRef::new(p, attr, time);
+            s.generation += 1;
+            s.selected_keys.retain(|k| *k != key);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_keys.push(key);
+            }
+            Ok(Json::Null)
+        }
+        // `layer.sourceRectAtTime(t, extents)`: [left, top, width, height].
+        "sourceRect" => {
+            let p = path(args, "path")?;
+            let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
+            let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            let evaluated = s
+                .evaluator
+                .evaluate_comp(s.tx.stage(), &comp, flicks(t))
+                .map_err(|e| e.to_string())?;
+            let layer = evaluated
+                .layers
+                .iter()
+                .find(|l| l.path == p)
+                .ok_or("the layer is not in its comp")?;
+            let extents = args["extents"].as_bool() == Some(true);
+            Ok(json!(bae_anim::layer_source_rect(&evaluated, layer, extents)))
+        }
+        // `comp.openInViewer()`.
+        "openComp" => {
+            let comp = path(args, "path")?;
+            if let Some(view) = s.env.view {
+                view.open_comp(&comp);
+            }
+            s.generation += 1;
+            s.opened = Some(comp);
+            Ok(Json::Null)
+        }
         "sample" => {
             let p = path(args, "path")?;
             view(s.stage(), &p)?;

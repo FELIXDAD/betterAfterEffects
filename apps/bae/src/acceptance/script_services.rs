@@ -375,3 +375,65 @@ fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+/// AE's selection API reads the Timeline: `selectedProperties` of the comp
+/// and of a layer, `prop.selected`, `selectedKeys`, `keySelected`, and
+/// `setSelectedAtKey` changes the keys for the rest of the run;
+/// `sourceRectAtTime` measures a layer; `openInViewer` opens a comp.
+#[test]
+fn scripts_read_the_timeline_selection_and_measure_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("Picked", 400, 300, 1, 5, 25);
+        var s = c.layers.addSolid([1, 0, 0], "Red", 120, 80, 1);
+        s.opacity.setValueAtTime(0, 100);
+        s.opacity.setValueAtTime(1, 50);
+        s.opacity.setValueAtTime(2, 0);
+        app.project.items.addComp("Other", 100, 100, 1, 5, 25);
+    "#,
+    );
+    let named = |h: &Ui, name: &str| {
+        let stage = h.state().stage();
+        query::comps(stage)
+            .into_iter()
+            .find(|p| query::display_name_of(stage, p) == name)
+            .unwrap()
+    };
+    let comp = named(&h, "Picked");
+    let layer = query::comp_layers(h.state().stage(), &comp)[0].clone();
+    {
+        let session = h.state().session();
+        let mut s = session.lock();
+        s.open_comp(&comp);
+        s.selected_props = vec![(layer.clone(), "transform:opacity".into())];
+        s.selected_keys = vec![bae_motion::keys::KeyRef::new(
+            layer.clone(),
+            "transform:opacity",
+            bae_model::Time::from_seconds(1.0),
+        )];
+    }
+    run(
+        &mut h,
+        r#"
+        var c = app.project.activeItem, l = c.layer(1), o = l.opacity;
+        var picked = c.selectedProperties;
+        if (picked.length !== 1 || picked[0].name !== "Opacity" || l.selectedProperties.length !== 1)
+            throw Error("selectedProperties " + picked.length);
+        if (!o.selected || String(o.selectedKeys) !== "2" || !o.keySelected(2) || o.keySelected(1))
+            throw Error("selectedKeys " + o.selectedKeys);
+        o.setSelectedAtKey(3, true);
+        o.setSelectedAtKey(2, false);
+        if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
+        var r = l.sourceRectAtTime(0, false);
+        if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
+        for (var i = 1; i <= app.project.numItems; i++)
+            if (app.project.item(i).name === "Other") app.project.item(i).openInViewer();
+        if (app.project.activeItem.name !== "Other") throw Error("openInViewer");
+    "#,
+    );
+    let other = named(&h, "Other");
+    assert_eq!(h.state().session().lock().active_comp, Some(other));
+}

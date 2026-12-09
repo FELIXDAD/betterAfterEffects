@@ -34,8 +34,14 @@ impl bae_script::ScriptView for crate::SharedSession {
         bae_script::ScriptSelection {
             comp: session.active_comp.clone(),
             layers: session.selected_layers.clone(),
+            props: session.selected_props.clone(),
+            keys: session.selected_keys.clone(),
             time: session.active_time(),
         }
+    }
+
+    fn open_comp(&self, comp: &bae_model::PrimPath) {
+        self.lock().open_comp(comp);
     }
 }
 
@@ -57,6 +63,12 @@ impl bae_script::ScriptView for crate::session::WeakSession {
         self.upgrade()
             .map(|s| bae_script::ScriptView::selection(&s))
             .unwrap_or_default()
+    }
+
+    fn open_comp(&self, comp: &bae_model::PrimPath) {
+        if let Some(s) = self.upgrade() {
+            bae_script::ScriptView::open_comp(&s, comp);
+        }
     }
 }
 

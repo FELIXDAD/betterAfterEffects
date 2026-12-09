@@ -86,6 +86,44 @@
     if (!cache.selected) cache.selected = new Set(H("context").selected);
     return cache.selected;
   }
+  // The properties selected in the Timeline, as [path, attr] pairs.
+  function selectedProps() {
+    var cache = reads();
+    if (!cache.selectedProps) cache.selectedProps = H("context").selectedProps;
+    return cache.selectedProps;
+  }
+  // The layer a property's prim belongs to (the layer itself, or one of its
+  // effects, masks or contents).
+  function layerOf(path) {
+    var m = /^.*?\/layers\/[^\/]+/.exec(path);
+    return m ? m[0] : null;
+  }
+  // A selected property as the object its layer's property tree holds.
+  function propertyAt(layer, path, attr) {
+    var queue = [layer];
+    while (queue.length) {
+      var gr = queue.shift();
+      for (var i = 1; i <= gr.numProperties; i++) {
+        var c = gr.property(i);
+        if (c instanceof Property) {
+          if (c._p === path && c._a === attr) return c;
+        } else if (c) {
+          queue.push(c);
+        }
+      }
+    }
+    return new Property(path, attr, attr, attr, null);
+  }
+  // `comp.selectedProperties` / `layer.selectedProperties`: those of layers
+  // `keep` accepts, in selection order.
+  function selectedProperties(keep) {
+    var out = [];
+    selectedProps().forEach(function (pa) {
+      var layer = layerOf(pa[0]);
+      if (layer && keep(layer)) out.push(propertyAt(mkLayer(layer), pa[0], pa[1]));
+    });
+    return out;
+  }
   var hide = function (obj, key, value) {
     Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
   };
@@ -322,7 +360,13 @@
         }).map(function (p) { return mkLayer(p); });
       },
     },
-    selectedProperties: { get: function () { return []; } },
+    selectedProperties: {
+      get: function () {
+        var comp = this._p;
+        return selectedProperties(function (layer) { return layerInfo(layer).comp === comp; });
+      },
+    },
+    openInViewer: { value: function () { H("openComp", { path: this._p }); return null; } },
     markerProperty: { get: function () { return markerProperty(this); } },
   });
 
@@ -389,6 +433,17 @@
         path: this._p, attr: this._a, index: i,
         in: name(inType), out: name(outType === undefined ? inType : outType),
       });
+    },
+    get selected() { return propInfo(this).selected; },
+    set selected(v) { H("selectProp", { path: this._p, attr: this._a, value: !!v }); },
+    get selectedKeys() {
+      var out = [];
+      keyTimes(this).forEach(function (k, i) { if (k.selected) out.push(i + 1); });
+      return out;
+    },
+    keySelected: function (i) { return keyData(this, i).selected; },
+    setSelectedAtKey: function (i, on) {
+      H("selectKey", { path: this._p, attr: this._a, index: i, value: !!on });
     },
     get expression() { return propInfo(this).expression; },
     set expression(src) {
@@ -698,6 +753,10 @@
     },
     get transform() { return transformGroup(this); },
     get marker() { return markerProperty(this); },
+    get selectedProperties() {
+      var self = this._p;
+      return selectedProperties(function (layer) { return layer === self; });
+    },
     get effect() { return effectsGroup(this); },
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
@@ -723,6 +782,12 @@
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
     blendingMode: { get: function () { return this._i().blendingMode; }, set: function (v) { layerSetter("blendingMode").call(this, String(v)); } },
     width: { get: function () { var s = this.source; return s ? s.width : this.containingComp.width; } },
+    sourceRectAtTime: {
+      value: function (t, includeExtents) {
+        var r = H("sourceRect", { path: this._p, time: t, extents: !!includeExtents });
+        return { top: r[1], left: r[0], width: r[2], height: r[3] };
+      },
+    },
     height: { get: function () { var s = this.source; return s ? s.height : this.containingComp.height; } },
   });
 
@@ -857,6 +922,8 @@
   g.PropertyGroup = PropertyGroup;
   g.MaskPropertyGroup = MaskPropertyGroup;
   g.alert = function (msg) { H("alert", { text: String(msg) }); };
+  // ExtendScript's clearOutput(): empties the run's console log.
+  g.clearOutput = function () { H("clearOutput"); };
   // No modal questions during a run: confirm answers "no", prompt the default.
   g.confirm = function (msg) { H("log", { text: "confirm: " + String(msg) + " → false" }); return false; };
   g.prompt = function (msg, def) { return def === undefined ? null : def; };
