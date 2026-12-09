@@ -1184,14 +1184,39 @@ pub(super) fn frame(
             .drag
             .as_ref()
             .and_then(|d| Some((&d.edits.first()?.path, d.turn(view)?)));
+        // Moving and scaling show only the part dragged and AE's readouts.
+        let grabbed = state
+            .drag
+            .as_ref()
+            .and_then(|d| d.edits.first().map(|e| (&e.path, d)));
+        let pointer = hover.unwrap_or_default();
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
             let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode)) else {
                 continue;
             };
+            if let Some((p, d)) = grabbed
+                && let Some((part, start, now, position)) = d.moved()
+            {
+                if *p == l.path
+                    && let Some(from) = view.project(start, true)
+                {
+                    let distance = (now - start).length();
+                    gizmo3d::paint_move(painter, &g, view, part, from, pointer, distance, position);
+                }
+                continue;
+            }
+            if let Some((p, d)) = grabbed
+                && let Some((part, factor, scale)) = d.scaled()
+            {
+                if *p == l.path {
+                    gizmo3d::paint_scale(painter, &g, view, style, part, pointer, factor, scale);
+                }
+                continue;
+            }
             match turn {
                 Some((p, (axis, pointer, turned))) => {
                     if *p == l.path {
-                        g.paint_turn(painter, view, axis, pointer, turned);
+                        g.paint_turn(painter, view, style, axis, pointer, turned);
                     }
                 }
                 None => {
@@ -1296,6 +1321,7 @@ fn gizmo_drag(
             camera: Box::new(camera),
             size,
             start: gizmo3d::along(&camera, size, at, g.origin, g.axes[axis]).unwrap_or(0.0),
+            press: at,
         }),
         Part::Plane(axis) => Some(Kind::PlaneMove {
             axis,
@@ -1307,13 +1333,14 @@ fn gizmo_drag(
         }),
         Part::Square(axis) => scale(std::array::from_fn(|i| i == axis), own()?[axis]),
         Part::Edge(axis) => {
-            let a = own()?;
-            let dir = (a[(axis + 1) % 3] + a[(axis + 2) % 3]).normalize_or_zero();
+            // Toward the bar: between the two axes as drawn.
+            let g = Gizmo::of(l, view, crate::tools::AxisMode::Local)?;
+            let dir = (g.shown((axis + 1) % 3) + g.shown((axis + 2) % 3)).normalize_or_zero();
             scale(std::array::from_fn(|i| i != axis), dir)
         }
         Part::Center => Some(Kind::UniformScale {
             start: at,
-            length: f64::from(gizmo3d::SIZE / view.scale.max(1e-6)),
+            length: f64::from(gizmo3d::screen_size(view) / view.scale.max(1e-6)),
         }),
     }
 }

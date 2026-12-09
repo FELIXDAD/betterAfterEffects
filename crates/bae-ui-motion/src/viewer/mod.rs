@@ -1945,7 +1945,15 @@ impl Panel for CompositionViewer {
                     }
                 }
             }
-            if points_edited || group_shown {
+            // A camera's or light's anchor point is its point of interest,
+            // not a mark AE draws (its gizmo sits on its position).
+            if points_edited
+                || group_shown
+                || matches!(
+                    l.kind,
+                    bae_model::LayerKind::Camera | bae_model::LayerKind::Light
+                )
+            {
                 continue;
             }
             let a = l.world_matrix.transform_point3(l.transform.anchor_point);
