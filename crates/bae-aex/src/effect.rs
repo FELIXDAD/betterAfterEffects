@@ -19,7 +19,7 @@ use bae_gpu::transfer::{self, MappedReadback, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
-use bae_render::effect::LayerDependency;
+use bae_render::effect::{LayerDependency, LayerStage};
 use bae_render::source::texels_for;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
@@ -271,6 +271,9 @@ impl AexEffect {
                     ParamValue::Point3([x / s, y / s, *z])
                 }
                 (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
+                (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
+                    ParamValue::Layer(layer_id(layer))
+                }
                 // Empty: the plug-in's own default (it was not flattened).
                 (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
                     ParamValue::Arbitrary(flat.clone())
@@ -322,21 +325,36 @@ impl AexEffect {
                 bae_render::effect::LayerKind::Shape => LayerKind::Shape,
                 bae_render::effect::LayerKind::Model => LayerKind::Model,
             },
-            id: Self::layer_id(params),
+            id: params
+                .effect
+                .path
+                .parent()
+                .and_then(|p| p.parent())
+                .as_ref()
+                .map_or(0, layer_id),
         }
     }
 
-    /// An id of the effect's layer (its path's hash; 0 is no layer in AE).
-    fn layer_id(params: &EffectParams<'_>) -> u32 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::hash::DefaultHasher::new();
-        params
-            .effect
-            .path
-            .parent()
-            .and_then(|p| p.parent())
-            .hash(&mut h);
-        (h.finish() as u32).max(1)
+    /// The layers this effect's layer parameters are set to, other than its
+    /// own: the parameter's index and the layer with its masks and effects
+    /// at this time (what AE checks out for a plug-in's layer parameter).
+    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
+        let own = params.effect.path.parent().and_then(|p| p.parent());
+        self.params
+            .iter()
+            .filter(|p| matches!(p.kind, ParamKind::Layer { .. }))
+            .filter_map(|p| match params.value(p.disk_id.0) {
+                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => Some((
+                    p.index,
+                    LayerDependency {
+                        layer: layer.clone(),
+                        time: params.comp_time,
+                        stage: LayerStage::EffectsAndMasks,
+                    },
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     fn at(params: &EffectParams<'_>) -> FrameTime {
@@ -391,9 +409,11 @@ impl AexEffect {
     /// preview): for an MFR-safe plug-in in the rendered comp, the next
     /// ones its other runners can take that are not rendering yet.
     fn ahead_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
+        // Frames rendered ahead carry no other layers.
         if !self.caps.threaded_rendering
             || params.ahead.is_empty()
             || params.translated_values.is_some()
+            || !self.param_layers(params).is_empty()
         {
             return Vec::new();
         }
@@ -715,6 +735,27 @@ impl AexEffect {
         // The layer at the other times the plug-in asks for, which BAE
         // rendered for it (`layer_dependencies`).
         let mut others = Vec::new();
+        // The layers its layer parameters are set to, at this time.
+        let now = Self::at(params);
+        for (param, dep) in self.param_layers(params) {
+            let Some(image) = ctx.effect_layer(&dep).cloned() else {
+                continue;
+            };
+            let back = Self::read_back(ctx, &image, depth)?;
+            others.push((
+                OtherFrame {
+                    at: LayerTime {
+                        time: now.time,
+                        scale: now.scale,
+                    },
+                    param,
+                    width: back.size[0],
+                    height: back.size[1],
+                    origin: back.origin,
+                },
+                back.pixels,
+            ));
+        }
         if self.caps.smart_render {
             for t in self.pre_render(params, input_rect)?.times {
                 let image = Self::layer_at(params, t)
@@ -724,6 +765,7 @@ impl AexEffect {
                 others.push((
                     OtherFrame {
                         at: t,
+                        param: 0,
                         width: back.size[0],
                         height: back.size[1],
                         origin: back.origin,
@@ -771,6 +813,15 @@ struct ReadBack {
     size: [u32; 2],
     /// Where it starts in AE's layer pixels.
     origin: [i32; 2],
+}
+
+/// An AE layer id for `layer`: its path's hash, the same in every frame (0
+/// is no layer in AE).
+fn layer_id(layer: &PrimPath) -> u32 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    layer.hash(&mut h);
+    (h.finish() as u32).max(1)
 }
 
 /// The space pixels of an image covering `out` (layer pixels at the render
@@ -828,11 +879,14 @@ impl Effect for AexEffect {
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         if !self.caps.smart_render {
-            return self
-                .ahead_times(params)
-                .into_iter()
-                .filter_map(|t| Self::before_at(params, t))
+            return param_layers
+                .chain(
+                    self.ahead_times(params)
+                        .into_iter()
+                        .filter_map(|t| Self::before_at(params, t)),
+                )
                 .collect();
         }
         let s = params.scale;
@@ -854,6 +908,7 @@ impl Effect for AexEffect {
                 Vec::new()
             }
         };
+        layers.extend(param_layers);
         layers.extend(
             self.ahead_times(params)
                 .into_iter()
