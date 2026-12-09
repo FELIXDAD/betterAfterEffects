@@ -140,8 +140,8 @@ pub use comp::{
     SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
-    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
-    copy_content,
+    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, ReorderContent,
+    UngroupShapes, copy_content,
 };
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
@@ -291,6 +291,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
+        r.register(ReorderContent),
         r.register(PasteContent),
         r.register(DeleteContent),
         r.register(GroupShapes),

@@ -26,6 +26,16 @@ pub enum Reveal {
     Props(Vec<(PrimPath, String)>),
 }
 
+/// Digits typed on the numeric keypad in quick succession pick layer 1–999
+/// (AE); Shift toggles it in the selection held when typing began.
+#[derive(Clone, Debug)]
+pub(crate) struct LayerNumber {
+    pub at: Instant,
+    pub number: usize,
+    pub toggle: bool,
+    pub before: Vec<PrimPath>,
+}
+
 /// Window > Motion Sketch, armed by Start Capture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SketchArm {
@@ -658,6 +668,8 @@ pub struct Session {
     pub(crate) last_e: Option<Instant>,
     /// When S was last pressed (SS: only the selected properties).
     pub(crate) last_s: Option<Instant>,
+    /// A layer number being typed on the numeric keypad.
+    pub(crate) layer_number: Option<LayerNumber>,
     /// Motion Sketch armed (Start Capture): the next drag in the Composition
     /// panel records this layer's position.
     pub motion_sketch: Option<SketchArm>,

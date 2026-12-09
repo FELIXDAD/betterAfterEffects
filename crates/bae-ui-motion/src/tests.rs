@@ -6616,3 +6616,35 @@ fn keyframes_of_several_layers_paste_pairwise() {
     h.apply(r);
     assert_eq!(times(&h, &t3), [5.0, 6.0]);
 }
+
+/// AE: Shift-click the Preview panel's Next / Previous Frame steps 10 frames.
+#[test]
+fn shift_click_on_the_preview_frame_buttons_steps_ten_frames() {
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let mut preview = crate::PreviewPanel::default();
+    h.frame("preview", &mut preview, Vec::new());
+    let click = |h: &Harness, preview: &mut crate::PreviewPanel, at: Pos2, mods| {
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: mods,
+        };
+        h.frame_mods("preview", preview, vec![Event::PointerMoved(at)], mods);
+        h.frame_mods("preview", preview, vec![button(true)], mods);
+        h.frame_mods("preview", preview, vec![button(false)], mods);
+    };
+    let frame = |h: &Harness| {
+        info.frame_rate
+            .time_to_frame(h.session().lock().time(&comp))
+    };
+    let (prev, next) = (Pos2::new(52.0 + 24.0, 9.0), Pos2::new(52.0 + 72.0, 9.0));
+    click(&h, &mut preview, next, egui::Modifiers::SHIFT);
+    assert_eq!(frame(&h), 10);
+    click(&h, &mut preview, next, egui::Modifiers::NONE);
+    assert_eq!(frame(&h), 11);
+    click(&h, &mut preview, prev, egui::Modifiers::SHIFT);
+    assert_eq!(frame(&h), 1);
+}

@@ -857,18 +857,53 @@ pub(crate) fn apply_edit_with(
                 time: t,
                 committed: Some((cx.stage.revision(), std::time::Instant::now())),
             });
+            // AE: with the current time on one of several selected keyframes
+            // of the property, the others change as well (a typed value is
+            // set on all; a drag moves each by as much).
+            let kt = query::to_key_time(cx.stage, path, t);
+            let selected: Vec<Time> = session
+                .lock()
+                .selected_keys
+                .iter()
+                .filter(|k| k.path == *path && k.attr == attr)
+                .map(|k| k.time)
+                .collect();
+            let mut also_keys = Vec::new();
+            if selected.contains(&kt) {
+                let from = query::sample_attr(cx.stage, path, attr, kt);
+                for k in selected.into_iter().filter(|k| *k != kt) {
+                    let v = match (&from, query::sample_attr(cx.stage, path, attr, k)) {
+                        (Some(from), Some(base)) if dragged => offset(&base, from, &value),
+                        _ => value.clone(),
+                    };
+                    also_keys.push(json!({"path": path, "attr": attr, "time": k, "value": v}));
+                }
+            }
             let edits: Vec<serde_json::Value> = std::iter::once((path.clone(), value))
                 .chain(peers)
                 .map(|(p, v)| {
                     let time = query::to_key_time(cx.stage, &p, t);
                     json!({"path": p, "attr": attr, "time": time, "value": v})
                 })
+                .chain(also_keys)
                 .collect();
+            // Timeline ▸ Enable Auto-keyframe keys numbers, vectors and
+            // colors; menus, checkboxes and Source Text are not (AE).
+            let auto_key = auto_key
+                && matches!(
+                    edits[0]["value"]["type"].as_str(),
+                    Some("float" | "vec2" | "vec3" | "color")
+                );
             if let [one] = &edits[..] {
-                cx.invoke_with("attr.set_at", one.clone());
+                let mut one = one.clone();
+                one["auto_key"] = json!(auto_key);
+                cx.invoke_with("attr.set_at", one);
             } else {
                 // One undo step for all of them.
-                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                cx.invoke_with(
+                    "attr.set_many",
+                    json!({ "edits": edits, "auto_key": auto_key }),
+                );
             }
         }
     }

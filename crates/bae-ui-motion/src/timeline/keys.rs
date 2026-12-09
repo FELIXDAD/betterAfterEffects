@@ -269,8 +269,26 @@ impl TimelinePanel {
                     }
                 }
             }
+            // AE: double-click a keyframe to type its value (whatever the
+            // current time); an Audio Levels keyframe brings up the Audio panel.
             if bae_ui::clicks::double_clicked(&resp) {
-                session.lock().set_time(info, ct);
+                let plain = ui.input(|i| i.modifiers.is_none());
+                let kind = crate::dialogs::TransformKind::of_attr(attr)
+                    .filter(|_| plain && query::is_layer(stage, path) && !locked);
+                if attr == "audio:levels" && plain {
+                    cx.open_panel("audio");
+                } else if let Some(kind) = kind {
+                    crate::dialogs::transform_value(
+                        cx,
+                        &info.path,
+                        std::slice::from_ref(path),
+                        ct,
+                        kind,
+                        Some(attr),
+                    );
+                } else {
+                    session.lock().set_time(info, ct);
+                }
             }
             // The drag starts where the button went down (egui reports it a few
             // points later), so the keyframes stay under the pointer.
