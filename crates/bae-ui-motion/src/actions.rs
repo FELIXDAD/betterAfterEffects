@@ -2828,9 +2828,6 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             .cloned()
             .collect();
         crate::effects::apply(cx, &layers, bae_model::effect::stabilizer::MATCH_NAME);
-        if !layers.is_empty() {
-            cx.open_panel("effect_controls");
-        }
         return true;
     }
     if id == ids::TRACK_CAMERA {
@@ -4419,6 +4416,8 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 ("audio:levels", false) if double(&mut s.last_l) => "audio:waveform",
                 ("mask_path", false) if double(&mut s.last_m) => "masks",
                 ("effects", false) if double(&mut s.last_e) => "expressions",
+                // FF: the effects whose plug-in is missing (AE).
+                ("mask_feather", false) if double(&mut s.last_f) => "missing_effects",
                 ("transform:scale", false)
                     if !s.selected_props.is_empty() && double(&mut s.last_s) =>
                 {
