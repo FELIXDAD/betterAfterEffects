@@ -1,7 +1,8 @@
 //! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
-//! try <plugin>` renders a test frame with each effect; `bae-aex-runner
+//! try <plugin>` checks that BAE registers each effect and renders a test
+//! frame with it; `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -139,6 +140,12 @@ fn try_cli(path: &Path) -> ExitCode {
             caps.deep_color,
             caps.float_color
         );
+        // What BAE's registration makes of it (as the app would).
+        if let Err(e) = bae_aex_host::model::effect_def(&module.descriptor, &caps, &module.params())
+        {
+            println!("  BAE does not register it: {e}");
+            failed = true;
+        }
         let mut instance = match module.instance() {
             Ok(i) => i,
             Err(e) => {
