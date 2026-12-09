@@ -661,7 +661,7 @@ fn param_row(
                 }
                 return;
             }
-            if param.name == "Reset Controls" {
+            if param.name == "Reset Control" {
                 if ui.button(tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
@@ -986,9 +986,12 @@ fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            // AE: the box 1 pt into the value column, the name 4 pt after it.
+            // AE: the box 1 pt into the value column, its text 4 pt after it
+            // (the name, or AE's own box label where that differs).
+            let text = bae_effects::box_label(&def.match_name, param.id)
+                .map_or(label, |(en, zh)| if super::chinese() { zh } else { en });
             ui.add_space(1.0);
-            if widgets::checkbox_spaced(ui, &mut now_on, label, 4.0).changed() {
+            if widgets::checkbox_spaced(ui, &mut now_on, text, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None

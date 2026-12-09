@@ -267,6 +267,20 @@ pub const fn layer_stage_id(layer_id: u32) -> u32 {
     0x10000 + layer_id
 }
 
+/// The text beside a checkbox (English, Chinese) where AE's differs from the
+/// parameter's name, which the Timeline and expressions use: Channel Blur's
+/// "Edge Behavior" box reads "Repeat Edge Pixels".
+pub fn box_label(match_name: &str, param_id: u32) -> Option<(&'static str, &'static str)> {
+    Some(match (match_name, param_id) {
+        ("ADBE Channel Blur", 5) | ("ADBE Camera Lens Blur", 21) => {
+            ("Repeat Edge Pixels", "重复边缘像素")
+        }
+        ("ADBE Lightning", 25) => ("Rerun At Each Frame", "在每一帧处重新运行"),
+        ("ADBE Remove Color Matting", 2) => ("Clip HDR Results", "剪切 HDR 结果"),
+        _ => return None,
+    })
+}
+
 /// Chinese popup labels for Rust effects in the controls and channel group,
 /// in the same one-based order as the corresponding parameter definition.
 pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static str]> {
