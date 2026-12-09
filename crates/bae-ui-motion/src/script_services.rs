@@ -184,6 +184,9 @@ struct State {
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
     project: bae_ui::files::ProjectFile,
+    /// The system's file and folder dialogs for scripts in a session (a CEP
+    /// page's `evalScript`), once the app has a window (`use_file_picker`).
+    picker: Mutex<Option<bae_ui::files::SharedFilePicker>>,
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -220,7 +223,14 @@ impl Desktop {
             settings_file: file,
             queue,
             project,
+            picker: Mutex::default(),
         }))
+    }
+
+    /// The file and folder dialogs `Folder.selectDialog` and
+    /// `File.openDialog` show in a script session.
+    pub fn use_file_picker(&self, picker: &bae_ui::files::SharedFilePicker) {
+        *self.0.picker.lock().unwrap() = Some(picker.clone());
     }
 
     /// The preferences [`WRITE_FILES_PREF`] is read from, live: a change in
@@ -533,6 +543,26 @@ impl bae_script::ScriptApplication for Desktop {
         match op {
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
+            // From a session (`desktopDialog`); interactive runs show them
+            // through their windows (`actions::Actions::perform`).
+            "folder" | "pickFile" => {
+                let picker = self.0.picker.lock().unwrap().clone();
+                let picker = picker.ok_or("file dialogs are unavailable")?;
+                let title = args["title"].as_str();
+                Ok(if op == "folder" {
+                    json!(
+                        picker
+                            .0
+                            .pick_folder(title.unwrap_or(bae_ui::tr("Select a folder")))
+                    )
+                } else {
+                    let request = bae_ui::files::OpenRequest {
+                        title: title.unwrap_or(bae_ui::tr("Open")).into(),
+                        ..Default::default()
+                    };
+                    json!(picker.0.open(&request).into_iter().next())
+                })
+            }
             "menuId" => {
                 let name = args["name"].as_str().ok_or("expected menu title")?;
                 Ok(json!(

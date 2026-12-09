@@ -462,3 +462,31 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
     let other = named(&h, "Other");
     assert_eq!(h.state().session().lock().active_comp, Some(other));
 }
+
+/// A script session (a CEP page's `evalScript`) shows the system's folder
+/// and file dialogs, as in AE; ScriptUI windows stay unavailable there.
+#[test]
+fn sessions_show_the_system_file_dialogs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop_with(dir.path(), false);
+    let mut run_in_session = |source: &str| {
+        let inv = Invocation::with_params(
+            bae_script::RUN_SCRIPT,
+            json!({ "session": "main", "source": source }),
+        );
+        h.state_mut().doc.run_with_output(&inv).1
+    };
+    let picked = run_in_session("Folder.selectDialog('Asset library').fsName");
+    assert_eq!(picked["error"], serde_json::Value::Null, "{picked}");
+    assert_eq!(picked["result"], json!(dir.path().to_string_lossy()));
+    // The picker opens no file: File.openDialog answers null, as when cancelled.
+    let opened = run_in_session("File.openDialog('Open') === null");
+    assert_eq!(opened["result"], json!(true), "{opened}");
+    let window = run_in_session("new Window('dialog', 'x').show()");
+    assert!(
+        window["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("not available in this script session")),
+        "{window}"
+    );
+}

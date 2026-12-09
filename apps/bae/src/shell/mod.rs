@@ -844,10 +844,17 @@ impl Shell {
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
         if self.smoke.is_none() {
-            self.app
-                .insert_resource(bae_ui::files::SharedFilePicker::new(
-                    dialogs::NativePicker::new(Some(window.clone())),
-                ));
+            let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
+                window.clone(),
+            )));
+            // Scripts' system dialogs in a session (a CEP page's `evalScript`).
+            if let Some(desktop) = self
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                desktop.use_file_picker(&picker);
+            }
+            self.app.insert_resource(picker);
         }
 
         // Placeholder composition until the renderer (workstream 04) publishes one.
