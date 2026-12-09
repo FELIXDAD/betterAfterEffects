@@ -72,6 +72,7 @@ static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Cheap: font systems register them the next time they resolve a font.
 pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     let mut list = PROJECT_FONTS.lock();
+    #[cfg(feature = "render")]
     let before = list.len();
     for data in fonts {
         if !list.iter().any(|f| f.data() == data.as_slice()) {
