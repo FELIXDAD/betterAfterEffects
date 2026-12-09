@@ -112,6 +112,15 @@
 - **多进程测试**：测试失败时不再留下 `bae-hub` 进程（丢弃子进程时先关它的标准输入，守护 Hub 的子进程来得及先杀 Hub）；杀 Hub 的测试一直编辑到重连之后再叫停；同一端口重启时的端口竞争写在注释里（spec 3.1）。
 - 09 侧：只读令牌连不发 `x-bae-access` 的旧 Hub（0.0.1）时，客户端会再查一次 `/v1/status`（spec 7.5）。
 
+### 2026-11-27（zjzcoder，C 多人协作，`collab/sync-too-large`）
+
+- **放不下的工程层不再断开客户端**（spec 2.4 第 3 步）：发给某个客户端的一个工程层超过 `max_message` 时，Relay 的会话只对它跳过这个工程层，连接不断（`PeerLink` 转发 `max_message_size`）。日志里记一条 warn，按这条消息的大小说怎么办（第三、四轮审查后的样子，见下）：超过 256 MiB（`max_message_mib` 的最大值）时这个工程层通不过 Hub：删掉其中的内容没用（放不下的是客户端缺的全部修改历史，不是现在的大小，删除只会再加修改），只能把内容移到新的、更小的工程层；否则说是 Hub 的 `max_message_mib`、客户端握手时说的上限还是两个都比它小，要调到多少。测试 `a_document_too_large_for_one_client_does_not_drop_its_link`。
+  - 审查后改：原来 warn 一律说"调大 `max_message_mib`"。默认配置下照做的话 Hub 拒绝启动（`validate` 不让它超过 256）；上限是客户端自己的时候，调了也没用（`the_too_large_warning_says_what_helps`）。
+  - 第二轮审查后改：默认上限下 warn 原来说工程层"拆小或者变小"之后能同步，可删内容只会再加修改，放不下的是客户端缺的修改历史，现在说删内容没用、要把内容移到新的、更小的工程层（README 同）。warn 里的大小原来一律按 MiB 写，客户端说自己收 5 KiB 以下时显示"0.00 MiB"，现在不到 1 MiB 按 KiB、不到 1 KiB 按字节写（`small_limits_in_the_too_large_warning_are_not_zero`）。`deploy/README.md` 原来说比上限大的工程层"Hub 日志里有 warn"，其实客户端自己的修改放不下时客户端自己跳过、Hub 什么都收不到也不记日志，只有 Hub 已有、发不给某个客户端的工程层才记（`the_hub_warns_only_about_layers_it_cannot_send` 抓 Relay 线程的日志验证两种情况）。
+  - 第三、四轮审查后改：warn 的建议原来只看上限、不看这条消息多大，也不知道客户端握手时说了多少：300 MiB 的工程层在 64 MiB 的 Hub 上让调大 `max_message_mib`（调到 256 也没用），两边都是 64 MiB 时只怪客户端。现在连接记下客户端握手时说的上限（`PeerInfo::max_incoming`，`/v1/projects` 每个连接的 `max_incoming` 也显示它），建议按消息大小分情况：超过 256 MiB 时只能移到新的工程层（`@history` 没有办法，不提工程层）；否则说是 Hub 的、客户端的还是两个都小，要调到多少（`the_too_large_warning_says_what_helps`；`the_hub_warns_only_about_layers_it_cannot_send` 检查连接记下的上限用上了）。别人的在线状态发不给某个客户端时只跳过、记一条 warn，不再断开它（09）。记 warn 改在处理断开之前（原来同一次 pump 里先跳过、后断开的连接已经查不到是谁），空闲时和关闭前的 `flush` 跳过的也记。README 和 `read_only_max_message_kib` 的说明改正：只读连接握手时说的是它和 `max_message_mib` 中较小的那个；旧客户端才会因为放不下"每次都被断开"。
+  - 第五轮审查发现（原来就有，没改，README 和 spec 4.2 写成已知问题）：Hub 的工程目录压缩时把整个工程层写成一条快照记录，不受链路 256 MiB 的限制；一个工程层压缩写的快照（全部历史加当前状态）超过 1 GiB 时，Hub 重启或卸载后再加载（默认 10 分钟没人连接就卸载）时会把这条记录当成写坏的尾巴截掉，这个工程层就从 Hub 上没了，客户端补传又超过 256 MiB；超过 4 GiB 时存盘线程 panic，到 5 秒后重开之前整个工程都不存盘，重开后可能很快又 panic。要另外修（分成几条记录的快照，或快照太大时不压缩并报告）。
+- **握手时说出接收上限**：101 响应带 `x-bae-max-incoming`（可写连接是 `max_message_mib`，只读连接是 `read_only_max_message_kib` 和 `max_message_mib` 中较小的那个；09 的 `HubTransport::accept_granting` 发出），新版本的客户端不再发 Hub 收不下的消息，`max_message_mib` 配小了也只是那个工程层不同步，不会断开、重连、再断开。客户端的请求也带它，Hub 发给它的消息不超过它说的值。旧版本两边都照旧。`read_only_connections_cannot_send_large_messages` 改为：客户端自己不发、连接不断；手写握手的客户端发来时照样被断开。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 09 collab/sync（2026-11-20）
