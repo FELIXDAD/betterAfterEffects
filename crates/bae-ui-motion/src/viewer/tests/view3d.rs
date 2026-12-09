@@ -739,3 +739,52 @@ fn camera_gizmo_moves_the_camera_along_an_axis() {
         "{p:?}"
     );
 }
+
+/// A two-node camera's point of interest drags in the view's plane; the
+/// camera's Position stays (AE 26.2).
+#[test]
+fn two_node_camera_target_drags_in_the_view_plane() {
+    let mut h = H::new();
+    let camera = h.layer("camera");
+    for (attr, value) in [
+        (
+            "transform:position",
+            json!({"type": "vec3", "value": [200.0, 180.0, -300.0]}),
+        ),
+        (
+            "transform:point_of_interest",
+            json!({"type": "vec3", "value": [320.0, 180.0, 0.0]}),
+        ),
+        (
+            "auto_orient",
+            json!({"type": "enum", "value": "towards_point_of_interest"}),
+        ),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": camera, "attr": attr, "value": value}),
+        );
+    }
+    tool_action(
+        &h,
+        crate::viewer::view3d::ids::SWITCH,
+        json!({"view": "top"}),
+    );
+    h.select(&[&camera]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = {
+        let v = h.viewer.last_view.unwrap();
+        let p = v
+            .project(bae_anim::glam::DVec3::new(320.0, 180.0, 0.0), true)
+            .unwrap();
+        v.to_comp(p)
+    };
+    let done = h.drag((at.x, at.y), (at.x + 40.0, at.y), Modifiers::NONE);
+    h.apply(&done);
+    let poi = h.v3(&camera, "transform:point_of_interest");
+    assert!(
+        (poi[0] - 360.0).abs() < 0.5 && (poi[1] - 180.0).abs() < 1e-6,
+        "{poi:?}"
+    );
+    assert_eq!(h.v3(&camera, "transform:position"), [200.0, 180.0, -300.0]);
+}

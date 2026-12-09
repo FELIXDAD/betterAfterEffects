@@ -50,6 +50,7 @@ mod scene_icons;
 mod select_tool;
 mod shape_tool;
 pub(crate) mod start;
+mod target_drag;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transform;
@@ -2624,7 +2625,7 @@ pub(crate) fn set_resolution(
 
 /// A layer's anchor point as AE draws it on a selected layer: a 4 pt ring
 /// and a cross.
-fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
+pub(super) fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
     painter.circle_stroke(ap, 4.0, Stroke::new(1.0, c));
     painter.line_segment(
         [ap - vec2(7.0, 0.0), ap + vec2(7.0, 0.0)],

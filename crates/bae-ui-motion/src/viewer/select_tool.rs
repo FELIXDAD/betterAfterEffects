@@ -45,6 +45,8 @@ enum Press {
     GroupHandle(usize),
     /// A part of a 3D layer's gizmo.
     Gizmo(PrimPath, Part),
+    /// A selected camera's or light's point of interest.
+    Target(PrimPath),
     Anchor(PrimPath),
     Layer(PrimPath),
     /// A segment of a path edited point by point: its two vertices.
@@ -88,6 +90,8 @@ pub(crate) struct SelectState {
     /// The shape group selected by a double-click, and its drag.
     pub(crate) group: Option<PrimPath>,
     pub(super) group_drag: Option<group_edit::GroupDrag>,
+    /// A camera's or light's point of interest being dragged.
+    target: Option<super::target_drag::TargetDrag>,
 }
 
 impl SelectState {
@@ -106,6 +110,7 @@ impl SelectState {
     /// A drag is in progress.
     pub(crate) fn busy(&self) -> bool {
         self.drag.is_some()
+            || self.target.is_some()
             || self.marquee.is_some()
             || self.points_marquee.is_some()
             || self.path_drag.is_some()
@@ -642,6 +647,11 @@ pub(super) fn frame(
         if points_mode {
             return Press::Points;
         }
+        if style.is_some()
+            && let Some(l) = super::target_drag::hit(comp, view, &selected, pos)
+        {
+            return Press::Target(l);
+        }
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
             if let Some(style) = style
                 && let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode))
@@ -843,6 +853,11 @@ pub(super) fn frame(
                     ));
                 }
             }
+            Press::Target(layer) => {
+                state.target = comp
+                    .layer(&layer)
+                    .and_then(|l| super::target_drag::TargetDrag::new(comp, l, view, at));
+            }
             Press::Gizmo(layer, part) => {
                 if let Some(style) = style
                     && let Some(l) = comp.layer(&layer)
@@ -1006,6 +1021,11 @@ pub(super) fn frame(
                 Some((e.path.clone(), [p.x, p.y], [p.x - p0.x, p.y - p0.y]));
         }
     }
+    if let Some(t) = state.target.as_mut()
+        && let Some(pos) = pointer
+    {
+        t.update(view.to_comp(pos), session);
+    }
     if let Some(d) = state.group_drag.as_mut()
         && let Some(pos) = pointer
     {
@@ -1083,6 +1103,15 @@ pub(super) fn frame(
             let edits = d.commit(stage, time);
             if !edits.is_empty() {
                 cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            }
+        }
+        if let Some(t) = state.target.take() {
+            if t.changed() {
+                let revision = stage.revision();
+                cx.invoke_with("attr.set_many", json!({ "edits": t.commit(stage, time) }));
+                super::target_drag::end_preview(session, Some(revision));
+            } else {
+                super::target_drag::end_preview(session, None);
             }
         }
         if let Some(d) = state.path_drag.take()
@@ -1167,6 +1196,11 @@ pub(super) fn frame(
         d.paint_guides(painter, view, info);
     }
     // The 3D gizmo of the selected 3D layers (rings for the Rotation tool).
+    if style.is_some() {
+        super::target_drag::paint(painter, comp, view, &selected, |l| {
+            prefs.handle_color(label_color(stage, l))
+        });
+    }
     if let Some(style) = style {
         let active = match (&state.drag, hover) {
             (Some(d), _) => d
