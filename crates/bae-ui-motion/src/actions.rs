@@ -3585,6 +3585,60 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
             }
         }
+        // Effects only (Effect Controls, the Timeline's effect rows): each
+        // copy right below its original, the copies selected (AE 26.2).
+        ids::DUPLICATE if !content.is_empty() && all_effects(&content) => {
+            let layers = layers_of(&content);
+            let before = layers
+                .iter()
+                .flat_map(|l| bae_motion::effect::effects_of(stage, l))
+                .collect();
+            cx.invoke_with("effect.duplicate", json!({ "effects": content }));
+            s.expect(crate::session::Pending::NewEffects { layers, before });
+        }
+        ids::DELETE if keys.is_empty() && !content.is_empty() && all_effects(&content) => {
+            cx.invoke_with("effect.remove", json!({ "effects": content }));
+            s.selected_groups.clear();
+            s.selected_effects.clear();
+        }
+        // Copied effects onto every selected layer that takes effects: at the
+        // bottom, a selected effect of the same kind replaced (effect.paste),
+        // one undo step; the pasted effects become the selection.
+        ids::PASTE
+            if !s.content_clipboard.is_empty()
+                && all_effects(
+                    &s.content_clipboard
+                        .iter()
+                        .map(|c| c.path.clone())
+                        .collect::<Vec<_>>(),
+                ) =>
+        {
+            let targets: Vec<PrimPath> = layers
+                .iter()
+                .filter(|l| {
+                    !matches!(
+                        query::layer_kind(stage, l).as_deref(),
+                        Some("camera" | "light")
+                    )
+                })
+                .cloned()
+                .collect();
+            if !targets.is_empty() {
+                let effects: Vec<_> = s.content_clipboard.iter().map(|c| c.tree.clone()).collect();
+                let before = targets
+                    .iter()
+                    .flat_map(|l| bae_motion::effect::effects_of(stage, l))
+                    .collect();
+                cx.invoke_with(
+                    "effect.paste",
+                    json!({"layers": targets, "effects": effects, "selected": s.selected_effects}),
+                );
+                s.expect(crate::session::Pending::NewEffects {
+                    layers: targets,
+                    before,
+                });
+            }
+        }
         ids::DUPLICATE if !content.is_empty() => {
             cx.invoke_with("content.duplicate", json!({ "prims": content }));
         }
@@ -4245,6 +4299,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.selected_keys.clear();
             s.selected_props.clear();
             s.selected_groups.clear();
+            s.selected_effects.clear();
         }
         ids::REVEAL => {
             let what = inv
@@ -5010,6 +5065,27 @@ fn key_paste_items(
         }
     }
     items
+}
+
+/// Whether every prim of `prims` is an effect instance (in a layer's effects).
+fn all_effects(prims: &[PrimPath]) -> bool {
+    prims
+        .iter()
+        .all(|p| bae_motion::effect::layer_of_effect(p).is_some())
+}
+
+/// The layers of effect instances, first seen first.
+fn layers_of(effects: &[PrimPath]) -> Vec<PrimPath> {
+    let mut layers = Vec::new();
+    for l in effects
+        .iter()
+        .filter_map(bae_motion::effect::layer_of_effect)
+    {
+        if !layers.contains(&l) {
+            layers.push(l);
+        }
+    }
+    layers
 }
 
 /// Where `copied` (a content prim of some layer) goes on `layer`: the same

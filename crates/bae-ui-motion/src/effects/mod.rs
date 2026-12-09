@@ -29,6 +29,7 @@ use bae_ui::{ActionHandler, Invocation, PanelContext};
 use serde_json::json;
 
 use crate::common;
+use crate::session::SharedSession;
 
 /// Action: apply the effect `{"match_name": …}` to the selected layers.
 pub const APPLY: &str = "motion.effect.apply";
@@ -251,21 +252,113 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
 }
 
 /// An effect or animation preset dragged from Effects & Presets onto a layer
-/// (in the Timeline or the viewer) or into Effect Controls.
+/// (in the Timeline or the viewer) or into Effect Controls; or effects of a
+/// layer dragged from Effect Controls or the Timeline.
 #[derive(Clone, Debug)]
 pub(crate) enum EffectDrag {
     Effect(String),
     Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+    /// Effect instances, in stack order: reordered within their layer, copied
+    /// onto another (AE).
+    Existing(std::sync::Arc<[PrimPath]>),
 }
 
 impl EffectDrag {
-    /// Apply it to `layers` (one undo step).
+    /// Apply it to `layers` (one undo step); effects dragged off a layer are
+    /// copied onto the others, selected there.
     pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
         match self {
             EffectDrag::Effect(m) => apply(cx, layers, m),
             EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+            EffectDrag::Existing(effects) => {
+                let own: Vec<PrimPath> = effects
+                    .iter()
+                    .filter_map(bae_motion::effect::layer_of_effect)
+                    .collect();
+                let others: Vec<PrimPath> = layers
+                    .iter()
+                    .filter(|l| !own.contains(l))
+                    .cloned()
+                    .collect();
+                let (targets, refused) = applicable(cx, &others, false);
+                if targets.is_empty() {
+                    if refused {
+                        refuse_lights_and_cameras(cx);
+                    }
+                    return;
+                }
+                let trees: Vec<_> = bae_motion::copy_content(cx.stage, effects)
+                    .into_iter()
+                    .map(|c| c.tree)
+                    .collect();
+                let before = targets
+                    .iter()
+                    .flat_map(|l| bae_motion::effect::effects_of(cx.stage, l))
+                    .collect();
+                common::session(cx.resources)
+                    .lock()
+                    .expect(crate::session::Pending::NewEffects {
+                        layers: targets.clone(),
+                        before,
+                    });
+                cx.invoke_with(
+                    "effect.paste",
+                    json!({"layers": targets, "effects": trees, "selected": []}),
+                );
+            }
         }
     }
+
+    /// What dragging `effect` takes: the selected effects of its layer when
+    /// it is one of them, else just it.
+    pub(crate) fn existing(
+        stage: &bae_model::Stage,
+        session: &SharedSession,
+        effect: &PrimPath,
+    ) -> Self {
+        let selected = session.lock().selected_effects.clone();
+        let effects: Vec<PrimPath> = match bae_motion::effect::layer_of_effect(effect) {
+            Some(layer) if selected.contains(effect) => {
+                bae_motion::effect::effects_of(stage, &layer)
+                    .into_iter()
+                    .filter(|e| selected.contains(e))
+                    .collect()
+            }
+            _ => vec![effect.clone()],
+        };
+        EffectDrag::Existing(effects.into())
+    }
+
+    /// Effects of `layer` it reorders when dropped there.
+    pub(crate) fn moved_within(&self, layer: &PrimPath) -> Option<&[PrimPath]> {
+        match self {
+            EffectDrag::Existing(effects)
+                if effects
+                    .iter()
+                    .all(|e| bae_motion::effect::layer_of_effect(e).as_ref() == Some(layer)) =>
+            {
+                Some(effects)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `effect.reorder`'s index for dropping `moved` before `target` (`None`:
+/// after the last): among the layer's other effects.
+pub(crate) fn reorder_index(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    moved: &[PrimPath],
+    target: Option<&PrimPath>,
+) -> usize {
+    let rest: Vec<PrimPath> = bae_motion::effect::effects_of(stage, layer)
+        .into_iter()
+        .filter(|e| !moved.contains(e))
+        .collect();
+    target
+        .and_then(|t| rest.iter().position(|e| e == t))
+        .unwrap_or(rest.len())
 }
 
 /// The layers of `layers` that can take an effect (AE: not lights or

@@ -513,6 +513,11 @@ pub struct Session {
     /// Effects selected in Effect Controls: the viewer draws their point
     /// controls (AE).
     pub selected_effects: Vec<PrimPath>,
+    /// Where Shift-click ranges start (the last plain click on an effect).
+    effect_anchor: Option<PrimPath>,
+    /// The last effect clicked plainly or with Shift (the anchor after a
+    /// Cmd-click takes one away, AE 26.2).
+    effect_lead: Option<PrimPath>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
     /// Latest request to re-evaluate a generated source without editing project data.
@@ -923,6 +928,42 @@ impl Session {
         self.selected_effects = effects;
     }
 
+    /// A click on an effect in Effect Controls or the Timeline, as AE 26.2
+    /// selects (docs/reference/ae/interaction/effects-selection-clipboard.md):
+    /// a plain click selects only it (one already in a multiple selection
+    /// keeps it, to drag them), Cmd toggles it, Shift selects the range from
+    /// the anchor among its layer's effects instead of the selection.
+    pub(crate) fn click_effect(&mut self, stage: &Stage, effect: &PrimPath, mods: egui::Modifiers) {
+        let order = bae_motion::effect::layer_of_effect(effect)
+            .map(|l| bae_motion::effect::effects_of(stage, &l))
+            .unwrap_or_default();
+        let mut picked = self.selected_effects.clone();
+        if mods.command {
+            if let Some(i) = picked.iter().position(|e| e == effect) {
+                picked.remove(i);
+                self.effect_anchor = self.effect_lead.clone();
+            } else {
+                picked.push(effect.clone());
+            }
+        } else if mods.shift
+            && let Some(from) = self
+                .effect_anchor
+                .as_ref()
+                .and_then(|a| order.iter().position(|e| e == a))
+            && let Some(to) = order.iter().position(|e| e == effect)
+        {
+            picked = order[from.min(to)..=from.max(to)].to_vec();
+            self.effect_lead = Some(effect.clone());
+        } else {
+            if !(picked.len() > 1 && picked.contains(effect)) {
+                picked = vec![effect.clone()];
+            }
+            self.effect_anchor = Some(effect.clone());
+            self.effect_lead = Some(effect.clone());
+        }
+        self.select_effects(picked);
+    }
+
     /// Effect Controls highlights the effects among the selected Timeline
     /// group rows (AE keeps both panels on one selection).
     pub(crate) fn sync_effects_from_groups(&mut self) {
@@ -1181,7 +1222,9 @@ impl Session {
                     .filter(|e| !before.contains(e))
                     .collect();
                 if !added.is_empty() {
-                    self.selected_effects = added;
+                    // Their Timeline rows too: Clear, Copy and Duplicate act on
+                    // them (not on the layer).
+                    self.select_effects(added);
                 } else if age < PENDING_FRAMES {
                     self.pending.push((what, age + 1));
                 }

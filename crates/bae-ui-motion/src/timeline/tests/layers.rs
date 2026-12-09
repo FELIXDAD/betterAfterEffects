@@ -825,3 +825,59 @@ fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([h.layer]));
 }
+
+/// Effects dragged off a layer (Effect Controls headers, Timeline effect
+/// rows) onto another layer's row are copied there (AE), the selected ones
+/// together; dropped on their own layer's row nothing is copied.
+#[test]
+fn effects_dragged_onto_another_layer_row_are_copied_to_it() {
+    let mut h = H::new();
+    let source = h.layer.clone();
+    let folder = source.child("effects").unwrap();
+    h.run(
+        "prim.create",
+        json!({"path": folder, "prim_type": "Folder"}),
+    );
+    let effects: Vec<PrimPath> = ["Gaussian_Blur", "Tint"]
+        .iter()
+        .map(|n| {
+            let e = folder.child(n).unwrap();
+            h.run("prim.create", json!({"path": e, "prim_type": "Effect"}));
+            e
+        })
+        .collect();
+    let target = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    let mut tl = TimelinePanel::default();
+    h.session().lock().graph_editor = false;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    crate::drag_feedback::install(&h.ctx);
+    h.session().lock().select_effects(effects.clone());
+    let drag = crate::effects::EffectDrag::existing(&h.stage, &h.session(), &effects[1]);
+    let drop_on = |h: &mut H, tl: &mut TimelinePanel, layer: &PrimPath| {
+        let bar = bar_rect(tl, layer);
+        h.ctx.set_dragged_id(egui::Id::new("effect header"));
+        egui::DragAndDrop::set_payload(&h.ctx, drag.clone());
+        h.frame(tl, vec![Event::PointerMoved(bar.center())], Modifiers::NONE);
+        let r = h.frame(
+            tl,
+            vec![
+                Event::PointerMoved(bar.center()),
+                button(bar.center(), false, Modifiers::NONE),
+            ],
+            Modifiers::NONE,
+        );
+        r.invocations.into_iter().find(|i| i.id == "effect.paste")
+    };
+    let paste = drop_on(&mut h, &mut tl, &target).expect("copied onto the other layer");
+    assert_eq!(paste.params["layers"], json!([target]));
+    assert_eq!(
+        paste.params["effects"].as_array().unwrap().len(),
+        2,
+        "both selected effects"
+    );
+    assert!(
+        drop_on(&mut h, &mut tl, &source).is_none(),
+        "not onto their own layer"
+    );
+}

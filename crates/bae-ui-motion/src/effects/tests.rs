@@ -890,3 +890,374 @@ fn browse_presets_opens_the_animation_presets() {
     assert_eq!(requests.open, vec![PanelId::new("effects")]);
     assert!(user_presets(&fx, &mut panel));
 }
+
+impl Fx {
+    /// An edit action (Copy, Paste …) with Effect Controls in front, its
+    /// commands run, the session caught up (the new effects selected).
+    fn edit(&mut self, id: &str) {
+        let session = self.resources.get::<SharedSession>().unwrap().clone();
+        let mut requests = PanelRequests::default();
+        {
+            let pid = PanelId::new("effect_controls");
+            let mut cx = PanelContext::new(
+                &pid,
+                "Effect Controls",
+                &self.stage,
+                &self.author,
+                &self.resources,
+                &mut requests,
+            );
+            assert!(crate::actions::handle(
+                &Invocation::new(id),
+                &mut cx,
+                &session
+            ));
+        }
+        self.exec_all(requests);
+        session.lock().sync(&self.stage);
+    }
+
+    fn apply(&mut self, layer: &PrimPath, match_name: &str) -> PrimPath {
+        let out = self.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": match_name}),
+        );
+        PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap()
+    }
+
+    /// The layer's effects as "name" (and "*" when selected).
+    fn stack(&self, layer: &PrimPath) -> Vec<String> {
+        let session = self.resources.get::<SharedSession>().unwrap().clone();
+        let s = session.lock();
+        bae_motion::effect::effects_of(&self.stage, layer)
+            .iter()
+            .map(|e| {
+                let name = bae_motion::query::display_name_of(&self.stage, e);
+                if s.selected_effects.contains(e) {
+                    format!("{name}*")
+                } else {
+                    name
+                }
+            })
+            .collect()
+    }
+
+    fn solid(&mut self) -> PrimPath {
+        let comp = self
+            .resources
+            .get::<SharedSession>()
+            .unwrap()
+            .lock()
+            .active_comp
+            .clone()
+            .unwrap();
+        let out = self.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+        PrimPath::new(out["path"].as_str().unwrap()).unwrap()
+    }
+}
+
+/// AE 26.2 (docs/reference/ae/interaction/effects-selection-clipboard.md):
+/// a click selects one effect, Cmd toggles, Shift selects the range from the
+/// last plain click (instead of the selection), a click on one of several
+/// selected keeps them; the Timeline rows follow.
+#[test]
+fn effects_select_with_click_cmd_and_shift_like_ae() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let [blur, tint, fill, invert] = [
+        "ADBE Gaussian Blur 2",
+        "ADBE Tint",
+        "ADBE Fill",
+        "ADBE Invert",
+    ]
+    .map(|m| fx.apply(&layer, m));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let click =
+        |e: &PrimPath, mods: egui::Modifiers| session.lock().click_effect(&fx.stage, e, mods);
+    let selected = || session.lock().selected_effects.clone();
+    click(&blur, egui::Modifiers::NONE);
+    assert_eq!(selected(), std::slice::from_ref(&blur));
+    click(&fill, egui::Modifiers::SHIFT);
+    assert_eq!(selected(), [blur.clone(), tint.clone(), fill.clone()]);
+    click(&tint, egui::Modifiers::SHIFT);
+    assert_eq!(
+        selected(),
+        [blur.clone(), tint.clone()],
+        "the range from the anchor, not added"
+    );
+    click(&invert, egui::Modifiers::COMMAND);
+    assert_eq!(selected(), [blur.clone(), tint.clone(), invert.clone()]);
+    click(&tint, egui::Modifiers::NONE);
+    assert_eq!(selected().len(), 3, "a click on one of several keeps them");
+    click(&tint, egui::Modifiers::COMMAND);
+    assert_eq!(selected(), [blur.clone(), invert.clone()]);
+    // The Timeline's effect rows are the same selection; Delete removes the
+    // effects, not the layer.
+    let groups = session.lock().selected_groups.clone();
+    assert_eq!(
+        groups,
+        [format!("{layer}#{blur}"), format!("{layer}#{invert}")]
+    );
+    fx.edit(crate::actions::ids::DELETE);
+    assert!(fx.stage.has_prim(&layer));
+    assert_eq!(fx.stack(&layer), ["Tint", "Fill"]);
+}
+
+#[test]
+fn select_all_in_effect_controls_selects_the_layers_effects() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effects: Vec<PrimPath> = ["ADBE Tint", "ADBE Fill"]
+        .iter()
+        .map(|m| fx.apply(&layer, m))
+        .collect();
+    let mut panel = crate::panels::EffectControlsPanel::default();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effect_controls");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effect Controls",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    assert!(panel.on_action(&Invocation::new(crate::actions::ids::SELECT_ALL), &mut cx));
+    assert_eq!(session.lock().selected_effects, effects);
+}
+
+/// Copy two effects (values, keyframes, expressions), paste onto two layers:
+/// at the bottom of each, renamed where the name is taken, the pasted ones
+/// selected; the expression is not rewritten; one undo step.
+#[test]
+fn copied_effects_paste_at_the_bottom_of_every_selected_layer() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let blurriness = bae_model::effect::param_attr(1);
+    for (time, v) in [(0, 5.0), (705_600_000, 20.0)] {
+        let key = serde_json::to_value(bae_model::Keyframe::linear(v)).unwrap();
+        fx.run(
+            "key.set",
+            json!({"path": blur, "attr": blurriness, "time": time, "keyframe": key}),
+        );
+    }
+    let expr = "effect(\"Gaussian Blur\")(\"Blurriness\")";
+    fx.run(
+        "attr.set_expression",
+        json!({"path": tint, "attr": bae_model::effect::param_attr(3), "source": expr}),
+    );
+    let b = fx.solid();
+    let c = fx.solid();
+    fx.apply(&b, "ADBE Gaussian Blur 2");
+    fx.apply(&b, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), tint.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![b.clone(), c.clone()];
+    }
+    let undo_depth = fx.stage.undo_label(&fx.author).map(str::to_owned);
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(
+        fx.stack(&b),
+        ["Gaussian Blur", "Fill", "Gaussian Blur 2*", "Tint*"]
+    );
+    assert_eq!(fx.stack(&c), ["Gaussian Blur*", "Tint*"]);
+    let pasted = bae_motion::effect::effects_of(&fx.stage, &b);
+    let keys = fx
+        .stage
+        .sublayer(&bae_model::SublayerId::root())
+        .unwrap()
+        .attr(&pasted[2], &blurriness)
+        .unwrap()
+        .keyframes
+        .len();
+    assert_eq!(keys, 2, "keyframes come along");
+    let pasted_expr = fx
+        .stage
+        .sublayer(&bae_model::SublayerId::root())
+        .unwrap()
+        .attr(&pasted[3], &bae_model::effect::param_attr(3))
+        .and_then(|a| a.expression.as_ref())
+        .map(|e| e.source.clone());
+    assert_eq!(
+        pasted_expr.as_deref(),
+        Some(expr),
+        "the expression is not rewritten"
+    );
+    // One step takes it back from both layers.
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Paste"));
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(fx.stack(&b).len(), 2);
+    assert!(fx.stack(&c).is_empty());
+    assert_eq!(
+        fx.stage.undo_label(&fx.author).map(str::to_owned),
+        undo_depth
+    );
+}
+
+/// A selected effect of the same kind is replaced in place; a single copied
+/// effect replaces the layer's only one of its kind, two or more get one
+/// more.
+#[test]
+fn pasted_effects_replace_a_selected_or_only_effect_of_their_kind() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), tint.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    let b = fx.solid();
+    fx.apply(&b, "ADBE Invert");
+    let target = fx.apply(&b, "ADBE Gaussian Blur 2");
+    fx.apply(&b, "ADBE Fill");
+    session.lock().select_effects(vec![target]);
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&b), ["Invert", "Gaussian Blur*", "Fill", "Tint*"]);
+
+    // One copied effect.
+    session.lock().select_effects(vec![blur.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    let one = fx.solid();
+    fx.apply(&one, "ADBE Gaussian Blur 2");
+    fx.apply(&one, "ADBE Fill");
+    let two = fx.solid();
+    fx.apply(&two, "ADBE Gaussian Blur 2");
+    fx.apply(&two, "ADBE Gaussian Blur 2");
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![one.clone(), two.clone()];
+    }
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&one), ["Gaussian Blur*", "Fill"]);
+    assert_eq!(
+        fx.stack(&two),
+        ["Gaussian Blur", "Gaussian Blur 2", "Gaussian Blur 3*"]
+    );
+}
+
+/// Duplicate: each copy right below its original, numbered, the copies
+/// selected; Cut takes them away for a paste elsewhere.
+#[test]
+fn duplicate_and_cut_act_on_the_selected_effects() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let fill = fx.apply(&a, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), fill.clone()]);
+    fx.edit(crate::actions::ids::DUPLICATE);
+    assert_eq!(
+        fx.stack(&a),
+        [
+            "Gaussian Blur",
+            "Gaussian Blur 2*",
+            "Tint",
+            "Fill",
+            "Fill 2*"
+        ]
+    );
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Duplicate"));
+    session.lock().select_effects(vec![tint]);
+    fx.edit(crate::actions::ids::CUT);
+    assert_eq!(
+        fx.stack(&a),
+        ["Gaussian Blur", "Gaussian Blur 2", "Fill", "Fill 2"]
+    );
+    let b = fx.solid();
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![b.clone()];
+    }
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&b), ["Tint*"]);
+}
+
+/// Applying an effect selects it with its Timeline row: Delete then removes
+/// the effect, not the layer (it used to delete the layer).
+#[test]
+fn a_new_effect_is_selected_so_delete_removes_it() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let before = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().expect(crate::session::Pending::NewEffects {
+        layers: vec![layer.clone()],
+        before,
+    });
+    fx.apply(&layer, "ADBE Tint");
+    session.lock().sync(&fx.stage);
+    fx.edit(crate::actions::ids::DELETE);
+    assert!(fx.stage.has_prim(&layer));
+    assert!(fx.stack(&layer).is_empty());
+}
+
+/// Dragging an effect takes the selected effects of its layer when it is one
+/// of them (in stack order), else just it; dropped before an effect they go
+/// above it, below the last at the bottom (effect.reorder's index counts the
+/// others).
+#[test]
+fn dragged_effects_reorder_as_a_group() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let [blur, tint, fill, invert] = [
+        "ADBE Gaussian Blur 2",
+        "ADBE Tint",
+        "ADBE Fill",
+        "ADBE Invert",
+    ]
+    .map(|m| fx.apply(&layer, m));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![fill.clone(), blur.clone()]);
+    let drag = EffectDrag::existing(&fx.stage, &session, &fill);
+    let moved = drag.moved_within(&layer).unwrap().to_vec();
+    assert_eq!(
+        moved,
+        [blur.clone(), fill.clone()],
+        "the selected ones, in stack order"
+    );
+    let unselected = EffectDrag::existing(&fx.stage, &session, &tint);
+    assert_eq!(
+        unselected.moved_within(&layer).unwrap(),
+        std::slice::from_ref(&tint)
+    );
+    // Before Invert: Tint, Gaussian Blur, Fill, Invert.
+    let index = reorder_index(&fx.stage, &layer, &moved, Some(&invert));
+    fx.run("effect.reorder", json!({"effects": moved, "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Tint", "Gaussian Blur*", "Fill*", "Invert"]
+    );
+    // Below the last: Tint, Invert, Gaussian Blur, Fill.
+    let index = reorder_index(&fx.stage, &layer, &moved, None);
+    fx.run("effect.reorder", json!({"effects": moved, "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Tint", "Invert", "Gaussian Blur*", "Fill*"]
+    );
+    // Dragged one step down: before the effect after it (the old line was
+    // drawn above the target but the effect landed below it).
+    let index = reorder_index(&fx.stage, &layer, std::slice::from_ref(&tint), Some(&blur));
+    fx.run("effect.reorder", json!({"effects": [tint], "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Invert", "Tint", "Gaussian Blur*", "Fill*"]
+    );
+}

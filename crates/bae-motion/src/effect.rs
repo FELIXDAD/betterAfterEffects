@@ -562,7 +562,10 @@ impl bae_model::Command for DuplicateEffects {
             let display = instance_name(tx.stage(), &layer, base);
             let name = query::unique_child_name(tx.stage(), &folder, base);
             let path = child(&folder, &name)?;
-            let index = effects_of(tx.stage(), &layer)
+            // Right below the original among the folder's children.
+            let index = tx
+                .stage()
+                .children(&folder)
                 .iter()
                 .position(|x| x == e)
                 .map(|i| i + 1);
@@ -578,6 +581,133 @@ impl bae_model::Command for DuplicateEffects {
         }
         Ok(EffectsOutput { effects: out })
     }
+}
+
+// ---------------------------------------------------------------------------
+
+pub struct PasteEffects;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PasteEffectsParams {
+    /// Layers to paste onto (each gets the effects).
+    pub layers: Vec<PrimPath>,
+    /// Copied effect instances (their trees), in stack order.
+    pub effects: Vec<bae_model::PrimTree>,
+    /// Effects selected on the target layers: a selected effect of the same
+    /// kind as a pasted one is replaced in place (AE).
+    #[serde(default)]
+    pub selected: Vec<PrimPath>,
+}
+
+impl bae_model::Command for PasteEffects {
+    type Params = PasteEffectsParams;
+    type Output = EffectsOutput;
+    const ID: &'static str = "effect.paste";
+    const TITLE: &'static str = "Paste";
+    const DESCRIPTION: &'static str = "Paste copied effects onto layers as AE does: at the bottom of each layer's stack, with their values, keyframes and expressions; a selected effect of the same kind is replaced in place, and a single pasted effect replaces the layer's only effect of its kind.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<EffectsOutput, CommandError> {
+        ensure_unlocked(tx.stage(), p.layers.iter())?;
+        let kind = |tree: &bae_model::PrimTree| match tree.spec.attrs.get("match_name") {
+            Some(AttrSpec {
+                value: Some(Value::String(m)),
+                ..
+            }) => m.clone(),
+            _ => String::new(),
+        };
+        let mut out = Vec::new();
+        for layer in &p.layers {
+            let present = effects_of(tx.stage(), layer);
+            let match_of = |stage: &Stage, e: &PrimPath| {
+                stage
+                    .prim(e)
+                    .and_then(|v| v.value("match_name").cloned())
+                    .and_then(|v| match v {
+                        Value::String(s) => Some(s),
+                        _ => None,
+                    })
+                    .unwrap_or_default()
+            };
+            // What each pasted effect replaces (AE 26.2, docs/reference/ae/
+            // interaction/effects-selection-clipboard.md).
+            let mut free: Vec<PrimPath> = p
+                .selected
+                .iter()
+                .filter(|e| present.contains(e))
+                .cloned()
+                .collect();
+            if free.is_empty() && p.effects.len() == 1 {
+                let same: Vec<&PrimPath> = present
+                    .iter()
+                    .filter(|e| match_of(tx.stage(), e) == kind(&p.effects[0]))
+                    .collect();
+                if let [only] = same[..] {
+                    free.push(only.clone());
+                }
+            }
+            for tree in &p.effects {
+                let replaced = free
+                    .iter()
+                    .position(|e| match_of(tx.stage(), e) == kind(tree))
+                    .map(|i| free.remove(i));
+                out.push(paste_one(tx, layer, tree, replaced.as_ref())?);
+            }
+        }
+        Ok(EffectsOutput { effects: out })
+    }
+}
+
+/// One copied effect onto `layer`: in place of `replaced`, else at the bottom.
+/// Named as copied unless another effect has the name (then the next free
+/// number); the prim is new even when it replaces one, so the caller sees it.
+fn paste_one(
+    tx: &mut Transaction<'_>,
+    layer: &PrimPath,
+    tree: &bae_model::PrimTree,
+    replaced: Option<&PrimPath>,
+) -> Result<PrimPath, CommandError> {
+    let folder = child(layer, EFFECTS_FOLDER)?;
+    if !tx.stage().has_prim(&folder) {
+        create(tx, &folder, PrimType::FOLDER, None)?;
+    }
+    let copied = match tree.spec.attrs.get("name") {
+        Some(AttrSpec {
+            value: Some(Value::String(n)),
+            ..
+        }) => n.clone(),
+        _ => tree.name.clone(),
+    };
+    let taken = effects_of(tx.stage(), layer)
+        .iter()
+        .filter(|e| Some(*e) != replaced)
+        .any(|e| query::display_name_of(tx.stage(), e) == copied);
+    let display = if taken {
+        instance_name(tx.stage(), layer, base_name(&copied))
+    } else {
+        copied
+    };
+    let name = query::unique_child_name(tx.stage(), &folder, base_name(&display));
+    let path = child(&folder, &name)?;
+    let index = match replaced {
+        Some(e) => {
+            let at = tx.stage().children(&folder).iter().position(|x| x == e);
+            tx.apply(Op::DeletePrim { path: e.clone() })?;
+            at
+        }
+        None => None,
+    };
+    tx.ensure_spec(&folder)?;
+    tx.apply(Op::RestorePrim {
+        path: path.clone(),
+        tree: tree.clone(),
+        index,
+    })?;
+    set(tx, &path, "name", Value::String(display))?;
+    Ok(path)
 }
 
 /// "Gaussian Blur 2" → "Gaussian Blur" (AE numbers copies from the base name).
@@ -695,6 +825,7 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(crate::light_background::CreateEnvironmentBackground { defs: defs.clone() }),
         r.register(crate::layer_instance::Create3dInstance { defs: defs.clone() }),
         r.register(DuplicateEffects),
+        r.register(PasteEffects),
         // File ▸ Import ▸ AE Project: effects BAE has get their parameter
         // types; the others import as placeholders.
         r.register(bae_interop_ae::ImportAe::new(Arc::new(move |m: &str| {
