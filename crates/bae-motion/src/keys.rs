@@ -755,7 +755,7 @@ impl Command for PasteKeys {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<KeysOutput, CommandError> {
         let span = p.reversed.then(|| span_of(&p.keys));
-        let keys = paste_into(tx, &p.path, &p.attr, p.time, p.keys, span, false)?;
+        let keys = paste_into(tx, &p.path, &p.attr, p.time, p.keys, span, false, None)?;
         Ok(KeysOutput { keys })
     }
 }
@@ -767,6 +767,8 @@ fn span_of(keys: &[CopiedKey]) -> Time {
 /// Pastes `keys` onto `path.attr` from `time`; `reversed`: Paste Reversed
 /// over that span. `value_only`: a copied value (one key at offset 0) that
 /// becomes the static value when the attribute has no keyframes.
+/// `expression`: the copied property's expression, pasted with it.
+#[allow(clippy::too_many_arguments)]
 fn paste_into(
     tx: &mut Transaction<'_>,
     path: &PrimPath,
@@ -775,6 +777,7 @@ fn paste_into(
     keys: Vec<CopiedKey>,
     reversed: Option<Time>,
     value_only: bool,
+    expression: Option<bae_model::Expression>,
 ) -> Result<Vec<KeyRef>, CommandError> {
     ensure_unlocked(tx.stage(), [path])?;
     tx.stage().require_prim(path)?;
@@ -782,12 +785,15 @@ fn paste_into(
     let mut spec = query::attr_spec(tx.stage(), path, attr)
         .cloned()
         .unwrap_or_default();
+    if expression.is_some() {
+        spec.expression = expression;
+    }
     if value_only && spec.keyframes.is_empty() {
         if let Some(c) = keys.into_iter().next() {
             check_value(tx, path, attr, &c.keyframe.value)?;
             spec.value = Some(c.keyframe.value);
-            write_attr(tx, path, attr, spec)?;
         }
+        write_attr(tx, path, attr, spec)?;
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -823,6 +829,10 @@ pub struct PasteKeysItem {
     /// Keyframe time (flicks) that offset 0 lands on.
     pub time: Time,
     pub keys: Vec<CopiedKey>,
+    /// The copied property's expression, pasted with its keys (AE: Copy on
+    /// a selected property takes everything it has).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<bae_model::Expression>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -856,7 +866,14 @@ impl Command for PasteKeysMany {
         let mut out = KeysOutput::default();
         for i in p.items {
             out.keys.extend(paste_into(
-                tx, &i.path, &i.attr, i.time, i.keys, span, p.values,
+                tx,
+                &i.path,
+                &i.attr,
+                i.time,
+                i.keys,
+                span,
+                p.values,
+                i.expression,
             )?);
         }
         Ok(out)

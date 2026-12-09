@@ -480,6 +480,70 @@ impl TimelinePanel {
         );
         // AE: blue half-pills just outside the bar's ends.
         handle_caps(&p, nav, 6.0);
+        // Dragging the navigator's middle scrolls, its ends zoom; a
+        // double-click zooms to frames and back, Shift-double-click toggles
+        // the whole comp (AE).
+        let nav_resp = ui
+            .interact(
+                nav.expand2(vec2(6.0, 1.0)),
+                ui.id().with("time_navigator"),
+                Sense::click_and_drag(),
+            )
+            .labeled(egui::WidgetType::Slider, tr("Time Navigator"));
+        #[cfg(test)]
+        {
+            self.last_navigator = Some(nav);
+        }
+        if bae_ui::clicks::double_clicked(&nav_resp) {
+            let shift = ui.input(|i| i.modifiers.shift);
+            let id = if shift {
+                actions::ids::ZOOM_TOGGLE
+            } else {
+                actions::ids::ZOOM_FRAMES
+            };
+            self.run_queued(id, cx.stage, session);
+        }
+        if nav_resp.drag_started()
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(nav_resp.interact_pointer_pos())
+        {
+            // The ends are the caps just outside the bar.
+            let near_start = pos.x < nav.left() + 1.0;
+            let near_end = pos.x > nav.right() - 1.0;
+            self.drag = Some(Drag::Navigator {
+                origin: pos.x,
+                from: (axis.start, axis.start + axis.span),
+                start: !near_end,
+                end: !near_start,
+            });
+        }
+        if let Some(Drag::Navigator {
+            origin,
+            from,
+            start,
+            end,
+        }) = self.drag.clone()
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            let d = Time(((pos.x - origin) / span.width().max(1.0) * total) as i64);
+            if start && end {
+                self.scroll = (from.0 + d).max(Time::ZERO);
+            } else {
+                let (a, b) = if start {
+                    ((from.0 + d).clamp(Time::ZERO, from.1), from.1)
+                } else {
+                    (from.0, (from.1 + d).clamp(from.0, info.duration))
+                };
+                self.fit_span(info, a, b, 1.0);
+                // Keep the edge that is not dragged where it was.
+                let span = self.axis(info, 0.0, 1000.0).span;
+                self.scroll = if start { b - span } else { a };
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.drag = None;
+            }
+        }
         // Work area bar (15 pt between black rules).
         let wa_top = head.top() + 31.0;
         let wa = Rect::from_min_max(

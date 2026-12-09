@@ -502,9 +502,15 @@ pub fn keyframe_nav_for(
     name: &str,
 ) -> Option<KeyNav> {
     let mut out = None;
+    // AE: the diamond is filled on a keyframe, hollow between keyframes.
+    let diamond = if on_key {
+        Icon::Keyframe
+    } else {
+        Icon::KeyframeOutline
+    };
     let parts = [
         (Icon::TriangleLeft, KeyNav::Prev, has_prev),
-        (Icon::Keyframe, KeyNav::Toggle, true),
+        (diamond, KeyNav::Toggle, true),
         (Icon::TriangleRight, KeyNav::Next, has_next),
     ];
     ui.horizontal(|ui| {

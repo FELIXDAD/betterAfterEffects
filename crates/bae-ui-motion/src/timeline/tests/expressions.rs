@@ -890,3 +890,48 @@ fn null_controllers_drive_text_animator_points() {
     );
     assert!(near(value(&h), [20.0, 10.0]), "{:?}", value(&h));
 }
+
+/// AE: Copy on a selected property that has keyframes and an expression,
+/// then Paste on another layer: both come along (one undo step).
+#[test]
+fn a_copied_property_brings_its_expression_with_its_keys() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    h.keys(ROT, &[(0.0, float(0.0)), (1.0, float(90.0))]);
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": ROT, "source": "value * 2"}),
+    );
+    let mut tl = h.bars();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![a.clone()];
+        s.selected_props = vec![(a.clone(), ROT.to_owned())];
+        s.selected_keys = vec![h.key(ROT, 0.0), h.key(ROT, 1.0)];
+    }
+    h.action(&mut tl, Invocation::new(ids::COPY));
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![b.clone()];
+        s.selected_props.clear();
+        s.selected_keys.clear();
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(&r);
+    let spec = query::attr_spec(&h.stage, &b, ROT).cloned().unwrap();
+    assert_eq!(spec.keyframes.len(), 2);
+    assert_eq!(
+        spec.expression.map(|e| e.source),
+        Some("value * 2".to_owned())
+    );
+    h.undo();
+    assert!(
+        query::attr_spec(&h.stage, &b, ROT)
+            .is_none_or(|s| s.expression.is_none() && s.keyframes.is_empty())
+    );
+}

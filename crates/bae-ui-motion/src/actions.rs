@@ -5011,6 +5011,15 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                         rel,
                         attr: k.attr.clone(),
                         keys: vec![copied],
+                        expression: s
+                            .selected_props
+                            .iter()
+                            .any(|(p, a)| *p == k.path && *a == k.attr)
+                            .then(|| {
+                                query::attr_spec(stage, &k.path, &k.attr)
+                                    .and_then(|spec| spec.expression.clone())
+                            })
+                            .flatten(),
                     }),
                 }
             }
@@ -5221,6 +5230,7 @@ fn copy_values(
                     offset: Time::ZERO,
                     keyframe: bae_model::Keyframe::linear(value),
                 }],
+                expression: query::attr_spec(stage, path, attr).and_then(|s| s.expression.clone()),
             })
         })
         .collect()
@@ -5253,6 +5263,7 @@ fn key_paste_items(
         path,
         attr: attr.to_owned(),
         keys: prop.keys.clone(),
+        expression: prop.expression.clone(),
     };
     if let [prop] = clip.props.as_slice() {
         let onto: Vec<_> = selected

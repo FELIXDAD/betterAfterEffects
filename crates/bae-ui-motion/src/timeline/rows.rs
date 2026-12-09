@@ -837,13 +837,35 @@ impl TimelinePanel {
                     s.selected_layers = vec![layer.clone()];
                     s.sync_effects_from_groups();
                 }
-                ui.painter().text(
-                    pos2(x + 14.0, cy),
-                    Align2::LEFT_CENTER,
-                    label,
-                    theme::body(),
-                    color::TEXT,
-                );
+                if self.rename_group.as_ref().is_some_and(|(g, _)| g == id) {
+                    let field = Rect::from_min_max(
+                        pos2(x + 12.0, rect.top() + 1.0),
+                        pos2(l + cols.x(Column::Switches) - 2.0, rect.bottom() - 1.0),
+                    );
+                    let mut done = None;
+                    if let Some((_, buf)) = &mut self.rename_group {
+                        done = common::rename_field(ui, field, buf, rid("rename_group"));
+                    }
+                    if let Some(result) = done {
+                        if let Some(prim) = crate::session::group_prim(id)
+                            && let Some(new) = result.filter(|n| !n.trim().is_empty() && n != label)
+                        {
+                            cx.invoke_with(
+                                "attr.set",
+                                json!({"path": prim, "attr": "name", "value": {"type": "string", "value": new}}),
+                            );
+                        }
+                        self.rename_group = None;
+                    }
+                } else {
+                    ui.painter().text(
+                        pos2(x + 14.0, cy),
+                        Align2::LEFT_CENTER,
+                        label,
+                        theme::body(),
+                        color::TEXT,
+                    );
+                }
                 // Text: "Animate:" (a new animator); an animator: "Add:" (AE).
                 let animator = id.strip_suffix("#animator");
                 if (id.ends_with("#text") || animator.is_some()) && !query::is_locked(stage, layer)

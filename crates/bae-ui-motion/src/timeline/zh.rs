@@ -12,6 +12,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Start: {start}, End: {end}", "开始: {start}，结束: {end}"),
     ("Work Area Duration: {d}", "工作区域持续时间: {d}"),
+    ("Time Navigator", "时间导航器范围"),
     ("Show Cache Indicators", "显示缓存指示器"),
     ("Rectified Audio Waveforms", "调整的音频波形"),
     ("Enable Auto-keyframe", "启用自动关键帧"),

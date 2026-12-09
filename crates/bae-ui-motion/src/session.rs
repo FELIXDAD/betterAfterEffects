@@ -424,6 +424,9 @@ pub struct CopiedProp {
     pub attr: String,
     /// Offsets from the earliest keyframe copied from any of the properties.
     pub keys: Vec<bae_motion::CopiedKey>,
+    /// Its expression, when the property itself was selected (AE copies
+    /// everything a selected property has).
+    pub expression: Option<bae_model::Expression>,
 }
 
 /// Something a command is about to create, selected once it exists.

@@ -1223,3 +1223,33 @@ fn arrange_moves_the_selected_masks() {
     h.undo();
     assert_eq!(masks(&h), ["Mask 1", "Mask 3", "Mask 2"]);
 }
+
+/// AE: Return with a shape group (or an effect or mask) selected renames it,
+/// not its layer.
+#[test]
+fn return_renames_the_selected_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (layer, group) = (path(&out["layer"]), path(&out["group"]));
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    tl.expanded.insert(format!("{layer}#contents"));
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.selected_groups = vec![format!("{layer}#{group}")];
+    }
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, vec![Event::Text("Box".into())], Modifiers::NONE);
+    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+    h.apply(&r);
+    assert_eq!(query::display_name_of(&h.stage, &group), "Box");
+    assert_ne!(query::display_name_of(&h.stage, &layer), "Box");
+}
