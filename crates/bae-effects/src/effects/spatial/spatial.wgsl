@@ -78,9 +78,14 @@ fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
     let spin=f.arg[0].w==1.0;
     let span=select(f.arg[0].z/200.0,radians(f.arg[0].z),spin);
     let kind=u32(f.arg[1].w);
-    let density=select(select(0.5,1.0,f.arg[1].x==2.0),f.arg[1].z,kind!=0u);
-    let n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
-    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u);
+    // AE's Spin (26.2 impulse responses) takes a sample per pixel of arc in
+    // both qualities; Low at most 20, at positions jittered per pixel.
+    let ae_spin=kind==0u && spin;
+    let density=select(select(select(0.5,1.0,f.arg[1].x==2.0),1.0,ae_spin),f.arg[1].z,kind!=0u);
+    var n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
+    let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
+    if capped {n=20;}
+    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u || capped);
     let blend=u32(f.arg[2].x);
     var sum=vec4f(0);
     var norm=0.0;
@@ -90,7 +95,7 @@ fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
         if kind==1u || kind==2u {offset=-t;}
         var ray=v*(1.0+span*offset);
         if spin{
-            let a=offset*span;
+            var a=offset*span;
             ray=vec2f(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
         }
         let c=bilinear(src,f.src,clamp(center+ray, vec2f(f.src.xy), vec2f(f.src.zw-1)));

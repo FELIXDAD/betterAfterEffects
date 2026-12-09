@@ -113,7 +113,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
 | Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
 | Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |
-| Radial Blur | `ADBE Radial Blur` | Rust | 有对照 3 组，最大差 40 / 平均差 2.34（有偏差） |
+| Radial Blur | `ADBE Radial Blur` | Rust | 有对照 4 组。旋转：AE 的“低”和“高”一样，每像素弧长一个样本，超过 20 个时只取 20 个、位置按像素抖动（AE 26.2 脉冲响应实测）。BAE 原来“低”的样本减半，短弧最大差 83→40，长弧 40→30（抖动只能统计上一致）。剩下 40 在穿过中心的细线旁，“高”也有。缩放“低”在模糊长度约 5 像素以上和“高”不同，规律还没弄清，最大差 11 |
 | Sharpen | `ADBE Sharpen` | 声明式（计算） | 有对照 5 组，最大差 1 / 平均差 0.07（一致） |
 | Smart Blur | `ADBE Smart Blur` | Rust | 有实现，没对照 |
 | Unsharp Mask | `ADBE Unsharp Mask2` | Rust | 有对照 5 组，最大差 9 / 平均差 0.36（有偏差） |
