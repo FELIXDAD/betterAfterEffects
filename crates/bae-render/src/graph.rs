@@ -587,6 +587,8 @@ pub struct EffectFrame {
     pub float: bool,
     /// Shutter angle and phase (degrees).
     pub shutter: [f64; 2],
+    /// The layer is motion blurred: its switch and the comp's are on.
+    pub motion_blur: bool,
 }
 
 impl EffectFrame {
@@ -613,6 +615,7 @@ impl EffectFrame {
             float: self.float,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
+            motion_blur: self.motion_blur,
             ..EffectParams::new(instance)
         }
     }
@@ -920,6 +923,9 @@ struct Builder<'a, 'f> {
     /// The top-level layer being planned (owner of the nodes pushed now).
     owner: Option<PrimPath>,
     owners: Vec<Option<PrimPath>>,
+    /// Effect controls sampled at other times, by instance and times: the
+    /// bounds pass and the effect node ask for the same samples.
+    sampled: FxHashMap<(PrimPath, Vec<Time>), Vec<crate::effect::ParameterSample>>,
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how
@@ -959,6 +965,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             native_motion_blur: true,
             frames,
             resolving: Vec::new(),
+            sampled: FxHashMap::default(),
             time_dependent: false,
             incomplete: false,
             owner: None,
@@ -2212,6 +2219,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         // Masks only remove pixels: where they can leave any bounds the layer.
         let masks = MaskStack::new(&layer.masks);
@@ -2226,6 +2234,12 @@ impl Builder<'_, '_> {
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
             let params = frame.params(instance);
+            // Transform's motion blur reaches wherever its shutter samples go.
+            let samples = self.parameter_samples(&**effect, instance, &frame, &params);
+            let params = EffectParams {
+                parameter_samples: &samples,
+                ..params
+            };
             let prev = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
             bounds_chain.push(effect.output_bounds(&params, prev));
         }
@@ -2976,6 +2990,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
@@ -3198,16 +3213,12 @@ impl Builder<'_, '_> {
                 tracks: &tracks,
                 ..params
             };
-            if frames.animated_controls(&instance.path, effect.parameter_ids()) {
-                let times = effect.parameter_times(&params);
-                parameter_samples =
-                    frames.parameters_at(&instance, effect.parameter_ids(), &frame, &times);
-                for sample in &parameter_samples {
-                    sample.time.hash(&mut h);
-                    for (id, value) in &sample.values {
-                        id.hash(&mut h);
-                        crate::input::hash_value(value, &mut h);
-                    }
+            parameter_samples = self.parameter_samples(&*effect, &instance, &frame, &params);
+            for sample in &parameter_samples {
+                sample.time.hash(&mut h);
+                for (id, value) in &sample.values {
+                    id.hash(&mut h);
+                    crate::input::hash_value(value, &mut h);
                 }
             }
             self.time_dependent |= !parameter_samples.is_empty() || !tracks.is_empty();
@@ -3455,6 +3466,7 @@ impl Builder<'_, '_> {
                 purpose: self.purpose,
                 float: !self.clamp,
                 shutter: comp.shutter,
+                motion_blur: !layer.motion_samples.is_empty(),
             };
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
@@ -3624,6 +3636,34 @@ impl Builder<'_, '_> {
                 }
             },
         })
+    }
+
+    /// An effect's own animated controls at the times it asks for
+    /// ([`Effect::parameter_times`]).
+    fn parameter_samples(
+        &mut self,
+        effect: &dyn Effect,
+        instance: &RenderEffect,
+        frame: &EffectFrame,
+        params: &EffectParams<'_>,
+    ) -> Vec<crate::effect::ParameterSample> {
+        let Some(frames) = self.frames.as_mut() else {
+            return Vec::new();
+        };
+        if !frames.animated_controls(&instance.path, effect.parameter_ids()) {
+            return Vec::new();
+        }
+        let times = effect.parameter_times(params);
+        if times.is_empty() {
+            return Vec::new();
+        }
+        let key = (instance.path.clone(), times);
+        if let Some(samples) = self.sampled.get(&key) {
+            return samples.clone();
+        }
+        let samples = frames.parameters_at(instance, effect.parameter_ids(), frame, &key.1);
+        self.sampled.insert(key, samples.clone());
+        samples
     }
 
     fn plan_effects(&mut self, layer: &RenderLayer) -> Vec<(Arc<dyn Effect>, RenderEffect)> {

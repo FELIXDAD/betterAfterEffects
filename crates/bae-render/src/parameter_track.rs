@@ -283,6 +283,7 @@ mod tests {
             purpose: crate::RenderPurpose::Preview,
             float: false,
             shutter: [0.; 2],
+            motion_blur: false,
         };
         let mut scene = crate::fixture::SceneBuilder::new();
         let comp = scene.comp("Main", 64, 64, fps, t(12.)).unwrap();

@@ -281,6 +281,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             "pixel_aspect",
             "motion_blur_samples",
             "shutter_angle",
+            "shutter_phase",
         ] {
             check(&mut errors, &name(c), attr, value(c, attr), value(tc, attr));
         }

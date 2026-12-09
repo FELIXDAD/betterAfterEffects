@@ -53,6 +53,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);

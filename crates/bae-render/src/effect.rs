@@ -253,6 +253,9 @@ pub struct EffectParams<'a> {
     pub shutter_angle: f64,
     /// Comp shutter phase in degrees (AE default −90).
     pub shutter_phase: f64,
+    /// The layer is motion blurred: its Motion Blur switch and the comp's
+    /// Enable Motion Blur are both on.
+    pub motion_blur: bool,
     /// Stable per effect instance (hash of the effect prim path): seeds random
     /// generators so noise does not change between frames or renders.
     pub seed: u64,
@@ -290,6 +293,7 @@ impl<'a> EffectParams<'a> {
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
+            motion_blur: false,
             seed: h.finish(),
         }
     }

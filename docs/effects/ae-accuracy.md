@@ -24,7 +24,7 @@
 
 | # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
 |---:|---|---|---:|---|---|
-| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 最大差 4 | 修到 ≤ 2，补用例（缩放、旋转、倾斜、快门角度） |
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 2 组一致 | 补用例（柔化、距离、仅阴影） |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 没对照 | 对照 |
 | 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 最大差 42 | 修 |
