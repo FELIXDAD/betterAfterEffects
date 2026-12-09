@@ -251,6 +251,8 @@ impl DefBuilder {
         stage.match_name = None;
         stage.flags.cannot_animate = true;
         stage.flags.cannot_time_vary = true;
+        // AE 26 shows it beside the layer menu, not as a row of its own.
+        stage.flags.hidden = true;
         self
     }
 
@@ -259,7 +261,9 @@ impl DefBuilder {
     }
 }
 
-pub(crate) const fn layer_stage_id(layer_id: u32) -> u32 {
+/// The id of the source menu (Source, Masks, Effects & Masks) of layer
+/// parameter `layer_id`.
+pub const fn layer_stage_id(layer_id: u32) -> u32 {
     0x10000 + layer_id
 }
 
