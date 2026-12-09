@@ -8,8 +8,8 @@
 //! * point text: the first baseline is at y = 0; Left starts lines at x = 0,
 //!   Center centres them on x = 0, Right ends them at x = 0;
 //! * paragraph text: lines wrap at the box width; the first baseline is the box
-//!   top plus the first line's ascent; lines that do not fit in the box height
-//!   are overset (not drawn, not counted);
+//!   top plus the first line's ascender height; lines that do not fit in the box
+//!   height are overset (not drawn, not counted);
 //! * baselines step down by the leading (auto = 120 % of the font size);
 //! * tracking (1/1000 em) is added after every character and left out of the
 //!   measured line width; baseline shift moves glyphs up.
@@ -764,6 +764,32 @@ fn spacing(style: &TextStyle) -> f64 {
             })
 }
 
+/// AE's default box baseline (Ascent) measures the lowercase ascender at the
+/// character's nominal size. Glyph scaling changes the ink around that baseline.
+fn box_ascender(
+    run: &parley::layout::Run<'_, impl parley::Brush>,
+    nominal_size: f64,
+) -> Option<f64> {
+    let data = run.font();
+    let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
+    let coords: Vec<_> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let location = LocationRef::new(&coords);
+    let size = Size::new(nominal_size as f32);
+    let height = font
+        .charmap()
+        .map('d')
+        .and_then(|id| font.glyph_metrics(size, location).bounds(id))
+        .map_or_else(
+            || font.metrics(size, location).ascent,
+            |bounds| bounds.y_max,
+        );
+    Some(f64::from(height))
+}
+
 fn shape_paragraph(
     fonts: &mut FontSystem,
     doc: &TextDocument,
@@ -999,7 +1025,20 @@ fn shape_paragraph(
         let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
         let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
-            (0, Some(b)) => b.y0 + ascent,
+            (0, Some(b)) => {
+                let height = line
+                    .runs()
+                    .filter_map(|run| {
+                        let nominal_size = run
+                            .clusters()
+                            .map(|cluster| size(line_style(cluster.text_range().start)))
+                            .reduce(f64::max)?;
+                        box_ascender(&run, nominal_size)
+                    })
+                    .reduce(f64::max)
+                    .unwrap_or(ascent);
+                b.y0 + height
+            }
             (0, None) => 0.0,
             // Top-to-Top: the leading runs from the previous line's top.
             _ if p.top_leading => {
