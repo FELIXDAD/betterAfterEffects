@@ -10,6 +10,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use after_effects_sys as ae;
 
@@ -67,23 +69,228 @@ const LAYER_SUITE_STUBS: usize = 7;
 const COLOR_SETTINGS_STUBS: usize = 5;
 
 /// Function slots of a stubbed suite (more than any of them has).
-const STUB_SLOTS: usize = 96;
+const STUB_SLOTS: usize = 64;
+/// Tables for suites AE has that the runner does not, handed out in
+/// discover mode only.
+const SPARE_TABLES: usize = 12;
 
-type Stub = unsafe extern "C" fn() -> ae::PF_Err;
+/// A suite function slot. Stubs read the first eight integer arguments
+/// (registers or stack slots of the call; those a caller did not pass are
+/// never dereferenced); a slot's real function has the suite's signature.
+type Stub =
+    unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> ae::PF_Err;
 
-unsafe extern "C" fn stub<const S: usize, const I: usize>() -> ae::PF_Err {
-    stub_called(S, I)
+/// The integer arguments a stub saw.
+pub(crate) type Args = [usize; 8];
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn stub<const S: usize, const I: usize>(
+    a0: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
+    a7: usize,
+) -> ae::PF_Err {
+    stub_called(S, I, &[a0, a1, a2, a3, a4, a5, a6, a7])
 }
 
 /// What every stub does (one copy, so each stub is only a jump here).
 #[inline(never)]
-fn stub_called(suite: usize, slot: usize) -> ae::PF_Err {
-    let name = STUBBED_SUITES[suite];
+fn stub_called(suite: usize, slot: usize, args: &Args) -> ae::PF_Err {
+    let name = suite_name(suite);
+    if discovering() {
+        return discovered_slot(&name, slot, args);
+    }
     eprintln!(
         "bae-aex-runner: callback not provided: {} #{slot}",
-        String::from_utf8_lossy(&name[..name.len() - 1])
+        printable(&name)
     );
     ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+/// A `missing!` callback `path` (`struct.field`) was called.
+pub(crate) fn missing_called(path: &str, args: &Args) -> ae::PF_Err {
+    if discovering() {
+        return discovered_callback(path, args);
+    }
+    eprintln!("bae-aex-runner: callback not provided: {path}");
+    ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+/// A suite's name without its NUL.
+fn printable(name: &[u8]) -> String {
+    String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
+}
+
+/// The name of stub table `index`'s suite.
+fn suite_name(index: usize) -> Vec<u8> {
+    match STUBBED_SUITES.get(index) {
+        Some(name) => name.to_vec(),
+        None => {
+            SPARES.lock().unwrap_or_else(|e| e.into_inner())[index - STUBBED_SUITES.len()].clone()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- discover mode
+
+/// A suite version's functions in order, as indices into
+/// `suite_table::FUNS`.
+pub(crate) struct SuiteFns {
+    pub(crate) name: &'static [u8],
+    pub(crate) version: i32,
+    pub(crate) fns: &'static [u16],
+}
+
+/// A suite function: its name and output pointers.
+pub(crate) struct Fun {
+    pub(crate) name: &'static str,
+    pub(crate) outs: &'static [Out],
+}
+
+/// An output pointer: its argument slot on Windows x64, its integer
+/// register on Apple arm64 (255: none), and the bytes it points to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Out {
+    pub(crate) win: u8,
+    pub(crate) mac: u8,
+    pub(crate) size: usize,
+}
+
+/// `try --discover`: functions the runner does not provide return no
+/// error with their outputs zeroed, so a plug-in goes on and one run lists
+/// every function its path uses.
+static DISCOVER: AtomicBool = AtomicBool::new(false);
+
+/// Turns discover mode on (`try --discover`; never in the app).
+pub fn discover() {
+    DISCOVER.store(true, Ordering::Relaxed);
+}
+
+fn discovering() -> bool {
+    DISCOVER.load(Ordering::Relaxed)
+}
+
+/// Suites given spare tables, in order.
+static SPARES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// Suite versions plug-ins asked for and got.
+static ACQUIRED: Mutex<Vec<(Vec<u8>, i32)>> = Mutex::new(Vec::new());
+
+/// Unprovided functions called in discover mode, in the order of their
+/// first call, with their call counts.
+static DISCOVERED: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+
+/// The unprovided functions called so far, and how often.
+pub fn discovered() -> Vec<(String, usize)> {
+    DISCOVERED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn note(call: String) {
+    let mut found = DISCOVERED.lock().unwrap_or_else(|e| e.into_inner());
+    match found.iter_mut().find(|(c, _)| *c == call) {
+        Some((_, n)) => *n += 1,
+        None => {
+            eprintln!("bae-aex-runner: discover: {call}");
+            found.push((call, 1));
+        }
+    }
+}
+
+/// Slot `slot` of suite `name` in discover mode: logged with its name in
+/// each version the plug-in got, outputs zeroed when those agree on them.
+fn discovered_slot(name: &[u8], slot: usize, args: &Args) -> ae::PF_Err {
+    let versions: Vec<i32> = ACQUIRED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(n, _)| n == name)
+        .map(|(_, v)| *v)
+        .collect();
+    let funs: Vec<&Fun> = versions
+        .iter()
+        .filter_map(|v| {
+            crate::suite_table::SUITES
+                .iter()
+                .find(|s| s.name == name && s.version == *v)
+                .and_then(|s| s.fns.get(slot))
+                .map(|&i| &crate::suite_table::FUNS[usize::from(i)])
+        })
+        .collect();
+    let mut names: Vec<&str> = funs.iter().map(|f| f.name).collect();
+    names.dedup();
+    let numbers: Vec<String> = versions.iter().map(i32::to_string).collect();
+    note(format!(
+        "{} v{} #{slot} {}",
+        printable(name),
+        numbers.join("/"),
+        if names.is_empty() {
+            "?".to_owned()
+        } else {
+            names.join("/")
+        }
+    ));
+    if funs.len() == versions.len()
+        && funs.windows(2).all(|w| w[0].outs == w[1].outs)
+        && let Some(f) = funs.first()
+    {
+        zero(f.outs, args);
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// A `missing!` callback `path` in discover mode: logged, outputs zeroed
+/// when every suite function of that name agrees on them.
+fn discovered_callback(path: &str, args: &Args) -> ae::PF_Err {
+    note(format!("callback {path}"));
+    let field = path.rsplit('.').next().unwrap_or(path);
+    let mut outs = crate::suite_table::FUNS
+        .iter()
+        .filter(|f| f.name == field)
+        .map(|f| f.outs);
+    if let Some(first) = outs.next()
+        && outs.all(|o| o == first)
+    {
+        zero(first, args);
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Zeroes outputs `outs` among a call's integer arguments.
+fn zero(outs: &[Out], args: &Args) {
+    for out in outs {
+        let at = if cfg!(all(windows, target_arch = "x86_64")) {
+            out.win
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            out.mac
+        } else {
+            u8::MAX
+        };
+        if let Some(&p) = args.get(usize::from(at))
+            && p != 0
+        {
+            // SAFETY: the suite's signature says this argument points to
+            // `size` bytes the function writes.
+            unsafe { std::ptr::write_bytes(p as *mut u8, 0, out.size) };
+        }
+    }
+}
+
+/// A spare table for suite `name` (one AE has), in discover mode.
+fn spare(name: &[u8]) -> Option<*const c_void> {
+    let mut spares = SPARES.lock().unwrap_or_else(|e| e.into_inner());
+    let i = match spares.iter().position(|n| n == name) {
+        Some(i) => i,
+        None if spares.len() < SPARE_TABLES => {
+            spares.push(name.to_vec());
+            spares.len() - 1
+        }
+        None => return None,
+    };
+    Some((&raw const STUB_TABLES[STUBBED_SUITES.len() + i]).cast())
 }
 
 macro_rules! stub_table {
@@ -94,43 +301,55 @@ macro_rules! stub_table {
 
 /// One table per stubbed suite; a table is laid out as a suite of function
 /// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 36] = [
-    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
+    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(36; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(37; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(38; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(39; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(40; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(41; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(42; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(43; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(44; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(45; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(46; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(47; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
@@ -416,16 +635,18 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
             (&raw const *COMP_SUITE).cast()
         }
-        n => (&raw const STUB_TABLES[STUBBED_SUITES.iter().position(|s| *s == n)?]).cast(),
+        n => match STUBBED_SUITES.iter().position(|s| *s == n) {
+            Some(i) => (&raw const STUB_TABLES[i]).cast(),
+            None if discovering() && crate::suite_table::SUITES.iter().any(|s| s.name == n) => {
+                spare(n)?
+            }
+            None => return None,
+        },
     };
-    static SEEN: std::sync::Mutex<Vec<(Vec<u8>, i32)>> = std::sync::Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(n, v)| n == name && *v == version) {
         seen.push((name.to_vec(), version));
-        eprintln!(
-            "bae-aex-runner: suite {} v{version}",
-            String::from_utf8_lossy(&name[..name.len() - 1])
-        );
+        eprintln!("bae-aex-runner: suite {} v{version}", printable(name));
     }
     Some(found)
 }
@@ -1511,7 +1732,10 @@ static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
             (4, slot!(start_quiet_errors, StartQuiet)),
             (5, slot!(end_quiet_errors, EndQuiet)),
             (7, slot!(start_undo_group, StartUndo)),
-            (8, end_undo_group as Stub),
+            (
+                8,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
             (9, slot!(register_with_aegp, Register)),
         ],
     )
@@ -1526,7 +1750,10 @@ static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
             (3, slot!(start_quiet_errors, StartQuiet)),
             (4, slot!(end_quiet_errors, EndQuiet)),
             (6, slot!(start_undo_group, StartUndo)),
-            (7, end_undo_group as Stub),
+            (
+                7,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
             (8, slot!(register_with_aegp, Register)),
         ],
     )
@@ -1541,7 +1768,10 @@ static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
             (3, slot!(start_quiet_errors, StartQuiet)),
             (4, slot!(end_quiet_errors, EndQuiet)),
             (5, slot!(start_undo_group, StartUndo)),
-            (6, end_undo_group as Stub),
+            (
+                6,
+                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+            ),
             (7, slot!(register_with_aegp, Register)),
         ],
     )
@@ -1691,6 +1921,34 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// Discover mode: an unprovided function's output is zeroed and the
+    /// call is named after the suite version the plug-in got.
+    #[test]
+    fn discover_mode_zeroes_outputs_and_names_the_call() {
+        let suite = b"AEGP Layer Suite\0";
+        ACQUIRED.lock().unwrap().push((suite.to_vec(), 11));
+        let mut layers: ae::A_long = 7;
+        let mut args = [0; 8];
+        args[1] = (&raw mut layers) as usize;
+        assert_eq!(
+            discovered_slot(suite, 0, &args),
+            ae::PF_Err_NONE as ae::PF_Err
+        );
+        if cfg!(any(
+            all(windows, target_arch = "x86_64"),
+            all(target_os = "macos", target_arch = "aarch64")
+        )) {
+            assert_eq!(layers, 0);
+        }
+        assert!(
+            discovered()
+                .iter()
+                .any(|(call, _)| call.ends_with("#0 AEGP_GetCompNumLayers")),
+            "{:?}",
+            discovered()
+        );
     }
 
     /// A 3D text layer stretched to 200 %, shown from comp 2 s to 5 s: its

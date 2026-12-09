@@ -130,6 +130,7 @@
   - Layer Suite 的 GetLayerToWorldXform（Deep Glow 2 要）：BAE 每帧把图层到合成的矩阵随帧发过去（`LayerInfo.to_world`，来自渲染器的 scene），只回答这一帧的时间。
   - Layer Suite 的 GetLayerObjectType（Deep Glow 2 在 InitParams 里要）、IsLayer3D / 2D、IsVideoActive、GetLayerStretch、GetLayerID：渲染器的效果帧新增 `LayerKind`（素材、文字、形状、3D 模型），随帧发过去；图层 id 取图层路径的哈希。
   - Stream Suite 的效果参数流（FMT Liquid Glass 要）：GetEffectNumParamStreams、GetNewEffectStreamByIndex、DisposeStream、GetStreamType、GetNewStreamValue、DisposeStreamValue、DuplicateStreamRef、GetUniqueStreamID。值取正在渲染的这一帧的参数，点换算成全分辨率的图层像素；别的时间点不给。
+  - `bae-aex-runner try --discover <插件>`：没实现的套件函数和回调不报错，返回 PF_Err_NONE，把 SDK 签名里的输出指针清零。每个函数第一次被调时记一行（套件、版本、序号、函数名），最后列出全部函数和调用次数。AE 有、runner 没有的套件，在这个模式下给备用的桩表（最多 12 个）。函数表由 `gen/suite_table.py` 从 after-effects-sys 的绑定生成（`src/suite_table.rs`）。只用于 try，应用里不开。
   - Windows：runner 把最新 AE 的 Support Files 放到 PATH 最前面，插件按「自己的目录 → 系统目录 → PATH」找依赖（Sapphire 的加载器要 AE 目录里的 libmmd.dll）。
   - runner 在插件 setdown 之后直接结束进程，不再跑插件库的退出清理（Mocha Pro 的 try 挂在这里）。
   - FilmConvert 和 AE 的差别：5090 上 AE 的测试工程是 32 bpc，BAE 的是 8 bpc，两边设置不同。BAE 这边的底图和原样输出的插件都对得上，等两边位深对齐后重测。

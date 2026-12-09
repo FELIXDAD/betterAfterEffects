@@ -27,9 +27,20 @@ fn main() {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
         [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
+        [command, flag, plugin] if command == "try" && flag == "--discover" => {
+            bae_aex_runner::discover();
+            let code = try_cli(Path::new(plugin));
+            println!("Functions BAE does not provide yet, as first called (calls):");
+            for (call, n) in bae_aex_runner::discovered() {
+                println!("  {call} ({n})");
+            }
+            code
+        }
         [command] if command == "scan" => scan_cli(),
         _ => {
-            eprintln!("usage: bae-aex-runner [describe <plugin> | try <plugin> | scan]");
+            eprintln!(
+                "usage: bae-aex-runner [describe <plugin> | try [--discover] <plugin> | scan]"
+            );
             1
         }
     };
