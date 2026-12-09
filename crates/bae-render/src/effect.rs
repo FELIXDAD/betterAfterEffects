@@ -224,6 +224,8 @@ pub struct EffectParams<'a> {
     pub layer_adjustment: bool,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
+    /// The background colour of the comp the layer is in (straight RGBA).
+    pub comp_background: [f32; 4],
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
@@ -283,6 +285,7 @@ impl<'a> EffectParams<'a> {
             layer_out: Time::MAX,
             layer_adjustment: false,
             layer_3d: false,
+            comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
             history: &[],
             layer_time_scale: 1.0,

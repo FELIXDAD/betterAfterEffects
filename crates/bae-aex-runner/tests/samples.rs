@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerInfo, Rect, Runner};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerInfo, LayerTime, Rect, Runner};
 use bae_aex_host::params::{ParamKind, ParamValue};
 use bae_aex_runner::host::{Module, When, World};
 
@@ -72,6 +72,7 @@ const LAYER: LayerInfo = LayerInfo {
     adjustment: false,
     three_d: false,
     bounds: [0.0, 0.0, 64.0, 64.0],
+    comp_background: [0.0, 0.0, 0.0],
 };
 
 const WHEN: When = When {
@@ -115,6 +116,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
                 &WHEN,
                 &[ParamValue::Float(50.0)],
                 &mut world(&mut pixels),
+                &mut [],
                 &mut world(&mut out),
             )
             .unwrap();
@@ -148,7 +150,7 @@ fn simplest_renders_in_the_runner_process() {
             linear: false,
         };
         let out = runner
-            .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth))
+            .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth), &[])
             .unwrap();
         assert_eq!(first(depth, out), (opaque / 4, red), "{depth:?}");
     }
@@ -182,6 +184,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
                     &WHEN,
                     &[ParamValue::Float(noise)],
                     &mut world(&mut pixels),
+                    &mut [],
                     &mut world(&mut out),
                 )
                 .unwrap_or_else(|e| panic!("{depth:?} {noise}: {e}"));
@@ -204,7 +207,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
 }
 
 /// Every sample in the folder renders with its defaults at each depth it
-/// supports.
+/// supports (given the layer at the other times it asks for).
 #[test]
 fn every_sample_renders_with_its_defaults() {
     let Some(folder) = std::env::var_os("BAE_AEX_TEST_PLUGINS").map(PathBuf::from) else {
@@ -237,7 +240,17 @@ fn every_sample_renders_with_its_defaults() {
             }
         };
         for depth in depths {
+            // The layer at the other times the effect asks for, as BAE
+            // would render them first: here the input again.
+            let times = match module.bounds(&instance, &WHEN, &values, Rect::sized(4, 2), depth) {
+                Ok(pre) => pre.times,
+                Err(e) => {
+                    failed.push(format!("{} {depth:?}: {e}", path.display()));
+                    continue;
+                }
+            };
             let mut pixels = input(depth);
+            let mut others: Vec<Vec<u8>> = times.iter().map(|_| input(depth)).collect();
             let mut out = vec![0; pixels.len()];
             let world = |pixels| World {
                 width: 4,
@@ -246,11 +259,17 @@ fn every_sample_renders_with_its_defaults() {
                 origin: [0, 0],
                 pixels,
             };
+            let mut other_worlds: Vec<_> = times
+                .iter()
+                .zip(others.iter_mut())
+                .map(|(t, p)| (*t, world(p)))
+                .collect();
             if let Err(e) = module.render(
                 &mut instance,
                 &WHEN,
                 &values,
                 &mut world(&mut pixels),
+                &mut other_worlds,
                 &mut world(&mut out),
             ) {
                 failed.push(format!("{} {depth:?}: {e}", path.display()));
@@ -274,7 +293,8 @@ fn resizer_output_reaches_past_its_input() {
     let input_rect = Rect::sized(4, 2);
     let bounds = module
         .bounds(&instance, &WHEN, &values, input_rect, Depth::Eight)
-        .unwrap();
+        .unwrap()
+        .bounds;
     assert!(
         bounds.left < 0 && bounds.top < 0 && bounds.right >= 4 && bounds.bottom >= 2,
         "{bounds:?}"
@@ -293,6 +313,7 @@ fn resizer_output_reaches_past_its_input() {
                 origin: [0, 0],
                 pixels: &mut pixels,
             },
+            &mut [],
             &mut World {
                 width: bounds.width(),
                 height: bounds.height(),
@@ -349,11 +370,75 @@ fn arbitrary_data_reaches_the_plugin() {
                 &WHEN,
                 &[ParamValue::Arbitrary(flat)],
                 &mut world(&mut pixels),
+                &mut [],
                 &mut world(&mut out),
             )
             .unwrap();
         let at = (2 * 64 + 2) * 4;
         assert_eq!(&out[at..at + 4], &want);
     }
+    module.forget(instance);
+}
+
+/// EchoTest (a SmartFX test effect) outputs its own layer a frame earlier:
+/// its pre-render asks for that time, and a render given the layer then
+/// draws it; without it the render fails and says why.
+#[test]
+fn smartfx_effects_get_their_layer_at_other_times() {
+    let Some(plugin) = sample("EchoTest") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let mut instance = module.instance().unwrap();
+    let values = vec![ParamValue::None; module.params().len()];
+    let now = When {
+        at: FrameTime {
+            time: 10,
+            step: 1,
+            scale: 30,
+        },
+        ..WHEN
+    };
+    let pre = module
+        .bounds(&instance, &now, &values, Rect::sized(4, 2), Depth::Eight)
+        .unwrap();
+    assert_eq!(pre.times, [LayerTime { time: 9, scale: 30 }]);
+    fn world(pixels: &mut [u8]) -> World<'_> {
+        World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        }
+    }
+    let mut pixels = input(Depth::Eight);
+    let mut before = [255u8, 200, 100, 50].repeat(8);
+    let mut out = vec![0; pixels.len()];
+    module
+        .render(
+            &mut instance,
+            &now,
+            &values,
+            &mut world(&mut pixels),
+            &mut [(pre.times[0], world(&mut before))],
+            &mut world(&mut out),
+        )
+        .unwrap();
+    assert_eq!(&out[..4], &[255, 200, 100, 50]);
+    let missing = module.render(
+        &mut instance,
+        &now,
+        &values,
+        &mut world(&mut pixels),
+        &mut [],
+        &mut world(&mut out),
+    );
+    assert!(
+        missing
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("not rendered")),
+        "{missing:?}"
+    );
     module.forget(instance);
 }

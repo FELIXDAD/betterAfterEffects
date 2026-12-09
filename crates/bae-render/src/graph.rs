@@ -573,6 +573,8 @@ pub struct EffectFrame {
     pub layer_adjustment: bool,
     /// The layer is 3D.
     pub layer_3d: bool,
+    /// The comp's background colour.
+    pub comp_background: [f32; 4],
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -609,6 +611,7 @@ impl EffectFrame {
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
             layer_3d: self.layer_3d,
+            comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
             scale: self.scale,
             layer_bounds: self.layer_bounds,
@@ -2205,6 +2208,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             layer_3d: layer.matrix_3d.is_some(),
+            comp_background: comp.background,
             scale: 1.0 / scale,
             // The implicit Transform anchor/position is the composition centre
             // on continuous vectors, even when only a small ink ROI is needed.
@@ -2978,6 +2982,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             layer_3d: layer.matrix_3d.is_some(),
+            comp_background: comp.background,
             scale: 1.0 / scale,
             layer_bounds: comp_px.round_out(),
             frame_rate: comp.frame_rate,
@@ -3459,6 +3464,7 @@ impl Builder<'_, '_> {
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
                 layer_3d: layer.matrix_3d.is_some(),
+                comp_background: comp.background,
                 scale: 1.0 / scale,
                 layer_bounds: content_rect.round_out(),
                 frame_rate: comp.frame_rate,

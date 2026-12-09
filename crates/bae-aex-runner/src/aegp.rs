@@ -322,6 +322,9 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
             *mut ae::A_FloatRect,
         ) -> ae::A_Err;
         table[27] = std::mem::transmute::<Bounds, Stub>(layer_masked_bounds);
+        type ToComp =
+            unsafe extern "C" fn(ae::AEGP_LayerH, *const ae::A_Time, *mut ae::A_Time) -> ae::A_Err;
+        table[35] = std::mem::transmute::<ToComp, Stub>(layer_to_comp_time);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
     }
@@ -385,6 +388,9 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
+        n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
+            (&raw const *COMP_SUITE).cast()
+        }
         n => (&raw const STUB_TABLES[STUBBED_SUITES.iter().position(|s| *s == n)?]).cast(),
     };
     static SEEN: std::sync::Mutex<Vec<(Vec<u8>, i32)>> = std::sync::Mutex::new(Vec::new());
@@ -456,6 +462,68 @@ unsafe extern "C" fn layer_masked_bounds(
         _ => bad(),
     }
 }
+
+/// AEGP_ConvertLayerToCompTime: through the layer's start and stretch.
+unsafe extern "C" fn layer_to_comp_time(
+    layer: ae::AEGP_LayerH,
+    layer_time: *const ae::A_Time,
+    comp_time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; the times
+    // are the plug-in's.
+    match unsafe {
+        (
+            layer.cast::<When>().as_ref(),
+            layer_time.as_ref(),
+            comp_time.as_mut(),
+        )
+    } {
+        (Some(when), Some(t), Some(out)) if t.scale > 0 => {
+            let seconds = f64::from(t.value) / f64::from(t.scale);
+            let comp = when.layer.start + seconds * when.layer.stretch;
+            *out = ae::A_Time {
+                value: (comp * f64::from(t.scale)).round() as ae::A_long,
+                scale: t.scale,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+// ---------------------------------------------------------------- comps
+
+/// AEGP_GetCompBGColor: the comp's background, opaque.
+unsafe extern "C" fn comp_bg_color(
+    comp: ae::AEGP_CompH,
+    color: *mut ae::AEGP_ColorVal,
+) -> ae::A_Err {
+    // SAFETY: the comp handle is a `When` from `layer_parent_comp`; `color`
+    // is the plug-in's out value.
+    match unsafe { (comp.cast::<When>().as_ref(), color.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let [r, g, b] = when.layer.comp_background;
+            *out = ae::AEGP_ColorVal {
+                alphaF: 1.0,
+                redF: r,
+                greenF: g,
+                blueF: b,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The Comp suite: its slot 4 is GetCompBGColor in AEGP_CompSuite2 to 12
+/// (every version but 4).
+static COMP_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Bg = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::AEGP_ColorVal) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPCompSuite),
+        &[(4, slot!(comp_bg_color, Bg))],
+    )
+});
 
 // ---------------------------------------------------------------- effects
 
@@ -1172,6 +1240,7 @@ mod tests {
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
+                comp_background: [0.0, 0.0, 0.0],
             },
             linear: false,
         };

@@ -10,12 +10,16 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerInfo, Rect, Runner, RunnerError};
+use bae_aex_host::ipc::{
+    Depth, Frame, FrameTime, LayerInfo, LayerTime, OtherFrame, PreRendered, Rect, Runner,
+    RunnerError,
+};
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
-use bae_model::{EffectDef, Value};
+use bae_model::{EffectDef, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
+use bae_render::effect::LayerDependency;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
 
@@ -200,6 +204,7 @@ impl AexEffect {
                 f64::from(params.layer_bounds.x1),
                 f64::from(params.layer_bounds.y1),
             ],
+            comp_background: [0, 1, 2].map(|i| f64::from(params.comp_background[i])),
         }
     }
 
@@ -210,6 +215,76 @@ impl AexEffect {
             step: rate.den as i32,
             scale: rate.num,
         }
+    }
+
+    /// SMART_PRE_RENDER for all of `input` (layer pixels at the render
+    /// scale): what the output covers and the other times of its own layer
+    /// the plug-in asks for.
+    fn pre_render(&self, params: &EffectParams<'_>, input: IRect) -> Result<PreRendered, String> {
+        let frame = Frame {
+            width: input.width(),
+            height: input.height(),
+            origin: [input.x0, input.y0],
+            depth: self.depth(params),
+            scale: params.scale,
+            output: Rect::default(),
+            layer: Self::layer(params),
+            linear: params.linear,
+        };
+        let values = self.values(params, 1.0 / params.scale);
+        self.plugin
+            .with_runner(|r| r.bounds(params.seed, Self::at(params), &values, frame))
+    }
+
+    /// The effect's own layer before it, at layer time `t`.
+    fn layer_at(params: &EffectParams<'_>, t: LayerTime) -> Option<LayerDependency> {
+        let layer = params.effect.path.parent()?.parent()?;
+        let comp = params.comp_time.as_seconds()
+            + (t.seconds() - params.time.as_seconds()) * params.layer_time_scale;
+        Some(LayerDependency::before_effect(
+            layer,
+            Time::from_seconds(comp),
+            params.effect.path.clone(),
+        ))
+    }
+
+    /// `image`'s pixels as an AE frame at `depth`: its texel size and where
+    /// it starts in AE's layer pixels. Submits what the frame recorded so
+    /// far.
+    fn read_back(
+        ctx: &mut EncodeContext<'_>,
+        image: &GpuImage,
+        depth: Depth,
+    ) -> Result<ReadBack, String> {
+        let [w, h] = image.texel_size();
+        let s = image.pixel_scale;
+        let origin = [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32);
+        let gpu = ctx.gpu.clone();
+        let readback =
+            TextureReadback::record_reusing(&gpu, ctx.encoder, &image.texture, region(w, h), None)
+                .map_err(|e| format!("readback: {e}"))?;
+        let fresh = gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bae.aex-effect"),
+            });
+        let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
+        gpu.queue().submit([recorded.finish()]);
+        let data = readback
+            .map()
+            .wait_mapped(&gpu)
+            .map_err(|e| format!("readback: {e}"))?;
+        let mut frame = Vec::new();
+        let format = image.texture.format();
+        data.with_rows(|rows, stride| {
+            convert::to_frame(rows, stride, format, image.alpha, [w, h], depth, &mut frame);
+        })
+        .map_err(|e| format!("readback: {e}"))?;
+        Ok(ReadBack {
+            pixels: frame,
+            size: [w, h],
+            origin,
+        })
     }
 
     fn render_cpu(
@@ -227,21 +302,46 @@ impl AexEffect {
         if !convert::supported(working) {
             return Err(format!("working format {working:?} is not supported"));
         }
-        // The input in AE's layer pixels at this scale (`s` layer pixels
-        // each); a SmartFX effect renders the requested output, others draw
-        // over their input.
+        let depth = self.depth(params);
+        let ReadBack {
+            pixels: frame_in,
+            origin,
+            ..
+        } = Self::read_back(ctx, input, depth)?;
+        // A SmartFX effect renders the requested output, others draw over
+        // their input; `s` layer pixels to a texel.
         let s = input.pixel_scale;
-        let origin = [input.rect.x0, input.rect.y0].map(|v| (f64::from(v) / s).floor() as i32);
+        let input_rect = IRect::new(
+            origin[0],
+            origin[1],
+            origin[0] + w as i32,
+            origin[1] + h as i32,
+        );
         let out = if self.caps.smart_render {
             output_roi
         } else {
-            IRect::new(
-                origin[0],
-                origin[1],
-                origin[0] + w as i32,
-                origin[1] + h as i32,
-            )
+            input_rect
         };
+        // The layer at the other times the plug-in asks for, which BAE
+        // rendered for it (`layer_dependencies`).
+        let mut others = Vec::new();
+        if self.caps.smart_render {
+            for t in self.pre_render(params, input_rect)?.times {
+                let image = Self::layer_at(params, t)
+                    .and_then(|d| ctx.effect_layer(&d).cloned())
+                    .ok_or_else(|| format!("the layer at {} s was not rendered", t.seconds()))?;
+                let back = Self::read_back(ctx, &image, depth)?;
+                others.push((
+                    OtherFrame {
+                        at: t,
+                        width: back.size[0],
+                        height: back.size[1],
+                        origin: back.origin,
+                    },
+                    back.pixels,
+                ));
+            }
+        }
         let mut image = ctx
             .allocate(
                 IRect::new(
@@ -254,45 +354,6 @@ impl AexEffect {
             )
             .map_err(|e| e.to_string())?;
         let [ow, oh] = image.texel_size();
-        // Read the input back: submit what the frame recorded so far.
-        let gpu = ctx.gpu.clone();
-        let region = |width, height| TextureRegion {
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        };
-        let readback =
-            TextureReadback::record_reusing(&gpu, ctx.encoder, &input.texture, region(w, h), None)
-                .map_err(|e| format!("input readback: {e}"))?;
-        let fresh = gpu
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("bae.aex-effect"),
-            });
-        let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
-        gpu.queue().submit([recorded.finish()]);
-        let data = readback
-            .map()
-            .wait_mapped(&gpu)
-            .map_err(|e| format!("input readback: {e}"))?;
-        let depth = self.depth(params);
-        let mut frame_in = Vec::new();
-        data.with_rows(|rows, stride| {
-            convert::to_frame(
-                rows,
-                stride,
-                working,
-                input.alpha,
-                [w, h],
-                depth,
-                &mut frame_in,
-            );
-        })
-        .map_err(|e| format!("input readback: {e}"))?;
         let frame = Frame {
             width: w,
             height: h,
@@ -309,9 +370,18 @@ impl AexEffect {
             linear: params.linear,
         };
         let values = self.values(params, s);
+        let others: Vec<(OtherFrame, &[u8])> =
+            others.iter().map(|(o, p)| (*o, p.as_slice())).collect();
         let pixels = self.plugin.with_runner(|r| {
-            r.render(params.seed, Self::at(params), &values, frame, &frame_in)
-                .map(<[u8]>::to_vec)
+            r.render(
+                params.seed,
+                Self::at(params),
+                &values,
+                frame,
+                &frame_in,
+                &others,
+            )
+            .map(<[u8]>::to_vec)
         })?;
         let mut upload = Vec::new();
         convert::from_frame(
@@ -321,10 +391,32 @@ impl AexEffect {
             image.texture.format(),
             &mut upload,
         );
-        transfer::upload_texture(&gpu, &image.texture, region(ow, oh), &upload)
+        transfer::upload_texture(&ctx.gpu.clone(), &image.texture, region(ow, oh), &upload)
             .map_err(|e| format!("output upload: {e}"))?;
         image.alpha = ImageAlpha::Premultiplied;
         Ok(image)
+    }
+}
+
+/// An image read back as an AE frame.
+struct ReadBack {
+    pixels: Vec<u8>,
+    /// Texels across and down.
+    size: [u32; 2],
+    /// Where it starts in AE's layer pixels.
+    origin: [i32; 2],
+}
+
+/// `width × height` texels at the corner of a texture.
+fn region(width: u32, height: u32) -> TextureRegion {
+    TextureRegion {
+        mip_level: 0,
+        origin: wgpu::Origin3d::ZERO,
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     }
 }
 
@@ -339,26 +431,39 @@ impl Effect for AexEffect {
         if !self.caps.smart_render || input.is_empty() {
             return input;
         }
-        let frame = Frame {
-            width: input.width(),
-            height: input.height(),
-            origin: [input.x0, input.y0],
-            depth: self.depth(params),
-            scale: params.scale,
-            output: Rect::default(),
-            layer: Self::layer(params),
-            linear: params.linear,
-        };
-        let values = self.values(params, 1.0 / params.scale);
-        match self
-            .plugin
-            .with_runner(|r| r.bounds(params.seed, Self::at(params), &values, frame))
-        {
-            Ok(r) => IRect::new(r.left, r.top, r.right, r.bottom),
+        match self.pre_render(params, input) {
+            Ok(p) => IRect::new(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom),
             // The render fails the same way and passes its input through.
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);
                 input
+            }
+        }
+    }
+
+    /// The effect's layer at the other times a SmartFX plug-in checks it
+    /// out at (an echo, a motion analysis): BAE renders them first.
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        if !self.caps.smart_render {
+            return Vec::new();
+        }
+        let s = params.scale;
+        let b = params.layer_bounds;
+        let input = IRect::new(
+            (f64::from(b.x0) * s).floor() as i32,
+            (f64::from(b.y0) * s).floor() as i32,
+            (f64::from(b.x1) * s).ceil() as i32,
+            (f64::from(b.y1) * s).ceil() as i32,
+        );
+        match self.pre_render(params, input) {
+            Ok(p) => p
+                .times
+                .into_iter()
+                .filter_map(|t| Self::layer_at(params, t))
+                .collect(),
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                Vec::new()
             }
         }
     }
