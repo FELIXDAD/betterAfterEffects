@@ -56,15 +56,19 @@ mod imp {
     use std::sync::{Arc, Mutex, Weak};
 
     use bae_gpu::GpuContext;
+    use std::hash::BuildHasher;
+
     use bae_media::{
-        AlphaMode, FrameCache, FrameRequest, MediaFormats, MediaGpu, MediaLibrary, OpenOptions,
-        SequenceMode,
+        AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaFormats, MediaGpu, MediaLibrary,
+        OpenOptions, SequenceMode,
     };
     use bae_model::{FrameRate, Time};
     use rustc_hash::FxHashMap;
 
+    use crate::color_pass::Prepared;
     use crate::error::RenderError;
     use crate::geom::IRect;
+    use crate::input::FootageColor;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
     /// Frame cache of the library renderers share ([`shared_library`]):
@@ -85,6 +89,11 @@ mod imp {
         movie: bool,
         /// Drawn for frames the decoder cannot read (AE's colour bars).
         bars: std::sync::OnceLock<crate::bars::ColorBars>,
+        /// How frames enter the buffers, and its hash (part of the content).
+        color: Arc<FootageColor>,
+        color_hash: u64,
+        /// The conversion for the last frame tags seen (`None`: identity).
+        prepared: Mutex<Option<(ColorInfo, Option<Arc<Prepared>>)>>,
     }
 
     impl std::fmt::Debug for FootageSource {
@@ -106,7 +115,13 @@ mod imp {
             sequence: Option<FrameRate>,
             psd_layer: Option<bae_model::psd::LayerImage>,
         ) -> Result<Self, RenderError> {
-            Self::open_with_options(library, gpu, path, open_options(sequence, false, psd_layer))
+            Self::open_with_options(
+                library,
+                gpu,
+                path,
+                open_options(sequence, false, psd_layer),
+                Arc::default(),
+            )
         }
 
         fn open_with_options(
@@ -114,6 +129,7 @@ mod imp {
             gpu: Arc<MediaGpu>,
             path: &Path,
             open: OpenOptions,
+            color: Arc<FootageColor>,
         ) -> Result<Self, RenderError> {
             let info = library
                 .info(path, &open)
@@ -137,7 +153,47 @@ mod imp {
                 open,
                 request: FrameRequest::new(0),
                 bars: std::sync::OnceLock::new(),
+                color_hash: rustc_hash::FxBuildHasher.hash_one(&color),
+                color,
+                prepared: Mutex::new(None),
             })
+        }
+
+        /// `image` (a frame with colour tags `tags`) in the buffers' colour
+        /// space.
+        fn converted(
+            &self,
+            ctx: &mut EncodeContext<'_>,
+            image: GpuImage,
+            tags: &ColorInfo,
+        ) -> Result<GpuImage, RenderError> {
+            let prepared = {
+                let mut cell = self.prepared.lock().unwrap();
+                match &*cell {
+                    Some((seen, prepared)) if seen == tags => prepared.clone(),
+                    _ => {
+                        let prepared = bae_color::interpret::input_transform(
+                            &bae_color::SourceTags::from(tags),
+                            &self.color.interpretation,
+                            &self.color.working,
+                            16,
+                            bae_color::ae_working_space,
+                        )
+                        .map_err(|e| tracing::warn!("{}: {e}", self.path.display()))
+                        .ok()
+                        .filter(|t| !t.is_identity())
+                        .map(|t| Arc::new(Prepared::new(ctx.gpu.device(), ctx.gpu.queue(), &t)));
+                        *cell = Some((tags.clone(), prepared.clone()));
+                        prepared
+                    }
+                }
+            };
+            match prepared {
+                Some(p) => crate::gpu::Shared::get(ctx.gpu)
+                    .input_color
+                    .convert(ctx, &image, &p),
+                None => Ok(image),
+            }
         }
     }
 
@@ -147,9 +203,11 @@ mod imp {
         }
 
         fn content_hash(&self, time: Time) -> u64 {
-            self.library
+            let frame = self
+                .library
                 .content_hash(&self.path, &self.open, &self.request, time)
-                .unwrap_or(0)
+                .unwrap_or(0);
+            frame ^ self.color_hash
         }
 
         fn frame_rate(&self) -> Option<FrameRate> {
@@ -216,7 +274,7 @@ mod imp {
                 )
             };
             image.channels = frame.channels;
-            Ok(image)
+            self.converted(ctx, image, &frame.color)
         }
     }
 
@@ -261,12 +319,15 @@ mod imp {
         options
     }
 
+    /// A footage file opened with options, and how its frames enter the buffers.
+    type SourceKey = (PathBuf, OpenOptions, Arc<FootageColor>);
+
     /// Footage sources by path, over one [`MediaLibrary`].
     pub(crate) struct FootageCache {
         library: Arc<MediaLibrary>,
         gpu: Arc<MediaGpu>,
         revisions: FxHashMap<bae_model::PrimPath, i64>,
-        sources: FxHashMap<(PathBuf, OpenOptions), Result<Arc<FootageSource>, String>>,
+        sources: FxHashMap<SourceKey, Result<Arc<FootageSource>, String>>,
     }
 
     /// The library of renderers on `gpu` that were not given one: the
@@ -342,7 +403,7 @@ mod imp {
                 self.library.invalidate(path);
             }
             let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
-            let key = (path.to_path_buf(), options);
+            let key = (path.to_path_buf(), options, footage.color.clone());
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| s as Arc<dyn LayerSource>);
             }
@@ -351,6 +412,7 @@ mod imp {
                 self.gpu.clone(),
                 path,
                 options,
+                footage.color.clone(),
             )
             .map(Arc::new)
             .map_err(|e| e.to_string());
@@ -368,6 +430,7 @@ mod imp {
                 .get(&(
                     path.clone(),
                     open_options(footage.sequence, footage.alphabetical, footage.psd_layer),
+                    footage.color.clone(),
                 ))?
                 .as_ref()
                 .ok()?;

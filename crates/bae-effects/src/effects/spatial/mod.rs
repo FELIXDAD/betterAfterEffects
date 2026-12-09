@@ -339,7 +339,12 @@ impl Spatial {
                         p.popup(8) as f32,
                         p.f(9) as f32,
                     ],
-                    [p.f(10) as f32 / 360., p.f(11) as f32, 0., 0.],
+                    [
+                        p.f(10) as f32 / 360.,
+                        p.f(11) as f32,
+                        f32::from(u8::from(float)),
+                        0.,
+                    ],
                     color(p, 12),
                     color(p, 13),
                 ];

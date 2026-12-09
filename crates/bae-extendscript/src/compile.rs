@@ -22,6 +22,9 @@ use crate::parser::SyntaxError;
 
 pub type Reg = u16;
 
+/// `Op::Call`'s `this` for a plain call: undefined, without a register.
+pub const NO_THIS: Reg = Reg::MAX;
+
 /// Where a variable lives.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
@@ -97,6 +100,9 @@ pub enum Op {
     Inc(Reg),
     Dec(Reg),
     Binary(BinaryOp, Reg, Reg, Reg),
+    /// `dst = a op n`: an integer operand without a register (see
+    /// [`immediate`]).
+    BinaryImm(BinaryOp, Reg, Reg, i32),
     Jump(u32),
     JumpIfTrue(Reg, u32),
     JumpIfFalse(Reg, u32),
@@ -105,6 +111,14 @@ pub enum Op {
         op: BinaryOp,
         a: Reg,
         b: Reg,
+        when: bool,
+        target: u32,
+    },
+    /// [`Op::Branch`] comparing with an integer.
+    BranchImm {
+        op: BinaryOp,
+        a: Reg,
+        n: i32,
         when: bool,
         target: u32,
     },
@@ -191,6 +205,8 @@ pub struct Code {
     /// Per instruction: where a global it reads or writes was last found
     /// in the global object.
     pub cache: Box<[std::cell::Cell<u32>]>,
+    /// Per property read: where the property was found ([`PropCache`]).
+    pub props: Box<[std::cell::Cell<PropCache>]>,
     pub line: u32,
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
@@ -201,6 +217,34 @@ pub struct Code {
     pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
     /// Host code ([`Script::host`]).
     pub host: bool,
+    /// Entering it only fills registers: no activation, environment,
+    /// `arguments` or nested declarations (the VM's fast call).
+    pub plain: bool,
+    /// Registers `0..local_regs` hold variables (which start undefined); the
+    /// ones above, numbers and temporaries, are written before they are read.
+    pub local_regs: u16,
+}
+
+/// Where a property read found its property: an inherited one in `holder`
+/// at `slot`, through the receiver's prototype `proto`, while the shape
+/// epoch was `epoch`; or (`proto` = [`PropCache::OWN`]) the receiver's own
+/// at `slot`, as objects made alike keep theirs.
+#[derive(Clone, Copy)]
+pub struct PropCache {
+    pub epoch: u32,
+    pub proto: u32,
+    pub holder: u32,
+    pub slot: u32,
+}
+
+impl PropCache {
+    pub const OWN: u32 = u32::MAX - 1;
+    pub const EMPTY: Self = Self {
+        epoch: 0,
+        proto: u32::MAX,
+        holder: 0,
+        slot: 0,
+    };
 }
 
 /// A regular expression literal, compiled the first time it runs.
@@ -245,6 +289,7 @@ impl Op {
             | Op::Inc(r)
             | Op::Dec(r)
             | Op::Binary(_, r, _, _)
+            | Op::BinaryImm(_, r, _, _)
             | Op::Keys(r, _)
             | Op::NextKey(r, _, _)
             | Op::SaveScope(r)
@@ -264,6 +309,7 @@ impl Op {
             | Op::JumpIfTrue(..)
             | Op::JumpIfFalse(..)
             | Op::Branch { .. }
+            | Op::BranchImm { .. }
             | Op::Return(_)
             | Op::Throw(_)
             | Op::RestoreScope(_)
@@ -281,7 +327,8 @@ impl Op {
             | Op::JumpIfTrue(_, t)
             | Op::JumpIfFalse(_, t)
             | Op::NextKey(_, _, t)
-            | Op::Branch { target: t, .. } => Some(t),
+            | Op::Branch { target: t, .. }
+            | Op::BranchImm { target: t, .. } => Some(t),
             _ => None,
         }
     }
@@ -319,6 +366,34 @@ struct Info {
     nested_dynamic: bool,
     /// Number literals used as operands of binary operators.
     numbers: Vec<f64>,
+}
+
+/// `b` as the integer operand of `a op b` ([`Op::BinaryImm`],
+/// [`Op::BranchImm`]): arithmetic and comparisons with a literal integer.
+pub fn immediate(op: BinaryOp, b: &Expr) -> Option<i32> {
+    use BinaryOp as B;
+    let Expr::Lit(Lit::Number(n)) = b else {
+        return None;
+    };
+    let fits =
+        n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) && !(*n == 0.0 && n.is_sign_negative());
+    let arithmetic = matches!(
+        op,
+        B::Add
+            | B::Sub
+            | B::Mul
+            | B::Div
+            | B::Mod
+            | B::Lt
+            | B::Le
+            | B::Gt
+            | B::Ge
+            | B::Eq
+            | B::Ne
+            | B::StrictEq
+            | B::StrictNe
+    );
+    (fits && arithmetic).then_some(*n as i32)
 }
 
 fn add_number(info: &mut Info, e: &Expr) {
@@ -516,9 +591,11 @@ fn expr_info(e: &Expr, info: &mut Info) {
             args.iter().for_each(|e| expr_info(e, info));
         }
         Expr::Unary(_, e) | Expr::Update { target: e, .. } => expr_info(e, info),
-        Expr::Binary(_, a, b) => {
+        Expr::Binary(op, a, b) => {
             add_number(info, a);
-            add_number(info, b);
+            if immediate(*op, b).is_none() {
+                add_number(info, b);
+            }
             expr_info(a, info);
             expr_info(b, info);
         }
@@ -708,6 +785,9 @@ fn compile_function(
             callee: None,
             param_count: f.params.len() as u16,
             cache: Box::new([]),
+            props: Box::new([]),
+            plain: false,
+            local_regs: 0,
             line: f.line,
             is_script,
             is_eval,
@@ -865,6 +945,19 @@ fn compile_function(
     c.code.cache = (0..c.code.ops.len())
         .map(|_| std::cell::Cell::new(u32::MAX))
         .collect();
+    c.code.props = (0..c.code.ops.len())
+        .map(|_| std::cell::Cell::new(PropCache::EMPTY))
+        .collect();
+    c.code.local_regs = c.code.locals.iter().map(|(r, _)| r + 1).max().unwrap_or(0);
+    let code = &c.code;
+    c.code.plain = !code.dynamic
+        && !code.is_script
+        && !code.is_eval
+        && code.env_names.is_empty()
+        && code.arguments.is_none()
+        && code.declared.is_empty()
+        && code.params.iter().all(|s| matches!(s, Slot::Reg(_)))
+        && code.callee.is_none_or(|s| matches!(s, Slot::Reg(_)));
     Ok(Rc::new(c.code))
 }
 
@@ -910,7 +1003,8 @@ impl FnCompiler<'_> {
             | Op::JumpIfTrue(_, t)
             | Op::JumpIfFalse(_, t)
             | Op::NextKey(_, _, t)
-            | Op::Branch { target: t, .. } => *t = target,
+            | Op::Branch { target: t, .. }
+            | Op::BranchImm { target: t, .. } => *t = target,
             _ => unreachable!("not a jump"),
         }
     }
@@ -1225,19 +1319,14 @@ impl FnCompiler<'_> {
             } => self.switch(labels, discriminant, cases)?,
             StmtKind::Break(label) => self.jump_out(label.as_ref(), true, s.line)?,
             StmtKind::Continue(label) => self.jump_out(label.as_ref(), false, s.line)?,
-            StmtKind::Return(value) => {
-                // A script's `return` ends it (AE scripts and JSXBIN
-                // wrappers use it).
-                let r = self.temp();
-                match value {
-                    Some(v) => self.expr(v, r)?,
-                    None => {
-                        self.emit(Op::Undefined(r));
-                    }
-                }
-                self.run_finallies(0)?;
-                self.emit(Op::Return(r));
+            // `return c ? a : b` returns from each branch.
+            StmtKind::Return(Some(Expr::Cond(test, a, b))) => {
+                let otherwise = self.branch(test, false)?;
+                self.return_value(Some(a))?;
+                self.patch_here(otherwise);
+                self.return_value(Some(b))?;
             }
+            StmtKind::Return(value) => self.return_value(value.as_ref())?,
             StmtKind::Throw(value) => {
                 let r = self.temp();
                 self.expr(value, r)?;
@@ -1329,6 +1418,16 @@ impl FnCompiler<'_> {
                         | BinaryOp::StrictNe
                 ) =>
             {
+                if let Some(n) = immediate(*op, b) {
+                    let ra = self.operand(a, None)?;
+                    return Ok(vec![self.emit(Op::BranchImm {
+                        op: *op,
+                        a: ra,
+                        n,
+                        when,
+                        target: 0,
+                    })]);
+                }
                 let ra = self.operand(a, Some(b))?;
                 let rb = self.operand(b, None)?;
                 vec![self.emit(Op::Branch {
@@ -1456,6 +1555,31 @@ impl FnCompiler<'_> {
 
     /// Compiles the `finally` blocks and scope restores of `exits[from..]`,
     /// innermost first, outside the handler regions they are in.
+    /// `return value`. A script's `return` ends it (AE scripts and JSXBIN
+    /// wrappers use it).
+    fn return_value(&mut self, value: Option<&Expr>) -> R<()> {
+        let mark = self.next_reg;
+        let r = match value {
+            // Without finally code to run first, a local returns from its own
+            // register.
+            Some(v) if self.exits.is_empty() => self.operand(v, None)?,
+            Some(v) => {
+                let r = self.temp();
+                self.expr(v, r)?;
+                r
+            }
+            None => {
+                let r = self.temp();
+                self.emit(Op::Undefined(r));
+                r
+            }
+        };
+        self.run_finallies(0)?;
+        self.emit(Op::Return(r));
+        self.release(mark);
+        Ok(())
+    }
+
     fn run_finallies(&mut self, from: usize) -> R<()> {
         let mut i = self.exits.len();
         while i > from {
@@ -2019,9 +2143,14 @@ impl FnCompiler<'_> {
                 self.emit(Op::Move(dst, if *prefix { new } else { old }));
             }
             Expr::Binary(op, a, b) => {
-                let ra = self.operand(a, Some(b))?;
-                let rb = self.operand(b, None)?;
-                self.emit(Op::Binary(*op, dst, ra, rb));
+                if let Some(n) = immediate(*op, b) {
+                    let ra = self.operand(a, None)?;
+                    self.emit(Op::BinaryImm(*op, dst, ra, n));
+                } else {
+                    let ra = self.operand(a, Some(b))?;
+                    let rb = self.operand(b, None)?;
+                    self.emit(Op::Binary(*op, dst, ra, rb));
+                }
             }
             Expr::Logical(op, a, b) => {
                 let t = self.temp();
@@ -2116,9 +2245,7 @@ impl FnCompiler<'_> {
     }
 
     fn call(&mut self, callee: &Expr, args: &[Expr], dst: Reg) -> R<()> {
-        let f = self.temp();
-        let this = self.temp();
-        match callee {
+        let (f, this) = match callee {
             Expr::Name(n) if &**n == "eval" => {
                 let start = self.args(args)?;
                 self.emit(Op::Eval {
@@ -2129,36 +2256,47 @@ impl FnCompiler<'_> {
                 return Ok(());
             }
             Expr::Member(o, name) => {
+                let (f, this) = (self.temp(), self.temp());
                 self.expr(o, this)?;
                 let a = self.atom(name);
                 self.get_prop(f, this, a);
+                (f, this)
             }
             Expr::Index(o, i) => {
+                let (f, this) = (self.temp(), self.temp());
                 self.expr(o, this)?;
                 let k = self.temp();
                 self.expr(i, k)?;
                 self.emit(Op::GetIndex(f, this, k));
+                (f, this)
             }
-            Expr::Name(n) => {
-                match self.resolve(n) {
-                    Slot::Global(a) if self.host => {
-                        self.emit(Op::GetGlobalHost(f, a));
+            Expr::Name(n) => match self.resolve(n) {
+                // A function in a register is called from there when the
+                // arguments cannot assign it (registers are not captured).
+                Slot::Reg(r) if args.iter().all(is_pure) => (r, NO_THIS),
+                slot => {
+                    let f = self.temp();
+                    match slot {
+                        Slot::Global(a) if self.host => {
+                            self.emit(Op::GetGlobalHost(f, a));
+                        }
+                        Slot::Global(a) => {
+                            self.emit(Op::GetGlobalCallee(f, a));
+                        }
+                        Slot::Dynamic(a) => {
+                            self.emit(Op::GetNameCallee(f, a));
+                        }
+                        slot => self.load(f, slot),
                     }
-                    Slot::Global(a) => {
-                        self.emit(Op::GetGlobalCallee(f, a));
-                    }
-                    Slot::Dynamic(a) => {
-                        self.emit(Op::GetNameCallee(f, a));
-                    }
-                    slot => self.load(f, slot),
+                    (f, NO_THIS)
                 }
-                self.emit(Op::Undefined(this));
-            }
+            },
             other => {
+                let f = self.temp();
                 self.expr(other, f)?;
-                self.emit(Op::Undefined(this));
+                (f, NO_THIS)
             }
-        }
+        };
         let start = self.args(args)?;
         self.emit(Op::Call {
             dst,

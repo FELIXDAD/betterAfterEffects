@@ -36,8 +36,8 @@ pub mod transform;
 pub mod wgsl;
 
 pub use context::{
-    BlendLinearization, BlendSpace, ColorContext, DisplayTarget, SurfaceEncoding, UnmanagedGamma,
-    ViewTransform, WorkingSpace,
+    BlendSpace, ColorContext, DisplayTarget, SurfaceEncoding, UnmanagedGamma, ViewTransform,
+    WorkingSpace, ae_working_space,
 };
 pub use interpret::{Interpretation, LinearLight, SourceTags};
 pub use lut::{Interpolation, Lut1d, Lut3d};

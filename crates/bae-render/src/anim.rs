@@ -240,6 +240,7 @@ impl AnimEvaluator {
             }),
             blend: None,
             proxy_of: Some(item.clone()),
+            color: crate::input::FootageColor::of(stage, &proxy),
             asset: proxy,
         }
     }
@@ -358,6 +359,7 @@ impl AnimEvaluator {
             camera: active_camera(ec),
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
+            working_space: crate::input::project_working_space(stage),
         };
         // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
         // draw its 3D layers unlit, without shadows or depth of field; renders
@@ -955,6 +957,7 @@ impl AnimEvaluator {
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
                     proxy_of: None,
+                    color: crate::input::FootageColor::of(stage, asset),
                 }),
                 // Illustrator / PDF footage: vectors drawn by its provider.
                 "vector" => {
