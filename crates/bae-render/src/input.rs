@@ -826,22 +826,46 @@ pub struct FootageColor {
     pub interpretation: bae_color::Interpretation,
     /// The project's colour settings.
     pub working: bae_color::WorkingSpace,
+    /// Interpret Footage ▸ Alpha: the item's alpha over the file's own tag
+    /// (`None`: the file's).
+    pub alpha: Option<FootageAlpha>,
+    /// Interpret Footage ▸ Invert Alpha.
+    pub invert_alpha: bool,
+}
+
+/// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
+/// premultiplied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FootageAlpha {
+    Ignore,
+    Straight,
+    Premultiplied,
 }
 
 impl FootageColor {
     /// The footage item `asset` of `stage`'s project.
     pub fn of(stage: &bae_model::Stage, asset: &PrimPath) -> Arc<Self> {
-        let space = stage
-            .prim(asset)
-            .and_then(|v| {
-                v.value("color_space")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
+        let view = stage.prim(asset);
+        let text = |attr: &str| {
+            view.as_ref()
+                .and_then(|v| v.value(attr).and_then(Value::as_str).map(str::to_owned))
+        };
+        let space = text("color_space").unwrap_or_default();
+        let alpha = match text("alpha_mode").as_deref() {
+            Some("ignore") => Some(FootageAlpha::Ignore),
+            Some("straight") => Some(FootageAlpha::Straight),
+            Some("premultiplied") => Some(FootageAlpha::Premultiplied),
+            _ => None,
+        };
+        let invert_alpha = view
+            .as_ref()
+            .and_then(|v| v.value("invert_alpha").and_then(Value::as_bool))
+            == Some(true);
         Arc::new(FootageColor {
             interpretation: bae_color::Interpretation::from_footage_attr(&space),
             working: project_working_space(stage),
+            alpha,
+            invert_alpha,
         })
     }
 }

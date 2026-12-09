@@ -24,6 +24,9 @@ pub struct InterpretFootageParams {
     /// Matte color of premultiplied alpha, straight RGBA 0–1.
     #[serde(default)]
     pub premultiply_color: Option<[f64; 4]>,
+    /// Invert Alpha (AE).
+    #[serde(default)]
+    pub invert_alpha: Option<bool>,
     /// Assume this frame rate (fps); see `use_file_frame_rate`.
     #[serde(default)]
     pub frame_rate: Option<f64>,
@@ -42,7 +45,7 @@ impl Command for InterpretFootage {
     type Output = ();
     const ID: &'static str = "footage.interpret";
     const TITLE: &'static str = "Interpret Footage";
-    const DESCRIPTION: &'static str = "Change how footage items are interpreted (AE File > Interpret Footage > Main): alpha (ignore, straight, premultiplied with a matte color), frame rate (the file's or an assumed one), pixel aspect ratio, loop count. One undo step.";
+    const DESCRIPTION: &'static str = "Change how footage items are interpreted (AE File > Interpret Footage > Main): alpha (ignore, straight, premultiplied with a matte color; invert), frame rate (the file's or an assumed one), pixel aspect ratio, loop count. One undo step.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         if p.items.is_empty() {
@@ -83,6 +86,9 @@ impl Command for InterpretFootage {
             }
             if let Some(c) = p.premultiply_color {
                 set(tx, item, "premultiply_color", Value::Color(c))?;
+            }
+            if let Some(invert) = p.invert_alpha {
+                set(tx, item, "invert_alpha", Value::Bool(invert))?;
             }
             if p.use_file_frame_rate {
                 if let Some(rate) = file_rate {

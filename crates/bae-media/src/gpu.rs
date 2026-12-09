@@ -36,7 +36,8 @@ struct Params {
     scale: f32,
     // An output texel is the mean of downscale × downscale source pixels.
     downscale: u32,
-    _pad0: u32,
+    // Invert Alpha: 0 no, 1 of straight output, 2 of premultiplied output.
+    invert: u32,
     // Size of the picture in the source texture (which may be larger).
     width: u32,
     height: u32,
@@ -56,6 +57,14 @@ fn finish(texel: vec4<f32>) -> vec4<f32> {
         case 2u: { if (c.a > 0.0) { c = vec4<f32>(c.rgb / c.a, c.a); } }
         case 3u: { c.a = 1.0; }
         default: {}
+    }
+    if (params.invert == 1u) {
+        c.a = 1.0 - c.a;
+    } else if (params.invert == 2u) {
+        var s = vec3<f32>(0.0);
+        if (c.a > 0.0) { s = c.rgb / c.a; }
+        let a = 1.0 - c.a;
+        c = vec4<f32>(s * a, a);
     }
     return c;
 }
@@ -175,6 +184,16 @@ enum AlphaOp {
     ForceOpaque = 3,
 }
 
+/// Interpret Footage ▸ Invert Alpha for a conversion delivering `output`
+/// alpha (the shader's `invert`; opaque frames keep their alpha).
+fn invert_of(request: &FrameRequest, output: AlphaMode) -> u32 {
+    match (request.invert_alpha, output) {
+        (true, AlphaMode::Premultiplied) => 2,
+        (true, AlphaMode::Straight) => 1,
+        _ => 0,
+    }
+}
+
 /// What the conversion does to alpha, and the alpha tag of the result.
 fn alpha_plan(source: AlphaMode, output: AlphaOutput) -> (AlphaOp, AlphaMode) {
     match (source, output) {
@@ -198,7 +217,7 @@ struct Params {
     alpha_op: u32,
     scale: f32,
     downscale: u32,
-    _pad0: u32,
+    invert: u32,
     width: u32,
     height: u32,
     _pad1: [u32; 2],
@@ -495,6 +514,7 @@ impl MediaGpu {
         }
         let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
         let (op, alpha) = alpha_plan(source_alpha, request.alpha_output);
+        let invert = invert_of(request, alpha);
         let d = downscale_of(request);
         let out = self.create_frame_texture(frame.width.div_ceil(d), frame.height.div_ceil(d))?;
         let gpu_frame = GpuFrame {
@@ -505,7 +525,7 @@ impl MediaGpu {
             pixel_aspect: frame.pixel_aspect,
         };
         let full = transfer::TextureRegion::full(&gpu_frame.texture);
-        if frame.format == PixelFormat::Rgba16Float && op == AlphaOp::Keep && d == 1 {
+        if frame.format == PixelFormat::Rgba16Float && op == AlphaOp::Keep && invert == 0 && d == 1 {
             // Already in the working format: one copy, no pass.
             transfer::upload_texture(&self.ctx, &gpu_frame.texture, full, &frame.data)?;
             return Ok(gpu_frame);
@@ -546,7 +566,7 @@ impl MediaGpu {
                 upload_format,
                 picture,
                 &gpu_frame.texture,
-                op,
+                (op, invert),
             )?;
             self.ctx.queue().submit([encoder.finish()]);
             Ok(gpu_frame)
@@ -563,6 +583,7 @@ impl MediaGpu {
         let _timed = timing::Timed::new(Stage::Convert);
         let source_alpha = request.alpha_override.unwrap_or(source.alpha);
         let (op, alpha) = alpha_plan(source_alpha, request.alpha_output);
+        let invert = invert_of(request, alpha);
         let d = downscale_of(request);
         let texture =
             self.create_frame_texture(source.width.div_ceil(d), source.height.div_ceil(d))?;
@@ -579,7 +600,7 @@ impl MediaGpu {
             source.format,
             picture,
             &texture,
-            op,
+            (op, invert),
         )?;
         self.ctx.queue().submit([encoder.finish()]);
         Ok(GpuFrame {
@@ -791,7 +812,7 @@ impl MediaGpu {
         src_format: wgpu::TextureFormat,
         picture: (u32, u32, u32),
         dst: &wgpu::Texture,
-        op: AlphaOp,
+        (op, invert): (AlphaOp, u32),
     ) -> Result<(), MediaError> {
         let (layout, pipeline, src_binding, scale) = match src_format.sample_type(None, None) {
             Some(wgpu::TextureSampleType::Float { .. }) => {
@@ -813,7 +834,7 @@ impl MediaGpu {
             alpha_op: op as u32,
             scale,
             downscale,
-            _pad0: 0,
+            invert,
             width,
             height,
             _pad1: [0; 2],
