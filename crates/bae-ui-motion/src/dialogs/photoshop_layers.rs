@@ -602,6 +602,10 @@ mod tests {
             return;
         };
         let mut b = bae_render::fixture::SceneBuilder::new();
+        // An 8 bpc project (AE's new projects are 16 bpc).
+        let project = b.prim("/project", "Project").unwrap();
+        b.set(&project, "bit_depth", Value::Enum("8".into()))
+            .unwrap();
         let solid = |b: &mut bae_render::fixture::SceneBuilder,
                      comp: &PrimPath,
                      name: &str,

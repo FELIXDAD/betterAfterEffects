@@ -35,7 +35,7 @@ pub(super) fn entries() -> [Builtin; 4] {
                 "none",
             )
             .slider(3, "White Point", "白场", 0., RANGE, [0., 5000.], 1, "none")
-            .checkbox(4, "Antialias", "消除锯齿", false)
+            .checkbox(4, "Anti-alias", "消除锯齿", false)
             .checkbox(5, "Clamp Output", "固定输出", true)
             .checkbox(6, "Invert Depth Map", "反转景深映射", false),
         Method::Extract,

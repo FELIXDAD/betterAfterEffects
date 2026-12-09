@@ -333,7 +333,7 @@ pub(super) fn flange_chorus() -> Builtin {
         "none",
     );
     b = b.checkbox(6, "Invert Phase", "反转相位", false);
-    b = b.checkbox(7, "Stereo", "立体声", false);
+    b = b.checkbox(7, "Stereo Voices", "立体声", false);
     b = b.slider(
         8,
         "Dry Out",

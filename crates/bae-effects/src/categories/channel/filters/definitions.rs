@@ -55,7 +55,7 @@ fn arithmetic() -> Builtin {
         2,
         "none",
     );
-    b = b.checkbox(5, "Clip", "剪切", true);
+    b = b.checkbox(5, "Clipping", "剪切", true);
     let (def, labels) = b.build();
     let mut effect = rust_builtin(
         (
@@ -326,7 +326,7 @@ fn calculations() -> Builtin {
 fn channel_combiner() -> Builtin {
     let mut b = DefBuilder::new("ADBE Channel Combiner", "Channel Combiner", "Channel");
     b.push(1, "Source Options", "源选项", ParamKind::GroupStart, None);
-    b = b.checkbox(2, "Use Second Layer", "使用第二个图层", false);
+    b = b.checkbox(2, "Use 2nd Layer", "使用第二个图层", false);
     b = b.layer(3, "Source Layer", "源图层").layer_stage(3);
     b.push(4, "Source Layer", "源图层", ParamKind::GroupEnd, None);
     b = b.popup(

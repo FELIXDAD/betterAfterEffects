@@ -446,6 +446,9 @@ pub(crate) struct NumStyle {
     /// shown as "–" (AE 26's Properties panel with several layers or
     /// shapes selected).
     pub mixed: u8,
+    /// Scale's or Size's Constrain Proportions chain is off: the components
+    /// change on their own.
+    pub unlinked: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -589,8 +592,8 @@ pub(crate) fn value_editor_styled(
             // In fields: "0x+0°" over one underline (AE's Properties panel).
             let plain = NumStyle {
                 field: None,
-                trim: style.trim,
                 mixed: style.mixed & 1,
+                ..style
             };
             let x0 = ui.cursor().left();
             if fields {
@@ -649,7 +652,7 @@ pub(crate) fn value_editor_styled(
                 Value::Vec3(a) => Some(a[2]),
                 _ => None,
             };
-            let linked = attr.ends_with("scale");
+            let linked = (attr.ends_with("scale") || attr == "size") && !style.unlinked;
             for i in 0..2 {
                 column(ui, i);
                 let n = number(
@@ -689,7 +692,7 @@ pub(crate) fn value_editor_styled(
         }
         Value::Vec3(v) => {
             let v = *v;
-            let linked = attr.ends_with("scale");
+            let linked = attr.ends_with("scale") && !style.unlinked;
             // Orientation: each angle with its degree sign, 0.0°,0.0°,0.0° (AE).
             let each = attr.ends_with("orientation");
             for i in 0..3 {
@@ -854,18 +857,53 @@ pub(crate) fn apply_edit_with(
                 time: t,
                 committed: Some((cx.stage.revision(), std::time::Instant::now())),
             });
+            // AE: with the current time on one of several selected keyframes
+            // of the property, the others change as well (a typed value is
+            // set on all; a drag moves each by as much).
+            let kt = query::to_key_time(cx.stage, path, t);
+            let selected: Vec<Time> = session
+                .lock()
+                .selected_keys
+                .iter()
+                .filter(|k| k.path == *path && k.attr == attr)
+                .map(|k| k.time)
+                .collect();
+            let mut also_keys = Vec::new();
+            if selected.contains(&kt) {
+                let from = query::sample_attr(cx.stage, path, attr, kt);
+                for k in selected.into_iter().filter(|k| *k != kt) {
+                    let v = match (&from, query::sample_attr(cx.stage, path, attr, k)) {
+                        (Some(from), Some(base)) if dragged => offset(&base, from, &value),
+                        _ => value.clone(),
+                    };
+                    also_keys.push(json!({"path": path, "attr": attr, "time": k, "value": v}));
+                }
+            }
             let edits: Vec<serde_json::Value> = std::iter::once((path.clone(), value))
                 .chain(peers)
                 .map(|(p, v)| {
                     let time = query::to_key_time(cx.stage, &p, t);
                     json!({"path": p, "attr": attr, "time": time, "value": v})
                 })
+                .chain(also_keys)
                 .collect();
+            // Timeline ▸ Enable Auto-keyframe keys numbers, vectors and
+            // colors; menus, checkboxes and Source Text are not (AE).
+            let auto_key = auto_key
+                && matches!(
+                    edits[0]["value"]["type"].as_str(),
+                    Some("float" | "vec2" | "vec3" | "color")
+                );
             if let [one] = &edits[..] {
-                cx.invoke_with("attr.set_at", one.clone());
+                let mut one = one.clone();
+                one["auto_key"] = json!(auto_key);
+                cx.invoke_with("attr.set_at", one);
             } else {
                 // One undo step for all of them.
-                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                cx.invoke_with(
+                    "attr.set_many",
+                    json!({ "edits": edits, "auto_key": auto_key }),
+                );
             }
         }
     }
@@ -1397,5 +1435,71 @@ impl SelectedStyles<'_> {
             .filter(|r| r.start > self.range.start && r.start < self.range.end)
             .all(|r| get(&r.style) == first)
             .then_some(first)
+    }
+}
+
+/// AE's Constrain Proportions chain beside Scale or Size, in `rect`: lit when
+/// on, an empty switch box when off (the chain shows dimly on hover). A click
+/// turns it on or off for `paths`; Alt/Opt-click turning it on also gives
+/// every dimension the first one's value (one undo step).
+pub(crate) fn chain_switch(
+    ui: &Ui,
+    cx: &mut PanelContext<'_>,
+    rect: egui::Rect,
+    paths: &[PrimPath],
+    attr: &str,
+    now: Time,
+    name: &str,
+) {
+    let stage = cx.stage;
+    let on = paths.iter().all(|p| query::constrained(stage, p, attr));
+    let tip = if cfg!(target_os = "macos") {
+        "Constrain Proportions (Option+Click sets all dimensions to the same value.)"
+    } else {
+        "Constrain Proportions (Alt+Click sets all dimensions to the same value.)"
+    };
+    let resp = ui
+        .interact(
+            rect,
+            ui.id().with(("chain", paths[0].as_str(), attr)),
+            egui::Sense::click(),
+        )
+        .labeled_toggle(
+            egui::WidgetType::Checkbox,
+            &bae_ui::a11y::context(&[name, tr("Constrain Proportions")]),
+            on,
+        )
+        .on_hover_text(tr(tip));
+    let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(12.0, 12.0));
+    if on {
+        bae_ui::icons::paint(ui.painter(), icon, bae_ui::icons::Icon::Link, color::TEXT);
+    } else {
+        ui.painter()
+            .rect_filled(icon.expand(1.0), 1.0, color::SWITCH_BG);
+        if resp.hovered() {
+            bae_ui::icons::paint(
+                ui.painter(),
+                icon,
+                bae_ui::icons::Icon::Link,
+                color::ICON_DIM,
+            );
+        }
+    }
+    if resp.clicked()
+        && paths
+            .iter()
+            .all(|p| query::locked_layer_of(stage, p).is_none())
+    {
+        let alt = ui.input(|i| i.modifiers.alt);
+        cx.invoke_with(
+            "attr.constrain",
+            json!({
+                "paths": paths,
+                "attr": attr,
+                "on": !on,
+                "match_dimensions": alt && !on,
+                "time": query::to_key_time(stage, &paths[0], now),
+            }),
+        );
     }
 }

@@ -228,7 +228,7 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
         2,
         &["Normal", "Add", "Screen"],
     );
-    b = b.checkbox(25, "Rerun at Each Frame", "模拟", false);
+    b = b.checkbox(25, "Simulation", "模拟", false);
     b = b.reference_points();
     (alias.def, alias.info.param_names_zh) = b.build();
     alias.info.param_options_zh = vec![(

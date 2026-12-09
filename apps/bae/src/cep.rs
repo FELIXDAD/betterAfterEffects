@@ -3,14 +3,18 @@
 //! panel only claims its area; the shell (`shell::cep_views`) shows the
 //! extension's page there in the system WebView and answers the page.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bae_app::AppBuilder;
+use bae_cep::menu::MenuItem;
 use bae_cep::{Bundle, Extension, Rules, UiKind};
 use bae_platform::AppDirs;
 use bae_ui::{Panel, PanelContext, PanelId, PanelKind};
 use serde_json::json;
+
+use crate::i18n::tr;
 
 /// The After Effects version BAE answers as (host ranges, `appVersion`).
 pub const HOST_VERSION: &str = "26.2.0";
@@ -18,10 +22,69 @@ pub const HOST_VERSION: &str = "26.2.0";
 /// An extension BAE loaded.
 #[derive(Debug)]
 pub struct Loaded {
-    /// Its panel kind (`cep.<hex of the extension id>`).
+    /// Its panel kind (`cep.<hex of the extension id>`); a page without a
+    /// panel (an invisible extension) goes by it too.
     pub key: String,
     pub bundle: Arc<Bundle>,
     pub extension: Extension,
+    /// Whether its page may load: set once the bundle's files are checked
+    /// against its signature (at once with PlayerDebugMode on); `Err` says
+    /// why not.
+    pub trust: Trust,
+}
+
+/// A bundle's [`Loaded::trust`], shared by its extensions.
+pub type Trust = Arc<OnceLock<Result<(), String>>>;
+
+impl Loaded {
+    /// An extension without a window (`Invisible`, `Custom`): its page runs
+    /// hidden once started ([`Self::starts_on`], `requestOpenExtension`).
+    pub fn is_background(&self) -> bool {
+        matches!(self.extension.kind, UiKind::Invisible | UiKind::Custom)
+    }
+
+    /// Whether event `kind` starts it (`<Lifecycle><StartOn>`).
+    pub fn starts_on(&self, kind: &str) -> bool {
+        self.extension.start_on.iter().any(|e| e == kind)
+    }
+}
+
+/// AE's start event: extensions that start on it start with BAE (both
+/// spellings CEP accepts).
+pub const APPLICATION_ACTIVATE: [&str; 2] = [
+    "com.adobe.csxs.events.ApplicationActivate",
+    "applicationActivate",
+];
+
+/// Window ▸ Extensions' Open Panel parameters for the panel of `extension`:
+/// the first time it floats at the manifest's size, as in AE.
+pub fn open_params(key: &str, extension: &Extension) -> serde_json::Value {
+    match extension.size {
+        Some([w, h]) => json!({ "id": key, "float": [w, h] }),
+        None => json!({ "id": key }),
+    }
+}
+
+/// The panel kind and page key of extension `id`.
+fn key_of(id: &str) -> String {
+    format!(
+        "cep.{}",
+        id.bytes().map(|b| format!("{b:02x}")).collect::<String>()
+    )
+}
+
+/// What the scan found and why bundles were left out, for the log: the scan
+/// runs while the app is assembled, before logging starts, so the shell
+/// writes it ([`Discovery::log`]).
+#[derive(Debug)]
+pub struct Discovery(Vec<String>);
+
+impl Discovery {
+    pub fn log(&self) {
+        for line in &self.0 {
+            tracing::info!("{line}");
+        }
+    }
 }
 
 /// Every loaded extension (an app resource).
@@ -50,14 +113,63 @@ pub struct Placement {
     pub covered: bool,
 }
 
-/// The placements of the frame being drawn (an app resource).
+/// What the CEP panels drew in a frame.
 #[derive(Debug, Default)]
-pub struct Placements(Mutex<Vec<Placement>>);
+pub struct Drawn {
+    pub placements: Vec<Placement>,
+    /// The panels whose ☰ menu is open.
+    pub menus: Vec<PanelId>,
+    /// Flyout items chosen: panel, `menuId`, `menuName`.
+    pub chosen: Vec<(PanelId, String, String)>,
+}
 
-impl Placements {
-    /// This frame's placements, emptying the list for the next.
-    pub fn take(&self) -> Vec<Placement> {
-        std::mem::take(&mut self.0.lock().unwrap())
+/// Between the CEP panels and the shell (an app resource): what the panels
+/// drew in the frame, and the flyout menus their pages set.
+#[derive(Debug, Default)]
+pub struct Frame {
+    drawn: Mutex<Drawn>,
+    flyouts: Mutex<HashMap<PanelId, Vec<MenuItem>>>,
+    /// `setWindowTitle`: the tab's title.
+    titles: Mutex<HashMap<PanelId, String>>,
+    /// `resizeContent`: the content size (pixels) asked for.
+    resize: Mutex<HashMap<PanelId, [f32; 2]>>,
+}
+
+impl Frame {
+    /// This frame's, emptying it for the next.
+    pub fn take(&self) -> Drawn {
+        std::mem::take(&mut self.drawn.lock().unwrap())
+    }
+
+    /// The page of `panel` set its flyout menu.
+    pub fn set_flyout(&self, panel: &PanelId, items: Vec<MenuItem>) {
+        self.flyouts.lock().unwrap().insert(panel.clone(), items);
+    }
+
+    /// `setWindowTitle` of `panel`'s page.
+    pub fn set_title(&self, panel: &PanelId, title: String) {
+        self.titles.lock().unwrap().insert(panel.clone(), title);
+    }
+
+    /// `resizeContent` of `panel`'s page: a floating panel's window takes
+    /// that content size (within the manifest's MinSize and MaxSize); a
+    /// docked one keeps its size, as in AE.
+    pub fn resize(&self, panel: &PanelId, size: [f32; 2]) {
+        self.resize.lock().unwrap().insert(panel.clone(), size);
+    }
+
+    /// `panel` closed: what its page set goes.
+    pub fn forget(&self, panel: &PanelId) {
+        self.flyouts.lock().unwrap().remove(panel);
+        self.titles.lock().unwrap().remove(panel);
+        self.resize.lock().unwrap().remove(panel);
+    }
+
+    /// `updatePanelMenuItem`: the items labelled `label`.
+    pub fn update_flyout(&self, panel: &PanelId, label: &str, enabled: bool, checked: bool) {
+        if let Some(items) = self.flyouts.lock().unwrap().get_mut(panel) {
+            bae_cep::menu::update(items, &|i| i.label == label, enabled, checked);
+        }
     }
 }
 
@@ -86,104 +198,314 @@ pub fn install(app: &mut AppBuilder) {
     let Some(dirs) = app.resource::<AppDirs>().cloned() else {
         return;
     };
+    let debug_mode = debug_mode();
+    let folders = folders(&dirs);
     let found = bae_cep::discover::scan(
-        &folders(&dirs),
+        &folders,
         &Rules {
             host_version: HOST_VERSION,
-            debug_mode: debug_mode(),
+            debug_mode,
             locale: locale(),
         },
     );
+    let mut discovery = vec![format!(
+        "CEP extension folders {folders:?}, PlayerDebugMode {}",
+        if debug_mode { "on" } else { "off" }
+    )];
     for skipped in &found.skipped {
-        tracing::info!(
+        discovery.push(format!(
             "CEP extension {} is not loaded: {}",
             skipped.folder.display(),
             skipped.reason
-        );
+        ));
     }
     let owner = app.current_owner();
     let panels = app.registry::<PanelKind>();
     let menu = app.registry::<bae_ui::MenuItemSpec>();
-    let placements = Arc::new(Placements::default());
-    // Window ▸ Extensions lists them by name, as AE does.
-    let mut panels_found: Vec<(String, Arc<Bundle>, Extension)> = found
+    let frame = Arc::new(Frame::default());
+    let bundles: Vec<(Arc<Bundle>, Trust)> = found
         .bundles
         .into_iter()
-        .map(Arc::new)
-        .flat_map(|bundle| {
+        .map(|bundle| (Arc::new(bundle), Trust::default()))
+        .collect();
+    if debug_mode {
+        for (_, trust) in &bundles {
+            let _ = trust.set(Ok(()));
+        }
+    } else {
+        check_signatures(&bundles);
+    }
+    let pages: Vec<(Arc<Bundle>, Trust, Extension)> = bundles
+        .into_iter()
+        .flat_map(|(bundle, trust)| {
             bundle
                 .extensions
                 .clone()
                 .into_iter()
-                .filter(|e| matches!(e.kind, UiKind::Panel | UiKind::Modeless))
                 .filter(|e| e.main_path.is_some())
-                .filter_map(move |e| Some((e.menu.clone()?, bundle.clone(), e)))
+                .map(move |e| (bundle.clone(), trust.clone(), e))
         })
         .collect();
-    panels_found.sort_by_key(|(title, ..)| title.to_lowercase());
     let mut loaded = Vec::new();
-    for (order, (title, bundle, extension)) in panels_found.into_iter().enumerate() {
-        let key = format!(
-            "cep.{}",
-            extension
-                .id
-                .bytes()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        );
-        let item = bae_ui::MenuItemSpec::new(
-            &["Window", "Extensions"],
-            &title,
-            bae_ui::action::ids::OPEN_PANEL,
-        )
-        .params(json!({ "id": key }))
-        .order(order as i32)
-        .workspace(bae_ui_motion::menus::WORKSPACE);
-        menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item))
-            .expect("valid menu id");
-        let (panel_key, placements) = (key.clone(), placements.clone());
+    let mut panels_found = Vec::new();
+    for (bundle, trust, extension) in pages {
+        match extension.kind {
+            UiKind::Panel | UiKind::Modeless | UiKind::ModalDialog => {
+                panels_found.push((bundle, trust, extension))
+            }
+            UiKind::Invisible | UiKind::Custom => {
+                discovery.push(format!(
+                    "CEP extension {} without a window ({})",
+                    extension.id,
+                    bundle.folder.display()
+                ));
+                loaded.push(Arc::new(Loaded {
+                    key: key_of(&extension.id),
+                    bundle,
+                    extension,
+                    trust,
+                }));
+            }
+        }
+    }
+    // Window ▸ Extensions lists those with a menu name by name, as AE does;
+    // the others open from a page (`requestOpenExtension`).
+    panels_found.sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
+    for (order, (bundle, trust, extension)) in panels_found.into_iter().enumerate() {
+        let key = key_of(&extension.id);
+        let title = extension
+            .menu
+            .clone()
+            .unwrap_or_else(|| extension.id.clone());
+        if extension.menu.is_some() {
+            let item = bae_ui::MenuItemSpec::new(
+                &["Window", "Extensions"],
+                &title,
+                bae_ui::action::ids::OPEN_PANEL,
+            )
+            .params(open_params(&key, &extension))
+            .order(order as i32)
+            .workspace(bae_ui_motion::menus::WORKSPACE);
+            menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item))
+                .expect("valid menu id");
+        }
+        let (panel_key, frame, panel_trust) = (key.clone(), frame.clone(), trust.clone());
+        let px = |size: Option<[u32; 2]>| size.map(|[w, h]| egui::vec2(w as f32, h as f32));
+        let (min_size, max_size) = (px(extension.min_size), px(extension.max_size));
         let kind = PanelKind::new(title, move |_| {
             Box::new(CepPanel {
                 key: panel_key.clone(),
-                placements: placements.clone(),
+                frame: frame.clone(),
+                trust: panel_trust.clone(),
+                min_size,
+                max_size,
             })
         });
         panels
             .replace(owner.clone(), key.clone(), Arc::new(kind))
             .expect("valid panel id");
-        tracing::info!(
+        discovery.push(format!(
             "CEP extension {} ({})",
             extension.id,
             bundle.folder.display()
-        );
+        ));
         loaded.push(Arc::new(Loaded {
             key,
             bundle,
             extension,
+            trust,
         }));
     }
     app.insert_resource(Arc::new(Extensions(loaded)));
-    app.insert_resource(placements);
+    app.insert_resource(Arc::new(Discovery(discovery)));
+    app.insert_resource(frame);
 }
 
-/// A CEP panel: its area, for the WebView the shell puts over it.
+/// Checks the bundles' signatures and files on a thread of its own (it
+/// reads every file) and sets their trust.
+fn check_signatures(bundles: &[(Arc<Bundle>, Trust)]) {
+    let bundles = bundles.to_vec();
+    let spawned = std::thread::Builder::new()
+        .name("bae-cep-signatures".into())
+        .spawn(move || {
+            for (bundle, trust) in bundles {
+                use bae_cep::signature::{SIGNATURES, Signature, check};
+                let why = match check(&bundle.folder) {
+                    Signature::Matches => {
+                        let _ = trust.set(Ok(()));
+                        continue;
+                    }
+                    Signature::Missing => format!("{SIGNATURES} is missing"),
+                    Signature::Broken(why) => why,
+                };
+                tracing::info!(
+                    "CEP extension {} is not loaded: its signature does not match ({why})",
+                    bundle.folder.display()
+                );
+                let _ = trust.set(Err(tr("This extension’s signature does not match ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.")
+                    .replace("{}", &why)));
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!("CEP extensions' signatures cannot be checked: {error}");
+    }
+}
+
+/// A CEP panel: its area, for the WebView the shell puts over it, and its
+/// page's flyout menu at the end of its ☰ menu.
 struct CepPanel {
     key: String,
-    placements: Arc<Placements>,
+    frame: Arc<Frame>,
+    trust: Trust,
+    /// The manifest's MinSize and MaxSize.
+    min_size: Option<egui::Vec2>,
+    max_size: Option<egui::Vec2>,
 }
 
 impl Panel for CepPanel {
+    fn tab(&self, cx: &PanelContext<'_>) -> bae_ui::TabInfo {
+        let title = self.frame.titles.lock().unwrap().get(cx.panel).cloned();
+        let tab = bae_ui::TabInfo::new(title.unwrap_or_else(|| cx.kind_title.to_owned()));
+        match self.min_size {
+            Some(size) => tab.min_size(size),
+            None => tab,
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        match self.trust.get() {
+            Some(Ok(())) => {}
+            Some(Err(why)) => {
+                ui.add(egui::Label::new(why.as_str()).wrap());
+                return;
+            }
+            None => {
+                ui.label(tr("Checking the extension’s signature…"));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+        }
         let rect = ui.available_rect_before_wrap();
+        if let Some(size) = self.frame.resize.lock().unwrap().remove(cx.panel) {
+            let mut size = egui::Vec2::from(size);
+            if let Some(min) = self.min_size {
+                size = size.max(min);
+            }
+            if let Some(max) = self.max_size {
+                size = size.min(max);
+            }
+            cx.grow_window(size - rect.size());
+        }
         ui.allocate_rect(rect, egui::Sense::hover());
         let covered = bae_ui::panel::modal_open(ui.ctx()) || covered(ui.ctx(), rect, ui.layer_id());
-        self.placements.0.lock().unwrap().push(Placement {
+        self.frame.drawn.lock().unwrap().placements.push(Placement {
             panel: cx.panel.clone(),
             key: self.key.clone(),
             rect,
             covered,
         });
     }
+
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        let flyouts = self.frame.flyouts.lock().unwrap();
+        let mut chosen = None;
+        if let Some(items) = flyouts.get(cx.panel) {
+            flyout_ui(ui, items, &mut chosen);
+        }
+        let mut drawn = self.frame.drawn.lock().unwrap();
+        drawn.menus.push(cx.panel.clone());
+        if let Some(item) = chosen {
+            drawn.chosen.push((
+                cx.panel.clone(),
+                item.flyout_id().to_owned(),
+                item.label.clone(),
+            ));
+            ui.close();
+        }
+    }
+}
+
+/// The items of a flyout menu; `chosen` gets the one clicked.
+fn flyout_ui<'a>(ui: &mut egui::Ui, items: &'a [MenuItem], chosen: &mut Option<&'a MenuItem>) {
+    for item in items {
+        if item.is_separator() {
+            ui.separator();
+        } else if !item.children.is_empty() {
+            ui.add_enabled_ui(item.enabled, |ui| {
+                bae_ui::widgets::menu_button(ui, item.label.as_str(), |ui| {
+                    flyout_ui(ui, &item.children, chosen);
+                });
+            });
+        } else {
+            let label = if item.checkable {
+                format!("     {}", item.label)
+            } else {
+                item.label.clone()
+            };
+            let response = ui.add_enabled(item.enabled, egui::Button::new(label));
+            if item.checkable && item.checked {
+                let height = ui.text_style_height(&egui::TextStyle::Button);
+                let left = response.rect.left() + ui.spacing().button_padding.x;
+                bae_ui::widgets::paint_check(
+                    ui.painter(),
+                    egui::Rect::from_min_size(
+                        egui::pos2(left, response.rect.center().y - height * 0.5),
+                        egui::vec2(height, height),
+                    ),
+                    ui.visuals().text_color(),
+                );
+            }
+            if response.clicked() {
+                *chosen = Some(item);
+            }
+        }
+    }
+}
+
+/// A key a page passed on as the window's events (its modifiers, then the
+/// key): DOM codes name egui's keys; numpad keys become AE's numpad keys as
+/// the window's own presses do (the shell's `numpad`).
+pub fn page_key_events(press: &bae_cep::bridge::KeyPress) -> Option<[egui::Event; 2]> {
+    use bae_ui::keymap::{NUMPAD, PAD_ENTER};
+    let pad = |name: &str| NUMPAD.iter().find(|(n, ..)| *n == name).map(|(_, k, _)| *k);
+    let (key, physical) = match press.code.as_str() {
+        "NumpadEnter" => (egui::Key::Enter, PAD_ENTER),
+        code => {
+            let key = match code {
+                "NumpadMultiply" => pad("PadMultiply"),
+                "NumpadDivide" => pad("PadSlash"),
+                "NumpadAdd" => pad("PadPlus"),
+                "NumpadSubtract" => pad("PadMinus"),
+                "NumpadDecimal" | "NumpadComma" => pad("PadDecimal"),
+                #[cfg(target_os = "macos")]
+                "NumLock" => pad("PadClear"),
+                _ => match code.strip_prefix("Numpad") {
+                    Some(digit) if digit.len() == 1 => pad(&format!("Pad{digit}")),
+                    _ => egui::Key::from_name(code),
+                },
+            }?;
+            (key, key)
+        }
+    };
+    let mac = cfg!(target_os = "macos");
+    let modifiers = egui::Modifiers {
+        alt: press.alt,
+        ctrl: press.ctrl,
+        shift: press.shift,
+        mac_cmd: mac && press.meta,
+        command: if mac { press.meta } else { press.ctrl },
+    };
+    Some([
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::Key {
+            key,
+            physical_key: Some(physical),
+            pressed: press.down,
+            repeat: press.repeat,
+            modifiers,
+        },
+    ])
 }
 
 /// Whether another layer is on top somewhere in `rect` (sampled on a grid:
@@ -374,16 +696,14 @@ pub const PAGE_ORIGIN: &str = if cfg!(windows) {
 /// answered with CEP's `{err, data}`. Programs' output goes to their page
 /// through the outbox, which the shell empties when woken.
 pub struct HostCalls {
-    prefs: Arc<bae_prefs::PrefsStore>,
     processes: bae_cep::process::Processes,
     outbox: Arc<Mutex<Vec<(PanelId, String)>>>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl HostCalls {
-    pub fn new(prefs: Arc<bae_prefs::PrefsStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         HostCalls {
-            prefs,
             processes: Default::default(),
             outbox: Default::default(),
             wake: Arc::new(wake),
@@ -395,21 +715,12 @@ impl HostCalls {
         std::mem::take(&mut self.outbox.lock().unwrap())
     }
 
-    /// AE's rule for scripts: writing files and running programs need
-    /// Preferences ▸ Scripting & Expressions ▸ Allow Scripts to Write Files
-    /// and Access Network.
-    fn allowed(&self) -> bool {
-        self.prefs
-            .current()
-            .bool("scripting_expressions.allow_scripts_to_write_files")
-    }
-
     /// The answer to `path` (`fs/readFile`, `process/create`,
     /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
     pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         let args: serde_json::Value = serde_json::from_slice(body).unwrap_or(json!({}));
         if let Some(op) = path.strip_prefix("fs/") {
-            return Some(bae_cep::fs::call(op, &args, self.allowed()));
+            return Some(bae_cep::fs::call(op, &args));
         }
         if let Some(op) = path.strip_prefix("process/") {
             return Some(self.process(panel, op, &args));
@@ -489,12 +800,15 @@ impl HostCalls {
         match op {
             "isRunning" => json!({ "err": 0, "data": self.processes.is_running(pid) }),
             "terminate" => flag(self.processes.terminate(pid)),
+            "waitfor" => {
+                self.processes.wait(pid);
+                json!({ "err": 0 })
+            }
             "stdin" => flag(
                 self.processes
                     .write_stdin(pid, args.get("data").and_then(|d| d.as_str()).unwrap_or(""))
                     .is_ok(),
             ),
-            _ if !self.allowed() => json!({ "err": bae_cep::fs::err::CANT_WRITE }),
             "create" => {
                 let list: Vec<String> = args
                     .get("args")
@@ -605,6 +919,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn page_keys_are_window_keys() {
+        let press = |code: &str| bae_cep::bridge::KeyPress {
+            code: code.into(),
+            down: true,
+            repeat: false,
+            alt: false,
+            ctrl: false,
+            shift: true,
+            meta: false,
+        };
+        let key = |code: &str| match page_key_events(&press(code)) {
+            Some(
+                [
+                    _,
+                    egui::Event::Key {
+                        key,
+                        physical_key,
+                        modifiers,
+                        ..
+                    },
+                ],
+            ) => {
+                assert!(modifiers.shift);
+                Some((key, physical_key.unwrap()))
+            }
+            _ => None,
+        };
+        assert_eq!(key("KeyV"), Some((egui::Key::V, egui::Key::V)));
+        assert_eq!(key("Space"), Some((egui::Key::Space, egui::Key::Space)));
+        assert_eq!(key("Numpad1"), Some((egui::Key::F27, egui::Key::F27)));
+        assert_eq!(
+            key("NumpadEnter"),
+            Some((egui::Key::Enter, bae_ui::keymap::PAD_ENTER))
+        );
+        assert_eq!(key("Lang1"), None);
+    }
+
+    #[test]
     fn pages_are_served_from_their_bundle_only() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("client 1")).unwrap();
@@ -618,25 +970,21 @@ mod tests {
         assert!(page_file(dir.path(), "/client%201/missing.js").is_none());
     }
 
-    /// `cep.fs` reads always; it writes only with Allow Scripts to Write
-    /// Files and Access Network on. `cep.util` opens web URLs only.
+    /// As in CEP, a page reads and writes files whatever AE's scripting
+    /// preference says (it governs ExtendScript only). `cep.util` opens web
+    /// URLs only.
     #[test]
-    fn host_calls_follow_the_scripting_permission() {
+    fn host_calls_read_and_write_files() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.txt");
         std::fs::write(&file, "hi").unwrap();
-        let prefs = Arc::new(bae_prefs::PrefsStore::default());
-        let host = HostCalls::new(prefs.clone(), || {});
+        let host = HostCalls::new(|| {});
         let panel = PanelId::new("cep.70");
         let body = |v: serde_json::Value| v.to_string().into_bytes();
         let path = file.to_string_lossy().into_owned();
         let read = host.call(&panel, "fs/readFile", &body(json!({ "path": path })));
         assert_eq!(read, Some(json!({"err": 0, "data": "hi"})));
         let write = body(json!({ "path": path, "data": "new" }));
-        assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 6);
-        let mut allowed = prefs.current().as_ref().clone();
-        allowed.set("scripting_expressions.allow_scripts_to_write_files", true);
-        prefs.set(allowed).unwrap();
         assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 0);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         let url = body(json!({ "url": "file:///etc/passwd" }));

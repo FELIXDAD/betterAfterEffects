@@ -36,6 +36,12 @@ const ZH: &[(&str, &str)] = &[
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
     ("Window", "窗口"),
+    // CEP extension panels (`crate::cep`): AE's signature rule.
+    ("Checking the extension’s signature…", "正在检查扩展的签名…"),
+    (
+        "This extension’s signature does not match ({}), so it is not loaded. After Effects loads it only when PlayerDebugMode is on.",
+        "此扩展的签名不符（{}），因此未加载。After Effects 只在打开 PlayerDebugMode 时加载它。",
+    ),
     // File > Import > File: the options of the import dialog (AE 26's terms).
     ("{} Sequence", "{} 序列"),
     ("Sequence not available", "序列不可用"),

@@ -940,6 +940,10 @@ impl Fx {
     /// An edit action (Copy, Paste …) with Effect Controls in front, its
     /// commands run, the session caught up (the new effects selected).
     fn edit(&mut self, id: &str) {
+        self.invoke(Invocation::new(id));
+    }
+
+    fn invoke(&mut self, inv: Invocation) {
         let session = self.resources.get::<SharedSession>().unwrap().clone();
         let mut requests = PanelRequests::default();
         {
@@ -952,11 +956,7 @@ impl Fx {
                 &self.resources,
                 &mut requests,
             );
-            assert!(crate::actions::handle(
-                &Invocation::new(id),
-                &mut cx,
-                &session
-            ));
+            assert!(crate::actions::handle(&inv, &mut cx, &session));
         }
         self.exec_all(requests);
         session.lock().sync(&self.stage);
@@ -1320,5 +1320,36 @@ fn dragged_effects_reorder_as_a_group() {
     assert_eq!(
         fx.stack(&layer),
         ["Invert", "Tint", "Gaussian Blur*", "Fill*"]
+    );
+}
+
+/// AE: Cmd/Ctrl+Alt+Up/Down (Bring Forward / Send Backward, Shift: to the
+/// end) move the selected effects within their stack.
+#[test]
+fn arrange_moves_the_selected_effects() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    fx.apply(&a, "ADBE Tint");
+    let fill = fx.apply(&a, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let order = |fx: &mut Fx, to: &str| {
+        fx.invoke(Invocation::with_params(
+            crate::actions::ids::ORDER,
+            json!({ "to": to }),
+        ));
+    };
+    session.lock().select_effects(vec![fill.clone()]);
+    order(&mut fx, "forward");
+    assert_eq!(fx.stack(&a), ["Gaussian Blur", "Fill*", "Tint"]);
+    order(&mut fx, "front");
+    assert_eq!(fx.stack(&a), ["Fill*", "Gaussian Blur", "Tint"]);
+    session.lock().select_effects(vec![blur]);
+    order(&mut fx, "back");
+    assert_eq!(fx.stack(&a), ["Fill", "Tint", "Gaussian Blur*"]);
+    assert_eq!(
+        bae_motion::query::comp_layers(&fx.stage, &a.parent().unwrap().parent().unwrap()).len(),
+        1,
+        "the layer did not move"
     );
 }

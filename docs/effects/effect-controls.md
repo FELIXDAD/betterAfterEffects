@@ -4,31 +4,31 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 9 个，有差异的 73 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 9 个，有差异的 10 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
 | 缺参数 | 0 | 0 |
-| 多参数 | 57 | 39 |
+| 多参数 | 0 | 0 |
 | 顺序 | 0 | 0 |
 | 类型 | 12 | 6 |
 | 默认值 | 5 | 3 |
 | 范围 | 0 | 0 |
 | 菜单项 | 2 | 1 |
-| 英文名 | 21 | 18 |
-| 中文名 | 23 | 13 |
+| 英文名 | 0 | 0 |
+| 中文名 | 0 | 0 |
 | 中文菜单项 | 0 | 0 |
 
 ## 汇总
 
 | 类别 | 效果 | matchName | 缺参数 | 多参数 | 顺序 | 类型 | 默认值 | 范围 | 菜单项 | 英文名 | 中文名 | 中文菜单项 |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3D Channel | 3D Channel Extract | `ADBE AUX CHANNEL EXTRACT` |  |  |  |  |  |  |  | 1 |  |  |
+| 3D Channel | 3D Channel Extract | `ADBE AUX CHANNEL EXTRACT` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | Cryptomatte | `Cryptomatte` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | Depth Matte | `ADBE DEPTH MATTE` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | Depth of Field | `ADBE DEPTH FIELD` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | EXtractoR | `EXtractoR` |  |  |  |  |  |  |  |  |  |  |
-| 3D Channel | Fog 3D | `ADBE FOG_3D` |  | 1 |  |  |  |  |  |  |  |  |
+| 3D Channel | Fog 3D | `ADBE FOG_3D` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | ID Matte | `ADBE ID MATTE` |  |  |  |  |  |  |  |  |  |  |
 | 3D Channel | IDentifier | `IDentifier` |  |  |  |  |  |  |  |  |  |  |
 | Audio | Backwards | `ADBE Aud Reverse` |  |  |  |  |  |  |  |  |  |  |
@@ -36,7 +36,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Audio | Compressor | `ADBE Aud Compressor` |  |  |  |  |  |  |  |  |  |  |
 | Audio | Delay | `ADBE Aud Delay` |  |  |  |  |  |  |  |  |  |  |
 | Audio | Distortion | `ADBE Aud Distortion` |  |  |  |  |  |  |  |  |  |  |
-| Audio | Flange & Chorus | `ADBE Aud_Flange` |  |  |  |  |  |  |  | 1 |  |  |
+| Audio | Flange & Chorus | `ADBE Aud_Flange` |  |  |  |  |  |  |  |  |  |  |
 | Audio | Gate | `ADBE Aud Gate` |  |  |  |  |  |  |  |  |  |  |
 | Audio | High-Low Pass | `ADBE Aud HiLo` |  |  |  |  |  |  |  |  |  |  |
 | Audio | Modulator | `ADBE Aud Modulator` |  |  |  |  |  |  |  |  |  |  |
@@ -48,11 +48,11 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Blur & Sharpen | CC Cross Blur | `CS CrossBlur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | CC Radial Blur | `CC Radial Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | CC Radial Fast Blur | `CC Radial Fast Blur` |  |  |  |  |  |  |  |  |  |  |
-| Blur & Sharpen | CC Vector Blur | `CC Vector Blur` |  | 1 |  |  |  |  |  |  |  |  |
-| Blur & Sharpen | Camera Lens Blur | `ADBE Camera Lens Blur` |  | 1 |  |  |  |  |  | 1 |  |  |
+| Blur & Sharpen | CC Vector Blur | `CC Vector Blur` |  |  |  |  |  |  |  |  |  |  |
+| Blur & Sharpen | Camera Lens Blur | `ADBE Camera Lens Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | BAE 没有 | | | | | | | | | |
-| Blur & Sharpen | Channel Blur | `ADBE Channel Blur` |  |  |  |  |  |  |  | 1 |  |  |
-| Blur & Sharpen | Compound Blur | `ADBE Compound Blur` |  | 1 |  |  |  |  |  |  |  |  |
+| Blur & Sharpen | Channel Blur | `ADBE Channel Blur` |  |  |  |  |  |  |  |  |  |  |
+| Blur & Sharpen | Compound Blur | `ADBE Compound Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Directional Blur | `ADBE Motion Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Fast Box Blur | `ADBE Box Blur2` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Gaussian Blur | `ADBE Gaussian Blur 2` |  |  |  |  |  |  |  |  |  |  |
@@ -61,17 +61,17 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Blur & Sharpen | Smart Blur | `ADBE Smart Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Unsharp Mask | `ADBE Unsharp Mask2` |  |  |  |  |  |  |  |  |  |  |
 | Boris FX Mocha | Mocha AE | `mochaAECC` | BAE 没有 | | | | | | | | | |
-| Channel | Arithmetic | `ADBE Arithmetic` |  |  |  |  |  |  |  | 1 |  |  |
-| Channel | Blend | `ADBE Blend` |  | 1 |  |  |  |  |  |  |  |  |
-| Channel | CC Composite | `CS Composite` |  | 1 |  |  |  |  |  |  |  |  |
-| Channel | Calculations | `ADBE Calculations` |  | 1 |  |  |  |  |  |  |  |  |
-| Channel | Channel Combiner | `ADBE Channel Combiner` |  | 1 |  |  |  |  |  | 1 |  |  |
-| Channel | Compound Arithmetic | `ADBE Compound Arithmetic` |  | 1 |  |  |  |  |  |  |  |  |
+| Channel | Arithmetic | `ADBE Arithmetic` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Blend | `ADBE Blend` |  |  |  |  |  |  |  |  |  |  |
+| Channel | CC Composite | `CS Composite` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Calculations | `ADBE Calculations` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Channel Combiner | `ADBE Channel Combiner` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Compound Arithmetic | `ADBE Compound Arithmetic` |  |  |  |  |  |  |  |  |  |  |
 | Channel | Invert | `ADBE Invert` |  |  |  |  |  |  |  |  |  |  |
 | Channel | Minimax | `ADBE Minimax` |  |  |  |  |  |  |  |  |  |  |
-| Channel | Remove Color Matting | `ADBE Remove Color Matting` |  |  |  |  |  |  |  | 1 |  |  |
-| Channel | Set Channels | `ADBE Set Channels` |  | 4 |  |  |  |  |  |  |  |  |
-| Channel | Set Matte | `ADBE Set Matte3` |  | 1 |  |  |  |  |  |  |  |  |
+| Channel | Remove Color Matting | `ADBE Remove Color Matting` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Set Channels | `ADBE Set Channels` |  |  |  |  |  |  |  |  |  |  |
+| Channel | Set Matte | `ADBE Set Matte3` |  |  |  |  |  |  |  |  |  |  |
 | Channel | Shift Channels | `ADBE Shift Channels` |  |  |  |  |  |  |  |  |  |  |
 | Channel | Solid Composite | `ADBE Solid Composite` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Auto Color | `ADBE AutoColor` |  |  |  |  |  |  |  |  |  |  |
@@ -85,27 +85,27 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Color Correction | CC Kernel | `CS Kernel` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | CC Toner | `CC Toner` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Change Color | `ADBE Change Color` |  |  |  |  |  |  |  |  |  |  |
-| Color Correction | Change to Color | `ADBE Change To Color` |  |  |  |  |  |  |  |  | 1 |  |
+| Color Correction | Change to Color | `ADBE Change To Color` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Channel Mixer | `ADBE CHANNEL MIXER` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Color Balance | `ADBE Color Balance 2` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Color Balance (HLS) | `ADBE Color Balance (HLS)` |  |  |  |  |  |  |  |  |  |  |
-| Color Correction | Color Link | `ADBE Color Link` |  | 1 |  |  |  |  |  |  |  |  |
+| Color Correction | Color Link | `ADBE Color Link` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Color Stabilizer | `ADBE Deflicker` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Colorama | `APC Colorama` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Curves | `ADBE CurvesCustom` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Equalize | `ADBE Equalize` |  |  |  |  |  |  |  |  |  |  |
-| Color Correction | Exposure | `ADBE Exposure2` |  |  |  |  |  |  |  |  | 4 |  |
+| Color Correction | Exposure | `ADBE Exposure2` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Gamma/Pedestal/Gain | `ADBE Gamma/Pedestal/Gain2` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Hue/Saturation | `ADBE HUE SATURATION` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Leave Color | `ADBE Leave Color` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Levels | `ADBE Easy Levels2` |  |  |  |  |  |  |  |  |  |  |
-| Color Correction | Levels (Individual Controls) | `ADBE Pro Levels2` |  |  |  |  |  |  |  |  | 5 |  |
+| Color Correction | Levels (Individual Controls) | `ADBE Pro Levels2` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Lumetri Color | `ADBE Lumetri` |  |  |  |  |  |  |  |  |  |  |
-| Color Correction | OCIO CDL Transform | `ADBE OCIO CDL Transform` |  |  |  |  |  |  |  | 1 |  |  |
-| Color Correction | OCIO Color Space Transform | `ADBE OCIO Color Space Transform` |  |  |  |  | 2 |  |  | 1 |  |  |
-| Color Correction | OCIO Display Transform | `ADBE OCIO Display Transform` |  |  |  |  | 1 |  |  | 2 |  |  |
-| Color Correction | OCIO File Transform | `ADBE OCIO FILE Transform` |  |  |  |  |  |  |  | 1 |  |  |
-| Color Correction | OCIO Look Transform | `ADBE OCIO Look Transform` |  |  |  |  | 2 |  |  | 2 |  |  |
+| Color Correction | OCIO CDL Transform | `ADBE OCIO CDL Transform` |  |  |  |  |  |  |  |  |  |  |
+| Color Correction | OCIO Color Space Transform | `ADBE OCIO Color Space Transform` |  |  |  |  | 2 |  |  |  |  |  |
+| Color Correction | OCIO Display Transform | `ADBE OCIO Display Transform` |  |  |  |  | 1 |  |  |  |  |  |
+| Color Correction | OCIO File Transform | `ADBE OCIO FILE Transform` |  |  |  |  |  |  |  |  |  |  |
+| Color Correction | OCIO Look Transform | `ADBE OCIO Look Transform` |  |  |  |  | 2 |  |  |  |  |  |
 | Color Correction | PS Arbitrary Map | `ADBE PS Arbitrary Map` | BAE 没有 | | | | | | | | | |
 | Color Correction | Photo Filter | `ADBE PhotoFilterPS` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Selective Color | `ADBE SelectiveColor` |  |  |  |  |  |  |  |  |  |  |
@@ -118,11 +118,11 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Distort | Bulge | `ADBE Bulge` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Bend It | `CC Bend It` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Bender | `CC Bender` |  |  |  |  |  |  |  |  |  |  |
-| Distort | CC Blobbylize | `CC Blobbylize` |  | 1 |  |  |  |  |  |  |  |  |
+| Distort | CC Blobbylize | `CC Blobbylize` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Flo Motion | `CC Flo Motion` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Griddler | `CC Griddler` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Lens | `CC Lens` |  |  |  |  |  |  |  |  |  |  |
-| Distort | CC Page Turn | `CC Page Turn` |  | 1 |  |  |  |  |  |  |  |  |
+| Distort | CC Page Turn | `CC Page Turn` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Power Pin | `CC Power Pin` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Ripple Pulse | `CC Ripple Pulse` |  |  |  |  |  |  |  |  |  |  |
 | Distort | CC Slant | `CC Slant` |  |  |  |  |  |  |  |  |  |  |
@@ -132,7 +132,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Distort | CC Tiler | `CC Tiler` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Corner Pin | `ADBE Corner Pin` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Detail-preserving Upscale | `ADBE Upscale` |  |  |  | 2 |  |  |  |  |  |  |
-| Distort | Displacement Map | `ADBE Displacement Map` |  | 1 |  |  |  |  |  |  |  |  |
+| Distort | Displacement Map | `ADBE Displacement Map` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Liquify | `ADBE LIQUIFY` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Magnify | `ADBE Magnify` |  |  |  |  |  |  |  |  |  |  |
 | Distort | Mesh Warp | `ADBE MESH WARP` |  |  |  |  |  |  |  |  |  |  |
@@ -159,8 +159,8 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Expression Controls | Layer Control | `ADBE Layer Control` |  |  |  |  |  |  |  |  |  |  |
 | Expression Controls | Point Control | `ADBE Point Control` |  |  |  |  |  |  |  |  |  |  |
 | Expression Controls | Slider Control | `ADBE Slider Control` |  |  |  |  |  |  |  |  |  |  |
-| Generate | 4-Color Gradient | `ADBE 4ColorGradient` |  |  |  |  |  |  |  |  | 1 |  |
-| Generate | Advanced Lightning | `ADBE Lightning 2` |  |  |  |  |  |  |  | 2 | 3 |  |
+| Generate | 4-Color Gradient | `ADBE 4ColorGradient` |  |  |  |  |  |  |  |  |  |  |
+| Generate | Advanced Lightning | `ADBE Lightning 2` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Audio Spectrum | `ADBE AudSpect` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Audio Waveform | `ADBE AudWave` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Beam | `ADBE Laser` |  |  |  |  |  |  |  |  |  |  |
@@ -169,24 +169,24 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Generate | CC Light Rays | `CC Light Rays` |  |  |  |  |  |  |  |  |  |  |
 | Generate | CC Light Sweep | `CC Light Sweep` |  |  |  |  |  |  |  |  |  |  |
 | Generate | CC Threads | `CS Threads` |  |  |  |  |  |  |  |  |  |  |
-| Generate | Cell Pattern | `ADBE Cell Pattern` |  |  |  |  |  |  |  |  | 1 |  |
-| Generate | Checkerboard | `ADBE Checkerboard` |  |  |  |  |  |  |  |  | 1 |  |
-| Generate | Circle | `ADBE Circle` |  |  |  |  |  |  |  |  | 1 |  |
+| Generate | Cell Pattern | `ADBE Cell Pattern` |  |  |  |  |  |  |  |  |  |  |
+| Generate | Checkerboard | `ADBE Checkerboard` |  |  |  |  |  |  |  |  |  |  |
+| Generate | Circle | `ADBE Circle` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Ellipse | `ADBE ELLIPSE` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Eyedropper Fill | `ADBE Eyedropper Fill` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Fill | `ADBE Fill` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Fractal | `ADBE Fractal` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Gradient Ramp | `ADBE Ramp` |  |  |  | 1 |  |  |  |  |  |  |
-| Generate | Grid | `ADBE Grid` |  |  |  |  |  |  |  |  | 1 |  |
+| Generate | Grid | `ADBE Grid` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Lens Flare | `ADBE Lens Flare` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Paint Bucket | `ADBE Paint Bucket` |  |  |  |  |  |  |  |  |  |  |
-| Generate | Radio Waves | `APC Radio Waves` |  | 1 |  |  |  |  |  |  |  |  |
+| Generate | Radio Waves | `APC Radio Waves` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Scribble | `ADBE Scribble Fill` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Stroke | `ADBE Stroke` |  |  |  |  |  |  |  |  |  |  |
-| Generate | Vegas | `APC Vegas` |  | 1 |  |  |  |  |  |  |  |  |
+| Generate | Vegas | `APC Vegas` |  |  |  |  |  |  |  |  |  |  |
 | Generate | Write-on | `ADBE Write-on` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR Blur | `Mettle SkyBox Blur` |  |  |  |  |  |  |  |  |  |  |
-| Immersive Video | VR Chromatic Aberrations | `Mettle SkyBox Chromatic Aberrat` |  |  |  |  |  |  |  | 1 |  |  |
+| Immersive Video | VR Chromatic Aberrations | `Mettle SkyBox Chromatic Aberrat` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR Color Gradients | `Mettle SkyBox Color Gradients` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR Converter | `Mettle SkyBox Converter` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR De-Noise | `Mettle SkyBox Denoise` |  |  |  |  |  |  |  |  |  |  |
@@ -197,37 +197,37 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Immersive Video | VR Rotate Sphere | `Mettle SkyBox Rotate Sphere` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR Sharpen | `Mettle SkyBox Sharpen` |  |  |  |  |  |  |  |  |  |  |
 | Immersive Video | VR Sphere To Plane | `Mettle SkyBox Viewer` |  |  |  |  |  |  |  |  |  |  |
-| Keying | Advanced Spill Suppressor | `ADBE Spill2` |  |  |  |  |  |  |  |  | 1 |  |
+| Keying | Advanced Spill Suppressor | `ADBE Spill2` |  |  |  |  |  |  |  |  |  |  |
 | Keying | CC Simple Wire Removal | `CC Simple Wire Removal` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Color Difference Key | `ADBE Color Difference Key` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Color Range | `ADBE Color Range` |  |  |  |  |  |  |  |  |  |  |
-| Keying | Difference Matte | `ADBE Difference Matte2` |  | 1 |  |  |  |  |  |  |  |  |
+| Keying | Difference Matte | `ADBE Difference Matte2` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Extract | `ADBE Extract` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Inner/Outer Key | `ADBE ATG Extract` | BAE 没有 | | | | | | | | | |
 | Keying | Key Cleaner | `ADBE KeyCleaner` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Keylight (1.2) | `Keylight 906` |  |  |  |  |  |  |  |  |  |  |
 | Keying | Linear Color Key | `ADBE Linear Color Key2` |  |  |  |  |  |  |  |  |  |  |
-| Keying | Unmult | `ADBE Unmult` |  |  |  |  |  |  |  | 1 |  |  |
+| Keying | Unmult | `ADBE Unmult` |  |  |  |  |  |  |  |  |  |  |
 | Matte | Matte Choker | `ADBE Matte Choker` |  |  |  |  |  |  |  |  |  |  |
 | Matte | Refine Hard Matte | `ADBE RefineRBMatte` |  |  |  |  |  |  |  |  |  |  |
 | Matte | Refine Soft Matte | `ADBE RefineMatte2` |  |  |  |  |  |  |  |  |  |  |
 | Matte | Simple Choker | `ADBE Simple Choker` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Add Grain | `VISINF Grain Implant` |  |  |  |  |  |  |  |  |  |  |
-| Noise & Grain | Dust & Scratches | `ADBE Dust & Scratches` |  |  |  |  |  |  |  | 1 |  |  |
-| Noise & Grain | Fractal Noise | `ADBE Fractal Noise` |  |  |  |  |  |  |  |  | 1 |  |
-| Noise & Grain | Match Grain | `VISINF Grain Duplication` |  | 2 |  |  |  |  |  | 1 |  |  |
+| Noise & Grain | Dust & Scratches | `ADBE Dust & Scratches` |  |  |  |  |  |  |  |  |  |  |
+| Noise & Grain | Fractal Noise | `ADBE Fractal Noise` |  |  |  |  |  |  |  |  |  |  |
+| Noise & Grain | Match Grain | `VISINF Grain Duplication` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Median | `ADBE PS Median` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Median (Legacy) | `ADBE Median` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Noise | `ADBE Noise2` |  |  |  |  |  |  |  |  |  |  |
-| Noise & Grain | Noise Alpha | `ADBE Noise Alpha2` |  |  |  |  |  |  |  |  | 1 |  |
+| Noise & Grain | Noise Alpha | `ADBE Noise Alpha2` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Noise HLS | `ADBE Noise HLS2` |  |  |  |  |  |  |  |  |  |  |
 | Noise & Grain | Noise HLS Auto | `ADBE Noise HLS Auto2` |  |  |  |  |  |  |  |  |  |  |
-| Noise & Grain | Remove Grain | `VISINF Grain Removal` |  | 1 |  |  |  |  |  |  |  |  |
-| Noise & Grain | Turbulent Noise | `ADBE AIF Perlin Noise 3D` |  |  |  |  |  |  |  |  | 2 |  |
+| Noise & Grain | Remove Grain | `VISINF Grain Removal` |  |  |  |  |  |  |  |  |  |  |
+| Noise & Grain | Turbulent Noise | `ADBE AIF Perlin Noise 3D` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Basic 3D | `ADBE Basic 3D` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Color Key | `ADBE Color Key` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Gaussian Blur (Legacy) | `ADBE Gaussian Blur` |  |  |  |  |  |  |  |  |  |  |
-| Obsolete | Lightning | `ADBE Lightning` |  |  |  |  |  |  |  | 1 |  |  |
+| Obsolete | Lightning | `ADBE Lightning` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Luma Key | `ADBE Luma Key` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Reduce Interlace Flicker | `ADBE Reduce Interlace Flicker` |  |  |  |  |  |  |  |  |  |  |
 | Obsolete | Spill Suppressor | `ADBE Spill Suppressor` |  |  |  |  |  |  |  |  |  |  |
@@ -237,15 +237,15 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Perspective | Bevel Alpha | `ADBE Bevel Alpha` |  |  |  |  |  |  |  |  |  |  |
 | Perspective | Bevel Edges | `ADBE Bevel Edges` |  |  |  |  |  |  |  |  |  |  |
 | Perspective | CC Cylinder | `CC Cylinder` |  |  |  |  |  |  |  |  |  |  |
-| Perspective | CC Environment | `CC Environment` |  | 1 |  |  |  |  |  |  |  |  |
-| Perspective | CC Sphere | `CC Sphere` |  | 1 |  |  |  |  |  |  |  |  |
-| Perspective | CC Spotlight | `CC Spotlight` |  | 1 |  |  |  |  |  |  |  |  |
+| Perspective | CC Environment | `CC Environment` |  |  |  |  |  |  |  |  |  |  |
+| Perspective | CC Sphere | `CC Sphere` |  |  |  |  |  |  |  |  |  |  |
+| Perspective | CC Spotlight | `CC Spotlight` |  |  |  |  |  |  |  |  |  |  |
 | Perspective | Drop Shadow | `ADBE Drop Shadow` |  |  |  |  |  |  |  |  |  |  |
 | Perspective | Radial Shadow | `ADBE Radial Shadow` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Ball Action | `CC Ball Action` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Bubbles | `CC Bubbles` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Drizzle | `CC Drizzle` |  |  |  |  |  |  |  |  |  |  |
-| Simulation | CC Hair | `CC Hair` |  | 1 |  |  |  |  |  |  |  |  |
+| Simulation | CC Hair | `CC Hair` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Mr. Mercury | `CC Mr. Mercury` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Particle Systems II | `CC Particle Systems II` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Particle World | `CC Particle World` |  |  |  |  |  |  |  |  |  |  |
@@ -255,19 +255,19 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Simulation | CC Snowfall | `CSSnowfall` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | CC Star Burst | `CC Star Burst` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | Card Dance | `APC CardDanceCam` |  |  |  |  |  |  |  |  |  |  |
-| Simulation | Caustics | `APC Caustics` |  | 3 |  |  |  |  |  |  |  |  |
-| Simulation | Foam | `APC Foam` |  | 3 |  |  |  |  |  |  |  |  |
-| Simulation | Particle Playground | `ADBE Playgnd` |  | 9 |  |  |  |  |  |  |  |  |
+| Simulation | Caustics | `APC Caustics` |  |  |  |  |  |  |  |  |  |  |
+| Simulation | Foam | `APC Foam` |  |  |  |  |  |  |  |  |  |  |
+| Simulation | Particle Playground | `ADBE Playgnd` |  |  |  |  |  |  |  |  |  |  |
 | Simulation | Shatter | `APC Shatter` |  |  |  |  |  |  |  |  |  |  |
-| Simulation | Wave World | `APC Wave World` |  | 1 |  |  |  |  |  |  |  |  |
+| Simulation | Wave World | `APC Wave World` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | Brush Strokes | `ADBE Brush Strokes` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC Block Load | `CS BlockLoad` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC Burn Film | `CC Burn Film` |  |  |  |  |  |  |  |  |  |  |
-| Stylize | CC Glass | `CC Glass` |  | 1 |  |  |  |  |  |  |  |  |
+| Stylize | CC Glass | `CC Glass` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC HexTile | `CS HexTile` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC Kaleida | `CC Kaleida` |  |  |  |  |  |  |  |  |  |  |
-| Stylize | CC Mr. Smoothie | `CC Mr. Smoothie` |  | 1 |  |  |  |  |  |  |  |  |
-| Stylize | CC Plastic | `CC Plastic` |  | 1 |  |  |  |  |  |  |  |  |
+| Stylize | CC Mr. Smoothie | `CC Mr. Smoothie` |  |  |  |  |  |  |  |  |  |  |
+| Stylize | CC Plastic | `CC Plastic` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC RepeTile | `CC RepeTile` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC Threshold | `CC Threshold` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | CC Threshold RGB | `CC Threshold RGB` |  |  |  |  |  |  |  |  |  |  |
@@ -283,7 +283,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Stylize | Roughen Edges | `ADBE Roughen Edges` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | Scatter | `ADBE Scatter` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | Strobe Light | `ADBE Strobe` |  |  |  |  |  |  |  |  |  |  |
-| Stylize | Texturize | `ADBE Texturize` |  | 1 |  |  |  |  |  |  |  |  |
+| Stylize | Texturize | `ADBE Texturize` |  |  |  |  |  |  |  |  |  |  |
 | Stylize | Threshold | `ADBE Threshold2` |  |  |  |  |  |  |  |  |  |  |
 | Text | Timecode | `ADBE Timecode` |  |  |  |  |  |  |  |  |  |  |
 | Time | CC Force Motion Blur | `CC Force Motion Blur` |  |  |  |  |  |  |  |  |  |  |
@@ -292,21 +292,21 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Time | Pixel Motion Blur | `ADBE OFMotionBlur` |  |  |  |  |  |  |  |  |  |  |
 | Time | Posterize Time | `ADBE Posterize Time` |  |  |  |  |  |  |  |  |  |  |
 | Time | Time Difference | `ADBE Difference` |  |  |  |  |  |  |  |  |  |  |
-| Time | Time Displacement | `ADBE Time Displacement` |  | 1 |  |  |  |  |  |  |  |  |
+| Time | Time Displacement | `ADBE Time Displacement` |  |  |  |  |  |  |  |  |  |  |
 | Time | Timewarp | `ADBE Timewarp` |  |  |  |  |  |  |  |  |  |  |
 | Transition | Block Dissolve | `ADBE Block Dissolve` |  |  |  |  |  |  |  |  |  |  |
-| Transition | CC Glass Wipe | `CC Glass Wipe` |  | 2 |  |  |  |  |  |  |  |  |
+| Transition | CC Glass Wipe | `CC Glass Wipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Grid Wipe | `CC Grid Wipe` |  |  |  |  |  |  |  |  |  |  |
-| Transition | CC Image Wipe | `CC Image Wipe` |  | 1 |  |  |  |  |  |  |  |  |
+| Transition | CC Image Wipe | `CC Image Wipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Jaws | `CC Jaws` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Light Wipe | `CC Light Wipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Line Sweep | `CS LineSweep` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Radial ScaleWipe | `CC Radial ScaleWipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | CC Scale Wipe | `CC Scale Wipe` |  |  |  |  |  |  |  |  |  |  |
-| Transition | CC Twister | `CC Twister` |  | 1 |  |  |  |  |  |  |  |  |
-| Transition | CC WarpoMatic | `CC WarpoMatic` |  | 1 |  |  |  |  |  |  |  |  |
-| Transition | Card Wipe | `APC CardWipeCam` |  | 2 |  |  |  |  |  |  |  |  |
-| Transition | Gradient Wipe | `ADBE Gradient Wipe` |  | 1 |  |  |  |  |  |  |  |  |
+| Transition | CC Twister | `CC Twister` |  |  |  |  |  |  |  |  |  |  |
+| Transition | CC WarpoMatic | `CC WarpoMatic` |  |  |  |  |  |  |  |  |  |  |
+| Transition | Card Wipe | `APC CardWipeCam` |  |  |  |  |  |  |  |  |  |  |
+| Transition | Gradient Wipe | `ADBE Gradient Wipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | Iris Wipe | `ADBE IRIS_WIPE` |  |  |  |  |  |  |  |  |  |  |
 | Transition | Linear Wipe | `ADBE Linear Wipe` |  |  |  |  |  |  |  |  |  |  |
 | Transition | Radial Wipe | `ADBE Radial Wipe` |  |  |  |  |  |  |  |  |  |  |
@@ -363,149 +363,11 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 
 ## 逐个效果的差异
 
-### 3D Channel Extract (`ADBE AUX CHANNEL EXTRACT`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 4 | AE “Anti-alias”, BAE “Antialias” |
-
-### Fog 3D (`ADBE FOG_3D`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65543 | Input Stage (popup) |
-
-### Flange & Chorus (`ADBE Aud_Flange`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 7 | AE “Stereo Voices”, BAE “Stereo” |
-
-### CC Vector Blur (`CC Vector Blur`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65541 | Input Stage (popup) |
-
-### Camera Lens Blur (`ADBE Camera Lens Blur`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65546 | Input Stage (popup) |
-| 英文名 | 21 | AE “Edge Behavior”, BAE “Repeat Edge Pixels” |
-
-### Channel Blur (`ADBE Channel Blur`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 5 | AE “Edge Behavior”, BAE “Repeat Edge Pixels” |
-
-### Compound Blur (`ADBE Compound Blur`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
 ### Radial Blur (`ADBE Radial Blur`)
 
 | 项 | id | 说明 |
 |---|---:|---|
 | 类型 | 5 | : AE group end, BAE button |
-
-### Arithmetic (`ADBE Arithmetic`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 5 | AE “Clipping”, BAE “Clip” |
-
-### Blend (`ADBE Blend`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### CC Composite (`CS Composite`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65540 | Input Stage (popup) |
-
-### Calculations (`ADBE Calculations`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65542 | Input Stage (popup) |
-
-### Channel Combiner (`ADBE Channel Combiner`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65539 | Input Stage (popup) |
-| 英文名 | 2 | AE “Use 2nd Layer”, BAE “Use Second Layer” |
-
-### Compound Arithmetic (`ADBE Compound Arithmetic`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### Remove Color Matting (`ADBE Remove Color Matting`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 2 | AE “Clipping”, BAE “Clip” |
-
-### Set Channels (`ADBE Set Channels`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-| 多参数 | 65539 | Input Stage (popup) |
-| 多参数 | 65541 | Input Stage (popup) |
-| 多参数 | 65543 | Input Stage (popup) |
-
-### Set Matte (`ADBE Set Matte3`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### Change to Color (`ADBE Change To Color`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 11 | AE “饱和度”, BAE “—” |
-
-### Color Link (`ADBE Color Link`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### Exposure (`ADBE Exposure2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 6 | AE “主”, BAE “—” |
-| 中文名 | 11 | AE “红色”, BAE “—” |
-| 中文名 | 16 | AE “绿色”, BAE “—” |
-| 中文名 | 21 | AE “蓝色”, BAE “—” |
-
-### Levels (Individual Controls) (`ADBE Pro Levels2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 9 | AE “RGB”, BAE “—” |
-| 中文名 | 16 | AE “红色”, BAE “—” |
-| 中文名 | 23 | AE “绿色”, BAE “—” |
-| 中文名 | 30 | AE “蓝色”, BAE “—” |
-| 中文名 | 37 | AE “Alpha”, BAE “—” |
-
-### OCIO CDL Transform (`ADBE OCIO CDL Transform`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 3 | AE “Inverse transform”, BAE “Invert Transform” |
 
 ### OCIO Color Space Transform (`ADBE OCIO Color Space Transform`)
 
@@ -513,21 +375,12 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 |---|---:|---|
 | 默认值 | 1 | Input Color Space: AE 0, BAE {'type': 'int', 'value': 954204852} |
 | 默认值 | 2 | Output Color Space: AE 26, BAE {'type': 'int', 'value': 0} |
-| 英文名 | 3 | AE “Reset Control”, BAE “Reset Controls” |
 
 ### OCIO Display Transform (`ADBE OCIO Display Transform`)
 
 | 项 | id | 说明 |
 |---|---:|---|
 | 默认值 | 1 | Input Color Space: AE 1, BAE {'type': 'int', 'value': 522} |
-| 英文名 | 4 | AE “Inverse transform”, BAE “Invert Transform” |
-| 英文名 | 5 | AE “Reset Control”, BAE “Reset Controls” |
-
-### OCIO File Transform (`ADBE OCIO FILE Transform`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 2 | AE “Inverse transform”, BAE “Invert Transform” |
 
 ### OCIO Look Transform (`ADBE OCIO Look Transform`)
 
@@ -535,26 +388,12 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 |---|---:|---|
 | 默认值 | 1 | Input Color Space: AE 0, BAE {'type': 'int', 'value': 527} |
 | 默认值 | 3 | Output Color Space: AE 48, BAE {'type': 'int', 'value': 0} |
-| 英文名 | 4 | AE “Inverse transform”, BAE “Invert Transform” |
-| 英文名 | 5 | AE “Reset Control”, BAE “Reset Controls” |
 
 ### Tint (`ADBE Tint`)
 
 | 项 | id | 说明 |
 |---|---:|---|
 | 类型 | 4 | Swap Colors: AE group end, BAE button |
-
-### CC Blobbylize (`CC Blobbylize`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### CC Page Turn (`CC Page Turn`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65541 | Input Stage (popup) |
 
 ### Detail-preserving Upscale (`ADBE Upscale`)
 
@@ -563,12 +402,6 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | 类型 | 3 | : AE group end, BAE button |
 | 类型 | 4 | : AE group end, BAE button |
 
-### Displacement Map (`ADBE Displacement Map`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
 ### Warp Stabilizer (`ADBE SubspaceStabilizer`)
 
 | 项 | id | 说明 |
@@ -576,132 +409,11 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | 类型 | 1 | : AE group end, BAE display |
 | 类型 | 11 | : AE group end, BAE display |
 
-### 4-Color Gradient (`ADBE 4ColorGradient`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 12 | AE “颜色 4”, BAE “—” |
-
-### Advanced Lightning (`ADBE Lightning 2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 9 | AE “核心颜色”, BAE “—” |
-| 中文名 | 14 | AE “发光颜色”, BAE “—” |
-| 英文名 | 20 | AE “Composite on Original”, BAE “Composite On Original” |
-| 英文名 | 25 | AE “Main Core Collision Only”, BAE “Main Core Collisions Only” |
-| 中文名 | 30 | AE “分叉变化”, BAE “—” |
-
-### Cell Pattern (`ADBE Cell Pattern`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 12 | AE “垂直单元格”, BAE “—” |
-
-### Checkerboard (`ADBE Checkerboard`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 9 | AE “高度”, BAE “—” |
-
-### Circle (`ADBE Circle`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 8 | AE “羽化内侧边缘”, BAE “—” |
-
 ### Gradient Ramp (`ADBE Ramp`)
 
 | 项 | id | 说明 |
 |---|---:|---|
 | 类型 | 8 | Swap Colors: AE group end, BAE button |
-
-### Grid (`ADBE Grid`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 10 | AE “高度”, BAE “—” |
-
-### Radio Waves (`APC Radio Waves`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65554 | Input Stage (popup) |
-
-### Vegas (`APC Vegas`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### VR Chromatic Aberrations (`Mettle SkyBox Chromatic Aberrat`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 8 | AE “Falloff Invert”, BAE “Invert Falloff” |
-
-### Advanced Spill Suppressor (`ADBE Spill2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 9 | AE “亮度校正”, BAE “—” |
-
-### Difference Matte (`ADBE Difference Matte2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### Unmult (`ADBE Unmult`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 34 | AE “Clip HDR Results”, BAE “Clip HDR Result” |
-
-### Dust & Scratches (`ADBE Dust & Scratches`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 3 | AE “Operate on Alpha channel”, BAE “Operate On Alpha Channel” |
-
-### Fractal Noise (`ADBE Fractal Noise`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 28 | AE “随机植入”, BAE “—” |
-
-### Match Grain (`VISINF Grain Duplication`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65549 | Input Stage (popup) |
-| 多参数 | 65686 | Input Stage (popup) |
-| 英文名 | 31 | AE “Monochromatic”, BAE “Monochrome” |
-
-### Noise Alpha (`ADBE Noise Alpha2`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 9 | AE “循环（旋转次数）”, BAE “—” |
-
-### Remove Grain (`VISINF Grain Removal`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65605 | Input Stage (popup) |
-
-### Turbulent Noise (`ADBE AIF Perlin Noise 3D`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 中文名 | 19 | AE “子缩放”, BAE “—” |
-| 中文名 | 24 | AE “随机植入”, BAE “—” |
-
-### Lightning (`ADBE Lightning`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 英文名 | 25 | AE “Simulation”, BAE “Rerun at Each Frame” |
 
 ### 3D Camera Tracker (`ADBE 3D Tracker`)
 
@@ -712,134 +424,6 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | 类型 | 400 | : AE group end, BAE display |
 | 类型 | 314 | : AE group end, BAE display |
 | 类型 | 312 | : AE group end, BAE display |
-
-### CC Environment (`CC Environment`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### CC Sphere (`CC Sphere`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65558 | Input Stage (popup) |
-
-### CC Spotlight (`CC Spotlight`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65545 | Input Stage (popup) |
-
-### CC Hair (`CC Hair`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65544 | Input Stage (popup) |
-
-### Caustics (`APC Caustics`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-| 多参数 | 65546 | Input Stage (popup) |
-| 多参数 | 65606 | Input Stage (popup) |
-
-### Foam (`APC Foam`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65590 | Input Stage (popup) |
-| 多参数 | 65594 | Input Stage (popup) |
-| 多参数 | 65600 | Input Stage (popup) |
-
-### Particle Playground (`ADBE Playgnd`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65737 | Input Stage (popup) |
-| 多参数 | 65789 | Input Stage (popup) |
-| 多参数 | 65817 | Input Stage (popup) |
-| 多参数 | 65839 | Input Stage (popup) |
-| 多参数 | 65889 | Input Stage (popup) |
-| 多参数 | 65939 | Input Stage (popup) |
-| 多参数 | 65959 | Input Stage (popup) |
-| 多参数 | 66037 | Input Stage (popup) |
-| 多参数 | 66087 | Input Stage (popup) |
-
-### Wave World (`APC Wave World`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65572 | Input Stage (popup) |
-
-### CC Glass (`CC Glass`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### CC Mr. Smoothie (`CC Mr. Smoothie`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### CC Plastic (`CC Plastic`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### Texturize (`ADBE Texturize`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### Time Displacement (`ADBE Time Displacement`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### CC Glass Wipe (`CC Glass Wipe`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-| 多参数 | 65539 | Input Stage (popup) |
-
-### CC Image Wipe (`CC Image Wipe`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65541 | Input Stage (popup) |
-
-### CC Twister (`CC Twister`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65537 | Input Stage (popup) |
-
-### CC WarpoMatic (`CC WarpoMatic`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65538 | Input Stage (popup) |
-
-### Card Wipe (`APC CardWipeCam`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65542 | Input Stage (popup) |
-| 多参数 | 65558 | Input Stage (popup) |
-
-### Gradient Wipe (`ADBE Gradient Wipe`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 65539 | Input Stage (popup) |
 
 ### Color Profile Converter (`ADBE ProfileToProfile`)
 

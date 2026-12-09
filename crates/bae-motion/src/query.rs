@@ -85,6 +85,25 @@ pub fn static_value(view: &PrimView<'_>, attr: &str) -> Option<Value> {
     })
 }
 
+/// The flag of `attr`'s Constrain Proportions chain (`<attr>_unlinked`, AE's
+/// chain beside Scale and Size), when the prim has one.
+pub fn chain_attr(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let flag = format!("{attr}_unlinked");
+    let view = stage.prim(path)?;
+    attr_def(view.prim_type()?, &flag).map(|_| flag)
+}
+
+/// Whether `attr` keeps its proportions (its chain is on, AE's default).
+pub fn constrained(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
+    chain_attr(stage, path, attr).is_some_and(|flag| {
+        stage
+            .prim(path)
+            .and_then(|v| static_value(&v, &flag))
+            .and_then(|v| v.as_bool())
+            != Some(true)
+    })
+}
+
 /// The winning attribute opinion (value, keyframes, expression) of `attr`.
 pub fn attr_spec<'a>(stage: &'a Stage, path: &PrimPath, attr: &str) -> Option<&'a AttrSpec> {
     stage.prim(path)?.attr(attr)
@@ -369,18 +388,20 @@ pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String
 
 /// AE-style next default name: `"<base> N"` where N is one more than the highest
 /// number already used by siblings named `"<base> n"` (e.g. "Shape Layer 3").
+/// Commands use [`crate::names::next_numbered`].
 pub fn next_numbered_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
     let max = stage
         .children(parent)
         .iter()
-        .filter_map(|p| {
-            let name = display_name_of(stage, p);
-            let rest = name.strip_prefix(base)?.trim_start();
-            rest.parse::<u32>().ok()
-        })
+        .filter_map(|p| name_number(&display_name_of(stage, p), base))
         .max()
         .unwrap_or(0);
     format!("{base} {}", max + 1)
+}
+
+/// `n` of a name `"<base> n"`.
+pub(crate) fn name_number(name: &str, base: &str) -> Option<u32> {
+    name.strip_prefix(base)?.trim_start().parse().ok()
 }
 
 /// Number of interpolated dimensions of an attribute's values (used for per-dimension

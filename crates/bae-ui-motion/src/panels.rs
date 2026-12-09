@@ -289,7 +289,7 @@ fn prop_row(
             }
             common::goto(ui, left + PROP_NAME);
             // Scale's and a rectangle's or ellipse's Size's link (AE).
-            let linked = attr.ends_with("scale") || attr == "size";
+            let linked = query::chain_attr(stage, path, attr).is_some();
             let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
             let (r, _) = ui.allocate_exact_size(
                 vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
@@ -304,10 +304,11 @@ fn prop_row(
                 r.width(),
             );
             if linked {
-                // AE's Constrain Proportions link (BAE's scale stays linked).
+                // AE's Constrain Proportions chain.
                 common::goto(ui, left + PROP_LINK);
                 let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                icons::paint(ui.painter(), r, Icon::Link, color::ACCENT);
+                let paths: Vec<PrimPath> = std::iter::once(path).chain(also).cloned().collect();
+                common::chain_switch(ui, cx, r, &paths, attr, now, tr(label));
             }
             common::goto(ui, left + PROP_VALUE);
             let value = session
@@ -324,6 +325,7 @@ fn prop_row(
                     field: Some(PROP_FIELD),
                     trim: true,
                     mixed,
+                    unlinked: !query::constrained(stage, path, attr),
                 };
                 let right = left + size.x - PROP_MARGIN;
                 let edit = match choice(ui, id, stage, path, attr, &v, label, right) {
@@ -690,6 +692,12 @@ impl Panel for PreviewPanel {
                 .on_hover_text(tr(tip))
                 .clicked()
             {
+                // AE: Shift-click the frame buttons steps 10 frames.
+                let mut inv = inv;
+                if inv.id == ids::STEP && ui.input(|i| i.modifiers.shift) {
+                    let step = inv.params["frames"].as_i64().unwrap_or(1);
+                    inv = Invocation::with_params(ids::STEP, json!({"frames": step * 10}));
+                }
                 actions::handle(&inv, cx, &session);
             }
         }

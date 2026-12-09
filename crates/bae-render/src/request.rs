@@ -50,7 +50,7 @@ impl Resolution {
 /// at AE's clamping points (AE-CMP-005), so results match an 8/16-bpc AE project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BitDepth {
-    /// 8 bpc (AE default): clamp.
+    /// 8 bpc: clamp.
     #[default]
     Bpc8,
     /// 16 bpc: clamp.
@@ -60,6 +60,16 @@ pub enum BitDepth {
 }
 
 impl BitDepth {
+    /// A project's color depth of `bits` per channel (8, 16 or 32; others
+    /// are 16, AE's default).
+    pub fn of_bits(bits: u8) -> Self {
+        match bits {
+            8 => BitDepth::Bpc8,
+            32 => BitDepth::Float32,
+            _ => BitDepth::Bpc16,
+        }
+    }
+
     /// True when results are clamped to `[0, 1]` after each blend.
     pub fn clamps(self) -> bool {
         !matches!(self, BitDepth::Float32)

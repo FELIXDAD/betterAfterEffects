@@ -1153,7 +1153,12 @@ pub(super) fn frame(
         {
             let edits = d.commit(stage, time);
             if !edits.is_empty() {
-                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                // Timeline ▸ Enable Auto-keyframe: the moved properties get keys.
+                let auto_key = session.lock().auto_key;
+                cx.invoke_with(
+                    "attr.set_many",
+                    json!({ "edits": edits, "auto_key": auto_key }),
+                );
             }
         }
         if let Some(t) = state.target.take() {
