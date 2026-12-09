@@ -679,6 +679,7 @@ dependencies = [
 name = "bae-cep"
 version = "0.1.0"
 dependencies = [
+ "md5",
  "roxmltree",
  "serde",
  "serde_json",

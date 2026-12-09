@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 const BRIDGE: &str = include_str!("bridge.js");
 const CEP: &str = include_str!("cep.js");
+const NODE: &str = include_str!("node.js");
 
 /// What the page knows from the start (synchronous CSInterface calls).
 #[derive(Clone, Debug)]
@@ -25,8 +26,8 @@ pub struct PageConstants {
     pub title: String,
     /// Where the page's synchronous calls go (`bae-cep://localhost`).
     pub host_origin: String,
-    /// The manifest asks for Node (`--enable-nodejs`): `require` with the
-    /// `fs`, `path` and `os` stand-ins.
+    /// The manifest asks for Node (`--enable-nodejs`): `require`, `module`,
+    /// `process`, `Buffer` and the built-in modules' stand-ins (`node.js`).
     pub node: bool,
     /// `darwin` or `win32` (Node's `process.platform`).
     pub platform: String,
@@ -37,6 +38,12 @@ pub struct PageConstants {
     pub extension_folder: String,
     pub page_file: String,
     pub page_folder: String,
+    /// Node's `process.arch` (`arm64`, `x64`), `process.pid`,
+    /// `process.execPath` and `process.cwd()`: BAE's.
+    pub arch: String,
+    pub pid: u32,
+    pub exec_path: String,
+    pub cwd: String,
 }
 
 /// The script to run in the page before its own scripts.
@@ -57,9 +64,14 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "extensionFolder": page.extension_folder,
         "pageFile": page.page_file,
         "pageFolder": page.page_folder,
+        "arch": page.arch,
+        "pid": page.pid,
+        "execPath": page.exec_path,
+        "cwd": page.cwd,
     })
     .to_string();
-    format!("{BRIDGE}\n{CEP}").replace("BAE_CONSTANTS", &constants)
+    let node = if page.node { NODE } else { "" };
+    format!("{BRIDGE}\n{CEP}\n{node}").replace("BAE_CONSTANTS", &constants)
 }
 
 /// A CSXS event (`CSEvent`), between panels and from the host.
@@ -322,10 +334,20 @@ mod tests {
             extension_folder: "/ext".into(),
             page_file: "/ext/index.html".into(),
             page_folder: "/ext".into(),
+            arch: "arm64".into(),
+            pid: 7,
+            exec_path: "/Applications/BAE.app/Contents/MacOS/bae".into(),
+            cwd: "/".into(),
         };
         let script = bootstrap(&page);
         assert!(!script.contains("BAE_CONSTANTS"));
         assert!(script.contains("window.cep") && script.contains("window.require"));
+        // Only pages with Node get node.js.
+        let plain = bootstrap(&PageConstants {
+            node: false,
+            ..page.clone()
+        });
+        assert!(plain.contains("window.cep") && !plain.contains("cep_node"));
         assert!(script.contains(r#""extensionId":"com.a.panel""#));
         assert_eq!(
             reply(7, "a\"b\n"),

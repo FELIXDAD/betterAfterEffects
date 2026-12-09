@@ -1127,3 +1127,23 @@ fn auto_kern_types_are_kept() {
     "#);
     assert_eq!(out, norm(json!([11413, 11412, 11414])));
 }
+
+/// AE lists selected shape groups among a comp's and layer's
+/// `selectedProperties` (FMT clears the selection through them between
+/// Copy and Paste).
+#[test]
+fn selected_groups_are_selected_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var l = c.layers.addShape();
+        var root = l.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        var b = root.addProperty("ADBE Vector Group");
+        b.selected = true;
+        var before = [c.selectedProperties.length, c.selectedProperties[0].name, l.selectedProperties.length, a.selected, b.selected];
+        for (var i = 0; i < c.selectedProperties.length; i++) c.selectedProperties[i].selected = false;
+        before.concat([c.selectedProperties.length, b.selected])
+    "#);
+    assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
+}

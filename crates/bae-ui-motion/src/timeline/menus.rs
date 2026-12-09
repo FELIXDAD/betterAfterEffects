@@ -273,11 +273,13 @@ pub(crate) fn property_menu(
             }
             "Reveal in Effect Controls" => {
                 if let Some(layer) = crate::effects::layer_of(path) {
-                    let mut s = session.lock();
-                    s.selected_layers = vec![layer];
-                    s.select_effects(vec![path.clone()]);
+                    {
+                        let mut s = session.lock();
+                        s.selected_layers = vec![layer.clone()];
+                        s.select_effects(vec![path.clone()]);
+                    }
+                    crate::effects::open_controls(cx, &layer);
                 }
-                cx.open_panel("effect_controls");
             }
             _ => {}
         }

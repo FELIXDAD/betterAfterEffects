@@ -29,6 +29,8 @@
   {"name": "cc_choke", "input": "soft", "effect": "ADBE Simple Choker", "params": {"2": 4.5}, "tolerance": 5, "mean": 0.5},
   {"name": "cc_spread", "input": "soft", "effect": "ADBE Simple Choker", "params": {"2": -4.5}, "tolerance": 6, "mean": 0.5},
   {"name": "cc_choke_matte", "input": "soft", "effect": "ADBE Simple Choker", "params": {"1": 2, "2": 1.0}, "tolerance": 2, "mean": 0.5},
+    {"name": "cc_choke_soft_10", "input": "soft", "effect": "ADBE Simple Choker", "params": {"2": 10}, "bpc": 16, "tolerance": 2, "mean": 0.1},
+    {"name": "cc_choke_soft_20", "input": "soft", "effect": "ADBE Simple Choker", "params": {"2": 20}, "bpc": 16, "tolerance": 5, "mean": 0.1},
   {"name": "cc_black_white", "input": "chart", "effect": "ADBE Black&White", "params": {}, "tolerance": 2, "mean": 0.5},
   {"name": "cc_black_white_tint", "input": "chart", "effect": "ADBE Black&White", "params": {"7": 1}, "tolerance": 2, "mean": 0.5},
   {"name": "cc_vibrance", "input": "chart", "effect": "ADBE Vibrance", "params": {"1": 50}, "tolerance": 4, "mean": 1.07},
