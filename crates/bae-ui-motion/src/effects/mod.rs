@@ -11,6 +11,7 @@ pub(crate) mod controls;
 mod eq_response;
 mod exr;
 mod lumetri_curve;
+mod lumetri_ui;
 pub(crate) mod lut;
 pub mod manager;
 mod pinyin;

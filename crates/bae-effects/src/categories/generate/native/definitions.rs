@@ -14,7 +14,7 @@ pub(crate) fn radio_waves() -> Builtin {
     );
     b = b.popup(
         6,
-        "Parameters Are Set At",
+        "Parameters are set at",
         "参数设置为",
         1,
         &["Birth", "Each Frame"],
@@ -34,7 +34,7 @@ pub(crate) fn radio_waves() -> Builtin {
         "Wave Type",
         "波浪类型",
         1,
-        &["Polygon", "Image Contour", "Mask"],
+        &["Polygon", "Image Contours", "Mask"],
     );
     b.push(68, "Polygon", "多边形", ParamKind::GroupStart, None);
     b = b.slider(
@@ -213,7 +213,7 @@ pub(crate) fn radio_waves() -> Builtin {
     );
     b = b.slider(
         56,
-        "Lifespan (sec)",
+        "Lifespan (sec) ",
         "寿命（秒）",
         10.0,
         [0.0, 1000.0],
@@ -236,7 +236,7 @@ pub(crate) fn radio_waves() -> Builtin {
             "Sawtooth In",
             "Gaussian",
             "Bell",
-            "Curve",
+            "Sine",
         ],
     );
     b.push(
@@ -380,7 +380,7 @@ pub(crate) fn paint_bucket() -> Builtin {
     );
     b = b.slider(
         5,
-        "Context Slider",
+        "Contextual Slider",
         "上下文滑块",
         3.0,
         [0.0, 40.0],
@@ -657,7 +657,7 @@ pub(crate) fn eyedropper_fill() -> Builtin {
         )
         .popup(
             3,
-            "Average Pixel Color",
+            "Average Pixel Colors",
             "平均像素颜色",
             1,
             &["Skip Empty", "All", "All Premultiplied", "Including Alpha"],

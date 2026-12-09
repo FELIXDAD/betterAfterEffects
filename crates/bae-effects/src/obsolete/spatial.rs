@@ -136,7 +136,7 @@ fn spill(target: &Builtin) -> Builtin {
     let mut b = DefBuilder::new(&a.def.match_name, &a.def.name, "Obsolete");
     b.push(
         1,
-        "Color to Suppress",
+        "Color To Suppress",
         "要抑制的颜色",
         ParamKind::Color,
         Some(Value::Color([0., 0., 1., 1.])),

@@ -1,8 +1,12 @@
 // Layer coordinates denote pixel edges; texel (0, 0) is centred at (0.5, 0.5).
+// One Transform motion-blur sample: its inverse matrix and (opacity, scale
+// height, scale width, uniform scale).
+struct Blur { inverse: mat3x3<f32>, look: vec4<f32> }
 struct Uniforms {
     src: vec4<i32>, dst: vec4<i32>, layer: vec4<f32>,
     bulge_aspect_error: f32, scale: f32, time: f32, hdr: u32,
     params: array<vec4<f32>, 15>, inverse: mat3x3<f32>,
+    blur_count: u32, blur: array<Blur, 16>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -352,22 +356,26 @@ fn wave_color(p: vec2<f32>) -> vec4<f32> {
 }
 
 fn projective(p: vec2<f32>, corner: bool) -> vec4<f32> {
+    return projected(p, corner, u.inverse, vec4(val(8), val(3), val(4), val(11)));
+}
+
+fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) -> vec4<f32> {
     let bias = select(0., 0.5, corner);
-    let v = u.inverse * vec3(p - bias, 1.);
+    let v = inverse * vec3(p - bias, 1.);
     if abs(v.z) < 1e-8 {
         return vec4(0.);
     }
     let q = v.xy / v.z + bias;
-    let dx = (u.inverse[0].xy - u.inverse[0].z * v.xy / v.z) / v.z;
-    let dy = (u.inverse[1].xy - u.inverse[1].z * v.xy / v.z) / v.z;
+    let dx = (inverse[0].xy - inverse[0].z * v.xy / v.z) / v.z;
+    let dy = (inverse[1].xy - inverse[1].z * v.xy / v.z) / v.z;
     let footprint = abs(dx) + abs(dy);
     if !corner {
-        let opacity = val(8) * 0.01;
+        let opacity = look.x * 0.01;
         if val(12) == 2. {
             return cubic(q) * opacity;
         }
         // Pure rotations and skews preserve AE's bilinear sampling.
-        if min(abs(val(3)), select(abs(val(4)), abs(val(3)), val(11) > 0.)) < 100. {
+        if min(abs(look.y), select(abs(look.z), abs(look.y), look.w > 0.)) < 100. {
             let width = vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)));
             return area(q, 0.992 * width) * opacity;
         }
@@ -376,8 +384,16 @@ fn projective(p: vec2<f32>, corner: bool) -> vec4<f32> {
     return area(q, footprint);
 }
 
+// Motion blur: the mean of the shutter samples, premultiplied.
 fn transform_color(p: vec2<f32>) -> vec4<f32> {
-    return projective(p, false);
+    if u.blur_count == 0u {
+        return projective(p, false);
+    }
+    var c = vec4(0.);
+    for (var i = 0u; i < u.blur_count; i++) {
+        c += projected(p, false, u.blur[i].inverse, u.blur[i].look);
+    }
+    return c / f32(u.blur_count);
 }
 
 fn corner_color(p: vec2<f32>) -> vec4<f32> {

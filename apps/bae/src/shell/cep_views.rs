@@ -5,30 +5,19 @@
 //! bundle folder through the `bae-cep` scheme and talks to BAE through
 //! `window.ipc` ([`bae_cep::bridge`]).
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bae_cep::bridge::{self, Message, PageConstants};
+use bae_cep::bridge::{self, Message};
 use bae_ui::PanelId;
 use wry::http::{Request, Response, header::CONTENT_TYPE};
 
 use crate::cep::{Loaded, Placement};
 
-/// The scheme pages are served through.
+/// The scheme pages are served through (`crate::cep::PAGE_ORIGIN`).
 const SCHEME: &str = "bae-cep";
-
-/// The origin of the scheme's URLs (wry maps custom schemes to
-/// `http://<scheme>.<host>` on Windows).
-fn origin() -> &'static str {
-    if cfg!(windows) {
-        "http://bae-cep.localhost"
-    } else {
-        "bae-cep://localhost"
-    }
-}
 
 /// A path as a URL path: every segment percent-encoded.
 fn url_path(path: &std::path::Path) -> String {
@@ -70,7 +59,7 @@ impl CepViews {
     /// first time, told `pages`), the pages of panels not drawn hidden, those
     /// of closed panels (not in `open`) dropped. `zoom` turns egui points
     /// into the window's logical pixels; `wake` wakes the event loop when a
-    /// page posts.
+    /// page posts. Returns the panels whose pages were dropped.
     pub fn sync(
         &mut self,
         window: &winit::window::Window,
@@ -79,8 +68,16 @@ impl CepViews {
         open: &[PanelId],
         pages: &crate::cep::PageInfo,
         wake: &Rc<dyn Fn()>,
-    ) {
-        self.views.retain(|panel, _| open.contains(panel));
+    ) -> Vec<PanelId> {
+        let closed: Vec<PanelId> = self
+            .views
+            .keys()
+            .filter(|panel| !open.contains(panel))
+            .cloned()
+            .collect();
+        for panel in &closed {
+            self.views.remove(panel);
+        }
         for view in self.views.values_mut() {
             if !placements.iter().any(|p| p.key == view.loaded.key) {
                 show(view, None);
@@ -97,8 +94,7 @@ impl CepViews {
                 let Some(loaded) = pages.extensions.by_key(&placement.key) else {
                     continue;
                 };
-                let page = pages.constants(loaded);
-                match self.create(window, loaded, &page, bounds, &placement.panel, wake) {
+                match self.create(window, loaded, pages, bounds, &placement.panel, wake) {
                     Ok(webview) => {
                         self.views.insert(
                             placement.panel.clone(),
@@ -122,13 +118,14 @@ impl CepViews {
                 show(view, Some((bounds, !placement.covered)));
             }
         }
+        closed
     }
 
     fn create(
         &self,
         window: &winit::window::Window,
         loaded: &Loaded,
-        page: &PageConstants,
+        pages: &crate::cep::PageInfo,
         [x, y, w, h]: [f64; 4],
         panel: &PanelId,
         wake: &Rc<dyn Fn()>,
@@ -142,6 +139,8 @@ impl CepViews {
             .map(url_path)
             .unwrap_or_default();
         let (inbox, panel, wake) = (self.inbox.clone(), panel.clone(), wake.clone());
+        let host = pages.host.clone();
+        let caller = panel.clone();
         let [r, g, b, _] = bae_ui::theme::color::PANEL.to_array();
         wry::WebViewBuilder::new()
             .with_bounds(wry::Rect {
@@ -149,9 +148,12 @@ impl CepViews {
                 size: wry::dpi::LogicalSize::new(w, h).into(),
             })
             .with_background_color((r, g, b, 255))
-            .with_initialization_script_for_main_only(bridge::bootstrap(page), true)
-            .with_custom_protocol(SCHEME.to_owned(), move |_, request| {
-                serve(&folder, &request)
+            .with_initialization_script_for_main_only(
+                bridge::bootstrap(&pages.constants(loaded)),
+                true,
+            )
+            .with_asynchronous_custom_protocol(SCHEME.to_owned(), move |_, request, responder| {
+                serve(&folder, &host, &caller, request, responder)
             })
             .with_ipc_handler(move |request: Request<String>| {
                 inbox
@@ -159,7 +161,7 @@ impl CepViews {
                     .push((panel.clone(), request.into_body()));
                 wake();
             })
-            .with_url(format!("{}/{main}", origin()))
+            .with_url(format!("{}/{main}", crate::cep::PAGE_ORIGIN))
             .build_as_child(window)
     }
 
@@ -244,14 +246,53 @@ fn show(view: &mut View, state: Option<([f64; 4], bool)>) {
         .or(view.shown.map(|(b, _)| (b, false)));
 }
 
-/// The bundle's file for a page request.
-fn serve(folder: &std::path::Path, request: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
-    match crate::cep::page_file(folder, request.uri().path()) {
-        Some((bytes, mime)) => Response::builder()
+/// A page request (on the UI thread): a synchronous call (`/__host/…`),
+/// else the bundle's file. The open and save dialogs are modal, so they are
+/// shown here; files, programs (`execSync` waits for its program) and page
+/// files are answered from a thread of their own, the UI goes on meanwhile.
+fn serve(
+    folder: &std::path::Path,
+    host: &Arc<crate::cep::HostCalls>,
+    panel: &PanelId,
+    request: Request<Vec<u8>>,
+    responder: wry::RequestAsyncResponder,
+) {
+    let path = request.uri().path().to_owned();
+    if path.starts_with("/__host/dialog/") {
+        responder.respond(answer(host, panel, &path, request.body()));
+        return;
+    }
+    let (folder, host, panel) = (folder.to_owned(), host.clone(), panel.clone());
+    std::thread::spawn(move || {
+        responder.respond(if path.starts_with("/__host/") {
+            answer(&host, &panel, &path, request.body())
+        } else {
+            match crate::cep::page_file(&folder, &path) {
+                Some((bytes, mime)) => Response::builder()
+                    .status(200)
+                    .header(CONTENT_TYPE, mime)
+                    .body(bytes),
+                None => Response::builder().status(404).body(Vec::new()),
+            }
+            .expect("a response from status, header and body")
+        });
+    });
+}
+
+/// The answer to synchronous call `path` (`/__host/<call>`).
+fn answer(
+    host: &crate::cep::HostCalls,
+    panel: &PanelId,
+    path: &str,
+    body: &[u8],
+) -> Response<Vec<u8>> {
+    let call = &path["/__host/".len()..];
+    match host.call(panel, call, body) {
+        Some(answer) => Response::builder()
             .status(200)
-            .header(CONTENT_TYPE, mime)
-            .body(Cow::Owned(bytes)),
-        None => Response::builder().status(404).body(Cow::Borrowed(&[][..])),
+            .header(CONTENT_TYPE, "application/json; charset=utf-8")
+            .body(answer.to_string().into_bytes()),
+        None => Response::builder().status(404).body(Vec::new()),
     }
     .expect("a response from status, header and body")
 }

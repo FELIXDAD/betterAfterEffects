@@ -25,7 +25,7 @@ key = "preset"
 type = "popup"
 name = "Filter"
 default = 1
-choices = ["Warming Filter (85)", "Warming Filter (LBA)", "Warming Filter (81)", "Cooling Filter (80)", "Cooling Filter (LBB)", "Cooling Filter (82)", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "Magenta", "Sepia", "Deep Red", "Deep Blue", "Deep Emerald", "Deep Yellow", "Underwater", "(-", "Custom"]
+choices = ["Warming Filter (85)", "Warming Filter (LBA)", "Warming Filter (81)", "Cooling Filter (80)", "Cooling Filter (LBB)", "Cooling Filter (82)", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue ", "Violet", "Magenta", "Sepia", "Deep Red", "Deep Blue", "Deep Emerald", "Deep Yellow", "Underwater", "(-", "Custom"]
 
 [[effect.param]]
 id = 2

@@ -220,6 +220,10 @@ pub struct EffectParams<'a> {
     pub layer_in: Time,
     /// Comp time after its last visible frame (the layer's out point).
     pub layer_out: Time,
+    /// The effect's layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The effect's layer is 3D.
+    pub layer_3d: bool,
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
@@ -253,6 +257,9 @@ pub struct EffectParams<'a> {
     pub shutter_angle: f64,
     /// Comp shutter phase in degrees (AE default −90).
     pub shutter_phase: f64,
+    /// The layer is motion blurred: its Motion Blur switch and the comp's
+    /// Enable Motion Blur are both on.
+    pub motion_blur: bool,
     /// Stable per effect instance (hash of the effect prim path): seeds random
     /// generators so noise does not change between frames or renders.
     pub seed: u64,
@@ -277,6 +284,8 @@ impl<'a> EffectParams<'a> {
             comp_time: Time::ZERO,
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
             mask_paths: &[],
             history: &[],
             layer_time_scale: 1.0,
@@ -290,6 +299,7 @@ impl<'a> EffectParams<'a> {
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
+            motion_blur: false,
             seed: h.finish(),
         }
     }

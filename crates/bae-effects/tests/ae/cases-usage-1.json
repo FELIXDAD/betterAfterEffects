@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {"name": "usage1_ds_soft0", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"4": 10, "5": 0}, "tolerance": 2, "mean": 0.054},
+    {"name": "usage1_ds_soft3", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"4": 6, "5": 3}, "tolerance": 2, "mean": 0.065},
+    {"name": "usage1_ds_soft20", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"4": 10, "5": 20}, "tolerance": 2, "mean": 0.072},
+    {"name": "usage1_ds_soft60", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"4": 4, "5": 60}, "tolerance": 2, "mean": 0.081},
+    {"name": "usage1_ds_frac", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"3": 200, "4": 5.5, "5": 2}, "tolerance": 2, "mean": 0.065},
+    {"name": "usage1_ds_dir45_op", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"2": 76.5, "3": 45, "4": 14, "5": 10}, "tolerance": 2, "mean": 0.053},
+    {"name": "usage1_ds_color", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"1": [1, 0.2, 0.1], "2": 200, "4": 8, "5": 6}, "tolerance": 2, "mean": 0.078},
+    {"name": "usage1_ds_only", "effect": "ADBE Drop Shadow", "input": "soft", "params": {"4": 8, "5": 12, "6": 1}, "tolerance": 2, "mean": 0.054},
+    {"name": "usage1_ds_line", "effect": "ADBE Drop Shadow", "input": "line", "params": {"4": 3, "5": 4}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ds_chart", "effect": "ADBE Drop Shadow", "input": "chart", "params": {"4": 10, "5": 15}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_50", "effect": "CS LineSweep", "input": "chart", "params": {"1": 50}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_dir45", "effect": "CS LineSweep", "input": "chart", "params": {"1": 30, "2": 45}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_thick", "effect": "CS LineSweep", "input": "chart", "params": {"1": 60, "3": 10, "4": 20}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_slant0", "effect": "CS LineSweep", "input": "chart", "params": {"1": 40, "4": 0}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_flip", "effect": "CS LineSweep", "input": "chart", "params": {"1": 70, "5": 1, "2": 120, "3": 200}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_soft", "effect": "CS LineSweep", "input": "soft", "params": {"1": 50, "2": 225}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_100", "effect": "CS LineSweep", "input": "chart", "params": {"1": 100}, "tolerance": 2, "mean": 0.02},
+    {"name": "usage1_ls_frac", "effect": "CS LineSweep", "input": "chart", "params": {"1": 33.3, "2": 17, "3": 37, "4": 73}, "tolerance": 2, "mean": 0.02}
+  ]
+}

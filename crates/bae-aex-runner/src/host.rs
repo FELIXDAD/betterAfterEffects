@@ -17,33 +17,13 @@ use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
-use bae_aex_host::ipc::{Depth, FrameTime, LayerTimes, Rect};
+use bae_aex_host::ipc::{Depth, FrameTime, LayerInfo, Rect};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
 use bae_aex_host::pipl::PluginDescriptor;
 use bae_aex_host::scan::ARCH;
-
-/// A callback the runner does not provide yet: says so and fails, instead
-/// of the plug-in calling a null pointer.
-macro_rules! missing {
-    ($($slot:ident).+) => {{
-        unsafe extern "C" fn stub() -> ae::PF_Err {
-            eprintln!(
-                "bae-aex-runner: callback not provided: {}",
-                stringify!($($slot).+)
-            );
-            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
-        }
-        // The target is the type of whichever slot the stub fills.
-        #[allow(clippy::missing_transmute_annotations)]
-        // SAFETY: every callback returns PF_Err in the return register and
-        // its arguments are the caller's to clean up; the stub reads none.
-        let slot = unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) };
-        Some(slot)
-    }};
-}
 
 /// What went wrong.
 #[derive(Debug)]
@@ -330,120 +310,6 @@ unsafe extern "C" fn util_dispose_world(
     unsafe { free_world(world) }
 }
 
-// ---------------------------------------------------------------- stubbed suites
-
-/// Suites AE always has whose functions the runner does not give yet:
-/// plug-ins get them, and every function says which one was called (its
-/// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 35] = [
-    b"AEGP Stream Suite\0",
-    b"AEGP Keyframe Suite\0",
-    b"AEGP Dynamic Stream Suite\0",
-    b"AEGP Comp Suite\0",
-    b"AEGP Utility Suite\0",
-    b"PF Color Settings Suite\0",
-    b"AEGP Effect Suite\0",
-    b"AEGP Layer Suite\0",
-    b"AEGP Item Suite\0",
-    b"AEGP Proj Suite\0",
-    b"AEGP Memory Suite\0",
-    b"AEGP Layer Mask Suite\0",
-    b"AEGP Mask Outline Suite\0",
-    b"AEGP Footage Suite\0",
-    b"AEGP Command Suite\0",
-    b"AEGP Register Suite\0",
-    b"AEGP Render Suite\0",
-    b"AEGP Render Options Suite\0",
-    b"AEGP Layer Render Options Suite\0",
-    b"AEGP World Suite\0",
-    b"AEGP Persistent Data Suite\0",
-    b"AEGP Collection Suite\0",
-    b"AEGP Math Suite\0",
-    b"AEGP Marker Suite\0",
-    b"AEGP Camera Suite\0",
-    b"AEGP Light Suite\0",
-    b"AEGP Text Document Suite\0",
-    b"AEGP Text Layer Suite\0",
-    b"AEGP Composite Suite\0",
-    b"AEGP Iterate Suite\0",
-    b"AEGP Sound Data Suite\0",
-    b"AEGP Hash Suite\0",
-    b"AEGP Compute Cache\0",
-    b"AEGP Item View Suite\0",
-    b"AEGP QueryXform Suite\0",
-];
-
-/// Where the Layer suite is in [`STUBBED_SUITES`].
-const LAYER_SUITE_STUBS: usize = 7;
-/// Where the Color Settings suite is in [`STUBBED_SUITES`].
-const COLOR_SETTINGS_STUBS: usize = 5;
-
-/// Function slots of a stubbed suite (more than any of them has).
-const STUB_SLOTS: usize = 96;
-
-type Stub = unsafe extern "C" fn() -> ae::PF_Err;
-
-unsafe extern "C" fn stub<const S: usize, const I: usize>() -> ae::PF_Err {
-    stub_called(S, I)
-}
-
-/// What every stub does (one copy, so each stub is only a jump here).
-#[inline(never)]
-fn stub_called(suite: usize, slot: usize) -> ae::PF_Err {
-    let name = STUBBED_SUITES[suite];
-    eprintln!(
-        "bae-aex-runner: callback not provided: {} #{slot}",
-        String::from_utf8_lossy(&name[..name.len() - 1])
-    );
-    ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
-}
-
-macro_rules! stub_table {
-    ($s:literal; $($i:literal)*) => {
-        [$(stub::<$s, $i> as Stub),*]
-    };
-}
-
-/// One table per stubbed suite; a table is laid out as a suite of function
-/// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 35] = [
-    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-];
-
 // ---------------------------------------------------------------- suites
 
 /// `kSPSuiteNotFoundError` ('S!Su'): no such suite.
@@ -460,9 +326,6 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite => Some((&raw const WORLD_SUITE).cast()),
         n if n == ae::kPFEffectUISuite => Some((&raw const EFFECT_UI_SUITE).cast()),
-        n if n == ae::kAEGPPFInterfaceSuite => Some((&raw const *PF_INTERFACE_SUITE).cast()),
-        n if n == ae::kAEGPLayerSuite => Some((&raw const *LAYER_SUITE).cast()),
-        n if n == ae::kAEGPColorSettingsSuite => Some((&raw const *COLOR_SETTINGS_SUITE).cast()),
         n if n == ae::kPFSampling8Suite => Some((&raw const SAMPLING8_SUITE).cast()),
         n if n == ae::kPFSampling16Suite => Some((&raw const SAMPLING16_SUITE).cast()),
         n if n == ae::kPFSamplingFloatSuite => Some((&raw const SAMPLING_FLOAT_SUITE).cast()),
@@ -474,12 +337,7 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFEffectSequenceDataSuite => Some((&raw const SEQUENCE_DATA_SUITE).cast()),
         _ => None,
     };
-    let found = found.or_else(|| {
-        STUBBED_SUITES
-            .iter()
-            .position(|n| *n == name)
-            .map(|i| (&raw const STUB_TABLES[i]).cast())
-    });
+    let found = found.or_else(|| crate::aegp::suite(name, version));
     match found {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
@@ -553,7 +411,7 @@ static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
 // ---------------------------------------------------------------- calls
 
 /// What a command collects through the host callbacks.
-struct Call {
+pub(crate) struct Call {
     /// Parameters added during PARAMS_SETUP.
     added: Vec<ae::PF_ParamDef>,
     /// Copies of the strings they point to, which plug-ins may free once
@@ -566,7 +424,7 @@ struct Call {
     /// The instance's sequence data.
     sequence: ae::PF_Handle,
     /// The frame being rendered.
-    frame: Option<FrameCall>,
+    pub(crate) frame: Option<FrameCall>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
 }
@@ -591,14 +449,14 @@ impl Default for Call {
 pub struct When {
     pub at: FrameTime,
     pub scale: f64,
-    pub layer: LayerTimes,
+    pub layer: LayerInfo,
     /// The working colour space is linear.
     pub linear: bool,
 }
 
 impl When {
     /// `seconds` of comp time in the frame's time scale.
-    fn time(&self, seconds: f64) -> ae::A_Time {
+    pub(crate) fn time(&self, seconds: f64) -> ae::A_Time {
         ae::A_Time {
             value: (seconds * f64::from(self.at.scale)).round() as ae::A_long,
             scale: self.at.scale as _,
@@ -607,10 +465,10 @@ impl When {
 }
 
 /// A frame being rendered: what the checkout callbacks hand out.
-struct FrameCall {
-    when: When,
+pub(crate) struct FrameCall {
+    pub(crate) when: When,
     /// Parameter definitions with the frame's values, the input layer first.
-    defs: Vec<ae::PF_ParamDef>,
+    pub(crate) defs: Vec<ae::PF_ParamDef>,
     input: ae::PF_EffectWorld,
     output: ae::PF_EffectWorld,
     /// SmartFX layer checkouts: their id, and whether it is the input layer
@@ -647,7 +505,7 @@ fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
 
 /// # Safety
 /// `effect_ref` is the `Call` the host passed in `in_data`.
-unsafe fn call<'a>(effect_ref: ae::PF_ProgPtr) -> &'a mut Call {
+pub(crate) unsafe fn call<'a>(effect_ref: ae::PF_ProgPtr) -> &'a mut Call {
     // SAFETY: we put a `*mut Call` there for the duration of the command.
     unsafe { &mut *effect_ref.cast::<Call>() }
 }
@@ -908,193 +766,6 @@ unsafe extern "C" fn const_sequence_data(
         None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
     }
 }
-
-/// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
-/// timing (there is a layer only while a frame renders).
-unsafe extern "C" fn effect_layer(
-    effect_ref: ae::PF_ProgPtr,
-    layer: *mut ae::AEGP_LayerH,
-) -> ae::A_Err {
-    // SAFETY: `effect_ref` is this command's `Call`; `layer` the plug-in's
-    // out handle.
-    let (frame, out) = unsafe { (call(effect_ref).frame.as_mut(), layer.as_mut()) };
-    match (frame, out) {
-        (Some(frame), Some(out)) => {
-            *out = (&raw mut frame.when).cast();
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// Layer time in comp time `seconds` of `when`'s layer, or comp time.
-fn layer_seconds(when: &When, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
-    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-        (seconds - when.layer.start) / when.layer.stretch
-    } else {
-        seconds
-    }
-}
-
-/// AEGP_GetLayerInPoint.
-unsafe extern "C" fn layer_in_point(
-    layer: ae::AEGP_LayerH,
-    mode: ae::AEGP_LTimeMode,
-    time: *mut ae::A_Time,
-) -> ae::A_Err {
-    // SAFETY: the layer handle is a `When` from `effect_layer`; `time` the
-    // plug-in's out time.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
-        (Some(when), Some(out)) => {
-            *out = when.time(layer_seconds(when, mode, when.layer.in_point));
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// AEGP_GetLayerDuration.
-unsafe extern "C" fn layer_duration(
-    layer: ae::AEGP_LayerH,
-    mode: ae::AEGP_LTimeMode,
-    time: *mut ae::A_Time,
-) -> ae::A_Err {
-    // SAFETY: as in `layer_in_point`.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
-        (Some(when), Some(out)) => {
-            let l = when.layer;
-            let span =
-                layer_seconds(when, mode, l.out_point) - layer_seconds(when, mode, l.in_point);
-            *out = when.time(span.abs());
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// AEGP_GetLayerParentComp: the comp, a handle to the same frame timing.
-unsafe extern "C" fn layer_parent_comp(
-    layer: ae::AEGP_LayerH,
-    comp: *mut ae::AEGP_CompH,
-) -> ae::A_Err {
-    // SAFETY: `comp` is the plug-in's out handle.
-    match (layer.is_null(), unsafe { comp.as_mut() }) {
-        (false, Some(out)) => {
-            *out = layer.cast();
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// The working colour space's approximate gamma: what a colour profile
-/// handle points to.
-static LINEAR_GAMMA: f32 = 1.0;
-static ENCODED_GAMMA: f32 = 2.2;
-
-/// AEGP_GetNewWorkingSpaceColorProfile: the comp's working space.
-unsafe extern "C" fn working_space_profile(
-    _: ae::AEGP_PluginID,
-    comp: ae::AEGP_CompH,
-    profile: *mut ae::AEGP_ColorProfileP,
-) -> ae::A_Err {
-    // SAFETY: the comp handle is a `When` from `layer_parent_comp`;
-    // `profile` is the plug-in's out handle.
-    match unsafe { (comp.cast::<When>().as_ref(), profile.as_mut()) } {
-        (Some(when), Some(out)) => {
-            let gamma = if when.linear {
-                &LINEAR_GAMMA
-            } else {
-                &ENCODED_GAMMA
-            };
-            *out = std::ptr::from_ref(gamma).cast_mut().cast();
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// AEGP_DisposeColorProfile: profiles are static.
-unsafe extern "C" fn dispose_profile(_: ae::AEGP_ColorProfileP) -> ae::A_Err {
-    ae::A_Err_NONE as ae::A_Err
-}
-
-/// AEGP_GetColorProfileApproximateGamma.
-unsafe extern "C" fn profile_gamma(
-    profile: ae::AEGP_ConstColorProfileP,
-    gamma: *mut ae::A_FpShort,
-) -> ae::A_Err {
-    // SAFETY: profiles point to a gamma; `gamma` is the plug-in's out value.
-    match unsafe { (profile.cast::<f32>().as_ref(), gamma.as_mut()) } {
-        (Some(g), Some(out)) => {
-            *out = *g;
-            ae::A_Err_NONE as ae::A_Err
-        }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// AEGP_IsOCIOColorManagementUsed: BAE does not use OCIO.
-unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -> ae::A_Err {
-    // SAFETY: `used` is the plug-in's out value.
-    match unsafe { used.as_mut() } {
-        Some(out) => {
-            *out = 0;
-            ae::A_Err_NONE as ae::A_Err
-        }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
-    }
-}
-
-/// The PF Color Settings suite: stubs, but for the functions given (slots
-/// of AEGP_ColorSettingsSuite5, the suite's version 6).
-static COLOR_SETTINGS_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| {
-        let mut table = STUB_TABLES[COLOR_SETTINGS_STUBS];
-        type Profile = unsafe extern "C" fn(
-            ae::AEGP_PluginID,
-            ae::AEGP_CompH,
-            *mut ae::AEGP_ColorProfileP,
-        ) -> ae::A_Err;
-        type Dispose = unsafe extern "C" fn(ae::AEGP_ColorProfileP) -> ae::A_Err;
-        type Gamma =
-            unsafe extern "C" fn(ae::AEGP_ConstColorProfileP, *mut ae::A_FpShort) -> ae::A_Err;
-        type Ocio = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::A_Boolean) -> ae::A_Err;
-        // SAFETY: each slot gets a function of that slot's signature.
-        unsafe {
-            table[3] = std::mem::transmute::<Profile, Stub>(working_space_profile);
-            table[7] = std::mem::transmute::<Dispose, Stub>(dispose_profile);
-            table[8] = std::mem::transmute::<Gamma, Stub>(profile_gamma);
-            table[11] = std::mem::transmute::<Ocio, Stub>(ocio_used);
-        }
-        table
-    });
-
-static PF_INTERFACE_SUITE: std::sync::LazyLock<ae::AEGP_PFInterfaceSuite1> =
-    std::sync::LazyLock::new(|| ae::AEGP_PFInterfaceSuite1 {
-        AEGP_GetEffectLayer: Some(effect_layer),
-        AEGP_GetNewEffectForEffect: missing!(PFInterfaceSuite.AEGP_GetNewEffectForEffect),
-        AEGP_ConvertEffectToCompTime: missing!(PFInterfaceSuite.AEGP_ConvertEffectToCompTime),
-        AEGP_GetEffectCamera: missing!(PFInterfaceSuite.AEGP_GetEffectCamera),
-        AEGP_GetEffectCameraMatrix: missing!(PFInterfaceSuite.AEGP_GetEffectCameraMatrix),
-    });
-
-/// The Layer suite: stubs, but for the functions given (their slots are
-/// the same in every version of AEGP_LayerSuite since 5).
-static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    let mut table = STUB_TABLES[LAYER_SUITE_STUBS];
-    type InPoint =
-        unsafe extern "C" fn(ae::AEGP_LayerH, ae::AEGP_LTimeMode, *mut ae::A_Time) -> ae::A_Err;
-    // SAFETY: a slot holds any function pointer the plug-in calls with the
-    // suite's signature for that slot; these two have those signatures.
-    unsafe {
-        type ParentComp = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_CompH) -> ae::A_Err;
-        table[6] = std::mem::transmute::<ParentComp, Stub>(layer_parent_comp);
-        table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
-        table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
-    }
-    table
-});
 
 unsafe extern "C" fn abort(_: ae::PF_ProgPtr) -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
@@ -1902,24 +1573,34 @@ unsafe extern "C" fn get_platform_data(
     let (Some((exe, res)), false) = (paths.as_ref(), data.is_null()) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
-    let path = match which as u32 {
-        x if x == ae::PF_PlatData_EXE_FILE_PATH_W as u32 => exe,
-        x if x == ae::PF_PlatData_RES_FILE_PATH_W as u32 => res,
+    let (path, wide) = match which as u32 {
+        // The application's main window: there is none.
+        x if x == ae::PF_PlatData_MAIN_WND as u32 => {
+            // SAFETY: the plug-in passes room for a window handle.
+            unsafe { data.cast::<*mut c_void>().write(std::ptr::null_mut()) };
+            return ae::PF_Err_NONE as ae::PF_Err;
+        }
+        x if x == ae::PF_PlatData_EXE_FILE_PATH_W as u32 => (exe, true),
+        x if x == ae::PF_PlatData_RES_FILE_PATH_W as u32 => (res, true),
+        x if x == ae::PF_PlatData_EXE_FILE_PATH_DEPRECATED as u32 => (exe, false),
+        x if x == ae::PF_PlatData_RES_FILE_PATH_DEPRECATED as u32 => (res, false),
         _ => {
             eprintln!("bae-aex-runner: platform data {which} is not provided");
             return ae::PF_Err_UNRECOGNIZED_PARAM_TYPE as ae::PF_Err;
         }
     };
-    // UTF-16, NUL-terminated, in the plug-in's buffer of AEFX_MAX_PATH
-    // units (260 on Windows, the smallest).
-    let units: Vec<u16> = path
-        .to_string_lossy()
-        .encode_utf16()
-        .take(259)
-        .chain(Some(0))
-        .collect();
-    // SAFETY: the plug-in passes a buffer of at least 260 UTF-16 units.
-    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), data.cast::<u16>(), units.len()) };
+    // NUL-terminated, in the plug-in's buffer of AEFX_MAX_PATH units (260
+    // on Windows, the smallest): UTF-16, or the bytes of the path.
+    let path = path.to_string_lossy();
+    if wide {
+        let units: Vec<u16> = path.encode_utf16().take(259).chain(Some(0)).collect();
+        // SAFETY: the plug-in passes a buffer of at least 260 UTF-16 units.
+        unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), data.cast::<u16>(), units.len()) };
+    } else {
+        let bytes: Vec<u8> = path.bytes().take(259).chain(Some(0)).collect();
+        // SAFETY: the plug-in passes a buffer of at least 260 bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), data.cast::<u8>(), bytes.len()) };
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -3099,47 +2780,6 @@ mod tests {
             free_world(&mut src);
             free_world(&mut dst);
         }
-    }
-
-    /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
-    /// to twice its length: AEGP's in point and duration in both modes.
-    #[test]
-    fn layer_times_answer_in_layer_and_comp_time() {
-        let mut when = When {
-            at: FrameTime {
-                time: 0,
-                step: 1,
-                scale: 30,
-            },
-            scale: 1.0,
-            layer: LayerTimes {
-                start: 1.0,
-                in_point: 2.0,
-                out_point: 5.0,
-                stretch: 2.0,
-            },
-            linear: false,
-        };
-        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
-        let ask = |f: unsafe extern "C" fn(
-            ae::AEGP_LayerH,
-            ae::AEGP_LTimeMode,
-            *mut ae::A_Time,
-        ) -> ae::A_Err,
-                   mode: u32| {
-            let mut t = ae::A_Time { value: 0, scale: 1 };
-            // SAFETY: `layer` is a live `When`; `t` an out time.
-            unsafe { f(layer, mode as ae::AEGP_LTimeMode, &mut t) };
-            (t.value, t.scale)
-        };
-        let (layer_time, comp_time) = (
-            ae::AEGP_LTimeMode_LayerTime as u32,
-            ae::AEGP_LTimeMode_CompTime as u32,
-        );
-        assert_eq!(ask(layer_in_point, layer_time), (15, 30));
-        assert_eq!(ask(layer_duration, layer_time), (45, 30));
-        assert_eq!(ask(layer_in_point, comp_time), (60, 30));
-        assert_eq!(ask(layer_duration, comp_time), (90, 30));
     }
 
     #[test]

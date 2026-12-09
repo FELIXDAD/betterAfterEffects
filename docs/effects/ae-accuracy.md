@@ -13,9 +13,9 @@
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 56 |
+| 有对照，一致（最大差 ≤ 2） | 57 |
 | 有对照，有偏差 | 53 |
-| 有实现，没对照过 | 180 |
+| 有实现，没对照过 | 179 |
 | BAE 没有 | 10 |
 
 ## 修复顺序
@@ -24,9 +24,9 @@
 
 | # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
 |---:|---|---|---:|---|---|
-| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 最大差 4 | 修到 ≤ 2，补用例（缩放、旋转、倾斜、快门角度） |
-| 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 2 组一致 | 补用例（柔化、距离、仅阴影） |
-| 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 没对照 | 对照 |
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
+| 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
+| 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
 | 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 最大差 42 | 修 |
 | 5 | Noise | `ADBE Noise2` | 432 (16) | 最大差 65 | 修（随机数要和 AE 一样） |
 | 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
@@ -363,7 +363,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Environment | `CC Environment` | Rust | 有实现，没对照 |
 | CC Sphere | `CC Sphere` | Rust | 有实现，没对照 |
 | CC Spotlight | `CC Spotlight` | Rust | 有实现，没对照 |
-| Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 2 组，最大差 1 / 平均差 0.12（一致） |
+| Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 12 组，最大差 1 / 平均差 0.12（一致） |
 | Radial Shadow | `ADBE Radial Shadow` | Rust | 有对照 12 组，最大差 10 / 平均差 1.09（有偏差） |
 
 ### Simulation
@@ -449,7 +449,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Image Wipe | `CC Image Wipe` | Rust | 有实现，没对照 |
 | CC Jaws | `CC Jaws` | 声明式（逐像素） | 有实现，没对照 |
 | CC Light Wipe | `CC Light Wipe` | 声明式（逐像素） | 有实现，没对照 |
-| CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 有实现，没对照 |
+| CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
 | CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 有实现，没对照 |
 | CC Scale Wipe | `CC Scale Wipe` | 声明式（计算） | 有实现，没对照 |
 | CC Twister | `CC Twister` | Rust | 有实现，没对照 |

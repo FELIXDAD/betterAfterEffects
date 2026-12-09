@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerTimes, Rect, Runner, RunnerError};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerInfo, Rect, Runner, RunnerError};
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
@@ -185,13 +185,15 @@ impl AexEffect {
     }
 
     /// Where the effect's layer is in its comp.
-    fn layer(params: &EffectParams<'_>) -> LayerTimes {
+    fn layer(params: &EffectParams<'_>) -> LayerInfo {
         let stretch = params.layer_time_scale;
-        LayerTimes {
+        LayerInfo {
             start: params.comp_time.as_seconds() - params.time.as_seconds() * stretch,
             in_point: params.layer_in.as_seconds(),
             out_point: params.layer_out.as_seconds(),
             stretch,
+            adjustment: params.layer_adjustment,
+            three_d: params.layer_3d,
         }
     }
 
