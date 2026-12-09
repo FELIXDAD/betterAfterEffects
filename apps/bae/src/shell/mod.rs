@@ -205,6 +205,8 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
+    /// An action from another thread (a script's `app.quit()`).
+    Invoke(Invocation),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -769,6 +771,12 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        if let Some(desktop) = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+        {
+            desktop.use_gpu(&gpu);
+        }
         #[cfg(windows)]
         crate::view_state::prepare_project_effects(&self.app, &self.document);
         if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
@@ -844,10 +852,23 @@ impl Shell {
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
         if self.smoke.is_none() {
-            self.app
-                .insert_resource(bae_ui::files::SharedFilePicker::new(
-                    dialogs::NativePicker::new(Some(window.clone())),
-                ));
+            let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
+                window.clone(),
+            )));
+            // Scripts' system dialogs in a session (a CEP page's `evalScript`).
+            if let Some(desktop) = self
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                desktop.use_file_picker(&picker);
+                // `app.quit()`: Quit as from the menu, unsaved changes asked about.
+                let proxy = std::sync::Mutex::new(self.proxy.clone());
+                desktop.use_quit(move || {
+                    let quit = Invocation::new(bae_ui::action::ids::QUIT);
+                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(quit));
+                });
+            }
+            self.app.insert_resource(picker);
         }
 
         // Placeholder composition until the renderer (workstream 04) publishes one.
@@ -2860,6 +2881,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Queued behind the edits the last frame produced (about_to_wait
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);
+            }
+            UserEvent::Invoke(inv) => {
+                self.pending.push(inv);
+                self.request_redraw();
             }
             UserEvent::DeviceLost => self.recover_device(event_loop),
             #[cfg(target_os = "macos")]

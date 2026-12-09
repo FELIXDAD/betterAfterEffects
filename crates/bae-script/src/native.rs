@@ -219,7 +219,7 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     let Bridge::Channel {
         requests,
         generation,
-        events: Some(events),
+        events,
         limit,
     } = bridge(vm)
     else {
@@ -227,6 +227,23 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
             ErrorKind::Error,
             "ScriptUI needs an interactive script host",
         );
+    };
+    // A session (a CEP page's `evalScript`) has no ScriptUI windows, but the
+    // system's file and folder dialogs open, as in AE: the thread waiting
+    // for the session shows them (`desktopDialog`).
+    let Some(events) = events else {
+        if tree["type"] != "application" {
+            return vm.throw(
+                ErrorKind::Error,
+                "ScriptUI windows are not available in this script session",
+            );
+        }
+        let args = serde_json::json!({ "op": tree["op"], "args": tree["args"] });
+        let answer = match call_host(vm, "desktopDialog", args) {
+            Ok(value) => serde_json::json!({ "value": value }),
+            Err(error) => serde_json::json!({ "error": error }),
+        };
+        return Ok(text(&answer.to_string()));
     };
     let event = if requests.send(Request::Display(tree)).is_ok() {
         events.recv().ok()
@@ -252,12 +269,13 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
             ..
         }
     );
+    let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
     e.vm.host = Some(Box::new(bridge));
     e.define_function("__host", 2, host_function);
     e.define_function("__hostValue", 2, host_value_function);
     e.define_function("__generation", 0, generation);
-    if interactive {
+    if channel {
         e.define_function("__uiWait", 1, ui_wait);
     }
     e.run_host(HOST_JS, "bae-host.js")

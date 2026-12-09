@@ -666,7 +666,7 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         &mut cx,
         std::slice::from_ref(&other),
         &source,
-        &preset.effects,
+        &preset.effects.clone().into(),
     );
     fx.exec_all(requests);
     assert_eq!(recent.names(), ["Blur 25"]);

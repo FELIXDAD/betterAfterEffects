@@ -157,12 +157,50 @@ impl bae_model::Command for ApplyEffect {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct PresetEffect {
     pub match_name: String,
+    /// The instance's name, when the preset renamed it (AE presets keep it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A pseudo effect's definition (it travels with its presets).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<EffectDef>,
     /// `param:<id>` → value.
     #[serde(default)]
     pub values: std::collections::BTreeMap<String, Value>,
     /// Keys relative to the playhead, in composition time.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub keys: std::collections::BTreeMap<String, Vec<(Time, Keyframe)>>,
+    /// `param:<id>` → expression.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub expressions: std::collections::BTreeMap<String, String>,
+    /// Point values (and keys) are fractions of the layer's size, as AE
+    /// stores them in its presets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relative_points: bool,
+}
+
+/// A layer property an animation preset sets (AE presets: Transform, …).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub struct PresetProperty {
+    /// The layer attribute (`transform:position`, `opacity` …).
+    pub attr: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+    /// Keys relative to the playhead, in composition time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<(Time, Keyframe)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
+}
+
+/// A Photoshop layer style an animation preset turns on (AE presets: Layer
+/// Styles ▸ Drop Shadow …), with the values it stores.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PresetStyle {
+    /// `dropShadow`, `outerGlow` … ([`bae_model::layer_styles::GROUPS`]).
+    pub style: String,
+    /// `param:<id>` → value.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: std::collections::BTreeMap<String, Value>,
 }
 
 /// Animation ▸ Apply Animation Preset (and double-click in Effects & Presets):
@@ -180,7 +218,14 @@ impl ApplyPreset {
 #[derive(Deserialize, JsonSchema)]
 pub struct ApplyPresetParams {
     pub layers: Vec<PrimPath>,
+    #[serde(default)]
     pub effects: Vec<PresetEffect>,
+    /// Layer properties the preset sets.
+    #[serde(default)]
+    pub properties: Vec<PresetProperty>,
+    /// Layer styles the preset turns on.
+    #[serde(default)]
+    pub styles: Vec<PresetStyle>,
     #[serde(default)]
     pub time: Time,
 }
@@ -190,7 +235,7 @@ impl bae_model::Command for ApplyPreset {
     type Output = EffectsOutput;
     const ID: &'static str = "effect.apply_preset";
     const TITLE: &'static str = "Apply Animation Preset";
-    const DESCRIPTION: &'static str = "Apply an animation preset (AE: Animation > Apply Animation Preset, Effects & Presets): add its effects with their stored parameter values to each layer, at the bottom of the stack. One undo step.";
+    const DESCRIPTION: &'static str = "Apply an animation preset (AE: Animation > Apply Animation Preset, Effects & Presets): add its effects with their stored parameter values, keys and expressions to each layer, at the bottom of the stack, and set the layer properties it stores. Keys start at `time`. One undo step.";
 
     fn run(
         &self,
@@ -200,14 +245,25 @@ impl bae_model::Command for ApplyPreset {
         if p.layers.is_empty() {
             return Err(fail("no layers given"));
         }
-        if p.effects.is_empty() {
-            return Err(fail("the preset has no effects"));
+        if p.effects.is_empty() && p.properties.is_empty() && p.styles.is_empty() {
+            return Err(fail("the preset has no effects, properties or styles"));
         }
-        let defs: Vec<_> = p
+        // A pseudo effect is defined by the preset when the app does not
+        // know it (AE's own effects never are).
+        let defs: Vec<Arc<EffectDef>> = p
             .effects
             .iter()
             .map(|e| {
                 find_def(&self.defs, &e.match_name)
+                    .or_else(|| {
+                        e.definition
+                            .clone()
+                            .filter(|d| {
+                                bae_model::effect::is_pseudo(&e.match_name)
+                                    && d.match_name == e.match_name
+                            })
+                            .map(Arc::new)
+                    })
                     .ok_or_else(|| fail(format!("unknown effect `{}`", e.match_name)))
             })
             .collect::<Result<_, _>>()?;
@@ -217,12 +273,48 @@ impl bae_model::Command for ApplyPreset {
             if !query::is_layer(tx.stage(), layer) {
                 return Err(fail(format!("{layer} is not a layer")));
             }
+            let size = layer_size(tx.stage(), layer).unwrap_or([1.0, 1.0]);
             for (e, def) in p.effects.iter().zip(&defs) {
                 // Named like any new instance (AE numbers repeats).
                 let effect = add_instance(tx, layer, def, None)?;
+                if let Some(name) = e.name.as_deref().filter(|n| *n != def.name) {
+                    let display = instance_name(tx.stage(), layer, name);
+                    set(tx, &effect, "name", Value::String(display))?;
+                }
+                if find_def(&self.defs, &e.match_name).is_none()
+                    && let Ok(json) = serde_json::to_string(def.as_ref())
+                {
+                    set(
+                        tx,
+                        &effect,
+                        bae_model::effect::DEFINITION_ATTR,
+                        Value::String(json),
+                    )?;
+                }
+                // AE's fractions of the layer's size, in pixels.
+                let place = |attr: &str, v: Value| -> Value {
+                    if !e.relative_points {
+                        return v;
+                    }
+                    let point = bae_model::effect::param_id(attr)
+                        .and_then(|id| def.param(id))
+                        .is_some_and(|d| {
+                            matches!(
+                                d.kind,
+                                bae_model::ParamKind::Point | bae_model::ParamKind::Point3d
+                            )
+                        });
+                    match v {
+                        Value::Vec2([x, y]) if point => Value::Vec2([x * size[0], y * size[1]]),
+                        Value::Vec3([x, y, z]) if point => {
+                            Value::Vec3([x * size[0], y * size[1], z])
+                        }
+                        v => v,
+                    }
+                };
                 for (attr, value) in &e.values {
                     if attr.starts_with("param:") {
-                        set(tx, &effect, attr, value.clone())?;
+                        set(tx, &effect, attr, place(attr, value.clone()))?;
                     }
                 }
                 for (attr, keys) in &e.keys {
@@ -232,15 +324,69 @@ impl bae_model::Command for ApplyPreset {
                     for (offset, keyframe) in keys {
                         let time =
                             query::to_key_time(tx.stage(), &effect, p.time.saturating_add(*offset));
+                        let mut keyframe = keyframe.clone();
+                        keyframe.value = place(attr, keyframe.value);
                         tx.apply(Op::SetKeyframe {
                             path: effect.clone(),
                             attr: attr.clone(),
                             time,
-                            keyframe: keyframe.clone(),
+                            keyframe,
                         })?;
                     }
                 }
+                for (attr, source) in &e.expressions {
+                    if bae_model::effect::param_id(attr).is_none() {
+                        return Err(fail(
+                            "expected an effect parameter for the preset expressions",
+                        ));
+                    }
+                    tx.apply(Op::SetExpression {
+                        path: effect.clone(),
+                        attr: attr.clone(),
+                        expression: Some(bae_model::Expression::new(source.clone())),
+                    })?;
+                }
                 out.push(effect);
+            }
+            for property in &p.properties {
+                if let Some(value) = &property.value {
+                    set(tx, layer, &property.attr, value.clone())?;
+                }
+                if !property.keys.is_empty() {
+                    crate::util::check_animatable(tx.stage(), layer, &property.attr)?;
+                }
+                for (offset, keyframe) in &property.keys {
+                    let time =
+                        query::to_key_time(tx.stage(), layer, p.time.saturating_add(*offset));
+                    tx.apply(Op::SetKeyframe {
+                        path: layer.clone(),
+                        attr: property.attr.clone(),
+                        time,
+                        keyframe: keyframe.clone(),
+                    })?;
+                }
+                if let Some(source) = &property.expression {
+                    tx.apply(Op::SetExpression {
+                        path: layer.clone(),
+                        attr: property.attr.clone(),
+                        expression: Some(bae_model::Expression::new(source.clone())),
+                    })?;
+                }
+            }
+            for style in &p.styles {
+                crate::layer_styles::EditStyles.run(
+                    tx,
+                    crate::layer_styles::Params {
+                        layers: vec![layer.clone()],
+                        operation: crate::layer_styles::Operation::Add {
+                            style: style.style.clone(),
+                        },
+                    },
+                )?;
+                let prim = child(layer, bae_model::layer_styles::PRIM)?;
+                for (attr, value) in &style.values {
+                    set(tx, &prim, attr, value.clone())?;
+                }
             }
         }
         Ok(EffectsOutput { effects: out })
@@ -260,20 +406,7 @@ pub fn instance_default(
     if space == PointDefaultSpace::Pixels {
         return param.default.clone();
     }
-    let size = || -> Option<[f64; 2]> {
-        let source_size = stage
-            .prim(layer)
-            .and_then(|v| {
-                crate::layer::source_size_and_duration(stage, v.value("source")?.as_prim_ref()?)
-            })
-            .map(|(size, _)| size)
-            .filter(|[w, h]| *w > 0. && *h > 0.);
-        source_size.or_else(|| {
-            let comp = query::comp_info(stage, &query::owning_comp(stage, layer)?)?;
-            Some([f64::from(comp.width), f64::from(comp.height)])
-        })
-    };
-    match (&param.default, size()) {
+    match (&param.default, layer_size(stage, layer)) {
         (Some(Value::Vec2(xy)), Some(s)) => Some(Value::Vec2(space.layer_pixels(*xy, s))),
         (Some(Value::Vec3([x, y, z])), Some(s)) if space == PointDefaultSpace::LayerFraction => {
             let [x, y] = space.layer_pixels([*x, *y], s);
@@ -281,6 +414,21 @@ pub fn instance_default(
         }
         _ => param.default.clone(),
     }
+}
+
+/// A layer's size for effect points: its source's, else the comp's.
+fn layer_size(stage: &Stage, layer: &PrimPath) -> Option<[f64; 2]> {
+    let source_size = stage
+        .prim(layer)
+        .and_then(|v| {
+            crate::layer::source_size_and_duration(stage, v.value("source")?.as_prim_ref()?)
+        })
+        .map(|(size, _)| size)
+        .filter(|[w, h]| *w > 0. && *h > 0.);
+    source_size.or_else(|| {
+        let comp = query::comp_info(stage, &query::owning_comp(stage, layer)?)?;
+        Some([f64::from(comp.width), f64::from(comp.height)])
+    })
 }
 
 pub(crate) fn add_instance(
