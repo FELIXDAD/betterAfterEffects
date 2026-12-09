@@ -2210,6 +2210,7 @@ impl Shell {
             #[cfg(not(target_os = "macos"))]
             let text_focus = view.egui_ctx.text_edit_focused();
             menu.sync(workspace.keymap(), &cx, text_focus);
+            menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);

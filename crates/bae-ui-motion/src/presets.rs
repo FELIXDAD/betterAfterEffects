@@ -5,6 +5,7 @@
 //! undo step (`effect.apply_preset`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -233,8 +234,9 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
                 if let (Some(first), false) = (first, keys.is_empty()) {
                     let keys = keys.into_iter().map(|(t, k)| (t - first, k)).collect();
                     preset.keys.insert(a, keys);
-                } else if let Some(v) = query::sample_attr(stage, e, &a, query::to_key_time(stage, e, t))
-                    .or_else(|| query::static_value(&view, &a))
+                } else if let Some(v) =
+                    query::sample_attr(stage, e, &a, query::to_key_time(stage, e, t))
+                        .or_else(|| query::static_value(&view, &a))
                 {
                     preset.values.insert(a, v);
                 }
@@ -306,6 +308,133 @@ pub(crate) fn read(path: &Path) -> Option<Preset> {
     serde_json::from_str(&text).ok()
 }
 
+/// Where an applied preset came from: its file, or BAE's built-in preset of
+/// that name. Animation ▸ Recent Animation Presets applies it again (a file is
+/// read again, as AE does).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresetSource {
+    File(PathBuf),
+    Builtin(String),
+}
+
+impl PresetSource {
+    /// Its menu name: the file's name without the extension (AE), a built-in
+    /// preset's name in the UI language.
+    pub fn name(&self) -> String {
+        match self {
+            Self::File(path) => path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            Self::Builtin(name) => tr(name).to_owned(),
+        }
+    }
+
+    fn effects(&self) -> Option<Vec<PresetEffect>> {
+        match self {
+            Self::File(path) => read(path).map(|p| p.effects),
+            Self::Builtin(name) => builtins::LIBRARY
+                .iter()
+                .find(|r| r.name == name)
+                .map(|r| vec![r.build()]),
+        }
+    }
+}
+
+/// How many presets Animation ▸ Recent Animation Presets lists (AE 26.2:
+/// "Number of Favorite Menu Entries" = 20).
+const RECENT_KEPT: usize = 20;
+
+/// The presets applied last, newest first, kept across sessions as AE keeps
+/// them in its preferences.
+pub struct RecentPresets {
+    file: PathBuf,
+    list: Mutex<Vec<PresetSource>>,
+    generation: AtomicU64,
+}
+
+impl RecentPresets {
+    fn note(&self, source: &PresetSource) {
+        let mut list = self.list.lock().unwrap();
+        list.retain(|s| s != source);
+        list.insert(0, source.clone());
+        list.truncate(RECENT_KEPT);
+        let written = self
+            .file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&self.file, serde_json::to_vec(&*list)?));
+        if let Err(error) = written {
+            tracing::debug!("recent presets: {error}");
+        }
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn get(&self, index: usize) -> Option<PresetSource> {
+        self.list.lock().unwrap().get(index).cloned()
+    }
+
+    /// Bumped by every change (the menu bar refreshes the submenu then).
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    /// The submenu's items, newest first.
+    pub fn names(&self) -> Vec<String> {
+        self.list
+            .lock()
+            .unwrap()
+            .iter()
+            .map(PresetSource::name)
+            .collect()
+    }
+}
+
+impl RecentPresets {
+    /// The list saved in `file` (leaving out files that are gone).
+    pub(crate) fn load(file: PathBuf) -> Self {
+        let list: Vec<PresetSource> = std::fs::read(&file)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
+        let list = list
+            .into_iter()
+            .filter(|s| !matches!(s, PresetSource::File(path) if !path.exists()))
+            .collect();
+        Self {
+            file,
+            list: Mutex::new(list),
+            generation: AtomicU64::new(0),
+        }
+    }
+}
+
+/// Loads the recent presets saved in `file` (shell start-up).
+pub fn register_recent_presets(app: &mut bae_app::App, file: PathBuf) {
+    app.insert_resource(Arc::new(RecentPresets::load(file)));
+}
+
+/// Animation ▸ Recent Animation Presets' item `index` (0, the newest, is
+/// Cmd+Opt+Shift+F: Apply Recently Used Animation Preset) on `layers`.
+pub(crate) fn apply_recent(cx: &mut PanelContext<'_>, layers: &[PrimPath], index: usize) {
+    let Some(source) = cx
+        .resources
+        .get::<Arc<RecentPresets>>()
+        .and_then(|r| r.get(index))
+    else {
+        return;
+    };
+    match source.effects() {
+        Some(effects) => apply_to_layers(cx, layers, &source, &effects),
+        None => crate::dialogs::alert(
+            cx,
+            tr("Apply Animation Preset"),
+            tr("The file is not an animation preset.").to_owned(),
+        ),
+    }
+}
+
 /// Applies the preset at `path` to the selected layers.
 pub(crate) fn apply_file(cx: &mut PanelContext<'_>, session: &SharedSession, path: &Path) {
     let layers = session.lock().selected_layers.clone();
@@ -313,7 +442,12 @@ pub(crate) fn apply_file(cx: &mut PanelContext<'_>, session: &SharedSession, pat
         return;
     }
     match read(path) {
-        Some(p) => apply_to_layers(cx, &layers, &p.effects),
+        Some(p) => apply_to_layers(
+            cx,
+            &layers,
+            &PresetSource::File(path.to_owned()),
+            &p.effects,
+        ),
         None => crate::dialogs::alert(
             cx,
             tr("Apply Animation Preset"),
@@ -325,17 +459,20 @@ pub(crate) fn apply_file(cx: &mut PanelContext<'_>, session: &SharedSession, pat
 pub(crate) fn apply_to_layers(
     cx: &mut PanelContext<'_>,
     layers: &[PrimPath],
+    source: &PresetSource,
     effects: &[PresetEffect],
 ) {
     if layers.is_empty() {
         return;
+    }
+    if let Some(recent) = cx.resources.get::<Arc<RecentPresets>>() {
+        recent.note(source);
     }
     // AE selects the layers it goes on (a drop's target too).
     let time = {
         let session = crate::common::session(cx.resources);
         let mut s = session.lock();
         s.selected_layers = layers.to_vec();
-        s.last_preset = Some(effects.to_vec());
         s.active_time()
     };
     cx.invoke_with(
@@ -415,5 +552,26 @@ mod tests {
         let back = read(&path).unwrap();
         assert_eq!(back.effects[0].match_name, "ADBE Gaussian Blur 2");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    /// AE 26.2: newest first, a preset applied again moves to the top, 20 kept.
+    #[test]
+    fn recent_presets_are_newest_first_once_each_twenty_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let recent = RecentPresets::load(dir.path().join("recent.json"));
+        let builtin = |n: usize| PresetSource::Builtin(format!("Preset {n}"));
+        for n in 0..25 {
+            recent.note(&builtin(n));
+        }
+        recent.note(&builtin(10));
+        let names = recent.names();
+        assert_eq!(names.len(), RECENT_KEPT);
+        assert_eq!(names[..3], ["Preset 10", "Preset 24", "Preset 23"]);
+        assert_eq!(names.iter().filter(|n| *n == "Preset 10").count(), 1);
     }
 }

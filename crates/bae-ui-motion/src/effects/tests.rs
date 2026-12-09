@@ -642,8 +642,15 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
     );
-    // Applied from Effects & Presets, then Cmd+Opt+Shift+F on a third
-    // layer: the same preset again.
+    // Applied from a preset file, then Cmd+Opt+Shift+F on a third layer:
+    // the same preset again (AE: Apply Recently Used Animation Preset), and
+    // Animation ▸ Recent Animation Presets lists it by name, kept on disk.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Blur 25.baepreset");
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let recent_file = dir.path().join("recent-presets.json");
+    let recent = std::sync::Arc::new(crate::presets::RecentPresets::load(recent_file.clone()));
+    fx.resources.insert(recent.clone());
     let mut requests = PanelRequests::default();
     let id = PanelId::new("effects");
     let mut cx = PanelContext::new(
@@ -654,8 +661,15 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         &fx.resources,
         &mut requests,
     );
-    crate::presets::apply_to_layers(&mut cx, std::slice::from_ref(&other), &preset.effects);
+    let source = crate::presets::PresetSource::File(file.clone());
+    crate::presets::apply_to_layers(
+        &mut cx,
+        std::slice::from_ref(&other),
+        &source,
+        &preset.effects,
+    );
     fx.exec_all(requests);
+    assert_eq!(recent.names(), ["Blur 25"]);
     let third = fx.run("layer.create", json!({"comp": comp, "kind": "solid"}));
     let third = PrimPath::new(third["path"].as_str().unwrap()).unwrap();
     let session = fx.resources.get::<SharedSession>().unwrap().clone();
@@ -668,6 +682,10 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
     assert_eq!(
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
+    );
+    assert_eq!(
+        crate::presets::RecentPresets::load(recent_file).names(),
+        ["Blur 25"]
     );
 }
 
@@ -1511,9 +1529,24 @@ fn animation_presets_keep_their_keyframes_from_the_current_time() {
             json!({"path": blur, "attr": attr, "animated": true, "time": secs(t)}),
         );
     }
-    key(&mut fx, "param:0001", 1.0, json!({"type": "float", "value": 10.0}));
-    key(&mut fx, "param:0001", 2.0, json!({"type": "float", "value": 20.0}));
-    key(&mut fx, "param:0002", 1.5, json!({"type": "int", "value": 2}));
+    key(
+        &mut fx,
+        "param:0001",
+        1.0,
+        json!({"type": "float", "value": 10.0}),
+    );
+    key(
+        &mut fx,
+        "param:0001",
+        2.0,
+        json!({"type": "float", "value": 20.0}),
+    );
+    key(
+        &mut fx,
+        "param:0002",
+        1.5,
+        json!({"type": "int", "value": 2}),
+    );
     let preset = crate::presets::preset_of(&fx.stage, std::slice::from_ref(&blur), secs(0.5));
     let other = fx.solid();
     let out = fx.run(

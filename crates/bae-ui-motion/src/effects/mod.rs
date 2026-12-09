@@ -291,7 +291,10 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
 #[derive(Clone, Debug)]
 pub(crate) enum EffectDrag {
     Effect(String),
-    Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+    Preset(
+        crate::presets::PresetSource,
+        std::sync::Arc<[bae_motion::effect::PresetEffect]>,
+    ),
     /// Effect instances, in stack order: reordered within their layer, copied
     /// onto another (AE).
     Existing(std::sync::Arc<[PrimPath]>),
@@ -303,7 +306,9 @@ impl EffectDrag {
     pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
         match self {
             EffectDrag::Effect(m) => apply(cx, layers, m),
-            EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+            EffectDrag::Preset(source, effects) => {
+                crate::presets::apply_to_layers(cx, layers, source, effects)
+            }
             EffectDrag::Existing(effects) => {
                 let own: Vec<PrimPath> = effects
                     .iter()
@@ -532,10 +537,12 @@ impl ActionHandler for EffectActions {
                 true
             }
             LAST_PRESET => {
-                let last = common::session(cx.resources).lock().last_preset.clone();
-                if let Some(effects) = last {
-                    crate::presets::apply_to_layers(cx, &layers, &effects);
-                }
+                let index = inv
+                    .params
+                    .get("index")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                crate::presets::apply_recent(cx, &layers, index as usize);
                 true
             }
             REMOVE_ALL => {

@@ -545,9 +545,6 @@ pub struct Session {
     effect_lead: Option<PrimPath>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
-    /// The effects of the last applied animation preset (Apply Recently
-    /// Used Animation Preset).
-    pub(crate) last_preset: Option<Vec<bae_motion::effect::PresetEffect>>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
