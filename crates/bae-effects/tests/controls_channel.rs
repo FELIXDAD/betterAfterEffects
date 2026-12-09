@@ -194,7 +194,9 @@ fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
     assert!(spread[3] > 0.1 && spread[3] < 0.5);
     assert!((spread[0] - spread[3]).abs() < 1e-6);
     assert!((spread[1] - 0.5 * spread[3]).abs() < 1e-6);
-    assert!(out.get(1, 2)[3] < 0.01);
+    // AE 26.2 at 0.5: about 3 of 255 two pixels out from a hard edge, less
+    // from a one-pixel line.
+    assert!(out.get(1, 2)[3] < 0.015, "{:?}", out.get(1, 2));
     let matte = run(&gpu, F32, fx, vec![(1, Value::Int(2))], &input, r, 1.0);
     assert_eq!(matte.get(3, 2), [1.0; 4]);
     assert_eq!(matte.get(2, 2), [0.0, 0.0, 0.0, 1.0]);
