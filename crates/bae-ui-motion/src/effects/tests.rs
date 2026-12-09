@@ -642,6 +642,33 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
     );
+    // Applied from Effects & Presets, then Cmd+Opt+Shift+F on a third
+    // layer: the same preset again.
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects & Presets",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    crate::presets::apply_to_layers(&mut cx, std::slice::from_ref(&other), &preset.effects);
+    fx.exec_all(requests);
+    let third = fx.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+    let third = PrimPath::new(third["path"].as_str().unwrap()).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().selected_layers = vec![third.clone()];
+    let r = fx.handle(Invocation::new(LAST_PRESET));
+    fx.exec_all(r);
+    let applied = bae_motion::effect::effects_of(&fx.stage, &third);
+    assert_eq!(applied.len(), 1, "one effect on the third layer");
+    let v = fx.stage.prim(&applied[0]).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, "param:1"),
+        Some(Value::Float(25.0))
+    );
 }
 
 /// The text and enabled state users get from the actual panel menu.
@@ -707,6 +734,18 @@ fn panel_menus_match_chinese_and_selection() {
         "effect.apply",
         json!({"layers":[layer],"match_name":"ADBE Gaussian Blur 2"}),
     );
+    // AE 26.2: Save Animation Preset needs selected properties of one layer.
+    let save = |fx: &Fx, browser: &mut browser::EffectsPanel| menu_states(fx, browser)[0].1;
+    assert!(!save(&fx, &mut browser), "the layer alone");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let other = fx.solid();
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let tint = fx.apply(&other, "ADBE Tint");
+    session
+        .lock()
+        .select_effects([blur.clone(), vec![tint]].concat());
+    assert!(!save(&fx, &mut browser), "effects of two layers");
+    session.lock().select_effects(blur);
     let before = menu_states(&fx, &mut browser);
     let expected = [
         ("保存动画预设...", true, false),
@@ -1352,4 +1391,100 @@ fn arrange_moves_the_selected_effects() {
         1,
         "the layer did not move"
     );
+}
+
+/// AE 26.2: Cmd+` opens the selected effects with all their groups and
+/// slider rows when the top one is closed, and otherwise closes them all;
+/// Cmd-clicking a group's twirl does the same for the group.
+#[test]
+fn cmd_grave_and_cmd_click_twirl_everything_under_them() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let sh = fx.apply(&layer, "ADBE ShadowHighlight");
+    let invert = fx.apply(&layer, "ADBE Invert");
+    let reg = registries(&fx.resources).unwrap();
+    let sh_def = reg.def("ADBE ShadowHighlight").unwrap();
+    let invert_def = reg.def("ADBE Invert").unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![sh.clone(), invert.clone()]);
+    let mut panel = crate::EffectControlsPanel::default();
+    let twirl = |panel: &mut crate::EffectControlsPanel| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let twirl = Invocation::new(crate::actions::ids::TWIRL);
+        assert!(panel.on_action(&twirl, &mut cx));
+    };
+    let param = |def: &bae_model::EffectDef, id| def.param(id).unwrap().clone();
+    let row = |panel: &crate::EffectControlsPanel, e, def: &bae_model::EffectDef, id| {
+        panel.controls.row_open(e, def, &param(def, id))
+    };
+    let more_options = param(&sh_def, 6);
+    // Shadow/Highlight is open with its rows closed: everything closes.
+    twirl(&mut panel);
+    assert!(!panel.controls.is_open(&sh) && !panel.controls.is_open(&invert));
+    // Closed: the effects open with their groups and slider rows.
+    twirl(&mut panel);
+    assert!(panel.controls.is_open(&sh) && panel.controls.is_open(&invert));
+    assert!(panel.controls.group_open(&sh, &more_options));
+    for id in [2, 7, 14, 16] {
+        assert!(row(&panel, &sh, &sh_def, id), "Shadow/Highlight {id}");
+    }
+    assert!(row(&panel, &invert, &invert_def, 2));
+    // Cmd-click on More Options: it and its sliders close, the rest stays.
+    let index = sh_def.params.iter().position(|p| p.id == 6).unwrap();
+    panel.controls.twirl_group(&sh, &sh_def, index, false);
+    assert!(!panel.controls.group_open(&sh, &more_options));
+    assert!(!row(&panel, &sh, &sh_def, 7) && !row(&panel, &sh, &sh_def, 14));
+    assert!(row(&panel, &sh, &sh_def, 2) && row(&panel, &sh, &sh_def, 16));
+}
+
+/// A Dropdown Menu Control shows its own items (`menu_items`, written by
+/// scripts' setPropertyParameters and the .aep reader) instead of the
+/// definition's Item 1–3.
+#[test]
+fn a_dropdown_control_shows_its_own_items() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let dropdown = fx.apply(&layer, "ADBE Dropdown Control");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    assert!(drawn_texts(&fx, &mut panel).iter().any(|t| t == "Item 1"));
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "menu_items",
+               "value": {"type": "string", "value": r#"["Small","(-","Large"]"#}}),
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "param:0001", "value": {"type": "int", "value": 3}}),
+    );
+    fx.frame("effect_controls", &mut panel);
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Item 3"), "{texts:?}");
+    // The Timeline's Menu row: the same dropdown.
+    let comp = bae_motion::query::owning_comp(&fx.stage, &layer).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().open_comp(&comp);
+    let mut timeline = crate::timeline::TimelinePanel::default();
+    for row in [
+        layer.to_string(),
+        format!("{layer}#effects"),
+        format!("{layer}#{dropdown}"),
+    ] {
+        timeline.expanded.insert(row);
+    }
+    fx.frame("timeline", &mut timeline);
+    let texts = drawn_texts(&fx, &mut timeline);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
 }

@@ -293,7 +293,7 @@ impl Panel for EffectsPanel {
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
-        let can_save = !crate::presets::effects_to_save(cx.stage, &session).is_empty();
+        let can_save = !crate::presets::effects_to_save(&session).is_empty();
         if ui
             .add_enabled(can_save, egui::Button::new(save_preset_title()))
             .clicked()

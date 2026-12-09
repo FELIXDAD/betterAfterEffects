@@ -1283,6 +1283,28 @@ impl TimelinePanel {
             let style_edit = crate::layer_styles::edit(&mut child, id, path, attr, &value);
             let edit = if let Some(edit) = style_edit {
                 edit
+            } else if let Some(items) = crate::effects::popup_of(stage, path, attr) {
+                // An effect's popup: AE's dropdown here too, its value the
+                // 1-based item.
+                let cur = value.as_f64().map_or(1, |n| n.round() as usize);
+                let shown = items.get(cur.saturating_sub(1)).map_or("", String::as_str);
+                let menu: Vec<Option<&str>> = items
+                    .iter()
+                    .map(|i| (!i.starts_with("(-")).then_some(i.as_str()))
+                    .collect();
+                match widgets::menu_dropdown(
+                    &mut child,
+                    id.with("fx_popup"),
+                    shown,
+                    &menu,
+                    160.0,
+                    &prop_name,
+                ) {
+                    Some(i) if i + 1 != cur => {
+                        common::Edit::Commit(bae_model::Value::Int(i as i64 + 1))
+                    }
+                    _ => common::Edit::None,
+                }
             } else if let Some(choices) = common::int_choices(attr) {
                 // AE's dropdowns stored as numbers (Off / On / Only, Iris
                 // Shape); older projects stored the shadow switches as booleans.

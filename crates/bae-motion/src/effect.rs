@@ -370,7 +370,7 @@ impl bae_model::Command for RemoveAllEffects {
     type Params = RemoveAllEffectsParams;
     type Output = ();
     const ID: &'static str = "effect.remove_all";
-    const TITLE: &'static str = "Remove All";
+    const TITLE: &'static str = "Remove All Effects";
     const DESCRIPTION: &'static str =
         "Delete every effect of the layers (AE: Effect > Remove All).";
 
