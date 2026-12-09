@@ -472,7 +472,6 @@ impl<'a> MockPass<'a> {
                     name: crate::input::item_name(&src),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
-                    exr_root_rgba: bae_model::asset::exr_root_rgba(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),

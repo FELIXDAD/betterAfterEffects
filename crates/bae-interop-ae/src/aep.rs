@@ -668,16 +668,6 @@ impl<'a> Reader<'a> {
                         };
                         set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
-                            if std::path::Path::new(&file.path)
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
-                            {
-                                set(
-                                    &mut t.spec,
-                                    bae_model::asset::EXR_ROOT_RGBA,
-                                    Value::Bool(true),
-                                );
-                            }
                             set(
                                 &mut t.spec,
                                 "file:original",
