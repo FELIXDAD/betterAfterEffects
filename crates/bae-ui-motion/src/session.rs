@@ -61,6 +61,22 @@ pub fn group_prim(id: &str) -> Option<PrimPath> {
         .flatten()
 }
 
+/// The Timeline's id of a layer content group (shape item, mask, effect,
+/// text animator or selector): [`group_prim`]'s inverse.
+pub fn group_id(prim: &PrimPath) -> Option<String> {
+    let parent = prim.parent()?;
+    if parent.name() == "animators" {
+        return Some(format!("{prim}#animator"));
+    }
+    if parent.parent().is_some_and(|p| p.name() == "animators") {
+        return Some(format!("{prim}#selector"));
+    }
+    let layer = prim
+        .ancestors()
+        .find(|a| a.parent().is_some_and(|p| p.name() == "layers"))?;
+    Some(format!("{layer}#{prim}"))
+}
+
 /// A property's key in [`Session::hidden_rows`].
 pub(crate) fn hidden_prop_key(path: &PrimPath, attr: &str) -> String {
     format!("{path}\u{1f}{attr}")

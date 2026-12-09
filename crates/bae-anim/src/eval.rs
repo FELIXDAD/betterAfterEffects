@@ -181,6 +181,15 @@ fn default_of(prim_type: Option<&PrimType>, attr: &str) -> Option<Value> {
     schema::default_value(prim_type?, attr)
 }
 
+/// An Expression Selector's Amount as its three components (one number in
+/// projects from before the 3D Amount).
+fn amount3(v: &Value) -> Option<[f64; 3]> {
+    match v {
+        Value::Vec3(a) => Some(*a),
+        v => v.as_f64().map(|a| [a; 3]),
+    }
+}
+
 pub(crate) fn num(v: &Value) -> f64 {
     match v {
         Value::Float(x) => *x,
@@ -1417,7 +1426,14 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
                 Some("wiggly") => live = true,
                 Some("expression") => {
                     live = true;
-                    if let Some(i) = s.attrs.iter().position(|(n, _)| n == "amount")
+                    // `amount` carries it in projects from before the 3D Amount.
+                    let expression = |s: &CompiledPrim, attr: &str| {
+                        s.attrs
+                            .iter()
+                            .position(|(n, p)| n == attr && matches!(p, Prop::Expr(_)))
+                    };
+                    if let Some(i) =
+                        expression(s, "expression_amount").or_else(|| expression(s, "amount"))
                         && let (_, Prop::Expr(e)) = s.attrs.remove(i)
                     {
                         s.selector_expr = Some(e);
@@ -1484,8 +1500,11 @@ fn finish_selectors(
                                     count,
                                     v.map(|x| x * 100.0),
                                 ),
-                                (Some(e), None) => e.base.sample(cx).as_f64().map(|a| [a; 3]),
-                                (None, _) => s.f64("amount").map(|a| [a; 3]),
+                                (Some(e), None) => amount3(&e.base.sample(cx)),
+                                (None, _) => s
+                                    .get("expression_amount")
+                                    .and_then(amount3)
+                                    .or_else(|| s.f64("amount").map(|a| [a; 3])),
                             }
                             .unwrap_or([100.0; 3]);
                             values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));

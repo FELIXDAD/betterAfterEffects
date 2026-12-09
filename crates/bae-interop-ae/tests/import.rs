@@ -324,6 +324,65 @@ fn mock_project_reports_missing_footage_and_unknown_effects() {
     assert_eq!(again.folder.as_str(), "/demo_aep_2");
 }
 
+/// A pseudo effect that brings its definition (from the project or preset)
+/// imports as an effect BAE knows: values typed by it, nothing reported.
+#[test]
+fn pseudo_effects_import_with_the_definition_they_carry() {
+    let dir = tempdir();
+    let doc_path = dir.join("demo.bae-interchange.json");
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    let def = EffectDef {
+        match_name: "Pseudo/my_ctrl".into(),
+        name: "My Controls".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(1, "Enabled", ParamKind::Checkbox),
+            param(2, "Path", ParamKind::Path),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    fn walk(v: &mut serde_json::Value, json: &str) -> bool {
+        match v {
+            serde_json::Value::Object(m) => {
+                if m.get("name").and_then(|n| n.as_str()) == Some("My_Controls") {
+                    m["attrs"]["definition"] =
+                        serde_json::json!({"value": {"type": "string", "value": json}});
+                    return true;
+                }
+                m.values_mut().any(|v| walk(v, json))
+            }
+            serde_json::Value::Array(a) => a.iter_mut().any(|v| walk(v, json)),
+            _ => false,
+        }
+    }
+    assert!(walk(&mut doc, &serde_json::to_string(&def).unwrap()));
+    std::fs::write(&doc_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    let effects: Vec<_> = report
+        .of(EntryKind::Effect)
+        .map(|e| e.what.as_str())
+        .collect();
+    assert!(!effects.contains(&"Pseudo/my_ctrl"), "{effects:?}");
+    let ctrl = "/demo_aep/Main_Comp/layers/Red_Solid_1/effects/My_Controls";
+    assert_eq!(r.value(ctrl, "param:0001"), Some(Value::Bool(true)));
+    match r.value(ctrl, "param:0002") {
+        Some(Value::PrimRef(p)) => assert!(p.as_str().starts_with("/demo_aep/Main_Comp/"), "{p}"),
+        other => panic!("{other:?}"),
+    }
+    let kept = r
+        .value(ctrl, "definition")
+        .and_then(|v| v.as_str().map(str::to_owned));
+    let kept: EffectDef = serde_json::from_str(&kept.unwrap()).unwrap();
+    assert_eq!(kept.params.len(), 2);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn footage_is_relinked_from_the_manifest() {
     // The interchange file next to a copy of the footage, at the relative

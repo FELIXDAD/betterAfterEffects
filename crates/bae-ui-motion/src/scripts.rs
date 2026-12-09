@@ -35,6 +35,11 @@ impl bae_script::ScriptView for crate::SharedSession {
             comp: session.active_comp.clone(),
             layers: session.selected_layers.clone(),
             props: session.selected_props.clone(),
+            groups: session
+                .selected_groups
+                .iter()
+                .filter_map(|g| crate::session::group_prim(g))
+                .collect(),
             keys: session.selected_keys.clone(),
             time: session.active_time(),
         }
@@ -49,7 +54,36 @@ impl bae_script::ScriptView for crate::SharedSession {
         if session.active_comp == selection.comp {
             session.selected_layers = selection.layers;
             session.selected_props = selection.props;
+            session.selected_groups = selection
+                .groups
+                .iter()
+                .filter_map(crate::session::group_id)
+                .collect();
             session.selected_keys = selection.keys;
+        }
+    }
+
+    fn clipboard(&self) -> bae_script::ScriptClipboard {
+        let session = self.lock();
+        if !session.content_clipboard.is_empty() {
+            bae_script::ScriptClipboard::Content(session.content_clipboard.clone())
+        } else if !session.layer_clipboard.is_empty() {
+            bae_script::ScriptClipboard::Layers(session.layer_clipboard.clone())
+        } else {
+            bae_script::ScriptClipboard::Empty
+        }
+    }
+
+    fn set_clipboard(&self, clipboard: bae_script::ScriptClipboard) {
+        let mut session = self.lock();
+        session.clipboard = None;
+        session.expression_clipboard.clear();
+        session.content_clipboard.clear();
+        session.layer_clipboard.clear();
+        match clipboard {
+            bae_script::ScriptClipboard::Empty => {}
+            bae_script::ScriptClipboard::Content(items) => session.content_clipboard = items,
+            bae_script::ScriptClipboard::Layers(layers) => session.layer_clipboard = layers,
         }
     }
 }
@@ -83,6 +117,18 @@ impl bae_script::ScriptView for crate::session::WeakSession {
     fn set_selection(&self, selection: bae_script::ScriptSelection) {
         if let Some(s) = self.upgrade() {
             bae_script::ScriptView::set_selection(&s, selection);
+        }
+    }
+
+    fn clipboard(&self) -> bae_script::ScriptClipboard {
+        self.upgrade()
+            .map(|s| bae_script::ScriptView::clipboard(&s))
+            .unwrap_or_default()
+    }
+
+    fn set_clipboard(&self, clipboard: bae_script::ScriptClipboard) {
+        if let Some(s) = self.upgrade() {
+            bae_script::ScriptView::set_clipboard(&s, clipboard);
         }
     }
 }
