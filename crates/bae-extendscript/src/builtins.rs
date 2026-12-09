@@ -164,12 +164,19 @@ fn function(vm: &mut Vm) {
         constructor: false,
     };
     constructor(vm, "Function", 1, function_ctor, proto);
-    method(vm, proto, "call", 1, |vm, c| {
-        this_function(vm, c, "call")?;
-        let this = c.arg(0);
-        let args = c.args.iter().skip(1).cloned().collect();
-        vm.call(&c.this, this, args)
-    });
+    let call = vm.new_native(
+        "call",
+        1,
+        |vm, c| {
+            this_function(vm, c, "call")?;
+            let this = c.arg(0);
+            let args = c.args.iter().skip(1).cloned().collect();
+            vm.call(&c.this, this, args)
+        },
+        false,
+    );
+    vm.define(proto, "call", Value::Object(call), DONT_ENUM);
+    vm.realm.function_call = call;
     method(vm, proto, "apply", 2, |vm, c| {
         this_function(vm, c, "apply")?;
         let this = c.arg(0);

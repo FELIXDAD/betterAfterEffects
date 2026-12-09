@@ -343,6 +343,9 @@ impl Object {
 pub struct Atoms {
     map: HashMap<Box<[u16]>, Atom>,
     names: Vec<Str>,
+    /// Names the engine's Rust code looks up (`intern_str`), found without
+    /// re-encoding them.
+    rust: HashMap<String, Atom>,
 }
 
 impl Atoms {
@@ -357,8 +360,13 @@ impl Atoms {
     }
 
     pub fn intern_str(&mut self, s: &str) -> Atom {
+        if let Some(a) = self.rust.get(s) {
+            return *a;
+        }
         let units: Vec<u16> = s.encode_utf16().collect();
-        self.intern(&units)
+        let a = self.intern(&units);
+        self.rust.insert(s.to_owned(), a);
+        a
     }
 
     pub fn name(&self, a: Atom) -> &Str {

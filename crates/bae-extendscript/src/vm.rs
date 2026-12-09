@@ -97,6 +97,9 @@ pub struct Realm {
     pub dollar: Obj,
     pub unit_value_ctor: Obj,
     pub unit_value_proto: Obj,
+    /// `Function.prototype.call`: a call through it to a script function
+    /// runs that function directly.
+    pub function_call: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -168,6 +171,14 @@ struct Frame {
     dst: Option<usize>,
     /// Returning from this frame returns to Rust.
     entry: bool,
+}
+
+/// What a property lookup found.
+enum Lookup {
+    Value(Value),
+    /// An accessor: its getter (undefined when it has none).
+    Getter(Value),
+    Missing,
 }
 
 /// How deep native functions may call back into scripts.
@@ -304,6 +315,7 @@ impl Vm {
             regexp_ctor: global,
             date_proto,
             object_to_source: global,
+            function_call: global,
             dollar: global,
             unit_value_ctor: global,
             unit_value_proto: global,
@@ -668,22 +680,48 @@ impl Vm {
                 return Ok(v);
             }
         }
+        match self.lookup(o, key) {
+            Lookup::Value(v) => Ok(v),
+            Lookup::Getter(Value::Undefined) => Ok(Value::Undefined),
+            Lookup::Getter(f) => self.call(&f, Value::Object(o), Vec::new()),
+            Lookup::Missing => self.extra_property(o, key),
+        }
+    }
+
+    /// What `o[key]` names along the prototype chain, looked up once per
+    /// object.
+    fn lookup(&self, o: Obj, key: Key) -> Lookup {
         let mut cur = Some(o);
         while let Some(c) = cur {
-            if let Some(v) = self.get_own(c, key) {
-                if self.heap.get(c).has_accessors
-                    && let Some((getter, _)) = self.accessor(c, key)
-                {
-                    return match getter {
-                        Value::Undefined => Ok(Value::Undefined),
-                        f => self.call(&f, Value::Object(o), Vec::new()),
-                    };
+            let object = self.heap.get(c);
+            let exotic = matches!(
+                object.kind,
+                Kind::Array { .. } | Kind::String(_) | Kind::Arguments { .. }
+            );
+            if exotic {
+                if let Some(v) = self.get_own(c, key) {
+                    if object.has_accessors
+                        && let Some((getter, _)) = self.accessor(c, key)
+                    {
+                        return Lookup::Getter(getter);
+                    }
+                    return Lookup::Value(v);
                 }
-                return Ok(v);
+            } else if let Some(p) = object.props.get(key) {
+                if p.flags & ACCESSOR == 0 {
+                    return Lookup::Value(p.value.clone());
+                }
+                let Value::Object(pair) = &p.value else {
+                    unreachable!()
+                };
+                let Kind::Accessor { get, .. } = &self.heap.get(*pair).kind else {
+                    unreachable!()
+                };
+                return Lookup::Getter(get.clone());
             }
-            cur = self.heap.get(c).proto;
+            cur = object.proto;
         }
-        self.extra_property(o, key)
+        Lookup::Missing
     }
 
     /// The getter and setter of an [`ACCESSOR`] property of `o`.
@@ -2095,21 +2133,37 @@ impl Vm {
                 }
                 Op::GetPropHost(d, o, a) => {
                     let v = reg!(o).clone();
-                    if let Value::Object(obj) = v
-                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
-                    {
-                        self.enter_closure(
-                            getter,
-                            v,
-                            Args::Values(&[]),
-                            false,
-                            Some(base + d as usize),
-                            false,
-                        )?;
-                        switch_frame!();
-                        continue;
-                    }
-                    reg!(d) = match self.get_value(&v, Key::Atom(a))? {
+                    let key = Key::Atom(a);
+                    let found = match v {
+                        // Ordinary objects in one walk; a script getter runs
+                        // in this loop like a call.
+                        Value::Object(obj)
+                            if obj != self.realm.regexp_ctor && obj != self.realm.dollar =>
+                        {
+                            match self.lookup(obj, key) {
+                                Lookup::Getter(Value::Object(f))
+                                    if matches!(self.heap.get(f).kind, Kind::Closure { .. }) =>
+                                {
+                                    self.enter_closure(
+                                        f,
+                                        v,
+                                        Args::Values(&[]),
+                                        false,
+                                        Some(base + d as usize),
+                                        false,
+                                    )?;
+                                    switch_frame!();
+                                    continue;
+                                }
+                                Lookup::Getter(Value::Undefined) => Value::Undefined,
+                                Lookup::Getter(f) => self.call(&f, v.clone(), Vec::new())?,
+                                Lookup::Value(r) => r,
+                                Lookup::Missing => self.extra_property(obj, key)?,
+                            }
+                        }
+                        _ => self.get_value(&v, key)?,
+                    };
+                    reg!(d) = match found {
                         Value::Undefined => self.hidden_member(&v, a),
                         r => r,
                     };
@@ -2449,12 +2503,24 @@ impl Vm {
                         return self.throw(ErrorKind::Internal, "Execution halted");
                     }
                     self.safe_point();
-                    let f = reg!(func).clone();
-                    let this_v = if this == crate::compile::NO_THIS {
+                    let mut f = reg!(func).clone();
+                    let mut this_v = if this == crate::compile::NO_THIS {
                         Value::Undefined
                     } else {
                         reg!(this).clone()
                     };
+                    let (mut args, mut argc) = (args, argc);
+                    // `g.call(t, a…)` on a script function `g`: `g(a…)` with
+                    // `this` = t, without a nested run.
+                    if let Value::Object(o) = f
+                        && o == self.realm.function_call
+                        && let Value::Object(target) = this_v
+                        && let Kind::Closure { .. } = self.heap.get(target).kind
+                    {
+                        f = Value::Object(target);
+                        this_v = if argc > 0 { reg!(args).clone() } else { Value::Undefined };
+                        (args, argc) = (args + 1, argc.saturating_sub(1));
+                    }
                     // A script function takes its arguments straight from
                     // these registers.
                     if let Value::Object(o) = f
