@@ -12,6 +12,7 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
@@ -876,31 +877,84 @@ unsafe fn iterate_world<P>(
         None => (0, 0, dst.width, dst.height),
     };
     let (right, bottom) = (right.min(dst.width), bottom.min(dst.height));
-    let at = |w: &ae::PF_EffectWorld, x: i32, y: i32| {
-        let offset = y as isize * w.rowbytes as isize + x as isize * size_of::<P>() as isize;
-        // SAFETY: callers pass (x, y) inside `w`.
-        unsafe { w.data.cast::<u8>().offset(offset).cast::<P>() }
-    };
-    for y in top.max(0)..bottom {
-        for x in left.max(0)..right {
-            let (sx, sy) = (x + origin[0], y + origin[1]);
-            // SAFETY: all-zero is a transparent pixel of every format.
-            let mut clear: P = unsafe { std::mem::zeroed() };
-            let from = if sx >= 0 && sy >= 0 && sx < src.width && sy < src.height {
-                at(src, sx, sy)
-            } else if outside == Outside::Transparent {
-                &raw mut clear
-            } else {
-                continue;
-            };
-            // SAFETY: both pointers address pixels.
-            let err = unsafe { pix(refcon, x, y, from, at(dst, x, y)) };
-            if err != 0 {
-                return err;
+    let (src, dst, refcon) = (Shared(src), Shared(dst), Shared(refcon));
+    // The first error stops every band.
+    let error = AtomicI32::new(0);
+    let rows = |y0: i32, y1: i32| {
+        let (src, dst, refcon) = (src.get(), dst.get(), refcon.get());
+        let at = |w: &ae::PF_EffectWorld, x: i32, y: i32| {
+            let offset = y as isize * w.rowbytes as isize + x as isize * size_of::<P>() as isize;
+            // SAFETY: callers pass (x, y) inside `w`.
+            unsafe { w.data.cast::<u8>().offset(offset).cast::<P>() }
+        };
+        for y in y0..y1 {
+            if error.load(Ordering::Relaxed) != 0 {
+                return;
+            }
+            for x in left.max(0)..right {
+                let (sx, sy) = (x + origin[0], y + origin[1]);
+                // SAFETY: all-zero is a transparent pixel of every format.
+                let mut clear: P = unsafe { std::mem::zeroed() };
+                let from = if sx >= 0 && sy >= 0 && sx < src.width && sy < src.height {
+                    at(src, sx, sy)
+                } else if outside == Outside::Transparent {
+                    &raw mut clear
+                } else {
+                    continue;
+                };
+                // SAFETY: both pointers address pixels; AE calls pixel
+                // functions from several threads too.
+                let err = unsafe { pix(refcon, x, y, from, at(dst, x, y)) };
+                if err != 0 {
+                    let _ = error.compare_exchange(0, err, Ordering::Relaxed, Ordering::Relaxed);
+                    return;
+                }
             }
         }
+    };
+    in_bands(top.max(0), bottom, &rows);
+    error.load(Ordering::Relaxed)
+}
+
+/// A pointer handed to the iteration threads (AE's pixel functions run on
+/// several threads).
+#[derive(Clone, Copy)]
+struct Shared<T>(T);
+// SAFETY: the plug-in's worlds and refcon outlive the iteration, and AE
+// shares them across its iteration threads the same way.
+unsafe impl<T> Send for Shared<T> {}
+// SAFETY: as above.
+unsafe impl<T> Sync for Shared<T> {}
+
+impl<T: Copy> Shared<T> {
+    /// The pointer (a method, so closures take the whole `Shared`).
+    fn get(&self) -> T {
+        self.0
     }
-    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Rows per thread, at least.
+const BAND_ROWS: i32 = 32;
+
+/// Runs `rows` over `top..bottom` in bands, one thread per core (at most).
+fn in_bands(top: i32, bottom: i32, rows: &(dyn Fn(i32, i32) + Sync)) {
+    let height = (bottom - top).max(0);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min((height / BAND_ROWS).max(1) as usize) as i32;
+    if threads <= 1 {
+        rows(top, bottom);
+        return;
+    }
+    let band = (height + threads - 1) / threads;
+    std::thread::scope(|scope| {
+        for i in 0..threads {
+            let (y0, y1) = (top + i * band, (top + (i + 1) * band).min(bottom));
+            if y0 < y1 {
+                scope.spawn(move || rows(y0, y1));
+            }
+        }
+    });
 }
 
 unsafe extern "C" fn iterate8(
@@ -1310,19 +1364,42 @@ unsafe extern "C" fn iterate_generic(
     let Some(f) = f else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
+    // Once per processor: each thread calls it once, with its index.
     let n = if iterations == ae::PF_Iterations_ONCE_PER_PROCESSOR {
-        1
+        threads
     } else {
         iterations
     };
-    for i in 0..n {
-        // SAFETY: the plug-in's own function and refcon.
-        let err = unsafe { f(refcon, 0, i, n) };
-        if err != 0 {
-            return err;
+    let refcon = Shared(refcon);
+    let error = AtomicI32::new(0);
+    let each = |thread: i32, first: i32, last: i32| {
+        let refcon = refcon.get();
+        for i in first..last {
+            if error.load(Ordering::Relaxed) != 0 {
+                return;
+            }
+            // SAFETY: the plug-in's own function and refcon; AE calls it
+            // from several threads too.
+            let err = unsafe { f(refcon, thread, i, n) };
+            if err != 0 {
+                let _ = error.compare_exchange(0, err, Ordering::Relaxed, Ordering::Relaxed);
+                return;
+            }
         }
-    }
-    ae::PF_Err_NONE as ae::PF_Err
+    };
+    let used = threads.min(n.max(1));
+    let share = (n + used - 1) / used.max(1);
+    std::thread::scope(|scope| {
+        for t in 0..used {
+            let (first, last) = (t * share, ((t + 1) * share).min(n));
+            if first < last {
+                let each = &each;
+                scope.spawn(move || each(t, first, last));
+            }
+        }
+    });
+    error.load(Ordering::Relaxed)
 }
 
 /// `world` at (`x`, `y`), pixel centres on whole numbers: the nearest
@@ -2864,6 +2941,59 @@ mod tests {
         unsafe { premultiply(std::ptr::null_mut(), 0, &mut w) };
         // SAFETY: as above.
         assert_eq!(unsafe { load_pixel(&w, 1, 0) }[1], 1.0);
+        // SAFETY: `w` was made by `make_world`.
+        unsafe { free_world(&mut w) };
+    }
+
+    /// A world tall enough to iterate in bands on several threads: each
+    /// pixel is called once, and a pixel's error ends the iteration.
+    #[test]
+    fn iterating_in_bands_calls_each_pixel_once() {
+        // SAFETY: all-zero is a valid world; `make_world` fills it.
+        let mut w: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(16, 512, ARGB32, &mut w);
+        unsafe extern "C" fn count(
+            refcon: *mut c_void,
+            x: ae::A_long,
+            y: ae::A_long,
+            _: *mut ae::PF_Pixel,
+            to: *mut ae::PF_Pixel,
+        ) -> ae::PF_Err {
+            // SAFETY: the refcon is the counter; `to` a pixel of the world.
+            unsafe {
+                (*refcon.cast::<std::sync::atomic::AtomicU32>()).fetch_add(1, Ordering::Relaxed);
+                (*to).red = (x + y) as u8;
+            }
+            if (x, y) == (3, 400) { 7 } else { 0 }
+        }
+        let n = std::sync::atomic::AtomicU32::new(0);
+        let refcon = std::ptr::from_ref(&n).cast_mut().cast();
+        let area = ae::PF_Rect {
+            left: 0,
+            top: 0,
+            right: 16,
+            bottom: 300,
+        };
+        // SAFETY: an 8-bit world; `area` inside it.
+        let err =
+            unsafe { iterate_world(&mut w, &area, [0, 0], Outside::Skip, refcon, count, &mut w) };
+        assert_eq!((err, n.load(Ordering::Relaxed)), (0, 16 * 300));
+        // SAFETY: (5, 299) is inside the world.
+        let red = unsafe { load_pixel(&w, 5, 299) }[1];
+        assert_eq!(red, ((5 + 299) as u8) as f32 / 255.0);
+        // SAFETY: the whole world.
+        let err = unsafe {
+            iterate_world(
+                &mut w,
+                std::ptr::null(),
+                [0, 0],
+                Outside::Skip,
+                refcon,
+                count,
+                &mut w,
+            )
+        };
+        assert_eq!(err, 7);
         // SAFETY: `w` was made by `make_world`.
         unsafe { free_world(&mut w) };
     }
