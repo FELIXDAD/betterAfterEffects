@@ -1591,7 +1591,12 @@ fn cache_worker(
                 }
             }
         });
-        if let Some((disk, key)) = write.store {
+        // The render's cost decides whether the frame is worth storing.
+        // Without a RAM copy (no RAM to spare) nothing has waited for the
+        // frame's GPU work yet.
+        if let Some((disk, key)) = write.store
+            && gpu.wait_until(|| write.cost.get().is_some()).is_ok()
+        {
             let image = match &ram {
                 Some(frame) => SaveImage::Pixels(frame.pixels.clone()),
                 None => SaveImage::Texture {
@@ -1603,7 +1608,7 @@ fn cache_worker(
                 key,
                 image,
                 write.slot.rect,
-                write.cost.get().copied().unwrap_or_default(),
+                *write.cost.get().expect("waited for"),
                 write.frame,
             );
         }
