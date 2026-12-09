@@ -170,6 +170,23 @@ fn send(cx: &mut PanelContext<'_>, w: &ScriptWindow, event: Value) {
     cx.invoke(super::scripts::REPORT);
 }
 
+/// ScriptUI's look in AE 26.2 on macOS, measured on Motion Tools 2.
+mod look {
+    use egui::Color32;
+    /// A panel's 1 pt border.
+    pub const PANEL_BORDER: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
+    pub const PANEL_RADIUS: f32 = 4.;
+    /// A button's 2 pt outline; also its fill under the pointer.
+    pub const BUTTON: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
+    /// The outline under the pointer.
+    pub const BUTTON_HOT: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+    /// Buttons are pills: rounded by half their height, at most this.
+    pub const BUTTON_RADIUS: f32 = 12.;
+    /// A slider's hollow knob and its 2 pt track.
+    pub const KNOB: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
+    pub const KNOB_RADIUS: f32 = 6.5;
+}
+
 /// The texture of image `n` of `window`, decoded the first time it is
 /// drawn (egui keeps it; `None` when it cannot be read).
 fn image(ui: &egui::Ui, window: &ScriptWindow, n: u64) -> Option<egui::TextureHandle> {
@@ -247,6 +264,50 @@ fn picture(ui: &egui::Ui, rect: egui::Rect, texture: &egui::TextureHandle, tint:
         );
 }
 
+/// AE's ScriptUI slider: a hollow knob on a thin track, no number.
+fn slider(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    value: &mut f64,
+    min: f64,
+    max: f64,
+) -> egui::Response {
+    let (rect, mut r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let (left, right) = (
+        rect.left() + look::KNOB_RADIUS + 1.,
+        rect.right() - look::KNOB_RADIUS - 1.,
+    );
+    let span = (right - left).max(1.);
+    if let Some(p) = r.interact_pointer_pos() {
+        let t = f64::from(((p.x - left) / span).clamp(0., 1.));
+        let v = min + t * (max - min);
+        if v != *value {
+            *value = v;
+            r.mark_changed();
+        }
+    }
+    let t = if max > min {
+        ((*value - min) / (max - min)).clamp(0., 1.) as f32
+    } else {
+        0.
+    };
+    let knob = egui::pos2(left + t * span, rect.center().y);
+    let painter = ui.painter();
+    let track = egui::Stroke::new(2., look::BUTTON);
+    let gap = look::KNOB_RADIUS + 2.;
+    for (a, b) in [(left, knob.x - gap), (knob.x + gap, right)] {
+        if b > a {
+            painter.line_segment([egui::pos2(a, knob.y), egui::pos2(b, knob.y)], track);
+        }
+    }
+    painter.circle_stroke(
+        knob,
+        look::KNOB_RADIUS - 1.,
+        egui::Stroke::new(2., look::KNOB),
+    );
+    r
+}
+
 fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, node: &Value) {
     let id = node["id"].as_u64().unwrap_or_default();
     ui.push_id((window.id, id), |ui| {
@@ -272,7 +333,7 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
             match node["type"].as_str().unwrap_or_default() {
                 "dialog" | "palette" | "window" | "panel" | "group" => {
                     let stroke = if node["border"] == true {
-                        ui.visuals().widgets.noninteractive.bg_stroke
+                        egui::Stroke::new(1., look::PANEL_BORDER)
                     } else {
                         egui::Stroke::NONE
                     };
@@ -294,8 +355,13 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                             .fold(egui::Vec2::ZERO, |e, r| e.max(r.max.to_vec2()));
                         let (rect, _) =
                             ui.allocate_exact_size(size.unwrap_or(extent), egui::Sense::hover());
-                        ui.painter()
-                            .rect(rect, 3., fill, stroke, egui::StrokeKind::Inside);
+                        ui.painter().rect(
+                            rect,
+                            look::PANEL_RADIUS,
+                            fill,
+                            stroke,
+                            egui::StrokeKind::Inside,
+                        );
                         if node["type"] == "panel" && !text.is_empty() {
                             let color =
                                 color(&node["foreground"]).unwrap_or(ui.visuals().text_color());
@@ -325,7 +391,7 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                     egui::Frame::NONE
                         .fill(fill)
                         .stroke(stroke)
-                        .corner_radius(3.)
+                        .corner_radius(look::PANEL_RADIUS)
                         .inner_margin(egui::Margin {
                             left: m(0),
                             top: m(1),
@@ -417,17 +483,23 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                         }
                         (Some(t), _, Some(s)) if text.is_empty() => {
                             let (rect, r) = ui.allocate_exact_size(s, egui::Sense::click());
-                            // A toolbutton shows its frame only while pressed or on.
-                            if node["flat"] != true || selected || r.is_pointer_button_down_on() {
-                                let v = ui.style().interact_selectable(&r, selected);
-                                ui.painter().rect(
-                                    rect,
-                                    v.corner_radius,
-                                    v.weak_bg_fill,
-                                    v.bg_stroke,
-                                    egui::StrokeKind::Inside,
-                                );
-                            }
+                            // AE 26 outlines every iconbutton (an opaque image covers
+                            // it) and fills it under the pointer.
+                            let down = r.is_pointer_button_down_on();
+                            let hot = enabled && (r.hovered() || down || selected);
+                            let (fill, line) = if hot {
+                                (look::BUTTON, look::BUTTON_HOT)
+                            } else {
+                                (egui::Color32::TRANSPARENT, look::BUTTON)
+                            };
+                            let radius = (rect.height() / 2.).min(look::BUTTON_RADIUS);
+                            ui.painter().rect(
+                                rect,
+                                radius,
+                                fill,
+                                egui::Stroke::new(2., line),
+                                egui::StrokeKind::Inside,
+                            );
                             picture(ui, rect, &t, tint);
                             if r.clicked() {
                                 event(cx, "onClick", Value::Null);
@@ -468,7 +540,12 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                 }
                 "edittext" => {
                     let mut value = text.to_owned();
-                    let mut edit = egui::TextEdit::singleline(&mut value);
+                    let align = match node["justify"].as_str() {
+                        Some("center") => egui::Align::Center,
+                        Some("right") => egui::Align::Max,
+                        _ => egui::Align::Min,
+                    };
+                    let mut edit = egui::TextEdit::singleline(&mut value).horizontal_align(align);
                     if let Some(s) = fixed {
                         edit = edit.desired_width(s.x);
                     } else if let Some(chars) = node["characters"].as_f64() {
@@ -529,11 +606,13 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                     let max = node["max"].as_f64().unwrap_or(100.).max(min);
                     let mut value = node["value"].as_f64().unwrap_or(min);
                     if node["type"] == "slider" {
-                        // ScriptUI sliders show no number.
-                        if let Some(s) = fixed {
-                            ui.spacing_mut().slider_width = s.x;
-                        }
-                        let r = ui.add(egui::Slider::new(&mut value, min..=max).show_value(false));
+                        let r = slider(
+                            ui,
+                            fixed.unwrap_or(egui::vec2(100., 20.)),
+                            &mut value,
+                            min,
+                            max,
+                        );
                         if r.drag_stopped() || (r.changed() && !r.dragged()) {
                             event(cx, "onChange", json!(value));
                         } else if r.changed() {

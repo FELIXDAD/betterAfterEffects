@@ -189,7 +189,7 @@
       size: preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
       at: box && [box[0], box[1]], flow: flow,
       border: node.type === "panel" && !!node.parent && props.borderStyle !== "none",
-      justify: node.justify || null, characters: node.characters || null,
+      justify: node.justify || props.justify || null, characters: node.characters || props.characters || null,
       flat: props.style === "toolbutton", toggle: !!props.toggle,
       background: gr ? solid(gr.backgroundColor) : null, foreground: gr ? solid(gr.foregroundColor) : null,
       hover: !!((listeners.mouseover && listeners.mouseover.length) || (listeners.mouseout && listeners.mouseout.length)),
