@@ -291,8 +291,10 @@ impl DisplayCache {
             && let Some(changes) = stage.changes_since(old.revision)
         {
             for event in changes {
-                self.frames.invalidate(event);
-                self.ram.invalidate(event);
+                self.frames
+                    .invalidate_with(event, |p| new_layer_span(stage, p));
+                self.ram
+                    .invalidate_with(event, |p| new_layer_span(stage, p));
             }
         } else {
             self.frames.clear();
@@ -302,6 +304,19 @@ impl DisplayCache {
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
     }
+}
+
+/// Where a layer the project just gained shows, in its comp's time (AE
+/// redraws only those frames); `None` for other prims and for a soloed
+/// layer, which hides the comp's other layers everywhere.
+fn new_layer_span(stage: &Stage, path: &PrimPath) -> Option<TimeRange> {
+    let view = stage.prim(path)?;
+    let solo = bae_motion::query::static_value(&view, "solo").and_then(|v| v.as_bool());
+    if !view.is_a(&bae_model::PrimType::LAYER) || solo == Some(true) {
+        return None;
+    }
+    let timing = bae_motion::query::layer_timing(stage, path);
+    Some(TimeRange::new(timing.in_point, timing.out_point))
 }
 
 #[derive(Default)]
