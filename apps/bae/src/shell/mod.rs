@@ -768,6 +768,12 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        if let Some(desktop) = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+        {
+            desktop.use_gpu(&gpu);
+        }
         #[cfg(windows)]
         crate::view_state::prepare_project_effects(&self.app, &self.document);
         if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {

@@ -867,3 +867,81 @@ fn engine_speed() {
         println!("{engine}: {name}: {best} µs");
     }
 }
+
+#[test]
+fn moved_items_track_mattes_selectors_indices_and_project_settings() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var folder = app.project.items.addFolder("Res");
+        var c = app.project.items.addComp("FMT·CRT · 像素切换", 200, 100, 1, 2, 25);
+        var tile = app.project.items.addComp("FMT·CRT · 像素单元", 20, 38, 1, 2, 25);
+        var held = c.layers.add(tile);
+        c.parentFolder = folder;
+        held.name = "像素类型";
+        var a = c.layers.addSolid([1, 0, 0], "A", 200, 100, 1);
+        var b = c.layers.addSolid([0, 1, 0], "B", 200, 100, 1);
+        var before = [a.trackMatteType, a.hasTrackMatte, b.isTrackMatte];
+        a.trackMatteType = TrackMatteType.LUMA;
+        var bad;
+        try { a.trackMatteType = 1; } catch (e) { bad = e.message; }
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var g1 = root.addProperty("ADBE Vector Group");
+        var g2 = root.addProperty("ADBE Vector Group");
+        var indices = [g1.propertyIndex, g2.propertyIndex,
+            g2.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Group").propertyIndex];
+        g2.moveTo(1);
+        var t = c.layers.addText("Hello World");
+        var an = t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var hidden;
+        try { sel.property("ADBE Text Index End").setValue(3); } catch (e) { hidden = e.message; }
+        var pct = sel.property("ADBE Text Index End").value;
+        sel.property("ADBE Text Range Advanced").property("ADBE Text Range Units").setValue(2);
+        sel.property("ADBE Text Index End").setValue(3);
+        var ex = an.property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
+        ex.property("ADBE Text Expressible Amount").expression = "textIndex * 10";
+        tile.layers.addNull();
+        tile.layer(1).copyToComp(c);
+        var p = app.project;
+        var depth;
+        try { p.bitsPerChannel = 12; } catch (e) { depth = e.message; }
+        p.bitsPerChannel = 32;
+        p.linearBlending = 1;
+        p.workingSpace = "Bogus";
+        var bogus = p.workingSpace;
+        p.workingSpace = "sRGB IEC61966-2.1";
+        p.linearizeWorkingSpace = true;
+        [held.name, c.layer(held.index) === held, before,
+         [a.trackMatteType, a.hasTrackMatte, a.trackMatteLayer === b, b.isTrackMatte, b.enabled], bad,
+         indices, root.property(1).propertyIndex, root.property(1) === g2 || root.property(1).name === g2.name,
+         hidden, pct, sel.property("ADBE Text Index End").value,
+         ex.numProperties, ex.property("ADBE Text Expressible Amount").expression,
+         BaselineDirection.BASELINE_VERTICAL_ROTATED, t.text.sourceText.value.baselineDirection,
+         c.layer(1).name,
+         depth, [p.bitsPerChannel, p.linearBlending, bogus, p.workingSpace, p.linearizeWorkingSpace]]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "像素类型",
+            true,
+            [5012, false, false],
+            [5015, true, true, true, false],
+            "After Effects error: Unable to set \u{201c}trackMatteType\u{201d}. The enum is of the incorrect type.",
+            [1, 2, 1],
+            1,
+            true,
+            "After Effects error: Can not \u{201c}set value\u{201d} with this property, because the property or a parent property is hidden.",
+            0,
+            3,
+            2,
+            "textIndex * 10",
+            11613,
+            11612,
+            "Null 1",
+            "After Effects error: Unable to set \u{201c}bitsPerChannel\u{201d}. Value is 12. It can only be 8, 16 or 32.",
+            [32, true, "None", "sRGB IEC61966-2.1", true],
+        ]))
+    );
+}

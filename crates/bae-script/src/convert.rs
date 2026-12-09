@@ -35,6 +35,8 @@ pub fn to_js(v: &Value) -> Json {
             "strokeWidth": d.style.stroke_width,
             "applyFill": true,
             "applyStroke": d.style.stroke_color.is_some(),
+            // BAE sets text horizontally (BaselineDirection.BASELINE_WITH_STREAM).
+            "baselineDirection": 11612,
         }),
         Value::Bytes(_) => Json::Null,
     }

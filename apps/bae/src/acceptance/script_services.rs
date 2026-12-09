@@ -94,6 +94,34 @@ fn run_with(h: &mut Ui, params: serde_json::Value) {
     assert!(dialogs.open.is_none(), "{:?}", dialogs.open);
 }
 
+/// `valueAtTime(t, false)` runs the expression, and the pixels its
+/// `sampleImage` reads are drawn by the app's renderer (as FMT's anchor
+/// buttons measure a layer's visible bounds).
+#[test]
+fn value_at_time_runs_expressions_with_sampled_pixels() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_gpu(&gpu);
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'thisComp.layer("Red").sampleImage([50, 50], [2, 2]).map(function (v) { return Math.round(v * 100) / 100; }).join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "1,0,0,1") throw Error("sampled " + got);
+        "#,
+    );
+}
+
 #[test]
 fn jsx_folder_settings_and_render_queue_use_application_state() {
     let dir = tempfile::tempdir().unwrap();
