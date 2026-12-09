@@ -628,13 +628,20 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
     if (flags & FLAG_DST) == 0u {
         return src;
     }
-    let backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
+    var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
+    // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
+    // blend below (it is inlined: a second call would double the shader).
     let gamma = d.mask_val.z;
-    if gamma == 0.0 {
-        return blend_px(d, p, src, backdrop, light, k);
+    var lit = light;
+    if gamma != 0.0 {
+        src = regamma(src, gamma);
+        backdrop = regamma(backdrop, gamma);
+        lit = regamma(vec4<f32>(light, 1.0), gamma).rgb;
     }
-    // Blend Colors Using 1.0 Gamma: blend in linear light.
-    let out = blend_px(d, p, regamma(src, gamma), regamma(backdrop, gamma), regamma(vec4<f32>(light, 1.0), gamma).rgb, k);
+    let out = blend_px(d, p, src, backdrop, lit, k);
+    if gamma == 0.0 {
+        return out;
+    }
     return regamma(out, 1.0 / gamma);
 }
 

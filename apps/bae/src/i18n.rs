@@ -32,6 +32,10 @@ const ZH: &[(&str, &str)] = &[
         "BAE 正在使用软件渲染。请检查显卡驱动是否可用。",
     ),
     (
+        "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.",
+        "显卡停止了响应。BAE 已重新连接显卡；工程没有改动，缓存的帧已清空。",
+    ),
+    (
         "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
