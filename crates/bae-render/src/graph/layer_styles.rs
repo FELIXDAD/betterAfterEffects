@@ -145,7 +145,7 @@ impl Builder<'_, '_> {
         let mut instance = styles.clone();
         instance.params.extend([
             (OPACITY, Value::Float(layer.opacity.into())),
-            (MODE, Value::Int(layer.blend_mode.effective() as i64)),
+            (MODE, Value::Int(layer.blend_mode as i64)),
             (PRESERVE_ALPHA, Value::Bool(layer.preserve_transparency)),
             (MATTE, Value::Int(matte.map_or(0, |m| m.mode as i64))),
             (

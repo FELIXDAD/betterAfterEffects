@@ -70,7 +70,6 @@ fn comp_at(movies: &[PathBuf], frame: i64) -> RenderComp {
                 LayerContent::Footage(FootageRef {
                     asset: p(&format!("/assets/m{i}")),
                     name: format!("m{i}"),
-                    exr_root_rgba: false,
                     psd_layer: None,
                     file_revision: 0,
                     file: Some(path.clone()),

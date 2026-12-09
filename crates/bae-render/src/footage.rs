@@ -266,7 +266,7 @@ mod imp {
         library: Arc<MediaLibrary>,
         gpu: Arc<MediaGpu>,
         revisions: FxHashMap<bae_model::PrimPath, i64>,
-        sources: FxHashMap<(PathBuf, OpenOptions, bool), Result<Arc<FootageSource>, String>>,
+        sources: FxHashMap<(PathBuf, OpenOptions), Result<Arc<FootageSource>, String>>,
     }
 
     /// The library of renderers on `gpu` that were not given one: the
@@ -313,7 +313,7 @@ mod imp {
             }
         }
 
-        /// Uses a shared library (the app's `MediaModule` resource).
+        /// Uses a shared library.
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
             self.sources.clear();
@@ -342,7 +342,7 @@ mod imp {
                 self.library.invalidate(path);
             }
             let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
-            let key = (path.to_path_buf(), options, footage.exr_root_rgba);
+            let key = (path.to_path_buf(), options);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| s as Arc<dyn LayerSource>);
             }
@@ -352,10 +352,7 @@ mod imp {
                 path,
                 options,
             )
-            .map(|mut source| {
-                source.request.exr_root_rgba = footage.exr_root_rgba;
-                Arc::new(source)
-            })
+            .map(Arc::new)
             .map_err(|e| e.to_string());
             self.sources.insert(key, entry.clone());
             entry.map(|s| s as Arc<dyn LayerSource>)
@@ -371,7 +368,6 @@ mod imp {
                 .get(&(
                     path.clone(),
                     open_options(footage.sequence, footage.alphabetical, footage.psd_layer),
-                    footage.exr_root_rgba,
                 ))?
                 .as_ref()
                 .ok()?;

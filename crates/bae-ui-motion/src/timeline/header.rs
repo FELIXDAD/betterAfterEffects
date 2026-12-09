@@ -112,7 +112,12 @@ impl TimelinePanel {
             .and_then(|v| query::static_value(&v, "time_display"))
             .is_some_and(|v| v.as_str() == Some("frames"));
         let start_frame = info.frame_rate.time_to_frame(info.display_start);
-        let frames = format!("{:05}", common::frame_of(info, now + info.display_start));
+        let frames = widgets::TimeFormat {
+            fps: info.frame_rate.as_f64(),
+            display: widgets::TimeDisplay::Frames { start: 0 },
+            drop_frame: false,
+        }
+        .format(common::frame_of(info, now + info.display_start));
         let tc_text = common::timecode(info, now);
         let (primary, alternate) = if frames_first {
             (frames, tc_text)

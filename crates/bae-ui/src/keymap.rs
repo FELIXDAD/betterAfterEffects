@@ -478,12 +478,6 @@ impl Keymap {
         out
     }
 
-    /// What binding `chord` in scope `when` would collide with, if anything
-    /// (for the shortcut editor, before the user confirms).
-    pub fn conflict_for(&self, chord: &Chord, when: Option<&str>) -> Option<&Binding> {
-        self.bindings.iter().find(|b| b.same_slot(chord, when))
-    }
-
     /// This keymap with the user's changes applied: removals first, then additions
     /// (an added binding replaces whatever had the same chord and scope).
     pub fn with_overrides(&self, overrides: &KeymapOverrides) -> Keymap {
@@ -756,12 +750,6 @@ mod tests {
         let conflicts = km.conflicts();
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].bindings, vec![0, 2]);
-        assert_eq!(
-            km.conflict_for(&Chord::parse("Cmd+K").unwrap(), None)
-                .unwrap()
-                .action,
-            "comp.settings"
-        );
 
         let mut ov = KeymapOverrides::default();
         ov.unbind(Chord::parse("Cmd+Z").unwrap(), None);

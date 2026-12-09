@@ -27,11 +27,6 @@ pub struct GpuMemory {
 }
 
 impl GpuMemory {
-    /// Over BAE's limit ([`max_percent`] of the budget).
-    pub fn low(&self) -> bool {
-        self.used > self.limit()
-    }
-
     /// [`max_percent`] of the budget.
     pub fn limit(&self) -> u64 {
         self.budget / 100 * u64::from(max_percent())
@@ -353,7 +348,7 @@ mod tests {
             budget: 30 * gib,
             total: 32 * gib,
         };
-        assert!(over.low() && !calm.low());
+        assert!(over.used > over.limit() && calm.used <= calm.limit());
         let epoch0 = epoch();
         w.look(over, at(0.0));
         assert_eq!(cache_scale(), 0.5);
@@ -390,9 +385,9 @@ mod tests {
             budget: 30 * gib,
             total: 32 * gib,
         };
-        assert!(!used.low());
+        assert!(used.used <= used.limit());
         set_max_percent(50);
-        assert!(used.low());
+        assert!(used.used > used.limit());
         let mut w = Watcher::default();
         w.look(used, at(30.0));
         assert_eq!(cache_scale(), 0.5);

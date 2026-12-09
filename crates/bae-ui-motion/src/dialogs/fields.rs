@@ -1,11 +1,11 @@
-//! Controls shared by the motion dialogs: AE's blue timecode hot text, typed
-//! timecode parsing (drop-frame aware) and a labeled hot number.
+//! Controls shared by the motion dialogs: AE's blue timecode hot text
+//! (drop-frame aware, [`TimeFormat`]) and a labeled hot number.
 
 use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::{self, color};
 use bae_ui::tr;
-use bae_ui::widgets::HotNumber;
+use bae_ui::widgets::{HotNumber, TimeFormat};
 use egui::{CursorIcon, Id, Key, Response, Sense, TextEdit, Ui, vec2};
 
 /// AE's pixel aspect ratios (English name, value), the same menu in
@@ -21,101 +21,6 @@ pub(crate) const PIXEL_ASPECTS: &[(&str, f64)] = &[
     ("DVCPRO HD 1080 (1.5)", 1.5),
     ("Anamorphic 2:1 (2)", 2.0),
 ];
-
-/// Frames per second used for timecode digits (30 for 29.97).
-pub(crate) fn timecode_base(fps: f64) -> i64 {
-    (fps.round() as i64).max(1)
-}
-
-/// Whether a rate can use drop-frame timecode (29.97, 59.94).
-pub(crate) fn supports_drop_frame(fps: f64) -> bool {
-    let base = fps.round();
-    (base == 30.0 || base == 60.0)
-        && (fps - base).abs() > 1e-3
-        && (fps - base * 1000.0 / 1001.0).abs() < 1e-2
-}
-
-/// Frames dropped per minute (2 at 29.97, 4 at 59.94).
-fn dropped_per_minute(fps: f64) -> i64 {
-    timecode_base(fps) / 15
-}
-
-/// `0:00:10:00`, or `0;00;10;00` for drop-frame (AE's display).
-pub(crate) fn format_timecode(frames: i64, fps: f64, drop_frame: bool) -> String {
-    let base = timecode_base(fps);
-    let neg = frames < 0;
-    let mut f = frames.abs();
-    let drop = drop_frame && supports_drop_frame(fps);
-    if drop {
-        let d = dropped_per_minute(fps);
-        let per_min = base * 60 - d;
-        let per_10 = per_min * 10 + d;
-        let tens = f / per_10;
-        let rem = f % per_10;
-        f += 9 * d * tens;
-        if rem > d {
-            f += d * ((rem - d) / per_min);
-        }
-    }
-    let ff = f % base;
-    let total_s = f / base;
-    let sep = if drop { ';' } else { ':' };
-    format!(
-        "{}{}{sep}{:02}{sep}{:02}{sep}{:02}",
-        if neg { "-" } else { "" },
-        total_s / 3600,
-        (total_s / 60) % 60,
-        total_s % 60,
-        ff
-    )
-}
-
-/// Parse a typed timecode into frames: `0:00:10:00`, `10:00`, `10.00`, or digits
-/// only (`1000` = 10 seconds 00 frames: pairs of digits from the right, like
-/// AE). Drop-frame timecodes skip the dropped frame numbers.
-pub(crate) fn parse_timecode(text: &str, fps: f64, drop_frame: bool) -> Option<i64> {
-    let t = text.trim();
-    let (neg, t) = match t.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, t.strip_prefix('+').unwrap_or(t)),
-    };
-    if t.is_empty() {
-        return None;
-    }
-    let mut parts: Vec<i64> = Vec::new();
-    if t.chars().all(|c| c.is_ascii_digit()) {
-        // Digits only: pairs from the right are frames, seconds, minutes, hours.
-        let digits: Vec<char> = t.chars().collect();
-        let mut end = digits.len();
-        while end > 0 {
-            let start = end.saturating_sub(2);
-            let s: String = digits[start..end].iter().collect();
-            parts.push(s.parse().ok()?);
-            end = start;
-        }
-    } else {
-        for p in t.split([':', ';', '.']).rev() {
-            if p.is_empty() {
-                parts.push(0);
-            } else {
-                parts.push(p.parse().ok()?);
-            }
-        }
-    }
-    if parts.len() > 4 {
-        return None;
-    }
-    let get = |i: usize| parts.get(i).copied().unwrap_or(0);
-    let base = timecode_base(fps);
-    let (ff, ss, mm, hh) = (get(0), get(1), get(2), get(3));
-    let minutes = hh * 60 + mm;
-    let mut frames = (minutes * 60 + ss) * base + ff;
-    if drop_frame && supports_drop_frame(fps) {
-        let d = dropped_per_minute(fps);
-        frames -= d * (minutes - minutes / 10);
-    }
-    Some(if neg { -frames } else { frames })
-}
 
 #[derive(Clone, Default)]
 struct TimecodeState {
@@ -137,7 +42,8 @@ pub(crate) fn timecode_field(
     label: &str,
 ) -> Response {
     let mut state: TimecodeState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let text = format_timecode(*frames, fps, drop_frame);
+    let format = TimeFormat::timecode_drop(fps, drop_frame);
+    let text = format.format(*frames);
     if let Some(mut buf) = state.editing.take() {
         let mut resp = ui.add(
             TextEdit::singleline(&mut buf)
@@ -153,7 +59,7 @@ pub(crate) fn timecode_field(
         if escape {
             ui.data_mut(|d| d.insert_temp(id, TimecodeState::default()));
         } else if enter || resp.lost_focus() {
-            if let Some(v) = parse_timecode(&buf, fps, drop_frame) {
+            if let Some(v) = format.parse(&buf) {
                 let v = v.clamp(range.0, range.1);
                 if v != *frames {
                     *frames = v;
@@ -344,41 +250,4 @@ pub(crate) fn name_field(
         *focused = true;
     }
     r
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timecodes_format_and_parse() {
-        assert_eq!(format_timecode(300, 30.0, false), "0:00:10:00");
-        assert_eq!(format_timecode(30 * 3600 + 15, 30.0, false), "1:00:00:15");
-        assert_eq!(parse_timecode("0:00:10:00", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("10:00", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("1000", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("5", 25.0, false), Some(5));
-        assert_eq!(parse_timecode("1.12", 24.0, false), Some(36));
-        assert_eq!(parse_timecode("abc", 30.0, false), None);
-        assert_eq!(parse_timecode("1:2:3:4:5", 30.0, false), None);
-    }
-
-    #[test]
-    fn drop_frame_timecode_skips_frame_numbers() {
-        let fps = 30000.0 / 1001.0;
-        assert!(supports_drop_frame(fps));
-        assert!(!supports_drop_frame(30.0));
-        assert!(!supports_drop_frame(25.0));
-        // Minute 1 starts at ;02 (frames 00 and 01 are dropped).
-        assert_eq!(format_timecode(1800, fps, true), "0;01;00;02");
-        assert_eq!(format_timecode(1799, fps, true), "0;00;59;29");
-        // Every tenth minute keeps them.
-        assert_eq!(format_timecode(17982, fps, true), "0;10;00;00");
-        for f in [0, 1799, 1800, 17982, 107892, 123456] {
-            let tc = format_timecode(f, fps, true);
-            assert_eq!(parse_timecode(&tc, fps, true), Some(f), "{tc}");
-        }
-        // Non-drop at 29.97 counts 30 per second.
-        assert_eq!(format_timecode(1800, fps, false), "0:01:00:00");
-    }
 }

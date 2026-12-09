@@ -13,8 +13,8 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
+use bae_ui::widgets::menu_dropdown;
 
 /// Which transform property the dialog edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,7 +423,7 @@ impl TransformValue {
                     };
                     let items: Vec<Option<String>> =
                         all.iter().map(|p| Some(name(*p).to_owned())).collect();
-                    if let Some(i) = menu_field(
+                    if let Some(i) = menu_dropdown(
                         ui,
                         id.with("preserve"),
                         name(self.preserve),
@@ -512,7 +512,7 @@ impl TransformValue {
         dialog::row(ui, lw, tr("Units:"), |ui| {
             let items: Vec<Option<String>> =
                 all.iter().map(|u| Some(tr(u.name()).to_owned())).collect();
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 id.with("units"),
                 tr(self.unit.name()),

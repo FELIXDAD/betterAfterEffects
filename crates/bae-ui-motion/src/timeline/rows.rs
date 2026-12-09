@@ -1151,7 +1151,11 @@ impl TimelinePanel {
                     .data(|d| d.get_temp::<f64>(scrub_key))
                     .unwrap_or(rate.time_to_frame(t) as f64);
                 let display = |f: f64| widgets::timecode(f.round() as i64, rate.as_f64());
-                let parse = |s: &str| super::markers::parse_timecode(info, s).map(|f| f as f64);
+                let parse = |s: &str| {
+                    widgets::TimeFormat::timecode(rate.as_f64())
+                        .parse(s)
+                        .map(|f| f as f64)
+                };
                 let resp = child
                     .push_id(id.with("ed"), |ui| {
                         ui.add(

@@ -331,15 +331,6 @@ impl ColorInfo {
             icc_profile: None,
         }
     }
-
-    /// `true` when the transfer function is high dynamic range (PQ / HLG) or
-    /// scene-linear.
-    pub fn is_hdr_or_linear(&self) -> bool {
-        matches!(
-            self.transfer,
-            TransferFunction::Pq | TransferFunction::Hlg | TransferFunction::Linear
-        )
-    }
 }
 
 /// How the alpha channel relates to the color channels (AE: Interpret Footage →
@@ -605,7 +596,7 @@ mod tests {
         let hlg = ColorInfo::from_cicp(9, 18, 9, false);
         assert_eq!(hlg.primaries, ColorPrimaries::Bt2020);
         assert_eq!(hlg.range, ColorRange::Limited);
-        assert!(hlg.is_hdr_or_linear());
+        assert_eq!(hlg.transfer, TransferFunction::Hlg);
     }
 
     #[test]

@@ -126,11 +126,9 @@ impl TimeStretch {
                 let r =
                     ui.add(egui::TextEdit::singleline(&mut self.duration_text).desired_width(90.0));
                 if r.lost_focus()
-                    && let Some(f) = fields::parse_timecode(
-                        &self.duration_text,
-                        self.comp.frame_rate.as_f64(),
-                        false,
-                    )
+                    && let Some(f) =
+                        bae_ui::widgets::TimeFormat::timecode(self.comp.frame_rate.as_f64())
+                            .parse(&self.duration_text)
                     && f > 0
                     && self.original > Time::ZERO
                 {
@@ -143,7 +141,8 @@ impl TimeStretch {
                         .replace("{time}", &code(&self.comp, self.duration()))
                         .replace(
                             "{base}",
-                            &fields::timecode_base(self.comp.frame_rate.as_f64()).to_string(),
+                            &bae_ui::widgets::timecode_base(self.comp.frame_rate.as_f64())
+                                .to_string(),
                         ),
                 );
             });

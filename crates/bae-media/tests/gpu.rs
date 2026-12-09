@@ -63,7 +63,10 @@ fn straight_png_becomes_premultiplied_half_float() {
     // "Ignore alpha" makes it opaque.
     let frame = source
         .decode_gpu(
-            &FrameRequest::new(0).with_alpha_override(AlphaMode::Ignore),
+            &FrameRequest {
+                alpha_override: Some(AlphaMode::Ignore),
+                ..FrameRequest::new(0)
+            },
             &media,
         )
         .unwrap();
@@ -147,26 +150,26 @@ fn frame_cache_serves_repeats() {
     // Budget for exactly two 8×8 half-float frames.
     let cache = FrameCache::new(2 * 8 * 8 * 8);
 
-    let a = cache
-        .decode(id, source.as_mut(), &FrameRequest::new(0), &media)
-        .unwrap();
-    let again = cache
-        .decode(id, source.as_mut(), &FrameRequest::new(0), &media)
-        .unwrap();
+    // The cached frame, or decoded and cached.
+    let mut frame = |index: i64| {
+        let request = FrameRequest::new(index);
+        let key = bae_media::FrameKey::new(id, &request);
+        cache.get(&key).unwrap_or_else(|| {
+            let frame = source.decode_gpu(&request, &media).unwrap();
+            cache.insert(key, frame.clone());
+            frame
+        })
+    };
+    let a = frame(0);
+    let again = frame(0);
     assert_eq!(
         a.texture, again.texture,
         "second request is served from the cache"
     );
-    cache
-        .decode(id, source.as_mut(), &FrameRequest::new(1), &media)
-        .unwrap();
+    frame(1);
     // Touch 0 so that 1 is the least recently used, then add 2.
-    cache
-        .decode(id, source.as_mut(), &FrameRequest::new(0), &media)
-        .unwrap();
-    let c = cache
-        .decode(id, source.as_mut(), &FrameRequest::new(2), &media)
-        .unwrap();
+    frame(0);
+    let c = frame(2);
     let stats = cache.stats();
     assert_eq!((stats.frames, stats.hits, stats.misses), (2, 2, 3));
     assert!(cache.contains(&bae_media::FrameKey::new(id, &FrameRequest::new(0))));

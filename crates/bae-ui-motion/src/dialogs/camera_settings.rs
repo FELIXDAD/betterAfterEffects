@@ -16,9 +16,9 @@ use egui::{Id, Ui};
 use serde_json::json;
 
 use super::SharedDialogs;
-use super::comp_settings::menu_field;
 use super::fields;
 use crate::session::SharedSession;
+use bae_ui::widgets::menu_dropdown;
 
 /// Display units of Film Size and Focal Length.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -269,7 +269,7 @@ impl CameraSettings {
                 .iter()
                 .position(|(t, _)| *t == v.camera_type)
                 .unwrap_or(1);
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 id.with("type"),
                 tr(types[current].1),
@@ -304,7 +304,8 @@ impl CameraSettings {
             items.extend(lens::PRESETS.iter().map(|(n, _)| Some((*n).to_owned())));
             let label =
                 preset.map_or_else(|| tr("Custom").to_owned(), |i| lens::PRESETS[i].0.into());
-            if let Some(i) = menu_field(ui, id.with("preset"), &label, &items, 120.0, tr("Preset"))
+            if let Some(i) =
+                menu_dropdown(ui, id.with("preset"), &label, &items, 120.0, tr("Preset"))
                 && i >= 2
             {
                 // AE: a preset always goes back to 36 mm film.
@@ -402,7 +403,7 @@ impl CameraSettings {
             let items: Vec<Option<String>> =
                 all.iter().map(|(_, n)| Some(tr(n).to_owned())).collect();
             let current = all.iter().position(|(u, _)| *u == self.units).unwrap_or(2);
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 id.with("units"),
                 tr(all[current].1),
@@ -426,7 +427,7 @@ impl CameraSettings {
                 .position(|(m, _)| *m == self.measure)
                 .unwrap_or(0);
             // The zoom stays; film size and angle of view are re-expressed.
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 id.with("measure"),
                 tr(all[current].1),

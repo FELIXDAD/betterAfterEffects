@@ -50,18 +50,6 @@ impl EffectInfo {
             .find(|(i, _)| *i == id)
             .map(|(_, n)| n.as_str())
     }
-
-    /// True if `query` (case-insensitive) matches a name or keyword.
-    pub fn matches(&self, query: &str) -> bool {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return true;
-        }
-        self.name.to_lowercase().contains(&q)
-            || self.name_zh.contains(&q)
-            || self.match_name.to_lowercase().contains(&q)
-            || self.keywords.iter().any(|k| k.to_lowercase().contains(&q))
-    }
 }
 
 /// Chinese name of an AE effect category (Adobe's official translations).

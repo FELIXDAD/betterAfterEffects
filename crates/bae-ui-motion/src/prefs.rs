@@ -71,11 +71,8 @@ pub(crate) fn apply_layer_defaults(
         kind,
         LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio
     ) && p.str("composition.synthetic_layers_duration_mode") == "fixed_duration"
-        && let Some(frames) = crate::dialogs::fields::parse_timecode(
-            p.str("composition.synthetic_layers_duration_timecode"),
-            comp.frame_rate.as_f64(),
-            false,
-        )
+        && let Some(frames) = bae_ui::widgets::TimeFormat::timecode(comp.frame_rate.as_f64())
+            .parse(p.str("composition.synthetic_layers_duration_timecode"))
     {
         let frames = frames.clamp(1, comp.frame_rate.time_to_frame(Time::MAX));
         params["duration"] = json!(comp.frame_rate.frame_to_time(frames));

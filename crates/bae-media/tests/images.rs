@@ -185,6 +185,49 @@ fn exr_half_premultiplied_linear() {
 }
 
 #[test]
+fn exr_image_is_the_root_rgba_like_ae() {
+    use exr::prelude::{
+        AnyChannel, AnyChannels, Encoding, FlatSamples, Image, Layer, LayerAttributes, SmallVec,
+        WritableImage as _, f16,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, root: bool| {
+        let path = dir.path().join(name);
+        let plane = |v: f32| FlatSamples::F16(vec![f16::from_f32(v); 4]);
+        let mut list: SmallVec<[AnyChannel<FlatSamples>; 4]> = ["R", "G", "B", "A"]
+            .iter()
+            .zip([0.25, 0.5, 0.75, 1.0])
+            .map(|(c, v)| AnyChannel::new(format!("ViewLayer.Combined.{c}").as_str(), plane(v)))
+            .collect();
+        if root {
+            list.extend(["R", "G", "B"].map(|c| AnyChannel::new(c, plane(2.0))));
+        }
+        let layer = Layer::new(
+            (2, 2),
+            LayerAttributes::default(),
+            Encoding::FAST_LOSSLESS,
+            AnyChannels::sort(list),
+        );
+        Image::from_layer(layer).write().to_file(&path).unwrap();
+        path
+    };
+    // Blender's multilayer EXR has no root RGBA: AE shows opaque black, the
+    // Combined pass only comes through EXtractoR.
+    let mut source = open(&write("blender.exr", false));
+    assert_eq!(
+        source.info().video.as_ref().unwrap().alpha,
+        AlphaMode::Opaque
+    );
+    let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_close(frame.pixel_f32(1, 1), [0.0, 0.0, 0.0, 1.0], 1e-3);
+    // With root channels next to the passes, those are the image.
+    let mut source = open(&write("root.exr", true));
+    let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_close(frame.pixel_f32(1, 1), [2.0, 2.0, 2.0, 1.0], 1e-3);
+}
+
+#[test]
 fn format_is_sniffed_not_guessed_from_extension() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("actually_png.jpg");
