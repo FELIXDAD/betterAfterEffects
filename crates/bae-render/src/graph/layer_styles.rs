@@ -56,6 +56,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
@@ -148,7 +149,7 @@ impl Builder<'_, '_> {
         let mut instance = styles.clone();
         instance.params.extend([
             (OPACITY, Value::Float(layer.opacity.into())),
-            (MODE, Value::Int(layer.blend_mode.effective() as i64)),
+            (MODE, Value::Int(layer.blend_mode as i64)),
             (PRESERVE_ALPHA, Value::Bool(layer.preserve_transparency)),
             (MATTE, Value::Int(matte.map_or(0, |m| m.mode as i64))),
             (

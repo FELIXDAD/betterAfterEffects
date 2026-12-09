@@ -23,7 +23,7 @@ pub mod vm;
 use std::path::Path;
 
 pub use heap::{Obj, Value};
-pub use parser::{SyntaxError, parse};
+pub use parser::{SyntaxError, parse, parse_host};
 pub use vm::{ErrorKind, NativeCall, NativeFn, Vm};
 
 /// An error a script ended with.
@@ -137,6 +137,74 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Runs BAE's own host code (the AE object model in JavaScript): it may
+    /// use getters and setters in object literals, and its lookups also
+    /// reach the host library (Map, JSON, `[].map` … hidden from scripts).
+    pub fn run_host(&mut self, source: &str, file: &str) -> Result<Value, ScriptError> {
+        let error = |message: String, line: u32| ScriptError {
+            message,
+            line,
+            file: file.to_owned(),
+            number: None,
+            jsxbin: false,
+        };
+        let script =
+            parse_host(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        let code = compile::compile_script(&script, &mut self.vm.atoms)
+            .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        let previous = std::mem::replace(&mut self.vm.file, file.into());
+        let r = self
+            .vm
+            .run_script(code)
+            .map_err(|thrown| self.script_error(&thrown, file, false));
+        self.vm.file = previous;
+        r
+    }
+
+    /// Runs a script (`.jsx` or JSXBIN) as the body of a function called
+    /// with `this` (a ScriptUI panel's script runs with the panel as
+    /// `this`); its variables are the function's.
+    pub fn run_with_this(
+        &mut self,
+        source: &str,
+        file: &str,
+        this: Value,
+    ) -> Result<Value, ScriptError> {
+        let jsxbin = jsxbin::is_jsxbin(source);
+        let error = |message: String, line: u32| ScriptError {
+            message,
+            line,
+            file: file.to_owned(),
+            number: None,
+            jsxbin,
+        };
+        let script = if jsxbin {
+            jsxbin::read(source).map_err(|message| error(message, 0))?
+        } else {
+            parse(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?
+        };
+        let code = compile::compile_body(&script, &mut self.vm.atoms)
+            .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        self.vm.file = file.into();
+        let f = Value::Object(self.vm.function_object(code, None));
+        self.vm
+            .call(&f, this, Vec::new())
+            .map_err(|thrown| self.script_error(&thrown, file, jsxbin))
+    }
+
+    /// A value as JSON text (none for undefined and functions), as the
+    /// host code's `JSON.stringify` writes it.
+    pub fn json(&mut self, v: &Value) -> Result<Option<String>, ScriptError> {
+        builtins::json_text(&mut self.vm, v).map_err(|thrown| self.script_error(&thrown, "", false))
+    }
+
+    /// A global function of the embedder's (`__host` …), not enumerable.
+    pub fn define_function(&mut self, name: &str, length: u32, f: NativeFn) {
+        let fo = self.vm.new_native(name, length, f, false);
+        let g = self.vm.realm.global;
+        self.vm.define(g, name, Value::Object(fo), heap::DONT_ENUM);
     }
 
     /// A thrown value as an error: an Error's name, message, line and

@@ -93,7 +93,12 @@ impl Facts {
             layers: comp && !selected.is_empty(),
             keys: comp && !s.selected_keys.is_empty(),
             items: !s.selected_items.is_empty(),
-            clip: s.clipboard.is_some() || !s.layer_clipboard.is_empty(),
+            // Keyframes, layers, layer contents (effects, masks, shapes) or
+            // expressions: Edit ▸ Paste is enabled (and so is its Cmd+V).
+            clip: s.clipboard.is_some()
+                || !s.layer_clipboard.is_empty()
+                || !s.content_clipboard.is_empty()
+                || !s.expression_clipboard.is_empty(),
             switches,
             quality,
         }

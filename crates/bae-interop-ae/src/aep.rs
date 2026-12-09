@@ -668,16 +668,6 @@ impl<'a> Reader<'a> {
                         };
                         set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
-                            if std::path::Path::new(&file.path)
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
-                            {
-                                set(
-                                    &mut t.spec,
-                                    bae_model::asset::EXR_ROOT_RGBA,
-                                    Value::Bool(true),
-                                );
-                            }
                             set(
                                 &mut t.spec,
                                 "file:original",
@@ -780,6 +770,9 @@ impl<'a> Reader<'a> {
         set(s, "ae:hideShyLayers", Value::Bool(cd.bit(139, 0)));
         if let Some(a) = cd.u32(172) {
             set(s, "shutter_angle", Value::Float(f64::from(a)));
+        }
+        if let Some(phase) = cd.i32(180) {
+            set(s, "shutter_phase", Value::Float(f64::from(phase)));
         }
         if let Some(n) = cd.u32(200) {
             set(s, "motion_blur_samples", Value::Int(i64::from(n)));

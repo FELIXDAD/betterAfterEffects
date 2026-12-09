@@ -69,7 +69,7 @@ impl MediaSource for StillSource {
         &self.info
     }
 
-    fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
+    fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
         // Every frame index shows the same picture.
         let path = &self.info.path;
         let video = self.video();
@@ -79,8 +79,7 @@ impl MediaSource for StillSource {
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
             StillCodec::Exr => {
-                return openexr::decode(path, video, None, request.exr_root_rgba)
-                    .map(|(frame, _)| frame);
+                return openexr::decode(path, video, None).map(|(frame, _)| frame);
             }
         };
         Ok(CpuFrame {
@@ -100,12 +99,7 @@ impl MediaSource for StillSource {
         gpu: &crate::MediaGpu,
     ) -> Result<crate::GpuFrame, MediaError> {
         if matches!(self.codec, StillCodec::Exr) {
-            let (pixels, channels) = openexr::decode(
-                &self.info.path,
-                self.video(),
-                Some(gpu),
-                request.exr_root_rgba,
-            )?;
+            let (pixels, channels) = openexr::decode(&self.info.path, self.video(), Some(gpu))?;
             let mut frame = gpu.upload(&pixels, request)?;
             frame.channels = channels;
             Ok(frame)
@@ -767,24 +761,10 @@ impl MediaFormat for ExrFormat {
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
         let meta = exr::meta::MetaData::read_from_file(path, false)
             .map_err(|e| MediaError::decode(path, e))?;
-        let (header, alpha) = meta
-            .headers
-            .iter()
-            .filter(|h| !h.deep)
-            .map(|h| {
-                let group = openexr::beauty_group(
-                    h.own_attributes.layer_name.as_ref(),
-                    h.channels.list.iter().map(|c| &c.name),
-                );
-                (
-                    group.map_or(4, |g| g.0),
-                    h,
-                    group.is_some_and(|g| g.1[3].is_some()),
-                )
-            })
-            .min_by_key(|g| g.0)
-            .map(|(_, header, alpha)| (header, alpha))
+        let (part, ids) = openexr::root_rgba(&meta.headers)
             .ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
+        let header = &meta.headers[part];
+        let alpha = ids[3].is_some();
         let attrs = &header.shared_attributes;
         let display = attrs.display_window;
         let float = header

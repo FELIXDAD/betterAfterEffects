@@ -13,15 +13,21 @@
 //! - [`host`]: the answers to `getHostEnvironment()` (with the UI theme),
 //!   `getSystemPath()`, `getExtensions()`.
 //! - [`bridge`]: the page's `window.__adobe_cep__` (the script injected
-//!   before the page's own), the messages it posts, and the calls back.
+//!   before the page's own, with `window.cep` and the Node stand-ins), the
+//!   messages it posts, and the calls back.
+//! - [`fs`]: `cep.fs` and Node's `fs` on the files themselves.
+//! - [`process`]: `cep.process` and Node's `child_process`.
 //!
 //! The app (`apps/bae`) creates the WebViews, runs `evalScript` in the
-//! ExtendScript engine (`bae-script`) and routes events.
+//! ExtendScript engine (`bae-script`), answers the pages' synchronous host
+//! calls (gated by the scripting preference) and routes events.
 
 pub mod bridge;
 pub mod discover;
+pub mod fs;
 pub mod host;
 pub mod manifest;
+pub mod process;
 pub mod version;
 
 pub use discover::{Found, Rules, Skipped};

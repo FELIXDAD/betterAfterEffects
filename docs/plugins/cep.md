@@ -36,16 +36,37 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | 接口 | 说明 |
 |---|---|
 | `getHostEnvironment()` | `appName` 为 `AEFT`，`appVersion` 为 `26.2.0`，语言跟 BAE 的界面语言；`appSkinInfo` 的面板颜色、高亮色来自 BAE 的界面主题 |
-| `evalScript(script, callback)` | 在 BAE 的 ExtendScript 引擎里对当前工程执行，回调拿到结果的字符串；出错时是 `EvalScript error.`，和 AE 一样。每次是一个撤销步骤，`app.beginUndoGroup` 的名字照用。`alert()` 显示成 BAE 的提示框 |
+| `evalScript(script, callback)` | 在 BAE 的 ExtendScript 引擎里对当前工程执行，回调拿到结果的字符串；出错时是 `EvalScript error.`，和 AE 一样。扩展的主机脚本（manifest 的 `ScriptPath`）在第一次调用前执行一次，之后的调用共用同一个环境：主机脚本和之前的调用定义的函数、全局变量都还在。各扩展默认共用 AE 的 main 引擎；主机脚本写了 `#targetengine "名字"` 的进同名的独立引擎，最后一个用它的面板关掉时释放。每次调用是一个撤销步骤，`app.beginUndoGroup` 的名字照用。`alert()` 显示成 BAE 的提示框 |
 | `addEventListener` / `removeEventListener` / `dispatchEvent` | CSXS 事件，在所有打开的 CEP 面板之间传递 |
 | 主题变化事件 | `com.adobe.csxs.events.ThemeColorChanged`：BAE 的界面语言变化时，新的主机环境连同这个事件一起发给每个面板 |
 | `requestOpenExtension(id)` / `closeExtension()` | 打开另一个扩展的面板，关闭自己 |
 | `getSystemPath(type)` | `userData`、`commonFiles`、`myDocuments`、`application`、`hostApplication`、`extension` |
 | `getExtensions()`、`getExtensionId()`、`getCurrentApiVersion()`（12.0.0）、`initResourceBundle()`、`getScaleFactor()` | 和 AE 的格式相同 |
 
+`window.cep`（所有扩展都有，和 CEP 一样）：
+
+| 接口 | 说明 |
+|---|---|
+| `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
+| `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`writeStdin`、`getWorkingDirectory`：启动程序，输出随时回调 |
+| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto）、`registerExtensionUnloadCallback` |
+
+读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
+
+manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身，同样经过上面的权限：
+
+| 模块 | 有的 |
+|---|---|
+| `fs` | `readFileSync`、`writeFileSync`、`existsSync`、`statSync`、`readdirSync`、`mkdirSync`、`unlinkSync`、`renameSync`，以及对应的回调版和 `fs.promises` |
+| `path` | `join`、`resolve`、`normalize`、`dirname`、`basename`、`extname`、`isAbsolute`、`sep`、`delimiter` |
+| `os` | `platform()`、`type()`、`homedir()`、`tmpdir()`、`EOL` |
+| `child_process` | `exec`、`execSync`、`spawn`（`stdout` / `stderr` 的 `data`，`exit` / `close`） |
+
+其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
+
 ## 和 AE 的差别（后续批次补上）
 
-- `evalScript` 目前每次先重新执行扩展的主机脚本（manifest 的 `ScriptPath`），再执行这次的代码：主机脚本里定义的函数可以用，但全局变量不会在两次调用之间保留，主机脚本里加载的其他文件也要每次重新加载。ExtendScript 引擎提供常驻会话以后，改成 AE 的做法（加载一次，之后的调用共用同一个环境）。
-- `cep.fs`、`cep.process`、`cep.util` 和 Node（`require('fs')` 等，manifest 里 `--enable-nodejs` 的扩展）还没有。
+- Node 只有上面四个模块的替身，没有完整的 Node 运行时。
+- `cep.process.waitfor` 还没有。
 - 签名只看有没有 `META-INF/signatures.xml`，还没有校验签名本身。
 - 面板菜单（`setPanelFlyoutMenu`）、右键菜单、按键事件、`ModalDialog` 和不可见扩展还没有。

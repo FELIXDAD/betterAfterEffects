@@ -25,7 +25,7 @@ pub(super) fn compressor() -> Builtin {
     );
     b = b.slider(
         3,
-        "Knee (dB)",
+        "Knee (db)",
         "转折 (db)",
         15.,
         [0., 30.],
@@ -66,7 +66,7 @@ pub(super) fn compressor() -> Builtin {
     );
     b = b.slider(
         8,
-        "Output Ceiling (dB)",
+        "Output Limit (dB)",
         "输出限值 (dB)",
         -1.,
         [-30., 0.],
@@ -79,7 +79,7 @@ pub(super) fn compressor() -> Builtin {
 
 pub(super) fn distortion() -> Builtin {
     let mut b = DefBuilder::new("ADBE Aud Distortion", "Distortion", "Audio");
-    b.push(9, "Amplify", "放大", ParamKind::GroupStart, None);
+    b.push(9, "Amp", "放大", ParamKind::GroupStart, None);
     b = b.popup(
         8,
         "Type",
@@ -109,7 +109,7 @@ pub(super) fn distortion() -> Builtin {
     b = b.slider(5, "Volume", "音量", 11., [0., 100.], [0., 100.], 2, "none");
     b.push(10, "", "", ParamKind::GroupEnd, None);
     b.push(11, "Bitcrusher", "比特压缩器", ParamKind::GroupStart, None);
-    b = b.int(6, "Resolution (bits)", "分辨率（位）", 24, [1, 24]);
+    b = b.int(6, "Resolution (bit)", "分辨率（位）", 24, [1, 24]);
     b = b.int(7, "Downsample (x)", "降低采样率 (x)", 1, [1, 48]);
     b.push(12, "", "", ParamKind::GroupEnd, None);
     let mut fx = audio_control("audio-distortion", "扭曲", b, &[9, 10, 11, 12]);
@@ -213,10 +213,10 @@ pub(super) fn tone() -> Builtin {
     let mut b = DefBuilder::new("ADBE Aud Tone", "Tone", "Audio");
     b = b.popup(
         1,
-        "Waveform Options",
+        "Waveform options",
         "波形选项",
         1,
-        &["Sine", "Triangle", "Sawtooth", "Square", "White Noise"],
+        &["Sine", "Triangle", "Saw", "Square", "White Noise"],
     );
     b = b.slider(
         2,

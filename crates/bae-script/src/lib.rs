@@ -32,6 +32,7 @@ mod engine;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod native;
 mod panel_program;
 mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};

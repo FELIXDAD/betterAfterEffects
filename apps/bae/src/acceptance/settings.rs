@@ -87,6 +87,7 @@ fn file_association_waits_for_the_default_app() {
 #[test]
 fn cancel_keeps_the_stored_values() {
     let mut h = gui();
+    let generation = h.state().prefs.generation();
     h.state_mut().dispatch(Invocation::with_params(
         bae_ui::settings::ACTION,
         serde_json::json!({"page": "project"}),
@@ -98,7 +99,7 @@ fn cancel_keeps_the_stored_values() {
     h.get_by_label("Cancel").click();
     settle(&mut h);
     assert!(!h.state().workspace.modal_open(h.state().app.resources()));
-    assert_eq!(h.state().prefs.generation(), 0);
+    assert_eq!(h.state().prefs.generation(), generation);
     assert_eq!(h.state().prefs.current().auto_save_minutes(), Some(5));
 }
 

@@ -7,18 +7,60 @@
 - AE 的列表：在 AE 26.2 里用脚本读 `app.effects`，去掉没有类别的条目（那些是动画预设）和隐藏的 `_Obsolete` 类别。
 - BAE 的列表：`bae_effects::catalog()`。
 - 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（818 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
-- Cryptomatte 用另一套对照：官方样例 EXR，在 AE 工程里用脚本改写选择记录，AE 和 BAE（打开同一个 .aep 后渲染）各出 16 位图，见文末。
+- Cryptomatte、EXtractoR 用另一套对照：样例 EXR，在 AE 工程里用脚本改写选择记录，AE 和 BAE（打开同一个 .aep 后渲染）各出 16 位图，见文末。
 
 ## 现状
 
 | 状态 | 个数 |
 |---|---:|
-| 有对照，一致（最大差 ≤ 2） | 55 |
+| 有对照，一致（最大差 ≤ 2） | 57 |
 | 有对照，有偏差 | 53 |
-| 有实现，没对照过 | 181 |
+| 有实现，没对照过 | 179 |
 | BAE 没有 | 10 |
 
-修复顺序：Cryptomatte → Keylight → EXtractoR、IDentifier → CycoreFX 全套（先修用得多的）→ 文档里写着近似的 CC PS Classic、CC Rain、CC Snow 等。按真实工程用量排的顺序等 5090 的 NAS 工程效果用量统计后补上。
+## 修复顺序
+
+按 5090 上 NAS 真实工程的效果用量排（65 个工程，21257 个效果实例；括号里是用到它的工程数）。第三方插件（PEDG、PEDG2、mochaProAE、BSKLQRLHT、rg.vfx.shadow）走插件路线，不在本清单。
+
+| # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
+|---:|---|---|---:|---|---|
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
+| 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
+| 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
+| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 最大差 42 | 修 |
+| 5 | Noise | `ADBE Noise2` | 432 (16) | 最大差 65 | 修（随机数要和 AE 一样） |
+| 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
+| 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 3 组一致 | 补用例（多点、分通道） |
+| 8 | Keylight (1.2) | `Keylight 906` | 258 (6) | 没对照 | 对照 |
+| 9 | 伪效果（`Pseudo/…`） | — | 240 (16) | 导入保留参数 | 只有参数，没有像素 |
+| 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
+| 11 | Lumetri Color | `ADBE Lumetri` | — | 最大差 65 | 曲线、色轮的计算；参数格式和 K 做的效果控件曲线编辑器一致 |
+| 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 最大差 45 | 修 |
+| 14 | Change Color | `ADBE Change Color` | 174 (6) | 最大差 255 | 修 |
+| 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
+| 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
+| 17 | Fill | `ADBE Fill` | 118 (22) | 最大差 4 | 修 |
+| 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
+| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 最大差 9 | 修 |
+| 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 3 组一致 | — |
+| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 最大差 6 | 修 |
+| 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 最大差 8 | 修 |
+| 23 | Matte Choker | `ADBE Matte Choker` | 24 (6) | 最大差 47 | 修 |
+| 24 | Audio Spectrum | `ADBE AudSpect` | 16 (16) | 没对照 | 对照 |
+| 25 | Bulge | `ADBE Bulge` | 16 (16) | 17 组一致 | — |
+| 26 | Radial Wipe | `ADBE Radial Wipe` | 16 (16) | 最大差 53 | 修 |
+| 27 | CC Light Sweep | `CC Light Sweep` | 16 (16) | 没对照 | 对照 |
+| 28 | Invert | `ADBE Invert` | 6 (6) | 11 组一致 | — |
+| 29 | Mesh Warp | `ADBE MESH WARP` | 6 (6) | 没对照 | 对照 |
+| 30 | Median (Legacy) | `ADBE Median` | 6 (6) | 没对照 | 对照 |
+| 31 | Fast Box Blur | `ADBE Box Blur2` | 4 (2) | 最大差 8 | 修 |
+
+Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
+
+之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 文档里写着近似的 CC PS Classic、CC Rain、CC Snow → 其余有偏差和没对照过的效果。
+
+BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
 
 ## 清单
 
@@ -30,7 +72,7 @@
 | Cryptomatte | `Cryptomatte` | Rust | 已对照 22 组（脚本改写的 AE 工程，16 bpc），最大差 0.25/255（一致） |
 | Depth Matte | `ADBE DEPTH MATTE` | Rust | 有实现，没对照 |
 | Depth of Field | `ADBE DEPTH FIELD` | Rust | 有实现，没对照 |
-| EXtractoR | `EXtractoR` | Rust | 有实现，没对照 |
+| EXtractoR | `EXtractoR` | Rust | 已对照 8 组（脚本改写的 AE 工程，16 bpc），最大差 0.27/255（一致） |
 | Fog 3D | `ADBE FOG_3D` | Rust | 有实现，没对照 |
 | ID Matte | `ADBE ID MATTE` | Rust | 有实现，没对照 |
 | IDentifier | `IDentifier` | Rust | 有实现，没对照 |
@@ -321,7 +363,7 @@
 | CC Environment | `CC Environment` | Rust | 有实现，没对照 |
 | CC Sphere | `CC Sphere` | Rust | 有实现，没对照 |
 | CC Spotlight | `CC Spotlight` | Rust | 有实现，没对照 |
-| Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 2 组，最大差 1 / 平均差 0.12（一致） |
+| Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 12 组，最大差 1 / 平均差 0.12（一致） |
 | Radial Shadow | `ADBE Radial Shadow` | Rust | 有对照 12 组，最大差 10 / 平均差 1.09（有偏差） |
 
 ### Simulation
@@ -407,7 +449,7 @@
 | CC Image Wipe | `CC Image Wipe` | Rust | 有实现，没对照 |
 | CC Jaws | `CC Jaws` | 声明式（逐像素） | 有实现，没对照 |
 | CC Light Wipe | `CC Light Wipe` | 声明式（逐像素） | 有实现，没对照 |
-| CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 有实现，没对照 |
+| CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
 | CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 有实现，没对照 |
 | CC Scale Wipe | `CC Scale Wipe` | 声明式（计算） | 有实现，没对照 |
 | CC Twister | `CC Twister` | Rust | 有实现，没对照 |
@@ -439,3 +481,8 @@ AE 把 Cryptomatte 的选择以对象名存进工程（Nuke 的列表格式，�
 - 覆盖：名字、`<hex>`、多个对象、记录里没有清单、带特殊字符的名字，四种输出（Colors、Matted Colors、Matted RGBA、Matte Only）和 Selection Mode。
 - 结果：22 组全部一致，最大差 0.25/255（16 位量化），平均差约 5e-5。AE 把 `*` 和 `?` 当普通字符，不当通配符。
 - 注意：AE 32 bpc 工程里 `saveFrameToPng` 输出的 Cryptomatte 颜色和 Matte Only 只有正确值的十分之一，渲染队列的结果是对的。所以 32 bpc 的参考图不能用 `saveFrameToPng`，这里用 16 bpc 工程。
+- 多层 EXR 的图层画面：AE 只用第一个 part 里不带前缀的 R/G/B/A。Blender 的多层 EXR 只有 `ViewLayer.Combined.*`，在 AE 里是不透明黑，Combined 要用 EXtractoR 取。BAE 原来直接导入 EXR 时会自动挑 Combined，导致 Matted RGBA 和 AE 不同；0a0148949 改成和 AE 一样。
+
+## EXtractoR 对照
+
+自造的多通道 EXR（半精度和单精度通道、根 RGBA 和带前缀的层），在 AE 工程里用脚本改写 EXtractoR 的通道记录。覆盖：把不同通道接到 R/G/B/A、黑白点、UnMult、通道不存在、接到 Alpha。8 组全部一致，最大差 0.27/255。

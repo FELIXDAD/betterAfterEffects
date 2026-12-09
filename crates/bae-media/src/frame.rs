@@ -207,8 +207,6 @@ pub enum AlphaOutput {
 pub struct FrameRequest {
     /// Frame index, 0-based from the source's first frame (see [`crate::time`]).
     pub index: i64,
-    /// Use the first EXR part's root RGBA channels as the footage image.
-    pub exr_root_rgba: bool,
     /// Alpha of the delivered frame.
     pub alpha_output: AlphaOutput,
     /// Overrides the source's alpha tag (AE "Interpret Footage → Alpha").
@@ -227,7 +225,6 @@ impl FrameRequest {
             index,
             alpha_output: AlphaOutput::Premultiplied,
             alpha_override: None,
-            exr_root_rgba: false,
             downscale: 1,
         }
     }

@@ -28,8 +28,9 @@ pub(crate) struct ControlsState {
     pub(crate) show_presets: bool,
     /// Parameters whose slider / dial row is shown.
     open_params: HashSet<String>,
-    /// Collapsed parameter groups.
-    closed_groups: HashSet<String>,
+    /// Parameter groups twirled away from their default (open, or closed for
+    /// AE's start-collapsed groups).
+    toggled_groups: HashSet<String>,
 }
 
 impl ControlsState {
@@ -58,7 +59,7 @@ const NAME_X: f32 = 50.0;
 /// Rows stop short of the scroll bar's column.
 const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
-const STEP: f32 = 14.0;
+const STEP: f32 = 17.0;
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -110,7 +111,7 @@ pub(crate) fn show(
             state.rename = Some((effect.clone(), super::instance_name(cx.stage, effect)));
         }
     }
-    for (index, effect) in effects.iter().enumerate() {
+    for effect in &effects {
         let match_name = cx
             .stage
             .prim(effect)
@@ -118,16 +119,7 @@ pub(crate) fn show(
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
         let def = registries.as_ref().and_then(|r| r.def(&match_name));
-        header(
-            ui,
-            cx,
-            state,
-            effect,
-            index,
-            def.as_deref(),
-            &match_name,
-            now,
-        );
+        header(ui, cx, state, effect, def.as_deref(), &match_name, now);
         if match_name == bae_motion::camera_track::MATCH_NAME {
             crate::tracker::camera::controls(ui, cx, effect);
         }
@@ -180,6 +172,26 @@ pub(crate) fn show(
             }
         }
     }
+    // Below the last effect: dragged effects of this layer go to the bottom.
+    let rest = ui.available_rect_before_wrap();
+    let end = ui.allocate_rect(
+        Rect::from_min_size(rest.min, vec2(rest.width(), rest.height().max(ROW_H))),
+        Sense::hover(),
+    );
+    if let Some(dragged) = end.dnd_hover_payload::<super::EffectDrag>()
+        && let Some(moved) = dragged.moved_within(layer)
+    {
+        crate::drag_feedback::accept(ui.ctx());
+        ui.painter().hline(
+            end.rect.x_range(),
+            end.rect.top(),
+            egui::Stroke::new(2.0, color::ACCENT),
+        );
+        if end.dnd_release_payload::<super::EffectDrag>().is_some() {
+            let index = super::reorder_index(cx.stage, layer, moved, None);
+            cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
+        }
+    }
     true
 }
 
@@ -189,7 +201,6 @@ fn header(
     cx: &mut PanelContext<'_>,
     state: &mut ControlsState,
     effect: &PrimPath,
-    index: usize,
     def: Option<&EffectDef>,
     match_name: &str,
     now: Time,
@@ -316,40 +327,35 @@ fn header(
                     )
                     .inner;
                 if title.clicked() {
-                    let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    let mut s = session.lock();
-                    let mut effects = if toggle {
-                        s.selected_effects.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    if let Some(i) = effects.iter().position(|e| e == effect) {
-                        effects.remove(i);
-                    } else {
-                        effects.push(effect.clone());
-                    }
-                    // AE: the clicked effect is now the selection (Delete removes
-                    // it, not its layer).
-                    s.select_effects(effects);
+                    // AE: the effects are now the selection (Delete removes
+                    // them, not their layer).
+                    let mods = ui.input(|i| i.modifiers);
+                    session.lock().click_effect(cx.stage, effect, mods);
                 }
-                // Drag an effect header onto another one to reorder (AE): a line
-                // above the header it goes before.
+                // Drag effect headers (the selected ones when this is one of
+                // them) onto another header to put them before it (AE: a line
+                // above it); onto another layer to copy them there.
+                let drag = super::EffectDrag::existing(stage, &session, effect);
+                let count = match &drag {
+                    super::EffectDrag::Existing(e) => e.len(),
+                    _ => 1,
+                };
                 crate::drag_feedback::source(
                     &title,
-                    || crate::drag_feedback::Ghost::of(&title, 1),
-                    || EffectMove(effect.clone()),
+                    || crate::drag_feedback::Ghost::of(&title, count),
+                    || drag,
                 );
-                if let Some(moved) = title.dnd_hover_payload::<EffectMove>()
-                    && moved.0 != *effect
+                if let Some(layer) = bae_motion::effect::layer_of_effect(effect)
+                    && let Some(dragged) = title.dnd_hover_payload::<super::EffectDrag>()
+                    && let Some(moved) = dragged.moved_within(&layer)
+                    && !moved.contains(effect)
                 {
                     crate::drag_feedback::accept(ui.ctx());
                     ui.painter()
                         .hline(left..=right, top, egui::Stroke::new(2.0, color::ACCENT));
-                    if title.dnd_release_payload::<EffectMove>().is_some() {
-                        cx.invoke_with(
-                            "effect.reorder",
-                            json!({"effects": [moved.0], "index": index}),
-                        );
+                    if title.dnd_release_payload::<super::EffectDrag>().is_some() {
+                        let index = super::reorder_index(stage, &layer, moved, Some(effect));
+                        cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
                     }
                 }
                 title.context_menu(|ui| effect_menu(ui, cx, effect, def, match_name, now));
@@ -370,10 +376,6 @@ fn reset(cx: &mut PanelContext<'_>, effect: &PrimPath, now: Time) {
     let key = query::to_key_time(cx.stage, effect, now);
     cx.invoke_with("effect.reset", json!({"effects": [effect], "time": key}));
 }
-
-/// Dragged effect header (reordering in Effect Controls).
-#[derive(Clone, Debug)]
-struct EffectMove(PrimPath);
 
 #[allow(clippy::too_many_arguments)]
 fn params(
@@ -411,17 +413,17 @@ fn params(
             ParamKind::GroupStart => {
                 if hidden_from.is_none() && !param.flags.hidden {
                     let key = format!("{effect}#{}", param.id);
-                    let mut open = !state.closed_groups.contains(&key);
+                    // AE's START_COLLAPSED groups open only when twirled.
+                    let mut open = param.flags.collapsed == state.toggled_groups.contains(&key);
                     ae_row(ui, |ui, left| {
                         goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
-                        if widgets::disclosure(ui, &mut open).clicked() {
-                            if open {
-                                state.closed_groups.remove(&key);
-                            } else {
-                                state.closed_groups.insert(key.clone());
-                            }
+                        if widgets::disclosure(ui, &mut open).clicked()
+                            && !state.toggled_groups.remove(&key)
+                        {
+                            state.toggled_groups.insert(key.clone());
                         }
-                        goto(ui, left + NAME_X + STEP * depth.saturating_sub(1) as f32);
+                        // AE: a group's name follows its twirl.
+                        goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
                         ui.label(super::param_label(&def.match_name, param));
                     });
                     if !open {
@@ -547,20 +549,21 @@ fn param_row(
             bae_motion::effect::instance_default(stage, &layer, param)
         });
     let key = format!("{effect}#{}", param.id);
-    let twirl = matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
+    let lumetri = def.match_name == "ADBE Lumetri";
+    // Lumetri's custom controls open under their row (AE twirls them too).
+    let area = lumetri && super::lumetri_ui::has_area(param.id);
+    let twirl = area || matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
+    // Slider rows start closed; custom areas start open unless collapsed.
+    let open_now = (area && !param.flags.collapsed) != state.open_params.contains(&key);
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
     let row = ae_row(ui, |ui, left| {
         let x = left + STEP * depth.saturating_sub(1) as f32;
         if twirl {
             goto(ui, x + 18.0);
-            let mut open = state.open_params.contains(&key);
-            if widgets::disclosure(ui, &mut open).clicked() {
-                if open {
-                    state.open_params.insert(key.clone());
-                } else {
-                    state.open_params.remove(&key);
-                }
+            let mut open = open_now;
+            if widgets::disclosure(ui, &mut open).clicked() && !state.open_params.remove(&key) {
+                state.open_params.insert(key.clone());
             }
         }
         // AE's layer and mask popups have no stopwatch.
@@ -578,8 +581,9 @@ fn param_row(
                 );
             }
         }
-        // AE: a checkbox's name is beside the box, its name column is empty.
-        goto(ui, x + NAME_X);
+        // AE: a checkbox's name is beside the box, its name column is empty;
+        // a name without a stopwatch starts where the stopwatch would be.
+        goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
             let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
             let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
@@ -593,6 +597,27 @@ fn param_row(
             );
         }
         goto(ui, left + VALUE_X);
+        if area {
+            return;
+        }
+        if lumetri && let Some(caption) = super::lumetri_ui::button_caption(param.id) {
+            let width =
+                (ui.max_rect().right() - GUTTER - 5.0 - ui.cursor().left()).clamp(60.0, 200.0);
+            // AE's gray pill buttons. Auto Tone is not in BAE yet.
+            let button = egui::Button::new(tr(caption))
+                .min_size(vec2(width, ROW_H - 2.0))
+                .fill(egui::Color32::from_gray(88))
+                .corner_radius(ROW_H / 2.0);
+            if ui.add_enabled(param.id != 18, button).clicked() {
+                let time = query::to_key_time(stage, effect, now);
+                let edits: Vec<_> = super::lumetri_ui::reset_targets(param.id)
+                    .iter()
+                    .filter_map(|&id| Some(json!({"path": effect, "attr": param_attr(id), "time": time, "value": def.param(id)?.default.clone()?})))
+                    .collect();
+                cx.invoke_with("attr.set_many", json!({"edits": edits}));
+            }
+            return;
+        }
         if def.match_name.starts_with("ADBE OCIO ") {
             if param.id == 1 && matches!(param.kind, ParamKind::Button) {
                 let is_cdl = def.match_name == "ADBE OCIO CDL Transform";
@@ -705,6 +730,32 @@ fn param_row(
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
+    if area && open_now {
+        let scrub = session.lock().scrub.clone();
+        let mut values = std::collections::HashMap::new();
+        for id in [39, 42, 70, 106, 108, 110, 112]
+            .into_iter()
+            .chain(1001..=1017)
+        {
+            let attr = param_attr(id);
+            let v = scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &attr))
+                .cloned()
+                .or_else(|| common::current_value(eval.get(stage), stage, effect, &attr, now))
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()));
+            if let Some(v) = v {
+                values.insert(id, v);
+            }
+        }
+        let id = ui.id().with(("fx-area", effect.as_str(), param.id));
+        for (target, edit) in
+            super::lumetri_ui::area(ui, id, param.id, &|id| values.get(&id).cloned())
+        {
+            common::apply_edit(cx, session, effect, &param_attr(target), now, edit);
+        }
+        return;
+    }
     if twirl && state.open_params.contains(&key) {
         ae_row(ui, |ui, left| {
             goto(ui, left + VALUE_X);
@@ -812,14 +863,13 @@ fn value_control(
     expression: bool,
 ) -> Edit {
     let id = ui.id().with(("fx-param", effect.as_str(), param.id));
+    // Lumetri's selectors: a swatch and an eyedropper (white balance, the
+    // HSL key colors and the curve hue pickers).
     if def.match_name == "ADBE Lumetri"
-        && let Some(curve) = bae_effects::LumetriCurve::from_param(param.id)
+        && (matches!(param.id, 70..=72 | 94)
+            || bae_effects::LumetriCurve::from_param(param.id).is_some())
     {
-        return if curve.id() == param.id {
-            super::lumetri_curve::graph(ui, id, curve, value, label)
-        } else {
-            super::lumetri_curve::picker(ui, id, value, label)
-        };
+        return super::lumetri_curve::picker(ui, id, value, label);
     }
     match &param.kind {
         ParamKind::Slider {

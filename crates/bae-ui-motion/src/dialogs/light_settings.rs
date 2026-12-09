@@ -17,9 +17,9 @@ use serde_json::json;
 
 use super::SharedDialogs;
 use super::camera_settings::changed;
-use super::comp_settings::menu_field;
 use super::fields;
 use crate::session::SharedSession;
+use bae_ui::widgets::menu_dropdown;
 
 /// Light types in AE's menu order: model token and English name.
 const TYPES: [(&str, &str); 5] = [
@@ -304,7 +304,7 @@ impl LightSettings {
                     .iter()
                     .find(|(t, _)| *t == v.light_type)
                     .map_or("Spot", |(_, n)| n);
-                if let Some(i) = menu_field(
+                if let Some(i) = menu_dropdown(
                     ui,
                     id.with("type"),
                     tr(label),
@@ -377,7 +377,7 @@ impl LightSettings {
                         .iter()
                         .find(|(t, _)| *t == v.falloff)
                         .map_or("None", |(_, n)| n);
-                    if let Some(i) = menu_field(
+                    if let Some(i) = menu_dropdown(
                         ui,
                         id.with("falloff"),
                         tr(label),

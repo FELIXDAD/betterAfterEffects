@@ -26,7 +26,7 @@ entry = "pro_levels"
 id = 1
 key = "channel"
 type = "popup"
-name = "Channel"
+name = "Channel:"
 default = 1
 choices = ["RGB", "Red", "Green", "Blue", "Alpha"]
 

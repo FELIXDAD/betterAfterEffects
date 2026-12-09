@@ -143,7 +143,7 @@ impl Gpu {
                     asset: footage.asset.clone(),
                     name: bae_render::input::item_name(&view),
                     file_revision: bae_model::asset::file_revision(&view),
-                    exr_root_rgba: bae_model::asset::exr_root_rgba(&view),
+
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
@@ -586,11 +586,8 @@ impl FootagePanel {
                 .start_frame
                 .saturating_add(rate.time_to_frame(self.time).max(0) as u64);
             // As AE and the rest of BAE write it: 0:00:00:00, drop frame 0;00;00;00.
-            let code = crate::dialogs::fields::format_timecode(
-                i64::try_from(frame).unwrap_or(i64::MAX),
-                rate.as_f64(),
-                f.drop_frame,
-            );
+            let code = bae_ui::widgets::TimeFormat::timecode_drop(rate.as_f64(), f.drop_frame)
+                .format(i64::try_from(frame).unwrap_or(i64::MAX));
             p.text(
                 pos2(r.left() + 84.0, y),
                 Align2::LEFT_CENTER,

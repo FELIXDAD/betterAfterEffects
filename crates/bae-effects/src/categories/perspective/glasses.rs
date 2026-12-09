@@ -37,7 +37,7 @@ fn whole_layer(p: Params<'_>, roi: IRect) -> IRect {
 pub(crate) const VIEWS: [&str; 12] = [
     "Stereo Pair (Side by Side)",
     "Over Under",
-    "Interlaced Upper L Lower R",
+    "Interlace Upper L Lower R",
     "Difference",
     "(-",
     "Red Green LR",

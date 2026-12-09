@@ -16,13 +16,15 @@ use crate::vm::NativeFn;
 
 /// An immutable UTF-16 string.
 pub struct JsString {
-    pub units: Box<[u16]>,
+    /// Growable: a string only one value holds is appended to in place
+    /// (`s += t` in a loop stays linear).
+    pub units: Vec<u16>,
 }
 
 pub type Str = Rc<JsString>;
 
 impl JsString {
-    pub fn new(units: impl Into<Box<[u16]>>) -> Str {
+    pub fn new(units: impl Into<Vec<u16>>) -> Str {
         Rc::new(JsString {
             units: units.into(),
         })
@@ -82,6 +84,9 @@ pub enum Key {
 pub const READ_ONLY: u8 = 1;
 pub const DONT_ENUM: u8 = 2;
 pub const DONT_DELETE: u8 = 4;
+/// The value is a [`Kind::Accessor`] pair: reads call its getter, writes
+/// its setter.
+pub const ACCESSOR: u8 = 8;
 
 #[derive(Clone)]
 pub struct Prop {
@@ -122,12 +127,26 @@ pub struct Props {
     keys: Vec<Key>,
     props: Vec<Prop>,
     index: Option<FxMap<Key, usize>>,
+    /// One bit per key hash: a name whose bit is clear is not here, which
+    /// most steps along a prototype chain find without a search.
+    mask: u64,
 }
 
 const INDEX_FROM: usize = 12;
 
+fn mask_bit(key: Key) -> u64 {
+    let n = match key {
+        Key::Atom(a) => a.0,
+        Key::Index(i) => i ^ 0x5555_5555,
+    };
+    1 << (n.wrapping_mul(0x9E37_79B9) >> 26)
+}
+
 impl Props {
     fn position(&self, key: Key) -> Option<usize> {
+        if self.mask & mask_bit(key) == 0 {
+            return None;
+        }
         match &self.index {
             Some(index) => index.get(&key).copied(),
             None => self.keys.iter().position(|k| *k == key),
@@ -157,6 +176,7 @@ impl Props {
         match self.position(key) {
             Some(i) => self.props[i].value = value,
             None => {
+                self.mask |= mask_bit(key);
                 self.keys.push(key);
                 self.props.push(Prop { value, flags });
                 if let Some(index) = &mut self.index {
@@ -165,6 +185,12 @@ impl Props {
                     self.index = Some(self.keys.iter().enumerate().map(|(i, k)| (*k, i)).collect());
                 }
             }
+        }
+    }
+
+    pub fn add_flags(&mut self, key: Key, flags: u8) {
+        if let Some(i) = self.position(key) {
+            self.props[i].flags |= flags;
         }
     }
 
@@ -273,6 +299,17 @@ pub enum Kind {
     RegExp(Rc<Regex>),
     /// A Date's time value (ms since 1970 UTC, NaN when invalid).
     Date(f64),
+    /// A getter and a setter (undefined when missing) held by an
+    /// [`ACCESSOR`] property.
+    Accessor {
+        get: Value,
+        set: Value,
+    },
+    /// A Map or Set (host code).
+    Map(Box<crate::builtins::MapData>),
+    /// `__lib.indexed(base, at)`: `o[i]` is `at(i)`; other names come from
+    /// `base`, the prototype (host code's 1-based collections).
+    Indexed(Value),
 }
 
 pub struct Object {
@@ -282,6 +319,8 @@ pub struct Object {
     pub kind: Kind,
     /// `watch` handlers by property.
     pub watchers: Option<Box<Vec<(Key, Value)>>>,
+    /// Some property of this object is an [`ACCESSOR`].
+    pub has_accessors: bool,
     marked: bool,
 }
 
@@ -293,6 +332,7 @@ impl Object {
             props: Props::default(),
             kind,
             watchers: None,
+            has_accessors: false,
             marked: false,
         }
     }
@@ -428,6 +468,17 @@ impl Heap {
                 }
                 Kind::Arguments { env, .. } => stack.extend(env.iter().copied()),
                 Kind::Keys(keys, _) => keys.iter().for_each(|v| push_value(v, &mut stack)),
+                Kind::Accessor { get, set } => {
+                    push_value(get, &mut stack);
+                    push_value(set, &mut stack);
+                }
+                Kind::Map(m) => {
+                    for (k, v) in m.entries.iter().flatten() {
+                        push_value(k, &mut stack);
+                        push_value(v, &mut stack);
+                    }
+                }
+                Kind::Indexed(at) => push_value(at, &mut stack),
                 Kind::Ordinary
                 | Kind::Native { .. }
                 | Kind::Boolean(_)
