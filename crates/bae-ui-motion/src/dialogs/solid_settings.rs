@@ -14,12 +14,13 @@ use bae_motion::solid::{self, SolidInfo};
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::color;
+use bae_ui::widgets::menu_dropdown;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Sense, Ui, vec2};
 use serde_json::json;
 
 use super::SharedDialogs;
-use super::comp_settings::{frame_aspect, frame_aspect_text, menu_field};
+use super::comp_settings::{frame_aspect, frame_aspect_text};
 use super::fields::{self, PIXEL_ASPECTS};
 use crate::session::SharedSession;
 
@@ -461,7 +462,7 @@ impl SolidSettings {
                     .collect();
                 let items: Vec<Option<String>> =
                     all.iter().map(|u| Some(tr(u.name()).to_owned())).collect();
-                if let Some(i) = menu_field(
+                if let Some(i) = menu_dropdown(
                     ui,
                     id.with("units"),
                     tr(units.name()),
@@ -484,7 +485,7 @@ impl SolidSettings {
                     .iter()
                     .map(|(n, _)| Some(tr(n).to_owned()))
                     .collect();
-                if let Some(i) = menu_field(
+                if let Some(i) = menu_dropdown(
                     ui,
                     id.with("par"),
                     &label,

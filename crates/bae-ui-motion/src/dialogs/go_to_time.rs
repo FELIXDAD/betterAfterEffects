@@ -43,7 +43,7 @@ impl GoToTime {
         let start = info.frame_rate.time_to_frame(info.display_start);
         let t = self.text.trim();
         let relative = t.starts_with('+') || t.starts_with('-');
-        let n = fields::parse_timecode(t, fps, false)?;
+        let n = bae_ui::widgets::TimeFormat::timecode(fps).parse(t)?;
         Some(if relative {
             self.current + n
         } else {
@@ -93,7 +93,7 @@ impl GoToTime {
                 tr("Time Input"),
                 &mut self.focused,
             );
-            let base = super::fields::timecode_base(info.frame_rate.as_f64());
+            let base = bae_ui::widgets::timecode_base(info.frame_rate.as_f64());
             let is = target.map_or_else(String::new, |f| shown(info, f));
             ui.label(
                 tr("is {time}  Base {base}")

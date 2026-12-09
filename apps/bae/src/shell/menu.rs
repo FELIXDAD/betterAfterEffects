@@ -923,7 +923,11 @@ mod tests {
     /// The menu bar the app's modules register, as `AppMenu::new` gets it.
     fn app_menu_tree() -> MenuTree {
         let mut app = crate::app_builder().build();
-        let tree = bae_ui::menu::build_menus(&app.registry::<MenuItemSpec>().snapshot(), "motion");
+        let tree = bae_ui::menu::build_menus_localized(
+            &app.registry::<MenuItemSpec>().snapshot(),
+            "motion",
+            &|t| t.to_owned(),
+        );
         assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
         tree
     }

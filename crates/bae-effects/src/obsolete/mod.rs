@@ -4,6 +4,7 @@ mod lightning;
 mod matte;
 mod noise_utility;
 mod spatial;
+mod universe;
 mod weather;
 
 use super::{Builtin, EffectInfo, Registry};
@@ -191,6 +192,7 @@ pub(super) fn register(r: &mut Registry) {
         spatial::register(target, &mut aliases);
         matte::register(target, &mut aliases);
         weather::register(target, &mut aliases);
+        universe::register(target, &mut aliases);
     }
     r.effects.extend(aliases);
 }

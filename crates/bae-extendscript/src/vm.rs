@@ -128,6 +128,31 @@ pub const OPERATORS: [&str; 16] = [
     "+", "-", "*", "/", "%", "^", "<<", ">>", ">>>", "&", "|", "==", "===", "<", "<=", "~",
 ];
 
+/// A call's arguments: values, or registers of the caller.
+#[derive(Clone, Copy)]
+enum Args<'a> {
+    Values(&'a [Value]),
+    Stack { start: usize, len: usize },
+}
+
+impl Args<'_> {
+    fn len(self) -> usize {
+        match self {
+            Args::Values(v) => v.len(),
+            Args::Stack { len, .. } => len,
+        }
+    }
+
+    /// Argument `i` (undefined past the end).
+    fn get(self, stack: &[Value], i: usize) -> Value {
+        match self {
+            Args::Values(v) => v.get(i).cloned().unwrap_or(Value::Undefined),
+            Args::Stack { start, len } if i < len => stack[start + i].clone(),
+            Args::Stack { .. } => Value::Undefined,
+        }
+    }
+}
+
 struct Frame {
     code: Rc<Code>,
     pc: usize,
@@ -168,6 +193,13 @@ pub struct Vm {
     pub locale: String,
     /// Watched properties whose handler is running.
     watching: Vec<(Obj, Key)>,
+    /// Some object has an accessor property (host code made one): writes
+    /// look for setters.
+    accessors: bool,
+    /// What only host code sees ([`crate::builtins::HostLib`]).
+    pub host_lib: crate::builtins::HostLib,
+    /// The embedder's state, for its host functions.
+    pub host: Option<Box<dyn std::any::Any>>,
     /// What `$.write` and `$.writeln` wrote (the host shows and empties
     /// it).
     pub output: String,
@@ -191,6 +223,16 @@ pub struct Vm {
     pub file: Rc<str>,
     /// The line of the last throw (for values that are not errors).
     pub throw_line: u32,
+}
+
+/// Source text or JSXBIN (`eval("@JSXBIN@…")` runs it, as in AE) as a
+/// syntax tree.
+fn read_source(text: &str) -> Result<crate::ast::Script, String> {
+    if crate::jsxbin::is_jsxbin(text) {
+        crate::jsxbin::read(text)
+    } else {
+        crate::parser::parse(text).map_err(|e| e.message)
+    }
 }
 
 pub(crate) fn str_value(s: &str) -> Value {
@@ -278,6 +320,9 @@ impl Vm {
             last_match: None,
             locale: "en_US".into(),
             watching: Vec::new(),
+            accessors: false,
+            host_lib: Default::default(),
+            host: None,
             output: String::new(),
             engine_name: "main".into(),
             os: if cfg!(windows) {
@@ -600,6 +645,12 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        if let Key::Index(i) = key
+            && let Kind::Indexed(at) = &self.heap.get(o).kind
+        {
+            let at = at.clone();
+            return self.call(&at, Value::Undefined, vec![Value::Number(f64::from(i))]);
+        }
         if let Key::Atom(a) = key {
             if o == self.realm.regexp_ctor
                 && let Some(v) = crate::builtins::regexp_static(self, a)
@@ -615,11 +666,129 @@ impl Vm {
         let mut cur = Some(o);
         while let Some(c) = cur {
             if let Some(v) = self.get_own(c, key) {
+                if self.heap.get(c).has_accessors
+                    && let Some((getter, _)) = self.accessor(c, key)
+                {
+                    return match getter {
+                        Value::Undefined => Ok(Value::Undefined),
+                        f => self.call(&f, Value::Object(o), Vec::new()),
+                    };
+                }
                 return Ok(v);
             }
             cur = self.heap.get(c).proto;
         }
         self.extra_property(o, key)
+    }
+
+    /// The getter and setter of an [`ACCESSOR`] property of `o`.
+    pub fn own_accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        self.accessor(o, key)
+    }
+
+    fn accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        let p = self.heap.get(o).props.get(key)?;
+        if p.flags & ACCESSOR == 0 {
+            return None;
+        }
+        let Value::Object(pair) = &p.value else {
+            unreachable!()
+        };
+        let Kind::Accessor { get, set } = &self.heap.get(*pair).kind else {
+            unreachable!()
+        };
+        Some((get.clone(), set.clone()))
+    }
+
+    /// Makes `o[key]` an accessor (keeping the other half when it already
+    /// is one and that half is not given).
+    pub fn define_accessor(
+        &mut self,
+        o: Obj,
+        key: Key,
+        get: Option<Value>,
+        set: Option<Value>,
+        flags: u8,
+    ) {
+        let (old_get, old_set) = self
+            .accessor(o, key)
+            .unwrap_or((Value::Undefined, Value::Undefined));
+        let pair = self.heap.alloc(Object::new(
+            None,
+            Class::Object,
+            Kind::Accessor {
+                get: get.unwrap_or(old_get),
+                set: set.unwrap_or(old_set),
+            },
+        ));
+        let object = self.heap.get_mut(o);
+        object.has_accessors = true;
+        object.props.remove(key);
+        object.props.set(key, Value::Object(pair), flags | ACCESSOR);
+        self.accessors = true;
+    }
+
+    /// The getter of an accessor `key` on `o` or its prototypes when it is
+    /// a script function (called in the interpreter loop like any call).
+    fn script_getter(&self, o: Obj, key: Key) -> Option<Obj> {
+        if !self.accessors {
+            return None;
+        }
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let object = self.heap.get(c);
+            if object.has_accessors
+                && let Some((get, _)) = self.accessor(c, key)
+            {
+                return match get {
+                    Value::Object(f) if matches!(self.heap.get(f).kind, Kind::Closure { .. }) => {
+                        Some(f)
+                    }
+                    _ => None,
+                };
+            }
+            if self.get_own(c, key).is_some() {
+                return None;
+            }
+            cur = object.proto;
+        }
+        None
+    }
+
+    /// The setter of an accessor `key` on `o` or its prototypes.
+    fn setter(&self, o: Obj, key: Key) -> Option<Value> {
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let object = self.heap.get(c);
+            if object.has_accessors
+                && let Some((_, set)) = self.accessor(c, key)
+            {
+                return Some(set);
+            }
+            if object.props.get(key).is_some() {
+                return None;
+            }
+            cur = object.proto;
+        }
+        None
+    }
+
+    /// The host library's member `name` of `v` or its prototypes.
+    fn hidden_member(&self, v: &Value, name: Atom) -> Value {
+        let mut cur = match v {
+            Value::Object(o) => Some(*o),
+            Value::String(_) => Some(self.realm.string_proto),
+            Value::Number(_) => Some(self.realm.number_proto),
+            Value::Bool(_) => Some(self.realm.boolean_proto),
+            _ => None,
+        };
+        while let Some(c) = cur {
+            if let Some(m) = self.host_lib.members.get(&(c, name)) {
+                return m.clone();
+            }
+            cur = self.heap.get(c).proto;
+        }
+        Value::Undefined
     }
 
     /// The Mozilla properties every object has (`__proto__`, `__count__`,
@@ -762,6 +931,14 @@ impl Vm {
     pub fn put(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         if key == Key::Atom(self.names.proto) {
             return self.set_proto(o, v);
+        }
+        if self.accessors
+            && let Some(set) = self.setter(o, key)
+        {
+            if !matches!(set, Value::Undefined) {
+                self.call(&set, Value::Object(o), vec![v])?;
+            }
+            return Ok(());
         }
         if let Some(watchers) = &self.heap.get(o).watchers
             && let Some((_, handler)) = watchers.iter().find(|(k, _)| *k == key)
@@ -1322,7 +1499,7 @@ impl Vm {
             code,
             None,
             Value::Object(global),
-            &[],
+            Args::Values(&[]),
             None,
             global,
             false,
@@ -1366,7 +1543,7 @@ impl Vm {
                 }
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, this, &args, false, None, true)
+                    .enter_closure(o, this, Args::Values(&args), false, None, true)
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1404,7 +1581,14 @@ impl Vm {
                 let this = self.new_instance(o)?;
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, Value::Object(this), &args, true, None, true)
+                    .enter_closure(
+                        o,
+                        Value::Object(this),
+                        Args::Values(&args),
+                        true,
+                        None,
+                        true,
+                    )
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1429,7 +1613,7 @@ impl Vm {
         &mut self,
         f: Obj,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         construct: bool,
         dst: Option<usize>,
         entry: bool,
@@ -1464,7 +1648,7 @@ impl Vm {
         code: Rc<Code>,
         env: Option<Obj>,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         callee: Option<Obj>,
         variables: Obj,
         construct: bool,
@@ -1545,9 +1729,11 @@ impl Vm {
         self.pc = 0;
         self.frames.push(frame);
         for (i, slot) in code.params.iter().enumerate() {
-            let v = args.get(i).cloned().unwrap_or(Value::Undefined);
-            if *slot != Slot::Reg(u16::MAX) {
-                self.store(*slot, v)?;
+            let v = args.get(&self.stack, i);
+            match *slot {
+                Slot::Reg(u16::MAX) => {}
+                Slot::Reg(r) => self.stack[base + r as usize] = v,
+                slot => self.store(slot, v)?,
             }
         }
         if let (Some(slot), Some(callee)) = (code.callee, callee) {
@@ -1573,9 +1759,10 @@ impl Vm {
                 },
             ));
             let (l, c) = (self.names.length, self.names.callee);
+            let values: Vec<Value> = (0..args.len()).map(|i| args.get(&self.stack, i)).collect();
             let object = self.heap.get_mut(a);
-            for (i, v) in args.iter().enumerate() {
-                object.props.set(Key::Index(i as u32), v.clone(), DONT_ENUM);
+            for (i, v) in values.into_iter().enumerate() {
+                object.props.set(Key::Index(i as u32), v, DONT_ENUM);
             }
             object
                 .props
@@ -1594,7 +1781,12 @@ impl Vm {
 
     /// Function `index` of `code`, closing over `scope`.
     fn closure(&mut self, code: &Code, index: u32, scope: Option<Obj>) -> Obj {
-        let fcode = code.functions[index as usize].clone();
+        self.function_object(code.functions[index as usize].clone(), scope)
+    }
+
+    /// A function object running `fcode` in `scope`.
+    pub fn function_object(&mut self, fcode: Rc<Code>, scope: Option<Obj>) -> Obj {
+        let host = fcode.host;
         let params = fcode.param_count;
         let name = fcode
             .name
@@ -1619,20 +1811,23 @@ impl Vm {
             .get_mut(prototype)
             .props
             .set(Key::Atom(ctor), Value::Object(f), DONT_ENUM);
+        // ES3 functions keep their name and length; host code (written
+        // for ES2015, as QuickJS runs it) may delete them.
+        let fixed = if host {
+            READ_ONLY | DONT_ENUM
+        } else {
+            READ_ONLY | DONT_ENUM | DONT_DELETE
+        };
         let object = self.heap.get_mut(f);
         object
             .props
             .set(Key::Atom(proto), Value::Object(prototype), DONT_DELETE);
-        object.props.set(
-            Key::Atom(len),
-            Value::Number(f64::from(params)),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
-        object.props.set(
-            Key::Atom(n),
-            name.unwrap_or_else(|| str_value("")),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
+        object
+            .props
+            .set(Key::Atom(len), Value::Number(f64::from(params)), fixed);
+        object
+            .props
+            .set(Key::Atom(n), name.unwrap_or_else(|| str_value("")), fixed);
         f
     }
 
@@ -1699,6 +1894,7 @@ impl Vm {
             self.realm.unit_value_ctor,
             self.realm.unit_value_proto,
         ];
+        roots.extend(self.host_lib.values().filter_map(Value::as_object));
         roots.extend(self.realm.error_protos);
         for v in &self.stack {
             if let Value::Object(o) = v {
@@ -1777,6 +1973,25 @@ impl Vm {
         self.get_name(None, a, missing_ok)
     }
 
+    /// The global `a`'s string to change in place: when it is a writable
+    /// string property nothing else holds.
+    fn global_string_mut(&mut self, cache: &Cell<u32>, a: Atom) -> Option<&mut JsString> {
+        let key = Key::Atom(a);
+        let props = &mut self.heap.get_mut(self.realm.global).props;
+        let i = match props.at(cache.get() as usize, key) {
+            Some(_) => cache.get() as usize,
+            None => props.find(key)?,
+        };
+        let p = props.at(i, key)?;
+        if p.flags & (READ_ONLY | ACCESSOR) != 0 {
+            return None;
+        }
+        match &mut p.value {
+            Value::String(s) => Rc::get_mut(s),
+            _ => None,
+        }
+    }
+
     fn set_global(&mut self, cache: &Cell<u32>, a: Atom, v: Value) -> Result<(), Value> {
         let g = self.realm.global;
         let key = Key::Atom(a);
@@ -1801,9 +2016,19 @@ impl Vm {
     /// Runs one instruction; `Some` when the entry frame returned.
     fn step(&mut self) -> Result<Option<Value>, Value> {
         let frame = self.frames.last().expect("frame");
-        let code = frame.code.clone();
-        let base = frame.base;
+        let mut code = frame.code.clone();
+        let mut base = frame.base;
         let mut pc = self.pc;
+        // Calls and returns between script functions switch frames here,
+        // without leaving the loop.
+        macro_rules! switch_frame {
+            () => {{
+                let frame = self.frames.last().expect("frame");
+                code = frame.code.clone();
+                base = frame.base;
+                pc = self.pc;
+            }};
+        }
         macro_rules! reg {
             ($r:expr) => {
                 self.stack[base + $r as usize]
@@ -1851,6 +2076,36 @@ impl Vm {
                     self.store(Slot::Env { depth, index }, v)?;
                 }
                 Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a, false)?,
+                Op::GetGlobalHost(r, a) => {
+                    reg!(r) = match self.get_global(&code.cache[pc - 1], a, true)? {
+                        Value::Undefined => match self.host_lib.globals.get(&a) {
+                            Some(v) => v.clone(),
+                            None => self.get_global(&code.cache[pc - 1], a, false)?,
+                        },
+                        v => v,
+                    };
+                }
+                Op::GetPropHost(d, o, a) => {
+                    let v = reg!(o).clone();
+                    if let Value::Object(obj) = v
+                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
+                    {
+                        self.enter_closure(
+                            getter,
+                            v,
+                            Args::Values(&[]),
+                            false,
+                            Some(base + d as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
+                    reg!(d) = match self.get_value(&v, Key::Atom(a))? {
+                        Value::Undefined => self.hidden_member(&v, a),
+                        r => r,
+                    };
+                }
                 Op::GetGlobalCallee(r, a) => {
                     reg!(r) = self.get_global(&code.cache[pc - 1], a, true)?;
                 }
@@ -1877,6 +2132,21 @@ impl Vm {
                     self.set_global(cache, a, Value::Number(n + delta))?;
                 }
                 Op::SetGlobalBinary(op, a, x, y) => {
+                    // `s += t` on a global string: let go of the register's
+                    // copy, then append to the global's in place.
+                    if op == BinaryOp::Add
+                        && let (Value::String(_), Value::String(t)) = (&reg!(x), &reg!(y))
+                    {
+                        let t = t.clone();
+                        reg!(x) = Value::Undefined;
+                        if let Some(s) = self.global_string_mut(&code.cache[pc - 1], a) {
+                            s.units.extend_from_slice(&t.units);
+                            let v = self.get_global(&code.cache[pc - 1], a, false)?;
+                            reg!(x) = v;
+                            continue;
+                        }
+                        reg!(x) = self.get_global(&code.cache[pc - 1], a, false)?;
+                    }
                     let v = match (&reg!(x), &reg!(y)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
                             Value::Number(x + y)
@@ -1903,6 +2173,19 @@ impl Vm {
                     let v = self.get_name(scope, a, true)?;
                     reg!(r) = str_value(self.type_of(&v));
                 }
+                Op::TypeofHost(r, a) => {
+                    let scope = self.frames.last().unwrap().scope;
+                    let v = match self.get_name(scope, a, true)? {
+                        Value::Undefined => self
+                            .host_lib
+                            .globals
+                            .get(&a)
+                            .cloned()
+                            .unwrap_or(Value::Undefined),
+                        v => v,
+                    };
+                    reg!(r) = str_value(self.type_of(&v));
+                }
                 Op::DeleteName(r, a) => {
                     let scope = self.frames.last().unwrap().scope;
                     let deleted = match self.find_name(scope, a) {
@@ -1918,6 +2201,20 @@ impl Vm {
                 }
                 Op::GetProp(d, o, a) => {
                     let base_v = reg!(o).clone();
+                    if let Value::Object(obj) = base_v
+                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
+                    {
+                        self.enter_closure(
+                            getter,
+                            base_v,
+                            Args::Values(&[]),
+                            false,
+                            Some(base + d as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
                     reg!(d) = self.get_value(&base_v, Key::Atom(a))?;
                 }
                 Op::SetProp(o, a, s) => {
@@ -1946,6 +2243,18 @@ impl Vm {
                     reg!(d) = Value::Bool(self.delete(obj, key));
                 }
                 Op::NewObject(r) => reg!(r) = Value::Object(self.new_object()),
+                Op::InitAccessor(o, a, f, setter) => {
+                    let f = reg!(f).clone();
+                    let Value::Object(obj) = reg!(o) else {
+                        unreachable!()
+                    };
+                    let (get, set) = if setter {
+                        (None, Some(f))
+                    } else {
+                        (Some(f), None)
+                    };
+                    self.define_accessor(obj, Key::Atom(a), get, set, 0);
+                }
                 Op::InitProp(o, a, s) => {
                     let v = reg!(s).clone();
                     let Value::Object(obj) = reg!(o) else {
@@ -2001,6 +2310,18 @@ impl Vm {
                     reg!(r) = Value::Number(n + delta);
                 }
                 Op::Binary(op, d, a, b) => {
+                    if op == BinaryOp::Add
+                        && d == a
+                        && let Value::String(t) = &reg!(b)
+                    {
+                        let t = t.clone();
+                        if let Value::String(s) = &mut reg!(a)
+                            && let Some(s) = Rc::get_mut(s)
+                        {
+                            s.units.extend_from_slice(&t.units);
+                            continue;
+                        }
+                    }
                     let r = match (&reg!(a), &reg!(b)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
                             Value::Number(x + y)
@@ -2064,6 +2385,26 @@ impl Vm {
                     self.safe_point();
                     let f = reg!(func).clone();
                     let this_v = reg!(this).clone();
+                    // A script function takes its arguments straight from
+                    // these registers.
+                    if let Value::Object(o) = f
+                        && let Kind::Closure { .. } = self.heap.get(o).kind
+                    {
+                        let args = Args::Stack {
+                            start: base + args as usize,
+                            len: argc as usize,
+                        };
+                        self.enter_closure(
+                            o,
+                            this_v,
+                            args,
+                            false,
+                            Some(base + dst as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
                     let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
                     return self.invoke(&f, this_v, argv, false, base + dst as usize, &code, func);
                 }
@@ -2093,7 +2434,11 @@ impl Vm {
                 }
                 Op::Return(r) => {
                     let v = reg!(r).clone();
-                    return Ok(self.return_from_frame(v));
+                    if self.frames.last().unwrap().entry {
+                        return Ok(self.return_from_frame(v));
+                    }
+                    self.return_from_frame(v);
+                    switch_frame!();
                 }
                 Op::Throw(r) => {
                     let v = reg!(r).clone();
@@ -2262,7 +2607,7 @@ impl Vm {
                 } else {
                     this
                 };
-                self.enter_closure(o, this, &args, construct, Some(dst), false)?;
+                self.enter_closure(o, this, Args::Values(&args), construct, Some(dst), false)?;
                 Ok(None)
             }
             Kind::RegExp(_) if !construct => {
@@ -2427,9 +2772,9 @@ impl Vm {
             return Ok(args.into_iter().next().unwrap_or(Value::Undefined));
         };
         let text = source.to_rust();
-        let script = match crate::parser::parse(&text) {
+        let script = match read_source(&text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
         let code = match crate::compile::compile_eval(&script, &mut self.atoms) {
             Ok(c) => c,
@@ -2448,7 +2793,17 @@ impl Vm {
         }
         self.reentry += 1;
         let r = self
-            .enter(code, scope, this, &[], None, variables, false, None, true)
+            .enter(
+                code,
+                scope,
+                this,
+                Args::Values(&[]),
+                None,
+                variables,
+                false,
+                None,
+                true,
+            )
             .and_then(|()| self.run());
         self.reentry -= 1;
         r
@@ -2456,9 +2811,9 @@ impl Vm {
 
     /// Runs eval code at global scope (indirect `eval`, `new Function`).
     pub fn global_eval(&mut self, text: &str) -> Result<Value, Value> {
-        let script = match crate::parser::parse(text) {
+        let script = match read_source(text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
         self.run_global(&script)
     }
@@ -2477,7 +2832,7 @@ impl Vm {
                 code,
                 None,
                 Value::Object(global),
-                &[],
+                Args::Values(&[]),
                 None,
                 global,
                 false,

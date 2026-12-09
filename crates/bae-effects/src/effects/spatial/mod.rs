@@ -41,6 +41,12 @@ fn translated(r: IRect, d: [f64; 2]) -> IRect {
     )
 }
 
+/// Drop Shadow's Softness, measured in AE 26.2.1: three box passes of radius
+/// 0.185 × Softness (fractional end taps), not a Gaussian.
+fn shadow_radius(p: Params<'_>) -> f64 {
+    0.185 * p.f(5).clamp(0., 30000.) * p.p.scale
+}
+
 fn offset(p: Params<'_>) -> [f64; 2] {
     let angle = p.f(3).to_radians();
     let d = p.f(4).clamp(0., 4000.) * p.p.scale;
@@ -85,7 +91,6 @@ impl Spatial {
                 axis.map(|v| sigma * v.abs())
             }
             Kind::Unsharp => [(0.8 * p.f(2).clamp(0.100006, 500.) + 0.4) * scale; 2],
-            Kind::Shadow => [0.265 * p.f(5).clamp(0., 30000.) * scale; 2],
             Kind::Glow => super::blur::dimensions(p.popup(14))
                 .map(|d| d * 0.4 * p.f(3).clamp(0., 1000.) * scale),
             _ => [0.; 2],
@@ -109,13 +114,17 @@ impl Effect for Spatial {
             return input;
         }
         let p = Params::new(&self.def, params);
-        let [x, y] = self.sigma(p).map(|s| {
-            if self.kind == Kind::Directional {
-                (s * 3.).ceil() as i32
-            } else {
-                blur::radius(s)
-            }
-        });
+        let [x, y] = if self.kind == Kind::Shadow {
+            [3 * shadow_radius(p).ceil() as i32; 2]
+        } else {
+            self.sigma(p).map(|s| {
+                if self.kind == Kind::Directional {
+                    (s * 3.).ceil() as i32
+                } else {
+                    blur::radius(s)
+                }
+            })
+        };
         let spread = IRect::new(input.x0 - x, input.y0 - y, input.x1 + x, input.y1 + y);
         match self.kind {
             Kind::Shadow => {
@@ -145,14 +154,14 @@ impl Effect for Spatial {
                     IRect::new(roi.x0 - x, roi.y0 - y, roi.x1 + x, roi.y1 + y)
                 }
             }
+            Kind::Shadow => {
+                let sample = translated(roi, offset(p).map(|v| -v));
+                let r = shadow_radius(p);
+                let plan = blur::plan_box(IRect::EMPTY, [r; 2], 3, Edge::Transparent, sample);
+                roi.union(&plan.read)
+            }
             _ => {
-                let sample = if self.kind == Kind::Shadow {
-                    translated(roi, offset(p).map(|v| -v))
-                } else {
-                    roi
-                };
-                let plan =
-                    blur::plan_gaussian(IRect::EMPTY, self.sigma(p), Edge::Transparent, sample);
+                let plan = blur::plan_gaussian(IRect::EMPTY, self.sigma(p), Edge::Transparent, roi);
                 roi.union(&plan.read)
             }
         }
@@ -290,13 +299,14 @@ impl Spatial {
             }
             Kind::Shadow => {
                 let d = offset(p);
-                let soft = blurred(
-                    target,
-                    &input,
-                    sigma,
-                    Edge::Transparent,
-                    translated(out, d.map(|x| -x)),
-                )?;
+                let r = shadow_radius(p);
+                let region = translated(out, d.map(|x| -x));
+                let soft = if r > 0. {
+                    blur::plan_box(input.rect, [r; 2], 3, Edge::Transparent, region)
+                        .encode(target, &input)?
+                } else {
+                    input.clone()
+                };
                 dispatch(
                     target,
                     "shadow",

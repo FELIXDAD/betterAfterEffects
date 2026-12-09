@@ -71,7 +71,19 @@ impl PanelProgram {
         *self.code.lock().unwrap() = Some((stamp, code));
     }
 
+    /// The panel file's path and text (the native engine reads it each
+    /// time a panel opens; JSXBIN stays JSXBIN).
+    pub(crate) fn source(&self) -> Result<(String, String), String> {
+        let source = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
+        Ok((self.path.to_string_lossy().into_owned(), source))
+    }
+
     fn compile(&self) -> Result<Vec<u8>, String> {
+        if crate::native::enabled() {
+            // Nothing to compile ahead: the native engine reads the file
+            // when the panel opens.
+            return Ok(Vec::new());
+        }
         let source = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
         let mut source = super::engine::panel_source(&source)?;
         source.push('\0');

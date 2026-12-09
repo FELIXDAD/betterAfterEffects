@@ -74,7 +74,8 @@
   }
   function describe(e) {
     if (!(e instanceof Error)) return "Error: " + String(e);
-    var line = /script:(\d+)/.exec(e.stack || "");
+    // ExtendScript errors carry their line; QuickJS's name it in the stack.
+    var line = typeof e.line === "number" ? [null, e.line] : /script:(\d+)/.exec(e.stack || "");
     return (e.name || "Error") + (line ? " at line " + line[1] : "") + ": " + e.message;
   }
   function interact(root) {
