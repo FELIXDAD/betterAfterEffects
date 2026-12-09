@@ -546,6 +546,17 @@
     keyData(this, i);
     editKey(this, i, { spatial_in: pad(inTangent), spatial_out: pad(outTangent === undefined ? inTangent : outTangent) });
   };
+  // A Dropdown Menu Control's own menu items (`menu_items` on the effect, a
+  // JSON list; Effect Controls shows them).
+  Property.prototype.setPropertyParameters = function (items) {
+    if (this._a !== "param:0001" || !this._parent || this._parent.matchName !== "ADBE Dropdown Control")
+      throw new Error("setPropertyParameters only sets a Dropdown Menu Control's menu");
+    var list = Array.prototype.map.call(items, String);
+    if (!list.length) throw new RangeError("a menu needs at least one item");
+    H("invoke", { id: "attr.set", params: { path: this._p, attr: "menu_items",
+      value: { type: "string", value: JSON.stringify(list) } } });
+    return this;
+  };
   Property.prototype.keyLabel = function (i) { return keyData(this, i).label; };
   Property.prototype.setLabelAtKey = function (i, label) { editKey(this, i, { label: Number(label) }); };
   Property.prototype.isInterpolationTypeValid = function (type) {

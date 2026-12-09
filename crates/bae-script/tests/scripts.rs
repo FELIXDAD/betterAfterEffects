@@ -383,6 +383,47 @@ fn duplicate_move_stretch_points_and_effects() {
     );
 }
 
+/// `setPropertyParameters` stores a Dropdown Menu Control's own items on the
+/// effect (`menu_items`, a JSON list), as AE keeps them per instance.
+#[test]
+fn dropdown_menu_items_are_set_per_effect() {
+    let mut fx = Fx::new();
+    let dropdown = EffectDef {
+        match_name: "ADBE Dropdown Control".into(),
+        name: "Dropdown Menu Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Menu".into(),
+            match_name: None,
+            kind: bae_model::ParamKind::Popup {
+                options: vec!["Item 1".into(), "Item 2".into()],
+            },
+            default: Some(Value::Int(1)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Dropdown%20Control", dropdown)
+        .unwrap();
+    fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
+    let view = fx.stage.prim(&effect).unwrap();
+    assert_eq!(
+        query::static_value(&view, "menu_items"),
+        Some(Value::String(r#"["Fast","Slow","(-","Off"]"#.into()))
+    );
+}
+
 #[test]
 fn errors_keep_earlier_changes_and_report_the_line() {
     let mut fx = Fx::new();
