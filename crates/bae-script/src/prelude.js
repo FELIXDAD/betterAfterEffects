@@ -118,10 +118,39 @@
   // `keep` accepts, in selection order.
   function selectedProperties(keep) {
     var out = [];
+    var groups = H("context").selectedGroups;
+    var layers = [];
+    groups.forEach(function (g) {
+      var layer = layerOf(g);
+      if (layer && keep(layer) && layers.indexOf(layer) < 0) layers.push(layer);
+    });
+    layers.forEach(function (layer) { out = out.concat(groupsAt(mkLayer(layer), groups)); });
     selectedProps().forEach(function (pa) {
       var layer = layerOf(pa[0]);
       if (layer && keep(layer)) out.push(propertyAt(mkLayer(layer), pa[0], pa[1]));
     });
+    return out;
+  }
+  // Groups of `layer`'s property tree that hold layer contents.
+  var CONTAINERS = ["ADBE Root Vectors Group", "ADBE Mask Parade", "ADBE Effect Parade",
+    "ADBE Text Properties", "ADBE Text Animators", "ADBE Text Selectors"];
+  // The selected layer contents (shape items, masks, effects, animators,
+  // selectors) of `layer` at `paths`, as its property tree holds them;
+  // only the groups on the way to them are opened.
+  function groupsAt(layer, paths) {
+    var out = [];
+    var toward = function (path) {
+      return paths.some(function (p) { return p === path || p.indexOf(path + "/") === 0; });
+    };
+    var visit = function (list) {
+      list.forEach(function (c) {
+        if (!(c instanceof PropertyGroup)) return;
+        if (c._path !== undefined && paths.indexOf(c._path) >= 0) out.push(c);
+        var open = c._path !== undefined ? toward(c._path) : CONTAINERS.indexOf(c._m) >= 0;
+        if (open) visit(c._children());
+      });
+    };
+    visit(layer._groups());
     return out;
   }
   var hide = function (obj, key, value) {
