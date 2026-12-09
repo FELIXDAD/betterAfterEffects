@@ -220,6 +220,9 @@ pub struct Code {
     /// Entering it only fills registers: no activation, environment,
     /// `arguments` or nested declarations (the VM's fast call).
     pub plain: bool,
+    /// Registers `0..local_regs` hold variables (which start undefined); the
+    /// ones above, numbers and temporaries, are written before they are read.
+    pub local_regs: u16,
 }
 
 /// Where a property read found its property: an inherited one in `holder`
@@ -772,6 +775,7 @@ fn compile_function(
             cache: Box::new([]),
             props: Box::new([]),
             plain: false,
+            local_regs: 0,
             line: f.line,
             is_script,
             is_eval,
@@ -932,6 +936,7 @@ fn compile_function(
     c.code.props = (0..c.code.ops.len())
         .map(|_| std::cell::Cell::new(PropCache::EMPTY))
         .collect();
+    c.code.local_regs = c.code.locals.iter().map(|(r, _)| r + 1).max().unwrap_or(0);
     let code = &c.code;
     c.code.plain = !code.dynamic
         && !code.is_script

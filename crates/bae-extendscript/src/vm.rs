@@ -159,8 +159,8 @@ impl Args<'_> {
 
 struct Frame {
     code: Rc<Code>,
-    pc: usize,
-    base: usize,
+    pc: u32,
+    base: u32,
     this: Value,
     scope: Option<Obj>,
     callee: Option<Obj>,
@@ -169,7 +169,7 @@ struct Frame {
     variables: Obj,
     construct: bool,
     /// Where the caller wants the result (absolute register).
-    dst: Option<usize>,
+    dst: Option<u32>,
     /// Returning from this frame returns to Rust.
     entry: bool,
 }
@@ -525,7 +525,7 @@ impl Vm {
             .rev()
             .find(|(_, f)| !f.code.host)
             .map_or(0, |(i, f)| {
-                let pc = if i == top { self.pc } else { f.pc };
+                let pc = if i == top { self.pc } else { f.pc as usize };
                 f.code.line_at(pc.saturating_sub(1))
             })
     }
@@ -1788,7 +1788,7 @@ impl Vm {
             return self.throw(ErrorKind::Internal, "Stack overrun");
         }
         let at = self.top;
-        self.push_registers(code.registers as usize);
+        self.frame_registers(&code);
         for &(r, n) in &code.consts {
             self.stack[at + r as usize] = Value::Number(n);
         }
@@ -1804,20 +1804,20 @@ impl Vm {
             self.stack[at + r as usize] = Value::Object(callee);
         }
         if let Some(top) = self.frames.last_mut() {
-            top.pc = self.pc;
+            top.pc = self.pc as u32;
         }
         self.pc = 0;
         let variables = self.realm.global;
         self.frames.push(Frame {
             code,
             pc: 0,
-            base: at,
+            base: at as u32,
             this,
             scope: env,
             callee: Some(callee),
             variables,
             construct,
-            dst,
+            dst: dst.map(|d| d as u32),
             entry: false,
         });
         Ok(())
@@ -1894,17 +1894,17 @@ impl Vm {
         let frame = Frame {
             code: code.clone(),
             pc: 0,
-            base,
+            base: base as u32,
             this,
             scope,
             callee,
             variables,
             construct,
-            dst,
+            dst: dst.map(|d| d as u32),
             entry,
         };
         if let Some(top) = self.frames.last_mut() {
-            top.pc = self.pc;
+            top.pc = self.pc as u32;
         }
         self.pc = 0;
         self.frames.push(frame);
@@ -2016,7 +2016,7 @@ impl Vm {
         let frame = self.frames.last().expect("frame");
         match slot {
             Slot::Reg(r) => {
-                let i = frame.base + r as usize;
+                let i = frame.base as usize + r as usize;
                 self.stack[i] = v;
             }
             Slot::Env { depth, index } => {
@@ -2122,7 +2122,7 @@ impl Vm {
                 .find(|h| h.ranges.iter().any(|(s, e)| *s <= pc && pc < *e))
                 .cloned();
             if let Some(h) = handler {
-                let base = frame.base;
+                let base = frame.base as usize;
                 self.pc = h.target as usize;
                 let scope = self.stack[base + h.scope as usize].as_object();
                 self.frames.last_mut().unwrap().scope = scope;
@@ -2130,7 +2130,7 @@ impl Vm {
                 return Ok(None);
             }
             let frame = self.frames.pop().expect("frame");
-            self.top = frame.base;
+            self.top = frame.base as usize;
             self.resume_caller();
             if frame.entry {
                 return Err(exception);
@@ -2201,7 +2201,7 @@ impl Vm {
         let current = |vm: &Self| {
             let frame = vm.frames.last().expect("frame");
             // SAFETY: see above.
-            (unsafe { &*Rc::as_ptr(&frame.code) }, frame.base)
+            (unsafe { &*Rc::as_ptr(&frame.code) }, frame.base as usize)
         };
         let (mut code, mut base): (&Code, usize) = current(self);
         let mut pc = self.pc;
@@ -2662,7 +2662,7 @@ impl Vm {
                             other => Value::Object(self.to_object(&other)?),
                         };
                         let at = self.top;
-                        self.push_registers(callee.registers as usize);
+                        self.frame_registers(&callee);
                         for &(r, n) in &callee.consts {
                             self.stack[at + r as usize] = Value::Number(n);
                         }
@@ -2678,17 +2678,17 @@ impl Vm {
                             self.stack[at + r as usize] = Value::Object(o);
                         }
                         let global = self.realm.global;
-                        self.frames.last_mut().unwrap().pc = pc;
+                        self.frames.last_mut().unwrap().pc = pc as u32;
                         self.frames.push(Frame {
                             code: callee,
                             pc: 0,
-                            base: at,
+                            base: at as u32,
                             this,
                             scope: env,
                             callee: Some(o),
                             variables: global,
                             construct: false,
-                            dst: Some(base + dst as usize),
+                            dst: Some((base + dst as usize) as u32),
                             entry: false,
                         });
                         self.pc = 0;
@@ -2753,12 +2753,12 @@ impl Vm {
                         self.return_from_frame(v);
                     } else {
                         // A call's result goes to the caller's register.
-                        let (top, dst) = (frame.base, frame.dst);
+                        let (top, dst) = (frame.base as usize, frame.dst);
                         self.frames.pop();
                         self.top = top;
                         self.resume_caller();
                         if let Some(dst) = dst {
-                            self.stack[dst] = v;
+                            self.stack[dst as usize] = v;
                         }
                     }
                     switch_frame!();
@@ -3059,6 +3059,19 @@ impl Vm {
         })
     }
 
+    /// A plain function's registers above `top`: its variables undefined,
+    /// the rest as dead frames left them (they are written before they are
+    /// read, and the collector skips freed objects a stale one names).
+    fn frame_registers(&mut self, code: &Code) {
+        let at = self.top;
+        let end = at + code.registers as usize;
+        if end > self.stack.len() {
+            self.stack.resize_with(end, || Value::Undefined);
+        }
+        self.stack[at..at + code.local_regs as usize].fill(Value::Undefined);
+        self.top = end;
+    }
+
     /// `n` registers above `top`, undefined: dead slots are overwritten, the
     /// vector grows only past its longest use.
     fn push_registers(&mut self, n: usize) {
@@ -3081,7 +3094,7 @@ impl Vm {
 
     fn resume_caller(&mut self) {
         if let Some(top) = self.frames.last() {
-            self.pc = top.pc;
+            self.pc = top.pc as usize;
         }
     }
 
@@ -3089,7 +3102,7 @@ impl Vm {
     /// entry frame.
     fn return_from_frame(&mut self, v: Value) -> Option<Value> {
         let frame = self.frames.pop().expect("frame");
-        self.top = frame.base;
+        self.top = frame.base as usize;
         self.resume_caller();
         let v = if frame.construct && !matches!(v, Value::Object(_)) {
             frame.this
@@ -3099,7 +3112,7 @@ impl Vm {
         if frame.entry {
             return Some(v);
         }
-        if let Some(dst) = frame.dst {
+        if let Some(dst) = frame.dst.map(|d| d as usize) {
             self.stack[dst] = v;
         }
         None
