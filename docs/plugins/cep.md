@@ -77,6 +77,8 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 
 其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
 
+manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `--allow-file-access`）的扩展，页面可以用 `file:` 地址经 XHR 和 `fetch` 读本机文件，和 CEP 一样：CEP 的页面本身就是 `file:` 页面，BAE 的页面不是，这类地址由 BAE 代读。没写这个参数的扩展照旧读不到。
+
 页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
 
 ## 后台扩展
