@@ -63,6 +63,9 @@ pub struct Registered {
     pub effects: usize,
     /// Effects found but not registered, and why.
     pub problems: Vec<String>,
+    /// Effects that come with AE (in its application folder) that BAE does
+    /// not have, registered from the installed plug-in.
+    pub from_ae: Vec<String>,
 }
 
 /// Finds the effects in `folders`, describes those not in the cache at
@@ -134,6 +137,9 @@ pub fn register_installed(
                 Ok(true) => {
                     tracing::debug!("AE plug-in effect {name} registered");
                     done.effects += 1;
+                    if installed.in_ae {
+                        done.from_ae.push(name.to_owned());
+                    }
                 }
                 Ok(false) => tracing::debug!("AE plug-in effect {name}: BAE has its own"),
                 // Described, so it runs: BAE failing to take it is BAE's

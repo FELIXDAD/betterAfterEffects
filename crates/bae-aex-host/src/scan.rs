@@ -32,6 +32,8 @@ pub struct Installed {
     pub effect: u32,
     /// What its PiPL says.
     pub descriptor: PluginDescriptor,
+    /// It is in an After Effects application folder (it comes with AE).
+    pub in_ae: bool,
 }
 
 /// Where AE keeps plug-ins on this machine: the shared MediaCore folder and
@@ -140,6 +142,7 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
                 path: path.clone(),
                 effect: i as u32,
                 descriptor: d,
+                in_ae: adobe(&path),
             };
             match by_name.get(&name) {
                 Some(have) if have.descriptor.version >= found.descriptor.version => {}
