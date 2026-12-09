@@ -44,14 +44,14 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
     let mut b = DefBuilder::new("ADBE Lightning", "Lightning", "Obsolete");
     b.push(
         1,
-        "Start Point",
+        "Start point",
         "起始点",
         ParamKind::Point,
         Some(Value::Vec2([160., 180.])),
     );
     b.push(
         2,
-        "End Point",
+        "End point",
         "结束点",
         ParamKind::Point,
         Some(Value::Vec2([480., 180.])),
@@ -110,7 +110,7 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
     );
     b = b.slider(
         10,
-        "Branch Segment Length",
+        "Branch Seg. Length",
         "分支线段长度",
         0.5,
         [0., 10.],

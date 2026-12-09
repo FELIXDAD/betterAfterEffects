@@ -25,7 +25,7 @@ identity_when = "params.input_black == 0 && params.input_white == 1 && params.ga
 id = 1
 key = "channel"
 type = "popup"
-name = "Channel"
+name = "Channel:"
 default = 1
 choices = ["RGB", "Red", "Green", "Blue", "Alpha"]
 

@@ -150,7 +150,8 @@ def compare(ae_effect, ae_zh_effect, bae):
             rows.append(("kind", i, f"{bp['name']}: AE {vt}, BAE {kind_of(bp)}"))
         if vt == "NO_VALUE" and ap.get("name") == "" and kind_of(bp) != "group_end":
             rows.append(("kind", i, f"{bp['name']}: AE group end, BAE {kind_of(bp)}"))
-        if ap.get("name") and ap["name"].strip() and ap["name"] != bp["name"]:
+        # A group end has no row: its name is never shown.
+        if ap.get("name", "").strip() and ap["name"] != bp["name"] and kind_of(bp) != "group_end":
             rows.append(("name", i, f"AE “{ap['name']}”, BAE “{bp['name']}”"))
         zp = zh_by_id.get(i)
         if zp and zp.get("name", "").strip() and zp["name"] != names_zh.get(i, bp["name"]):

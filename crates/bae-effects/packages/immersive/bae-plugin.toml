@@ -41,7 +41,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -71,7 +71,7 @@ default = [0.5, 0.5]
 id = 4
 key = "aberration_red"
 type = "float"
-name = "Aberration Red"
+name = "Aberration (Red)"
 default = -10
 range = [-100, 100]
 
@@ -79,7 +79,7 @@ range = [-100, 100]
 id = 5
 key = "aberration_green"
 type = "float"
-name = "Aberration Green"
+name = "Aberration (Green)"
 default = 0
 range = [-100, 100]
 
@@ -87,7 +87,7 @@ range = [-100, 100]
 id = 6
 key = "aberration_blue"
 type = "float"
-name = "Aberration Blue"
+name = "Aberration (Blue)"
 default = 10
 range = [-100, 100]
 
@@ -134,7 +134,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -157,7 +157,7 @@ range = [60, 180]
 id = 3
 key = "number_of_points"
 type = "int"
-name = "Number of Points"
+name = "Points Number"
 default = 8
 range = [1, 8]
 
@@ -173,7 +173,7 @@ range = [0, 100]
 id = 5
 key = "gradient_blending"
 type = "float"
-name = "Gradient Blending"
+name = "Gradient Blend"
 default = 10
 range = [0, 100]
 
@@ -360,7 +360,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -398,7 +398,7 @@ range = [0, 100]
 id = 37
 key = "poi_aspect_ratio"
 type = "float"
-name = "POI Aspect Ratio"
+name = "POI Aspect"
 default = 0
 range = [-100, 100]
 
@@ -595,7 +595,7 @@ range = [0, 100]
 id = 29
 key = "noise_amount"
 type = "float"
-name = "Noise Amount"
+name = "Noise Quantity"
 group = "noise"
 default = 100
 range = [0, 100]
@@ -661,7 +661,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -746,7 +746,7 @@ range = [1, 100]
 id = 11
 key = "tilt_x_axis"
 type = "angle"
-name = "Tilt (X Axis)"
+name = "Tilt (X axis)"
 group = "transform"
 default = 0
 
@@ -754,7 +754,7 @@ default = 0
 id = 12
 key = "pan_y_axis"
 type = "angle"
-name = "Pan (Y Axis)"
+name = "Pan (Y axis)"
 group = "transform"
 default = 0
 
@@ -762,7 +762,7 @@ default = 0
 id = 13
 key = "roll_z_axis"
 type = "angle"
-name = "Roll (Z Axis)"
+name = "Roll (Z axis)"
 group = "transform"
 default = 0
 
@@ -795,7 +795,7 @@ range = [10, 100]
 id = 18
 key = "sub_tilt_x_axis"
 type = "angle"
-name = "Sub Tilt (X Axis)"
+name = "Sub Tilt (X axis)"
 group = "sub_settings"
 default = 0
 
@@ -803,7 +803,7 @@ default = 0
 id = 19
 key = "sub_pan_y_axis"
 type = "angle"
-name = "Sub Pan (Y Axis)"
+name = "Sub Pan (Y axis)"
 group = "sub_settings"
 default = 0
 
@@ -811,7 +811,7 @@ default = 0
 id = 20
 key = "sub_roll_z_axis"
 type = "angle"
-name = "Sub Roll (Z Axis)"
+name = "Sub Roll (Z axis)"
 group = "sub_settings"
 default = 0
 
@@ -885,7 +885,7 @@ range = [256, 16384]
 id = 10
 key = "field_of_view"
 type = "angle"
-name = "Field of View"
+name = "FOV"
 default = 180
 
 [[effect.param]]
@@ -899,7 +899,7 @@ end_id = 9
 id = 6
 key = "tilt_x_axis"
 type = "angle"
-name = "Tilt (X Axis)"
+name = "Tilt (X axis)"
 group = "re_orient_camera_view"
 default = 0
 
@@ -907,7 +907,7 @@ default = 0
 id = 7
 key = "pan_y_axis"
 type = "angle"
-name = "Pan (Y Axis)"
+name = "Pan (Y axis)"
 group = "re_orient_camera_view"
 default = 0
 
@@ -915,7 +915,7 @@ default = 0
 id = 8
 key = "roll_z_axis"
 type = "angle"
-name = "Roll (Z Axis)"
+name = "Roll (Z axis)"
 group = "re_orient_camera_view"
 default = 0
 
@@ -958,7 +958,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -1012,7 +1012,7 @@ end_id = 8
 id = 5
 key = "source_tilt_x_axis"
 type = "angle"
-name = "Source Tilt (X Axis)"
+name = "Source Tilt (X axis)"
 group = "rotate_source"
 default = 0
 
@@ -1020,7 +1020,7 @@ default = 0
 id = 6
 key = "source_pan_y_axis"
 type = "angle"
-name = "Source Pan (Y Axis)"
+name = "Source Pan (Y axis)"
 group = "rotate_source"
 default = 0
 
@@ -1028,7 +1028,7 @@ default = 0
 id = 7
 key = "source_roll_z_axis"
 type = "angle"
-name = "Source Roll (Z Axis)"
+name = "Source Roll (Z axis)"
 group = "rotate_source"
 default = 0
 
@@ -1043,7 +1043,7 @@ end_id = 13
 id = 10
 key = "projection_tilt_x_axis"
 type = "angle"
-name = "Projection Tilt (X Axis)"
+name = "Projection Tilt (X axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1051,7 +1051,7 @@ default = 0
 id = 11
 key = "projection_pan_y_axis"
 type = "angle"
-name = "Projection Pan (Y Axis)"
+name = "Projection Pan (Y axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1059,7 +1059,7 @@ default = 0
 id = 12
 key = "projection_roll_z_axis"
 type = "angle"
-name = "Projection Roll (Z Axis)"
+name = "Projection Roll (Z axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1095,7 +1095,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -1118,21 +1118,21 @@ range = [60, 180]
 id = 2
 key = "tilt_x_axis"
 type = "angle"
-name = "Tilt (X Axis)"
+name = "Tilt (X axis)"
 default = 0
 
 [[effect.param]]
 id = 3
 key = "pan_y_axis"
 type = "angle"
-name = "Pan (Y Axis)"
+name = "Pan (Y axis)"
 default = 0
 
 [[effect.param]]
 id = 4
 key = "roll_z_axis"
 type = "angle"
-name = "Roll (Z Axis)"
+name = "Roll (Z axis)"
 default = 0
 
 [[effect.param]]
@@ -1180,7 +1180,7 @@ range = [256, 16384]
 id = 4
 key = "output_frame_aspect_ratio"
 type = "popup"
-name = "Output Frame Aspect Ratio"
+name = "Output Frame Ratio"
 default = 5
 choices = ["1:1", "4:3", "16:9", "16:10", "Unchanged"]
 
@@ -1195,7 +1195,7 @@ end_id = 9
 id = 6
 key = "projection_tilt_x_axis"
 type = "angle"
-name = "Projection Tilt (X Axis)"
+name = "Projection Tilt (X axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1203,7 +1203,7 @@ default = 0
 id = 7
 key = "projection_pan_y_axis"
 type = "angle"
-name = "Projection Pan (Y Axis)"
+name = "Projection Tilt (Y axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1211,7 +1211,7 @@ default = 0
 id = 8
 key = "projection_roll_z_axis"
 type = "angle"
-name = "Projection Roll (Z Axis)"
+name = "Projection Tilt (Z axis)"
 group = "rotate_projection"
 default = 0
 
@@ -1273,7 +1273,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -1332,7 +1332,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -1357,7 +1357,7 @@ key = "noise_type"
 type = "popup"
 name = "Noise Type"
 default = 1
-choices = ["Random Value", "Salt and Pepper"]
+choices = ["Random Valued", "Salt and Pepper"]
 
 [[effect.param]]
 id = 3
@@ -1417,7 +1417,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]
@@ -1514,7 +1514,7 @@ key = "frame_layout"
 type = "popup"
 name = "Frame Layout"
 default = 1
-choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side by Side"]
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
 flags = ["not-animatable", "cannot-time-vary"]
 
 [[effect.param]]

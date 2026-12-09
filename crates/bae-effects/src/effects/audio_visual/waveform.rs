@@ -102,7 +102,7 @@ pub(super) fn effect() -> Builtin {
         "Display Options",
         "显示选项",
         2,
-        &["Digital", "Analog Lines", "Analog Dots"],
+        &["Digital", "Analog lines", "Analog dots"],
     );
     b = b.checkbox(16, "Composite On Original", "在原始图像上合成", false);
     builtin("audio-waveform", "音频波形", b, &[1, 4])

@@ -661,13 +661,13 @@ key = "clip_level"
 type = "popup"
 name = "Clip Level"
 default = 2
-choices = ["100 IRE (SMPTE Range)", "103 IRE", "105 IRE (EBU R103 Preferred)", "109 IRE (SDI Limit)"]
+choices = ["100 IRE (SMPTE range)", "103 IRE", "105 IRE (EBU R103 Preferred)", "109 IRE (SDI limit)"]
 
 [[effect.param]]
 id = 2
 key = "compression_before_clipping"
 type = "popup"
-name = "Compression Before Clipping"
+name = "Compression before clipping"
 default = 1
 choices = ["None", "3%", "5%", "10%", "20%"]
 
