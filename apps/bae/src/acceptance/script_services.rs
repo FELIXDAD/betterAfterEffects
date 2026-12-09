@@ -122,6 +122,122 @@ fn value_at_time_runs_expressions_with_sampled_pixels() {
     );
 }
 
+/// `saveFrameToPng` writes the frame; a sample area reaching far past the
+/// layer (FMT measures bounds with ±30000 px) reads the layer's pixels only;
+/// `app.quit()` runs the app's Quit.
+#[test]
+fn scripts_save_frames_sample_past_the_layer_and_quit() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = quit.clone();
+    desktop.use_actions(move |inv| {
+        if inv.id == bae_ui::action::ids::QUIT {
+            asked.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    let png = dir.path().join("frame.png");
+    run(
+        &mut h,
+        &format!(
+            r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'var v = thisComp.layer("Red").sampleImage([50, 50], [30000, 30000]); v[3] > 0 && v[3] < 0.001 ? "far" : v.join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "far") throw Error("sampled " + got);
+        c.saveFrameToPng(0, new File({}));
+        app.quit();
+        "#,
+            serde_json::to_string(&png).unwrap()
+        ),
+    );
+    let (w, hgt, pixels) = bae_render::png_out::read_rgba8(&png).unwrap();
+    assert_eq!((w, hgt), (100, 100));
+    assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+    assert!(quit.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// FMT's shape merge: `executeCommand` Copy and Paste of selected shape
+/// groups inside the run (the result read at once); a shape layer's pixels
+/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` then `app.quit()`
+/// run in that order after the script.
+#[test]
+fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let posted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = posted.clone();
+    desktop.use_actions(move |inv| log.lock().unwrap().push((inv.id, inv.params)));
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 200, 200, 1, 2, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+        var b = root.addProperty("ADBE Vector Group");
+        a.selected = true;
+        app.executeCommand(app.findMenuCommandId("Copy"));
+        a.selected = false;
+        b.selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (root.numProperties !== 3) throw Error("groups after Paste: " + root.numProperties);
+        // Shape contents paste above the selected group (AE).
+        if (root.property(2).property("ADBE Vectors Group").numProperties !== 2) throw Error("pasted group is empty");
+        // Selected, a group's Contents takes the pasted items inside it.
+        b.selected = false;
+        b.property("ADBE Vectors Group").selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (b.property("ADBE Vectors Group").numProperties !== 1) throw Error("not pasted inside the Contents");
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        // AE samples a shape layer in a comp-sized image, its origin at the centre.
+        doc.expression = 'var l = thisComp.layer(2); l.sampleImage([100, 100], [5, 5])[3] > 0.9 && l.sampleImage([0, 0], [5, 5])[3] === 0 ? "shape" : "none"';
+        var got = doc.valueAtTime(0, false);
+        if (got.text !== "shape") throw Error("sampled " + got.text);
+        if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);
+        app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+        app.quit();
+        "#,
+    );
+    assert_eq!(
+        *posted.lock().unwrap(),
+        vec![
+            (
+                bae_ui::action::ids::CLOSE_PROJECT.to_owned(),
+                json!({"changes": "discard"})
+            ),
+            (
+                bae_ui::action::ids::QUIT.to_owned(),
+                serde_json::Value::Null
+            ),
+        ]
+    );
+}
+
 #[test]
 fn jsx_folder_settings_and_render_queue_use_application_state() {
     let dir = tempfile::tempdir().unwrap();

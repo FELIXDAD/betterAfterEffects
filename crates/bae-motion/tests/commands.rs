@@ -2958,3 +2958,159 @@ fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
         .unwrap();
     assert_eq!(names, ["Null 1", "Null 2", "Null 8", "Null 2"]);
 }
+
+/// An AE preset's effect the app does not define (a pseudo effect carrying
+/// its definition), renamed, with points as fractions of the layer and an
+/// expression, plus layer properties: one step, keys from the playhead.
+#[test]
+fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs.clone());
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"color": [1.0, 0.0, 0.0, 1.0]}));
+    let param = |id, name: &str, kind| EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    };
+    let def = EffectDef {
+        match_name: "Pseudo/look".into(),
+        name: "Look Controls".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(
+                1,
+                "Mode",
+                ParamKind::Popup {
+                    options: vec!["A".into(), "B".into()],
+                },
+            ),
+            param(2, "Center", ParamKind::Point),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    let key = |t: i64, v: f64| json!([Time(t), bae_model::Keyframe::linear(v)]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid],
+            "time": Time(SEC),
+            "effects": [{
+                "match_name": "Pseudo/look",
+                "name": "Look",
+                "definition": def,
+                "values": {"param:0001": Value::Int(2), "param:0002": Value::Vec2([0.5, 0.25])},
+                "expressions": {"param:0001": "1 + 1"},
+                "relative_points": true,
+            }],
+            "properties": [
+                {"attr": "transform:opacity", "keys": [key(0, 0.0), key(SEC / 2, 100.0)]},
+                {"attr": "transform:rotation", "value": Value::Float(45.0), "expression": "time * 10"},
+            ],
+        }),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(query::display_name_of(&fx.stage, &effect), "Look");
+    assert_eq!(fx.value(&effect, "param:0001"), Some(Value::Int(2)));
+    // A 1920 × 1080 solid.
+    assert_eq!(
+        fx.value(&effect, "param:0002"),
+        Some(Value::Vec2([960.0, 270.0]))
+    );
+    let spec = query::attr_spec(&fx.stage, &effect, "param:0001").unwrap();
+    assert_eq!(spec.expression.as_ref().unwrap().source, "1 + 1");
+    // The definition stays with the instance (the app does not know it).
+    let kept = fx.value(&effect, bae_model::effect::DEFINITION_ATTR);
+    let kept: EffectDef = serde_json::from_str(kept.unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(kept.params.len(), 2);
+    assert_eq!(fx.keys(&solid, "transform:opacity"), [SEC, SEC + SEC / 2]);
+    assert_eq!(
+        fx.value(&solid, "transform:rotation"),
+        Some(Value::Float(45.0))
+    );
+    let rotation = query::attr_spec(&fx.stage, &solid, "transform:rotation").unwrap();
+    assert_eq!(rotation.expression.as_ref().unwrap().source, "time * 10");
+    // One undo step.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(bae_motion::effect::effects_of(&fx.stage, &solid).is_empty());
+    assert!(fx.keys(&solid, "transform:opacity").is_empty());
+    // AE's own effects are the app's to define, never a preset's.
+    let err = fx.try_run(
+        "effect.apply_preset",
+        json!({"layers": [solid], "effects": [{
+            "match_name": "ADBE Gaussian Blur 2",
+            "definition": EffectDef { match_name: "ADBE Gaussian Blur 2".into(), ..def },
+        }]}),
+    );
+    assert!(err.unwrap_err().contains("unknown effect"));
+}
+
+/// An AE preset's contents: a mask (in fractions of a sourced layer's size)
+/// and a text path naming it. On a text layer the path follows the pasted
+/// mask; a solid takes the mask scaled to its size and has no text path.
+#[test]
+fn preset_contents_paste_into_each_layer_and_references_follow() {
+    use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"size": [200, 100]}));
+    let text = fx.layer(&comp, "text", json!({"text": "Hi"}));
+    let mut spec = PrimSpec::def(PrimType::MASK);
+    spec.attrs.insert(
+        "name".into(),
+        bae_model::AttrSpec::with_value(Value::String("Circle".into())),
+    );
+    let square = BezierPath {
+        vertices: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        in_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[0.0, 0.0]; 4],
+        closed: true,
+        ..Default::default()
+    };
+    spec.attrs.insert(
+        "path".into(),
+        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+    );
+    let mask = PrimTree {
+        name: "Circle".into(),
+        spec,
+        children: Vec::new(),
+    };
+    let preset_mask = p(&format!(
+        "{}/masks/Circle",
+        bae_interop_ae::aep::PRESET_LAYER
+    ));
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid, text],
+            "contents": [{"container": "masks", "tree": mask}],
+            "properties": [{"attr": "text:path", "value": Value::PrimRef(preset_mask)}],
+        }),
+    );
+    let masks = |l: &PrimPath| fx.stage.children(&l.child("masks").unwrap());
+    let [solid_mask] = &masks(&solid)[..] else {
+        panic!("{:?}", masks(&solid))
+    };
+    match fx.value(solid_mask, "path") {
+        Some(Value::Bezier(b)) => assert_eq!(b.vertices[2], [200.0, 100.0]),
+        other => panic!("{other:?}"),
+    }
+    let [text_mask] = &masks(&text)[..] else {
+        panic!("{:?}", masks(&text))
+    };
+    assert_eq!(
+        fx.value(&text, "text:path"),
+        Some(Value::PrimRef(text_mask.clone()))
+    );
+    assert_eq!(fx.value(&solid, "text:path"), None);
+}

@@ -247,7 +247,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "units" => "Units",
         "based_on" => "Based On",
         "mode" if prim_type == Some(&PrimType::TEXT_SELECTOR) => "Mode",
-        "amount" => "Amount",
+        "amount" | "expression_amount" => "Amount",
         "shape" if prim_type == Some(&PrimType::TEXT_SELECTOR) => "Shape",
         "smoothness" => "Smoothness",
         "ease_high" => "Ease High",

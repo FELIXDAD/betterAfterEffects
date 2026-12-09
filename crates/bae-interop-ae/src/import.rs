@@ -575,7 +575,7 @@ impl Importer<'_> {
                     .map(str::to_owned)
             })
             .flatten();
-        let def = effect.as_ref().and_then(|m| self.effect_def(m));
+        let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
             if def.is_none() {
@@ -698,7 +698,7 @@ impl Importer<'_> {
             .and_then(Value::as_str)
             .filter(|_| ty == "Effect")
             .map(str::to_owned)
-            .and_then(|m| self.effect_def(&m));
+            .and_then(|m| self.effect_def_of(&m, &t.spec.attrs));
         Some((ty, def))
     }
 
@@ -806,6 +806,21 @@ impl Importer<'_> {
         }
     }
 
+    /// An effect instance's definition: BAE's, else the one it carries (a
+    /// pseudo effect's, from the file).
+    fn effect_def_of(
+        &mut self,
+        match_name: &str,
+        attrs: &BTreeMap<String, AttrSpec>,
+    ) -> Option<EffectDef> {
+        self.effect_def(match_name).or_else(|| {
+            let def = carried_definition(attrs).filter(|d| d.match_name == match_name)?;
+            self.def_cache
+                .insert(match_name.to_owned(), Some(def.clone()));
+            Some(def)
+        })
+    }
+
     fn effect_def(&mut self, match_name: &str) -> Option<EffectDef> {
         if let Some(d) = self.def_cache.get(match_name) {
             return d.clone();
@@ -826,7 +841,7 @@ impl Importer<'_> {
         let Some(p) = def.param(id) else {
             return a;
         };
-        let convert = |v: &Value| effect_value(&p.kind, v);
+        let convert = |v: &Value| param_value(&p.kind, v);
         let mut ok = true;
         if let Some(v) = a.value.as_mut() {
             match convert(v) {
@@ -1077,12 +1092,12 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
     }
 }
 
-fn is_authored(a: &AttrSpec) -> bool {
+pub(crate) fn is_authored(a: &AttrSpec) -> bool {
     !a.keyframes.is_empty() || a.expression.is_some()
 }
 
 /// An animator property at AE's value for a property not added to it.
-fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
+pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     let Some(v) = &a.value else {
         return true;
     };
@@ -1100,8 +1115,9 @@ fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     }
 }
 
-/// An AE effect parameter value with BAE's type for `kind`.
-fn effect_value(kind: &ParamKind, v: &Value) -> Option<Value> {
+/// An AE effect parameter value with BAE's type for `kind` (popups and
+/// checkboxes are numbers in AE).
+pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
     let want = kind.value_type()?;
     if v.value_type() == want {
         return Some(v.clone());
@@ -1120,9 +1136,20 @@ fn effect_value(kind: &ParamKind, v: &Value) -> Option<Value> {
     })
 }
 
+/// The definition an effect instance carries (`definition`: a pseudo
+/// effect's, as JSON).
+pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDef> {
+    let json = attrs
+        .get(bae_model::effect::DEFINITION_ATTR)?
+        .value
+        .as_ref()?
+        .as_str()?;
+    serde_json::from_str(json).ok()
+}
+
 /// An attribute's value and keyframes through `conv`; `None` when a value
 /// does not convert.
-fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
+pub(crate) fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
     let mut out = AttrSpec {
         value: None,
         keyframes: BTreeMap::new(),

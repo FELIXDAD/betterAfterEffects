@@ -239,6 +239,18 @@
     });
   }
 
+  // AE's id of an item or layer: an integer that stays through renames and
+  // moves (the prim's identity in the project).
+  function primId(o) {
+    if (o._id === undefined) hide(o, "_id", H("primId", { path: o._p }));
+    return o._id;
+  }
+  function byId(what, id) {
+    if (typeof id !== "number" || id < 0 || id % 1 !== 0)
+      throw new Error("After Effects error: Unable to call \u201c" + what + "\u201d because of parameter 1. " + id + " is not an unsigned integer.");
+    return H("primById", { id: id });
+  }
+
   function Item(path) { hide(this, "_p", path); }
   Item.prototype = {
     constructor: Item,
@@ -246,7 +258,9 @@
       if (this._p === "/") return { type: "folder", name: "Root", parent: null, items: folderItems("/") };
       return itemInfo(this._p);
     },
-    get id() { return this._p; },
+    get id() { return primId(this); },
+    // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
+    get primPath() { return this._p; },
     get name() { return (reads().itemRows.get(this._p) || this._i()).name; },
     set name(v) {
       if (this instanceof CompItem) H("setComp", { path: this._p, field: "name", value: String(v) });
@@ -440,6 +454,7 @@
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
     get isModified() { return true; },
+    get isDropdownEffect() { return this._a === "param:0001" && !!this._parent && this._parent._m === "ADBE Dropdown Control"; },
     get canVaryOverTime() { return true; },
     get canSetExpression() { return true; },
     get enabled() { return true; },
@@ -674,6 +689,14 @@
     get parentProperty() { return this._parent; },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.INDEXED_GROUP; },
+    // Shape items, masks, effects, text animators and selectors (AE selects
+    // them in the Timeline; Copy and Paste work on them).
+    get selected() {
+      return this._path !== undefined && H("context").selectedGroups.indexOf(this._path) >= 0;
+    },
+    set selected(v) {
+      if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
+    },
     get numProperties() { return this._children().length; },
     property: function (which) {
       var list = this._children();
@@ -732,6 +755,8 @@
       set enabled(v) { H("setEffectEnabled", { path: e.path, value: !!v }); },
       get active() { return this.enabled; },
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get name() { return effectInfo(e.path).name; },
+      set name(v) { H("invoke", { id: "attr.set", params: { path: e.path, attr: "name", value: { type: "string", value: String(v) } } }); },
       remove: function () { H("removeEffect", { path: e.path }); },
       moveTo: mover("effect.reorder", "effects", e.path),
     });
@@ -862,6 +887,8 @@
         return shapeItem(folder, aeItem(folder, made.items[0]), vg);
       },
     });
+    // Selected, Paste puts the copied items inside it (AE).
+    hide(vg, "_path", folder);
     return vg;
   }
   function shapeItem(folder, it, parent) {
@@ -1009,7 +1036,7 @@
       if (it.matchName === "ADBE Text Expressible Selector") {
         return [
           new Property(it.path, "based_on", "Based On", "ADBE Text Range Type2", sel),
-          new Property(it.path, "amount", "Amount", "ADBE Text Expressible Amount", sel),
+          new Property(it.path, "expression_amount", "Amount", "ADBE Text Expressible Amount", sel),
         ];
       }
       var props = nested(it.path, aeProps("TextSelector"), [], sel);
@@ -1038,6 +1065,49 @@
     return tg;
   };
 
+  // Layer ▸ Layer Styles as AE's "ADBE Layer Styles" group: Blending Options
+  // and every style, each on or off (`enabled`); AE scripts cannot add one.
+  var styleTable = null;
+  function layerStylesGroup(layer) {
+    if (!styleTable) styleTable = H("layerStyleTable");
+    var state = function () { return H("layerStyles", { layer: layer._p }); };
+    var field = function (f, parent) {
+      var p = new Property(layer._p + "/layer_styles", f.attr, f.name, f.matchName, parent);
+      Object.defineProperties(p, {
+        value: { get: function () { return H("layerStyleField", { layer: layer._p, attr: f.attr }); } },
+        setValue: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
+      });
+      return p;
+    };
+    var ls = group("Layer Styles", "ADBE Layer Styles", layer, function () {
+      var blending = styleTable.blending;
+      var options = group("Blending Options", "ADBE Blend Options Group", ls, function () {
+        var advanced = group("Advanced Blending", "ADBE Adv Blend Group", options, function () {
+          return blending.advanced.map(function (f) { return field(f, advanced); });
+        }, namedGroup);
+        return blending.top.map(function (f) { return field(f, options); }).concat([advanced]);
+      }, namedGroup);
+      return [options].concat(styleTable.styles.map(function (st) {
+        var sg = group(st.name, st.token + "/enabled", ls, function () {
+          return st.fields.map(function (f) { return field(f, sg); });
+        }, {
+          get propertyType() { return g.PropertyType.NAMED_GROUP; },
+          get enabled() { var now = state(); return now.enabled && now.on[st.token]; },
+          set enabled(v) { H("setLayerStyles", { layer: layer._p, style: st.token, on: !!v }); },
+        });
+        return sg;
+      }));
+    }, {
+      get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return state().enabled; },
+      set enabled(v) { H("setLayerStyles", { layer: layer._p, enabled: !!v }); },
+      addProperty: function (name) {
+        throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
+      },
+    });
+    return ls;
+  }
+
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
@@ -1055,6 +1125,7 @@
     return function (v) { H("setLayer", { path: this._p, field: field, value: toHost(v) }); };
   };
 
+  var AUTO_ORIENT = { off: 4212, along_path: 4213, towards_point_of_interest: 4214 };
   function Layer(path) { hide(this, "_p", path); }
   Layer.prototype = {
     constructor: Layer,
@@ -1062,7 +1133,21 @@
     get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
-    get id() { return this._p; },
+    get layerStyle() { return layerStylesGroup(this); },
+    get autoOrient() { return AUTO_ORIENT[this._i().autoOrient || "off"]; },
+    set autoOrient(v) {
+      for (var mode in AUTO_ORIENT) {
+        if (AUTO_ORIENT[mode] === v) {
+          H("invoke", { id: "layer.auto_orient", params: { layers: [this._p], mode: mode } });
+          return;
+        }
+      }
+      if (v === g.AutoOrientType.CHARACTERS_TOWARD_CAMERA) unsupported("AutoOrientType.CHARACTERS_TOWARD_CAMERA");
+      throw new Error("After Effects error: Unable to set \u201cautoOrient\u201d. The enum is of the incorrect type.");
+    },
+    get id() { return primId(this); },
+    // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
+    get primPath() { return this._p; },
     get inPoint() { return this._i().inPoint; },
     set inPoint(v) { layerSetter("inPoint").call(this, v); },
     get outPoint() { return this._i().outPoint; },
@@ -1111,7 +1196,9 @@
       var kind = this._i().kind, out = [];
       if (kind === "text") out.push(this.text);
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
-      out.push(this.mask, this.effect, this.transform, this.marker);
+      out.push(this.mask, this.effect, this.transform);
+      if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      out.push(this.marker);
       return out;
     },
     get numProperties() { return this._groups().length; },
@@ -1141,7 +1228,10 @@
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
     get Masks() { return masksGroup(this); },
-    applyPreset: function () { unsupported("Layer.applyPreset"); },
+    applyPreset: function (file) {
+      if (!file) throw new Error("Layer.applyPreset: a preset File is required");
+      H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
+    },
     copyToComp: function (comp) { H("copyLayersToComp", { layers: [this._p], comp: comp._p, keepNames: true }); },
     // A layer moved or deleted later in the script (the completion value of
     // a precompose script) is reported by path, with a null name.
@@ -1231,7 +1321,8 @@
     },
     get numItems() { return projectItems().length; },
     item: function (i) { return this.items[i]; },
-    itemByID: function (id) { return mkItem(id); },
+    itemByID: function (id) { var p = byId("itemByID", id); return p ? mkItem(p) : null; },
+    layerByID: function (id) { var p = byId("layerByID", id); return p ? mkLayer(p) : null; },
     layerByPath: function (path) { return mkLayer(path); },
     get rootFolder() { return new FolderItem("/"); },
     get activeItem() {
@@ -1255,6 +1346,14 @@
     get linearizeWorkingSpace() { return H("projectSettings").linearizeWorkingSpace; },
     set linearizeWorkingSpace(v) { H("setProjectSettings", { linearizeWorkingSpace: !!v }); },
     importFile: function () { unsupported("Project.importFile"); },
+    // AE: the project closes after the script (an empty untitled one stays);
+    // CloseOptions say what happens to unsaved changes.
+    close: function (options) {
+      var changes = { 1212: "discard", 1213: "ask", 1214: "save" }[options];
+      if (!changes) throw new Error("After Effects error: Unable to call \u201cclose\u201d because of parameter 1. The enum is of the incorrect type.");
+      H("application", { op: "closeProject", args: { changes: changes } });
+      return true;
+    },
     save: function () { unsupported("Project.save"); },
   };
   Object.setPrototypeOf(project, Project.prototype);
@@ -1321,6 +1420,8 @@
   g.ParagraphJustification = Object.freeze({ MULTIPLE_JUSTIFICATIONS: 7412, LEFT_JUSTIFY: 7413, RIGHT_JUSTIFY: 7414, CENTER_JUSTIFY: 7415, FULL_JUSTIFY_LASTLINE_LEFT: 7416, FULL_JUSTIFY_LASTLINE_RIGHT: 7417, FULL_JUSTIFY_LASTLINE_CENTER: 7418, FULL_JUSTIFY_LASTLINE_FULL: 7419 });
   // Measured in AE 26.2.
   g.ParagraphDirection = Object.freeze({ DIRECTION_LEFT_TO_RIGHT: 10212, DIRECTION_RIGHT_TO_LEFT: 10213 });
+  g.AutoKernType = Object.freeze({ NO_AUTO_KERN: 11412, METRIC_KERN: 11413, OPTICAL_KERN: 11414 });
+  g.LineJoinType = Object.freeze({ LINE_JOIN_MITER: 11812, LINE_JOIN_ROUND: 11813, LINE_JOIN_BEVEL: 11814 });
   g.BaselineDirection = Object.freeze({ BASELINE_WITH_STREAM: 11612, BASELINE_VERTICAL_ROTATED: 11613, BASELINE_VERTICAL_CROSS_STREAM: 11614 });
   g.FontBaselineOption = Object.freeze({ FONT_NORMAL_BASELINE: 11212, FONT_FAUXED_SUPERSCRIPT: 11213, FONT_FAUXED_SUBSCRIPT: 11214 });
   g.FontCapsOption = Object.freeze({ FONT_NORMAL_CAPS: 11012, FONT_SMALL_CAPS: 11013, FONT_ALL_CAPS: 11014, FONT_ALL_SMALL_CAPS: 11015 });

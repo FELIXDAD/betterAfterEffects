@@ -469,3 +469,33 @@ impl Command for UngroupShapes {
         Ok(ContentOutput { prims: out })
     }
 }
+
+/// Where `copied` (a content prim of some layer) goes on `layer`: the same
+/// container relative to its layer (`contents`, `masks`, `effects` …, or a
+/// nested group's contents when `layer` has it), else the top one (`None`:
+/// `layer` cannot take it, e.g. shape contents on a solid).
+pub fn content_container(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    copied: &PrimPath,
+) -> Option<PrimPath> {
+    let s = copied.as_str();
+    // `/comps/<comp>/layers/<layer>/<rest…>/<name>`
+    let after = s.find("/layers/")? + "/layers/".len();
+    let rest = &s[after..];
+    let rel = &rest[rest.find('/')? + 1..];
+    let rel = rel.rsplit_once('/').map(|(dir, _)| dir)?;
+    let nested = PrimPath::new(&format!("{layer}/{rel}")).ok()?;
+    if stage.has_prim(&nested) {
+        return Some(nested);
+    }
+    let folder = rel.split('/').next()?;
+    let top = PrimPath::new(&format!("{layer}/{folder}")).ok()?;
+    // Masks, effects and text animators make the folder on the first paste.
+    let creatable = match folder {
+        "masks" | "effects" => true,
+        "animators" => crate::query::layer_kind(stage, layer).as_deref() == Some("text"),
+        _ => false,
+    };
+    (stage.has_prim(&top) || creatable).then_some(top)
+}
