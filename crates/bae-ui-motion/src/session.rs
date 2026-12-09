@@ -644,6 +644,8 @@ pub struct Session {
     pub(crate) last_m: Option<Instant>,
     /// When E was last pressed (EE: the expressions).
     pub(crate) last_e: Option<Instant>,
+    /// When S was last pressed (SS: only the selected properties).
+    pub(crate) last_s: Option<Instant>,
     /// Motion Sketch armed (Start Capture): the next drag in the Composition
     /// panel records this layer's position.
     pub motion_sketch: Option<SketchArm>,

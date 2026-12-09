@@ -206,6 +206,30 @@ impl TimelinePanel {
                         self.rename = Some((layer.clone(), query::display_name_of(stage, layer)));
                     }
                 }
+                // AE: a click on the swatch opens Edit ▸ Label (Select Label
+                // Group, the colors) for the layer.
+                if cols.visible(Column::Label) {
+                    let swatch = ui.interact(
+                        Rect::from_center_size(
+                            pos2(l + cols.x(Column::Label) + 10.0, cy),
+                            vec2(16.0, ROW_H),
+                        ),
+                        rid("label"),
+                        Sense::click(),
+                    );
+                    if swatch.clicked() && !session.lock().selected_layers.contains(layer) {
+                        select_layer(session, stage, layer, egui::Modifiers::NONE);
+                    }
+                    #[cfg(test)]
+                    self.last_label.push((layer.clone(), swatch.rect));
+                    common::popup_menu(&swatch, &mut |ui| {
+                        if let Some(crate::catalog::Node::Submenu(sub)) =
+                            menus::catalog_entry("Edit", "Label")
+                        {
+                            menus::catalog_nodes(ui, cx, sub.children);
+                        }
+                    });
+                }
                 // Twirl.
                 let tw = Rect::from_center_size(
                     pos2(l + cols.right(Column::Av) + 7.0, cy),
@@ -242,6 +266,10 @@ impl TimelinePanel {
                         session.lock().reveal.remove(layer);
                         self.folded.remove(layer);
                         self.expanded.insert(layer.to_string());
+                    } else if ui.input(|i| i.modifiers.command) {
+                        // AE: Cmd/Ctrl-click twirls the layer and all of it.
+                        session.lock().reveal.remove(layer);
+                        self.toggle_all(stage, layer, layer.as_str());
                     } else if session.lock().reveal.remove(layer).is_none() {
                         self.toggle(layer.as_str());
                     }
@@ -615,7 +643,18 @@ impl TimelinePanel {
                         cols.width(Column::RenderTime) - 6.0,
                     );
                 }
-                cols.extra_cells(ui, stage, info, layer, rect);
+                #[cfg(test)]
+                self.last_in_out.push((
+                    layer.clone(),
+                    cols.cell(Column::In, rect),
+                    cols.cell(Column::Out, rect),
+                ));
+                if let Some(id) = cols.extra_cells(ui, stage, info, layer, rect)
+                    && !query::is_locked(stage, layer)
+                {
+                    let now = session.lock().time(&info.path);
+                    actions::edge_to_time(cx, stage, layer, id, now, info.frame_duration());
+                }
                 // Duration bar.
                 if !self.graph_mode {
                     self.layer_bar(
@@ -673,7 +712,12 @@ impl TimelinePanel {
                         *open,
                     );
                 if twirl.clicked() {
-                    self.toggle(id);
+                    // AE: Cmd/Ctrl-click twirls the group and all inside it.
+                    if ui.input(|i| i.modifiers.command) {
+                        self.toggle_all(stage, layer, id);
+                    } else {
+                        self.toggle(id);
+                    }
                 }
                 let selected = session.lock().selected_groups.contains(id);
                 let effect = crate::session::group_prim(id)

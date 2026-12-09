@@ -1231,6 +1231,22 @@ fn duplicate_and_cut_act_on_the_selected_effects() {
     }
     fx.edit(crate::actions::ids::PASTE);
     assert_eq!(fx.stack(&b), ["Tint*"]);
+
+    // With the Timeline's Effects group selected, Duplicate makes a copy of
+    // the layer (AE: as on Contents, Masks or Transform).
+    let comp = b.parent().and_then(|p| p.parent()).unwrap();
+    let count = bae_motion::query::comp_layers(&fx.stage, &comp).len();
+    {
+        let mut s = session.lock();
+        s.select_effects(bae_motion::effect::effects_of(&fx.stage, &b));
+        s.selected_groups.push(format!("{b}#effects"));
+    }
+    fx.edit(crate::actions::ids::DUPLICATE);
+    assert_eq!(
+        bae_motion::query::comp_layers(&fx.stage, &comp).len(),
+        count + 1
+    );
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &b).len(), 1);
 }
 
 /// Applying an effect selects it with its Timeline row: Delete then removes

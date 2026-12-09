@@ -326,6 +326,12 @@ pub struct TimelinePanel {
     #[cfg(test)]
     /// Per layer: T switch, pick whip, Alpha / Luma toggle (Invert is 17 px right).
     pub(crate) last_modes: Vec<(PrimPath, Rect, Pos2, Pos2)>,
+    /// Each layer row's In and Out cells, for tests.
+    #[cfg(test)]
+    pub(crate) last_in_out: Vec<(PrimPath, Rect, Rect)>,
+    /// Each layer row's label swatch, for tests.
+    #[cfg(test)]
+    pub(crate) last_label: Vec<(PrimPath, Rect)>,
     /// Where the last frame drew the markers (glyph centres), for tests.
     #[cfg(test)]
     pub(crate) last_markers: Vec<(PrimPath, Pos2)>,
@@ -932,6 +938,35 @@ impl TimelinePanel {
         }
     }
 
+    /// Cmd/Ctrl-click on a twirl (AE): `id` (a layer or a group of `layer`)
+    /// and every group under it open, or all close when `id` was open.
+    fn toggle_all(&mut self, stage: &Stage, layer: &PrimPath, id: &str) {
+        fn find<'n>(nodes: &'n [props::Node], id: &str) -> Option<&'n [props::Node]> {
+            nodes.iter().find_map(|n| match n {
+                props::Node::Group {
+                    id: g, children, ..
+                } if g == id => Some(&children[..]),
+                props::Node::Group { children, .. } => find(children, id),
+                props::Node::Prop { .. } => None,
+            })
+        }
+        let tree = props::layer_tree(stage, layer);
+        let children = if id == layer.as_str() {
+            Some(&tree[..])
+        } else {
+            find(&tree, id)
+        };
+        let mut ids: HashSet<String> = HashSet::from([id.to_owned()]);
+        if let Some(children) = children {
+            search::group_ids(children, &mut ids);
+        }
+        if self.expanded.contains(id) {
+            self.expanded.retain(|e| !ids.contains(e));
+        } else {
+            self.expanded.extend(ids);
+        }
+    }
+
     /// Zoom keeping the current time in view.
     fn zoom_step(&mut self, by: f32, info: &CompInfo, now: Time) {
         self.zoom = (self.zoom + by).clamp(0.0, 1.0);
@@ -1364,6 +1399,8 @@ impl TimelinePanel {
             self.last_axis = Some(axis);
             self.last_keys.clear();
             self.last_modes.clear();
+            self.last_in_out.clear();
+            self.last_label.clear();
             self.last_markers.clear();
             self.last_expr.clear();
             self.last_lang.clear();

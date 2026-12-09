@@ -912,3 +912,102 @@ fn effects_dragged_onto_another_layer_row_are_copied_to_it() {
         "not onto their own layer"
     );
 }
+
+#[test]
+fn cmd_click_twirl_opens_and_closes_everything_inside() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (layer, group) = (path(&out["layer"]), path(&out["group"]));
+    let contents = format!("{layer}#contents");
+    let group_id = format!("{layer}#{group}");
+    let mut tl = h.bars();
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == layer)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let twirl = pos2(5.0 + 63.0 + 7.0, y);
+    h.click(&mut tl, twirl, Modifiers::COMMAND);
+    for id in [layer.as_str(), &contents, &group_id] {
+        assert!(tl.expanded.contains(id), "{id} opened: {:?}", tl.expanded);
+    }
+    assert!(
+        tl.expanded.len() > 4,
+        "transforms open too: {:?}",
+        tl.expanded
+    );
+    h.click(&mut tl, twirl, Modifiers::COMMAND);
+    assert!(tl.expanded.is_empty(), "{:?}", tl.expanded);
+
+    // On a group: only that group and what is inside it.
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let (_, contents_twirl, _) = tl
+        .last_groups
+        .iter()
+        .find(|(g, ..)| *g == contents)
+        .cloned()
+        .unwrap();
+    h.click(&mut tl, contents_twirl, Modifiers::COMMAND);
+    for id in [
+        &group_id,
+        &format!("{group_id}#contents"),
+        &format!("{group_id}#transform"),
+    ] {
+        assert!(tl.expanded.contains(id), "{id} opened: {:?}", tl.expanded);
+    }
+    assert!(!tl.expanded.contains(&format!("{layer}#transform")));
+}
+
+/// AE: a click on a layer's label swatch opens the Label menu; Select Label
+/// Group there selects every layer with that color.
+#[test]
+fn label_swatch_opens_the_label_menu_with_select_label_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let c = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    for (l, label) in [(&a, 3), (&b, 5), (&c, 3)] {
+        h.run(
+            "attr.set",
+            json!({"path": l, "attr": "label", "value": {"type": "int", "value": label}}),
+        );
+    }
+    let mut tl = h.bars();
+    h.painted_text = Some(Vec::new());
+    let swatch = tl
+        .last_label
+        .iter()
+        .find(|(p, _)| *p == a)
+        .unwrap()
+        .1
+        .center();
+    h.click(&mut tl, swatch, Modifiers::NONE);
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&a));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let item = h
+        .painted_text
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(s, _)| s == bae_ui::tr("Select Label Group"))
+        .map(|(_, r)| r.center())
+        .expect("Label menu open");
+    let r = h.click(&mut tl, item, Modifiers::NONE);
+    let inv = r.invocations.into_iter().next().expect("menu item invoked");
+    assert_eq!(inv.id, crate::actions::ids::SELECT_LABEL_GROUP);
+    h.action(&mut tl, inv);
+    let mut sel = h.session().lock().selected_layers.clone();
+    sel.sort();
+    let mut want = vec![a, c];
+    want.sort();
+    assert_eq!(sel, want);
+}
