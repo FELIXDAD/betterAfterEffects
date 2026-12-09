@@ -4287,6 +4287,26 @@ fn transform_value_dialogs_set_every_selected_layer() {
     // Orientation is for 3D layers only.
     h.action(&mut viewer, open("orientation"));
     assert!(!h.dialogs().is_open());
+    // Preview (on): the layers show a typed value at once; Cancel takes it
+    // back with nothing to redo.
+    h.apply(r);
+    let opacity =
+        |h: &Harness| query::static_value(&h.stage.prim(&solid).unwrap(), "transform:opacity");
+    let before = opacity(&h);
+    h.action(&mut viewer, open("opacity"));
+    let first = h.dialog_frame(Vec::new());
+    assert!(
+        first.invocations.is_empty(),
+        "the opening values show nothing new"
+    );
+    h.dialog_frame(vec![egui::Event::Text("40".into())]);
+    let r = h.dialog_frame(vec![key(egui::Key::Tab)]);
+    h.apply(r);
+    assert_eq!(opacity(&h), Some(Value::Float(40.0)), "previewed");
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(opacity(&h), before, "Cancel takes the preview back");
+    assert!(!h.stage.can_redo(&h.author));
 }
 
 /// Layer ▸ Mask: New Mask fills the layer, Mask Feather… and Inverted change

@@ -201,14 +201,13 @@ pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
     }
 }
 
-/// AE's last row of a value dialog: Preview at the left (live preview is not
-/// implemented yet: shown checked and greyed), OK and Cancel at the right.
+/// AE's last row of a value dialog: Preview at the left (the project shows
+/// the values while it is checked, [`super::live`]), OK and Cancel at the
+/// right.
 pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: bool) -> Outcome {
     let mut out = Outcome::None;
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(false, |ui| {
-            bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
-        });
+        bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             out = dialog::buttons(ui, ok_enabled);
         });

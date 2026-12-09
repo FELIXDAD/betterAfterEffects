@@ -19,6 +19,9 @@ pub(crate) struct LivePreview {
     /// What the project shows now on top of the values the dialog opened
     /// with (empty: nothing applied).
     applied: Commands,
+    /// The commands of the values the dialog opened with: they change
+    /// nothing, so they show nothing.
+    opened: Option<Commands>,
 }
 
 impl Default for LivePreview {
@@ -26,14 +29,28 @@ impl Default for LivePreview {
         Self {
             group: UndoGroup::new(),
             applied: Vec::new(),
+            opened: None,
         }
     }
 }
 
 impl LivePreview {
+    /// A preview for a dialog that opened with the values of `commands`
+    /// (they change nothing, so they show nothing).
+    pub fn opened_with(commands: Commands) -> Self {
+        Self {
+            opened: Some(commands),
+            ..Self::default()
+        }
+    }
+
     /// Shows `commands` (the dialog's current values) in the project, unless
     /// that is what it shows already.
     pub fn show(&mut self, cx: &mut PanelContext<'_>, commands: Commands) {
+        if self.opened.as_ref() == Some(&commands) {
+            self.revert(cx);
+            return;
+        }
         if commands == self.applied {
             return;
         }
