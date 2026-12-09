@@ -52,7 +52,14 @@ pub(crate) fn register_panel(
     let _ = menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item));
     let windows = windows.clone();
     let file = path.to_owned();
-    let kind = PanelKind::new(name, move |_| {
+    // As in AE: the Window menu names the file, the panel's tab its name
+    // without the extension.
+    let title = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let kind = PanelKind::new(title, move |_| {
         Box::new(Dock {
             windows: windows.clone(),
             panel: panel.clone(),
