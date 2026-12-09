@@ -175,17 +175,19 @@ pub fn register_preset_index(app: &mut bae_app::App, directory: PathBuf) {
     app.insert_resource(index);
 }
 
-/// The effects to save: the selected ones, else every effect of the one
-/// selected layer (AE saves the selected properties).
-pub(crate) fn effects_to_save(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
+/// The effects to save: the selected ones of the one selected layer (AE
+/// 26.2 greys Save Animation Preset for a layer with nothing selected in it
+/// and for a selection across layers).
+pub(crate) fn effects_to_save(session: &SharedSession) -> Vec<PrimPath> {
     let s = session.lock();
-    if !s.selected_effects.is_empty() {
-        return s.selected_effects.clone();
-    }
-    match s.selected_layers.as_slice() {
-        [layer] => bae_motion::effect::effects_of(stage, layer),
-        _ => Vec::new(),
-    }
+    let [layer] = s.selected_layers.as_slice() else {
+        return Vec::new();
+    };
+    s.selected_effects
+        .iter()
+        .filter(|e| bae_motion::effect::layer_of_effect(e).as_ref() == Some(layer))
+        .cloned()
+        .collect()
 }
 
 /// The preset of `effects` with their values at comp time `t`.
@@ -224,7 +226,7 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
 /// Animation ▸ Save Animation Preset...: the save panel in the presets folder,
 /// then the file.
 pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
-    let effects = effects_to_save(cx.stage, session);
+    let effects = effects_to_save(session);
     if effects.is_empty() {
         return;
     }
@@ -303,10 +305,16 @@ pub(crate) fn apply_to_layers(
         return;
     }
     // AE selects the layers it goes on (a drop's target too).
-    crate::common::session(cx.resources).lock().selected_layers = layers.to_vec();
+    let time = {
+        let session = crate::common::session(cx.resources);
+        let mut s = session.lock();
+        s.selected_layers = layers.to_vec();
+        s.last_preset = Some(effects.to_vec());
+        s.active_time()
+    };
     cx.invoke_with(
         "effect.apply_preset",
-        json!({"layers":layers,"effects":effects,"time":crate::common::session(cx.resources).lock().active_time()}),
+        json!({"layers":layers,"effects":effects,"time":time}),
     );
     cx.invoke_with(
         bae_ui::action::ids::OPEN_PANEL,
