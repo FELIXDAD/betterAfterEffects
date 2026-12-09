@@ -28,9 +28,9 @@
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
 | 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9 | 重复边缘像素时的边缘亮带 |
-| 5 | Noise | `ADBE Noise2` | 432 (16) | 最大差 65 | 修（随机数要和 AE 一样） |
+| 5 | Noise | `ADBE Noise2` | 432 (16) | 统计上一致：均匀分布、标准差、随幅度缩放、彩色各通道独立、逐帧变化，彩图和半透明图上逐通道均值和标准差差 < 0.0005。逐像素不同：AE 的随机数生成方式未知（不是 MSVC rand，也不是常见着色器哈希） | — |
 | 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
-| 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 3 组一致 | 补用例（多点、分通道） |
+| 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 一致：7 组改写曲线记录的 AE 工程（S 曲线、单通道、3/5/6 点含非单调、反相），16 bpc 最大差 0.41/255。AE 按控制点重算曲线，不用记录里的 256 级查找表 | — |
 | 8 | Keylight (1.2) | `Keylight 906` | 258 (6) | 没对照 | 对照 |
 | 9 | 伪效果（`Pseudo/…`） | — | 240 (16) | 导入保留参数 | 只有参数，没有像素 |
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
@@ -168,7 +168,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Color Link | `ADBE Color Link` | Rust | 有实现，没对照 |
 | Color Stabilizer | `ADBE Deflicker` | Rust | 有实现，没对照 |
 | Colorama | `APC Colorama` | Rust | 有对照 21 组，最大差 7 / 平均差 2.08（有偏差） |
-| Curves | `ADBE CurvesCustom` | Rust | 有对照 3 组，最大差 2 / 平均差 0.08（一致） |
+| Curves | `ADBE CurvesCustom` | Rust | 有对照 10 组（含 7 组改写曲线的工程），最大差 2 / 平均差 0.08（一致） |
 | Equalize | `ADBE Equalize` | Rust | 有对照 9 组，最大差 8 / 平均差 1.80（有偏差） |
 | Exposure | `ADBE Exposure2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
 | Gamma/Pedestal/Gain | `ADBE Gamma/Pedestal/Gain2` | 声明式（逐像素） | 有对照 8 组，最大差 9 / 平均差 0.16（有偏差） |
