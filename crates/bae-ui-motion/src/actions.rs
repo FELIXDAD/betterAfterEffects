@@ -531,6 +531,48 @@ pub(crate) fn frame_blending_targets(
 }
 
 /// Timeline switch painting and menu toggles share the single undoable edit.
+/// Move ([ / ], Alt-click In / Out) or stretch (Cmd+Shift+, / Cmd+Alt+,,
+/// Cmd-click In / Out) `layer` so its In or Out point is at `now`.
+pub(crate) fn edge_to_time(
+    cx: &mut PanelContext<'_>,
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    id: &str,
+    now: Time,
+    frame: Time,
+) {
+    let t = query::layer_timing(stage, layer);
+    match id {
+        ids::STRETCH_IN | ids::STRETCH_OUT => {
+            let (a, b) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
+            let (duration, hold) = if id == ids::STRETCH_IN {
+                (b - now, "out_point")
+            } else {
+                (now + frame - a, "in_point")
+            };
+            if duration > Time::ZERO {
+                cx.invoke_with(
+                    "layer.time_stretch",
+                    json!({"layers": [layer], "new_duration": duration, "hold": hold}),
+                );
+            }
+        }
+        _ => {
+            let delta = if id == ids::MOVE_IN {
+                now - t.in_point
+            } else {
+                now + frame - t.out_point
+            };
+            if delta != Time::ZERO {
+                cx.invoke_with(
+                    "layer.shift_time",
+                    json!({"layers": [layer], "delta": delta}),
+                );
+            }
+        }
+    }
+}
+
 pub(crate) fn set_layer_switch(
     cx: &mut PanelContext<'_>,
     layers: impl serde::Serialize,
@@ -3473,6 +3515,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     .any(|l| p.as_str().starts_with(&format!("{l}/")))
         })
         .collect();
+    // AE: Duplicate on a top-level group (Effects, like Contents, Masks and
+    // Transform) duplicates the layer.
+    let effects_group = s.selected_groups.iter().any(|g| g.ends_with("#effects"));
     match id {
         ids::COPY if keys.is_empty() && !content.is_empty() => {
             s.content_clipboard = bae_motion::copy_content(stage, &content);
@@ -3585,7 +3630,61 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
             }
         }
-        ids::DUPLICATE if !content.is_empty() => {
+        // Effects only (Effect Controls, the Timeline's effect rows): each
+        // copy right below its original, the copies selected (AE 26.2).
+        ids::DUPLICATE if !effects_group && !content.is_empty() && all_effects(&content) => {
+            let layers = layers_of(&content);
+            let before = layers
+                .iter()
+                .flat_map(|l| bae_motion::effect::effects_of(stage, l))
+                .collect();
+            cx.invoke_with("effect.duplicate", json!({ "effects": content }));
+            s.expect(crate::session::Pending::NewEffects { layers, before });
+        }
+        ids::DELETE if keys.is_empty() && !content.is_empty() && all_effects(&content) => {
+            cx.invoke_with("effect.remove", json!({ "effects": content }));
+            s.selected_groups.clear();
+            s.selected_effects.clear();
+        }
+        // Copied effects onto every selected layer that takes effects: at the
+        // bottom, a selected effect of the same kind replaced (effect.paste),
+        // one undo step; the pasted effects become the selection.
+        ids::PASTE
+            if !s.content_clipboard.is_empty()
+                && all_effects(
+                    &s.content_clipboard
+                        .iter()
+                        .map(|c| c.path.clone())
+                        .collect::<Vec<_>>(),
+                ) =>
+        {
+            let targets: Vec<PrimPath> = layers
+                .iter()
+                .filter(|l| {
+                    !matches!(
+                        query::layer_kind(stage, l).as_deref(),
+                        Some("camera" | "light")
+                    )
+                })
+                .cloned()
+                .collect();
+            if !targets.is_empty() {
+                let effects: Vec<_> = s.content_clipboard.iter().map(|c| c.tree.clone()).collect();
+                let before = targets
+                    .iter()
+                    .flat_map(|l| bae_motion::effect::effects_of(stage, l))
+                    .collect();
+                cx.invoke_with(
+                    "effect.paste",
+                    json!({"layers": targets, "effects": effects, "selected": s.selected_effects}),
+                );
+                s.expect(crate::session::Pending::NewEffects {
+                    layers: targets,
+                    before,
+                });
+            }
+        }
+        ids::DUPLICATE if !effects_group && !content.is_empty() => {
             cx.invoke_with("content.duplicate", json!({ "prims": content }));
         }
         ids::DELETE if keys.is_empty() && !content.is_empty() => {
@@ -3931,21 +4030,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
             }
         }
-        ids::STRETCH_IN | ids::STRETCH_OUT => {
+        ids::STRETCH_IN | ids::STRETCH_OUT | ids::MOVE_IN | ids::MOVE_OUT => {
             for l in &layers {
-                let t = query::layer_timing(stage, l);
-                let (a, b) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
-                let (duration, hold) = if id == ids::STRETCH_IN {
-                    (b - now, "out_point")
-                } else {
-                    (now + frame - a, "in_point")
-                };
-                if duration > Time::ZERO {
-                    cx.invoke_with(
-                        "layer.time_stretch",
-                        json!({"layers": [l], "new_duration": duration, "hold": hold}),
-                    );
-                }
+                edge_to_time(cx, stage, l, id, now, frame);
             }
         }
         ids::TRIM_IN if !layers.is_empty() => {
@@ -3956,19 +4043,6 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 "layer.trim",
                 json!({"layers": layers, "out_point": now + frame}),
             );
-        }
-        ids::MOVE_IN | ids::MOVE_OUT => {
-            for l in &layers {
-                let t = query::layer_timing(stage, l);
-                let delta = if id == ids::MOVE_IN {
-                    now - t.in_point
-                } else {
-                    now + frame - t.out_point
-                };
-                if delta != Time::ZERO {
-                    cx.invoke_with("layer.shift_time", json!({"layers": [l], "delta": delta}));
-                }
-            }
         }
         // AE selects the new layers, so the next edit (or the next split
         // further on) applies to them.
@@ -4234,10 +4308,19 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             cx.invoke_with("key.reverse", json!({"keys": keys}));
         }
         ids::SELECT_ALL => {
-            // AE: Select All skips locked layers.
+            // AE: Select All skips locked layers, and shy layers while Hide
+            // Shy Layers is on.
+            let on = |p: &PrimPath, a| {
+                stage
+                    .prim(p)
+                    .and_then(|v| query::static_value(&v, a))
+                    .and_then(|v| v.as_bool())
+                    == Some(true)
+            };
+            let hide_shy = on(&info.path, "hide_shy_layers");
             s.selected_layers = query::comp_layers(stage, &info.path)
                 .into_iter()
-                .filter(|l| !query::is_locked(stage, l))
+                .filter(|l| !query::is_locked(stage, l) && !(hide_shy && on(l, "shy")))
                 .collect();
         }
         ids::DESELECT_ALL => {
@@ -4245,6 +4328,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.selected_keys.clear();
             s.selected_props.clear();
             s.selected_groups.clear();
+            s.selected_effects.clear();
         }
         ids::REVEAL => {
             let what = inv
@@ -4275,8 +4359,31 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 ("audio:levels", false) if double(&mut s.last_l) => "audio:waveform",
                 ("mask_path", false) if double(&mut s.last_m) => "masks",
                 ("effects", false) if double(&mut s.last_e) => "expressions",
+                ("transform:scale", false)
+                    if !s.selected_props.is_empty() && double(&mut s.last_s) =>
+                {
+                    "selected"
+                }
                 _ => what,
             };
+            // SS: only the selected properties stay shown.
+            if what == "selected" {
+                for l in targets {
+                    let inside = format!("{l}/");
+                    let list: Vec<(PrimPath, String)> = s
+                        .selected_props
+                        .iter()
+                        .filter(|(p, _)| *p == l || p.as_str().starts_with(&inside))
+                        .cloned()
+                        .collect();
+                    if list.is_empty() {
+                        s.reveal.remove(&l);
+                    } else {
+                        s.reveal.insert(l, Reveal::Props(list));
+                    }
+                }
+                return true;
+            }
             // Shift+U: the animated properties added to those shown.
             if what == "animated" && add {
                 for l in targets {
@@ -4355,6 +4462,36 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                             v.push(what.to_owned());
                         }
                         (!v.is_empty()).then_some(Reveal::Attrs(v))
+                    }
+                    // Shift+P … after U, UU or SS: the attribute joins (or,
+                    // when already shown, leaves) the properties shown.
+                    (
+                        None,
+                        Some(current @ (Reveal::Animated | Reveal::Modified | Reveal::Props(_))),
+                    ) if add => {
+                        let props = |r: &Reveal| -> Vec<(PrimPath, String)> {
+                            crate::props::revealed(stage, &l, r)
+                                .into_iter()
+                                .filter_map(|n| match n {
+                                    crate::props::Node::Prop { path, attr, .. } => {
+                                        Some((path, attr))
+                                    }
+                                    crate::props::Node::Group { .. } => None,
+                                })
+                                .collect()
+                        };
+                        let mut list = props(&current);
+                        let new = props(&Reveal::Attrs(vec![what.to_owned()]));
+                        if !new.is_empty() && new.iter().all(|p| list.contains(p)) {
+                            list.retain(|p| !new.contains(p));
+                        } else {
+                            for p in new {
+                                if !list.contains(&p) {
+                                    list.push(p);
+                                }
+                            }
+                        }
+                        (!list.is_empty()).then_some(Reveal::Props(list))
                     }
                     (None, Some(Reveal::Attrs(v))) if v == [what.to_owned()] => None,
                     (None, _) => Some(Reveal::Attrs(vec![what.to_owned()])),
@@ -5010,6 +5147,27 @@ fn key_paste_items(
         }
     }
     items
+}
+
+/// Whether every prim of `prims` is an effect instance (in a layer's effects).
+fn all_effects(prims: &[PrimPath]) -> bool {
+    prims
+        .iter()
+        .all(|p| bae_motion::effect::layer_of_effect(p).is_some())
+}
+
+/// The layers of effect instances, first seen first.
+fn layers_of(effects: &[PrimPath]) -> Vec<PrimPath> {
+    let mut layers = Vec::new();
+    for l in effects
+        .iter()
+        .filter_map(bae_motion::effect::layer_of_effect)
+    {
+        if !layers.contains(&l) {
+            layers.push(l);
+        }
+    }
+    layers
 }
 
 /// Where `copied` (a content prim of some layer) goes on `layer`: the same

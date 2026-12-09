@@ -1682,6 +1682,38 @@ impl Command for SetLayerAttr {
     }
 }
 
+pub struct SoloOnly;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SoloOnlyParams {
+    pub layer: PrimPath,
+}
+
+impl Command for SoloOnly {
+    type Params = SoloOnlyParams;
+    type Output = ();
+    const ID: &'static str = "layer.solo_only";
+    const TITLE: &'static str = "Change Layers";
+    const DESCRIPTION: &'static str = "Solo a layer and unsolo every other layer of its composition (AE: Alt/Opt-click the Solo switch).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        tx.stage().require_prim(&p.layer)?;
+        let comp = query::owning_comp(tx.stage(), &p.layer)
+            .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+        for l in query::comp_layers(tx.stage(), &comp) {
+            let solo = l == p.layer;
+            let was = tx
+                .stage()
+                .prim(&l)
+                .and_then(|v| query::static_value(&v, "solo"));
+            if was.and_then(|v| v.as_bool()).unwrap_or(false) != solo {
+                set(tx, &l, "solo", Value::Bool(solo))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 pub struct DeleteLayers;

@@ -158,8 +158,8 @@ pub use keys::{
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
     LayerOutput, LayersOutput, PasteLayers, ReorderLayers, SequenceLayers, SequenceTransition,
-    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SplitLayers, TrimLayers,
-    copy_layers,
+    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SoloOnly, SplitLayers,
+    TrimLayers, copy_layers,
 };
 pub use markers::{
     AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
@@ -249,6 +249,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(DeleteItems),
         r.register(SetParent),
         r.register(SetLayerAttr),
+        r.register(SoloOnly),
         r.register(layer_styles::EditStyles),
         r.register(SetAnimated),
         r.register(SetAt),
