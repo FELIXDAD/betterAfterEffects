@@ -29,6 +29,9 @@ pub struct PageConstants {
     /// The manifest asks for Node (`--enable-nodejs`): `require`, `module`,
     /// `process`, `Buffer` and the built-in modules' stand-ins (`node.js`).
     pub node: bool,
+    /// `--allow-file-access-from-files`: `file:` URLs in XHR and `fetch` are
+    /// read through BAE (`<host_origin>/__file/<path>`).
+    pub file_access: bool,
     /// `darwin` or `win32` (Node's `process.platform`).
     pub platform: String,
     pub home: String,
@@ -58,6 +61,7 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "title": page.title,
         "hostOrigin": page.host_origin,
         "node": page.node,
+        "fileAccess": page.file_access,
         "platform": page.platform,
         "home": page.home,
         "temp": page.temp,
@@ -328,6 +332,7 @@ mod tests {
             title: "面板 \"A\"".into(),
             host_origin: "bae-cep://localhost".into(),
             node: true,
+            file_access: true,
             platform: "darwin".into(),
             home: "/Users/me".into(),
             temp: "/tmp".into(),
