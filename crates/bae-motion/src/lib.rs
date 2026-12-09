@@ -184,6 +184,7 @@ pub use time::{
 pub fn register_commands(r: &mut CommandRegistry) {
     let results = [
         r.register(CreateComp),
+        r.register(comp::DuplicateItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),
         r.register(essential::AddComment),

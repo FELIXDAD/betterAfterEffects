@@ -215,6 +215,7 @@ fn new_state<'a, 'e, 't>(
         selected_props: Vec::new(),
         selected_keys: Vec::new(),
         selection_changed: false,
+        effect_defs: None,
         opened: None,
         generation: 0,
         playheads: Default::default(),
@@ -431,6 +432,7 @@ impl bae_model::Command for RunScript {
             state.selected_keys = selection.keys;
         }
         state.application = self.application.as_deref();
+        state.effect_defs = Some(self.defs.clone());
         state.file = p.file;
         let result = if let Some(session) = &p.session {
             self.sessions.run(&mut state, session, p.source)
