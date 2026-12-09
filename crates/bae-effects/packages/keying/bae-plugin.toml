@@ -490,5 +490,5 @@ default = true
 id = 34
 key = "clip_hdr_result"
 type = "checkbox"
-name = "Clip HDR Result"
+name = "Clip HDR Results"
 default = true
