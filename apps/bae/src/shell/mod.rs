@@ -1746,6 +1746,9 @@ impl Shell {
                 }
                 Message::Title { title } => self.cep_frame().set_title(&panel, title),
                 Message::TextFocus { on } => self.cep.set_text_focus(&panel, on),
+                Message::PageError { message } => {
+                    tracing::warn!("CEP panel {}: {message}", loaded.extension.id)
+                }
                 Message::Key(press) => {
                     if let Some(events) = crate::cep::page_key_events(&press)
                         && let Some(view) = self.view.as_mut()

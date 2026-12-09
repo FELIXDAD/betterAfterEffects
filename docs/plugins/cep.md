@@ -75,6 +75,8 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 
 其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
 
+页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
+
 ## 后台扩展
 
 `<UI><Type>` 是 `Custom` 或 `Invisible` 的扩展没有窗口，页面在后台运行：`<Lifecycle><StartOn>` 写了 `com.adobe.csxs.events.ApplicationActivate`（或 `applicationActivate`）的随 BAE 启动；写了别的事件的，在有面板发出这个事件时启动；别的扩展也可以用 `requestOpenExtension` 启动它。它和面板一样能用上面的全部接口，调用 `closeExtension()` 结束。

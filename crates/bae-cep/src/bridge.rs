@@ -112,6 +112,8 @@ pub enum Message {
     ShowContextMenu,
     /// `resizeContent(width, height)`: the panel's content size in pixels.
     Resize { width: f64, height: f64 },
+    /// An uncaught error or unhandled rejection in the page.
+    PageError { message: String },
     /// The page's focus went into (`on`) or out of a text field or dropdown.
     TextFocus { on: bool },
     /// A key pressed or released in the page outside a text field, not one
@@ -240,6 +242,13 @@ mod tests {
             ("my.ping", r#"{"n":1}"#)
         );
         assert_eq!(Message::parse(r#"{"op":"close"}"#).unwrap(), Message::Close);
+        assert_eq!(
+            Message::parse(r#"{"op":"pageError","message":"x is not defined (app.js:3)"}"#)
+                .unwrap(),
+            Message::PageError {
+                message: "x is not defined (app.js:3)".into()
+            }
+        );
         let Message::Key(key) = Message::parse(
             r#"{"op":"key","code":"Space","down":true,"repeat":false,"alt":false,"ctrl":false,"shift":true,"meta":false}"#,
         )

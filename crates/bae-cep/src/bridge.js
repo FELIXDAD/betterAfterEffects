@@ -78,6 +78,17 @@
     },
   };
 
+  // Uncaught errors reach BAE's log (CEP's debugging console is not there).
+  window.addEventListener("error", function (event) {
+    var where = (event.filename || "").split("/").pop();
+    post({ op: "pageError", message: event.message + (where ? " (" + where + ":" + event.lineno + ")" : "") });
+  });
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event.reason;
+    var frame = reason && reason.stack ? " @" + String(reason.stack).split("\n")[0] : "";
+    post({ op: "pageError", message: "unhandled rejection: " + String(reason) + frame });
+  });
+
   // Right-click: the menu the page set, else none (CEP shows no browser
   // menu), except the text editing one in text fields. A page that handles
   // the event itself keeps it.
