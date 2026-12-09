@@ -27,7 +27,7 @@
 | 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
-| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9 | 重复边缘像素时的边缘亮带 |
+| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9。线性化工程里 AE 的数值和不线性化时一样（它自己的线性光步骤照样做），BAE 原来在线性化时跳过，差 79，已改 | 重复边缘像素时的边缘亮带；32 bpc 下 AE 对均匀白色模糊后是 1.017–1.022（不是 1） |
 | 5 | Noise | `ADBE Noise2` | 432 (16) | 统计上一致：均匀分布、标准差、随幅度缩放、彩色各通道独立、逐帧变化，彩图和半透明图上逐通道均值和标准差差 < 0.0005。逐像素不同：AE 的随机数生成方式未知（不是 MSVC rand，也不是常见着色器哈希） | — |
 | 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
 | 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 一致：7 组改写曲线记录的 AE 工程（S 曲线、单通道、3/5/6 点含非单调、反相），16 bpc 最大差 0.41/255。AE 按控制点重算曲线，不用记录里的 256 级查找表 | — |
@@ -409,7 +409,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Color Emboss | `ADBE Color Emboss` | Rust | 有对照 5 组，最大差 2 / 平均差 0.39（一致） |
 | Emboss | `ADBE Emboss` | Rust | 有对照 6 组，最大差 2 / 平均差 0.91（一致） |
 | Find Edges | `ADBE Find Edges` | 声明式（计算） | 有对照 6 组，最大差 1 / 平均差 0.09（一致） |
-| Glow | `ADBE Glo2` | Rust | 有对照 15 组，最大差 5 / 平均差 0.57（有偏差） |
+| Glow | `ADBE Glo2` | Rust | 有对照 15 组，最大差 5 / 平均差 0.57（有偏差）；32 bpc 下 AE 的辉光约强 3.7 倍（超白，橙点默认设置红通道到 4.7），BAE 和 8/16 bpc 一样，差 182 |
 | Mosaic | `ADBE Mosaic` | Rust | 有对照 7 组，最大差 2 / 平均差 0.50（一致） |
 | Motion Tile | `ADBE Tile` | Rust | 有对照 15 组，最大差 2 / 平均差 0.56（一致） |
 | Posterize | `ADBE Posterize` | 声明式（逐像素） | 有对照 7 组，最大差 1 / 平均差 0.06（一致） |

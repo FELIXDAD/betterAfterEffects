@@ -388,18 +388,20 @@ pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String
 
 /// AE-style next default name: `"<base> N"` where N is one more than the highest
 /// number already used by siblings named `"<base> n"` (e.g. "Shape Layer 3").
+/// Commands use [`crate::names::next_numbered`].
 pub fn next_numbered_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
     let max = stage
         .children(parent)
         .iter()
-        .filter_map(|p| {
-            let name = display_name_of(stage, p);
-            let rest = name.strip_prefix(base)?.trim_start();
-            rest.parse::<u32>().ok()
-        })
+        .filter_map(|p| name_number(&display_name_of(stage, p), base))
         .max()
         .unwrap_or(0);
     format!("{base} {}", max + 1)
+}
+
+/// `n` of a name `"<base> n"`.
+pub(crate) fn name_number(name: &str, base: &str) -> Option<u32> {
+    name.strip_prefix(base)?.trim_start().parse().ok()
 }
 
 /// Number of interpolated dimensions of an attribute's values (used for per-dimension

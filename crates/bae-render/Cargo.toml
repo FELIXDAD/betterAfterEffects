@@ -11,7 +11,7 @@ publish.workspace = true
 [features]
 default = ["media"]
 # Footage layers decoded by bae-media (stills, PSD, movies).
-media = ["dep:bae-media"]
+media = ["dep:bae-media", "bae-color/media"]
 
 [lints]
 workspace = true

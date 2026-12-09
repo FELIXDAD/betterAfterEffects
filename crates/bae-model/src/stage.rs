@@ -1,5 +1,6 @@
 //! The stage: sublayers composed by strength, transactions, undo and events.
 
+use std::any::{Any, TypeId};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -434,6 +435,7 @@ impl Stage {
             allow_locked: false,
             undo_group: None,
             undo_label: None,
+            memo: FxHashMap::default(),
         };
         match f(&mut tx) {
             Ok(r) => {
@@ -685,6 +687,8 @@ pub struct Transaction<'s> {
     undo_group: Option<UndoGroup>,
     /// [`Transaction::set_undo_label`].
     undo_label: Option<String>,
+    /// [`Transaction::memo`].
+    memo: FxHashMap<TypeId, Box<dyn Any>>,
 }
 
 impl Transaction<'_> {
@@ -704,6 +708,22 @@ impl Transaction<'_> {
     /// with); in a group, the name of the whole step.
     pub fn set_undo_label(&mut self, label: impl Into<String>) {
         self.undo_label = Some(label.into());
+    }
+
+    /// This transaction's changes so far, oldest first.
+    pub fn changes(&self) -> &[Change] {
+        &self.changes
+    }
+
+    /// A value commands keep for later commands of this transaction, one per
+    /// type: an index they bring up to date from [`Transaction::changes`].
+    /// Layer stack edits change composition without changes and drop them all.
+    pub fn memo<T: Default + 'static>(&mut self) -> &mut T {
+        self.memo
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::<T>::default())
+            .downcast_mut()
+            .expect("stored by its type")
     }
 
     /// Sublayer that [`Transaction::apply`] writes to.
@@ -871,12 +891,14 @@ impl Transaction<'_> {
     /// any sublayer); the stack change is emitted as a separate event.
     pub fn create_sublayer(&mut self, id: SublayerId, index: usize) -> Result<()> {
         self.check_write(&id)?;
+        self.memo.clear();
         self.stage.create_sublayer(id, index).map(|_| ())
     }
 
     /// Change the stage's edit target (session state, not undoable).
     pub fn set_edit_target(&mut self, id: &SublayerId) -> Result<()> {
         self.check_write(id)?;
+        self.memo.clear();
         self.stage.set_edit_target(id)?;
         self.target = id.clone();
         Ok(())

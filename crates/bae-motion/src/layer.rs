@@ -268,8 +268,8 @@ impl Command for CreateLayer {
                     .take(64)
                     .collect(),
                 (_, Some(src), _) => query::display_name_of(tx.stage(), src),
-                _ => query::next_numbered_name(
-                    tx.stage(),
+                _ => crate::names::next_numbered(
+                    tx,
                     &folder,
                     crate::names::localized(default_base_name(kind)),
                 ),
@@ -531,8 +531,8 @@ impl Command for CreateMesh {
         };
         let name = match p.name.filter(|n| !n.trim().is_empty()) {
             Some(n) => n,
-            None => query::next_numbered_name(
-                tx.stage(),
+            None => crate::names::next_numbered(
+                tx,
                 &query::layers_folder(&p.comp),
                 crate::names::localized(base),
             ),

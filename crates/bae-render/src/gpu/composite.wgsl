@@ -5,7 +5,9 @@
 //
 // Normal, Add (float) and Screen use fixed-function blending (the shader returns
 // the premultiplied source). Every other case reads the backdrop from a copy of
-// the target (`t_dst`) and the pipeline replaces the pixel.
+// the target (`t_dst`) and the pipeline replaces the pixel. With Blend Colors
+// Using 1.0 Gamma every blend reads the backdrop: source and backdrop colour
+// are raised to the gamma, blended, and the result raised to its inverse.
 //
 // 3D layers (FLAG_PROJECTIVE) use full homographies: the vertex stage emits
 // homogeneous clip positions (w = camera depth, clipped at the near plane) and
@@ -41,7 +43,7 @@ struct Draw {
     mode: vec4<u32>,
     // Input texel -> mask texture uv: u * xy + zw.
     mask_uv: vec4<f32>,
-    // Mask value a + b * sample (x, y).
+    // Mask value a + b * sample (x, y); z: the blend gamma (0: off).
     mask_val: vec4<f32>,
     // The mask's region in its atlas page (uv min, max).
     mask_clip: vec4<f32>,
@@ -626,9 +628,30 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
     if (flags & FLAG_DST) == 0u {
         return src;
     }
+    let backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
+    let gamma = d.mask_val.z;
+    if gamma == 0.0 {
+        return blend_px(d, p, src, backdrop, light, k);
+    }
+    // Blend Colors Using 1.0 Gamma: blend in linear light.
+    let out = blend_px(d, p, regamma(src, gamma), regamma(backdrop, gamma), regamma(vec4<f32>(light, 1.0), gamma).rgb, k);
+    return regamma(out, 1.0 / gamma);
+}
 
+// Premultiplied colour with its straight colour raised to `e` (signed).
+fn regamma(c: vec4<f32>, e: f32) -> vec4<f32> {
+    if c.a <= 0.0 {
+        return c;
+    }
+    let s = c.rgb / c.a;
+    return vec4<f32>(sign(s) * pow(abs(s), vec3<f32>(e)) * c.a, c.a);
+}
+
+// `src` (premultiplied, coverage `k` applied) blended over the backdrop `b`.
+fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    let flags = d.mode.y;
+    var src = src_in;
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
-    let b = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     let mode = d.mode.x;
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
         var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));

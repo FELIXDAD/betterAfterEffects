@@ -212,8 +212,11 @@ impl GpuFrames {
                 evaluator: &mut *evaluator,
             };
             let frame = renderer.render_frame_with(&rc, &request, Some(&mut frames))?;
-            // Over the comp's background colour, as the Composition panel shows it.
+            // Over the comp's background colour, as the Composition panel shows
+            // it, in the working space's own curve (a linearized project's
+            // linear buffers encoded, as AE's render queue writes them).
             let [r, g, b, _] = rc.background;
+            renderer.set_display_transform(bae_render::export::output_color(stage, false).as_ref());
             renderer.read_rgba8(&frame, OutputAlpha::Over([r, g, b]))
         })();
         evaluator.set_image_samples(None);

@@ -406,3 +406,43 @@ fn freeze_frame_shows_the_held_source_time() {
     );
     let _ = info;
 }
+
+/// AE's Time Navigator: double-click zooms to frames and back; dragging its
+/// middle scrolls, dragging an end zooms.
+#[test]
+fn the_time_navigator_zooms_and_scrolls() {
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let axis = |tl: &TimelinePanel| tl.last_axis.unwrap();
+    let full = axis(&tl).span;
+    let nav = tl.last_navigator.unwrap();
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let frames = axis(&tl).span;
+    assert!(frames < full, "zoomed to frames: {frames:?} < {full:?}");
+    // Drag the right end out: a wider span, the start stays.
+    let nav = tl.last_navigator.unwrap();
+    let start = axis(&tl).start;
+    h.drag(
+        &mut tl,
+        nav.right_center(),
+        nav.right_center() + vec2(200.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(axis(&tl).span > frames);
+    assert_eq!(axis(&tl).start, start);
+    // Drag the middle: same span, later start.
+    let (span, start) = (axis(&tl).span, axis(&tl).start);
+    let nav = tl.last_navigator.unwrap();
+    h.drag(
+        &mut tl,
+        nav.center(),
+        nav.center() + vec2(100.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert_eq!(axis(&tl).span, span);
+    assert!(axis(&tl).start > start);
+}
