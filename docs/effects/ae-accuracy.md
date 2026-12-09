@@ -44,7 +44,7 @@
 | 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
 | 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 新版是每通道的色调曲线，和图像无关；先亮度后对比度；亮度每遍最多 100（150 = 先 100 再 50），负亮度是正亮度曲线的反函数。不是自然样条，改用 AE 实测曲线（亮度 0–100、对比度 −50–100，每 10 一条，中间插值）：78 组设置都在 0.8/255 内，原来的两组 5/8 → 1。旧版本来一致 | — |
 | 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 3 组一致 | — |
-| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 最大差 6 | 修 |
+| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 结构是 alpha 的高斯模糊加上围绕阈值的截断线性映射（扩展是镜像）。原来只在 1 和 4.5 两个值上拟合，其他值差到 255。改用 AE 实测的 σ、增益、阈值表（0.25–50，中间插值）：柔边 0.25–15 最大差 1；硬边 5–15，陡的阈值把模糊的细微差放大了；原来 7/10/20 是 131/168/255。30 起仍偏大，50 时右边差 1–2 像素，AE 大值可能降采样了。8 bpc 原来的两组 5/6 不变 | 30 以上先放 |
 | 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 最大差 8 | 修 |
 | 23 | Matte Choker | `ADBE Matte Choker` | 24 (6) | 最大差 47 | 修 |
 | 24 | Audio Spectrum | `ADBE AudSpect` | 16 (16) | 没对照 | 对照 |
@@ -319,7 +319,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Matte Choker | `ADBE Matte Choker` | Rust | 有对照 6 组，最大差 47 / 平均差 0.96（有偏差） |
 | Refine Hard Matte | `ADBE RefineRBMatte` | Rust | 有实现，没对照 |
 | Refine Soft Matte | `ADBE RefineMatte2` | Rust | 有实现，没对照 |
-| Simple Choker | `ADBE Simple Choker` | Rust | 有对照 3 组，最大差 6 / 平均差 0.50（有偏差） |
+| Simple Choker | `ADBE Simple Choker` | Rust | 有对照 5 组，最大差 6 / 平均差 0.06（8 bpc 两组 5/6，16 bpc 柔边 1–4） |
 
 ### Noise & Grain
 
