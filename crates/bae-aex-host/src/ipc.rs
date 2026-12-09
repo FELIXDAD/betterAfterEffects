@@ -183,6 +183,10 @@ pub struct OtherFrame {
     /// The layer parameter whose layer it is; 0 for the effect's own layer.
     #[serde(default)]
     pub param: u32,
+    /// A layer render the plug-in asked for (AEGP_RenderAndCheckoutLayerFrame);
+    /// `param` and `at` do not apply then.
+    #[serde(default)]
+    pub render: Option<LayerRender>,
     /// Pixels across.
     pub width: u32,
     /// Rows.
@@ -198,6 +202,46 @@ impl OtherFrame {
     }
 }
 
+/// A layer of the effect's comp as AEGP's layer queries see it: the comp's
+/// layers are sent top first, the effect's own among them. Unlike
+/// [`LayerInfo`], its bounds are not known.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompLayer {
+    /// AE's layer id.
+    pub id: u32,
+    /// Comp time of the layer's time 0.
+    pub start: f64,
+    /// In point.
+    pub in_point: f64,
+    /// Out point.
+    pub out_point: f64,
+    /// Comp seconds per layer second.
+    pub stretch: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Its pixels to comp pixels, as [`LayerInfo::to_world`].
+    pub to_world: Option<[[f64; 4]; 4]>,
+    /// Its effects in stack order (their AE match names).
+    pub effects: Vec<String>,
+}
+
+/// A layer rendered for a plug-in through AEGP's layer render options: the
+/// layer with its masks and its first `effects` effects, at a comp time.
+/// An adjustment layer short of its effects is what is below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerRender {
+    /// The layer's id.
+    pub layer: u32,
+    /// How many of its effects apply.
+    pub effects: u32,
+    /// Comp time.
+    pub time: LayerTime,
+}
+
 /// What SMART_PRE_RENDER says about a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PreRendered {
@@ -209,6 +253,9 @@ pub struct PreRendered {
     /// out for the asked output; `None` when it checks none out.
     #[serde(default)]
     pub input: Option<Rect>,
+    /// The layer renders it asks for (AEGP_RenderAndCheckoutLayerFrame).
+    #[serde(default)]
+    pub renders: Vec<LayerRender>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -291,6 +338,9 @@ pub enum Request {
         others: Vec<OtherFrame>,
         /// Shared memory to map first (the first frame, or after growing).
         shm: Option<ShmSpec>,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
     },
     /// What SMART_PRE_RENDER says for the whole input `frame` at this time
     /// (`frame.output` is ignored).
@@ -303,6 +353,9 @@ pub enum Request {
         values: Vec<ParamValue>,
         /// The input.
         frame: Frame,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
     },
     /// An instance is no longer used.
     Forget {
@@ -492,12 +545,14 @@ impl Runner {
         at: FrameTime,
         values: &[ParamValue],
         frame: Frame,
+        comp: &[CompLayer],
     ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
             at,
             values: values.to_vec(),
             frame,
+            comp: comp.to_vec(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
@@ -508,6 +563,7 @@ impl Runner {
     /// Renders `input` (`frame.input_len()` bytes) and the layer at
     /// `others` times for `instance`; the output is in the returned slice
     /// until the next call.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         instance: u64,
@@ -516,6 +572,7 @@ impl Runner {
         frame: Frame,
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
+        comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
         self.render_with(
             instance,
@@ -524,11 +581,13 @@ impl Runner {
             frame,
             |m| m.copy_from_slice(input),
             others,
+            comp,
         )
     }
 
     /// [`Self::render`], with `input` writing the input frame straight into
     /// the frame memory.
+    #[allow(clippy::too_many_arguments)]
     pub fn render_with(
         &mut self,
         instance: u64,
@@ -537,6 +596,7 @@ impl Runner {
         frame: Frame,
         input: impl FnOnce(&mut [u8]),
         others: &[(OtherFrame, &[u8])],
+        comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
         let input_len = frame.input_len();
         let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
@@ -565,6 +625,7 @@ impl Runner {
             frame,
             others: others.iter().map(|(o, _)| *o).collect(),
             shm: (!self.mapped).then(|| shm.spec()),
+            comp: comp.to_vec(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Rendered => {

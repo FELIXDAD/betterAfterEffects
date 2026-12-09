@@ -242,7 +242,7 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, None, depth)
+                .bounds(&instance, &when, &values, input_rect, None, depth, &[])
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -287,6 +287,8 @@ fn try_cli(path: &Path) -> u8 {
                                 pixels: &mut pixels,
                             },
                             &mut others,
+                            &mut [],
+                            &[],
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -412,6 +414,7 @@ impl State {
                 frame,
                 others,
                 shm,
+                comp,
             } => {
                 if let Some(spec) = shm {
                     match spec.open() {
@@ -438,20 +441,21 @@ impl State {
                         pixels: input,
                     };
                     let mut other_worlds = Vec::with_capacity(others.len());
+                    let mut renders = Vec::new();
                     for o in &others {
                         let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
                         rest = after;
-                        other_worlds.push((
-                            o.param,
-                            o.at,
-                            World {
-                                width: o.width,
-                                height: o.height,
-                                depth: frame.depth,
-                                origin: o.origin,
-                                pixels,
-                            },
-                        ));
+                        let world = World {
+                            width: o.width,
+                            height: o.height,
+                            depth: frame.depth,
+                            origin: o.origin,
+                            pixels,
+                        };
+                        match o.render {
+                            Some(r) => renders.push((r, world)),
+                            None => other_worlds.push((o.param, o.at, world)),
+                        }
                     }
                     let o = frame.output;
                     let mut output = World {
@@ -474,6 +478,8 @@ impl State {
                                 &values,
                                 &mut input,
                                 &mut other_worlds,
+                                &mut renders,
+                                &comp,
                                 &mut output,
                             )
                             .map_err(|e| e.to_string())
@@ -490,6 +496,7 @@ impl State {
                 at,
                 values,
                 frame,
+                comp,
             } => {
                 let input = Rect {
                     left: frame.origin[0],
@@ -513,6 +520,7 @@ impl State {
                             (frame.output.width() > 0 && frame.output.height() > 0)
                                 .then_some(frame.output),
                             frame.depth,
+                            &comp,
                         )
                         .map_err(|e| e.to_string())
                 }) {
