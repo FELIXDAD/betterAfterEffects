@@ -70,16 +70,28 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 
 和 AE 一样，页面读写文件、启动程序不受 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络** 限制：这个开关只管 ExtendScript（包括 `evalScript` 里的 `File` 写入），不管 CEP 自己的 `cep.fs`、`cep.process` 和 Node。
 
-manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dirname`、`__filename`。BAE 不带 Node，下面这些模块是 BAE 自己的替身：
+manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2）里一样，页面里有 `require`、`module`、`process`、`Buffer`、`global`（就是 `window`）、`cep_node`（`global`、`process`、`Buffer`、`require`）、`__dirname`、`__filename`，有没有 `--mixed-context` 都一样。BAE 不带 Node 运行时，这些是 BAE 自己做的：
+
+- `require` 照 Node 的规则加载扩展自己的 CommonJS 文件（`.js`、`.json`）和 `node_modules` 里的 npm 包（纯 JavaScript，按 `package.json` 的 `exports` 或 `main`，没有时找 `index.js`）。模块只加载一次（`require.cache`），有 `require.resolve`；找不到时报 `Cannot find module '…'`，`code` 是 `MODULE_NOT_FOUND`。
+- 和 AE 一样，`__dirname` 是扩展的文件夹（不是页面所在的文件夹），页面 `require` 包时从扩展文件夹的 `node_modules` 往上找（页面所在子文件夹里的 `node_modules` 不找）。页面里的相对路径（`require("./lib/a.js")`）从页面所在的文件夹算起。macOS 上的 AE 因为扩展路径里有空格（`Application Support`），相对路径 `require` 会失败；BAE 能用，Windows 上的 AE 也能用。
+- `process`：`env` 是 BAE 的环境变量，`platform`、`arch`、`pid`、`execPath`、`argv`、`cwd()` 是 BAE 进程的，`versions` 是 `{node: "17.7.2", cep: "12.0.0"}`，另有 `nextTick`、`hrtime`、`uptime`，能 `on` 监听。
+
+内置模块的替身：
 
 | 模块 | 有的 |
 |---|---|
-| `fs` | `readFileSync`、`writeFileSync`、`existsSync`、`statSync`、`readdirSync`、`mkdirSync`、`unlinkSync`、`renameSync`，以及对应的回调版和 `fs.promises` |
-| `path` | `join`、`resolve`、`normalize`、`dirname`、`basename`、`extname`、`isAbsolute`、`sep`、`delimiter` |
-| `os` | `platform()`、`type()`、`homedir()`、`tmpdir()`、`EOL` |
+| `fs` | `readFileSync`、`writeFileSync`、`appendFileSync`、`copyFileSync`、`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`、`mkdirSync`、`unlinkSync`、`renameSync`、`realpathSync`、`constants`，以及对应的回调版和 `fs.promises`；读到的是 `Buffer` |
+| `path` | `join`、`resolve`、`relative`、`normalize`、`dirname`、`basename`、`extname`、`parse`、`format`、`isAbsolute`、`sep`、`delimiter` |
+| `os` | `platform()`、`type()`、`arch()`、`endianness()`、`homedir()`、`tmpdir()`、`cpus()`（只有个数）、`userInfo()`、`EOL` |
 | `child_process` | `exec`、`execSync`、`spawn`（`stdout` / `stderr` 的 `data`，`exit` / `close`） |
+| `buffer` | `Buffer`：`from`、`alloc`、`concat`、`byteLength`、`isBuffer`、`compare`，`toString` / `write` / `fill` / `indexOf` 支持 utf8、hex、base64、base64url、latin1、ascii、utf16le，`readUInt32LE` 这类读写，`slice` 和 Node 一样共享内存 |
+| `events` | `EventEmitter`：`on`、`once`、`off`、`emit`、`prependListener`、`listeners`、`listenerCount`、`removeAllListeners`、`EventEmitter.once` |
+| `util` | `format`、`inspect`、`promisify`、`callbackify`、`inherits`、`deprecate`、`isDeepStrictEqual`、`types`、`TextEncoder` / `TextDecoder` 和旧的 `isXxx` |
+| `crypto` | `createHash`、`createHmac`（md5、sha1、sha224、sha256、sha384、sha512，结果和 Node 一致）、`randomBytes`、`randomUUID`、`randomInt`、`getRandomValues`、`timingSafeEqual`、`webcrypto` |
+| `url` | `URL`、`URLSearchParams`、`parse`、`format`、`resolve`、`fileURLToPath`、`pathToFileURL` |
+| `querystring`、`assert`、`string_decoder`、`timers`、`module` | 常用的函数（`module.createRequire`、`builtinModules`） |
 
-其他模块（包括 npm 包）`require` 时报「Cannot find module」。不带编码读文件返回的是只支持 `toString("utf8" | "base64")` 的简化 Buffer。
+`http`、`https`、`net`、`zlib`、`stream`、`worker_threads` 这些模块和原生插件（`.node`）没有，`require` 时报 `MODULE_NOT_FOUND`；页面要联网请用 `fetch` 或 `XMLHttpRequest`。
 
 页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
 
@@ -89,6 +101,6 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 
 ## 和 AE 的差别
 
-- Node 只有上面四个模块的替身，没有完整的 Node 运行时。
+- 没有完整的 Node 运行时：内置模块只有上面这些替身，`http`、`https`、`net`、`zlib`、`stream` 等和原生插件不能用。
 - 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。
