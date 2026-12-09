@@ -17,7 +17,42 @@ fn checkbox(effect: &str, id: u32) -> bool {
     )
 }
 
-fn control(effect: &str, id: u32, p: &Value, english: &HashMap<&str, &str>) -> String {
+/// AE's English names and popup options of every Effect menu parameter, by
+/// effect matchName and parameter id (English AE 26.2).
+type English = HashMap<(String, u32), (String, Vec<String>)>;
+
+fn english_reference(path: &str) -> English {
+    let mut out = English::new();
+    for line in fs::read_to_string(path).unwrap().lines() {
+        let effect: Value = serde_json::from_str(line).unwrap();
+        let name = effect["matchName"].as_str().unwrap();
+        for p in effect["properties"].as_array().unwrap() {
+            let Some(id) = p["matchName"]
+                .as_str()
+                .and_then(|m| m.strip_prefix(name)?.strip_prefix('-')?.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let options = p["dropdownOptions"]
+                .as_array()
+                .map(|o| o.iter().map(|v| v.as_str().unwrap().to_owned()).collect())
+                .unwrap_or_default();
+            out.insert(
+                (name.to_owned(), id),
+                (p["name"].as_str().unwrap().to_owned(), options),
+            );
+        }
+    }
+    out
+}
+
+fn control(
+    effect: &str,
+    id: u32,
+    p: &Value,
+    english: &HashMap<&str, &str>,
+    english_options: &[String],
+) -> String {
     let v = &p["defaultValue"];
     let n = v.as_f64().unwrap_or_default();
     match p["propertyValueType"].as_str().unwrap() {
@@ -38,9 +73,15 @@ fn control(effect: &str, id: u32, p: &Value, english: &HashMap<&str, &str>) -> S
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|item| {
+                .enumerate()
+                .map(|(i, item)| {
                     let zh = item.as_str().unwrap();
-                    (english.get(zh).copied().unwrap_or(zh), zh)
+                    let en = english_options
+                        .get(i)
+                        .map(String::as_str)
+                        .or_else(|| english.get(zh).copied())
+                        .unwrap_or(zh);
+                    (en, zh)
                 })
                 .collect::<Vec<_>>();
             format!("Popup({}, &{options:?})", n as i64)
@@ -73,6 +114,11 @@ fn main() {
         println!("cargo:rerun-if-changed={path}");
         serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap()
     });
+    let english_path = "../../docs/reference/ae/effects-26.2-mac.jsonl";
+    println!("cargo:rerun-if-changed={english_path}");
+    let english = english_reference(english_path);
+    // Chinese to English for what the English export lacks (the hidden
+    // obsolete CC PS effects).
     let names = ["names.tsv", "options.tsv"].map(|file| {
         let path = format!("src/categories/simulation/particles/{file}");
         println!("cargo:rerun-if-changed={path}");
@@ -131,8 +177,12 @@ fn main() {
                 slot += 1;
             }
             let zh = p["name"].as_str().unwrap();
-            let en = control_names.get(zh).copied().unwrap_or(zh);
-            let kind = control(name, id, p, &option_names);
+            let ae = english.get(&(name.to_owned(), id));
+            let en = ae
+                .map(|(en, _)| en.as_str())
+                .or_else(|| control_names.get(zh).copied())
+                .unwrap_or(zh);
+            let kind = control(name, id, p, &option_names, ae.map_or(&[], |(_, o)| o));
             let varies = p["canVaryOverTime"].as_bool().unwrap();
             writeln!(rows, "Control {{ id: {id}, en: {en:?}, zh: {zh:?}, kind: ControlKind::{kind}, varies: {varies} }},").unwrap();
         }

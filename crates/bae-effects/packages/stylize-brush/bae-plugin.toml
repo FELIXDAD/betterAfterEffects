@@ -110,7 +110,7 @@ key = "paint_surface"
 type = "popup"
 name = "Paint Surface"
 default = 1
-choices = ["Paint on Original Image", "Paint on Transparent", "Paint on White", "Paint on Black"]
+choices = ["Paint On Original Image", "Paint On Transparent", "Paint On White", "Paint On Black"]
 
 [[effect.param]]
 id = 7

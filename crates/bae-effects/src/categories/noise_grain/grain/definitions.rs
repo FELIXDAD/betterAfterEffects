@@ -64,7 +64,7 @@ pub(super) fn match_grain() -> DefBuilder {
     b.push(201, "", "", ParamKind::GroupEnd, None);
     b = b.slider(
         118,
-        "Compensate For Existing Noise",
+        "Compensate for Existing Noise",
         "补偿现有杂色",
         0.0,
         [0.0, 100.0],
@@ -582,7 +582,7 @@ pub(super) fn match_grain() -> DefBuilder {
     b.push(225, "", "", ParamKind::GroupEnd, None);
     b.push(
         218,
-        "Blend With Original",
+        "Blend with Original",
         "与原始图像混合",
         ParamKind::GroupStart,
         None,
@@ -640,7 +640,7 @@ pub(super) fn match_grain() -> DefBuilder {
     );
     b.push(
         144,
-        "Match Colors",
+        "Matching Color",
         "匹配颜色",
         ParamKind::Color,
         Some(Value::Color([0.498039, 0.498039, 0.498039, 0.498039])),
@@ -667,7 +667,13 @@ pub(super) fn match_grain() -> DefBuilder {
     );
     b = b.checkbox(148, "Invert Match", "反转匹配", false);
     b.push(229, "", "", ParamKind::GroupEnd, None);
-    b.push(230, "Mask Layer", "蒙版图层", ParamKind::GroupStart, None);
+    b.push(
+        230,
+        "Masking Layer",
+        "蒙版图层",
+        ParamKind::GroupStart,
+        None,
+    );
     b = b.layer(150, "Mask Layer", "蒙版图层").layer_stage(150);
     b = b.popup(
         152,
@@ -678,7 +684,7 @@ pub(super) fn match_grain() -> DefBuilder {
     );
     b = b.popup(
         151,
-        "If Layer Sizes Differ",
+        "If Mask Size Differs",
         "如果蒙版大小不同",
         1,
         &["Center", "Stretch to Fit"],
@@ -798,7 +804,7 @@ pub(super) fn remove_grain() -> DefBuilder {
     );
     b.push(105, "", "", ParamKind::GroupEnd, None);
     b.push(109, "", "", ParamKind::GroupEnd, None);
-    b.push(118, "Tweaking", "微调", ParamKind::GroupStart, None);
+    b.push(118, "Fine Tuning", "微调", ParamKind::GroupStart, None);
     b = b.slider(
         64,
         "Chroma Suppression",
@@ -1009,7 +1015,7 @@ pub(super) fn remove_grain() -> DefBuilder {
     b.push(103, "", "", ParamKind::GroupEnd, None);
     b.push(
         112,
-        "Blend With Original",
+        "Blend with Original",
         "与原始图像混合",
         ParamKind::GroupStart,
         None,
@@ -1067,7 +1073,7 @@ pub(super) fn remove_grain() -> DefBuilder {
     );
     b.push(
         9,
-        "Match Colors",
+        "Matching Color",
         "匹配颜色",
         ParamKind::Color,
         Some(Value::Color([0.498039, 0.498039, 0.498039, 0.498039])),
@@ -1094,7 +1100,13 @@ pub(super) fn remove_grain() -> DefBuilder {
     );
     b = b.checkbox(12, "Invert Match", "反转匹配", false);
     b.push(121, "", "", ParamKind::GroupEnd, None);
-    b.push(122, "Mask Layer", "蒙版图层", ParamKind::GroupStart, None);
+    b.push(
+        122,
+        "Masking Layer",
+        "蒙版图层",
+        ParamKind::GroupStart,
+        None,
+    );
     b = b.layer(69, "Mask Layer", "蒙版图层").layer_stage(69);
     b = b.popup(
         71,
@@ -1105,7 +1117,7 @@ pub(super) fn remove_grain() -> DefBuilder {
     );
     b = b.popup(
         70,
-        "If Layer Sizes Differ",
+        "If Mask Size Differs",
         "如果蒙版大小不同",
         1,
         &["Center", "Stretch to Fit"],

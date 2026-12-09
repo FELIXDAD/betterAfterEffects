@@ -152,7 +152,7 @@ key = "lightning_type"
 type = "popup"
 name = "Lightning Type"
 default = 1
-choices = ["Direction", "Strike", "Breaking", "Bouncy", "(-", "Omni", "Anywhere", "Vertical", "Two-Way Strike"]
+choices = ["Direction", "Strike", "Breaking", "Bouncey", "(-", "Omni", "Anywhere", "Vertical", "Two-Way Strike"]
 
 [[effect.param]]
 id = 2
@@ -165,7 +165,7 @@ default = [0.45, 0.05]
 id = 3
 key = "context_control"
 type = "point"
-name = "Context Control"
+name = "Contextual Control"
 default = [0.5, 0.95]
 
 [[effect.param]]
@@ -565,7 +565,7 @@ range = [1, 1000000]
 id = 28
 key = "offset_after_inversion"
 type = "group"
-name = "Offset After Inversion"
+name = "Post-inversion offset"
 end_id = 31
 
 [[effect.param]]
@@ -616,7 +616,7 @@ type = "popup"
 name = "Palette"
 group = "color"
 default = 1
-choices = ["Lightness Gradient", "Hue Wheel", "Black and White", "Solid Color", "Escape Angle", "Grayscale", "Apple ]["]
+choices = ["Lightness Gradient", "Hue Wheel", "Black And White", "Solid Color", "Escape Angle", "Grayscale", "Apple ]["]
 
 [[effect.param]]
 id = 19
@@ -665,7 +665,7 @@ type = "popup"
 name = "Oversample Method"
 group = "high_quality_settings"
 default = 1
-choices = ["Edge Detect - Fast - May Miss Pixels", "Brute Force - Slow - Every Pixel"]
+choices = ["Edge Detect-Fast-May miss pixels", "Brute Force-Slow-Every pixel"]
 
 [[effect.param]]
 id = 26

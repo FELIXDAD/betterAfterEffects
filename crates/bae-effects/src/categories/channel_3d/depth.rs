@@ -13,7 +13,7 @@ pub(super) fn entries() -> [Builtin; 4] {
                 "3D 通道",
                 1,
                 &[
-                    "Z Depth",
+                    "Z-Depth",
                     "Object ID",
                     "Texture UV",
                     "Surface Normals",

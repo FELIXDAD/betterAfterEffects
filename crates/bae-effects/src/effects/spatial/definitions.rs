@@ -190,7 +190,7 @@ fn glow() -> DefBuilder {
                 "Stencil Luma",
                 "Silhouette Alpha",
                 "Silhouette Luma",
-                "Luminescent Premul",
+                "Luminescent Premultiply",
                 "Alpha Add",
             ],
         )
