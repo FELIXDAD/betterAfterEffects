@@ -1890,6 +1890,19 @@ impl Panel for CompositionViewer {
                 &selected,
                 |l| prefs.handle_color(layer_label_color(cx.stage, l)),
             );
+            // AE 26: the layer whose Timeline row the pointer is on shows its
+            // corners, as under the pointer here, unless it is selected,
+            // locked or hidden (Alt does not hide them there).
+            let hovered = session.lock().timeline_hover.clone();
+            if let Some(l) = hovered
+                && !selected.contains(&l)
+                && !query::is_locked(cx.stage, &l)
+                && let Some(el) = comp.layer(&l)
+                && el.visible
+            {
+                let c = prefs.handle_color(layer_label_color(cx.stage, &l));
+                outlines::paint_layer_marks(&painter, el, &view, c);
+            }
         }
         // Text being edited shows its caret alone (AE: no box, no anchor).
         let text_edited = self.type_tool.edited_layer().cloned();

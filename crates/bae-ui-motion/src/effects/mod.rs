@@ -410,17 +410,21 @@ pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: 
         return;
     }
     let layers = layers.as_slice();
-    // AE selects the applied effect (its point controls show in the viewer).
+    // AE selects the layers the effect goes on (a drop's target too) and the
+    // applied effect (its point controls show in the viewer).
     let before = layers
         .iter()
         .flat_map(|l| bae_motion::effect::effects_of(cx.stage, l))
         .collect();
-    common::session(cx.resources)
-        .lock()
-        .expect(crate::session::Pending::NewEffects {
+    {
+        let session = common::session(cx.resources);
+        let mut s = session.lock();
+        s.selected_layers = layers.to_vec();
+        s.expect(crate::session::Pending::NewEffects {
             layers: layers.to_vec(),
             before,
         });
+    }
     cx.invoke_with(
         "effect.apply",
         json!({"layers": layers, "match_name": match_name}),

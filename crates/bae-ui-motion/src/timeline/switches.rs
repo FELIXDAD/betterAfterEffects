@@ -258,6 +258,10 @@ impl TimelinePanel {
         };
         let p = ui.painter();
         paint_cell(p, cell, true);
+        if resp.hovered() {
+            // AE 26: the switch under the pointer sits in a black cell.
+            p.rect_filled(cell.shrink(1.0), 1.5, Color32::BLACK);
+        }
         if matches!(icon, Icon::Shy) {
             icons::paint(
                 p,

@@ -1537,6 +1537,7 @@ impl TimelinePanel {
                 area = area.vertical_scroll_offset(i as f32 * ROW_H);
             }
         }
+        let mut hovered_layer = None;
         let scrolled = area.show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
             let mut outline = ui.new_child(egui::UiBuilder::new().id_salt("outline_rows"));
             let mut clip = ui.clip_rect();
@@ -1546,6 +1547,9 @@ impl TimelinePanel {
             for i in range {
                 let row = &rows[i];
                 let (rect, _) = ui.allocate_exact_size(vec2(full.width(), ROW_H), Sense::hover());
+                if outline.rect_contains_pointer(rect.with_max_x(graph_left)) {
+                    hovered_layer = Some(layers.paths[row.layer_index].clone());
+                }
                 if let Some((_, pointer)) = &project_drop {
                     last_row_bottom = rect.bottom();
                     if drop_slot.is_none() && pointer.y <= rect.bottom() {
@@ -1602,6 +1606,7 @@ impl TimelinePanel {
                 }
             }
         });
+        session.lock().timeline_hover = hovered_layer;
         // Empty outline space below the layers (both modes): a click deselects
         // everything, a right-click is AE's New menu, as on the empty graph.
         let rows_bottom =
