@@ -172,19 +172,6 @@ impl ToolResult {
         }
     }
 
-    /// All text content, joined by newlines.
-    pub fn joined_text(&self) -> String {
-        let parts: Vec<&str> = self
-            .content
-            .iter()
-            .filter_map(|c| match c {
-                Content::Text(t) => Some(t.as_str()),
-                Content::Image { .. } => None,
-            })
-            .collect();
-        parts.join("\n")
-    }
-
     /// MCP JSON shape: `{content, structuredContent?, isError}`.
     pub fn to_json(&self) -> Json {
         let content: Vec<Json> = self

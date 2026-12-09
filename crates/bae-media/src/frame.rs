@@ -232,12 +232,6 @@ impl FrameRequest {
         }
     }
 
-    /// Same request with an alpha interpretation override.
-    pub fn with_alpha_override(mut self, alpha: AlphaMode) -> Self {
-        self.alpha_override = Some(alpha);
-        self
-    }
-
     /// Same request delivering straight alpha.
     pub fn straight(mut self) -> Self {
         self.alpha_output = AlphaOutput::Straight;

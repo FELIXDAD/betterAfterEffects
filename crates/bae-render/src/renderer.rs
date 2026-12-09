@@ -579,8 +579,7 @@ impl Renderer {
         self.frames.invalidate(event)
     }
 
-    /// Shares the app's media library (`bae_media::MediaModule` resource) so
-    /// footage frames are decoded and cached once for every consumer.
+    /// Shares a media library so footage frames are decoded and cached once for every consumer.
     #[cfg(feature = "media")]
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {
         self.footage.set_library(library);

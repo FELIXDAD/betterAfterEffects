@@ -43,27 +43,6 @@ impl Resources {
             .and_then(|slot| slot.value.downcast_ref::<R>())
     }
 
-    /// Returns a mutable reference to the resource of type `R`.
-    pub fn get_mut<R: Send + Sync + 'static>(&mut self) -> Option<&mut R> {
-        self.map
-            .get_mut(&TypeId::of::<R>())
-            .and_then(|slot| slot.value.downcast_mut::<R>())
-    }
-
-    /// Returns the resource of type `R`, inserting `init()` first if it is missing.
-    pub fn get_or_insert_with<R: Send + Sync + 'static>(
-        &mut self,
-        init: impl FnOnce() -> R,
-    ) -> &mut R {
-        let slot = self.map.entry(TypeId::of::<R>()).or_insert_with(|| Slot {
-            name: type_name::<R>(),
-            value: Box::new(init()),
-        });
-        slot.value
-            .downcast_mut::<R>()
-            .expect("resource slot keyed by TypeId always holds that type")
-    }
-
     /// Removes and returns the resource of type `R`.
     pub fn remove<R: Send + Sync + 'static>(&mut self) -> Option<R> {
         self.map
@@ -120,19 +99,9 @@ mod tests {
         assert!(res.insert(Counter(1)).is_none());
         assert_eq!(res.insert(Counter(2)), Some(Counter(1)));
         assert_eq!(res.get::<Counter>(), Some(&Counter(2)));
-        res.get_mut::<Counter>().unwrap().0 += 1;
-        assert_eq!(res.get::<Counter>(), Some(&Counter(3)));
         assert!(res.contains::<Counter>());
-        assert_eq!(res.remove::<Counter>(), Some(Counter(3)));
-        assert!(res.is_empty());
-    }
-
-    #[test]
-    fn get_or_insert_with_only_initializes_once() {
-        let mut res = Resources::new();
-        res.get_or_insert_with(Counter::default).0 += 1;
-        res.get_or_insert_with(|| Counter(100)).0 += 1;
-        assert_eq!(res.get::<Counter>(), Some(&Counter(2)));
         assert!(format!("{res:?}").contains("Counter"));
+        assert_eq!(res.remove::<Counter>(), Some(Counter(2)));
+        assert!(res.is_empty());
     }
 }

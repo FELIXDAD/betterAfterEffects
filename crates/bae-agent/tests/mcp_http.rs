@@ -10,11 +10,25 @@ use bae_agent::{
     BaeMcpServer, FrameRenderer, FrameRequest, Host, HostError, Job, McpOptions, Permission,
     RenderError, RgbaImage, Selection, UserSide, Workspace,
 };
+use bae_agent::{Content, ToolResult};
 use bae_model::{AuthorId, PrimPath, Project, Stage, Time};
 use parking_lot::Mutex;
 use serde_json::{Value as Json, json};
 
 /// One raw HTTP exchange: (status, headers, body).
+/// A tool result's text content, joined by newlines.
+fn text(r: &ToolResult) -> String {
+    let parts: Vec<&str> = r
+        .content
+        .iter()
+        .filter_map(|c| match c {
+            Content::Text(t) => Some(t.as_str()),
+            Content::Image { .. } => None,
+        })
+        .collect();
+    parts.join("\n")
+}
+
 fn exchange(port: u16, request: &str) -> (u16, String, String) {
     try_exchange(port, request).unwrap()
 }
@@ -250,13 +264,9 @@ fn agents_act_as_the_user_in_the_app() {
     // The instructions and the project summary say there is no proposal layer.
     assert!(server.instructions().contains("In the BAE app"));
     let r = server.call("stage_describe", json!({}));
-    assert!(
-        r.joined_text().contains("you edit as the user"),
-        "{}",
-        r.joined_text()
-    );
+    assert!(text(&r).contains("you edit as the user"), "{}", text(&r));
     let r = server.call("prim_create", json!({"path": "/c", "prim_type": "Comp"}));
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
     {
         let ws = host.workspace.lock();
         let stage = &ws.project.stage;
@@ -267,7 +277,7 @@ fn agents_act_as_the_user_in_the_app() {
     assert_eq!(*labels.lock(), ["claude-code: Create Prim"]);
     // The agent undoes its own step, not the user's.
     let r = server.call("history_undo", json!({}));
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
     assert!(
         !host
             .workspace
@@ -356,14 +366,14 @@ fn frames_are_drawn_after_the_host_job() {
     let server = BaeMcpServer::new(workspace.clone(), McpOptions::default())
         .with_renderer(Arc::new(OutsideTheHost(workspace.clone())));
     let r = server.call("prim_create", json!({"path": "/c", "prim_type": "Comp"}));
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
     let r = server.call("render_frame", json!({"comp": "/c", "frame": 0}));
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
     let r = server.call(
         "render_contact_sheet",
         json!({"comp": "/c", "frames": [0, 1]}),
     );
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
 }
 
 #[test]
@@ -404,11 +414,11 @@ fn the_app_tells_the_selection_and_evaluated_values() {
                 "time": {"frame": 10}, "keyframe": {"value": {"type": "float", "value": 100.0}}}},
         ]}),
     );
-    assert!(!r.is_error, "{}", r.joined_text());
+    assert!(!r.is_error, "{}", text(&r));
 
     let r = server.call("selection_get", json!({}));
-    assert!(!r.is_error, "{}", r.joined_text());
-    let sel: Json = serde_json::from_str(&r.joined_text()).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let sel: Json = serde_json::from_str(&text(&r)).unwrap();
     assert_eq!(sel["comp"], "/comps/main");
     assert_eq!(sel["layers"][0], t);
     assert_eq!(sel["properties"][0]["attr"], "transform:opacity");
@@ -418,8 +428,8 @@ fn the_app_tells_the_selection_and_evaluated_values() {
         "attribute_evaluate",
         json!({"prim": t, "attr": "transform:opacity", "frames": [0, 5, 10, 20]}),
     );
-    assert!(!r.is_error, "{}", r.joined_text());
-    let out: Json = serde_json::from_str(&r.joined_text()).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let out: Json = serde_json::from_str(&text(&r)).unwrap();
     let v: Vec<f64> = out["values"]
         .as_array()
         .unwrap()

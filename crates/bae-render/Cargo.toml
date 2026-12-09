@@ -10,8 +10,7 @@ publish.workspace = true
 
 [features]
 default = ["media"]
-# Footage layers decoded by bae-media (PNG/JPEG/WebP/EXR, macOS video). Off in the
-# app until 08's media module is linked there (size budget, see docs/perf.md).
+# Footage layers decoded by bae-media (stills, PSD, movies).
 media = ["dep:bae-media"]
 
 [lints]

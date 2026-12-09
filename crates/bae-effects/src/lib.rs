@@ -303,11 +303,6 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
     builtins().iter().find(|b| b.info.match_name == match_name)
 }
 
-/// Catalog entries of every built-in effect.
-pub fn catalog() -> impl Iterator<Item = &'static EffectInfo> {
-    builtins().iter().map(|b| &b.info)
-}
-
 /// Registers every built-in effect: definitions into `defs` (UI, agents, AE
 /// import) and implementations into `library` (render graph). Returns the
 /// number of effects.

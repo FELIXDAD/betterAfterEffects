@@ -9,17 +9,14 @@
 //!   plugin host can add or remove entries long after startup from any thread.
 //! * **Ownership.** Every entry records the [`Owner`] that registered it so that
 //!   unloading a plugin removes exactly its entries ([`Registry::unregister_owner`]).
-//! * **Safe unloading.** Items are handed out as `Arc<T>`; an in-flight user keeps an
-//!   item alive after it was unregistered. The plugin host must wait until the entries
-//!   it removed are no longer shared ([`Entry::is_unique`]) before unloading the code
-//!   that implements them.
+//! * **In-flight items.** Items are handed out as `Arc<T>`; an in-flight user keeps an
+//!   item alive after it was unregistered.
 //! * **Change notification.** [`Registry::subscribe`] lets the UI rebuild menus,
 //!   panels or tool lists when something is registered or removed.
 
 use std::any::{Any, type_name};
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use arc_swap::ArcSwap;
 use indexmap::IndexMap;
@@ -106,12 +103,6 @@ impl<T: ?Sized> Entry<T> {
     pub fn item(&self) -> &Arc<T> {
         &self.item
     }
-
-    /// `true` when no one else (other snapshots, callers) holds the item any more.
-    /// The plugin host polls this for removed entries before unloading their code.
-    pub fn is_unique(&self) -> bool {
-        Arc::strong_count(&self.item) == 1
-    }
 }
 
 impl<T: ?Sized> Clone for Entry<T> {
@@ -173,10 +164,6 @@ pub struct RegistryEvent {
     /// The changes, in application order.
     pub changes: Vec<RegistryChange>,
 }
-
-/// Handle returned by [`Registry::subscribe`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SubscriptionId(u64);
 
 type Listener = Arc<dyn Fn(&RegistryEvent) + Send + Sync>;
 
@@ -242,8 +229,7 @@ pub struct Registry<T: ?Sized + Send + Sync + 'static> {
     name: &'static str,
     state: ArcSwap<State<T>>,
     write_lock: Mutex<()>,
-    listeners: Mutex<Vec<(SubscriptionId, Listener)>>,
-    next_listener: AtomicU64,
+    listeners: Mutex<Vec<Listener>>,
 }
 
 impl<T: ?Sized + Send + Sync + 'static> Default for Registry<T> {
@@ -263,7 +249,6 @@ impl<T: ?Sized + Send + Sync + 'static> Registry<T> {
             }),
             write_lock: Mutex::new(()),
             listeners: Mutex::new(Vec::new()),
-            next_listener: AtomicU64::new(1),
         }
     }
 
@@ -394,30 +379,12 @@ impl<T: ?Sized + Send + Sync + 'static> Registry<T> {
     /// Calls `listener` after every committed change. Listeners run on the writing
     /// thread after the write lock is released, so they may read or write this
     /// registry. Keep them cheap (mark something dirty, send a message).
-    pub fn subscribe(
-        &self,
-        listener: impl Fn(&RegistryEvent) + Send + Sync + 'static,
-    ) -> SubscriptionId {
-        let id = SubscriptionId(self.next_listener.fetch_add(1, Ordering::Relaxed));
-        self.listeners.lock().push((id, Arc::new(listener)));
-        id
-    }
-
-    /// Removes a listener. Returns `false` if it was not subscribed.
-    pub fn unsubscribe(&self, id: SubscriptionId) -> bool {
-        let mut listeners = self.listeners.lock();
-        let before = listeners.len();
-        listeners.retain(|(existing, _)| *existing != id);
-        listeners.len() != before
+    pub fn subscribe(&self, listener: impl Fn(&RegistryEvent) + Send + Sync + 'static) {
+        self.listeners.lock().push(Arc::new(listener));
     }
 
     fn notify(&self, event: &RegistryEvent) {
-        let listeners: Vec<Listener> = self
-            .listeners
-            .lock()
-            .iter()
-            .map(|(_, listener)| listener.clone())
-            .collect();
+        let listeners: Vec<Listener> = self.listeners.lock().clone();
         for listener in listeners {
             listener(event);
         }
@@ -644,7 +611,7 @@ impl<T: ?Sized + Send + Sync + 'static> AnyRegistry for Registry<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     trait Greeter: Send + Sync {
         fn greet(&self) -> String;
@@ -723,7 +690,6 @@ mod tests {
         assert_eq!(removed.len(), 2);
         assert!(reg.contains("core.blur"));
         assert!(!reg.contains("glow.effect"));
-        assert!(removed.iter().all(Entry::is_unique));
     }
 
     #[test]
@@ -732,11 +698,9 @@ mod tests {
         reg.register(Owner::plugin("p"), "x", "payload".to_string())
             .unwrap();
         let in_use = reg.get("x").unwrap();
-        let removed = reg.unregister_owner(&Owner::plugin("p"));
-        assert!(!removed[0].is_unique(), "a caller still holds the item");
+        assert_eq!(reg.unregister_owner(&Owner::plugin("p")).len(), 1);
+        assert!(!reg.contains("x"));
         assert_eq!(*in_use, "payload");
-        drop(in_use);
-        assert!(removed[0].is_unique());
     }
 
     #[test]
@@ -758,7 +722,7 @@ mod tests {
         let seen = Arc::new(AtomicUsize::new(0));
         let reg2 = reg.clone();
         let seen2 = seen.clone();
-        let sub = reg.subscribe(move |event| {
+        reg.subscribe(move |event| {
             seen2.fetch_add(event.changes.len(), Ordering::SeqCst);
             // Re-entrant read and write from a listener must not deadlock.
             if !reg2.contains("echo") {
@@ -770,10 +734,6 @@ mod tests {
             tx.register(Owner::Core, "b", 2).unwrap();
         });
         // 2 changes from the batch + 1 from the echo registration.
-        assert_eq!(seen.load(Ordering::SeqCst), 3);
-        assert!(reg.unsubscribe(sub));
-        assert!(!reg.unsubscribe(sub));
-        reg.register(Owner::Core, "c", 3).unwrap();
         assert_eq!(seen.load(Ordering::SeqCst), 3);
     }
 
