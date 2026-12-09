@@ -73,7 +73,11 @@ fn extensions_are_window_extensions_panels() {
         .resource::<Arc<crate::cep::Extensions>>()
         .unwrap();
     let loaded = extensions.by_key(&key).unwrap();
-    let page = crate::cep::PageInfo::new(extensions.clone()).constants(loaded);
+    let page = crate::cep::PageInfo::new(
+        extensions.clone(),
+        Arc::new(crate::cep::HostCalls::new(h.state().prefs.clone(), || {})),
+    )
+    .constants(loaded);
     assert_eq!(page.extension_id, "bae.test.panel");
     assert!(page.host_environment.contains("\"appName\":\"AEFT\""));
     assert!(
