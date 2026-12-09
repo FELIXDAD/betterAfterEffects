@@ -11,8 +11,8 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
+use bae_ui::widgets::menu_dropdown;
 
 /// Which mask property the dialog edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,7 +280,7 @@ impl MaskValue {
                             .iter()
                             .map(|u| Some(tr(u.name()).to_owned()))
                             .collect();
-                        if let Some(i) = menu_field(
+                        if let Some(i) = menu_dropdown(
                             ui,
                             id.with("units"),
                             tr(self.unit.name()),
@@ -306,7 +306,7 @@ impl MaskValue {
                         } else {
                             tr("Rectangle")
                         };
-                        if let Some(i) = menu_field(
+                        if let Some(i) = menu_dropdown(
                             ui,
                             id.with("reset-to"),
                             current,

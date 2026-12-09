@@ -848,18 +848,81 @@ pub(crate) fn dropdown_with_source(
     width: f32,
     source: impl Fn(usize) -> Option<&'static str>,
 ) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 17.0), Sense::click());
     let current = items.get(*selected).copied().unwrap_or("");
-    resp = resp.labeled_value(egui::WidgetType::ComboBox, current, current);
+    let mut resp = dropdown_field(ui, width, current, current);
     if let Some(class) = source(*selected) {
         crate::a11y::value_source(&resp, class);
     }
     let id = ui.id().with(id_salt);
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .id(id)
+        .width(width.max(DROPDOWN_MENU_WIDTH))
+        .show(|ui| {
+            for (i, item) in items.iter().enumerate() {
+                let response = ui.selectable_label(i == *selected, *item);
+                if let Some(class) = source(i) {
+                    crate::a11y::value_source(&response, class);
+                }
+                if response.clicked() {
+                    picked = Some(i);
+                }
+            }
+        });
+    if let Some(i) = picked
+        && i != *selected
+    {
+        *selected = i;
+        resp.mark_changed();
+    }
+    resp
+}
+
+/// Narrowest open dropdown menu.
+const DROPDOWN_MENU_WIDTH: f32 = 160.0;
+
+/// A dropdown showing `current`, which need not be one of `items` (a preset
+/// menu showing "Custom"): `None` items are separators. Returns the picked
+/// index.
+pub fn menu_dropdown<S: AsRef<str>>(
+    ui: &mut Ui,
+    id: Id,
+    current: &str,
+    items: &[Option<S>],
+    width: f32,
+    label: &str,
+) -> Option<usize> {
+    let resp = dropdown_field(ui, width, current, label);
+    let mut picked = None;
+    egui::Popup::menu(&resp)
+        .id(id)
+        .width(width.max(DROPDOWN_MENU_WIDTH))
+        .show(|ui| {
+            for (i, item) in items.iter().enumerate() {
+                match item {
+                    Some(text) => {
+                        if ui.button(text.as_ref()).clicked() {
+                            picked = Some(i);
+                        }
+                    }
+                    None => {
+                        ui.separator();
+                    }
+                }
+            }
+        });
+    picked
+}
+
+/// AE's closed dropdown: the field box with `text` and a chevron, 18 points
+/// tall.
+fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
+    let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let ink = field_frame(p, rect, resp.hovered(), ui.is_enabled());
-        let text = items.get(*selected).copied().unwrap_or("");
-        p.with_clip_rect(rect.shrink2(vec2(2.0, 0.0)).with_max_x(rect.right() - 20.0))
+        p.with_clip_rect(rect.shrink2(vec2(4.0, 0.0)).with_max_x(rect.right() - 18.0))
             .text(
                 pos2(rect.left() + 7.0, rect.center().y),
                 Align2::LEFT_CENTER,
@@ -868,28 +931,10 @@ pub(crate) fn dropdown_with_source(
                 ink,
             );
         let chev = Rect::from_center_size(
-            pos2(rect.right() - 11.0, rect.center().y),
-            Vec2::splat(14.0),
+            pos2(rect.right() - 10.0, rect.center().y),
+            Vec2::splat(12.0),
         );
         icons::paint(p, chev, Icon::ChevronDown, ink);
-    }
-    let mut picked = None;
-    egui::Popup::menu(&resp).id(id).width(width).show(|ui| {
-        for (i, item) in items.iter().enumerate() {
-            let response = ui.selectable_label(i == *selected, *item);
-            if let Some(class) = source(i) {
-                crate::a11y::value_source(&response, class);
-            }
-            if response.clicked() {
-                picked = Some(i);
-            }
-        }
-    });
-    if let Some(i) = picked
-        && i != *selected
-    {
-        *selected = i;
-        resp.mark_changed();
     }
     resp
 }
@@ -1299,51 +1344,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eval_numbers_and_chains() {
-        assert_eq!(eval("950"), Some(950.0));
-        assert_eq!(eval(" -12.5 "), Some(-12.5));
-        assert_eq!(eval("950+10"), Some(960.0));
-        assert_eq!(eval("10*3-5"), Some(25.0));
-        assert_eq!(eval("1/0"), None);
-        assert_eq!(eval("abc"), None);
-    }
-
-    #[test]
-    fn timecode_format() {
-        assert_eq!(timecode(30, 30.0), "0:00:01:00");
-        assert_eq!(timecode(30 * 61 + 5, 30.0), "0:01:01:05");
-        assert_eq!(timecode(-1, 24.0), "-0:00:00:01");
-    }
-}
-
-#[cfg(test)]
-mod hot_number_tests {
-    use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
-
-    use super::HotNumber;
-
-    struct H {
-        ctx: egui::Context,
-        values: [f64; 2],
-        rects: Vec<Rect>,
-    }
-
-    impl H {
-        fn frame(&mut self, events: Vec<Event>) {
-            let raw = RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))),
-                events,
-                ..Default::default()
-            };
-            let mut rects = Vec::new();
-            let values = &mut self.values;
-            let mut out = self.ctx.run_ui(raw, |ui| {
-                for v in values.iter_mut() {
-                    rects.push(ui.add(HotNumber::new(v).decimals(1)).rect);
-                }
-            });
-            out.textures_delta.clear();
-    #[test]
     fn timecodes_format_and_parse() {
         let tc = |fps| TimeFormat::timecode(fps);
         assert_eq!(timecode(300, 30.0), "0:00:10:00");
@@ -1421,6 +1421,51 @@ mod hot_number_tests {
         assert_eq!(feet(16, 0).format(-30), "-001+-14");
     }
 
+    #[test]
+    fn eval_numbers_and_chains() {
+        assert_eq!(eval("950"), Some(950.0));
+        assert_eq!(eval(" -12.5 "), Some(-12.5));
+        assert_eq!(eval("950+10"), Some(960.0));
+        assert_eq!(eval("10*3-5"), Some(25.0));
+        assert_eq!(eval("1/0"), None);
+        assert_eq!(eval("abc"), None);
+    }
+
+    #[test]
+    fn timecode_format() {
+        assert_eq!(timecode(30, 30.0), "0:00:01:00");
+        assert_eq!(timecode(30 * 61 + 5, 30.0), "0:01:01:05");
+        assert_eq!(timecode(-1, 24.0), "-0:00:00:01");
+    }
+}
+
+#[cfg(test)]
+mod hot_number_tests {
+    use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    use super::HotNumber;
+
+    struct H {
+        ctx: egui::Context,
+        values: [f64; 2],
+        rects: Vec<Rect>,
+    }
+
+    impl H {
+        fn frame(&mut self, events: Vec<Event>) {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut rects = Vec::new();
+            let values = &mut self.values;
+            let mut out = self.ctx.run_ui(raw, |ui| {
+                for v in values.iter_mut() {
+                    rects.push(ui.add(HotNumber::new(v).decimals(1)).rect);
+                }
+            });
+            out.textures_delta.clear();
             self.rects = rects;
         }
 

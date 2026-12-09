@@ -13,6 +13,7 @@ use bae_ui::Accessible as _;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::color;
+use bae_ui::widgets::menu_dropdown;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Sense, Ui, vec2};
 use serde_json::json;
@@ -615,7 +616,7 @@ impl CompSettings {
             }
             let first_user = PRESETS.len() + 2;
             if let Some(picked) =
-                menu_field(ui, id.with("preset"), &label, &items, 300.0, tr("Preset"))
+                menu_dropdown(ui, id.with("preset"), &label, &items, 300.0, tr("Preset"))
             {
                 let size = if let Some(Some((_, w, h, par, fps))) =
                     picked.checked_sub(1).and_then(|i| PRESETS.get(i))
@@ -706,7 +707,7 @@ impl CompSettings {
                 .iter()
                 .map(|(n, _)| Some(tr(n).to_owned()))
                 .collect();
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 id.with("par"),
                 &label,
@@ -762,7 +763,8 @@ impl CompSettings {
                     &names[1]
                 };
                 let items: Vec<Option<String>> = names.iter().cloned().map(Some).collect();
-                if let Some(i) = menu_field(ui, id.with("df"), label, &items, 120.0, tr("Timecode"))
+                if let Some(i) =
+                    menu_dropdown(ui, id.with("df"), label, &items, 120.0, tr("Timecode"))
                 {
                     v.drop_frame = i == 0;
                 }
@@ -783,7 +785,8 @@ impl CompSettings {
             } else {
                 tr(RESOLUTIONS[current].0)
             };
-            if let Some(i) = menu_field(ui, id.with("res"), label, &items, 110.0, tr("Resolution"))
+            if let Some(i) =
+                menu_dropdown(ui, id.with("res"), label, &items, 110.0, tr("Resolution"))
             {
                 match RESOLUTIONS[i].1 {
                     0 => {
@@ -964,7 +967,7 @@ impl CompSettings {
                 .map(|(n, _)| Some(tr(n).to_owned()))
                 .collect();
             let label = tr(RENDERERS[current].0).to_owned();
-            if let Some(i) = menu_field(
+            if let Some(i) = menu_dropdown(
                 ui,
                 Id::new("cs.renderer"),
                 &label,
@@ -1201,38 +1204,6 @@ fn tabs(ui: &mut Ui, selected: &mut usize, names: &[&str]) {
             }
         }
     });
-}
-
-/// A dropdown field (dark, chevron) whose menu may have separators (`None`).
-/// Returns the picked index.
-pub(crate) fn menu_field(
-    ui: &mut Ui,
-    id: Id,
-    current: &str,
-    items: &[Option<String>],
-    width: f32,
-    label: &str,
-) -> Option<usize> {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
-    let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, current);
-    if ui.is_rect_visible(rect) {
-        let p = ui.painter();
-        let fg = bae_ui::widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
-        p.with_clip_rect(rect.shrink2(vec2(4.0, 0.0)).with_max_x(rect.right() - 18.0))
-            .text(
-                egui::pos2(rect.left() + 7.0, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                current,
-                bae_ui::theme::body(),
-                fg,
-            );
-        let chev = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 10.0, rect.center().y),
-            egui::Vec2::splat(12.0),
-        );
-        bae_ui::icons::paint(p, chev, bae_ui::Icon::ChevronDown, fg);
-    }
-    popup_items(&resp, id, items, width.max(160.0))
 }
 
 /// A small chevron button opening a menu (the frame rate presets).
