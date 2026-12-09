@@ -1004,3 +1004,101 @@ fn renamed_effects_ids_dropdowns_3d_selector_amount_orient_and_line_join() {
         ]))
     );
 }
+
+/// `Layer.applyPreset(File)` as AE: the preset goes onto the selected layers
+/// of the layer's comp (not the layer itself), or onto a new solid when none
+/// is selected; effects and layer properties, keys from the playhead.
+#[test]
+fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
+    let dir = std::env::temp_dir().join(format!("bae-script-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Soft.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "effects": [{"match_name": "ADBE Gaussian Blur 2", "values": {"param:0001": Value::Float(7.0)}}],
+        "properties": [{"attr": "transform:rotation", "value": Value::Float(30.0)}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 640, 360, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 640, 360, 1);
+        var b = c.layers.addSolid([0, 1, 0], 'B', 640, 360, 1);
+        a.selected = true;
+        b.applyPreset(new File({path:?}));
+        var first = [a.property("Effects").numProperties, b.property("Effects").numProperties,
+                     a.effect("Gaussian Blur")("Blurriness").value, a.rotation.value];
+        a.selected = false;
+        b.applyPreset(new File({path:?}));
+        var made = c.layer(1);
+        first.concat([c.numLayers, made.property("Effects").numProperties, made.rotation.value])
+    "#,
+        path = file.to_string_lossy()
+    ));
+    assert_eq!(out, norm(json!([1, 0, 7.0, 30.0, 3, 1, 30.0])));
+    let missing = fx.script(
+        "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
+        json!({}),
+    );
+    assert!(missing.error.is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// AE's Layer Styles group as FMT drives it: a preset turns Drop Shadow on
+/// (scripts cannot add a style), then each value and switch is set.
+#[test]
+fn layer_styles_come_from_presets_and_switch_on_and_off() {
+    let dir = std::env::temp_dir().join(format!("bae-script-styles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Shadow.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "styles": [{"style": "dropShadow", "values": {"param:0103": Value::Float(25.0)}}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 200, 100, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 200, 100, 1);
+        var styles = a.property("ADBE Layer Styles");
+        var before = [styles.enabled, styles.numProperties, styles.property(1).matchName,
+                      styles.property("dropShadow/enabled").name, styles.property("dropShadow/enabled").enabled];
+        var refused;
+        try {{ styles.addProperty("dropShadow/enabled"); }} catch (e) {{ refused = e.message.indexOf("neither an INDEXED_GROUP") > 0; }}
+        a.selected = true;
+        a.applyPreset(new File({path:?}));
+        var shadow = styles.property("dropShadow/enabled");
+        var applied = [styles.enabled, shadow.enabled, shadow.property("dropShadow/opacity").value,
+                       shadow.property("dropShadow/useGlobalAngle").value];
+        shadow.property("dropShadow/distance").setValue(40);
+        shadow.property("dropShadow/useGlobalAngle").setValue(1);
+        var glow = styles.property("outerGlow/enabled");
+        glow.property("outerGlow/opacity").setValue(60);
+        var set = [shadow.property("dropShadow/distance").value, shadow.property("dropShadow/useGlobalAngle").value,
+                   glow.enabled, glow.property("outerGlow/opacity").value];
+        shadow.enabled = false;
+        var off = [shadow.enabled, styles.enabled];
+        shadow.enabled = true;
+        styles.enabled = false;
+        [before, refused, applied, set, off, [styles.enabled, shadow.enabled], a.layerStyle.matchName]
+    "#,
+        path = file.to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(
+        out,
+        norm(json!([
+            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            true,
+            [true, true, 25, 0],
+            [40, 1, false, 60],
+            [false, true],
+            [false, false],
+            "ADBE Layer Styles",
+        ]))
+    );
+}

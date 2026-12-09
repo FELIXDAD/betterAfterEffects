@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use bae_model::effect::param_attr;
+use bae_model::layer_styles;
 use bae_model::{Change, PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
 use bae_motion::query;
 use serde_json::{Value as Json, json};
@@ -946,6 +948,57 @@ fn forward(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &mut Json) {
     }
 }
 
+/// The Layer Styles tree scripts build: Blending Options (its Advanced
+/// Blending nested, as in AE) and each style with its values.
+fn style_table() -> Json {
+    let field = |f: &layer_styles::Field| json!({"attr": param_attr(f.id), "matchName": f.match_name, "name": f.name});
+    let (light, advanced): (Vec<_>, Vec<_>) = layer_styles::GROUPS[0]
+        .fields
+        .iter()
+        .partition(|f| f.match_name.starts_with("ADBE Global"));
+    json!({
+        "blending": {
+            "top": light.into_iter().map(field).collect::<Vec<_>>(),
+            "advanced": advanced.into_iter().map(field).collect::<Vec<_>>(),
+        },
+        "styles": layer_styles::GROUPS[1..]
+            .iter()
+            .map(|g| json!({"token": g.token, "name": g.name, "fields": g.fields.iter().map(field).collect::<Vec<_>>()}))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn style_field(attr: &str) -> Result<&'static layer_styles::Field, String> {
+    bae_model::effect::param_id(attr)
+        .and_then(layer_styles::field_by_id)
+        .ok_or_else(|| format!("{attr} is not a layer style value"))
+}
+
+/// A style value as AE scripts read it: switches 0/1, menus numbers.
+fn style_to_script(field: &layer_styles::Field, value: &Value) -> Json {
+    match (field.kind, value) {
+        (layer_styles::Control::Switch(_), v) => json!(u8::from(v.as_bool() == Some(true))),
+        (_, v) => to_js(v),
+    }
+}
+
+fn style_from_script(field: &layer_styles::Field, js: &Json) -> Result<Value, String> {
+    use layer_styles::Control;
+    let number = || {
+        js.as_f64()
+            .ok_or_else(|| format!("expected a number, got {js}"))
+    };
+    Ok(match field.kind {
+        Control::Switch(_) => Value::Bool(
+            js.as_bool()
+                .map_or_else(|| number().map(|n| n != 0.0), Ok)?,
+        ),
+        Control::Menu(..) => Value::Int(number()? as i64),
+        Control::Number(..) | Control::Angle(_) => Value::Float(number()?),
+        _ => from_js(Some(&field.initial()), js)?,
+    })
+}
+
 /// AE's integer id of an item or layer (`item.id`, `itemByID`): the prim's
 /// node in the sublayer that has it, which stays through renames and moves
 /// and is saved with the project, mixed into 53 bits (a number scripts keep
@@ -1433,7 +1486,113 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             )?;
             Ok(out["effects"].get(0).cloned().unwrap_or(Json::Null))
         }
+        // AE: the preset goes onto the selected layers of the layer's comp,
+        // or onto a new solid when none is selected.
+        "applyPreset" => {
+            let layer = path(args, "layer")?;
+            let file = string(args, "path")?;
+            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
+                .map_err(|e| format!("{file}: {e}"))?;
+            let comp = query::owning_comp(s.stage(), &layer)
+                .ok_or_else(|| format!("{layer} is not in a composition"))?;
+            let mut layers: Vec<PrimPath> = s
+                .selected
+                .iter()
+                .filter(|l| query::owning_comp(s.stage(), l).as_ref() == Some(&comp))
+                .cloned()
+                .collect();
+            if layers.is_empty() {
+                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": "solid" }))?;
+                layers.push(
+                    out["path"]
+                        .as_str()
+                        .and_then(|p| PrimPath::new(p).ok())
+                        .ok_or("no solid was made")?,
+                );
+            }
+            let time = s.comp_time(&comp);
+            s.invoke(
+                "effect.apply_preset",
+                json!({
+                    "layers": layers,
+                    "effects": preset.effects,
+                    "properties": preset.properties,
+                    "styles": preset.styles,
+                    "time": time,
+                }),
+            )?;
+            Ok(Json::Null)
+        }
         "removeEffect" => s.invoke("effect.remove", json!({ "effects": [path(args, "path")?] })),
+        // Layer ▸ Layer Styles as AE's "ADBE Layer Styles" group.
+        "layerStyleTable" => Ok(style_table()),
+        "layerStyles" => {
+            let layer = path(args, "layer")?;
+            let stage = s.stage();
+            let prim = layer_styles::effective_styles(stage, &layer).and_then(|p| stage.prim(&p));
+            let on = |attr: &str| {
+                prim.as_ref()
+                    .and_then(|v| query::static_value(v, attr))
+                    .and_then(|v| v.as_bool())
+            };
+            let groups: serde_json::Map<String, Json> = layer_styles::GROUPS[1..]
+                .iter()
+                .map(|g| (g.token.to_owned(), json!(on(&param_attr(g.enabled)) == Some(true))))
+                .collect();
+            Ok(json!({
+                "enabled": prim.is_some() && on("enabled") != Some(false),
+                "on": groups,
+            }))
+        }
+        "layerStyleField" => {
+            let layer = path(args, "layer")?;
+            let attr = string(args, "attr")?;
+            let field = style_field(&attr)?;
+            let value = layer_styles::effective_styles(s.stage(), &layer)
+                .and_then(|prim| s.sample(&prim, &attr, s.now(&layer)))
+                .unwrap_or_else(|| field.initial());
+            Ok(style_to_script(field, &value))
+        }
+        "setLayerStyleField" => {
+            let layer = path(args, "layer")?;
+            let attr = string(args, "attr")?;
+            let field = style_field(&attr)?;
+            let value = style_from_script(field, &args["value"])?;
+            let own = layer.child(layer_styles::PRIM).map_err(|e| e.to_string())?;
+            if s.stage().prim(&own).and_then(|v| v.attr(&attr).cloned()).is_none() {
+                // AE's styles always have every value: BAE adds them, off.
+                s.invoke("layer.styles", json!({"layers": [&layer], "operation": "show_all"}))?;
+            }
+            s.invoke("attr.set", json!({"path": own, "attr": attr, "value": value}))
+        }
+        "setLayerStyles" => {
+            let layer = path(args, "layer")?;
+            let own = layer.child(layer_styles::PRIM).map_err(|e| e.to_string())?;
+            if let Some(style) = args["style"].as_str() {
+                let group = layer_styles::group(style).ok_or("unknown layer style")?;
+                if args["on"].as_bool() == Some(true) {
+                    return s.invoke(
+                        "layer.styles",
+                        json!({"layers": [&layer], "operation": "add", "style": style}),
+                    );
+                }
+                let attr = param_attr(group.enabled);
+                if s.stage().prim(&own).and_then(|v| v.attr(&attr).cloned()).is_none() {
+                    return Ok(Json::Null);
+                }
+                return s.invoke("attr.set", json!({"path": own, "attr": attr, "value": Value::Bool(false)}));
+            }
+            if layer_styles::effective_styles(s.stage(), &layer).is_none() {
+                return Ok(Json::Null);
+            }
+            if !s.stage().has_prim(&own) {
+                s.invoke("layer.styles", json!({"layers": [&layer], "operation": "convert"}))?;
+            }
+            // The styles prim's switch, as the renderer reads it.
+            let on = Value::Bool(args["enabled"].as_bool() == Some(true));
+            s.invoke("attr.set", json!({"path": own, "attr": "enabled", "value": on}))
+        }
         "setEffectEnabled" => s.invoke(
             "effect.set_enabled",
             json!({ "effects": [path(args, "path")?], "enabled": args.get("value").and_then(Json::as_bool).unwrap_or(true) }),

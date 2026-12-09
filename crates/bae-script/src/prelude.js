@@ -1055,6 +1055,49 @@
     return tg;
   };
 
+  // Layer ▸ Layer Styles as AE's "ADBE Layer Styles" group: Blending Options
+  // and every style, each on or off (`enabled`); AE scripts cannot add one.
+  var styleTable = null;
+  function layerStylesGroup(layer) {
+    if (!styleTable) styleTable = H("layerStyleTable");
+    var state = function () { return H("layerStyles", { layer: layer._p }); };
+    var field = function (f, parent) {
+      var p = new Property(layer._p + "/layer_styles", f.attr, f.name, f.matchName, parent);
+      Object.defineProperties(p, {
+        value: { get: function () { return H("layerStyleField", { layer: layer._p, attr: f.attr }); } },
+        setValue: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
+      });
+      return p;
+    };
+    var ls = group("Layer Styles", "ADBE Layer Styles", layer, function () {
+      var blending = styleTable.blending;
+      var options = group("Blending Options", "ADBE Blend Options Group", ls, function () {
+        var advanced = group("Advanced Blending", "ADBE Adv Blend Group", options, function () {
+          return blending.advanced.map(function (f) { return field(f, advanced); });
+        }, namedGroup);
+        return blending.top.map(function (f) { return field(f, options); }).concat([advanced]);
+      }, namedGroup);
+      return [options].concat(styleTable.styles.map(function (st) {
+        var sg = group(st.name, st.token + "/enabled", ls, function () {
+          return st.fields.map(function (f) { return field(f, sg); });
+        }, {
+          get propertyType() { return g.PropertyType.NAMED_GROUP; },
+          get enabled() { var now = state(); return now.enabled && now.on[st.token]; },
+          set enabled(v) { H("setLayerStyles", { layer: layer._p, style: st.token, on: !!v }); },
+        });
+        return sg;
+      }));
+    }, {
+      get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return state().enabled; },
+      set enabled(v) { H("setLayerStyles", { layer: layer._p, enabled: !!v }); },
+      addProperty: function (name) {
+        throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
+      },
+    });
+    return ls;
+  }
+
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
@@ -1080,6 +1123,7 @@
     get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
+    get layerStyle() { return layerStylesGroup(this); },
     get autoOrient() { return AUTO_ORIENT[this._i().autoOrient || "off"]; },
     set autoOrient(v) {
       for (var mode in AUTO_ORIENT) {
@@ -1142,7 +1186,9 @@
       var kind = this._i().kind, out = [];
       if (kind === "text") out.push(this.text);
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
-      out.push(this.mask, this.effect, this.transform, this.marker);
+      out.push(this.mask, this.effect, this.transform);
+      if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      out.push(this.marker);
       return out;
     },
     get numProperties() { return this._groups().length; },
@@ -1172,7 +1218,10 @@
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
     get Masks() { return masksGroup(this); },
-    applyPreset: function () { unsupported("Layer.applyPreset"); },
+    applyPreset: function (file) {
+      if (!file) throw new Error("Layer.applyPreset: a preset File is required");
+      H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
+    },
     copyToComp: function (comp) { H("copyLayersToComp", { layers: [this._p], comp: comp._p, keepNames: true }); },
     toJSON: function () { return { layer: this._p, name: this.name }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
