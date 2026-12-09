@@ -86,6 +86,7 @@ mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;
+mod version_history;
 mod viewer_clicks;
 mod vision;
 mod window_workspaces;
@@ -122,7 +123,8 @@ pub(crate) fn build_app() -> App {
         .add_module(bae_motion::MotionModule)
         .add_module(bae_plugin::PluginModule)
         .add_module(crate::shell::ShellModule)
-        .add_module(bae_ui_motion::MotionUiModule);
+        .add_module(bae_ui_motion::MotionUiModule)
+        .add_module(bae_ui_collab::CollabUiModule);
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_vector::SHAPE_PROVIDER,
         Arc::new(bae_vector::render::ShapeProvider::new()),
@@ -233,6 +235,8 @@ impl Gui {
 
     fn with_app(mut app: App) -> Self {
         let mut doc = Document::new(app.resource::<Arc<bae_ui::history::HistoryLog>>().cloned());
+        // As the shell: the Version History panel reads the versions.
+        app.insert_resource(doc.versions().clone());
         doc.add_module_commands(&app);
         // Preferences in memory (as the shell's store, never written). Applied
         // after a change only: the stress tests keep the model's deep undo stack
@@ -406,6 +410,17 @@ impl Gui {
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
             id if crate::collab::is_command(id) => {}
+            // As `Shell::run_version`.
+            id if crate::collab::is_version_command(id) => {
+                let outcome = match crate::collab::run_version(&mut self.doc, &inv) {
+                    Ok(done) => format!("{done:?}"),
+                    Err(error) => {
+                        self.status.notice = crate::collab::version_error(&error);
+                        format!("failed: {error}")
+                    }
+                };
+                self.outcomes.push((inv.id.clone(), outcome));
+            }
             // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());
@@ -426,6 +441,7 @@ impl Gui {
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
                     Outcome::Unknown => "unknown".to_owned(),
+                    Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
                         format!("failed: {error}")

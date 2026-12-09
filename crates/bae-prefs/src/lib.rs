@@ -409,6 +409,11 @@ pub mod keys {
     /// BAE: the name collaborators see on a shared project (empty: the
     /// account name).
     pub const COLLABORATOR_NAME: &str = "project.collaborator_name";
+    /// BAE: Window ▸ Version History's automatic snapshots: on, every how
+    /// many minutes, which to keep (`thinned` or `all`).
+    pub const AUTO_SNAPSHOTS: &str = "project.auto_snapshots";
+    pub const AUTO_SNAPSHOT_MINUTES: &str = "project.auto_snapshot_minutes";
+    pub const KEEP_SNAPSHOTS: &str = "project.keep_snapshots";
     // Import
     pub const STILL_DURATION: &str = "import.still_footage_duration_timecode";
     pub const SEQUENCE_FPS: &str = "import.sequence_footage_fps";

@@ -112,10 +112,11 @@ pub fn key_press_for_ui(
 /// after AE's panels in Window) and the Agent workspace (sorted among AE's
 /// workspaces in Window ▸ Workspace).
 /// File ▸ Collaborate: action ids and English titles (the shell runs them).
-pub const COLLAB_ACTIONS: [(&str, &str); 3] = [
+pub const COLLAB_ACTIONS: [(&str, &str); 4] = [
     (crate::collab::ids::SHARE, "Share Project to Folder..."),
     (crate::collab::ids::JOIN, "Join Shared Project..."),
     (crate::collab::ids::STOP, "Stop Sharing"),
+    (crate::collab::ids::OFFLINE, "Work Offline"),
 ];
 
 pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
@@ -147,10 +148,33 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             collab(COLLAB_ACTIONS[1].1, COLLAB_ACTIONS[1].0, 0, 2),
         ),
         (
+            "shell.file.collaborate.offline",
+            collab(COLLAB_ACTIONS[3].1, COLLAB_ACTIONS[3].0, 1, 3)
+                .enabled_when(sharing)
+                .checked_when(|cx| {
+                    cx.resources
+                        .get::<crate::collab::SharedSync>()
+                        .is_some_and(|s| s.is_offline())
+                }),
+        ),
+        (
             "shell.file.collaborate.stop",
-            collab(COLLAB_ACTIONS[2].1, COLLAB_ACTIONS[2].0, 1, 3).enabled_when(sharing),
+            collab(COLLAB_ACTIONS[2].1, COLLAB_ACTIONS[2].0, 1, 4).enabled_when(sharing),
         ),
         ("shell.window.history", panel("history", "History", 1)),
+        (
+            "shell.window.version_history",
+            panel("version_history", "Version History", 5),
+        ),
+        (
+            "shell.file.save_version",
+            MenuItemSpec::new(
+                &["File"],
+                "Save Version...",
+                bae_ui_collab::ids::SAVE_VERSION,
+            )
+            .at(vec![MenuPos::new(1, 13)]),
+        ),
         (
             "shell.window.collaborators",
             panel("collaborators", "Collaborators", 4),
@@ -1036,13 +1060,14 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 5..],
+            window[window.len() - 6..],
             [
                 "---",
                 "History",
                 "Agent Activity",
                 "Proposals",
-                "Collaborators"
+                "Collaborators",
+                "Version History"
             ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {

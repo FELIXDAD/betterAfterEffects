@@ -12,6 +12,11 @@
 //! change, undo, redo and remote import) and the layer stack with the ones recorded
 //! when the project was last opened or saved.
 //!
+//! The project's history of versions (named versions and automatic snapshots,
+//! `history.loro` in a `.bae` folder) is loaded and saved with it; while a
+//! version is shown read-only, [`Document::stage`] is that version and no
+//! command runs.
+//!
 //! A project in a `.bae` folder can be shared (File ▸ Collaborate): the
 //! document then keeps a `bae_sync::Connection` to the folder, and while it
 //! is shared the folder is where the project is saved, so "unsaved changes"
@@ -20,17 +25,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Instant, SystemTime};
 
 use anyhow::Context as _;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, BaezAsset, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
+use bae_sync::{CheckpointId, Line, ProjectDocs, RevertScope, VersionView};
 use bae_sync::{
-    ClientId, Closing, Connection, ConnectionConfig, ConnectionOutcome, DocKey, Target,
+    ClientId, Closing, ConcurrentEdit, ConflictConfig, ConflictTracker, Connection,
+    ConnectionConfig, ConnectionOutcome, DetachedMerge, DocKey, Target,
 };
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use bae_ui::history::HistoryLog;
+use bae_ui_collab::SharedVersions;
 
 use crate::i18n::tr;
 
@@ -60,8 +69,11 @@ pub struct Document {
     /// What agents connected over MCP may call (`agent_host`), built when first
     /// needed for this generation of the module commands.
     agent_commands: Option<(u64, Arc<CommandRegistry>)>,
-    /// The open project's named versions (loaded when an agent first asks).
-    versions: Option<bae_agent::NamedVersions>,
+    /// The project's named versions and automatic snapshots (an app
+    /// resource too: the Version History panel reads it).
+    versions: SharedVersions,
+    /// The version shown read-only in place of the project.
+    viewing: Option<Viewing>,
     /// The After Effects project this untitled project was opened from: the
     /// title shows it and Save asks where to save `<name>.bae` next to it. The
     /// `.aep` itself is never written.
@@ -71,12 +83,67 @@ pub struct Document {
     /// The property the local user changed last, and when (what a shared
     /// project tells the others they are editing).
     edited: Arc<std::sync::Mutex<Option<(bae_model::PrimPath, String, std::time::Instant)>>>,
+    /// While shared: the local events since the last pump (the conflict
+    /// tracker reads them in the same frame).
+    local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
 }
 
 /// A shared project's link to its folder.
 pub struct Sharing {
     pub folder: PathBuf,
-    pub connection: Connection,
+    /// `None` while working offline (File ▸ Collaborate ▸ Work Offline).
+    connection: Option<Connection>,
+    client: ClientId,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    /// Others' edits meeting ours, online and after a reconnect (spec 6.4).
+    conflicts: ConflictTracker,
+    /// The link was online at the last pump.
+    online: bool,
+}
+
+impl Sharing {
+    /// The link to the folder, unless working offline.
+    pub fn connection(&self) -> Option<&Connection> {
+        self.connection.as_ref()
+    }
+
+    pub fn connection_mut(&mut self) -> Option<&mut Connection> {
+        self.connection.as_mut()
+    }
+}
+
+/// The link to a shared folder; others see `author` online.
+fn connect(
+    folder: &Path,
+    client: ClientId,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    author: &AuthorId,
+) -> Connection {
+    let mut config = ConnectionConfig::new(client, wake);
+    // Who is here (names and colors come with the collaborator list).
+    config.presence = Some(bae_sync::PresenceState {
+        user: Some(author.clone()),
+        name: author.as_str().trim_start_matches("user:").to_owned(),
+        ..Default::default()
+    });
+    Connection::start(Target::Folder(folder.to_owned()), config)
+}
+
+/// What one [`Document::pump_sync`] brought.
+pub struct SyncPump {
+    pub outcome: ConnectionOutcome,
+    /// Our recent edits someone else's met.
+    pub notices: Vec<ConcurrentEdit>,
+    /// Back online and caught up after being offline: what merged, to
+    /// summarize on another thread ([`DetachedMerge::summarize`]).
+    pub merge: Option<DetachedMerge>,
+}
+
+/// A version shown read-only (Version History ▸ View).
+struct Viewing {
+    /// As the Version History panel lists it.
+    name: String,
+    view: VersionView,
 }
 
 /// What [`Document::run`] did with an invocation.
@@ -90,6 +157,8 @@ pub enum Outcome {
     Unknown,
     /// The command failed.
     Failed(CommandError),
+    /// A version is shown read-only: nothing changes it.
+    ReadOnly,
 }
 
 /// The layer stack with every sublayer's version vector, strongest first.
@@ -132,10 +201,12 @@ impl Document {
             variants: None,
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             agent_commands: None,
-            versions: None,
+            versions: SharedVersions::default(),
+            viewing: None,
             origin: None,
             sharing: None,
             edited: Arc::default(),
+            local_events: Arc::default(),
         };
         doc.watch_history();
         doc
@@ -164,8 +235,17 @@ impl Document {
             .collect()
     }
 
+    /// The project, or the version shown read-only.
     pub fn stage(&self) -> &Stage {
-        &self.project.stage
+        self.viewing
+            .as_ref()
+            .map_or(&self.project.stage, |v| v.view.stage())
+    }
+
+    /// The project's versions (insert it as an app resource for the Version
+    /// History panel).
+    pub fn versions(&self) -> &SharedVersions {
+        &self.versions
     }
 
     pub fn author(&self) -> &AuthorId {
@@ -196,13 +276,30 @@ impl Document {
         }
     }
 
-    /// Whether the project changed since it was opened or last saved; while
-    /// it is shared, whether some local edits are not in the folder yet.
+    /// Whether the project or its versions changed since it was opened or
+    /// last saved; while it is shared, whether some local edits (to either)
+    /// are not in the folder yet.
     pub fn is_dirty(&self) -> bool {
         match &self.sharing {
-            Some(s) => s.connection.status().unsynced,
-            None => SavePoint::of(&self.project.stage) != self.saved,
+            // Unsynced: edits not pumped yet, or not confirmed by the remote.
+            Some(Sharing {
+                connection: Some(c),
+                ..
+            }) => {
+                c.status().unsynced
+                    || self
+                        .local_events
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|events| !events.is_empty())
+            }
+            _ => self.project_changed() || self.versions.lock().unsaved(),
         }
+    }
+
+    fn project_changed(&self) -> bool {
+        SavePoint::of(&self.project.stage) != self.saved
     }
 
     /// Project name: the file name (the `.aep` it was opened from until it is
@@ -222,26 +319,28 @@ impl Document {
 
     /// Window title: project name, with AE's `*` after it while there are unsaved
     /// changes ("BAE - MyFilm.bae *").
+    /// A version shown read-only follows ("… - Version 2 (Read Only)").
     pub fn title(&self) -> String {
         let mark = if self.is_dirty() { " *" } else { "" };
-        format!("{} - {}{mark}", bae_platform::APP_NAME, self.display_name())
+        let viewing = self.viewing.as_ref().map_or_else(String::new, |v| {
+            format!(" - {}", tr("{name} (Read Only)").replace("{name}", &v.name))
+        });
+        format!(
+            "{} - {}{mark}{viewing}",
+            bae_platform::APP_NAME,
+            self.display_name()
+        )
     }
 
     /// Labels for the Edit menu: `(can_undo, undo label, can_redo, redo label)`.
     pub fn undo_state(&self) -> (Option<String>, Option<String>) {
         let stage = &self.project.stage;
-        let undo = stage.can_undo(&self.author).then(|| {
-            stage
-                .undo_label(&self.author)
-                .unwrap_or_default()
-                .to_owned()
-        });
-        let redo = stage.can_redo(&self.author).then(|| {
-            stage
-                .redo_label(&self.author)
-                .unwrap_or_default()
-                .to_owned()
-        });
+        let undo = stage
+            .can_undo(&self.author)
+            .then(|| shown_label(stage.undo_label(&self.author).unwrap_or_default()));
+        let redo = stage
+            .can_redo(&self.author)
+            .then(|| shown_label(stage.redo_label(&self.author).unwrap_or_default()));
         (undo, redo)
     }
 
@@ -253,6 +352,10 @@ impl Document {
     /// [`Self::run`], with what the command returned (`null` for undo and
     /// redo, and when it did not run).
     pub fn run_with_output(&mut self, inv: &Invocation) -> (Outcome, serde_json::Value) {
+        if self.viewing.is_some() && (self.command(&inv.id).is_some() || is_undo(&inv.id)) {
+            return (Outcome::ReadOnly, serde_json::Value::Null);
+        }
+        let command = self.command(&inv.id);
         let stage = &mut self.project.stage;
         let label = |text: Option<&str>| {
             if let (Some(log), Some(text)) = (&self.history, text) {
@@ -270,12 +373,7 @@ impl Document {
                 stage.redo(&self.author).is_some()
             }
             id => {
-                let Some(cmd) = self
-                    .commands
-                    .get(id)
-                    .cloned()
-                    .or_else(|| self.module_commands.as_ref()?.get(id))
-                else {
+                let Some(cmd) = command else {
                     return (Outcome::Unknown, output);
                 };
                 let params = if inv.params.is_null() {
@@ -313,6 +411,139 @@ impl Document {
         (outcome, output)
     }
 
+    fn command(&self, id: &str) -> Option<Arc<dyn bae_model::DynCommand>> {
+        self.commands
+            .get(id)
+            .cloned()
+            .or_else(|| self.module_commands.as_ref()?.get(id))
+    }
+
+    // ---- versions ----
+
+    /// Name the project as it is now (File ▸ Save Version…).
+    pub fn create_version(&self, name: &str, note: &str) -> anyhow::Result<()> {
+        self.versions.lock().history.create_checkpoint(
+            &Line::Main,
+            &self.project.stage,
+            &self.author,
+            name,
+            note,
+        )?;
+        Ok(())
+    }
+
+    /// Rename a version; an automatic snapshot becomes a named version
+    /// (under a new ID).
+    pub fn rename_version(
+        &mut self,
+        id: &CheckpointId,
+        name: &str,
+        note: &str,
+    ) -> anyhow::Result<()> {
+        let mut versions = self.versions.lock();
+        let renamed = versions
+            .history
+            .rename_checkpoint(id, &self.author, name, Some(note))?;
+        if versions.viewing.as_ref() == Some(id) {
+            versions.viewing = Some(renamed);
+            if let Some(v) = &mut self.viewing {
+                v.name = name.to_owned();
+            }
+        }
+        drop(versions);
+        self.save_versions()
+    }
+
+    pub fn delete_version(&mut self, id: &CheckpointId) -> anyhow::Result<()> {
+        if self.versions.lock().viewing.as_ref() == Some(id) {
+            self.return_to_current();
+        }
+        self.versions
+            .lock()
+            .history
+            .delete_checkpoint(id, &self.author)?;
+        self.save_versions()
+    }
+
+    /// Show a version read-only in place of the project.
+    pub fn view_version(&mut self, id: &CheckpointId, name: &str) -> anyhow::Result<()> {
+        let mut versions = self.versions.lock();
+        let view = versions.history.view(&self.project.stage, id)?;
+        versions.viewing = Some(id.clone());
+        self.viewing = Some(Viewing {
+            name: name.to_owned(),
+            view,
+        });
+        Ok(())
+    }
+
+    /// Back from a read-only version to the project.
+    pub fn return_to_current(&mut self) {
+        self.viewing = None;
+        self.versions.lock().viewing = None;
+    }
+
+    /// Put the project back to a version (`History::revert_to`): one
+    /// undoable step.
+    pub fn restore_version(&mut self, id: &CheckpointId) -> anyhow::Result<bool> {
+        self.return_to_current();
+        if let Some(log) = &self.history {
+            log.label_next(tr("Restore Version"));
+        }
+        let event = self.versions.lock().history.revert_to(
+            &mut self.project.stage,
+            &self.author,
+            id,
+            &RevertScope::Project,
+        )?;
+        Ok(!event.is_empty())
+    }
+
+    /// Make an automatic snapshot when one is due (Preferences ▸ Project ▸
+    /// Version History); returns when one may be due next.
+    pub fn tick_versions(&self, now: Instant) -> Option<Instant> {
+        let made = {
+            let mut guard = self.versions.lock();
+            let v = &mut *guard;
+            v.auto.tick(
+                &mut v.history,
+                &self.project.stage,
+                &self.author,
+                SystemTime::now(),
+                now,
+            )
+        };
+        match made {
+            Ok(Some(_)) => {
+                if let Err(error) = self.save_versions() {
+                    tracing::warn!("automatic snapshot not saved: {error:#}");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!("automatic snapshot failed: {error}"),
+        }
+        self.versions.lock().auto.due_at().filter(|at| *at > now)
+    }
+
+    /// Write the versions now when the project on disk is the one they name
+    /// (a `.bae` folder without unsaved changes); otherwise they are written
+    /// with the next save.
+    pub fn save_versions(&self) -> anyhow::Result<()> {
+        if self.project_changed() {
+            return Ok(());
+        }
+        let Some(dir) = self.location().filter(|p| p.is_dir()).map(Path::to_owned) else {
+            return Ok(());
+        };
+        let mut versions = self.versions.lock();
+        versions
+            .history
+            .save(&dir)
+            .with_context(|| dir.display().to_string())?;
+        versions.mark_saved();
+        Ok(())
+    }
+
     /// Run `f` on the project as an agent connected over MCP sees it: every
     /// command the app has, the project's named versions, and the user's side
     /// (steps an agent writes as the user go on the user's undo stack and into
@@ -324,9 +555,9 @@ impl Document {
         f: impl FnOnce(&mut bae_agent::WorkspaceMut<'_>) -> R,
     ) -> (R, Vec<String>) {
         let registry = self.agent_registry();
-        let versions = self
-            .versions
-            .get_or_insert_with(|| bae_agent::named_versions(&self.project));
+        let shared = self.versions.clone();
+        let mut versions = shared.lock();
+        let before = versions.history.version();
         let written = std::cell::RefCell::new(Vec::new());
         let log = self.history.clone();
         let label_next = |label: &str| {
@@ -343,13 +574,18 @@ impl Document {
         let result = f(&mut bae_agent::WorkspaceMut {
             project: &mut self.project,
             registry: &registry,
-            history: versions,
+            history: &mut versions.history,
             user: Some(bae_agent::UserSide {
                 author: &self.author,
                 label_next: &label_next,
                 selection,
             }),
         });
+        let changed = versions.history.version() != before;
+        drop(versions);
+        if changed && let Err(error) = self.save_versions() {
+            tracing::warn!("versions an agent changed not saved: {error:#}");
+        }
         (result, written.into_inner())
     }
 
@@ -432,7 +668,10 @@ impl Document {
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;
         self.saved = SavePoint::of(&self.project.stage);
-        self.versions = None;
+        self.viewing = None;
+        self.versions
+            .lock()
+            .reset(bae_agent::named_versions(&self.project));
         if let Some(log) = &self.history {
             log.clear();
         }
@@ -549,6 +788,11 @@ impl Document {
         copy.save_as(path)
             .with_context(|| path.display().to_string())?;
         if path.is_dir() {
+            self.versions
+                .lock()
+                .history
+                .save(path)
+                .with_context(|| path.display().to_string())?;
             if let Some(pkg) = self.assets.package() {
                 for entry in pkg.entries() {
                     pkg.extract_entry(&entry.name, &path.join(native(&entry.name)))?;
@@ -569,6 +813,7 @@ impl Document {
         self.project.save_as(target).with_context(context)?;
         crate::file_association::mark_project_folder(target);
         self.saved = SavePoint::of(&self.project.stage);
+        self.versions.lock().mark_saved();
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
     }
@@ -608,6 +853,7 @@ impl Document {
         let written = (|| -> anyhow::Result<()> {
             let mut copy = self.detached_copy()?;
             copy.save_as(&tmp)?;
+            self.versions.lock().history.save(&tmp)?;
             if with_package && let Some(pkg) = self.assets.package() {
                 for entry in pkg.entries() {
                     pkg.extract_entry(&entry.name, &tmp.join(native(&entry.name)))?;
@@ -703,6 +949,11 @@ impl Document {
             drop(staging);
         } else {
             self.project.save_as(target).with_context(context)?;
+            self.versions
+                .lock()
+                .history
+                .save(target)
+                .with_context(context)?;
             if let Some(pkg) = &package {
                 for name in &embedded {
                     pkg.extract_entry(name, &target.join(native(name)))
@@ -712,6 +963,8 @@ impl Document {
             crate::file_association::mark_project_folder(target);
         }
         self.saved = SavePoint::of(&self.project.stage);
+        // A `.baez` package has no place for them: they stay with the session.
+        self.versions.lock().mark_saved();
         // New base directory, or new entry offsets in a rewritten `.baez`.
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
@@ -741,15 +994,16 @@ impl Document {
         // sharing still opens shared next time.
         let updates = folder.join("updates");
         fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
-        let mut config = ConnectionConfig::new(client, wake);
-        // Who is here (names and colors come with the collaborator list).
-        config.presence = Some(bae_sync::PresenceState {
-            user: Some(self.author.clone()),
-            name: self.author.as_str().trim_start_matches("user:").to_owned(),
-            ..Default::default()
+        let connection = connect(&folder, client.clone(), wake.clone(), &self.author);
+        self.sharing = Some(Sharing {
+            folder,
+            connection: Some(connection),
+            client,
+            wake,
+            conflicts: ConflictTracker::new(&self.project.stage, ConflictConfig::default()),
+            online: false,
         });
-        let connection = Connection::start(Target::Folder(folder.clone()), config);
-        self.sharing = Some(Sharing { folder, connection });
+        *self.local_events.lock().unwrap() = Some(Vec::new());
         Ok(())
     }
 
@@ -762,22 +1016,121 @@ impl Document {
         self.sharing.as_mut()
     }
 
+    /// File ▸ Collaborate ▸ Work Offline: the link closes (what is left
+    /// goes out, [`Closing::wait`] for it at exit); edits stay here until
+    /// [`Document::work_online`], which reconnects and summarizes what
+    /// merged meanwhile.
+    pub fn work_offline(&mut self) -> Option<Closing> {
+        let sharing = self.sharing.as_mut()?;
+        let connection = sharing.connection.take()?;
+        let mut versions = self.versions.lock();
+        let closing = connection.close(&mut ProjectDocs::new(
+            &mut self.project.stage,
+            &mut versions.history,
+        ));
+        versions.mark_saved();
+        drop(versions);
+        sharing.conflicts.connection_lost(&self.project.stage);
+        sharing.online = false;
+        self.saved = SavePoint::of(&self.project.stage);
+        Some(closing)
+    }
+
+    /// Back from working offline: the link reconnects.
+    pub fn work_online(&mut self) {
+        let author = self.author.clone();
+        if let Some(sharing) = self.sharing.as_mut()
+            && sharing.connection.is_none()
+        {
+            sharing.connection = Some(connect(
+                &sharing.folder,
+                sharing.client.clone(),
+                sharing.wake.clone(),
+                &author,
+            ));
+        }
+    }
+
+    /// Shared, and working offline.
+    pub fn is_offline(&self) -> bool {
+        self.sharing
+            .as_ref()
+            .is_some_and(|s| s.connection.is_none())
+    }
+
     /// Stop sharing: what is still to send goes out on a background thread
     /// ([`Closing::wait`] for it at exit).
     pub fn stop_sharing(&mut self) -> Option<Closing> {
         let sharing = self.sharing.take()?;
-        let closing = sharing.connection.close(&mut self.project.stage);
+        *self.local_events.lock().unwrap() = None;
+        let mut versions = self.versions.lock();
+        let closing = sharing.connection.map(|connection| {
+            connection.close(&mut ProjectDocs::new(
+                &mut self.project.stage,
+                &mut versions.history,
+            ))
+        });
+        versions.mark_saved();
+        drop(versions);
         // The folder has the edits: the project is as it is on disk.
         self.saved = SavePoint::of(&self.project.stage);
-        Some(closing)
+        closing
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
     /// once a second). A sublayer a collaborator created joins the stack at
     /// its bottom (stacks are not shared, spec 2.5).
-    pub fn pump_sync(&mut self) -> Option<ConnectionOutcome> {
+    ///
+    /// Our edits since the last pump go to the conflict tracker first; after
+    /// the pump it says which of them someone else's met. Leaving `Online`
+    /// marks the project offline; once back online and caught up, the merge
+    /// of what happened meanwhile comes out to be summarized.
+    pub fn pump_sync(&mut self) -> Option<SyncPump> {
         let sharing = self.sharing.as_mut()?;
-        let outcome = sharing.connection.pump(&mut self.project.stage);
+        let events = self
+            .local_events
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let mut notices = Vec::new();
+        for event in &events {
+            notices.extend(sharing.conflicts.observe(&self.project.stage, event));
+        }
+        let Some(connection) = sharing.connection.as_mut() else {
+            // Working offline: the edits wait for the summary.
+            return Some(SyncPump {
+                outcome: ConnectionOutcome::default(),
+                notices,
+                merge: None,
+            });
+        };
+        // The project and its versions (named and automatic, everyone's).
+        let mut versions = self.versions.lock();
+        let outcome = connection.pump(&mut ProjectDocs::new(
+            &mut self.project.stage,
+            &mut versions.history,
+        ));
+        let online = connection.is_online();
+        if sharing.online && !online {
+            sharing.conflicts.connection_lost(&self.project.stage);
+        }
+        sharing.online = online;
+        let caught_up = online
+            && sharing.conflicts.offline_since().is_some()
+            && connection.session().is_caught_up(&ProjectDocs::new(
+                &mut self.project.stage,
+                &mut versions.history,
+            ));
+        drop(versions);
+        let mut merge = None;
+        if caught_up && let Some(done) = sharing.conflicts.caught_up_detached(&self.project.stage) {
+            notices.extend(done.notices);
+            merge = Some(done.merge);
+        } else {
+            notices.extend(sharing.conflicts.check(&self.project.stage));
+        }
         for doc in &outcome.unknown_docs {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
@@ -789,13 +1142,27 @@ impl Document {
                 tracing::warn!("collaborator's sublayer {id}: {error}");
             }
         }
-        Some(outcome)
+        Some(SyncPump {
+            outcome,
+            notices,
+            merge,
+        })
     }
 
     fn watch_history(&mut self) {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
         }
+        // Local edits, undo and redo for the conflict tracker (while shared).
+        let queue = self.local_events.clone();
+        self.project.stage.subscribe(move |event| {
+            if event.origin != bae_model::EventOrigin::Remote
+                && event.origin != bae_model::EventOrigin::Stack
+                && let Some(events) = queue.lock().unwrap().as_mut()
+            {
+                events.push(event.clone());
+            }
+        });
         let edited = self.edited.clone();
         let me = self.author.clone();
         self.project.stage.subscribe(move |event| {
@@ -823,6 +1190,22 @@ impl Document {
             .filter(|(.., at)| at.elapsed() <= within)
             .map(|(path, attr, _)| (path.clone(), attr.clone()))
     }
+}
+
+/// An undo label as the Edit menu shows it: a restored version's ("revert
+/// to <name>", `bae-sync`'s) as "Restore “<name>”".
+fn shown_label(label: &str) -> String {
+    match label.strip_prefix("revert to ") {
+        Some(rest) if rest.starts_with("automatic snapshot ") => {
+            tr("Restore Automatic Snapshot").to_owned()
+        }
+        Some(name) => tr("Restore “{name}”").replace("{name}", name),
+        None => label.to_owned(),
+    }
+}
+
+fn is_undo(id: &str) -> bool {
+    id == ids::UNDO || id == ids::REDO
 }
 
 /// The project as of a [`Document::crash_snapshot`], to be written on any
@@ -957,6 +1340,241 @@ mod tests {
         }
     }
 
+    fn rename(doc: &mut Document, path: &str, name: &str) {
+        let inv = Invocation::with_params(
+            "attr.set",
+            serde_json::json!({"path": path, "attr": "name",
+                "value": {"type": "string", "value": name}}),
+        );
+        assert!(matches!(doc.run(&inv), Outcome::Changed));
+    }
+
+    fn name_of(doc: &Document, path: &str) -> String {
+        bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// Two people change the same property at the same time: one is told
+    /// their value was replaced, the other that theirs is used.
+    #[test]
+    fn simultaneous_edits_are_told_to_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        sync_until(&mut alice, &mut bob, |a, b| {
+            a.sharing().unwrap().connection().unwrap().is_online()
+                && b.sharing().unwrap().connection().unwrap().is_online()
+        });
+
+        rename(&mut alice, "/Comp1", "Alice's");
+        rename(&mut bob, "/Comp1", "Bob's");
+        let mut outcomes = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while outcomes.len() < 2 || name_of(&alice, "/Comp1") != name_of(&bob, "/Comp1") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no notices: {outcomes:?}"
+            );
+            for doc in [&mut alice, &mut bob] {
+                let pumped = doc.pump_sync().unwrap();
+                for edit in &pumped.notices {
+                    let text = bae_ui_collab::notice_text(doc.stage(), edit, doc.author());
+                    assert!(!text.is_empty());
+                    outcomes.push(edit.outcome);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        outcomes.sort_by_key(|o| format!("{o:?}"));
+        assert_eq!(
+            outcomes,
+            [
+                bae_sync::ConflictOutcome::Kept,
+                bae_sync::ConflictOutcome::Overridden
+            ]
+        );
+        for doc in [&mut alice, &mut bob] {
+            doc.stop_sharing()
+                .unwrap()
+                .wait(std::time::Duration::from_secs(10));
+        }
+    }
+
+    /// Work Offline, edit, Work Online: what merged meanwhile is
+    /// summarized (Alice's offline rename kept, Bob's rename merged).
+    #[test]
+    fn working_offline_then_online_summarizes_the_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        create(&mut alice, "/Comp2");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        let online = |d: &Document| d.sharing().unwrap().connection().unwrap().is_online();
+        sync_until(&mut alice, &mut bob, |a, b| online(a) && online(b));
+
+        let mut closing = alice.work_offline().unwrap();
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        assert!(alice.is_offline() && !alice.is_dirty());
+        rename(&mut alice, "/Comp1", "Alice offline");
+        assert!(alice.is_dirty());
+        rename(&mut bob, "/Comp2", "Bob's");
+        sync_until(&mut alice, &mut bob, |_, b| !b.is_dirty());
+        assert_eq!(name_of(&alice, "/Comp2"), "Comp2");
+
+        alice.work_online();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let merge = loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no merge after Work Online"
+            );
+            bob.pump_sync();
+            if let Some(merge) = alice.pump_sync().unwrap().merge {
+                break merge;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let summary = merge.summarize().unwrap();
+        assert!(
+            summary
+                .kept
+                .iter()
+                .any(|e| e.path.as_str() == "/Comp1" && e.attr == "name"),
+            "{summary:?}"
+        );
+        assert!(
+            summary
+                .merged
+                .iter()
+                .any(|d| d.path.as_str() == "/Comp2" && d.attrs.iter().any(|a| a == "name")),
+            "{summary:?}"
+        );
+        assert_eq!(name_of(&alice, "/Comp2"), "Bob's");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "Alice offline"
+        });
+        for doc in [&mut alice, &mut bob] {
+            doc.stop_sharing()
+                .unwrap()
+                .wait(std::time::Duration::from_secs(10));
+        }
+    }
+
+    /// On a shared project everyone sees everyone's named versions and
+    /// automatic snapshots; restoring one is one undo step; a version can
+    /// be looked at read-only.
+    #[test]
+    fn shared_versions_reach_everyone_and_restore_in_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        create(&mut alice, "/Comp2");
+        alice.create_version("Client v1", "first cut").unwrap();
+        create(&mut alice, "/Comp3");
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/Comp3") && named(b).len() == 1
+        });
+        let v1 = named(&bob).remove(0);
+        assert_eq!(
+            (v1.name.as_str(), v1.note.as_str()),
+            ("Client v1", "first cut")
+        );
+        assert_eq!(&v1.author, alice.author());
+
+        bob.view_version(&v1.id, "Client v1").unwrap();
+        assert!(has(&bob, "/Comp2") && !has(&bob, "/Comp3"));
+        assert!(bob.title().contains("Client v1"));
+        let edit = Invocation::with_params(
+            "prim.create",
+            serde_json::json!({ "path": "/Nope", "prim_type": "Comp" }),
+        );
+        assert!(matches!(bob.run(&edit), Outcome::ReadOnly));
+        bob.return_to_current();
+        assert!(has(&bob, "/Comp3"));
+
+        assert!(bob.restore_version(&v1.id).unwrap());
+        assert!(!has(&bob, "/Comp3"));
+        assert_eq!(bob.undo_state().0.as_deref(), Some("Restore “Client v1”"));
+        assert!(matches!(
+            bob.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert!(has(&bob, "/Comp3"));
+
+        // Bob's automatic snapshot reaches Alice.
+        bob.versions().lock().auto.interval = std::time::Duration::ZERO;
+        bob.tick_versions(std::time::Instant::now());
+        create(&mut bob, "/Comp4");
+        bob.tick_versions(std::time::Instant::now());
+        sync_until(&mut alice, &mut bob, |a, _| {
+            !a.versions()
+                .lock()
+                .history
+                .auto_snapshots(&Line::Main)
+                .is_empty()
+        });
+        for doc in [&mut alice, &mut bob] {
+            let mut closing = doc.stop_sharing().unwrap();
+            assert!(matches!(
+                closing.wait(std::time::Duration::from_secs(10)),
+                Some(Ok(()))
+            ));
+        }
+    }
+
+    /// A project's versions are saved with it and read back when it opens.
+    #[test]
+    fn versions_are_saved_with_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.create_version("Before notes", "").unwrap();
+        assert!(doc.is_dirty());
+        doc.save().unwrap();
+        assert!(!doc.is_dirty());
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        let named = reopened
+            .versions()
+            .lock()
+            .history
+            .named_checkpoints(&Line::Main);
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].name, "Before notes");
+    }
+
     /// What one person on a shared project selects, has open and edits
     /// reaches the other as a collaborator; the property the local user
     /// changed last is what they edit.
@@ -993,11 +1611,27 @@ mod tests {
             Some("timeline".to_owned()),
             "motion",
         );
-        alice.sharing_mut().unwrap().connection.set_presence(state);
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
         sync_until(&mut alice, &mut bob, |_, b| {
-            !b.sharing().unwrap().connection.presence().is_empty()
+            !b.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .is_empty()
         });
-        let peer = bob.sharing().unwrap().connection.presence().remove(0);
+        let peer = bob
+            .sharing()
+            .unwrap()
+            .connection()
+            .unwrap()
+            .presence()
+            .remove(0);
         let c = crate::collab::collaborator(peer);
         assert_eq!(c.name, "Alice");
         assert_eq!(c.color, egui::Color32::from_rgb(200, 60, 40));
