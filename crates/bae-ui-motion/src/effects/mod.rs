@@ -268,6 +268,44 @@ pub(crate) fn popup_of(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<V
         .then(|| popup_items(stage, effect, &def, param))
 }
 
+/// The match name and definition of the parameter `attr` of the effect
+/// `effect` (`None` for other attributes and prims).
+pub(crate) fn param_of(
+    stage: &Stage,
+    effect: &PrimPath,
+    attr: &str,
+) -> Option<(String, EffectParamDef)> {
+    let match_name = bae_motion::query::static_value(&stage.prim(effect)?, "match_name")?;
+    let match_name = match_name.as_str()?.to_owned();
+    let def = global()?.def(&match_name)?;
+    let param = def.param(bae_model::effect::param_id(attr)?)?.clone();
+    Some((match_name, param))
+}
+
+/// A slider's range in Effect Controls: the instance's own (Edit Value…),
+/// else the definition's. `None` for other parameters.
+pub(crate) fn slider_range(
+    stage: &Stage,
+    effect: &PrimPath,
+    param: &EffectParamDef,
+) -> Option<[f64; 2]> {
+    let bae_model::effect::ParamKind::Slider {
+        slider_min,
+        slider_max,
+        ..
+    } = param.kind
+    else {
+        return None;
+    };
+    let own = stage.prim(effect).and_then(|p| {
+        bae_motion::query::static_value(&p, &bae_motion::effect::slider_range_attr(param.id))
+    });
+    Some(match own {
+        Some(bae_model::Value::Vec2(range)) => range,
+        _ => [slider_min, slider_max],
+    })
+}
+
 /// The layer an effect instance belongs to.
 pub(crate) fn layer_of(effect: &PrimPath) -> Option<PrimPath> {
     bae_motion::effect::layer_of_effect(effect)

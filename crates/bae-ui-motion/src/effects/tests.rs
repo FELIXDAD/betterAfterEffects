@@ -1561,3 +1561,63 @@ fn animation_presets_keep_their_keyframes_from_the_current_time() {
     assert_eq!(times("param:0001"), [3.0, 4.0]);
     assert_eq!(times("param:0002"), [3.5]);
 }
+
+/// AE 26.2: right-clicking an effect property in Effect Controls shows the
+/// property menu (Edit Properties…, Reveal in Timeline, expression entries
+/// only with an expression); Edit Value… on a slider sets the value and the
+/// slider's range for this effect, which the twirled-open slider then uses.
+#[test]
+fn edit_value_sets_a_slider_and_its_range() {
+    use crate::timeline::menus::{MenuPlace, property_menu_entries};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let attr = bae_model::effect::param_attr(1);
+    let entries = property_menu_entries(
+        &fx.stage,
+        &blur,
+        &attr,
+        bae_model::Time::ZERO,
+        MenuPlace::EffectControls,
+    );
+    let enabled = |title: &str| {
+        entries
+            .iter()
+            .find(|(t, _)| *t == Some(title))
+            .unwrap_or_else(|| panic!("{title} missing: {entries:?}"))
+            .1
+    };
+    assert!(enabled("Edit Value..."));
+    assert!(!enabled("Edit Properties..."));
+    assert!(enabled("Reveal in Timeline"));
+    assert!(!enabled("Edit Expression") && !enabled("Copy Expression Only"));
+    assert!(
+        !entries
+            .iter()
+            .any(|(t, _)| *t == Some("Reveal in Effect Controls"))
+    );
+    let (_, param) = crate::effects::param_of(&fx.stage, &blur, &attr).unwrap();
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 50.0])
+    );
+    let mut dialog = crate::dialogs::SliderValue::new(
+        &fx.stage,
+        &blur,
+        &param,
+        "Blurriness".into(),
+        bae_model::Time::ZERO,
+    )
+    .unwrap();
+    dialog.set_for_test(30.0, [0.0, 200.0]);
+    fx.run("attr.set_many", json!({ "edits": dialog.edits() }));
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 200.0])
+    );
+    let v = fx.stage.prim(&blur).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, &attr),
+        Some(Value::Float(30.0))
+    );
+}

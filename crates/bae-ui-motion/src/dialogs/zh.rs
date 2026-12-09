@@ -2,6 +2,12 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // Edit Value… on an effect's slider (AE 26.2 Dialogs/Slider).
+    ("Value:", "值:"),
+    ("Slider Range:", "滑块范围:"),
+    ("Slider Range", "滑块范围"),
+    ("to:", "至:"),
+    ("Value Range:", "数值范围:"),
     // Interpret Footage (docs/reference/ae/ui/dialogs/interpret-footage.json).
     ("Interpret Footage", "解释素材"),
     ("Alpha", "Alpha"),
