@@ -93,8 +93,15 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
     );
     h.move_to(off, Modifiers::NONE, Vec::new());
     assert!(!crate::drag_feedback::accepted(&h.ctx), "no layer there");
+    assert_eq!(h.session().lock().info.drop_target, None);
     h.move_to(on, Modifiers::NONE, Vec::new());
     assert!(crate::drag_feedback::accepted(&h.ctx), "the layer takes it");
+    // AE: the Info panel names the layer under the pointer.
+    assert_eq!(h.session().lock().info.drop_target, Some(solid.clone()));
+    assert_eq!(
+        crate::ae_panels::info::message_lines(&h.stage, &h.session().lock()),
+        [bae_motion::query::display_name_of(&h.stage, &solid)]
+    );
     let r = h.pointer_button(on, false, Modifiers::NONE);
     let apply = r
         .invocations
@@ -102,6 +109,12 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
         .find(|i| i.id == "effect.apply")
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([solid]));
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(
+        h.session().lock().info.drop_target,
+        None,
+        "the drop ended it"
+    );
     // AE: the layer it was dropped on becomes the selected one, and Effect
     // Controls comes to the front.
     assert_eq!(h.session().lock().selected_layers, vec![solid]);

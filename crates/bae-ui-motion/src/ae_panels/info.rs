@@ -26,6 +26,9 @@ pub struct Readout {
     /// A command's report ("Copied 2 Expressions"), shown while the layer
     /// selection it was made with stays.
     pub note: Option<(Vec<PrimPath>, String)>,
+    /// The layer an effect or preset dragged over the viewer would go on
+    /// (AE names it here).
+    pub drop_target: Option<PrimPath>,
 }
 
 /// AE's Info panel report of Copy Expression Only and of pasting expressions:
@@ -189,6 +192,9 @@ fn hsb(c: [u8; 4]) -> (f64, f64, f64) {
 /// else the one selected layer (name, Duration, In / Out).
 pub fn message_lines(stage: &Stage, session: &crate::session::Session) -> Vec<String> {
     let sep = tr(", ");
+    if let Some(layer) = &session.info.drop_target {
+        return vec![bae_motion::query::display_name_of(stage, layer)];
+    }
     if session.info.moved.is_none()
         && let Some((layers, note)) = &session.info.note
         && *layers == session.selected_layers
