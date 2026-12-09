@@ -843,6 +843,18 @@ impl PageInfo {
                 .unwrap_or(&loaded.bundle.folder)
                 .to_string_lossy()
                 .into_owned(),
+            arch: match std::env::consts::ARCH {
+                "aarch64" => "arm64",
+                "x86_64" => "x64",
+                other => other,
+            }
+            .to_owned(),
+            pid: std::process::id(),
+            exec_path: self.executable.to_string_lossy().into_owned(),
+            cwd: std::env::current_dir()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
         }
     }
 }
@@ -894,6 +906,8 @@ impl HostCalls {
             return Some(file_dialog(kind, &args));
         }
         match path {
+            "util/hash" => Some(bae_cep::node::hash(&args)),
+            "util/env" => Some(bae_cep::node::env()),
             "util/openURL" => {
                 let url = args.get("url").and_then(|u| u.as_str()).unwrap_or("");
                 let web = ["http://", "https://", "mailto:"]
