@@ -607,6 +607,9 @@ pub struct Session {
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
     pub scrub: Option<Scrub>,
+    /// The layer whose Timeline row (or one of its property rows) the pointer
+    /// is on: AE marks its corners in the viewer.
+    pub timeline_hover: Option<PrimPath>,
     /// A keyframe drag in progress (Graph Editor, layer bars): the dragged
     /// properties as the release will leave them, evaluated live like a value
     /// drag (#593).

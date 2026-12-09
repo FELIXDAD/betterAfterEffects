@@ -174,6 +174,31 @@ fn last_effect() -> std::sync::MutexGuard<'static, ()> {
     LAST_EFFECT_TURN.lock().unwrap()
 }
 
+/// Effects & Presets double-click (APPLY): AE brings Effect Controls to
+/// the front with the new effect selected; the layer stays selected.
+#[test]
+fn an_applied_effect_is_selected_in_effect_controls() {
+    let _last = last_effect();
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let r = fx.handle(Invocation::with_params(
+        APPLY,
+        json!({"match_name": "ADBE Gaussian Blur 2"}),
+    ));
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
+    fx.exec_all(r);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().sync(&fx.stage);
+    let s = session.lock();
+    assert_eq!(s.selected_layers, vec![layer.clone()]);
+    assert_eq!(
+        s.selected_effects,
+        bae_motion::effect::effects_of(&fx.stage, &layer)
+    );
+}
+
 #[test]
 fn apply_last_effect_and_remove_all() {
     let _last = last_effect();

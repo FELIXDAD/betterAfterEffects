@@ -782,11 +782,36 @@ fn return_renames_and_zoom_to_work_area_fits_it() {
 /// over a layer's bar or its columns: the layer takes it, its name lit like a
 /// selected one (AE 26); empty Timeline space does not; a release applies it
 /// to that layer.
+/// The pointer on a layer's row: the viewer marks that layer (AE 26);
+/// off the rows nothing is marked.
+#[test]
+fn the_hovered_layer_row_is_recorded_for_the_viewer() {
+    let mut h = H::new();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().graph_editor = false;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let bar = bar_rect(&tl, &h.layer);
+    h.frame(
+        &mut tl,
+        vec![Event::PointerMoved(pos2(60.0, bar.center().y))],
+        Modifiers::NONE,
+    );
+    assert_eq!(h.session().lock().timeline_hover, Some(h.layer.clone()));
+    h.frame(
+        &mut tl,
+        vec![Event::PointerMoved(pos2(60.0, bar.bottom() + 200.0))],
+        Modifiers::NONE,
+    );
+    assert_eq!(h.session().lock().timeline_hover, None);
+}
+
 #[test]
 fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
     let mut h = H::new();
     let mut tl = TimelinePanel::default();
     h.session().lock().graph_editor = false;
+    h.session().lock().selected_layers.clear();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     crate::drag_feedback::install(&h.ctx);
@@ -824,4 +849,10 @@ fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
         .find(|i| i.id == "effect.apply")
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([h.layer]));
+    // AE: the row's layer becomes the selected one, and Effect Controls
+    // comes to the front.
+    assert_eq!(h.session().lock().selected_layers, vec![h.layer.clone()]);
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
 }
