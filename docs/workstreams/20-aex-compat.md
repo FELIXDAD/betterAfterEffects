@@ -137,6 +137,9 @@
   - Windows：runner 把最新 AE 的 Support Files 放到 PATH 最前面，插件按「自己的目录 → 系统目录 → PATH」找依赖（Sapphire 的加载器要 AE 目录里的 libmmd.dll）。
   - runner 在插件 setdown 之后直接结束进程，不再跑插件库的退出清理（Mocha Pro 的 try 挂在这里）。
   - FilmConvert 和 AE 的差别：5090 上 AE 的测试工程是 32 bpc，BAE 的是 8 bpc，两边设置不同。BAE 这边的底图和原样输出的插件都对得上，等两边位深对齐后重测。
+- [x] 插件性能（2026-12-09，领导给的清单，每项一个 PR，附 4K 8/16/32 位前后数据）：
+  - iterate suite 和 PF_Iterate_Generic 分行带用全部核心（#922，SDK_Noise 4K：8 位 26.9 → 6.7 ms）。
+  - 一帧插件效果的读回和格式转换：BAE 的像素和 AE 的 ARGB 之间的转换按行并行，输入直接转进共享内存，输出直接从共享内存转出，省掉两次整帧拷贝。SDK_Noise 4K 整帧（读回、转换、runner、上传）：8 位 61–65 → 26–28 ms，16 位 73–75 → 28–31 ms，32 位 61–64 → 26–28 ms。转换以前占一帧的三分之二。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

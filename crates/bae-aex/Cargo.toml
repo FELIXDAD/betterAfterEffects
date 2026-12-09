@@ -18,6 +18,7 @@ bae-plugin.workspace = true
 bae-render.workspace = true
 half.workspace = true
 parking_lot.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
