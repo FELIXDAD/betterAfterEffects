@@ -1044,6 +1044,7 @@ dependencies = [
  "bae-anim",
  "bae-app",
  "bae-extendscript",
+ "bae-interop-ae",
  "bae-model",
  "bae-motion",
  "rquickjs",

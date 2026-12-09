@@ -733,7 +733,7 @@ impl Command for ReorderLayers {
 // ---------------------------------------------------------------------------
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
+pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
     let (base, _) = match name.rsplit_once(' ') {
         Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
         _ => (name, ""),

@@ -292,6 +292,138 @@ fn keyframe_options_value_types_and_separated_dimensions() {
     );
 }
 
+/// AE's property trees for shape contents and text animators, added and
+/// edited through `addProperty`, with AE's values (menu numbers); items and
+/// layers are the same objects each time.
+#[test]
+fn shape_contents_text_animators_and_object_identity() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var grp = root.addProperty("ADBE Vector Group");
+        var contents = grp.property("ADBE Vectors Group");
+        var rect = contents.addProperty("ADBE Vector Shape - Rect");
+        rect.property("ADBE Vector Rect Size").setValue([200, 100]);
+        var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+        fill.property("ADBE Vector Fill Color").setValue([0, 1, 0, 1]);
+        var trim = contents.addProperty("ADBE Vector Filter - Trim");
+        trim.property("ADBE Vector Trim End").setValue(50);
+        trim.property("ADBE Vector Trim Type").setValue(2);
+        var t = c.layers.addText("Hello");
+        var anims = t.property("ADBE Text Properties").property("ADBE Text Animators");
+        var an = anims.addProperty("ADBE Text Animator");
+        var none = an.property("ADBE Text Selectors").numProperties;
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var op = an.property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+        op.setValue(0);
+        sel.property("ADBE Text Percent End").setValue(50);
+        [root.numProperties, contents.numProperties, rect.property("Size").value,
+         fill.property("Color").value, trim.property("End").value, trim.property("ADBE Vector Trim Type").value,
+         grp.property("ADBE Vector Transform Group").property("ADBE Vector Position").value,
+         anims.numProperties, none, an.property("ADBE Text Selectors").numProperties,
+         an.property("ADBE Text Animator Properties").numProperties, op.value,
+         sel.property("ADBE Text Percent End").value,
+         c.layer(1) === c.layer(1), c.layer(1).containingComp === c, app.project.item(1) === c]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            1,
+            3,
+            [200, 100],
+            [0, 1, 0, 1],
+            50,
+            2,
+            [0, 0],
+            1,
+            0,
+            1,
+            1,
+            0,
+            50,
+            true,
+            true,
+            true
+        ]))
+    );
+}
+
+/// CompItem.duplicate, moving items with `parentFolder`, `layer.stretch`,
+/// sourcePointToComp / compPointToSource, `app.effects` and AE's text enums.
+#[test]
+fn duplicate_move_stretch_points_and_effects() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Main 1", 400, 300, 1, 5, 25);
+        var n = c.layers.addNull();
+        n.position.setValue([100, 50]);
+        var copy = c.duplicate();
+        var f = app.project.items.addFolder("Kept");
+        copy.parentFolder = f;
+        n.stretch = 200;
+        [copy.name, copy.numLayers, copy.parentFolder === f, n.stretch,
+         n.sourcePointToComp([0, 0]), n.compPointToSource([100, 50]),
+         ParagraphDirection.DIRECTION_RIGHT_TO_LEFT, app.effects.length, app.effects[0].matchName]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "Main 2",
+            1,
+            true,
+            200,
+            [100, 50],
+            [0, 0],
+            10213,
+            1,
+            "ADBE Gaussian Blur 2"
+        ]))
+    );
+}
+
+/// `setPropertyParameters` stores a Dropdown Menu Control's own items on the
+/// effect (`menu_items`, a JSON list), as AE keeps them per instance.
+#[test]
+fn dropdown_menu_items_are_set_per_effect() {
+    let mut fx = Fx::new();
+    let dropdown = EffectDef {
+        match_name: "ADBE Dropdown Control".into(),
+        name: "Dropdown Menu Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Menu".into(),
+            match_name: None,
+            kind: bae_model::ParamKind::Popup {
+                options: vec!["Item 1".into(), "Item 2".into()],
+            },
+            default: Some(Value::Int(1)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Dropdown%20Control", dropdown)
+        .unwrap();
+    fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
+    let view = fx.stage.prim(&effect).unwrap();
+    assert_eq!(
+        query::static_value(&view, "menu_items"),
+        Some(Value::String(r#"["Fast","Slow","(-","Off"]"#.into()))
+    );
+}
+
 #[test]
 fn errors_keep_earlier_changes_and_report_the_line() {
     let mut fx = Fx::new();

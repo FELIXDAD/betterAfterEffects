@@ -28,6 +28,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub selected_keys: Vec<bae_motion::keys::KeyRef>,
     /// The run changed the selection: the view gets it when the run ends.
     pub selection_changed: bool,
+    /// The installed effects (`app.effects`).
+    pub effect_defs: Option<std::sync::Arc<bae_app::Registry<bae_model::EffectDef>>>,
     /// The comp `comp.openInViewer()` opened (`app.project.activeItem`).
     pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
@@ -170,6 +172,12 @@ fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
     }
 }
 
+/// The top-level folders the model keeps comps and footage in: no project
+/// items (the Project panel shows their contents at the top level).
+fn is_container(path: &PrimPath) -> bool {
+    path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets")
+}
+
 fn items(stage: &Stage) -> Vec<Json> {
     let mut rows = Vec::new();
     let mut stack: Vec<_> = stage
@@ -181,13 +189,14 @@ fn items(stage: &Stage) -> Vec<Json> {
     while let Some((path, parent)) = stack.pop() {
         let Some(v) = stage.prim(&path) else { continue };
         let kind = item_kind(&v);
-        if let Some(kind) = kind {
+        let container = is_container(&path);
+        if let Some(kind) = kind.filter(|_| !container) {
             rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent }));
         }
         if kind == Some("comp") || v.is_a(&PrimType::LAYER) {
             continue;
         }
-        let folder = (kind == Some("folder")).then_some(&path);
+        let folder = (kind == Some("folder") && !container).then_some(&path);
         stack.extend(
             stage
                 .children(&path)
@@ -201,7 +210,7 @@ fn items(stage: &Stage) -> Vec<Json> {
 
 fn parent_folder(stage: &Stage, path: &PrimPath) -> Json {
     path.parent()
-        .filter(|p| item_type(stage, p) == Some("folder"))
+        .filter(|p| item_type(stage, p) == Some("folder") && !is_container(p))
         .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
@@ -332,6 +341,49 @@ fn path_info(stage: &Stage, path: &PrimPath) -> R {
     )
 }
 
+/// How a script sees a mapped attribute's values, when not as stored: AE's
+/// popup menu numbers and 0/1 checkboxes ([`bae_interop_ae::mapping`]).
+fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae::mapping::Conv> {
+    use bae_interop_ae::mapping::{Conv, property_of_attr};
+    let view = stage.prim(path)?;
+    let conv = property_of_attr(view.prim_type()?.as_str(), attr)?.conv;
+    matches!(conv, Conv::Menu(_) | Conv::Bool | Conv::Int).then_some(conv)
+}
+
+/// A stored value as the script sees it.
+fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
+    match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
+        Some(ae) => to_js(&ae),
+        None => to_js(v),
+    }
+}
+
+/// AE's shape contents, text animators and selectors: the items under
+/// `parent` with their AE matchNames and the attributes they have.
+fn ae_items(stage: &Stage, parent: &PrimPath) -> Vec<Json> {
+    stage
+        .children(parent)
+        .into_iter()
+        .filter_map(|c| {
+            let v = stage.prim(&c)?;
+            let ty = v.prim_type()?.as_str().to_owned();
+            let own = v
+                .value("match_name")
+                .and_then(|m| m.as_str().map(str::to_owned));
+            let token =
+                |a: &str| query::static_value(&v, a).and_then(|x| x.as_str().map(str::to_owned));
+            let match_name = own.or_else(|| bae_interop_ae::export::ae_match_name(&ty, token))?;
+            Some(json!({
+                "path": c.as_str(),
+                "type": ty,
+                "name": query::display_name(&v),
+                "matchName": match_name,
+                "attrs": v.attr_names(),
+            }))
+        })
+        .collect()
+}
+
 fn children_of_type(stage: &Stage, parent: &PrimPath, folder: &str, ty: &PrimType) -> Vec<Json> {
     let Ok(f) = parent.child(folder) else {
         return Vec::new();
@@ -455,7 +507,7 @@ impl RunState<'_, '_, '_> {
                             "spatial_in": k.spatial_in, "spatial_out": k.spatial_out,
                             "label": k.label,
                             "time": secs(query::to_comp_time(stage, path, *t)),
-                            "value": to_js(&k.value),
+                            "value": to_script(stage, path, attr, &k.value),
                             "interp_in": k.interp_in, "interp_out": k.interp_out,
                             "ease_in": k.ease_in, "ease_out": k.ease_out,
                             "dimensions": query::ease_dimensions(attr, s, &k.value),
@@ -518,7 +570,18 @@ impl RunState<'_, '_, '_> {
             self.invoke("text.set_text", json!({ "layer": path, "text": value }))?;
         } else {
             let template = self.sample(&path, &attr, t);
-            let v = from_js(template.as_ref(), value)?;
+            let v = match ae_conv(self.stage(), &path, &attr) {
+                // AE's menu number or 0/1.
+                Some(conv) => {
+                    let n = value
+                        .as_f64()
+                        .or_else(|| value.as_bool().map(|b| f64::from(u8::from(b))))
+                        .ok_or("expected a number")?;
+                    conv.import(&Value::Float(n))
+                        .ok_or_else(|| format!("{n} is not a value of this property"))?
+                }
+                None => from_js(template.as_ref(), value)?,
+            };
             self.invoke(
                 "attr.set_at",
                 json!({ "path": path, "attr": attr, "time": kt, "value": v }),
@@ -889,6 +952,30 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let extents = args["extents"].as_bool() == Some(true);
             Ok(json!(bae_anim::layer_source_rect(&evaluated, layer, extents)))
         }
+        // `layer.sourcePointToComp(point)` (`toComp`) and `compPointToSource`.
+        "layerPoint" => {
+            let p = path(args, "path")?;
+            let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
+            let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            let evaluated = s
+                .evaluator
+                .evaluate_comp(s.tx.stage(), &comp, flicks(t))
+                .map_err(|e| e.to_string())?;
+            let layer = evaluated
+                .layers
+                .iter()
+                .find(|l| l.path == p)
+                .ok_or("the layer is not in its comp")?;
+            let point = arg(args, "point")?.as_array().ok_or("expected a point")?;
+            let c = |i: usize| point.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            let m = if args["toComp"].as_bool() == Some(true) {
+                layer.world_matrix
+            } else {
+                layer.world_matrix.inverse()
+            };
+            let v = m.transform_point3(bae_anim::glam::DVec3::new(c(0), c(1), c(2)));
+            Ok(if point.len() > 2 { json!([v.x, v.y, v.z]) } else { json!([v.x, v.y]) })
+        }
         // `comp.openInViewer()`.
         "openComp" => {
             let comp = path(args, "path")?;
@@ -917,7 +1004,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 s.evaluator.evaluate_attribute(s.tx.stage(), &p, &attr, flicks(t))
                     .ok().or_else(|| s.effect_default(&p, &attr))
             };
-            Ok(value.map_or(Json::Null, |v| to_js(&v)))
+            Ok(value.map_or(Json::Null, |v| to_script(s.stage(), &p, &attr, &v)))
         }
         "effects" => Ok(Json::Array(children_of_type(
             s.stage(),
@@ -933,6 +1020,41 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         ))),
         "effect" => s.effect(&path(args, "path")?),
         "set" => s.set(args),
+        "aeItems" => Ok(Json::Array(ae_items(s.stage(), &path(args, "path")?))),
+        // `app.effects`: AE's list of installed effects.
+        "effectList" => Ok(Json::Array(s.effect_defs.as_ref().map_or_else(Vec::new, |defs| {
+            defs.snapshot()
+                .iter()
+                .map(|e| {
+                    let d = e.item();
+                    json!({"displayName": d.name, "matchName": d.match_name, "category": d.category, "version": ""})
+                })
+                .collect()
+        }))),
+        // The AE properties of a prim type: matchName paths and attributes.
+        "aeProps" => {
+            let ty = string(args, "type")?;
+            let props = bae_interop_ae::mapping::PROPERTIES
+                .iter()
+                .filter(|m| m.prim == ty)
+                .map(|m| json!({"ae": m.ae, "attr": m.attr}));
+            Ok(Json::Array(props.collect()))
+        }
+        // `addProperty("ADBE Text Animator")`: an animator with no selector,
+        // as AE adds it.
+        "addTextAnimator" => {
+            let layer = path(args, "layer")?;
+            let folder = layer.child(bae_motion::text_animators::ANIMATORS).map_err(|e| e.to_string())?;
+            let n = bae_motion::text_animators::animators_of(s.stage(), &layer).len() + 1;
+            let name = query::unique_child_name(s.stage(), &folder, &format!("animator_{n}"));
+            let created = s.invoke("text.create_animator", json!({"layer": layer, "name": name}))?;
+            let animator = PrimPath::new(created["path"].as_str().ok_or("no animator")?).map_err(|e| e.to_string())?;
+            for selector in bae_motion::text_animators::selectors_of(s.stage(), &animator) {
+                s.invoke("prim.delete", json!({"path": selector}))?;
+            }
+            s.invoke("attr.set", json!({"path": animator, "attr": "name", "value": {"type": "string", "value": format!("Animator {n}")}}))?;
+            Ok(json!(animator))
+        }
         "addKey" => s.add_key(args),
         "editKey" => {
             let (p, attr, time) = s.key_at(args)?;

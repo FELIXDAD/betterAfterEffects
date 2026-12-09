@@ -354,11 +354,16 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
 
 /// AE's matchName for a BAE prim that has none of its own (made in BAE).
 fn match_name_of(prim_type: &str, tree: &PrimTree) -> Option<String> {
-    let token = |a: &str| {
+    ae_match_name(prim_type, |a| {
         static_value(tree, a)
             .and_then(Value::as_str)
             .map(str::to_owned)
-    };
+    })
+}
+
+/// AE's matchName for a BAE prim type; `token` reads its enum attributes
+/// (`operator`, `selector_type`).
+pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) -> Option<String> {
     Some(
         match prim_type {
             "Mask" => "ADBE Mask Atom",
