@@ -486,11 +486,20 @@ impl Vm {
         out
     }
 
-    /// The line the innermost script frame is at.
+    /// The line the innermost script frame is at. Frames of BAE's host
+    /// code are passed over: an error it throws is at the script's line, as
+    /// in AE.
     pub fn current_line(&self) -> u32 {
+        let top = self.frames.len().saturating_sub(1);
         self.frames
-            .last()
-            .map_or(0, |f| f.code.line_at(self.pc.saturating_sub(1)))
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, f)| !f.code.host)
+            .map_or(0, |(i, f)| {
+                let pc = if i == top { self.pc } else { f.pc };
+                f.code.line_at(pc.saturating_sub(1))
+            })
     }
 
     // ------------------------------------------------------------ conversions

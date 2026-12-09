@@ -168,6 +168,7 @@ impl PanelProgram {
 }
 
 pub(crate) enum InteractiveSource {
-    Text(String),
+    /// Source text and the file it came from.
+    Text(String, Option<String>),
     Panel(Arc<PanelProgram>),
 }

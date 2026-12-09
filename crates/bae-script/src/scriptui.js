@@ -3,6 +3,62 @@
 (function (g) {
   "use strict";
   var next = 0, palette = null;
+  var CONTROLS = /^(panel|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|slider|progressbar)$/;
+
+  // ---- images ----------------------------------------------------------------
+  // A source is PNG bytes in a string (as scripts embed their icons), a path or a
+  // File. Each gets a number; a tree sends the sources the host has not had yet.
+  var imageIds = new Map(), imageList = [], imagesSent = 0;
+  function imageSource(v) {
+    if (typeof v === "object" && typeof v.fsName === "string") return { path: v.fsName };
+    var s = String(v);
+    if (s.charCodeAt(0) === 0x89 && s.substr(1, 3) === "PNG") return { data: s };
+    return { path: s };
+  }
+  function imageId(v) {
+    if (v === undefined || v === null) return null;
+    var src = imageSource(v), key = src.data !== undefined ? "d" + src.data : "p" + src.path;
+    if (!imageIds.has(key)) { imageIds.set(key, imageList.length); imageList.push(src); }
+    return imageIds.get(key);
+  }
+  function ScriptUIImage(normal, disabled, pressed, rollover) {
+    this.normal = normal;
+    this.disabled = disabled;
+    this.pressed = pressed;
+    this.rollover = rollover;
+  }
+  // The states of an `image`/`icon` value: a ScriptUI image, or one source.
+  function imageStates(v) {
+    if (v === undefined || v === null || v === "") return null;
+    var image = v instanceof ScriptUIImage ? v : new ScriptUIImage(v);
+    var states = { normal: imageId(image.normal) };
+    ["disabled", "pressed", "rollover"].forEach(function (k) {
+      if (image[k] !== undefined && image[k] !== null) states[k] = imageId(image[k]);
+    });
+    return states;
+  }
+
+  // ---- graphics: the colors of a control ---------------------------------------
+  function Graphics() {
+    this.backgroundColor = null;
+    this.foregroundColor = null;
+    this.disabledBackgroundColor = null;
+    this.disabledForegroundColor = null;
+    this.font = null;
+  }
+  Graphics.prototype.BrushType = { SOLID_COLOR: 0, THEME_COLOR: 1 };
+  Graphics.prototype.PenType = { SOLID_COLOR: 0, THEME_COLOR: 1 };
+  Graphics.prototype.newBrush = function (type, color) { return { type: type, color: color }; };
+  Graphics.prototype.newPen = function (type, color, lineWidth) {
+    return { type: type, color: color, lineWidth: lineWidth };
+  };
+  // A solid brush or pen's color as [r, g, b, a] (0–1).
+  function solid(paint) {
+    if (!paint || paint.type !== 0 || !Array.isArray(paint.color)) return null;
+    var c = paint.color;
+    return [Number(c[0]) || 0, Number(c[1]) || 0, Number(c[2]) || 0, c.length > 3 ? Number(c[3]) : 1];
+  }
+
   function Control(type, parent, text, options) {
     this.id = ++next;
     this.type = type.toLowerCase();
@@ -14,16 +70,43 @@
     this.visible = true;
     this.orientation = this.type === "group" ? "row" : "column";
     this.alignChildren = this.type === "group" ? ["left", "center"] : ["left", "top"];
-    this.spacing = 6;
-    this.margins = this.type === "group" ? 0 : 8;
-    this.layout = { layout: function () {}, resize: function () {} };
+    // AE's spacing and margins; a panel without a parent is the docked root.
+    var win = /^(dialog|palette|window)$/.test(this.type);
+    this.spacing = win ? 15 : 10;
+    this.margins = this.type === "group" ? 0 : win ? 15 : this.type !== "panel" ? 0 : parent ? [15, 10, 15, 10] : 5;
+    this.layout = new LayoutManager(this);
     this.value = this.type === "checkbox" || this.type === "radiobutton" ? false : 0;
     this.items = [];
     this.minvalue = 0;
     this.maxvalue = 100;
     this._selection = null;
+    this.properties = options || {};
+    this.helpTip = "";
+    this.image = null;
     if (Array.isArray(text)) text.forEach(function (s) { this.add("item", s); }, this);
   }
+  Object.defineProperty(Control.prototype, "icon", {
+    get: function () { return this.image; },
+    set: function (v) { this.image = v; }
+  });
+  Object.defineProperty(Control.prototype, "graphics", {
+    get: function () { return this._graphics || (this._graphics = new Graphics()); }
+  });
+  Control.prototype.addEventListener = function (type, handler) {
+    var listeners = this._listeners || (this._listeners = {});
+    (listeners[type] || (listeners[type] = [])).push(handler);
+  };
+  Control.prototype.removeEventListener = function (type, handler) {
+    var list = this._listeners && this._listeners[type];
+    if (list) this._listeners[type] = list.filter(function (h) { return h !== handler; });
+  };
+  Control.prototype.remove = function (what) {
+    var i = typeof what === "number" ? what : this.children.indexOf(what);
+    if (typeof what === "string") {
+      for (var k = 0; k < this.children.length; k++) if (this.children[k].name === what) i = k;
+    }
+    if (i >= 0 && i < this.children.length) this.children.splice(i, 1);
+  };
   Object.defineProperty(Control.prototype, "selection", {
     get: function () { return this._selection; },
     set: function (v) { this._selection = typeof v === "number" ? this.items[v] || null : v; }
@@ -35,9 +118,11 @@
       this.items.push(item);
       return item;
     }
-    if (!/^(panel|group|button|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|slider|progressbar)$/.test(type))
-      throw new Error("unknown ScriptUI control " + type);
-    var child = type === "panel" ? new Panel(text, this) : new Control(type, this, text, options);
+    if (!CONTROLS.test(type)) throw new Error("unknown ScriptUI control " + type);
+    var picture = type === "iconbutton" || type === "image";
+    var child = type === "panel" ? new Panel(text, this) : new Control(type, this, picture ? "" : text, options);
+    if (picture) child.image = text;
+    if (bounds) child.bounds = bounds;
     if (type === "slider" || type === "progressbar") {
       child.value = Number(text) || 0;
       child.minvalue = Number(options) || 0;
@@ -47,6 +132,14 @@
     if (child.name) this[child.name] = child;
     return child;
   };
+  // AE places a container's children only when asked: layout.layout(), or a
+  // window's first show(). 1 is the automatic layout, which leaves alone a
+  // container whose bounds the script set; 2 recalculates every container.
+  function LayoutManager(container) { this._container = container; }
+  LayoutManager.prototype.layout = function (recalculate) {
+    this._container._layout = Math.max(this._container._layout || 0, recalculate ? 2 : 1);
+  };
+  LayoutManager.prototype.resize = function () { this.layout(false); };
   function Panel(text, parent) { Control.call(this, "panel", parent || null, text); }
   Panel.prototype = Object.create(Control.prototype);
   Panel.prototype.constructor = Panel;
@@ -61,16 +154,61 @@
     this._result = result === undefined ? 0 : Number(result);
     this.visible = false;
   };
-  function snapshot(node, nodes) {
+  // [left, top, width, height] of bounds: [l, t, r, b], {x, y, width, height}
+  // or {left, top, right, bottom}.
+  function rect(b) {
+    if (!b) return null;
+    if (b.width !== undefined) return [Number(b.x) || 0, Number(b.y) || 0, Number(b.width), Number(b.height)];
+    var l = b.left !== undefined ? b : { left: b[0], top: b[1], right: b[2], bottom: b[3] };
+    if (l.right === undefined) return null;
+    return [Number(l.left), Number(l.top), l.right - l.left, l.bottom - l.top];
+  }
+  function preferred(node) {
+    var p = node.preferredSize;
+    if (!p) return null;
+    var w = Number(p[0] !== undefined ? p[0] : p.width), h = Number(p[1] !== undefined ? p[1] : p.height);
+    return w > 0 || h > 0 ? [w, h] : null;
+  }
+  var CONTAINERS = /^(dialog|palette|window|panel|group)$/;
+  // `mode` is the layout that reached this node (see LayoutManager). Without
+  // one, children sit at their bounds and those without bounds are not shown.
+  function snapshot(node, nodes, mode) {
     nodes[node.id] = node;
+    mode = Math.max(mode, node._layout || 0);
+    var box = rect(node.bounds), container = CONTAINERS.test(node.type);
+    var flow = container && (mode === 2 || mode === 1 && (!box || !node.parent));
     var margins = Array.isArray(node.margins) ? node.margins : Array(4).fill(node.margins);
+    var listeners = node._listeners || {}, gr = node._graphics;
+    var props = node.properties || {};
     return {id: node.id, type: node.type, text: String(node.text), enabled: !!node.enabled,
       orientation: node.orientation, alignChildren: node.alignChildren, margins: margins, spacing: node.spacing,
       value: node.value, min: node.minvalue, max: node.maxvalue,
       items: node.items.map(function (i) { return i.text; }),
       selection: node.selection && node.selection.index, translate: !!node._translate,
-      children: node.children.filter(function (c) { return c.visible; }).map(function (c) { return snapshot(c, nodes); })
+      icon: imageStates(node.image), tip: String(node.helpTip || ""),
+      size: preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
+      at: box && [box[0], box[1]], flow: flow,
+      border: node.type === "panel" && !!node.parent && props.borderStyle !== "none",
+      justify: node.justify || null, characters: node.characters || null,
+      flat: props.style === "toolbutton", toggle: !!props.toggle,
+      background: gr ? solid(gr.backgroundColor) : null, foreground: gr ? solid(gr.foregroundColor) : null,
+      hover: !!((listeners.mouseover && listeners.mouseover.length) || (listeners.mouseout && listeners.mouseout.length)),
+      children: node.children.filter(function (c) { return c.visible && (flow || rect(c.bounds)); })
+        .map(function (c) { return snapshot(c, nodes, flow ? mode : 0); })
     };
+  }
+  // The image sources the host has not had yet ({number: source}).
+  function newImages() {
+    var out = {};
+    for (; imagesSent < imageList.length; imagesSent++) out[imagesSent] = imageList[imagesSent];
+    return out;
+  }
+  function listen(c, type, event) {
+    var list = c._listeners && c._listeners[type];
+    if (!list) return;
+    var e = { type: type, target: c, currentTarget: c, shiftKey: event.shiftKey, altKey: event.altKey,
+      ctrlKey: event.ctrlKey, metaKey: event.metaKey, button: 0, detail: 1, eventPhase: 2 };
+    list.slice().forEach(function (h) { h.call(c, e); });
   }
   function describe(e) {
     if (!(e instanceof Error)) return "Error: " + String(e);
@@ -83,13 +221,25 @@
     root.visible = true;
     var error = null;
     while (root.visible) {
-      var nodes = {}, tree = snapshot(root, nodes);
+      var nodes = {}, tree = snapshot(root, nodes, 0);
+      tree.images = newImages();
       // A callback error is reported for that event; the window stays usable, as in AE.
       if (error !== null) { tree.error = error; error = null; }
       var event = JSON.parse(__uiWait(JSON.stringify(tree)));
       if (event.close) { root.close(2); continue; }
+      var keys = event.modifiers || {};
+      g.ScriptUI.environment.keyboardState = { shiftKey: !!keys.shift, altKey: !!keys.alt,
+        ctrlKey: !!keys.ctrl, metaKey: !!keys.meta, keyName: null };
       var c = nodes[event.id];
       if (!c || !c.enabled) continue;
+      if (event.kind === "mouseover" || event.kind === "mouseout") {
+        try { listen(c, event.kind, g.ScriptUI.environment.keyboardState); } catch (e) {
+          if (!root.visible) throw e;
+          error = describe(e);
+        }
+        continue;
+      }
+      if (c.type === "iconbutton" && c.properties && c.properties.toggle) c.value = !c.value;
       if (c.type === "edittext") {
         // Typing is onChanging; onChange comes on Enter or focus loss after an edit.
         c.text = event.value;
@@ -102,8 +252,12 @@
       if (c.type === "radiobutton" && c.value)
         c.parent.children.forEach(function (other) { if (other !== c && other.type === c.type) other.value = false; });
       var fn = c[event.kind];
-      if (typeof fn === "function") {
-        try { fn.call(c); } catch (e) {
+      var clicks = event.kind === "onClick" && c._listeners && c._listeners.click && c._listeners.click.length;
+      if (typeof fn === "function" || clicks) {
+        try {
+          if (typeof fn === "function") fn.call(c);
+          if (clicks) listen(c, "click", g.ScriptUI.environment.keyboardState);
+        } catch (e) {
           if (!root.visible) throw e;
           error = describe(e);
         }
@@ -116,12 +270,21 @@
     return root._result;
   }
   Window.prototype.show = function () {
+    this.layout.layout(false);
     if (this.type === "dialog") return interact(this);
     palette = this;
     this.visible = true;
   };
   g.Window = Window;
   g.Panel = Panel;
+  g.ScriptUI = {
+    newImage: function (normal, disabled, pressed, rollover) {
+      return new ScriptUIImage(normal, disabled, pressed, rollover);
+    },
+    newFont: function (name, style, size) { return { name: String(name), style: style, size: size }; },
+    environment: { keyboardState: { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, keyName: null } },
+    FontStyle: { REGULAR: 0, BOLD: 1, ITALIC: 2, BOLDITALIC: 3 }
+  };
   g.__finishUI = function (panel) {
     if (panel && panel.children.length) interact(panel);
     else if (palette && palette.visible) interact(palette);
