@@ -629,9 +629,19 @@ fn mask_reveals_mask_keys_and_keyframe_selection_shortcuts() {
     h.action(&mut tl, Invocation::new(ids::SELECT_VISIBLE_KEYS));
     let selected = h.session().lock().selected_keys.len();
     assert!(selected >= 3, "{selected}");
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_groups = vec![format!("{}#effects", h.layer)];
+        s.selected_effects = vec![h.layer.child("effects").unwrap()];
+    }
     h.action(&mut tl, Invocation::new(ids::DESELECT_KEYS));
-    assert!(h.session().lock().selected_keys.is_empty());
-    assert!(h.session().lock().selected_props.is_empty());
+    let s = h.session();
+    let s = s.lock();
+    assert!(s.selected_keys.is_empty());
+    assert!(s.selected_props.is_empty());
+    assert!(s.selected_groups.is_empty() && s.selected_effects.is_empty());
+    assert!(!s.selected_layers.is_empty(), "the layers stay selected");
 }
 
 /// Ctrl+Down / Ctrl+Shift+Up select through the stack, numpad 3 picks layer 3,

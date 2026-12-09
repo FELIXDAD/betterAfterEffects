@@ -5,7 +5,7 @@
 //! project data; nothing here is saved in the project or synchronized. Project data
 //! changes only through commands ([`bae_ui::PanelContext::invoke_with`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,11 @@ pub fn group_prim(id: &str) -> Option<PrimPath> {
     (rest.starts_with('/') && !rest.contains('#'))
         .then(|| PrimPath::new(rest).ok())
         .flatten()
+}
+
+/// A property's key in [`Session::hidden_rows`].
+pub(crate) fn hidden_prop_key(path: &PrimPath, attr: &str) -> String {
+    format!("{path}\u{1f}{attr}")
 }
 
 /// The top-level shape groups of the shape layer `layer`.
@@ -492,6 +497,10 @@ pub struct Session {
     pub selected_keys: Vec<KeyRef>,
     /// Properties selected in the timeline outline (`path`, `attr`).
     pub selected_props: Vec<(PrimPath, String)>,
+    /// Per layer: outline rows hidden with Alt/Opt+Shift-click (group ids,
+    /// [`hidden_prop_key`] for properties) until the layer is twirled or a
+    /// reveal key is pressed.
+    pub(crate) hidden_rows: HashMap<PrimPath, HashSet<String>>,
     /// The Essential Graphics panel's primary comp (none chosen: the active
     /// comp).
     pub essential_comp: Option<PrimPath>,
