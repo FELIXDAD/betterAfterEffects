@@ -28,8 +28,9 @@ pub(crate) struct ControlsState {
     pub(crate) show_presets: bool,
     /// Parameters whose slider / dial row is shown.
     open_params: HashSet<String>,
-    /// Collapsed parameter groups.
-    closed_groups: HashSet<String>,
+    /// Parameter groups twirled away from their default (open, or closed for
+    /// AE's start-collapsed groups).
+    toggled_groups: HashSet<String>,
 }
 
 impl ControlsState {
@@ -58,7 +59,7 @@ const NAME_X: f32 = 50.0;
 /// Rows stop short of the scroll bar's column.
 const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
-const STEP: f32 = 14.0;
+const STEP: f32 = 17.0;
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -411,17 +412,17 @@ fn params(
             ParamKind::GroupStart => {
                 if hidden_from.is_none() && !param.flags.hidden {
                     let key = format!("{effect}#{}", param.id);
-                    let mut open = !state.closed_groups.contains(&key);
+                    // AE's START_COLLAPSED groups open only when twirled.
+                    let mut open = param.flags.collapsed == state.toggled_groups.contains(&key);
                     ae_row(ui, |ui, left| {
                         goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
-                        if widgets::disclosure(ui, &mut open).clicked() {
-                            if open {
-                                state.closed_groups.remove(&key);
-                            } else {
-                                state.closed_groups.insert(key.clone());
-                            }
+                        if widgets::disclosure(ui, &mut open).clicked()
+                            && !state.toggled_groups.remove(&key)
+                        {
+                            state.toggled_groups.insert(key.clone());
                         }
-                        goto(ui, left + NAME_X + STEP * depth.saturating_sub(1) as f32);
+                        // AE: a group's name follows its twirl.
+                        goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
                         ui.label(super::param_label(&def.match_name, param));
                     });
                     if !open {
@@ -547,20 +548,21 @@ fn param_row(
             bae_motion::effect::instance_default(stage, &layer, param)
         });
     let key = format!("{effect}#{}", param.id);
-    let twirl = matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
+    let lumetri = def.match_name == "ADBE Lumetri";
+    // Lumetri's custom controls open under their row (AE twirls them too).
+    let area = lumetri && super::lumetri_ui::has_area(param.id);
+    let twirl = area || matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
+    // Slider rows start closed; custom areas start open unless collapsed.
+    let open_now = (area && !param.flags.collapsed) != state.open_params.contains(&key);
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
     let row = ae_row(ui, |ui, left| {
         let x = left + STEP * depth.saturating_sub(1) as f32;
         if twirl {
             goto(ui, x + 18.0);
-            let mut open = state.open_params.contains(&key);
-            if widgets::disclosure(ui, &mut open).clicked() {
-                if open {
-                    state.open_params.insert(key.clone());
-                } else {
-                    state.open_params.remove(&key);
-                }
+            let mut open = open_now;
+            if widgets::disclosure(ui, &mut open).clicked() && !state.open_params.remove(&key) {
+                state.open_params.insert(key.clone());
             }
         }
         // AE's layer and mask popups have no stopwatch.
@@ -578,8 +580,9 @@ fn param_row(
                 );
             }
         }
-        // AE: a checkbox's name is beside the box, its name column is empty.
-        goto(ui, x + NAME_X);
+        // AE: a checkbox's name is beside the box, its name column is empty;
+        // a name without a stopwatch starts where the stopwatch would be.
+        goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
             let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
             let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
@@ -593,6 +596,27 @@ fn param_row(
             );
         }
         goto(ui, left + VALUE_X);
+        if area {
+            return;
+        }
+        if lumetri && let Some(caption) = super::lumetri_ui::button_caption(param.id) {
+            let width =
+                (ui.max_rect().right() - GUTTER - 5.0 - ui.cursor().left()).clamp(60.0, 200.0);
+            // AE's gray pill buttons. Auto Tone is not in BAE yet.
+            let button = egui::Button::new(tr(caption))
+                .min_size(vec2(width, ROW_H - 2.0))
+                .fill(egui::Color32::from_gray(88))
+                .corner_radius(ROW_H / 2.0);
+            if ui.add_enabled(param.id != 18, button).clicked() {
+                let time = query::to_key_time(stage, effect, now);
+                let edits: Vec<_> = super::lumetri_ui::reset_targets(param.id)
+                    .iter()
+                    .filter_map(|&id| Some(json!({"path": effect, "attr": param_attr(id), "time": time, "value": def.param(id)?.default.clone()?})))
+                    .collect();
+                cx.invoke_with("attr.set_many", json!({"edits": edits}));
+            }
+            return;
+        }
         if def.match_name.starts_with("ADBE OCIO ") {
             if param.id == 1 && matches!(param.kind, ParamKind::Button) {
                 let is_cdl = def.match_name == "ADBE OCIO CDL Transform";
@@ -705,6 +729,32 @@ fn param_row(
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
+    if area && open_now {
+        let scrub = session.lock().scrub.clone();
+        let mut values = std::collections::HashMap::new();
+        for id in [39, 42, 70, 106, 108, 110, 112]
+            .into_iter()
+            .chain(1001..=1017)
+        {
+            let attr = param_attr(id);
+            let v = scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &attr))
+                .cloned()
+                .or_else(|| common::current_value(eval.get(stage), stage, effect, &attr, now))
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()));
+            if let Some(v) = v {
+                values.insert(id, v);
+            }
+        }
+        let id = ui.id().with(("fx-area", effect.as_str(), param.id));
+        for (target, edit) in
+            super::lumetri_ui::area(ui, id, param.id, &|id| values.get(&id).cloned())
+        {
+            common::apply_edit(cx, session, effect, &param_attr(target), now, edit);
+        }
+        return;
+    }
     if twirl && state.open_params.contains(&key) {
         ae_row(ui, |ui, left| {
             goto(ui, left + VALUE_X);
@@ -812,14 +862,13 @@ fn value_control(
     expression: bool,
 ) -> Edit {
     let id = ui.id().with(("fx-param", effect.as_str(), param.id));
+    // Lumetri's selectors: a swatch and an eyedropper (white balance, the
+    // HSL key colors and the curve hue pickers).
     if def.match_name == "ADBE Lumetri"
-        && let Some(curve) = bae_effects::LumetriCurve::from_param(param.id)
+        && (matches!(param.id, 70..=72 | 94)
+            || bae_effects::LumetriCurve::from_param(param.id).is_some())
     {
-        return if curve.id() == param.id {
-            super::lumetri_curve::graph(ui, id, curve, value, label)
-        } else {
-            super::lumetri_curve::picker(ui, id, value, label)
-        };
+        return super::lumetri_curve::picker(ui, id, value, label);
     }
     match &param.kind {
         ParamKind::Slider {
