@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bae_model::{PrimPath, Stage, Time};
+use bae_model::{Keyframe, PrimPath, Stage, Time};
 use bae_motion::effect::PresetEffect;
 use bae_motion::query;
 use bae_ui::files::{OpenRequest, SaveRequest, SharedFilePicker};
@@ -190,30 +190,56 @@ pub(crate) fn effects_to_save(session: &SharedSession) -> Vec<PrimPath> {
         .collect()
 }
 
-/// The preset of `effects` with their values at comp time `t`.
+/// The preset of `effects`: each parameter's keyframes, else its value at
+/// comp time `t`. AE applies a preset's earliest keyframe at the current
+/// time and the others at their distance from it (AE 26.2), so the keys are
+/// stored from the earliest one.
 pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset {
+    let params = |e: &PrimPath| -> Vec<String> {
+        stage.prim(e).map_or_else(Vec::new, |v| {
+            v.attr_names()
+                .into_iter()
+                .filter(|a| a.starts_with("param:"))
+                .map(str::to_owned)
+                .collect()
+        })
+    };
+    // Keyframes in comp time.
+    let keys_of = |e: &PrimPath, a: &str| -> Vec<(Time, Keyframe)> {
+        query::attr_spec(stage, e, a).map_or_else(Vec::new, |s| {
+            s.keyframes
+                .iter()
+                .map(|(kt, k)| (query::to_comp_time(stage, e, *kt), k.clone()))
+                .collect()
+        })
+    };
+    let first = effects
+        .iter()
+        .flat_map(|e| params(e).into_iter().flat_map(move |a| keys_of(e, &a)))
+        .map(|(t, _)| t)
+        .min();
     let effects = effects
         .iter()
         .filter_map(|e| {
             let view = stage.prim(e)?;
             let match_name = query::static_value(&view, "match_name")
                 .and_then(|v| v.as_str().map(str::to_owned))?;
-            let values = view
-                .attr_names()
-                .into_iter()
-                .filter(|a| a.starts_with("param:"))
-                .filter_map(|a| {
-                    let key_time = query::to_key_time(stage, e, t);
-                    let v = query::sample_attr(stage, e, a, key_time)
-                        .or_else(|| query::static_value(&view, a))?;
-                    Some((a.to_owned(), v))
-                })
-                .collect();
-            Some(PresetEffect {
+            let mut preset = PresetEffect {
                 match_name,
-                values,
                 ..Default::default()
-            })
+            };
+            for a in params(e) {
+                let keys = keys_of(e, &a);
+                if let (Some(first), false) = (first, keys.is_empty()) {
+                    let keys = keys.into_iter().map(|(t, k)| (t - first, k)).collect();
+                    preset.keys.insert(a, keys);
+                } else if let Some(v) = query::sample_attr(stage, e, &a, query::to_key_time(stage, e, t))
+                    .or_else(|| query::static_value(&view, &a))
+                {
+                    preset.values.insert(a, v);
+                }
+            }
+            Some(preset)
         })
         .collect();
     Preset {

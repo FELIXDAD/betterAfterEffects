@@ -1457,3 +1457,43 @@ fn a_dropdown_control_shows_its_own_items() {
     let texts = drawn_texts(&fx, &mut timeline);
     assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
 }
+
+/// AE 26.2: a preset keeps its keyframes; applied, its earliest keyframe
+/// lands at the current time and the others keep their distance from it,
+/// across all its parameters.
+#[test]
+fn animation_presets_keep_their_keyframes_from_the_current_time() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let secs = bae_model::Time::from_seconds;
+    let key = |fx: &mut Fx, attr: &str, t: f64, v: serde_json::Value| {
+        fx.run(
+            "attr.set_at",
+            json!({"path": blur, "attr": attr, "time": secs(t), "value": v}),
+        );
+    };
+    // The stopwatch keys the value at its time.
+    for (attr, t) in [("param:0001", 1.0), ("param:0002", 1.5)] {
+        fx.run(
+            "attr.set_animated",
+            json!({"path": blur, "attr": attr, "animated": true, "time": secs(t)}),
+        );
+    }
+    key(&mut fx, "param:0001", 1.0, json!({"type": "float", "value": 10.0}));
+    key(&mut fx, "param:0001", 2.0, json!({"type": "float", "value": 20.0}));
+    key(&mut fx, "param:0002", 1.5, json!({"type": "int", "value": 2}));
+    let preset = crate::presets::preset_of(&fx.stage, std::slice::from_ref(&blur), secs(0.5));
+    let other = fx.solid();
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [other], "effects": preset.effects, "time": secs(3.0)}),
+    );
+    let applied = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let times = |attr: &str| -> Vec<f64> {
+        let spec = bae_motion::query::attr_spec(&fx.stage, &applied, attr).unwrap();
+        spec.keyframes.keys().map(|t| t.as_seconds()).collect()
+    };
+    assert_eq!(times("param:0001"), [3.0, 4.0]);
+    assert_eq!(times("param:0002"), [3.5]);
+}
