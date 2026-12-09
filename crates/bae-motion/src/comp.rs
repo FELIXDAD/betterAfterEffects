@@ -692,7 +692,7 @@ impl Command for CreateFolder {
         let parent = p.parent.unwrap_or_else(PrimPath::root);
         tx.stage().require_prim(&parent)?;
         let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-            query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Untitled"))
+            crate::names::next_numbered(tx, &parent, crate::names::localized("Untitled"))
         });
         let path = create_project_folder(tx, &parent, name, p.label)?;
         Ok(PathOutput { path })

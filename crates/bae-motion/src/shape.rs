@@ -325,7 +325,7 @@ impl Command for AddShape {
         let (group_en, path_en) = english_names(p.geometry.kind, p.bezier);
         let local = crate::names::localized;
         let group_base = names.group.as_deref().unwrap_or(local(group_en));
-        let group_name = query::next_numbered_name(tx.stage(), &contents, group_base);
+        let group_name = crate::names::next_numbered(tx, &contents, group_base);
         let group = child(
             &contents,
             &query::unique_child_name(tx.stage(), &contents, &group_name),
@@ -543,7 +543,7 @@ impl Command for AddShapeItem {
                 create(tx, &folder, PrimType::FOLDER, None)?;
             }
             let base = crate::names::localized(base_en);
-            let name = query::next_numbered_name(tx.stage(), &folder, base);
+            let name = crate::names::next_numbered(tx, &folder, base);
             let path = child(
                 &folder,
                 &query::unique_child_name(tx.stage(), &folder, &name),
@@ -800,8 +800,7 @@ impl Command for ConvertToPath {
                 .ok_or_else(|| fail("a shape needs a parent"))?;
             let index = tx.stage().children(&parent).iter().position(|c| c == item);
             crate::layer::delete_prims(tx, std::slice::from_ref(item), bae_model::Time::ZERO)?;
-            let name =
-                query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Path"));
+            let name = crate::names::next_numbered(tx, &parent, crate::names::localized("Path"));
             let path = child(
                 &parent,
                 &query::unique_child_name(tx.stage(), &parent, &name),

@@ -2922,3 +2922,39 @@ fn replace_layer_source() {
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
 }
+
+#[test]
+fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let reg = &fx.reg;
+    let run = |tx: &mut bae_model::Transaction<'_>, id: &str, params: Json| {
+        reg.get(id).unwrap().run_json(tx, params).unwrap()
+    };
+    let null = |tx: &mut bae_model::Transaction<'_>| {
+        let out = run(tx, "layer.create", json!({"comp": comp, "kind": "null"}));
+        let path = p(out["path"].as_str().unwrap());
+        (query::display_name_of(tx.stage(), &path), path)
+    };
+    let rename = |tx: &mut bae_model::Transaction<'_>, path: &PrimPath, name: &str| {
+        run(
+            tx,
+            "attr.set",
+            json!({"path": path, "attr": "name", "value": Value::String(name.into())}),
+        );
+    };
+    let (names, _) = fx
+        .stage
+        .transact(&fx.author, "nulls", |tx| {
+            let (a, _) = null(tx);
+            let (b, b_path) = null(tx);
+            rename(tx, &b_path, "Null 7");
+            let (c, c_path) = null(tx);
+            run(tx, "layer.delete", json!({"layers": [c_path]}));
+            rename(tx, &b_path, "Guide");
+            let (d, _) = null(tx);
+            Ok::<_, bae_model::CommandError>([a, b, c, d])
+        })
+        .unwrap();
+    assert_eq!(names, ["Null 1", "Null 2", "Null 8", "Null 2"]);
+}

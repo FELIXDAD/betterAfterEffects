@@ -405,7 +405,7 @@ impl Command for GroupShapes {
             [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]
         });
         crate::layer::delete_prims(tx, &items, Time::ZERO)?;
-        let name = query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Group"));
+        let name = crate::names::next_numbered(tx, &parent, crate::names::localized("Group"));
         let group = child(
             &parent,
             &query::unique_child_name(tx.stage(), &parent, &name),
