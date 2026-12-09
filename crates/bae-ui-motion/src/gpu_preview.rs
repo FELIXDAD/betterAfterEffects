@@ -96,6 +96,9 @@ pub(super) struct RenderEngine {
     pub(super) render_time: Option<std::time::Duration>,
     /// The display transform set on the renderer (its key).
     color: u64,
+    /// The comp times rendered after this frame, in order (RAM preview,
+    /// idle caching): effects may start on them now.
+    pub(super) ahead: Vec<Time>,
 }
 
 impl RenderEngine {
@@ -113,6 +116,7 @@ impl RenderEngine {
             layer_times: None,
             render_time: None,
             color: 0,
+            ahead: Vec::new(),
         }
     }
 
@@ -182,6 +186,7 @@ impl RenderEngine {
                 stage,
                 evaluator: &mut self.anim,
             },
+            ahead: &self.ahead,
         };
         let (frame, target) = if display == bae_render::Display::default() && sampled.is_none() {
             // The frame and its 8-bit conversion in one GPU submission.
@@ -221,6 +226,9 @@ impl RenderEngine {
 struct SampledFrames<'a> {
     inner: bae_render::eval::EvaluatorFrames<'a>,
     sampled: bool,
+    /// Times rendered next: frames read there ahead of time do not make
+    /// this frame depend on them.
+    ahead: &'a [Time],
 }
 
 impl bae_render::graph::CompFrames for SampledFrames<'_> {
@@ -251,8 +259,11 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
         path: &bae_model::PrimPath,
         t: Time,
     ) -> Result<Option<bae_render::RenderComp>, bae_render::RenderError> {
-        self.sampled = true;
+        self.sampled |= !self.ahead.contains(&t);
         self.inner.comp_at(path, t)
+    }
+    fn next_times(&self) -> &[Time] {
+        self.ahead
     }
 }
 

@@ -119,8 +119,9 @@ pub struct LayerInfo {
     /// The background colour of its comp (RGB, 0–1).
     pub comp_background: [f64; 3],
     /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
-    /// `A_Matrix4`: row vectors, the translation in the last row.
-    pub to_world: [[f64; 4]; 4],
+    /// `A_Matrix4`: row vectors, the translation in the last row. `None`
+    /// for frames rendered ahead, whose layer is not placed yet.
+    pub to_world: Option<[[f64; 4]; 4]>,
     /// What it holds.
     pub kind: LayerKind,
     /// AE's layer id: the same for the layer in every frame, different for
