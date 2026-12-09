@@ -141,7 +141,11 @@ fn scripts_save_frames_sample_past_the_layer_and_quit() {
     desktop.use_gpu(&gpu);
     let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let asked = quit.clone();
-    desktop.use_quit(move || asked.store(true, std::sync::atomic::Ordering::Relaxed));
+    desktop.use_actions(move |inv| {
+        if inv.id == bae_ui::action::ids::QUIT {
+            asked.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
     let png = dir.path().join("frame.png");
     run(
         &mut h,
@@ -163,6 +167,69 @@ fn scripts_save_frames_sample_past_the_layer_and_quit() {
     assert_eq!((w, hgt), (100, 100));
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
     assert!(quit.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// FMT's shape merge: `executeCommand` Copy and Paste of selected shape
+/// groups inside the run (the result read at once); a shape layer's pixels
+/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` then `app.quit()`
+/// run in that order after the script.
+#[test]
+fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let posted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = posted.clone();
+    desktop.use_actions(move |inv| log.lock().unwrap().push((inv.id, inv.params)));
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 200, 200, 1, 2, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+        var b = root.addProperty("ADBE Vector Group");
+        a.selected = true;
+        app.executeCommand(app.findMenuCommandId("Copy"));
+        a.selected = false;
+        b.selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (root.numProperties !== 3) throw Error("groups after Paste: " + root.numProperties);
+        // Shape contents paste above the selected group (AE).
+        if (root.property(2).property("ADBE Vectors Group").numProperties !== 2) throw Error("pasted group is empty");
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'thisComp.layer(2).sampleImage([0, 0], [5, 5])[3] > 0.9 ? "shape" : "none"';
+        var got = doc.valueAtTime(0, false);
+        if (got.text !== "shape") throw Error("sampled " + got.text);
+        if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);
+        app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+        app.quit();
+        "#,
+    );
+    assert_eq!(
+        *posted.lock().unwrap(),
+        vec![
+            (
+                bae_ui::action::ids::CLOSE_PROJECT.to_owned(),
+                json!({"changes": "discard"})
+            ),
+            (
+                bae_ui::action::ids::QUIT.to_owned(),
+                serde_json::Value::Null
+            ),
+        ]
+    );
 }
 
 #[test]

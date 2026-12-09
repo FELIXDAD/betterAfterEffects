@@ -689,6 +689,14 @@
     get parentProperty() { return this._parent; },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.INDEXED_GROUP; },
+    // Shape items, masks, effects, text animators and selectors (AE selects
+    // them in the Timeline; Copy and Paste work on them).
+    get selected() {
+      return this._path !== undefined && H("context").selectedGroups.indexOf(this._path) >= 0;
+    },
+    set selected(v) {
+      if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
+    },
     get numProperties() { return this._children().length; },
     property: function (which) {
       var list = this._children();
@@ -1334,6 +1342,14 @@
     get linearizeWorkingSpace() { return H("projectSettings").linearizeWorkingSpace; },
     set linearizeWorkingSpace(v) { H("setProjectSettings", { linearizeWorkingSpace: !!v }); },
     importFile: function () { unsupported("Project.importFile"); },
+    // AE: the project closes after the script (an empty untitled one stays);
+    // CloseOptions say what happens to unsaved changes.
+    close: function (options) {
+      var changes = { 1212: "discard", 1213: "ask", 1214: "save" }[options];
+      if (!changes) throw new Error("After Effects error: Unable to call \u201cclose\u201d because of parameter 1. The enum is of the incorrect type.");
+      H("application", { op: "closeProject", args: { changes: changes } });
+      return true;
+    },
     save: function () { unsupported("Project.save"); },
   };
   Object.setPrototypeOf(project, Project.prototype);
@@ -1400,6 +1416,7 @@
   g.ParagraphJustification = Object.freeze({ MULTIPLE_JUSTIFICATIONS: 7412, LEFT_JUSTIFY: 7413, RIGHT_JUSTIFY: 7414, CENTER_JUSTIFY: 7415, FULL_JUSTIFY_LASTLINE_LEFT: 7416, FULL_JUSTIFY_LASTLINE_RIGHT: 7417, FULL_JUSTIFY_LASTLINE_CENTER: 7418, FULL_JUSTIFY_LASTLINE_FULL: 7419 });
   // Measured in AE 26.2.
   g.ParagraphDirection = Object.freeze({ DIRECTION_LEFT_TO_RIGHT: 10212, DIRECTION_RIGHT_TO_LEFT: 10213 });
+  g.AutoKernType = Object.freeze({ NO_AUTO_KERN: 11412, METRIC_KERN: 11413, OPTICAL_KERN: 11414 });
   g.LineJoinType = Object.freeze({ LINE_JOIN_MITER: 11812, LINE_JOIN_ROUND: 11813, LINE_JOIN_BEVEL: 11814 });
   g.BaselineDirection = Object.freeze({ BASELINE_WITH_STREAM: 11612, BASELINE_VERTICAL_ROTATED: 11613, BASELINE_VERTICAL_CROSS_STREAM: 11614 });
   g.FontBaselineOption = Object.freeze({ FONT_NORMAL_BASELINE: 11212, FONT_FAUXED_SUPERSCRIPT: 11213, FONT_FAUXED_SUBSCRIPT: 11214 });

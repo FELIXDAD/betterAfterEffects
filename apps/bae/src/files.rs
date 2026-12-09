@@ -421,9 +421,21 @@ pub fn run(
                     )),
                 }
             }
-            // AE: Close Project leaves an empty untitled project.
-            if !confirm_discard(doc, dialogs) {
-                return Some(FileOutcome::Cancelled);
+            // AE: Close Project leaves an empty untitled project. A script's
+            // `project.close(CloseOptions…)` discards or saves without asking.
+            match inv.params.get("changes").and_then(|c| c.as_str()) {
+                Some("discard") => {}
+                Some("save") if doc.is_dirty() => {
+                    if !matches!(save(doc, dialogs), FileOutcome::Saved) {
+                        return Some(FileOutcome::Cancelled);
+                    }
+                }
+                Some("save") => {}
+                _ => {
+                    if !confirm_discard(doc, dialogs) {
+                        return Some(FileOutcome::Cancelled);
+                    }
+                }
             }
             doc.new_project();
             FileOutcome::Replaced

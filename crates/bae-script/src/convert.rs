@@ -38,6 +38,8 @@ pub fn to_js(v: &Value) -> Json {
             "applyStroke": d.style.stroke_color.is_some(),
             "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
             "lineJoinType": LINE_JOINS.iter().find(|(v, _)| *v == d.style.line_join).map(|(_, n)| *n),
+            // BAE kerns with the font's pairs (AutoKernType.METRIC_KERN).
+            "autoKernType": METRIC_KERN,
         }),
         Value::Bytes(_) => Json::Null,
     }
@@ -49,6 +51,7 @@ const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
     (BaselineDirection::UprightRoman, 11613),
     (BaselineDirection::TateChuYoko, 11614),
 ];
+const METRIC_KERN: u32 = 11413;
 const LINE_JOINS: [(TextJoin, u32); 3] = [
     (TextJoin::Miter, 11812),
     (TextJoin::Round, 11813),
@@ -134,6 +137,15 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
             match js {
                 Json::String(s) => doc.set_text(s),
                 Json::Object(o) => {
+                    if o.get("autoKernType")
+                        .and_then(Json::as_f64)
+                        .is_some_and(|k| k != f64::from(METRIC_KERN))
+                    {
+                        return Err(
+                            "BAE kerns text with the font's kerning pairs only (AutoKernType.METRIC_KERN)"
+                                .into(),
+                        );
+                    }
                     if let Some(t) = o.get("text").and_then(Json::as_str) {
                         doc.set_text(t);
                     }

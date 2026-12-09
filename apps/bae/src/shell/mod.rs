@@ -860,11 +860,11 @@ impl Shell {
                 .resource::<bae_ui_motion::script_services::Desktop>()
             {
                 desktop.use_file_picker(&picker);
-                // `app.quit()`: Quit as from the menu, unsaved changes asked about.
+                // Scripts' `app.quit()`, `project.close()` and a session's menu
+                // commands: run after the script, as from the menu.
                 let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_quit(move || {
-                    let quit = Invocation::new(bae_ui::action::ids::QUIT);
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(quit));
+                desktop.use_actions(move |inv| {
+                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
                 });
             }
             self.app.insert_resource(picker);

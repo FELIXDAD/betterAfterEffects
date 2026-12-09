@@ -29,6 +29,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     /// `prop.selected = …` and `setSelectedAtKey` change them for the rest
     /// of the run.
     pub selected_props: Vec<(PrimPath, String)>,
+    /// Layer contents selected (`group.selected = …`).
+    pub selected_groups: Vec<PrimPath>,
     pub selected_keys: Vec<bae_motion::keys::KeyRef>,
     /// The run changed the selection: the view gets it when the run ends.
     pub selection_changed: bool,
@@ -474,6 +476,102 @@ impl RunState<'_, '_, '_> {
         p.default
             .clone()
             .or_else(|| p.kind.value_type().and_then(zero_of))
+    }
+
+    /// Edit ▸ Copy, Cut, Paste or Duplicate on the run's selection (layer
+    /// contents, else layers) through the app's clipboard; `false` for
+    /// another action.
+    fn edit_command(&mut self, action: &str) -> R {
+        let Some(view) = self.env.view else {
+            return Ok(json!(false));
+        };
+        let stage = self.tx.stage();
+        let groups: Vec<PrimPath> = self
+            .selected_groups
+            .iter()
+            .filter(|g| stage.has_prim(g))
+            .cloned()
+            .collect();
+        let layers: Vec<PrimPath> = self
+            .selected
+            .iter()
+            .filter(|l| stage.has_prim(l))
+            .cloned()
+            .collect();
+        match action {
+            "edit.copy" | "edit.cut" => {
+                let clipboard = if !groups.is_empty() {
+                    crate::ScriptClipboard::Content(bae_motion::copy_content(stage, &groups))
+                } else if !layers.is_empty() {
+                    crate::ScriptClipboard::Layers(bae_motion::copy_layers(stage, &layers))
+                } else {
+                    return Ok(json!(true));
+                };
+                view.set_clipboard(clipboard);
+                if action == "edit.cut" {
+                    if groups.is_empty() {
+                        self.invoke("layer.delete", json!({"layers": layers}))?;
+                    } else {
+                        self.invoke("content.delete", json!({"prims": groups}))?;
+                    }
+                }
+            }
+            "edit.paste" => match view.clipboard() {
+                crate::ScriptClipboard::Content(items) => {
+                    let targets: Vec<(PrimPath, Option<PrimPath>)> = match groups.last() {
+                        Some(g) => g
+                            .parent()
+                            .map(|p| vec![(p, Some(g.clone()))])
+                            .unwrap_or_default(),
+                        None => layers
+                            .iter()
+                            .filter_map(|l| {
+                                bae_motion::content::content_container(stage, l, &items[0].path)
+                            })
+                            .map(|c| (c, None))
+                            .collect(),
+                    };
+                    let mut pasted = Vec::new();
+                    for (parent, at) in targets {
+                        let out = self.invoke(
+                            "content.paste",
+                            json!({"parent": parent, "items": items, "at": at}),
+                        )?;
+                        pasted.extend(
+                            serde_json::from_value::<Vec<PrimPath>>(out["prims"].clone())
+                                .map_err(|e| e.to_string())?,
+                        );
+                    }
+                    // AE selects what it pasted.
+                    self.selected_groups = pasted;
+                    self.selection_changed = true;
+                    self.generation += 1;
+                }
+                crate::ScriptClipboard::Layers(copied) => {
+                    let comp = self
+                        .opened
+                        .clone()
+                        .or_else(|| self.env.active_comp.clone())
+                        .ok_or("Paste needs an active composition")?;
+                    let out =
+                        self.invoke("layer.paste", json!({"comp": comp, "layers": copied}))?;
+                    self.selected =
+                        serde_json::from_value(out["paths"].clone()).map_err(|e| e.to_string())?;
+                    self.selection_changed = true;
+                    self.generation += 1;
+                }
+                crate::ScriptClipboard::Empty => {}
+            },
+            "motion.duplicate" => {
+                if groups.is_empty() {
+                    self.invoke("layer.duplicate", json!({"layers": layers}))?;
+                } else {
+                    self.invoke("content.duplicate", json!({"prims": groups}))?;
+                }
+            }
+            _ => return Ok(json!(false)),
+        }
+        Ok(json!(true))
     }
 
     /// The value of `attr` at comp time `t` with its expression. The layers
@@ -1055,10 +1153,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "desktopDialog" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            if !matches!(op.as_str(), "folder" | "pickFile") {
-                return Err(format!("{op} is not a file dialog"));
+            match op.as_str() {
+                "folder" | "pickFile" => desktop.call(s.stage(), &op, &args["args"]),
+                // Menu commands, Save and Render need the app's window: they
+                // run right after this run of the session.
+                "menu" | "save" | "render" => desktop.call(
+                    s.stage(),
+                    "post",
+                    &json!({"op": op, "args": args["args"].clone()}),
+                ),
+                _ => Err(format!("{op} is not available in a script session")),
             }
-            desktop.call(s.stage(), &op, &args["args"])
         }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
@@ -1079,6 +1184,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "selectedProps": s.selected_props.iter().map(|(p, a)| json!([p, a])).collect::<Vec<_>>(),
+            "selectedGroups": s.selected_groups.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
         })),
@@ -1221,6 +1327,26 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 s.selected_props.push((p, attr));
             }
             Ok(Json::Null)
+        }
+        "selectGroup" => {
+            let p = path(args, "path")?;
+            s.generation += 1;
+            s.selection_changed = true;
+            s.selected_groups.retain(|q| *q != p);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_groups.push(p);
+            }
+            Ok(Json::Null)
+        }
+        // `app.executeCommand(id)`: Edit's Copy, Cut, Paste and Duplicate run
+        // here, in the run's transaction (a CEP session's too), so the script
+        // reads the result at once; `false` for every other command.
+        "scriptCommand" => {
+            let Some(desktop) = s.application else {
+                return Ok(json!(false));
+            };
+            let item = desktop.call(s.stage(), "menuItem", args)?;
+            s.edit_command(item["action"].as_str().unwrap_or_default())
         }
         "selectKey" => {
             let (p, attr, time) = s.key_at(args)?;

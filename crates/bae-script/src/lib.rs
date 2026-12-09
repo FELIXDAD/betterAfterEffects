@@ -135,6 +135,9 @@ pub enum ProjectAccess {
 pub struct ScriptSelection {
     pub comp: Option<PrimPath>,
     pub layers: Vec<PrimPath>,
+    /// Layer contents selected in the Timeline (shape items, masks, effects,
+    /// text animators and selectors).
+    pub groups: Vec<PrimPath>,
     /// Properties selected in the Timeline (`path`, `attr`).
     pub props: Vec<(PrimPath, String)>,
     pub keys: Vec<bae_motion::keys::KeyRef>,
@@ -153,6 +156,19 @@ pub trait ScriptView: std::fmt::Debug + Send + Sync {
     /// `setSelectedAtKey`): the Timeline shows it, as in AE, and the next
     /// run (a CEP panel's next evalScript) reads it.
     fn set_selection(&self, selection: ScriptSelection);
+    /// The app's clipboard of layers and layer contents (Edit ▸ Copy):
+    /// `app.executeCommand` copies and pastes through it, as the menu does.
+    fn clipboard(&self) -> ScriptClipboard;
+    fn set_clipboard(&self, clipboard: ScriptClipboard);
+}
+
+/// What Edit ▸ Copy put on the app's clipboard, as scripts paste it.
+#[derive(Clone, Debug, Default)]
+pub enum ScriptClipboard {
+    #[default]
+    Empty,
+    Content(Vec<bae_motion::CopiedContent>),
+    Layers(Vec<bae_motion::CopiedLayer>),
 }
 
 /// Desktop services available to user-run JSX files, including the live queue
@@ -225,6 +241,7 @@ fn new_state<'a, 'e, 't>(
         application: None,
         selected: env.selected_layers.clone(),
         selected_props: Vec::new(),
+        selected_groups: Vec::new(),
         selected_keys: Vec::new(),
         selection_changed: false,
         effect_defs: None,
@@ -441,6 +458,7 @@ impl bae_model::Command for RunScript {
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
         if same_comp {
             state.selected_props = selection.props;
+            state.selected_groups = selection.groups;
             state.selected_keys = selection.keys;
         }
         state.application = self.application.as_deref();
@@ -472,6 +490,7 @@ impl bae_model::Command for RunScript {
                 comp: state.opened.clone().or(env.active_comp.clone()),
                 layers: state.selected,
                 props: state.selected_props,
+                groups: state.selected_groups,
                 keys: state.selected_keys,
                 time: env.time,
             });
