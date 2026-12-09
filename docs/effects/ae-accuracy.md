@@ -36,13 +36,13 @@
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
 | 11 | Lumetri Color | `ADBE Lumetri` | — | 最大差 65 | 曲线、色轮的计算；参数格式和 K 做的效果控件曲线编辑器一致 |
 | 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
-| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 最大差 45 | 修 |
-| 14 | Change Color | `ADBE Change Color` | 174 (6) | 最大差 255 | 修 |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
+| 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
 | 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
 | 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
-| 17 | Fill | `ADBE Fill` | 118 (22) | 最大差 4 | 修 |
+| 17 | Fill | `ADBE Fill` | 118 (22) | 9 组：只有单向羽化最大差 3，其余一致 | — |
 | 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
-| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 最大差 9 | 修 |
+| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 新版是每通道的色调曲线，和图像无关；先亮度后对比度；亮度每遍最多 100（150 = 先 100 再 50），负亮度是正亮度曲线的反函数。不是自然样条，改用 AE 实测曲线（亮度 0–100、对比度 −50–100，每 10 一条，中间插值）：78 组设置都在 0.8/255 内，原来的两组 5/8 → 1。旧版本来一致 | — |
 | 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 3 组一致 | — |
 | 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 最大差 6 | 修 |
 | 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 最大差 8 | 修 |
@@ -156,7 +156,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Auto Contrast | `ADBE AutoContrast` | Rust | 有对照 9 组，最大差 27 / 平均差 18.63（有偏差） |
 | Auto Levels | `ADBE AutoLevels` | Rust | 有对照 10 组，最大差 41 / 平均差 26.21（有偏差） |
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
-| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 3 组，最大差 9 / 平均差 5.04（有偏差） |
+| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
 | CC Color Neutralizer | `CS Color Neutralizer` | 声明式（逐像素） | 有实现，没对照 |
 | CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 有实现，没对照 |
