@@ -834,6 +834,16 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         return Err("this plugin has no project access".into());
     }
     match method {
+        // The system's file and folder dialogs from a session (`__uiWait`
+        // has no ScriptUI there).
+        "desktopDialog" => {
+            let desktop = s.application.ok_or("application services are unavailable for this script")?;
+            let op = string(args, "op")?;
+            if !matches!(op.as_str(), "folder" | "pickFile") {
+                return Err(format!("{op} is not a file dialog"));
+            }
+            desktop.call(s.stage(), &op, &args["args"])
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
