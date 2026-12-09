@@ -1785,4 +1785,20 @@ fn a_preset_with_no_layer_selected_goes_on_a_new_solid() {
     assert_eq!(bae_motion::effect::effects_of(&fx.stage, &new).len(), 1);
     session.lock().sync(&fx.stage);
     assert_eq!(session.lock().selected_layers, [new]);
+    // A preset with text properties goes on a new text layer instead (AE).
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [], "effects": [recipe.build()],
+               "new_layer": {"comp": comp, "name": "Typewriter", "text": true}}),
+    );
+    let text_fx = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let text = bae_motion::effect::layer_of_effect(&text_fx).unwrap();
+    assert_eq!(
+        bae_motion::query::layer_kind(&fx.stage, &text).as_deref(),
+        Some("text")
+    );
+    assert_eq!(
+        bae_motion::query::display_name_of(&fx.stage, &text),
+        "Typewriter"
+    );
 }
