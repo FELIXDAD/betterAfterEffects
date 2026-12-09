@@ -6,9 +6,13 @@
 // guide's object and method names; no Adobe code.
 (function (g) {
   "use strict";
-  var H = function (method, args) {
-    return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
-  };
+  // The native engine passes values as they are (`__hostValue`); QuickJS
+  // through JSON text.
+  var H = typeof __hostValue === "function"
+    ? function (method, args) { return __hostValue(method, args === undefined ? null : args); }
+    : function (method, args) {
+      return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
+    };
   var version = -1, snapshot;
   function reads() {
     var current = __generation();
@@ -26,7 +30,8 @@
     var cache = reads();
     if (!cache.project) {
       cache.project = H("items");
-      for (var row of cache.project) {
+      for (var r = 0; r < cache.project.length; r++) {
+        var row = cache.project[r];
         cache.itemRows.set(row.path, row);
         var parent = row.parent || "/";
         if (!cache.folders.has(parent)) cache.folders.set(parent, []);
@@ -149,16 +154,10 @@
   var collection = function (list, make, extra) {
     var base = { get length() { return list().length; } };
     for (var k in extra) Object.defineProperty(base, k, Object.getOwnPropertyDescriptor(extra, k));
-    return new Proxy(base, {
-      get: function (t, key) {
-        if (typeof key === "string" && /^[0-9]+$/.test(key)) {
-          var items = list();
-          var i = Number(key);
-          if (i < 1 || i > items.length) return undefined;
-          return make(items[i - 1]);
-        }
-        return t[key];
-      },
+    return __lib.indexed(base, function (i) {
+      var items = list();
+      if (i < 1 || i > items.length) return undefined;
+      return make(items[i - 1]);
     });
   };
 
@@ -803,9 +802,43 @@
   g.MarkerValue = MarkerValue;
   g.KeyframeEase = KeyframeEase;
   g.Shape = Shape;
-  g.PropertyType = Object.freeze({ PROPERTY: 6212, INDEXED_GROUP: 6213, NAMED_GROUP: 6214 });
+  // AE's enumerations and their values (as AE 26 reports them).
+  g.PropertyType = Object.freeze({ PROPERTY: 6212, NAMED_GROUP: 6213, INDEXED_GROUP: 6214 });
+  g.PropertyValueType = Object.freeze({ NO_VALUE: 6412, ThreeD_SPATIAL: 6413, ThreeD: 6414, TwoD_SPATIAL: 6415, TwoD: 6416, OneD: 6417, COLOR: 6418, CUSTOM_VALUE: 6419, MARKER: 6420, LAYER_INDEX: 6421, MASK_INDEX: 6422, SHAPE: 6423, TEXT_DOCUMENT: 6424 });
+  g.MaskMode = Object.freeze({ NONE: 6812, ADD: 6813, SUBTRACT: 6814, INTERSECT: 6815, LIGHTEN: 6816, DARKEN: 6817, DIFFERENCE: 6818 });
+  g.MaskMotionBlur = Object.freeze({ SAME_AS_LAYER: 7012, ON: 7013, OFF: 7014 });
+  g.MaskFeatherFalloff = Object.freeze({ FFO_SMOOTH: 7212, FFO_LINEAR: 7213 });
+  g.TrackMatteType = Object.freeze({ NO_TRACK_MATTE: 5012, ALPHA: 5013, ALPHA_INVERTED: 5014, LUMA: 5015, LUMA_INVERTED: 5016 });
+  g.LayerQuality = Object.freeze({ WIREFRAME: 4612, DRAFT: 4613, BEST: 4614 });
+  g.LayerSamplingQuality = Object.freeze({ BILINEAR: 4812, BICUBIC: 4813 });
+  g.AutoOrientType = Object.freeze({ NO_AUTO_ORIENT: 4212, ALONG_PATH: 4213, CAMERA_OR_POINT_OF_INTEREST: 4214, CHARACTERS_TOWARD_CAMERA: 4215 });
+  g.LightType = Object.freeze({ PARALLEL: 4412, SPOT: 4413, POINT: 4414, AMBIENT: 4415 });
+  g.FrameBlendingType = Object.freeze({ NO_FRAME_BLEND: 4012, FRAME_MIX: 4013, PIXEL_MOTION: 4014 });
+  g.TimeDisplayType = Object.freeze({ TIMECODE: 2012, FRAMES: 2013 });
+  g.FramesCountType = Object.freeze({ FC_START_0: 2612, FC_START_1: 2613, FC_TIMECODE_CONVERSION: 2614 });
+  g.FeetFramesFilmType = Object.freeze({ MM16: 2412, MM35: 2413 });
+  g.FootageTimecodeDisplayStartType = Object.freeze({ FTCS_USE_SOURCE_MEDIA: 2212, FTCS_START_0: 2213 });
+  g.CloseOptions = Object.freeze({ DO_NOT_SAVE_CHANGES: 1212, PROMPT_TO_SAVE_CHANGES: 1213, SAVE_CHANGES: 1214 });
+  g.ParagraphJustification = Object.freeze({ MULTIPLE_JUSTIFICATIONS: 7412, LEFT_JUSTIFY: 7413, RIGHT_JUSTIFY: 7414, CENTER_JUSTIFY: 7415, FULL_JUSTIFY_LASTLINE_LEFT: 7416, FULL_JUSTIFY_LASTLINE_RIGHT: 7417, FULL_JUSTIFY_LASTLINE_CENTER: 7418, FULL_JUSTIFY_LASTLINE_FULL: 7419 });
+  g.AlphaMode = Object.freeze({ STRAIGHT: 5412, IGNORE: 5413, PREMULTIPLIED: 5414 });
+  g.FieldSeparationType = Object.freeze({ UPPER_FIELD_FIRST: 5612, OFF: 5613, LOWER_FIELD_FIRST: 5614 });
+  g.PulldownPhase = Object.freeze({ WSSWW: 5812, OFF: 5813, SSWWW: 5814, SWWWS: 5815, WWWSS: 5816, WWSSW: 5817, WWWSW_24P_ADVANCE: 5818, WWSWW_24P_ADVANCE: 5819, WSWWW_24P_ADVANCE: 5820, SWWWW_24P_ADVANCE: 5821, WWWWS_24P_ADVANCE: 5822 });
+  g.PulldownMethod = Object.freeze({ PULLDOWN_3_2: 6012, ADVANCE_24P: 6013 });
+  g.PostRenderAction = Object.freeze({ NONE: 3612, IMPORT: 3613, IMPORT_AND_REPLACE_USAGE: 3614, SET_PROXY: 3615 });
+  g.RQItemStatus = Object.freeze({ WILL_CONTINUE: 3012, NEEDS_OUTPUT: 3013, UNQUEUED: 3014, QUEUED: 3015, RENDERING: 3016, USER_STOPPED: 3017, ERR_STOPPED: 3018, DONE: 3019 });
+  g.LogType = Object.freeze({ ERRORS_ONLY: 3212, ERRORS_AND_SETTINGS: 3213, ERRORS_AND_PER_FRAME_INFO: 3214 });
+  g.GetSettingsFormat = Object.freeze({ SPEC: 3412, NUMBER: 3413, NUMBER_SETTABLE: 3414, STRING: 3415, STRING_SETTABLE: 3416 });
+  g.ImportAsType = Object.freeze({ COMP_CROPPED_LAYERS: 3812, FOOTAGE: 3813, COMP: 3814, PROJECT: 3815 });
+  g.ChannelType = Object.freeze({ CHANNEL_RGB: 7812, CHANNEL_RED: 7813, CHANNEL_GREEN: 7814, CHANNEL_BLUE: 7815, CHANNEL_ALPHA: 7816, CHANNEL_RED_COLORIZE: 7817, CHANNEL_GREEN_COLORIZE: 7818, CHANNEL_BLUE_COLORIZE: 7819, CHANNEL_RGB_STRAIGHT: 7820, CHANNEL_ALPHA_OVERLAY: 7821, CHANNEL_ALPHA_BOUNDARY: 7822 });
+  g.FastPreviewType = Object.freeze({ FP_OFF: 8012, FP_ADAPTIVE_RESOLUTION: 8013, FP_DRAFT: 8014, FP_FAST_DRAFT: 8015, FP_WIREFRAME: 8016 });
+  g.GpuAccelType = Object.freeze({ OPENCL: 1812, CUDA: 1813, METAL: 1814, VULKAN: 1815, SOFTWARE: 1816 });
+  g.ViewerType = Object.freeze({ VIEWER_COMPOSITION: 7612, VIEWER_LAYER: 7613, VIEWER_FOOTAGE: 7614 });
+  g.PurgeTarget = Object.freeze({ ALL_CACHES: 1412, UNDO_CACHES: 1413, SNAPSHOT_CACHES: 1414, IMAGE_CACHES: 1415 });
+  g.Language = Object.freeze({ ENGLISH: 1612, JAPANESE: 1613, GERMAN: 1614, FRENCH: 1615, ITALIAN: 1616, SPANISH: 1617, KOREAN: 1618, CHINESE: 1619, RUSSIAN: 1620, PORTUGUESE: 1621 });
+  g.ResolveType = Object.freeze({ ACCEPT_THEIRS: 8612, ACCEPT_THEIRS_AND_COPY: 8613, ACCEPT_YOURS: 8614 });
   var modes = {};
-  for (var mode of H("blendModes")) modes[mode.toUpperCase()] = mode;
+  var names = H("blendModes");
+  for (var m = 0; m < names.length; m++) modes[names[m].toUpperCase()] = names[m];
   modes.SILHOUETE_ALPHA = modes.SILHOUETTE_ALPHA;
   g.BlendingMode = Object.freeze(modes);
   g.KeyframeInterpolationType = KeyframeInterpolationType;
@@ -829,7 +862,8 @@
   g.prompt = function (msg, def) { return def === undefined ? null : def; };
   var log = function () { H("log", { text: text(arguments) }); };
   g.console = { log: log, info: log, warn: log, error: log, debug: log };
-  g.$ = {
+  // The native engine has its own `$`, AE's.
+  if (typeof $ === "undefined") g.$ = {
     writeln: log,
     write: log,
     sleep: function () {},
@@ -870,9 +904,3 @@
     },
   };
 })(globalThis);
-
-export const {
-  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,
-  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup, MaskPropertyGroup,
-  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,
-} = globalThis;

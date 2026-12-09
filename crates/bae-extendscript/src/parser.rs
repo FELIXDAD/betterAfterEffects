@@ -33,11 +33,18 @@ type R<T> = Result<T, SyntaxError>;
 
 /// Parses a whole script.
 pub fn parse(src: &str) -> R<Script> {
-    crate::with_stack(|| parse_here(src))
+    crate::with_stack(|| parse_here(src, false))
 }
 
-fn parse_here(src: &str) -> R<Script> {
+/// Parses BAE's own host code: also getters and setters in object
+/// literals.
+pub fn parse_host(src: &str) -> R<Script> {
+    crate::with_stack(|| parse_here(src, true))
+}
+
+fn parse_here(src: &str, host: bool) -> R<Script> {
     let mut p = Parser::new(src)?;
+    p.host = host;
     let mut body = Vec::new();
     while p.cur.tok != Tok::Eof {
         body.push(p.statement()?);
@@ -46,6 +53,7 @@ fn parse_here(src: &str) -> R<Script> {
         body,
         directives: std::mem::take(&mut p.lx.directives),
         source: Some(Arc::from(src)),
+        host,
     })
 }
 
@@ -56,13 +64,20 @@ struct Parser<'s> {
     lx: Lexer<'s>,
     cur: Token,
     depth: u32,
+    /// Host code ([`parse_host`]).
+    host: bool,
 }
 
 impl<'s> Parser<'s> {
     fn new(src: &'s str) -> R<Self> {
         let mut lx = Lexer::new(src);
         let cur = lx.next()?;
-        Ok(Self { lx, cur, depth: 0 })
+        Ok(Self {
+            lx,
+            cur,
+            depth: 0,
+            host: false,
+        })
     }
 
     fn advance(&mut self) -> R<Token> {
@@ -848,9 +863,25 @@ impl<'s> Parser<'s> {
                 Tok::Number(n) => js_str(&number_key(*n)),
                 _ => return self.error("Expected: property name"),
             };
-            self.advance()?;
-            self.expect(":")?;
-            props.push((key, self.assignment(false)?));
+            let token = self.advance()?;
+            let accessor = matches!(&token.tok, Tok::Ident(n) if self.host && (&**n == "get" || &**n == "set"))
+                && !self.is(":");
+            if accessor {
+                let name: JsStr = match &self.cur.tok {
+                    Tok::Ident(n) => js_str(n),
+                    Tok::Keyword(k) => js_str(k),
+                    Tok::String(s) => s.clone(),
+                    Tok::Number(n) => js_str(&number_key(*n)),
+                    _ => return self.error("Expected: property name"),
+                };
+                self.advance()?;
+                let function = self.function(None, token.line, token.start)?;
+                let setter = matches!(&token.tok, Tok::Ident(n) if &**n == "set");
+                props.push((name, Expr::Accessor { setter, function }));
+            } else {
+                self.expect(":")?;
+                props.push((key, self.assignment(false)?));
+            }
             if !self.is("}") {
                 self.expect(",")?;
             }
