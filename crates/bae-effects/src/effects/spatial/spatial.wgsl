@@ -217,10 +217,14 @@ fn glow_extract(@builtin(global_invocation_id) id:vec3<u32>) {
     let signal = select(straight(c),vec3<f32>(c.a),alpha_channel);
     let threshold = f.arg[0].y;
     // AE's radius-zero ramp opens 16 code values either side of the
-    // threshold (the transition narrows at the ends of the 8-bit range).
+    // threshold (the transition narrows at the ends of the 8-bit range). In
+    // 32 bpc a colour glow is not capped at 1: white over a 60 % threshold
+    // glows 3.69 times as bright (AE 26.2); an alpha glow is.
     let low = max(0.0, threshold - 16.0/255.0);
     let high = min(1.0, threshold + 16.0/255.0);
-    let bright = saturate((signal - low)/(high-low));
+    let ramp = (signal - low)/(high-low);
+    let uncapped = f.arg[2].z == 1.0 && !alpha_channel;
+    let bright = select(saturate(ramp), max(ramp, vec3<f32>(0.0)), uncapped);
     let a = select(c.a, 1.0, alpha_channel);
     store(p,vec4<f32>(bright*a,select(c.a,bright.r,alpha_channel)));
 }

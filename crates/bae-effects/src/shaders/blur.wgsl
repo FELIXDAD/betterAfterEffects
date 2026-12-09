@@ -64,7 +64,13 @@ fn load_src(p: vec2<i32>) -> vec4<f32> {
 }
 
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
-    textureStore(dst, p - u.dst_origin, regamma(c, u.store_gamma));
+    // In linear light AE stops the kernel's negative lobe at black (ringing
+    // next to hard edges stays 0 in 32 bpc, AE 26.2).
+    var v = c;
+    if (u.store_gamma != 1.0) {
+        v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
+    }
+    textureStore(dst, p - u.dst_origin, regamma(v, u.store_gamma));
 }
 
 fn axis_step() -> vec2<i32> {
