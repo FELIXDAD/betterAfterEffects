@@ -1102,3 +1102,24 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
         ]))
     );
 }
+
+/// AE scripts set any `autoKernType`: None turns kerning off, Optical is
+/// kept (laid out as Metrics for now).
+#[test]
+fn auto_kern_types_are_kept() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var p = c.layers.addText("AV").property("ADBE Text Properties").property("ADBE Text Document");
+        var read = [p.value.autoKernType];
+        var kinds = [AutoKernType.NO_AUTO_KERN, AutoKernType.OPTICAL_KERN];
+        for (var i = 0; i < kinds.length; i++) {
+            var d = p.value;
+            d.autoKernType = kinds[i];
+            p.setValue(d);
+            read.push(p.value.autoKernType);
+        }
+        read
+    "#);
+    assert_eq!(out, norm(json!([11413, 11412, 11414])));
+}

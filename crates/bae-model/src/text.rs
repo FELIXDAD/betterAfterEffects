@@ -41,6 +41,17 @@ pub enum TextJoin {
     Bevel,
 }
 
+/// Character panel ▸ Kerning's automatic modes (AE's `autoKernType`).
+/// Optical is laid out with the font's pairs, as Metrics, for now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoKern {
+    #[default]
+    Metrics,
+    Optical,
+    None,
+}
+
 /// The order of a text layer's fills and strokes (AE: Text > More Options >
 /// Fill & Stroke, also the last two items of the Character panel's stroke
 /// menu); the layer attribute `text:fill_and_stroke`.
@@ -139,6 +150,8 @@ pub struct TextStyle {
     pub no_break: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub line_join: TextJoin,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub auto_kern: AutoKern,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -297,6 +310,7 @@ impl TextDocument {
                 hindi_digits: false,
                 no_break: false,
                 line_join: TextJoin::Miter,
+                auto_kern: AutoKern::Metrics,
             },
             runs: vec![],
             paragraph: ParagraphStyle::default(),
