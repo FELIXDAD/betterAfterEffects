@@ -101,8 +101,15 @@ pub struct FxHasher(u64);
 
 impl Hasher for FxHasher {
     fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.write_u64(u64::from(*b));
+        let mut words = bytes.chunks_exact(8);
+        for w in &mut words {
+            self.write_u64(u64::from_le_bytes(w.try_into().expect("8 bytes")));
+        }
+        let rest = words.remainder();
+        if !rest.is_empty() {
+            let mut last = [0; 8];
+            last[..rest.len()].copy_from_slice(rest);
+            self.write_u64(u64::from_le_bytes(last));
         }
     }
     fn write_u32(&mut self, n: u32) {
@@ -119,7 +126,22 @@ impl Hasher for FxHasher {
     }
 }
 
-type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
+pub(crate) type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
+
+thread_local! {
+    static SHAPES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Changes when an object others inherit from gains or loses a property,
+/// a prototype is replaced or objects are collected: inline caches of
+/// inherited properties are valid while it stays.
+pub fn shape_epoch() -> u32 {
+    SHAPES.with(std::cell::Cell::get)
+}
+
+pub(crate) fn new_shape_epoch() {
+    SHAPES.with(|s| s.set(s.get().wrapping_add(1)));
+}
 
 /// Properties in insertion order; a hash index once there are many.
 #[derive(Default)]
@@ -130,6 +152,9 @@ pub struct Props {
     /// One bit per key hash: a name whose bit is clear is not here, which
     /// most steps along a prototype chain find without a search.
     mask: u64,
+    /// Some object inherits from this one: adding or removing keys changes
+    /// the shape epoch.
+    pub(crate) watched: bool,
 }
 
 const INDEX_FROM: usize = 12;
@@ -163,6 +188,11 @@ impl Props {
         (self.keys.get(i) == Some(&key)).then(|| &mut self.props[i])
     }
 
+    /// [`Props::at`], to read.
+    pub fn at_ref(&self, i: usize, key: Key) -> Option<&Prop> {
+        (self.keys.get(i) == Some(&key)).then(|| &self.props[i])
+    }
+
     pub fn get(&self, key: Key) -> Option<&Prop> {
         self.position(key).map(|i| &self.props[i])
     }
@@ -176,6 +206,9 @@ impl Props {
         match self.position(key) {
             Some(i) => self.props[i].value = value,
             None => {
+                if self.watched {
+                    new_shape_epoch();
+                }
                 self.mask |= mask_bit(key);
                 self.keys.push(key);
                 self.props.push(Prop { value, flags });
@@ -198,6 +231,9 @@ impl Props {
         let Some(i) = self.position(key) else {
             return false;
         };
+        if self.watched {
+            new_shape_epoch();
+        }
         self.keys.remove(i);
         self.props.remove(i);
         if self.index.is_some() {
@@ -410,6 +446,9 @@ pub struct Heap {
 
 impl Heap {
     pub fn alloc(&mut self, object: Object) -> Obj {
+        if let Some(p) = object.proto {
+            self.get_mut(p).props.watched = true;
+        }
         self.allocated += 1;
         self.live += 1;
         match self.free.pop() {
@@ -439,6 +478,8 @@ impl Heap {
 
     /// Marks everything reachable from `roots`, frees the rest.
     pub fn collect(&mut self, roots: impl Iterator<Item = Obj>) {
+        // Object slots are reused: cached holders may change.
+        new_shape_epoch();
         self.requested = false;
         let mut stack: Vec<Obj> = roots.collect();
         while let Some(o) = stack.pop() {

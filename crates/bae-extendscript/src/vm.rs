@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::compile::{Code, Op, Reg, Slot};
+use crate::compile::PropCache;
 use crate::heap::*;
 use crate::number::{number_to_string, string_to_number};
 use crate::regexp::{Captures, Failed, Flags, Regex, Regexps};
@@ -173,6 +174,13 @@ struct Frame {
     entry: bool,
 }
 
+/// A property read in the interpreter loop.
+enum Read {
+    Value(Value),
+    /// A script getter, called in the loop.
+    Call(Obj),
+}
+
 /// What a property lookup found.
 enum Lookup {
     Value(Value),
@@ -196,6 +204,8 @@ pub struct Vm {
     /// not resize the vector.
     stack: Vec<Value>,
     top: usize,
+    /// Argument vectors of finished native calls, reused.
+    arg_pool: Vec<Vec<Value>>,
     frames: Vec<Frame>,
     /// The top frame's program counter (`Frame::pc` holds it for the
     /// frames below).
@@ -327,6 +337,7 @@ impl Vm {
             names,
             stack: Vec::new(),
             top: 0,
+            arg_pool: Vec::new(),
             frames: Vec::new(),
             reentry: 0,
             interrupt: Arc::new(AtomicBool::new(false)),
@@ -697,9 +708,103 @@ impl Vm {
         }
     }
 
+    /// `v.key` for the interpreter loop, through its inline cache: the
+    /// value, or a script getter to call in the loop.
+    fn read_prop(
+        &mut self,
+        cache: &std::cell::Cell<crate::compile::PropCache>,
+        v: &Value,
+        key: Key,
+    ) -> Result<Read, Value> {
+        let Value::Object(obj) = *v else {
+            return self.get_value(v, key).map(Read::Value);
+        };
+        if obj == self.realm.regexp_ctor || obj == self.realm.dollar {
+            return self.get(obj, key).map(Read::Value);
+        }
+        Ok(match self.lookup_cached(cache, obj, key) {
+            Lookup::Getter(Value::Object(f))
+                if matches!(self.heap.get(f).kind, Kind::Closure { .. }) =>
+            {
+                Read::Call(f)
+            }
+            Lookup::Getter(Value::Undefined) => Read::Value(Value::Undefined),
+            Lookup::Getter(f) => Read::Value(self.call(&f, v.clone(), Vec::new())?),
+            Lookup::Value(r) => Read::Value(r),
+            Lookup::Missing => Read::Value(self.extra_property(obj, key)?),
+        })
+    }
+
+    /// [`Vm::lookup`] of an inherited property found where the cache says,
+    /// while no prototype changed shape and the object has no own one.
+    fn lookup_cached(
+        &self,
+        cache: &std::cell::Cell<crate::compile::PropCache>,
+        obj: Obj,
+        key: Key,
+    ) -> Lookup {
+        let c = cache.get();
+        let object = self.heap.get(obj);
+        let ordinary = !matches!(
+            object.kind,
+            Kind::Array { .. } | Kind::String(_) | Kind::Arguments { .. }
+        );
+        if ordinary {
+            if c.proto == PropCache::OWN {
+                if let Some(p) = object.props.at_ref(c.slot as usize, key) {
+                    return self.found(p);
+                }
+            } else if object.proto.map(|p| p.0) == Some(c.proto)
+                && c.epoch == crate::heap::shape_epoch()
+                && object.props.get(key).is_none()
+                && let Some(p) = self.heap.get(Obj(c.holder)).props.at_ref(c.slot as usize, key)
+            {
+                return self.found(p);
+            }
+        }
+        let (found, holder) = self.lookup_at(obj, key);
+        if ordinary && let Some((h, slot)) = holder {
+            cache.set(match object.proto {
+                _ if h == obj => PropCache {
+                    epoch: 0,
+                    proto: PropCache::OWN,
+                    holder: 0,
+                    slot: slot as u32,
+                },
+                Some(proto) => PropCache {
+                    epoch: crate::heap::shape_epoch(),
+                    proto: proto.0,
+                    holder: h.0,
+                    slot: slot as u32,
+                },
+                None => unreachable!("an inherited property has a prototype"),
+            });
+        }
+        found
+    }
+
+    /// What a property found holds.
+    fn found(&self, p: &Prop) -> Lookup {
+        if p.flags & ACCESSOR == 0 {
+            return Lookup::Value(p.value.clone());
+        }
+        let Value::Object(pair) = &p.value else {
+            unreachable!()
+        };
+        let Kind::Accessor { get, .. } = &self.heap.get(*pair).kind else {
+            unreachable!()
+        };
+        Lookup::Getter(get.clone())
+    }
+
     /// What `o[key]` names along the prototype chain, looked up once per
     /// object.
     fn lookup(&self, o: Obj, key: Key) -> Lookup {
+        self.lookup_at(o, key).0
+    }
+
+    /// [`Vm::lookup`], with the ordinary object and slot that hold it.
+    fn lookup_at(&self, o: Obj, key: Key) -> (Lookup, Option<(Obj, usize)>) {
         let mut cur = Some(o);
         while let Some(c) = cur {
             let object = self.heap.get(c);
@@ -712,25 +817,17 @@ impl Vm {
                     if object.has_accessors
                         && let Some((getter, _)) = self.accessor(c, key)
                     {
-                        return Lookup::Getter(getter);
+                        return (Lookup::Getter(getter), None);
                     }
-                    return Lookup::Value(v);
+                    return (Lookup::Value(v), None);
                 }
-            } else if let Some(p) = object.props.get(key) {
-                if p.flags & ACCESSOR == 0 {
-                    return Lookup::Value(p.value.clone());
-                }
-                let Value::Object(pair) = &p.value else {
-                    unreachable!()
-                };
-                let Kind::Accessor { get, .. } = &self.heap.get(*pair).kind else {
-                    unreachable!()
-                };
-                return Lookup::Getter(get.clone());
+            } else if let Some(i) = object.props.find(key) {
+                let p = object.props.at_ref(i, key).expect("found");
+                return (self.found(p), Some((c, i)));
             }
             cur = object.proto;
         }
-        Lookup::Missing
+        (Lookup::Missing, None)
     }
 
     /// The getter and setter of an [`ACCESSOR`] property of `o`.
@@ -778,33 +875,6 @@ impl Vm {
         object.props.remove(key);
         object.props.set(key, Value::Object(pair), flags | ACCESSOR);
         self.accessors = true;
-    }
-
-    /// The getter of an accessor `key` on `o` or its prototypes when it is
-    /// a script function (called in the interpreter loop like any call).
-    fn script_getter(&self, o: Obj, key: Key) -> Option<Obj> {
-        if !self.accessors {
-            return None;
-        }
-        let mut cur = Some(o);
-        while let Some(c) = cur {
-            let object = self.heap.get(c);
-            if object.has_accessors
-                && let Some((get, _)) = self.accessor(c, key)
-            {
-                return match get {
-                    Value::Object(f) if matches!(self.heap.get(f).kind, Kind::Closure { .. }) => {
-                        Some(f)
-                    }
-                    _ => None,
-                };
-            }
-            if self.get_own(c, key).is_some() {
-                return None;
-            }
-            cur = object.proto;
-        }
-        None
     }
 
     /// The setter of an accessor `key` on `o` or its prototypes.
@@ -1023,6 +1093,10 @@ impl Vm {
             }
             cur = self.heap.get(c).proto;
         }
+        if let Some(p) = proto {
+            self.heap.get_mut(p).props.watched = true;
+        }
+        crate::heap::new_shape_epoch();
         self.heap.get_mut(o).proto = proto;
         Ok(())
     }
@@ -1680,6 +1754,9 @@ impl Vm {
             Value::Object(_) => this,
             other => Value::Object(self.to_object(&other)?),
         };
+        if code.plain && !entry {
+            return self.enter_plain(code, env, f, this, args, construct, dst);
+        }
         let global = self.realm.global;
         self.enter(
             code,
@@ -1692,6 +1769,58 @@ impl Vm {
             dst,
             entry,
         )
+    }
+
+    /// [`Vm::enter`] for [`Code::plain`] code: its registers filled, nothing
+    /// else to make.
+    #[allow(clippy::too_many_arguments)]
+    fn enter_plain(
+        &mut self,
+        code: Rc<Code>,
+        env: Option<Obj>,
+        callee: Obj,
+        this: Value,
+        args: Args<'_>,
+        construct: bool,
+        dst: Option<usize>,
+    ) -> Result<(), Value> {
+        if self.frames.len() >= MAX_FRAMES {
+            return self.throw(ErrorKind::Internal, "Stack overrun");
+        }
+        let at = self.top;
+        self.push_registers(code.registers as usize);
+        for &(r, n) in &code.consts {
+            self.stack[at + r as usize] = Value::Number(n);
+        }
+        for (i, slot) in code.params.iter().take(args.len()).enumerate() {
+            if let Slot::Reg(r) = *slot
+                && r != u16::MAX
+            {
+                let v = args.get(&self.stack, i);
+                self.stack[at + r as usize] = v;
+            }
+        }
+        if let Some(Slot::Reg(r)) = code.callee {
+            self.stack[at + r as usize] = Value::Object(callee);
+        }
+        if let Some(top) = self.frames.last_mut() {
+            top.pc = self.pc;
+        }
+        self.pc = 0;
+        let variables = self.realm.global;
+        self.frames.push(Frame {
+            code,
+            pc: 0,
+            base: at,
+            this,
+            scope: env,
+            callee: Some(callee),
+            variables,
+            construct,
+            dst,
+            entry: false,
+        });
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2142,40 +2271,22 @@ impl Vm {
                 }
                 Op::GetPropHost(d, o, a) => {
                     let v = reg!(o).clone();
-                    let key = Key::Atom(a);
-                    let found = match v {
-                        // Ordinary objects in one walk; a script getter runs
-                        // in this loop like a call.
-                        Value::Object(obj)
-                            if obj != self.realm.regexp_ctor && obj != self.realm.dollar =>
-                        {
-                            match self.lookup(obj, key) {
-                                Lookup::Getter(Value::Object(f))
-                                    if matches!(self.heap.get(f).kind, Kind::Closure { .. }) =>
-                                {
-                                    self.enter_closure(
-                                        f,
-                                        v,
-                                        Args::Values(&[]),
-                                        false,
-                                        Some(base + d as usize),
-                                        false,
-                                    )?;
-                                    switch_frame!();
-                                    continue;
-                                }
-                                Lookup::Getter(Value::Undefined) => Value::Undefined,
-                                Lookup::Getter(f) => self.call(&f, v.clone(), Vec::new())?,
-                                Lookup::Value(r) => r,
-                                Lookup::Missing => self.extra_property(obj, key)?,
-                            }
+                    match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
+                        Read::Call(f) => {
+                            self.enter_closure(
+                                f,
+                                v,
+                                Args::Values(&[]),
+                                false,
+                                Some(base + d as usize),
+                                false,
+                            )?;
+                            switch_frame!();
+                            continue;
                         }
-                        _ => self.get_value(&v, key)?,
-                    };
-                    reg!(d) = match found {
-                        Value::Undefined => self.hidden_member(&v, a),
-                        r => r,
-                    };
+                        Read::Value(Value::Undefined) => reg!(d) = self.hidden_member(&v, a),
+                        Read::Value(r) => reg!(d) = r,
+                    }
                 }
                 Op::GetGlobalCallee(r, a) => {
                     reg!(r) = self.get_global(&code.cache[pc - 1], a, true)?;
@@ -2271,22 +2382,22 @@ impl Vm {
                     reg!(r) = Value::Bool(deleted);
                 }
                 Op::GetProp(d, o, a) => {
-                    let base_v = reg!(o).clone();
-                    if let Value::Object(obj) = base_v
-                        && let Some(getter) = self.script_getter(obj, Key::Atom(a))
-                    {
-                        self.enter_closure(
-                            getter,
-                            base_v,
-                            Args::Values(&[]),
-                            false,
-                            Some(base + d as usize),
-                            false,
-                        )?;
-                        switch_frame!();
-                        continue;
+                    let v = reg!(o).clone();
+                    match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
+                        Read::Call(f) => {
+                            self.enter_closure(
+                                f,
+                                v,
+                                Args::Values(&[]),
+                                false,
+                                Some(base + d as usize),
+                                false,
+                            )?;
+                            switch_frame!();
+                            continue;
+                        }
+                        Read::Value(r) => reg!(d) = r,
                     }
-                    reg!(d) = self.get_value(&base_v, Key::Atom(a))?;
                 }
                 Op::SetProp(o, a, s) => {
                     let (base_v, v) = (reg!(o).clone(), reg!(s).clone());
@@ -2536,7 +2647,9 @@ impl Vm {
                         && let Kind::Closure { code: callee, env } = &self.heap.get(o).kind
                         && callee.plain
                     {
-                        // A plain function only needs its registers filled.
+                        // A plain function only needs its registers filled
+                        // (here, without [`Vm::enter_plain`]'s argument
+                        // indirection: the common call).
                         let (callee, env) = (callee.clone(), *env);
                         if self.frames.len() >= MAX_FRAMES {
                             return self.throw(ErrorKind::Internal, "Stack overrun");
@@ -2600,7 +2713,8 @@ impl Vm {
                         switch_frame!();
                         continue;
                     }
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
                     return self.invoke(&f, this_v, argv, false, base + dst as usize, &code, func);
                 }
                 Op::New {
@@ -2611,7 +2725,8 @@ impl Vm {
                 } => {
                     self.safe_point();
                     let f = reg!(func).clone();
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
                     return self.invoke(
                         &f,
                         Value::Undefined,
@@ -2623,7 +2738,8 @@ impl Vm {
                     );
                 }
                 Op::Eval { dst, args, argc } => {
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
                     let r = self.direct_eval(argv)?;
                     reg!(dst) = r;
                 }
@@ -2795,16 +2911,15 @@ impl Vm {
                 }
                 let f = *native;
                 self.reentry += 1;
-                let r = f(
-                    self,
-                    &NativeCall {
-                        this,
-                        args,
-                        construct,
-                        callee: o,
-                    },
-                );
+                let call = NativeCall {
+                    this,
+                    args,
+                    construct,
+                    callee: o,
+                };
+                let r = f(self, &call);
                 self.reentry -= 1;
+                self.recycle(call.args);
                 self.stack[dst] = r?;
                 Ok(None)
             }
@@ -2815,6 +2930,7 @@ impl Vm {
                     this
                 };
                 self.enter_closure(o, this, Args::Values(&args), construct, Some(dst), false)?;
+                self.recycle(args);
                 Ok(None)
             }
             Kind::RegExp(_) if !construct => {
@@ -2955,6 +3071,12 @@ impl Vm {
             self.stack.resize_with(end, || Value::Undefined);
         }
         self.top = end;
+    }
+
+    /// An argument vector back for the next native call.
+    fn recycle(&mut self, mut args: Vec<Value>) {
+        args.clear();
+        self.arg_pool.push(args);
     }
 
     fn resume_caller(&mut self) {

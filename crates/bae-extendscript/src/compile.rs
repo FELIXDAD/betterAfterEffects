@@ -205,6 +205,8 @@ pub struct Code {
     /// Per instruction: where a global it reads or writes was last found
     /// in the global object.
     pub cache: Box<[std::cell::Cell<u32>]>,
+    /// Per property read: where the property was found ([`PropCache`]).
+    pub props: Box<[std::cell::Cell<PropCache>]>,
     pub line: u32,
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
@@ -218,6 +220,28 @@ pub struct Code {
     /// Entering it only fills registers: no activation, environment,
     /// `arguments` or nested declarations (the VM's fast call).
     pub plain: bool,
+}
+
+/// Where a property read found its property: an inherited one in `holder`
+/// at `slot`, through the receiver's prototype `proto`, while the shape
+/// epoch was `epoch`; or (`proto` = [`PropCache::OWN`]) the receiver's own
+/// at `slot`, as objects made alike keep theirs.
+#[derive(Clone, Copy)]
+pub struct PropCache {
+    pub epoch: u32,
+    pub proto: u32,
+    pub holder: u32,
+    pub slot: u32,
+}
+
+impl PropCache {
+    pub const OWN: u32 = u32::MAX - 1;
+    pub const EMPTY: Self = Self {
+        epoch: 0,
+        proto: u32::MAX,
+        holder: 0,
+        slot: 0,
+    };
 }
 
 /// A regular expression literal, compiled the first time it runs.
@@ -746,6 +770,7 @@ fn compile_function(
             callee: None,
             param_count: f.params.len() as u16,
             cache: Box::new([]),
+            props: Box::new([]),
             plain: false,
             line: f.line,
             is_script,
@@ -903,6 +928,9 @@ fn compile_function(
     c.code.registers = c.code.registers.max(c.next_reg).max(1);
     c.code.cache = (0..c.code.ops.len())
         .map(|_| std::cell::Cell::new(u32::MAX))
+        .collect();
+    c.code.props = (0..c.code.ops.len())
+        .map(|_| std::cell::Cell::new(PropCache::EMPTY))
         .collect();
     let code = &c.code;
     c.code.plain = !code.dynamic
