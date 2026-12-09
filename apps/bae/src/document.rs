@@ -281,10 +281,19 @@ impl Document {
     /// are not in the folder yet.
     pub fn is_dirty(&self) -> bool {
         match &self.sharing {
+            // Unsynced: edits not pumped yet, or not confirmed by the remote.
             Some(Sharing {
                 connection: Some(c),
                 ..
-            }) => c.status().unsynced,
+            }) => {
+                c.status().unsynced
+                    || self
+                        .local_events
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|events| !events.is_empty())
+            }
             _ => self.project_changed() || self.versions.lock().unsaved(),
         }
     }
