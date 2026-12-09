@@ -95,6 +95,10 @@ impl NodeId {
 pub struct RenderGraph {
     /// Project depth for blend functions with depth-specific arithmetic.
     pub depth: crate::request::BitDepth,
+    /// Blend Colors Using 1.0 Gamma on encoded buffers: layers blend in linear
+    /// light, straight colour raised to this power and the result back
+    /// ([`bae_color::WorkingSpace::blend_gamma`]).
+    pub blend_gamma: Option<f32>,
     /// Nodes in execution order (inputs before their consumers).
     pub nodes: Vec<Node>,
     /// The node producing the requested frame.
@@ -761,7 +765,7 @@ pub fn build_with(
         Some(roi) => units(&roi.to_rect(), scale).intersect(&domain),
         None => domain,
     };
-    let mut builder = Builder::new(request, sources, effects, frames);
+    let mut builder = Builder::new(comp, request, sources, effects, frames);
     let output = builder.composite(comp, rect, scale, 0, false)?;
     Ok(builder.finish(request, output))
 }
@@ -781,7 +785,7 @@ pub fn build_layer_image(
     region: IRect,
 ) -> Result<Option<RenderGraph>, RenderError> {
     let scale = f64::from(request.resolution.factor());
-    let mut builder = Builder::new(request, sources, effects, frames);
+    let mut builder = Builder::new(comp, request, sources, effects, frames);
     let Some(layer) = builder.layer_input(comp, dep, scale, 0)? else {
         return Ok(None);
     };
@@ -913,7 +917,9 @@ pub fn units(rect: &Rect, pixel_scale: f64) -> IRect {
 struct Builder<'a, 'f> {
     sources: &'a mut dyn SourceResolver,
     effects: &'a EffectLibrary,
+    /// Linearize Working Space: buffers hold linear light.
     linear: bool,
+    blend_gamma: Option<f32>,
     purpose: crate::request::RenderPurpose,
     clamp: bool,
     nodes: Vec<Node>,
@@ -956,6 +962,7 @@ enum Content {
 
 impl<'a, 'f> Builder<'a, 'f> {
     fn new(
+        comp: &RenderComp,
         request: &RenderRequest,
         sources: &'a mut dyn SourceResolver,
         effects: &'a EffectLibrary,
@@ -964,7 +971,8 @@ impl<'a, 'f> Builder<'a, 'f> {
         Self {
             sources,
             effects,
-            linear: request.color.blend == crate::request::BlendSpace::Linear,
+            linear: comp.working_space.blend_space() == bae_color::BlendSpace::LinearBuffers,
+            blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             clamp: request.depth.clamps(),
             nodes: Vec::new(),
@@ -985,6 +993,7 @@ impl<'a, 'f> Builder<'a, 'f> {
     fn finish(self, request: &RenderRequest, output: NodeId) -> RenderGraph {
         RenderGraph {
             depth: request.depth,
+            blend_gamma: self.blend_gamma,
             nodes: self.nodes,
             output,
             warnings: self.warnings,

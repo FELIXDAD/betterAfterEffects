@@ -138,6 +138,14 @@ struct RowsCache {
 #[derive(Clone, Debug)]
 enum Drag {
     Cti,
+    /// The Time Navigator: its middle scrolls, an end zooms (`start` / `end`
+    /// say which edges move); the shown span when the drag began.
+    Navigator {
+        origin: f32,
+        from: (Time, Time),
+        start: bool,
+        end: bool,
+    },
     /// Selected keyframes; `grabbed` is the one under the pointer; `scale`: Alt was
     /// held at the start (scale the timing instead of moving).
     Keys {
@@ -284,6 +292,9 @@ pub struct TimelinePanel {
     drag: Option<Drag>,
     switch_drag: Option<switches::SwitchDrag>,
     rename: Option<(PrimPath, String)>,
+    /// The outline group being renamed (an effect, mask, shape item or text
+    /// animator: its row id and the text).
+    rename_group: Option<(String, String)>,
     /// The current-time display being typed into (AE: click it).
     time_edit: Option<String>,
     /// The search field's text: filters the outline (search.rs).
@@ -340,6 +351,9 @@ pub struct TimelinePanel {
     /// The work area bar, for tests.
     #[cfg(test)]
     pub(crate) last_work_area: Option<Rect>,
+    /// The Time Navigator bar, for tests.
+    #[cfg(test)]
+    pub(crate) last_navigator: Option<Rect>,
     /// Each Scale / Size chain drawn (property, attribute, rect), for tests.
     #[cfg(test)]
     pub(crate) last_chains: Vec<(PrimPath, String, Rect)>,
@@ -1304,14 +1318,11 @@ impl Panel for TimelinePanel {
             // numpad Enter's Open Layer Source goes on to the shared handler.
             actions::ids::RENAME_LAYER => {
                 if let Some(info) = common::active_comp(cx.stage, &session) {
-                    let selected = session.lock().selected_layers.clone();
-                    if let Some(layer) = query::comp_layers(cx.stage, &info.path)
-                        .into_iter()
-                        .find(|l| selected.contains(l) && !query::is_locked(cx.stage, l))
-                    {
-                        let name = query::display_name_of(cx.stage, &layer);
-                        self.rename = Some((layer, name));
-                    }
+                    self.rename_selected(
+                        cx.stage,
+                        &session,
+                        &query::comp_layers(cx.stage, &info.path),
+                    );
                 }
                 true
             }
@@ -1384,7 +1395,7 @@ impl TimelinePanel {
                 track.to_string(),
             ]);
         }
-        let renaming_before = self.rename.is_some();
+        let renaming_before = self.rename.is_some() || self.rename_group.is_some();
         let full = ui.available_rect_before_wrap();
         ui.painter().rect_filled(full, 0.0, color::PANEL);
 
@@ -1583,7 +1594,12 @@ impl TimelinePanel {
                     .input(|i| i.pointer.press_origin())
                     .or_else(|| bg.interact_pointer_pos())
             {
-                let mode = MarqueeMode::of(ui.input(|i| i.modifiers));
+                // AE: Shift-marquee over keyframes adds the unselected ones
+                // and deselects the selected ones.
+                let mode = match MarqueeMode::of(ui.input(|i| i.modifiers)) {
+                    MarqueeMode::Add => MarqueeMode::Toggle,
+                    m => m,
+                };
                 self.drag = Some(Drag::Marquee {
                     origin: p,
                     mode,
@@ -1919,15 +1935,34 @@ impl TimelinePanel {
             && !dialog_open
             && !renaming_before
             && self.rename.is_none()
+            && self.rename_group.is_none()
             && bae_ui::panel_key_pressed(ui, egui::Key::Enter)
         {
-            let selected = session.lock().selected_layers.clone();
-            if let Some(layer) = comp_layers
-                .iter()
-                .find(|l| selected.contains(l) && !query::is_locked(stage, l))
-            {
-                self.rename = Some((layer.clone(), query::display_name_of(stage, layer)));
-            }
+            self.rename_selected(stage, &session, comp_layers);
+        }
+    }
+
+    /// Return: rename the selected effect, mask or shape item (AE), else the
+    /// selected layer (the topmost of several).
+    fn rename_selected(
+        &mut self,
+        stage: &Stage,
+        session: &SharedSession,
+        comp_layers: &[PrimPath],
+    ) {
+        let s = session.lock();
+        let group = s.selected_groups.iter().find_map(|g| {
+            let prim = crate::session::group_prim(g)?;
+            (stage.has_prim(&prim) && query::locked_layer_of(stage, &prim).is_none())
+                .then(|| (g.clone(), query::display_name_of(stage, &prim)))
+        });
+        if let Some(group) = group {
+            self.rename_group = Some(group);
+        } else if let Some(layer) = comp_layers
+            .iter()
+            .find(|l| s.selected_layers.contains(l) && !query::is_locked(stage, l))
+        {
+            self.rename = Some((layer.clone(), query::display_name_of(stage, layer)));
         }
     }
 }

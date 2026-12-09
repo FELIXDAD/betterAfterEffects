@@ -154,7 +154,7 @@ fn replace(
     } else {
         "Gradient Stroke"
     };
-    let name = query::next_numbered_name(tx.stage(), &folder, crate::names::localized(base));
+    let name = crate::names::next_numbered(tx, &folder, crate::names::localized(base));
     let path = child(
         &folder,
         &query::unique_child_name(tx.stage(), &folder, &name),

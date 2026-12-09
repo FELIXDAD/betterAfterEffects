@@ -14,9 +14,11 @@ const DIMENSIONS: [&str; 3] = ["Horizontal and Vertical", "Horizontal", "Vertica
 /// responses (Blurriness 2–70, linear-light model): 0.2877 ± 0.002.
 pub const BLURRINESS_TO_SIGMA: f64 = 0.288;
 
-/// Gaussian Blur blurs in linear light in non-linear projects: AE 26's impulse
-/// responses only sum to 1 after raising them to 2.4 (pure power, like
-/// Exposure), and its step responses are skewed towards the dark side.
+/// Gaussian Blur blurs in linear light: AE 26's impulse responses only sum to
+/// 1 after raising them to 2.4 (pure power, like Exposure), and its step
+/// responses are skewed towards the dark side. It does so on the buffer
+/// numbers in every project: with Linearize Working Space (32 bpc, sRGB) AE
+/// gives the same numbers as without (measured 12-09).
 pub const LINEAR_LIGHT_GAMMA: f64 = 2.4;
 
 /// Gaussian Blur (Legacy): (Blurriness, σ) measured from AE 26 impulse
@@ -245,7 +247,7 @@ impl TargetEffect for GaussianBlur {
         }
         let source = crate::common::premultiplied(target, &source)?;
         let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
-        if !self.legacy && !params.linear {
+        if !self.legacy {
             plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
         }
         let mut image = plan.encode(target, &source)?;
