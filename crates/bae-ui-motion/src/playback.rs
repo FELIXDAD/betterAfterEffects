@@ -1420,6 +1420,11 @@ fn render_worker(
         }
         let started = Instant::now();
         let spare = spares.lock().unwrap().take();
+        // Playback and idle caching go forward frame by frame.
+        let step = job.rc.frame_rate.frame_duration();
+        engine.ahead = (1..=8)
+            .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k))
+            .collect();
         let result = engine
             .render(
                 &job.stage,

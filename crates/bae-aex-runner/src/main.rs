@@ -188,7 +188,7 @@ fn try_cli(path: &Path) -> u8 {
             three_d: false,
             bounds: [0.0, 0.0, 64.0, 64.0],
             comp_background: [0.0, 0.0, 0.0],
-            to_world: IDENTITY,
+            to_world: Some(IDENTITY),
             kind: LayerKind::Av,
             id: 1,
         },
@@ -207,12 +207,13 @@ fn try_cli(path: &Path) -> u8 {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}; loaded in {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
             caps.float_color,
+            caps.threaded_rendering,
             seconds(loading)
         );
         // What BAE's registration makes of it (as the app would).

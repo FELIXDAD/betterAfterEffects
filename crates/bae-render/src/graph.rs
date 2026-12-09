@@ -557,6 +557,7 @@ pub(crate) struct EffectSamples {
     pub tracks: Vec<(u32, Arc<crate::effect::ScalarTrack>)>,
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
+    pub ahead: Vec<Time>,
 }
 
 /// The frame context of an effect call, stored per effect node (everything in
@@ -717,6 +718,13 @@ pub trait CompFrames {
     /// `comp` evaluated at comp time `time` (`None`: not available).
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError>;
 
+    /// Times of the rendered comp that come next, in order (export, RAM
+    /// preview): effects of its layers may start on them now
+    /// ([`EffectParams::ahead`]).
+    fn next_times(&self) -> &[Time] {
+        &[]
+    }
+
     /// Evaluated parameters of one effect at a comp time.
     fn effect_at(
         &mut self,
@@ -769,6 +777,11 @@ pub fn build_with(
         None => domain,
     };
     let mut builder = Builder::new(comp, request, sources, effects, frames);
+    builder.ahead = builder
+        .frames
+        .as_ref()
+        .map(|f| (comp.path.clone(), comp.time, f.next_times().to_vec()))
+        .filter(|(_, _, next)| !next.is_empty());
     let output = builder.composite(comp, rect, scale, 0, false)?;
     Ok(builder.finish(request, output))
 }
@@ -944,6 +957,9 @@ struct Builder<'a, 'f> {
     /// Effect controls sampled at other times, by instance and times: the
     /// bounds pass and the effect node ask for the same samples.
     sampled: FxHashMap<(PrimPath, Vec<Time>), Vec<crate::effect::ParameterSample>>,
+    /// The rendered comp at its time, and its times rendered next
+    /// ([`CompFrames::next_times`]).
+    ahead: Option<(PrimPath, Time, Vec<Time>)>,
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how
@@ -990,6 +1006,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             incomplete: false,
             owner: None,
             owners: Vec::new(),
+            ahead: None,
         }
     }
 
@@ -3163,7 +3180,16 @@ impl Builder<'_, '_> {
         }
         rect.hash(&mut h);
         frame.layer_bounds.hash(&mut h);
-        let params = frame.params(&instance);
+        // Only the rendered comp's own effects at its time see the times
+        // that come next (not those of other times or nested comps).
+        let ahead = match &self.ahead {
+            Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
+            _ => Vec::new(),
+        };
+        let params = EffectParams {
+            ahead: &ahead,
+            ..frame.params(&instance)
+        };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
         let scene = effect.uses_scene(&params).then(|| {
@@ -3308,13 +3334,15 @@ impl Builder<'_, '_> {
         let samples = (!paths.is_empty()
             || !history.is_empty()
             || !parameter_samples.is_empty()
-            || !tracks.is_empty())
+            || !tracks.is_empty()
+            || !ahead.is_empty())
         .then(|| {
             Box::new(EffectSamples {
                 paths,
                 history,
                 parameter_samples,
                 tracks,
+                ahead,
             })
         });
         Ok(self.push(Node {

@@ -485,6 +485,7 @@ pub(crate) fn execute(
                     params.tracks = &samples.tracks;
                     params.mask_paths = &samples.paths;
                     params.history = &samples.history;
+                    params.ahead = &samples.ahead;
                 }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
