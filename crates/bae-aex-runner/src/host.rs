@@ -1247,14 +1247,305 @@ unsafe extern "C" fn fill_float(
     }
 }
 
+/// A transfer mode's blend of straight colour `s` over `d` (AE's layer
+/// modes, separable); `None` for modes not given yet.
+fn blend_fn(mode: ae::PF_TransferMode) -> Option<fn(f32, f32) -> f32> {
+    let m = mode as i32;
+    let f: fn(f32, f32) -> f32 = match m {
+        x if x == ae::PF_Xfer_IN_FRONT as i32 || x == ae::PF_Xfer_COPY as i32 => |s, _| s,
+        x if x == ae::PF_Xfer_ADD as i32 || x == ae::PF_Xfer_LINEAR_DODGE as i32 => |s, d| s + d,
+        x if x == ae::PF_Xfer_MULTIPLY as i32 => |s, d| s * d,
+        x if x == ae::PF_Xfer_SCREEN as i32 => |s, d| s + d - s * d,
+        x if x == ae::PF_Xfer_OVERLAY as i32 => |s, d| {
+            if d <= 0.5 {
+                2.0 * s * d
+            } else {
+                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
+            }
+        },
+        x if x == ae::PF_Xfer_HARD_LIGHT as i32 => |s, d| {
+            if s <= 0.5 {
+                2.0 * s * d
+            } else {
+                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
+            }
+        },
+        x if x == ae::PF_Xfer_SOFT_LIGHT as i32 => |s, d| {
+            if s <= 0.5 {
+                d - (1.0 - 2.0 * s) * d * (1.0 - d)
+            } else {
+                let g = if d <= 0.25 {
+                    ((16.0 * d - 12.0) * d + 4.0) * d
+                } else {
+                    d.sqrt()
+                };
+                d + (2.0 * s - 1.0) * (g - d)
+            }
+        },
+        x if x == ae::PF_Xfer_DARKEN as i32 => f32::min,
+        x if x == ae::PF_Xfer_LIGHTEN as i32 => f32::max,
+        x if x == ae::PF_Xfer_DIFFERENCE as i32 || x == ae::PF_Xfer_DIFFERENCE2 as i32 => {
+            |s, d| (s - d).abs()
+        }
+        x if x == ae::PF_Xfer_EXCLUSION as i32 => |s, d| s + d - 2.0 * s * d,
+        x if x == ae::PF_Xfer_COLOR_DODGE as i32 || x == ae::PF_Xfer_COLOR_DODGE2 as i32 => {
+            |s, d| {
+                if d <= 0.0 {
+                    0.0
+                } else if s >= 1.0 {
+                    1.0
+                } else {
+                    (d / (1.0 - s)).min(1.0)
+                }
+            }
+        }
+        x if x == ae::PF_Xfer_COLOR_BURN as i32 || x == ae::PF_Xfer_COLOR_BURN2 as i32 => |s, d| {
+            if d >= 1.0 {
+                1.0
+            } else if s <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - d) / s).min(1.0)
+            }
+        },
+        x if x == ae::PF_Xfer_LINEAR_BURN as i32 => |s, d| (s + d - 1.0).max(0.0),
+        x if x == ae::PF_Xfer_LINEAR_LIGHT as i32 => |s, d| d + 2.0 * s - 1.0,
+        x if x == ae::PF_Xfer_PIN_LIGHT as i32 => |s, d| {
+            if s <= 0.5 {
+                d.min(2.0 * s)
+            } else {
+                d.max(2.0 * s - 1.0)
+            }
+        },
+        x if x == ae::PF_Xfer_SUBTRACT as i32 => |s, d| d - s,
+        x if x == ae::PF_Xfer_DIVIDE as i32 => |s, d| if s <= 0.0 { 1.0 } else { d / s },
+        _ => return None,
+    };
+    Some(f)
+}
+
+/// PF_TRANSFER_RECT / composite_rect: `src_rect` of `src` (all of it when
+/// null) composited onto `dst` with its corner at (`dx`, `dy`): the mode's
+/// blend of straight colours, the source's opacity times `opacity` and the
+/// mask's (alpha or luminance, maybe inverted), premultiplied.
+///
+/// # Safety
+/// The worlds are valid; the rect and mask null or valid.
+#[allow(clippy::too_many_arguments)]
+unsafe fn transfer(
+    call: &mut Call,
+    straight: bool,
+    src_rect: *const ae::PF_Rect,
+    src: *const ae::PF_EffectWorld,
+    mode: &ae::PF_CompositeMode,
+    mask: *const ae::PF_MaskWorld,
+    dx: i32,
+    dy: i32,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the caller guarantees the pointers.
+    let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: as above.
+    let (r, mask) = unsafe {
+        (
+            src_rect.as_ref().copied().unwrap_or(whole(src)),
+            mask.as_ref(),
+        )
+    };
+    let xfer = mode.xfer as i32;
+    let blend = blend_fn(mode.xfer);
+    let behind = xfer == ae::PF_Xfer_BEHIND as i32;
+    let copy = xfer == ae::PF_Xfer_COPY as i32;
+    let premul_add = xfer == ae::PF_Xfer_ADDITIVE_PREMUL as i32;
+    if blend.is_none() && !behind && !premul_add {
+        return unsupported(call, &format!("transfer mode {xfer}"));
+    }
+    let deep = world_format(dst) == ARGB64;
+    let opacity = if deep && mode.opacitySu > 0 {
+        f32::from(mode.opacitySu) / 32768.0
+    } else {
+        f32::from(mode.opacity) / 255.0
+    };
+    let float = world_format(dst) == ARGB128;
+    let rgb_only = mode.rgb_only != 0;
+    // Where the source's pixels land in the destination, clipped to both.
+    let (sx0, sx1) = (r.left.max(0), r.right.min(src.width));
+    let (sy0, sy1) = (r.top.max(0), r.bottom.min(src.height));
+    let (x0, x1) = (
+        (dx + sx0 - r.left).max(0),
+        (dx + sx1 - r.left).min(dst.width),
+    );
+    let (y0, y1) = (
+        (dy + sy0 - r.top).max(0),
+        (dy + sy1 - r.top).min(dst.height),
+    );
+    if x0 >= x1 || y0 >= y1 {
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let (sp, dp, mp) = (
+        Shared(std::ptr::from_ref(src)),
+        Shared(std::ptr::from_ref(dst)),
+        Shared(mask.map_or(std::ptr::null(), std::ptr::from_ref)),
+    );
+    let rows = |ya: i32, yb: i32| {
+        // SAFETY: the worlds outlive the call; each band writes its rows.
+        let (src, dst, mask) = unsafe { (&*sp.get(), &*dp.get(), mp.get().as_ref()) };
+        for y in ya..yb {
+            for x in x0..x1 {
+                let (sx, sy) = (x - dx + r.left, y - dy + r.top);
+                // SAFETY: (sx, sy) is inside `src` and (x, y) inside `dst`.
+                let (s, d) = unsafe { (load_pixel(src, sx, sy), load_pixel(dst, x, y)) };
+                let mut o = opacity;
+                if let Some(m) = mask {
+                    let (mx, my) = (x - m.offset.h, y - m.offset.v);
+                    let mut v =
+                        if (0..m.mask.width).contains(&mx) && (0..m.mask.height).contains(&my) {
+                            // SAFETY: (mx, my) is inside the mask.
+                            let p = unsafe { load_pixel(&m.mask, mx, my) };
+                            if m.what_is_mask as i32 & ae::PF_MaskFlag_LUMINANCE as i32 != 0 {
+                                0.299 * p[1] + 0.587 * p[2] + 0.114 * p[3]
+                            } else {
+                                p[0]
+                            }
+                        } else {
+                            0.0
+                        };
+                    if m.what_is_mask as i32 & ae::PF_MaskFlag_INVERTED as i32 != 0 {
+                        v = 1.0 - v;
+                    }
+                    o *= v;
+                }
+                let sa = s[0] * o;
+                // Premultiplied source colour at this opacity.
+                let sc: [f32; 3] = std::array::from_fn(|k| {
+                    if straight {
+                        s[k + 1] * s[0] * o
+                    } else {
+                        s[k + 1] * o
+                    }
+                });
+                let da = d[0];
+                let out: [f32; 4] = if copy {
+                    [sa, sc[0], sc[1], sc[2]]
+                } else if behind {
+                    let k = 1.0 - da;
+                    [
+                        da + sa * k,
+                        d[1] + sc[0] * k,
+                        d[2] + sc[1] * k,
+                        d[3] + sc[2] * k,
+                    ]
+                } else if premul_add {
+                    [da + sa, d[1] + sc[0], d[2] + sc[1], d[3] + sc[2]]
+                } else {
+                    let b = blend.unwrap_or(|s, _| s);
+                    let a = sa + da - sa * da;
+                    let c = |k: usize| {
+                        let cs = if sa > 0.0 { sc[k] / sa } else { 0.0 };
+                        let cd = if da > 0.0 { d[k + 1] / da } else { 0.0 };
+                        let mut v = b(cs, cd);
+                        if !float {
+                            v = v.clamp(0.0, 1.0);
+                        }
+                        sc[k] * (1.0 - da) + d[k + 1] * (1.0 - sa) + sa * da * v
+                    };
+                    [a, c(0), c(1), c(2)]
+                };
+                let out = if rgb_only {
+                    [da, out[1], out[2], out[3]]
+                } else {
+                    out
+                };
+                // SAFETY: (x, y) is inside `dst`; bands do not overlap.
+                unsafe { store_pixel(dst, x, y, out) };
+            }
+        }
+    };
+    in_bands(y0, y1, &rows);
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn transfer_rect(
+    effect_ref: ae::PF_ProgPtr,
+    _quality: ae::PF_Quality,
+    m_flags: ae::PF_ModeFlags,
+    _field: ae::PF_Field,
+    src_rect: *const ae::PF_Rect,
+    src: *const ae::PF_EffectWorld,
+    comp_mode: *const ae::PF_CompositeMode,
+    mask: *const ae::PF_MaskWorld,
+    dest_x: ae::A_long,
+    dest_y: ae::A_long,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`; the plug-in passes its
+    // mode, worlds and rects.
+    unsafe {
+        let Some(mode) = comp_mode.as_ref() else {
+            return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        };
+        let straight = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
+        transfer(
+            call(effect_ref),
+            straight,
+            src_rect,
+            src,
+            mode,
+            mask,
+            dest_x,
+            dest_y,
+            dst,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn composite_rect(
+    effect_ref: ae::PF_ProgPtr,
+    src_rect: *mut ae::PF_Rect,
+    src_opacity: ae::A_long,
+    src: *mut ae::PF_EffectWorld,
+    dest_x: ae::A_long,
+    dest_y: ae::A_long,
+    _field: ae::PF_Field,
+    xfer: ae::PF_XferMode,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    let opacity = src_opacity.clamp(0, 255);
+    let mode = ae::PF_CompositeMode {
+        xfer: xfer as _,
+        rand_seed: 0,
+        opacity: opacity as u8,
+        rgb_only: 0,
+        opacitySu: ((opacity * 32768 + 127) / 255) as u16,
+    };
+    // SAFETY: as in `transfer_rect`.
+    unsafe {
+        transfer(
+            call(effect_ref),
+            false,
+            src_rect,
+            src,
+            &mode,
+            std::ptr::null(),
+            dest_x,
+            dest_y,
+            dst,
+        )
+    }
+}
+
 static WORLD_TRANSFORM_SUITE: std::sync::LazyLock<ae::PF_WorldTransformSuite1> =
     std::sync::LazyLock::new(|| ae::PF_WorldTransformSuite1 {
-        composite_rect: missing!(WorldTransformSuite.composite_rect),
+        composite_rect: Some(composite_rect),
         blend: missing!(WorldTransformSuite.blend),
         convolve: missing!(WorldTransformSuite.convolve),
         copy: Some(copy),
         copy_hq: Some(copy_hq),
-        transfer_rect: missing!(WorldTransformSuite.transfer_rect),
+        transfer_rect: Some(transfer_rect),
         transform_world: missing!(WorldTransformSuite.transform_world),
     });
 
@@ -2664,7 +2955,45 @@ fn c_text(chars: &[c_char]) -> String {
         .take_while(|c| **c != 0)
         .map(|c| *c as u8)
         .collect();
-    String::from_utf8_lossy(&bytes).into_owned()
+    text(&bytes)
+}
+
+/// A plug-in's text: UTF-8, or else (on Windows) the system's ANSI code
+/// page, which AE reads plug-ins' strings in (GBK on Chinese Windows).
+fn text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_owned(),
+        #[cfg(windows)]
+        Err(_) => ansi(bytes),
+        #[cfg(not(windows))]
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+/// `bytes` in the system's ANSI code page.
+#[cfg(windows)]
+fn ansi(bytes: &[u8]) -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MultiByteToWideChar(
+            code_page: u32,
+            flags: u32,
+            text: *const u8,
+            len: i32,
+            wide: *mut u16,
+            wide_len: i32,
+        ) -> i32;
+    }
+    const CP_ACP: u32 = 0;
+    let len = bytes.len() as i32;
+    // SAFETY: `bytes` holds `len` bytes; a null buffer asks for the length.
+    let wide_len =
+        unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0) };
+    let mut wide = vec![0u16; wide_len.max(0) as usize];
+    // SAFETY: `wide` holds `wide_len` units.
+    let got =
+        unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), wide_len) };
+    String::from_utf16_lossy(&wide[..got.max(0) as usize])
 }
 
 /// Pixels the plug-in reads or writes: rows of ARGB without padding (`u8`,
@@ -2766,7 +3095,7 @@ fn c_str(p: *const c_char) -> String {
         return String::new();
     }
     // SAFETY: plug-ins give NUL-terminated strings.
-    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    text(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
 /// A parameter definition in BAE's words.
@@ -2960,6 +3289,45 @@ mod tests {
         assert_eq!(unsafe { load_pixel(&w, 1, 0) }[1], 1.0);
         // SAFETY: `w` was made by `make_world`.
         unsafe { free_world(&mut w) };
+    }
+
+    /// PF_TRANSFER_RECT: normal over a red pixel, Add of straight colours,
+    /// and a source placed one pixel over at half opacity.
+    #[test]
+    fn transfer_rect_composites_like_ae() {
+        // SAFETY: all-zero is a valid world; `make_world` fills it.
+        let (mut dst, mut src): (ae::PF_EffectWorld, ae::PF_EffectWorld) =
+            unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        make_world(2, 1, ARGB128, &mut dst);
+        make_world(1, 1, ARGB128, &mut src);
+        let mode = |xfer: ae::PF_TransferMode, opacity: u8| ae::PF_CompositeMode {
+            xfer,
+            rand_seed: 0,
+            opacity,
+            rgb_only: 0,
+            opacitySu: 0,
+        };
+        let mut call = Call::default();
+        // SAFETY: the pixels are inside the worlds; the worlds are valid.
+        unsafe {
+            store_pixel(&dst, 0, 0, [1.0, 1.0, 0.0, 0.0]);
+            store_pixel(&src, 0, 0, [0.5, 0.0, 0.0, 0.5]);
+            let over = mode(ae::PF_Xfer_IN_FRONT as _, 255);
+            let (null, no_mask) = (std::ptr::null(), std::ptr::null());
+            transfer(&mut call, false, null, &src, &over, no_mask, 0, 0, &mut dst);
+            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.5]);
+            let half = mode(ae::PF_Xfer_IN_FRONT as _, 128);
+            transfer(&mut call, false, null, &src, &half, no_mask, 1, 0, &mut dst);
+            let a = load_pixel(&dst, 1, 0)[0];
+            assert!((a - 0.5 * 128.0 / 255.0).abs() < 1e-6, "{a}");
+            store_pixel(&dst, 0, 0, [1.0, 0.25, 0.25, 0.25]);
+            store_pixel(&src, 0, 0, [1.0, 0.5, 0.5, 0.5]);
+            let add = mode(ae::PF_Xfer_ADD as _, 255);
+            transfer(&mut call, false, null, &src, &add, no_mask, 0, 0, &mut dst);
+            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.75, 0.75, 0.75]);
+            free_world(&mut dst);
+            free_world(&mut src);
+        }
     }
 
     /// A world tall enough to iterate in bands on several threads: each

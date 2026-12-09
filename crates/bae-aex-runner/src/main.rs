@@ -196,6 +196,7 @@ fn try_cli(path: &Path) -> u8 {
     };
     let mut failed = false;
     for i in 0..file.effects.len() {
+        let loading = std::time::Instant::now();
         let module = match Module::load(path, i) {
             Ok(m) => m,
             Err(e) => {
@@ -206,12 +207,13 @@ fn try_cli(path: &Path) -> u8 {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
-            caps.float_color
+            caps.float_color,
+            seconds(loading)
         );
         // What BAE's registration makes of it (as the app would).
         if let Err(e) = bae_aex_host::model::effect_def(&module.descriptor, &caps, &module.params())
@@ -236,6 +238,7 @@ fn try_cli(path: &Path) -> u8 {
             depths.push(Depth::Float);
         }
         for depth in depths {
+            let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
                 .bounds(&instance, &when, &values, input_rect, depth)
@@ -294,7 +297,7 @@ fn try_cli(path: &Path) -> u8 {
                 });
             match rendered {
                 Ok((b, times)) => println!(
-                    "  {depth:?}: rendered {}×{} at ({}, {}){}",
+                    "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
                     b.width(),
                     b.height(),
                     b.left,
@@ -303,7 +306,8 @@ fn try_cli(path: &Path) -> u8 {
                         format!(", with the layer at {times} other times")
                     } else {
                         String::new()
-                    }
+                    },
+                    seconds(rendering)
                 ),
                 Err(e) => {
                     println!("  {depth:?}: {e}");
@@ -322,12 +326,19 @@ fn try_cli(path: &Path) -> u8 {
                 end(2);
             }
         });
+        let setting_down = std::time::Instant::now();
         module.forget(instance);
         drop(module);
         let _ = done.send(());
         let _ = watchdog.join();
+        println!("  set down in {}", seconds(setting_down));
     }
     if failed { 1 } else { 0 }
+}
+
+/// Time since `start`, for people.
+fn seconds(start: std::time::Instant) -> String {
+    format!("{:.2} s", start.elapsed().as_secs_f64())
 }
 
 /// How long `try` waits for an effect's setdowns.
