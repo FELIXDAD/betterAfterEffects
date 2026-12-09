@@ -208,8 +208,14 @@ fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
         if (root.numProperties !== 3) throw Error("groups after Paste: " + root.numProperties);
         // Shape contents paste above the selected group (AE).
         if (root.property(2).property("ADBE Vectors Group").numProperties !== 2) throw Error("pasted group is empty");
+        // Selected, a group's Contents takes the pasted items inside it.
+        b.selected = false;
+        b.property("ADBE Vectors Group").selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (b.property("ADBE Vectors Group").numProperties !== 1) throw Error("not pasted inside the Contents");
         var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
-        doc.expression = 'thisComp.layer(2).sampleImage([0, 0], [5, 5])[3] > 0.9 ? "shape" : "none"';
+        // AE samples a shape layer in a comp-sized image, its origin at the centre.
+        doc.expression = 'var l = thisComp.layer(2); l.sampleImage([100, 100], [5, 5])[3] > 0.9 && l.sampleImage([0, 0], [5, 5])[3] === 0 ? "shape" : "none"';
         var got = doc.valueAtTime(0, false);
         if (got.text !== "shape") throw Error("sampled " + got.text);
         if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);

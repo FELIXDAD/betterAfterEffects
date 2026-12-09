@@ -492,6 +492,9 @@ impl RunState<'_, '_, '_> {
             .filter(|g| stage.has_prim(g))
             .cloned()
             .collect();
+        // A shape group's or layer's Contents: Paste goes inside it.
+        let is_contents = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::FOLDER));
+        let items: Vec<PrimPath> = groups.iter().filter(|g| !is_contents(g)).cloned().collect();
         let layers: Vec<PrimPath> = self
             .selected
             .iter()
@@ -500,8 +503,8 @@ impl RunState<'_, '_, '_> {
             .collect();
         match action {
             "edit.copy" | "edit.cut" => {
-                let clipboard = if !groups.is_empty() {
-                    crate::ScriptClipboard::Content(bae_motion::copy_content(stage, &groups))
+                let clipboard = if !items.is_empty() {
+                    crate::ScriptClipboard::Content(bae_motion::copy_content(stage, &items))
                 } else if !layers.is_empty() {
                     crate::ScriptClipboard::Layers(bae_motion::copy_layers(stage, &layers))
                 } else {
@@ -509,16 +512,17 @@ impl RunState<'_, '_, '_> {
                 };
                 view.set_clipboard(clipboard);
                 if action == "edit.cut" {
-                    if groups.is_empty() {
+                    if items.is_empty() {
                         self.invoke("layer.delete", json!({"layers": layers}))?;
                     } else {
-                        self.invoke("content.delete", json!({"prims": groups}))?;
+                        self.invoke("content.delete", json!({"prims": items}))?;
                     }
                 }
             }
             "edit.paste" => match view.clipboard() {
                 crate::ScriptClipboard::Content(items) => {
                     let targets: Vec<(PrimPath, Option<PrimPath>)> = match groups.last() {
+                        Some(g) if is_contents(g) => vec![(g.clone(), None)],
                         Some(g) => g
                             .parent()
                             .map(|p| vec![(p, Some(g.clone()))])
@@ -563,10 +567,10 @@ impl RunState<'_, '_, '_> {
                 crate::ScriptClipboard::Empty => {}
             },
             "motion.duplicate" => {
-                if groups.is_empty() {
+                if items.is_empty() {
                     self.invoke("layer.duplicate", json!({"layers": layers}))?;
                 } else {
-                    self.invoke("content.duplicate", json!({"prims": groups}))?;
+                    self.invoke("content.duplicate", json!({"prims": items}))?;
                 }
             }
             _ => return Ok(json!(false)),
@@ -632,7 +636,12 @@ impl RunState<'_, '_, '_> {
 
     fn prop(&self, path: &PrimPath, attr: &str) -> R {
         let stage = self.stage();
-        view(stage, path)?;
+        // A layer's style values before it has styles: AE's are there all
+        // the same, unanimated.
+        let styles = path.name() == layer_styles::PRIM;
+        if !(styles && path.parent().is_some_and(|l| query::is_layer(stage, &l))) {
+            view(stage, path)?;
+        }
         let spec = query::attr_spec(stage, path, attr);
         let keys: Vec<Json> = spec
             .map(|s| {
@@ -672,7 +681,12 @@ impl RunState<'_, '_, '_> {
             .is_some_and(|s| bae_anim::schema::curve_kind(attr, s) == bae_anim::CurveKind::Spatial);
         // AE's PropertyValueType, and whether values interpolate (else only
         // Hold keyframes are valid).
-        let (value_type, interpolates) = match query::sample_attr(stage, path, attr, Time::ZERO) {
+        let sampled = query::sample_attr(stage, path, attr, Time::ZERO).or_else(|| {
+            styles
+                .then(|| style_field(attr).ok().map(layer_styles::Field::initial))
+                .flatten()
+        });
+        let (value_type, interpolates) = match sampled {
             None => ("NO_VALUE", false),
             Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
             Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),

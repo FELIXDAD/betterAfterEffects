@@ -887,6 +887,8 @@
         return shapeItem(folder, aeItem(folder, made.items[0]), vg);
       },
     });
+    // Selected, Paste puts the copied items inside it (AE).
+    hide(vg, "_path", folder);
     return vg;
   }
   function shapeItem(folder, it, parent) {

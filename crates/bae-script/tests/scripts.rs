@@ -1065,6 +1065,10 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
         var c = app.project.items.addComp('P', 200, 100, 1, 4, 24);
         var a = c.layers.addSolid([1, 0, 0], 'A', 200, 100, 1);
         var styles = a.property("ADBE Layer Styles");
+        // FMT checks keys and expressions before the preset adds the styles.
+        var opacity = styles.property("dropShadow/enabled").property("dropShadow/opacity");
+        if (opacity.numKeys !== 0 || opacity.expression !== "" || opacity.propertyValueType !== PropertyValueType.OneD)
+            throw Error("unstyled values");
         var before = [styles.enabled, styles.numProperties, styles.property(1).matchName,
                       styles.property("dropShadow/enabled").name, styles.property("dropShadow/enabled").enabled];
         var refused;

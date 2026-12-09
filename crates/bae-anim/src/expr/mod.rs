@@ -2430,11 +2430,19 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             let arg = |i: usize, d: f64| a.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
             let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
             let t = Time::from_seconds((arg(5, 0.0) / tick).round() * tick);
+            // AE samples shape and text layers in a comp-sized image with the
+            // layer's origin at its centre (AE 26.2).
+            let origin = match comp.layers[li].kind {
+                bae_model::LayerKind::Shape | bae_model::LayerKind::Text => {
+                    [f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0]
+                }
+                _ => [0.0, 0.0],
+            };
             let key = crate::SampleKey::new(
                 comp.path.clone(),
                 comp.layers[li].path.clone(),
                 t,
-                [arg(0, 0.0), arg(1, 0.0)],
+                [arg(0, 0.0) - origin[0], arg(1, 0.0) - origin[1]],
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );
