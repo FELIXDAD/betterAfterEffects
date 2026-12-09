@@ -60,7 +60,8 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 |---|---|
 | `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
 | `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`stdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
-| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto）、`registerExtensionUnloadCallback` |
+| `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64` |
+| `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto；CEP 也接受 file:，BAE 不接受，因为系统的「打开」会直接运行程序包）、`registerExtensionUnloadCallback`、`storeProxyCredentials`（WebView 用系统的代理设置，不需要） |
 
 读文件总是可以；写文件、删除、改名、建文件夹和启动程序要打开 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络**（和 BAE 的脚本同一个开关，默认关闭；关闭时写文件返回 `ERR_CANT_WRITE`）。
 

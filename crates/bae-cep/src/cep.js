@@ -21,7 +21,27 @@
   }
 
   var cep = (window.cep = window.cep || {});
-  cep.encoding = { UTF8: "UTF-8", Base64: "Base64" };
+  cep.encoding = {
+    UTF8: "UTF-8",
+    Base64: "Base64",
+    convertion: {
+      utf8_to_b64: function (text) {
+        return window.btoa(unescape(encodeURIComponent(text)));
+      },
+      b64_to_utf8: function (base64) {
+        return decodeURIComponent(escape(window.atob(base64)));
+      },
+      binary_to_b64: function (binary) {
+        return window.btoa(binary);
+      },
+      b64_to_binary: function (base64) {
+        return window.atob(base64);
+      },
+      ascii_to_b64: function (ascii) {
+        return window.btoa(ascii);
+      },
+    },
+  };
   cep.fs = {
     NO_ERROR: 0,
     ERR_UNKNOWN: 1,
