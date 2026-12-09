@@ -53,6 +53,8 @@ pub(crate) enum Part {
     Center,
     /// A ring or arc: turn about the axis.
     Ring(usize),
+    /// Universal's and Position's centre knob: move with the view.
+    Knob,
 }
 
 /// Arrow length on screen at 75 % zoom and above (points).
@@ -306,7 +308,7 @@ impl Gizmo {
                 }
             }
             Style::Universal => {
-                self.knob(painter, view, false);
+                self.knob(painter, view, active == Some(Part::Knob));
                 for i in 0..3 {
                     if let Some(c) = self.square(view, style, i) {
                         let on = active == Some(Part::Square(i));
@@ -338,7 +340,7 @@ impl Gizmo {
                 }
             }
             Style::Arrows => {
-                self.knob(painter, view, false);
+                self.knob(painter, view, active == Some(Part::Knob));
                 for i in 0..3 {
                     if let Some([_, a, c, b]) = self.plane(view, i) {
                         painter.line_segment([a, c], stroke(i));
@@ -551,6 +553,31 @@ pub(super) fn paint_move(
     );
 }
 
+/// While the knob drags the layer with the view (AE 26.2): a magenta star
+/// where it was, the knob (dark) where it is, and the new position in a dark
+/// box beside it.
+pub(super) fn paint_knob_move(
+    painter: &Painter,
+    gizmo: &Gizmo,
+    view: &View,
+    from: Pos2,
+    position: DVec3,
+) {
+    let guide = Stroke::new(1.5, MAGENTA);
+    for a in [0.0f32, 60.0, 120.0] {
+        let d = Vec2::angled(a.to_radians() + std::f32::consts::FRAC_PI_2) * 11.0;
+        painter.line_segment([from - d, from + d], guide);
+    }
+    gizmo.knob(painter, view, true);
+    if let Some(c) = gizmo.at(view, DVec3::ZERO) {
+        let text = format!(
+            "X: {:.1}\nY: {:.1}\nZ: {:.1}",
+            position.x, position.y, position.z
+        );
+        label(painter, c + vec2(14.0, 14.0), &text, true);
+    }
+}
+
 /// While a square, bar or the knob scales: a magenta line from the centre to
 /// the pointer with the square left where it was, the factor by the pointer
 /// and the new Scale in a dark box below left of the centre (AE 26.2).
@@ -674,12 +701,10 @@ impl Gizmo {
             Style::Rings => {
                 nearest(&mut (0..3).map(|i| (Part::Ring(i), to_curve(&self.ring(view, i, style)))))
             }
-            // The knob is the layer's own: a drag there moves it with the view
-            // (a camera or light too), as a press on the layer does.
             Style::Universal | Style::Arrows
                 if near(self.at(view, DVec3::ZERO), KNOB_RADIUS * self.k) =>
             {
-                None
+                Some(Part::Knob)
             }
             Style::Universal => {
                 let arcs = || (0..3).filter(|&i| !self.edge_on(i));

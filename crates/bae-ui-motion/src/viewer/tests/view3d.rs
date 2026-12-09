@@ -180,7 +180,7 @@ fn three_d_axis_arrows_move_along_one_axis_and_rings_rotate() {
     );
     h.select(&[&l]);
     h.frame(Vec::new(), Modifiers::NONE);
-    // The arrows' length at the anchor (z = 0: 1:1); rings at 0.655 of it.
+    // The arrows' length at the anchor (z = 0: 1:1).
     let r = gizmo_length(&h);
     // The X arrow: only X changes, wherever the pointer goes.
     let x = 320.0 + r / 2.0;
@@ -191,15 +191,16 @@ fn three_d_axis_arrows_move_along_one_axis_and_rings_rotate() {
         (p[0] - 370.0).abs() < 0.5 && p[1] == 180.0 && p[2] == 0.0,
         "{p:?}"
     );
-    // The Rotation tool's Z ring: a clockwise drag of 30° turns Orientation Z
-    // (the tool's default Set option).
+    // The Rotation tool shows the Universal gizmo (AE 26.2): a clockwise drag
+    // of 30° on the arc between X and Y turns Orientation Z (the tool's
+    // default Set option).
     h.tools().lock().set(Tool::Rotation);
     h.frame(Vec::new(), Modifiers::NONE);
     let at = |deg: f64| {
         let a = deg.to_radians();
-        (370.0 + 0.655 * r * a.cos(), 180.0 + 0.655 * r * a.sin())
+        (370.0 + 0.672 * r * a.cos(), 180.0 + 0.672 * r * a.sin())
     };
-    let done = h.drag(at(45.0), at(75.0), Modifiers::NONE);
+    let done = h.drag(at(-45.0), at(-15.0), Modifiers::NONE);
     h.apply(&done);
     let o = h.v3(&l, "transform:orientation");
     assert!((o[2] - 30.0).abs() < 1.0 && o[0].abs() < 1e-6, "{o:?}");
@@ -787,4 +788,46 @@ fn two_node_camera_target_drags_in_the_view_plane() {
         "{poi:?}"
     );
     assert_eq!(h.v3(&camera, "transform:position"), [200.0, 180.0, -300.0]);
+}
+
+/// AE 26.2: the knob moves the layer with the view (Shift: ten times as
+/// far); Shift held at the press on a square draws a marquee, not a scale.
+#[test]
+fn three_d_gizmo_knob_moves_and_shift_press_draws_a_marquee() {
+    let mut h = H::new();
+    let l = h.solid([100.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "attr.set",
+        json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.select(&[&l]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag((320.0, 180.0), (330.0, 185.0), Modifiers::NONE);
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!(
+        (p[0] - 330.0).abs() < 0.5 && (p[1] - 185.0).abs() < 0.5 && p[2].abs() < 1e-6,
+        "{p:?}"
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag((330.0, 185.0), (340.0, 185.0), Modifiers::SHIFT);
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!((p[0] - 430.0).abs() < 0.5, "{p:?}");
+    // Shift down before the press on the X square.
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = gizmo_length(&h);
+    let (a, b) = (
+        h.screen(430.0 + 0.672 * r, 185.0),
+        h.screen(430.0 + 1.344 * r, 185.0),
+    );
+    h.move_to(a, Modifiers::SHIFT, Vec::new());
+    h.pointer_button(a, true, Modifiers::SHIFT);
+    for i in 1..=6 {
+        h.move_to(a + (b - a) * (i as f32 / 6.0), Modifiers::SHIFT, Vec::new());
+    }
+    let done = h.pointer_button(b, false, Modifiers::SHIFT);
+    h.apply(&done);
+    assert_eq!(h.v3(&l, "transform:scale"), [100.0, 100.0, 100.0]);
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&l));
 }

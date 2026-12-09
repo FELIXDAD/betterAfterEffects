@@ -31,7 +31,7 @@ use super::path_edit::{self, PathDrag, VertexSelection};
 use super::transform::{self, Kind, TransformDrag};
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
-use crate::tools::Tool;
+use crate::tools::{AxisMode, Tool};
 
 /// What a press landed on.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +82,8 @@ pub(crate) struct SelectState {
     pub(crate) drag: Option<TransformDrag>,
     pub(crate) vertices: VertexSelection,
     press: Option<(Press, Pos2)>,
+    /// Shift was down at the press (AE decides gizmo or marquee by it).
+    shift_at_press: bool,
     marquee: Option<Marquee>,
     points_marquee: Option<PointMarquee>,
     path_drag: Option<PathDrag>,
@@ -750,6 +752,7 @@ pub(super) fn frame(
                 .retain(|id| crate::session::group_prim(id).as_ref() != Some(&g));
         }
         state.press = Some((t, pos));
+        state.shift_at_press = shift;
     }
 
     // Clicks (press and release without a drag): layer selection.
@@ -853,10 +856,58 @@ pub(super) fn frame(
                     ));
                 }
             }
+            // AE 26.2: Shift held at the press grabs only the arrows and the
+            // knob; elsewhere on the gizmo or a selected 3D layer it draws a
+            // marquee that adds to the selection.
+            Press::Gizmo(_, part)
+                if state.shift_at_press && !matches!(part, Part::Arrow(_) | Part::Knob) =>
+            {
+                state.marquee = Some(Marquee {
+                    origin,
+                    hits: selected.clone(),
+                    base: selected.clone(),
+                });
+            }
+            Press::Layer(layer)
+                if state.shift_at_press
+                    && selected.contains(&layer)
+                    && style.is_some()
+                    && comp
+                        .layer(&layer)
+                        .is_some_and(|l| Gizmo::of(l, view, AxisMode::Local).is_some()) =>
+            {
+                state.marquee = Some(Marquee {
+                    origin,
+                    hits: selected.clone(),
+                    base: selected.clone(),
+                });
+            }
             Press::Target(layer) => {
                 state.target = comp
                     .layer(&layer)
                     .and_then(|l| super::target_drag::TargetDrag::new(comp, l, view, at));
+            }
+            Press::Gizmo(layer, Part::Knob) => {
+                // The knob moves the layer with the view, at its depth.
+                if let Some(l) = comp.layer(&layer)
+                    && let Some(g) = Gizmo::of(l, view, AxisMode::Local)
+                    && let Some((camera, size)) = view.camera
+                {
+                    let plane = transform::ViewPlane {
+                        camera,
+                        size,
+                        depth: camera.view().transform_point3(g.origin).z,
+                    };
+                    let mut drag = TransformDrag::new(
+                        stage,
+                        comp,
+                        std::slice::from_ref(&layer),
+                        Kind::Move { start: at },
+                    )
+                    .with_plane(Some(plane));
+                    drag.knob = true;
+                    state.drag = Some(drag);
+                }
             }
             Press::Gizmo(layer, part) => {
                 if let Some(style) = style
@@ -1240,6 +1291,16 @@ pub(super) fn frame(
                 continue;
             }
             if let Some((p, d)) = grabbed
+                && let Some((world, position)) = d.knob_moved()
+            {
+                if *p == l.path
+                    && let Some(from) = view.project(g.origin - world, true)
+                {
+                    gizmo3d::paint_knob_move(painter, &g, view, from, position);
+                }
+                continue;
+            }
+            if let Some((p, d)) = grabbed
                 && let Some((part, factor, scale)) = d.scaled()
             {
                 if *p == l.path {
@@ -1297,8 +1358,10 @@ pub(super) fn frame(
 fn gizmo_style(tool: Tool, mode: crate::tools::GizmoMode) -> Option<Style> {
     use crate::tools::GizmoMode;
     match (tool, mode) {
-        (Tool::Rotation, _) | (Tool::Selection, GizmoMode::Rotation) => Some(Style::Rings),
-        (Tool::Selection, GizmoMode::Universal) => Some(Style::Universal),
+        // AE 26.2: the Rotation tool shows the Universal gizmo; its arcs set
+        // Orientation or Rotation as the tool's Set option says.
+        (Tool::Selection, GizmoMode::Rotation) => Some(Style::Rings),
+        (Tool::Rotation, _) | (Tool::Selection, GizmoMode::Universal) => Some(Style::Universal),
         (Tool::Selection, GizmoMode::Scale) => Some(Style::Scale),
         (Tool::Selection, GizmoMode::Position) => Some(Style::Arrows),
         _ => None,
@@ -1372,6 +1435,8 @@ fn gizmo_drag(
             let dir = (g.shown((axis + 1) % 3) + g.shown((axis + 2) % 3)).normalize_or_zero();
             scale(std::array::from_fn(|i| i != axis), dir)
         }
+        // The knob is a move with the view, started where it is pressed.
+        Part::Knob => None,
         Part::Center => Some(Kind::UniformScale {
             start: at,
             length: f64::from(gizmo3d::screen_size(view) / view.scale.max(1e-6)),

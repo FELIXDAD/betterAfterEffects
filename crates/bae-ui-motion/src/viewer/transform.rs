@@ -282,6 +282,9 @@ pub(crate) struct TransformDrag {
     line_snap: f64,
     /// 3D layers move in this plane (Move).
     plane: Option<ViewPlane>,
+    /// A move from the 3D gizmo's knob: Shift moves ten times as far
+    /// instead of locking an axis (AE 26.2).
+    pub knob: bool,
 }
 
 impl TransformDrag {
@@ -302,6 +305,7 @@ impl TransformDrag {
             lines: Vec::new(),
             line_snap: 0.0,
             plane: None,
+            knob: false,
         }
     }
 
@@ -379,7 +383,7 @@ impl TransformDrag {
         // (moves), then snapped.
         let offset = match self.kind {
             Kind::Move { start } | Kind::Anchor { start, .. } => {
-                let lock = shift && matches!(self.kind, Kind::Move { .. });
+                let lock = shift && !self.knob && matches!(self.kind, Kind::Move { .. });
                 let axis = |mut d: DVec2| {
                     if lock {
                         // AE 26: |dx| ≥ |dy| locks horizontally (R1).
@@ -391,7 +395,8 @@ impl TransformDrag {
                     }
                     d
                 };
-                let mut d = axis(p - start);
+                let fast = if shift && self.knob { 10.0 } else { 1.0 };
+                let mut d = axis((p - start) * fast);
                 if let Some(t) = self.snap_target(d, snap) {
                     d = axis(t - self.snapping.as_ref().expect("snapping").feature);
                     self.guide = Some(t);
@@ -701,6 +706,19 @@ impl TransformDrag {
             .parent
             .transform_vector3(e.now.position - e.start.position);
         Some((self.part()?, origin, origin + world, e.now.position))
+    }
+
+    /// A knob drag: how far the grabbed layer moved (comp space) and its new
+    /// position.
+    pub fn knob_moved(&self) -> Option<(DVec3, DVec3)> {
+        if !self.knob {
+            return None;
+        }
+        let e = self.edits.first()?;
+        let world = e
+            .parent
+            .transform_vector3(e.now.position - e.start.position);
+        Some((world, e.now.position))
     }
 
     /// A gizmo scale: the part, the factor and the grabbed layer's new Scale.
