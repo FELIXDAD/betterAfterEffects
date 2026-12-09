@@ -35,7 +35,10 @@ bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
 # Sharing a project through a folder (File > Collaborate).
-bae-sync.workspace = true
+# `hub`: File ▸ Collaborate's hub entries (ws://, no TLS yet).
+bae-sync = { workspace = true, features = ["hub"] }
+# Window > Version History, File > Save Version...
+bae-ui-collab.workspace = true
 bae-interop-ae.workspace = true
 bae-text = { workspace = true, features = ["render"] }
 # Illustrator / PDF footage drawn as vectors.
@@ -79,6 +82,8 @@ cc.workspace = true
 [dev-dependencies]
 # Signs test extensions as ZXPSignCmd does (bae-cep's test key).
 bae-cep = { workspace = true, features = ["test-signing"] }
+# Two documents sharing a project through a running hub (document tests).
+bae-hub = { path = "../../services/bae-hub" }
 png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true

@@ -38,6 +38,13 @@ pub const HISTORY_LIST: &str = "history.list";
 pub const HISTORY_CHECKPOINT: &str = "history.checkpoint";
 pub const HISTORY_DIFF: &str = "history.diff";
 pub const HISTORY_REVERT: &str = "history.revert";
+pub const BRANCH_LIST: &str = "branch.list";
+pub const BRANCH_CREATE: &str = "branch.create";
+pub const BRANCH_SWITCH: &str = "branch.switch";
+pub const BRANCH_MERGE: &str = "branch.merge";
+
+/// The branch tools: only in the BAE app, which keeps the project's lines.
+pub const BRANCH_TOOLS: [&str; 4] = [BRANCH_LIST, BRANCH_CREATE, BRANCH_SWITCH, BRANCH_MERGE];
 
 /// MCP tool name for a canonical ID: `.` → `_`.
 pub fn tool_name(id: &str) -> String {
@@ -139,6 +146,49 @@ pub struct ContactSheetParams {
     /// Width of each thumbnail in pixels (default 320).
     #[serde(default)]
     pub thumb_width: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchCreateParams {
+    /// Name of the branch, e.g. "Client A".
+    pub name: String,
+    /// What the branch is for.
+    #[serde(default)]
+    pub note: String,
+    /// Branch from this named version or automatic snapshot (ID from
+    /// history_list); omitted branches the line being edited as it is now.
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchSwitchParams {
+    /// Branch ID from branch_list; "" for the main line.
+    pub line: String,
+}
+
+/// Which side stays where both lines changed the same thing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    /// The line merged in (default).
+    #[default]
+    Source,
+    /// The line merged into.
+    Target,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchMergeParams {
+    /// The line to merge: a branch ID from branch_list, or "" for the main line.
+    pub source: String,
+    /// The line to merge into ("" the main line); omitted: the line the
+    /// source branched from.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// source (default) | target: whose change stays where both changed the same thing.
+    #[serde(default)]
+    pub keep: Keep,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -373,6 +423,34 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
             "Name the project's current state (a checkpoint everyone can see and go back to). Does not change the project.",
             false,
             schema_of::<CheckpointParams>(),
+        ),
+        builtin(
+            BRANCH_LIST,
+            "List Branches",
+            "The project's lines: the main line and its branches (id, name, note, who made it and when, which line and version it came from), which one the user edits, and the merges so far.",
+            true,
+            schema_of::<NoParams>(),
+        ),
+        builtin(
+            BRANCH_CREATE,
+            "New Branch",
+            "Make a branch of the line being edited (or of a named version) and switch to it: later edits go to the branch, the main line stays as it is. The user sees the switch.",
+            false,
+            schema_of::<BranchCreateParams>(),
+        ),
+        builtin(
+            BRANCH_SWITCH,
+            "Switch Branch",
+            "Edit another line of the project (a branch, or \"\" for the main line). The user's view switches too.",
+            false,
+            schema_of::<BranchSwitchParams>(),
+        ),
+        builtin(
+            BRANCH_MERGE,
+            "Merge Branch",
+            "Merge one line into another and switch to the one merged into. Where both changed the same thing, keep decides (source by default); the reply lists those conflicts and how many prims changed. The user can take it back with Edit > Undo.",
+            false,
+            schema_of::<BranchMergeParams>(),
         ),
         builtin(
             HISTORY_REVERT,

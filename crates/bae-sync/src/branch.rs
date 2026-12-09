@@ -4,10 +4,13 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::SyncError;
 
 /// Identifies a branch: a time-ordered UUID (v7) in hex, like checkpoints.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct BranchId(String);
 
 impl BranchId {
@@ -30,6 +33,20 @@ impl BranchId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl TryFrom<String> for BranchId {
+    type Error = SyncError;
+
+    fn try_from(s: String) -> Result<Self, SyncError> {
+        BranchId::parse(&s)
+    }
+}
+
+impl From<BranchId> for String {
+    fn from(id: BranchId) -> String {
+        id.0
     }
 }
 

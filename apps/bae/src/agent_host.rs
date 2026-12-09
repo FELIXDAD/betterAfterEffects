@@ -392,6 +392,102 @@ mod tests {
         service.shutdown();
     }
 
+    /// One tool call over the endpoint, the document running the jobs (as
+    /// `Shell::run_agent_calls`); the call's result.
+    fn call(
+        service: &AgentService,
+        dir: &std::path::Path,
+        doc: &mut Document,
+        name: &str,
+        args: Json,
+    ) -> Json {
+        let info = read_endpoint_file(dir).unwrap();
+        let input = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "claude-code", "version": "1"}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": name, "arguments": args}}),
+        ]
+        .map(|m| m.to_string())
+        .join("\n");
+        let relay = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            http::relay(info.port, &info.token, input.as_bytes(), &mut out).unwrap();
+            out
+        });
+        while !relay.is_finished() {
+            let jobs = service.mailbox().take();
+            doc.with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                jobs.into_iter().for_each(|j| j(ws))
+            });
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let out = String::from_utf8(relay.join().unwrap()).unwrap();
+        let reply: Json = serde_json::from_str(out.lines().last().unwrap()).unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{name}: {out}");
+        reply["result"]["structuredContent"].clone()
+    }
+
+    /// An agent makes a branch, edits on it, switches back and merges it:
+    /// the user's view follows, and Edit > Undo takes the merge back.
+    #[test]
+    fn agents_make_switch_and_merge_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        let mut doc = Document::new(None);
+        let made = call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_create",
+            json!({"name": "Client A"}),
+        );
+        let id = made["branch"].as_str().unwrap().to_owned();
+        assert_eq!(
+            doc.line(),
+            bae_sync::Line::Branch(bae_sync::BranchId::parse(&id).unwrap())
+        );
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "prim_create",
+            json!({"path": "/title", "prim_type": "Comp"}),
+        );
+        let list = call(&service, dir.path(), &mut doc, "branch_list", json!({}));
+        assert_eq!(list["editing"], id.as_str());
+        assert_eq!(list["lines"][1]["name"], "Client A");
+
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_switch",
+            json!({"line": ""}),
+        );
+        let title = bae_model::PrimPath::new("/title").unwrap();
+        assert!(!doc.stage().has_prim(&title));
+        let merged = call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_merge",
+            json!({"source": id}),
+        );
+        assert_eq!(merged["merged"], true, "{merged}");
+        assert_eq!(merged["editing"], "");
+        assert!(doc.stage().has_prim(&title));
+        assert!(matches!(
+            doc.run(&Invocation::new(bae_ui::action::ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert!(!doc.stage().has_prim(&title));
+        service.shutdown();
+    }
+
     #[test]
     fn endpoint_file_is_private_and_removed_on_stop() {
         let dir = tempfile::tempdir().unwrap();

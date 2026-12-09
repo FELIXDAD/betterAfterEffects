@@ -282,6 +282,7 @@ const ZH: &[(&str, &str)] = &[
 pub fn register_tables() {
     i18n::register(ZH);
     i18n::register(crate::collab::ZH);
+    i18n::register(bae_ui_collab::ZH);
 }
 
 /// Registers the shell strings and picks the system language: `BAE_LANG`, then

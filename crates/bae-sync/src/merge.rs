@@ -31,6 +31,43 @@ pub enum Prefer {
     Target,
 }
 
+/// Which side stays where: `prefer`, except the conflicts `each` names
+/// (the merge dialog's choice per conflict).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MergeChoices {
+    pub prefer: Prefer,
+    pub each: Vec<(ConflictId, Prefer)>,
+}
+
+impl MergeChoices {
+    /// The side `id` keeps.
+    pub fn of(&self, id: &ConflictId) -> Prefer {
+        self.each
+            .iter()
+            .find_map(|(c, p)| (c == id).then_some(*p))
+            .unwrap_or(self.prefer)
+    }
+}
+
+impl From<Prefer> for MergeChoices {
+    fn from(prefer: Prefer) -> Self {
+        MergeChoices {
+            prefer,
+            each: Vec::new(),
+        }
+    }
+}
+
+/// Names a conflict from one preview of a merge to the next.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ConflictId {
+    pub sublayer: SublayerId,
+    pub node: TreeID,
+    /// The element of a value conflict (`None`: the prim's place, or its
+    /// deletion).
+    pub element: Option<(String, Element)>,
+}
+
 /// What both lines changed in one prim since they last met.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConflictKind {
@@ -62,6 +99,19 @@ pub struct MergeConflict {
     pub kept: Prefer,
     pub source_authors: Vec<AuthorId>,
     pub target_authors: Vec<AuthorId>,
+}
+
+impl MergeConflict {
+    pub fn id(&self) -> ConflictId {
+        ConflictId {
+            sublayer: self.sublayer.clone(),
+            node: self.node,
+            element: match &self.kind {
+                ConflictKind::Value { attr, element, .. } => Some((attr.clone(), *element)),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// What a merge does to the target.
@@ -103,15 +153,17 @@ impl PreparedMerge {
 /// Work out merging `source` (the documents of line `source_line`) into
 /// `target`: both are copies pinned for this (`Stage::snapshot_reader`,
 /// [`crate::Lines::snapshot_reader`]), so this can run on any thread. Settles
-/// conflicts by `prefer`, as `author`'s commit labelled `label`.
+/// conflicts by `choices` (a [`Prefer`] for all), as `author`'s commit
+/// labelled `label`.
 pub fn prepare_merge(
     source: &Stage,
     source_line: &Line,
     target: &Stage,
-    prefer: Prefer,
+    choices: impl Into<MergeChoices>,
     author: &AuthorId,
     label: &str,
 ) -> Result<PreparedMerge, SyncError> {
+    let choices = choices.into();
     let before = ProjectVersion::current(target);
     let mut merged = fork(target, &before, target.layer_stack())?;
     let mut report = MergeReport {
@@ -133,7 +185,7 @@ pub fn prepare_merge(
                     continue;
                 }
                 merged.import_updates(id, &theirs.export_updates(&have)?)?;
-                plans.push(plan_layer(id, theirs, ours, &merged, prefer)?);
+                plans.push(plan_layer(id, theirs, ours, &merged, &choices)?);
             }
             None => {
                 let index = place_in(merged.layer_stack(), source.layer_stack(), id);
@@ -464,13 +516,13 @@ fn add<K: std::hash::Hash + Eq>(
 
 /// What to settle in one sublayer `merged` (the target with the source's ops
 /// imported): every element, place or deletion both sides touched gets the
-/// three-way result.
+/// three-way result, conflicts the side `choices` keeps.
 fn plan_layer(
     id: &SublayerId,
     source: &Sublayer,
     target: &Sublayer,
     merged: &Stage,
-    prefer: Prefer,
+    choices: &MergeChoices,
 ) -> Result<LayerPlan, SyncError> {
     let common_vv = source.version().intersection(&target.version());
     let theirs = Side::read(source, &common_vv);
@@ -514,6 +566,11 @@ fn plan_layer(
         let c = element_of(common, *node, attr, element);
         let s = element_of(source, *node, attr, element);
         let t = element_of(target, *node, attr, element);
+        let prefer = choices.of(&ConflictId {
+            sublayer: id.clone(),
+            node: *node,
+            element: Some((attr.clone(), *element)),
+        });
         let (want, conflict) = decide(&c, &s, &t, prefer);
         if element_of(result, *node, attr, element) != want {
             plan.values
@@ -548,6 +605,11 @@ fn plan_layer(
         ) else {
             continue;
         };
+        let prefer = choices.of(&ConflictId {
+            sublayer: id.clone(),
+            node,
+            element: None,
+        });
         let (want, conflict) = decide(&c, &s, &t, prefer);
         if ops::place(result.doc(), node).as_ref() != Some(&want) {
             plan.moves.push((node, want.0, want.1));
@@ -636,6 +698,11 @@ fn plan_layer(
             } else {
                 (deleted_by, changed_by)
             };
+            let prefer = choices.of(&ConflictId {
+                sublayer: id.clone(),
+                node,
+                element: None,
+            });
             // The side that kept it wins when it is the preferred one.
             let keep_side = if gone_on == Prefer::Target {
                 Prefer::Source
