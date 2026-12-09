@@ -5,7 +5,9 @@
 // texel (0, 0) sits at its `*_origin`.
 //
 // Addressing (`clamp_mode`): 0 = transparent outside `src_rect` (AE default),
-// 1 = clamp to `src_rect` (AE "Repeat Edge Pixels").
+// 1 = clamp to `src_rect` (AE "Repeat Edge Pixels"), 2 = the average of the
+// samples inside `src_rect` only (Fast Box Blur's "Repeat Edge Pixels"; box
+// passes only).
 //
 // Linear light (`load_gamma`, `store_gamma`; 1 = off): the first step raises
 // the straight colour of what it reads to `load_gamma`, the last step writes
@@ -61,6 +63,31 @@ fn load_src(p: vec2<i32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     return texel(q - u.src_origin);
+}
+
+// Along-axis coordinate of `p` and the source's extent on that axis.
+fn along(p: vec2<i32>) -> vec3<i32> {
+    if (u.axis == 0u) {
+        return vec3<i32>(p.x, u.src_rect.x, u.src_rect.z);
+    }
+    return vec3<i32>(p.y, u.src_rect.y, u.src_rect.w);
+}
+
+// `clamp_mode` 2: the weight of the conv_line taps of output `p` that fall
+// inside the source (1 away from its edges).
+fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
+    let a = along(p);
+    if (a.x - r >= a.y && a.x + r < a.z) {
+        return 1.0;
+    }
+    // Outputs past the source's end (never stored) keep a non-zero weight.
+    var w = 1e-6;
+    for (var d = -r; d <= r; d = d + 1) {
+        if (a.x + d >= a.y && a.x + d < a.z) {
+            w = w + line_weights[WPAD + d];
+        }
+    }
+    return w;
 }
 
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
@@ -146,6 +173,12 @@ fn conv_line(
     let end = u.dst_rect.zw;
     if (any(p >= end)) {
         return;
+    }
+    if (u.clamp_mode == 2u) {
+        acc0 = acc0 / inside_weight(p, r);
+        acc1 = acc1 / inside_weight(p + step, r);
+        acc2 = acc2 / inside_weight(p + step * 2, r);
+        acc3 = acc3 / inside_weight(p + step * 3, r);
     }
     store_dst(p, acc0);
     if (any(p + step >= end)) {
@@ -280,7 +313,15 @@ fn box_line(@builtin(global_invocation_id) id: vec3<u32>) {
         if (u.frac > 0.0) {
             v = v + (load_src(p - step * (r + 1)) + load_src(p + step * (r + 1))) * u.frac;
         }
-        store_dst(p, v * norm);
+        if (u.clamp_mode == 2u) {
+            // Only the window's samples inside the source count.
+            let e = along(p);
+            let n = f32(max(0, min(e.x + r, e.z - 1) - max(e.x - r, e.y) + 1));
+            let ends = f32(e.x - r - 1 >= e.y) + f32(e.x + r + 1 < e.z);
+            store_dst(p, v / max(n + ends * u.frac, 1e-6));
+        } else {
+            store_dst(p, v * norm);
+        }
         sum = sum + load_src(p + step * (r + 1)) - load_src(p - step * r);
         p = p + step;
     }
