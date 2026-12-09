@@ -545,9 +545,12 @@ pub struct Session {
     effect_lead: Option<PrimPath>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
-    /// The effects of the last applied animation preset (Apply Recently
-    /// Used Animation Preset).
-    pub(crate) last_preset: Option<Vec<bae_motion::effect::PresetEffect>>,
+    /// An effect's Point parameter whose crosshair button is on in Effect
+    /// Controls: the next click in the Composition panel places it (AE).
+    pub(crate) point_pick: Option<(PrimPath, u32)>,
+    /// The open Effect Controls panels by panel id and the layer each is
+    /// locked to (`None`: it follows the selection).
+    pub(crate) controls_views: std::collections::BTreeMap<String, Option<PrimPath>>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
@@ -672,6 +675,7 @@ pub struct Session {
     pub(crate) last_m: Option<Instant>,
     /// When E was last pressed (EE: the expressions).
     pub(crate) last_e: Option<Instant>,
+    pub(crate) last_f: Option<Instant>,
     /// When S was last pressed (SS: only the selected properties).
     pub(crate) last_s: Option<Instant>,
     /// A layer number being typed on the numeric keypad.

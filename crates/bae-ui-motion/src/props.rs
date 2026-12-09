@@ -834,7 +834,7 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             }
             Some(Node::Group {
                 id: format!("{layer}#{e}"),
-                label: crate::effects::instance_name(stage, &e),
+                label: crate::effects::shown_name(stage, &e),
                 children,
             })
         })
@@ -1083,7 +1083,12 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
         && list.iter().all(|a| {
             matches!(
                 a.as_str(),
-                "effects" | "masks" | "mask_path" | "mask_feather" | "audio:waveform"
+                "effects"
+                    | "missing_effects"
+                    | "masks"
+                    | "mask_path"
+                    | "mask_feather"
+                    | "audio:waveform"
             )
         })
     {

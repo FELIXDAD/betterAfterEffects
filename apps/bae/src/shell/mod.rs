@@ -1635,7 +1635,9 @@ impl Shell {
         if drawn.placements.is_empty() && self.cep.is_idle() {
             return;
         }
-        let open = self.workspace.open_panels();
+        // The modal dialog's page stays while it is open.
+        let mut open = self.workspace.open_panels();
+        open.extend(frame.modal_panel());
         let proxy = self.proxy.clone();
         let wake: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
             let _ = proxy.send_event(UserEvent::Repaint {
@@ -1735,13 +1737,15 @@ impl Shell {
                 Message::Open { extension, .. } => match extensions.by_id(&extension) {
                     Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
                     Some(loaded) => self.pending.push(Invocation::with_params(
-                        ids::OPEN_PANEL,
+                        crate::cep::open_action(&loaded.extension),
                         crate::cep::open_params(&loaded.key, &loaded.extension),
                     )),
                     None => {}
                 },
                 Message::Close => {
-                    if !self.cep.stop(&panel) {
+                    if self.cep_frame().modal_panel().as_ref() == Some(&panel) {
+                        self.cep_frame().close_modal();
+                    } else if !self.cep.stop(&panel) {
                         self.pending.push(Invocation::with_params(
                             ids::OPEN_PANEL,
                             serde_json::json!({ "id": panel.as_str(), "toggle": true }),
@@ -2210,6 +2214,7 @@ impl Shell {
             #[cfg(not(target_os = "macos"))]
             let text_focus = view.egui_ctx.text_edit_focused();
             menu.sync(workspace.keymap(), &cx, text_focus);
+            menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);

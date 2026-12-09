@@ -63,7 +63,7 @@ mod playback;
 mod prefs;
 mod presets;
 mod vision_bake;
-pub use presets::register_preset_index;
+pub use presets::{RecentPresets, register_preset_index, register_recent_presets};
 pub use vision_bake::last_failure as generation_failure;
 pub mod presence;
 mod preview_snapshot;

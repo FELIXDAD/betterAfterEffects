@@ -13,7 +13,7 @@ use bae_motion::query;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{Accessible as _, PanelContext, tr};
-use egui::{Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
+use egui::{Color32, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::common::{self, Edit, EvalCache};
@@ -158,6 +158,10 @@ const NAME_X: f32 = 50.0;
 const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
 const STEP: f32 = 17.0;
+/// AE's warning triangle (an 8-bpc effect in a deeper project).
+const DEPTH_WARNING: Color32 = Color32::from_rgb(0xe8, 0xc4, 0x1c);
+/// A twirled-open slider: its range's row and the slider (AE: 17 + 24 pt).
+const SLIDER_AREA_H: f32 = 41.0;
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -374,8 +378,37 @@ fn header(
                 );
             }
             // AE's GPU badge: 12 x 11 pt, two points below the fx box's top;
-            // the name moves past it.
-            if super::gpu_accelerated(match_name, def) {
+            // the name moves past it. In its place, AE's yellow warning
+            // triangle when the effect works in fewer bits than the project.
+            if super::below_project_depth(cx.stage, match_name) {
+                let badge = Rect::from_min_size(pos2(left + 37.0, top + 2.0), vec2(13.0, 12.0));
+                let p = ui.painter();
+                p.add(egui::Shape::convex_polygon(
+                    vec![
+                        pos2(badge.center().x, badge.top()),
+                        badge.right_bottom(),
+                        badge.left_bottom(),
+                    ],
+                    DEPTH_WARNING,
+                    egui::Stroke::NONE,
+                ));
+                let x = badge.center().x;
+                p.line_segment(
+                    [pos2(x, badge.top() + 4.0), pos2(x, badge.bottom() - 4.5)],
+                    egui::Stroke::new(1.5, Color32::BLACK),
+                );
+                p.circle_filled(pos2(x, badge.bottom() - 2.3), 0.9, Color32::BLACK);
+                ui.interact(
+                    badge,
+                    ui.id().with(("depth", effect.as_str())),
+                    Sense::hover(),
+                )
+                .labeled(
+                    egui::WidgetType::Label,
+                    tr("This effect works in 8 bits per channel"),
+                );
+                goto(ui, left + 56.0);
+            } else if super::gpu_accelerated(match_name, def) {
                 let badge = Rect::from_min_size(pos2(left + 37.0, top + 3.0), vec2(12.0, 11.0));
                 ui.painter().rect_filled(badge, 2.0, color::ICON);
                 let band = if selected {
@@ -415,10 +448,13 @@ fn header(
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.add(
-                                egui::Label::new(egui::RichText::new(&name).color(color::TEXT))
-                                    .truncate()
-                                    .selectable(false)
-                                    .sense(Sense::click_and_drag()),
+                                egui::Label::new(
+                                    egui::RichText::new(super::shown_name(stage, effect))
+                                        .color(color::TEXT),
+                                )
+                                .truncate()
+                                .selectable(false)
+                                .sense(Sense::click_and_drag()),
                             )
                         },
                     )
@@ -706,6 +742,17 @@ fn param_row(
             if bae_ui::clicks::double_clicked(&name) {
                 crate::essential_graphics::reveal(cx, session, effect, &attr);
             }
+            name.context_menu(|ui| {
+                crate::timeline::menus::property_menu(
+                    ui,
+                    cx,
+                    session,
+                    effect,
+                    &attr,
+                    now,
+                    crate::timeline::menus::MenuPlace::EffectControls,
+                );
+            });
             widgets::clipped_text(
                 ui.painter(),
                 pos2(r.left(), r.center().y),
@@ -908,12 +955,19 @@ fn param_row(
         return;
     }
     if open_now {
-        ae_row(ui, |ui, left| {
-            goto(ui, left + VALUE_X);
-            if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+        if let Some(range) = super::slider_range(stage, effect, param) {
+            let indent = STEP * depth.saturating_sub(1) as f32;
+            if let Some(e) = slider_area(ui, param, &label, range, value.as_ref(), indent) {
                 edit = e;
             }
-        });
+        } else {
+            ae_row(ui, |ui, left| {
+                goto(ui, left + VALUE_X);
+                if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+                    edit = e;
+                }
+            });
+        }
     }
     if def.match_name == "ADBE Lumetri"
         && let Edit::Commit(Value::Color(sample)) = &edit
@@ -1157,6 +1211,9 @@ fn value_control(
             } else {
                 2
             };
+            if matches!(param.kind, ParamKind::Point | ParamKind::Point3d) {
+                point_button(ui, cx, effect, param.id, label);
+            }
             common::value_editor(ui, id, "param", &v, dims, label, expression)
         }
         ParamKind::Layer => {
@@ -1187,6 +1244,34 @@ fn value_control(
         }
         ParamKind::GroupStart | ParamKind::GroupEnd | ParamKind::Display => Edit::None,
     }
+}
+
+/// A Point parameter's crosshair button (AE): on, the next click in the
+/// Composition panel places the point; clicked again, it is off.
+fn point_button(ui: &mut Ui, cx: &PanelContext<'_>, effect: &PrimPath, id: u32, label: &str) {
+    let session = common::session(cx.resources);
+    let on = session
+        .lock()
+        .point_pick
+        .as_ref()
+        .is_some_and(|(e, i)| e == effect && *i == id);
+    let (rect, resp) = ui.allocate_exact_size(vec2(16.0, ROW_H), Sense::click());
+    let resp = resp.labeled_toggle(egui::WidgetType::Button, label, on);
+    let ink = if on || resp.hovered() {
+        color::ACCENT
+    } else {
+        color::TEXT
+    };
+    bae_ui::icons::paint(
+        ui.painter(),
+        Rect::from_center_size(rect.center(), vec2(13.0, 13.0)),
+        bae_ui::icons::Icon::EffectPoint,
+        ink,
+    );
+    if resp.clicked() {
+        session.lock().point_pick = (!on).then(|| (effect.clone(), id));
+    }
+    ui.add_space(9.0);
 }
 
 /// An effect's text parameter: previewed while typing, one command on Enter
@@ -1220,35 +1305,72 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 }
 
 /// The twirled-open row: a slider over AE's slider range, or an angle dial.
+/// A twirled-open slider as AE 26 draws it: the range's ends on a row under
+/// the parameter (at the name column and the right edge), the slider across
+/// the panel below them.
+fn slider_area(
+    ui: &mut Ui,
+    param: &EffectParamDef,
+    label: &str,
+    [min, max]: [f64; 2],
+    value: Option<&Value>,
+    indent: f32,
+) -> Option<Edit> {
+    let ParamKind::Slider {
+        precision, integer, ..
+    } = &param.kind
+    else {
+        return None;
+    };
+    let decimals = usize::from(*precision);
+    let left = ui.max_rect().left() + NAME_X + indent;
+    let right = ui.max_rect().right() - GUTTER - 8.0;
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), SLIDER_AREA_H), Sense::hover());
+    let labels_y = rect.top() + ROW_H / 2.0;
+    let p = ui.painter();
+    for (x, align, end) in [
+        (left, egui::Align2::LEFT_CENTER, min),
+        (right, egui::Align2::RIGHT_CENTER, max),
+    ] {
+        p.text(
+            pos2(x, labels_y),
+            align,
+            format!("{end:.decimals$}"),
+            theme::body(),
+            color::TEXT,
+        );
+    }
+    let track = Rect::from_min_max(pos2(left, rect.top() + ROW_H), pos2(right, rect.bottom()));
+    let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
+    let resp = widgets::ae_slider(ui, track, &mut v, min..=max, label);
+    ui.painter().rect_filled(
+        Rect::from_min_max(
+            pos2(rect.left(), rect.bottom()),
+            pos2(rect.right() - GUTTER, rect.bottom() + 1.0),
+        ),
+        0.0,
+        color::SEPARATOR,
+    );
+    ui.add_space(1.0);
+    let to_value = |v: f64| {
+        if *integer {
+            Value::Int(v.round() as i64)
+        } else {
+            Value::Float(v)
+        }
+    };
+    if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
+        Some(Edit::Commit(to_value(v)))
+    } else if resp.dragged() {
+        Some(Edit::Live(to_value(v)))
+    } else {
+        None
+    }
+}
+
 fn expanded_control(ui: &mut Ui, param: &EffectParamDef, value: Option<&Value>) -> Option<Edit> {
     match &param.kind {
-        ParamKind::Slider {
-            slider_min,
-            slider_max,
-            integer,
-            ..
-        } => {
-            let mut v = value.and_then(Value::as_f64).unwrap_or(0.0);
-            let resp = ui.add(
-                egui::Slider::new(&mut v, *slider_min..=*slider_max)
-                    .show_value(false)
-                    .clamping(egui::SliderClamping::Never),
-            );
-            let to_value = |v: f64| {
-                if *integer {
-                    Value::Int(v.round() as i64)
-                } else {
-                    Value::Float(v)
-                }
-            };
-            if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
-                Some(Edit::Commit(to_value(v)))
-            } else if resp.dragged() {
-                Some(Edit::Live(to_value(v)))
-            } else {
-                None
-            }
-        }
         ParamKind::Angle => {
             let v = value.and_then(Value::as_f64).unwrap_or(0.0);
             angle_dial(ui, v)

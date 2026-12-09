@@ -423,6 +423,17 @@ pub struct EffectControlsPanel {
     locked: Option<PrimPath>,
     /// The layer shown last (what the tab's lock locks to).
     shown: Option<PrimPath>,
+    /// Where it is listed among the open Effect Controls (`controls_views`),
+    /// until it closes.
+    listed: Option<(SharedSession, String)>,
+}
+
+impl Drop for EffectControlsPanel {
+    fn drop(&mut self) {
+        if let Some((session, id)) = &self.listed {
+            session.lock().controls_views.remove(id);
+        }
+    }
 }
 
 impl Panel for EffectControlsPanel {
@@ -445,6 +456,12 @@ impl Panel for EffectControlsPanel {
 
     fn set_locked(&mut self, locked: bool) {
         self.locked = if locked { self.shown.clone() } else { None };
+        if let Some((session, id)) = &self.listed {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -552,6 +569,14 @@ impl Panel for EffectControlsPanel {
         if self.locked.as_ref().is_some_and(|l| !stage.has_prim(l)) {
             self.locked = None;
         }
+        let id = cx.panel.as_str().to_owned();
+        if session.lock().controls_views.get(&id) != Some(&self.locked) {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
+        self.listed = Some((session.clone(), id));
         self.shown = self.layer(stage, &session);
         let Some(layer) = self.shown.clone() else {
             common::empty_hint(
@@ -1090,7 +1115,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
                 .and_then(|v| v["show_presets"].as_bool())
                 .unwrap_or(false);
             Box::new(panel)
-        }),
+        })
+        .multi_instance(),
     );
     crate::register_panel(
         app,

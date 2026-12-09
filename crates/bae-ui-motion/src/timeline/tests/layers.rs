@@ -464,8 +464,13 @@ fn property_name_menu_matches_ae() {
         (Some("向基本图形添加属性"), true),
     ];
     for attr in ["transform:anchor_point", POS] {
-        let ours =
-            crate::timeline::menus::property_menu_entries(&h.stage, &h.layer, attr, Time::ZERO);
+        let ours = crate::timeline::menus::property_menu_entries(
+            &h.stage,
+            &h.layer,
+            attr,
+            Time::ZERO,
+            crate::timeline::menus::MenuPlace::Timeline,
+        );
         assert_eq!(ours.len(), ae.len(), "{attr}");
         for ((title, enabled), (ae_title, ae_enabled)) in ours.iter().zip(ae) {
             assert_eq!(title.map(zh_of).as_deref(), ae_title, "{attr}");
