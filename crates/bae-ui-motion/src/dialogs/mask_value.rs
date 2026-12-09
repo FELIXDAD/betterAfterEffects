@@ -81,9 +81,11 @@ pub struct MaskValue {
     unit: Unit,
     reset: bool,
     ellipse: bool,
-    /// The first value opens edited (AE); Preview (live preview not yet).
+    /// The first value opens edited (AE); Preview: the project shows the
+    /// values while the dialog is open (Mask Opacity, Mask Expansion).
     first: bool,
     preview: bool,
+    live: super::live::LivePreview,
 }
 
 impl MaskValue {
@@ -121,7 +123,7 @@ impl MaskValue {
         let layer = query::owning_layer(stage, first)?;
         let lb = crate::masks::layer_box(stage, comp, &layer, now);
         let bbox = path.as_ref().and_then(crate::masks::bounds).unwrap_or(lb);
-        Some(MaskValue {
+        let mut dialog = MaskValue {
             kind,
             masks,
             values,
@@ -134,23 +136,41 @@ impl MaskValue {
             ellipse: false,
             first: true,
             preview: true,
-        })
+            live: Default::default(),
+        };
+        dialog.live = super::live::LivePreview::opened_with(dialog.commands());
+        Some(dialog)
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.mask-value");
         let shown = dialog::window(ctx, id, tr(self.kind.title()), |ui| self.body(ui, id));
-        match shown {
+        let commands = self.commands();
+        let open = match shown {
             Some(Outcome::Ok) => {
-                let edits = self.edits();
-                if !edits.is_empty() {
-                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                }
-                false
+                self.live.finish(cx, commands);
+                return false;
             }
             Some(Outcome::Cancel) => false,
             Some(Outcome::None) => true,
             None => !dialog::closed_by_title_bar(ctx, id),
+        };
+        // AE: Mask Opacity and Mask Expansion have Preview.
+        if open && self.preview && matches!(self.kind, Kind::Opacity | Kind::Expansion) {
+            self.live.show(cx, commands);
+        } else {
+            self.live.revert(cx);
+        }
+        open
+    }
+
+    /// The command the values come to (none when no mask changes).
+    fn commands(&self) -> super::live::Commands {
+        let edits = self.edits();
+        if edits.is_empty() {
+            Vec::new()
+        } else {
+            vec![("attr.set_many", json!({ "edits": edits }))]
         }
     }
 

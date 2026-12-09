@@ -17,6 +17,9 @@
     {"name": "usage1_ls_flip", "effect": "CS LineSweep", "input": "chart", "params": {"1": 70, "5": 1, "2": 120, "3": 200}, "tolerance": 2, "mean": 0.02},
     {"name": "usage1_ls_soft", "effect": "CS LineSweep", "input": "soft", "params": {"1": 50, "2": 225}, "tolerance": 2, "mean": 0.02},
     {"name": "usage1_ls_100", "effect": "CS LineSweep", "input": "chart", "params": {"1": 100}, "tolerance": 2, "mean": 0.02},
-    {"name": "usage1_ls_frac", "effect": "CS LineSweep", "input": "chart", "params": {"1": 33.3, "2": 17, "3": 37, "4": 73}, "tolerance": 2, "mean": 0.02}
+    {"name": "usage1_ls_frac", "effect": "CS LineSweep", "input": "chart", "params": {"1": 33.3, "2": 17, "3": 37, "4": 73}, "tolerance": 2, "mean": 0.02},
+    {"name": "ls_band_linear", "input": "ramp", "effect": "CC Light Sweep", "params": {"1": [128, 96], "2": 0, "3": 1, "4": 20, "5": 50, "6": 0}, "bpc": 16, "tolerance": 2, "mean": 0.15},
+    {"name": "ls_band_smooth", "input": "ramp", "effect": "CC Light Sweep", "params": {"1": [128, 96], "2": 0, "3": 2, "4": 50, "5": 50, "6": 0}, "bpc": 16, "tolerance": 2, "mean": 0.15},
+    {"name": "ls_band_sharp_30", "input": "ramp", "effect": "CC Light Sweep", "params": {"1": [128, 96], "2": 30, "3": 3, "4": 20, "5": 50, "6": 0}, "bpc": 16, "tolerance": 2, "mean": 0.15}
   ]
 }

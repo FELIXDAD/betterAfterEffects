@@ -164,7 +164,7 @@ impl Default for GaussianBlur {
 /// Output bounds of a blur reaching `reach` render pixels per axis.
 fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
     match edge {
-        Edge::Repeat => input,
+        Edge::Repeat | Edge::Inside => input,
         Edge::Transparent => IRect::new(
             input.x0 - reach[0],
             input.y0 - reach[1],
@@ -305,10 +305,13 @@ impl BoxBlur {
         let r = p.f(1).max(0.0) * params.scale;
         let [dx, dy] = dimensions(p.popup(3));
         let iterations = p.f(2).round().clamp(1.0, 50.0) as u32;
-        let edge = if p.b(4) {
-            Edge::Repeat
-        } else {
-            Edge::Transparent
+        // AE 26.2 repeats edge pixels when it iterates, but one iteration
+        // averages only the pixels inside the layer (chart renders: inside 0.5
+        // vs repeat 6.7 of 255 at one iteration, repeat 1.8–2.4 vs 6–9 at 2–3).
+        let edge = match (p.b(4), iterations) {
+            (false, _) => Edge::Transparent,
+            (true, 1) => Edge::Inside,
+            (true, _) => Edge::Repeat,
         };
         ([r * dx, r * dy], iterations, edge)
     }

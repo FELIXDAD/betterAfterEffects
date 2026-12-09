@@ -94,6 +94,77 @@ fn run_with(h: &mut Ui, params: serde_json::Value) {
     assert!(dialogs.open.is_none(), "{:?}", dialogs.open);
 }
 
+/// `valueAtTime(t, false)` runs the expression, and the pixels its
+/// `sampleImage` reads are drawn by the app's renderer (as FMT's anchor
+/// buttons measure a layer's visible bounds).
+#[test]
+fn value_at_time_runs_expressions_with_sampled_pixels() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_gpu(&gpu);
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'thisComp.layer("Red").sampleImage([50, 50], [2, 2]).map(function (v) { return Math.round(v * 100) / 100; }).join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "1,0,0,1") throw Error("sampled " + got);
+        "#,
+    );
+}
+
+/// `saveFrameToPng` writes the frame; a sample area reaching far past the
+/// layer (FMT measures bounds with ±30000 px) reads the layer's pixels only;
+/// `app.quit()` runs the app's Quit.
+#[test]
+fn scripts_save_frames_sample_past_the_layer_and_quit() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = quit.clone();
+    desktop.use_quit(move || asked.store(true, std::sync::atomic::Ordering::Relaxed));
+    let png = dir.path().join("frame.png");
+    run(
+        &mut h,
+        &format!(
+            r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'var v = thisComp.layer("Red").sampleImage([50, 50], [30000, 30000]); v[3] > 0 && v[3] < 0.001 ? "far" : v.join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "far") throw Error("sampled " + got);
+        c.saveFrameToPng(0, new File({}));
+        app.quit();
+        "#,
+            serde_json::to_string(&png).unwrap()
+        ),
+    );
+    let (w, hgt, pixels) = bae_render::png_out::read_rgba8(&png).unwrap();
+    assert_eq!((w, hgt), (100, 100));
+    assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+    assert!(quit.load(std::sync::atomic::Ordering::Relaxed));
+}
+
 #[test]
 fn jsx_folder_settings_and_render_queue_use_application_state() {
     let dir = tempfile::tempdir().unwrap();

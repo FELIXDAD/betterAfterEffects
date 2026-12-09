@@ -208,6 +208,11 @@
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
   g.app.executeCommand = function (id) { desktop("menu",{id:Number(id)}); };
+  g.CompItem.prototype.saveFrameToPng = function (time, file) {
+    host("saveFrameToPng", {comp:this._p, time:Number(time), path:file.fsName || String(file)});
+  };
+  // As the Quit command: the app asks about unsaved changes (AE 26.2 too).
+  g.app.quit = function () { host("quit"); };
   function row(id) {
     var data=host("queueItems").find(function (r) {return r.id === id;});
     if (!data) throw Error("render queue item was removed");return data;
@@ -238,7 +243,7 @@
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {
-      return __lib.indexed({add:function (comp) {return queueItem(host("queueAdd",{comp:comp.id}));},
+      return __lib.indexed({add:function (comp) {return queueItem(host("queueAdd",{comp:comp._p}));},
         get length() {return queue.numItems;}},function (i) {return queue.item(i);});
     }
   };

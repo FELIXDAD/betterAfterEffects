@@ -558,8 +558,11 @@ impl Panel for EffectsPanel {
         }
         if let Some((source, effects)) = apply_preset {
             let audio = effects.iter().all(|e| super::is_audio(cx, &e.match_name));
-            let (layers, refused) = super::applicable(cx, &super::selected_layers(cx), audio);
-            if layers.is_empty() {
+            let selected = super::selected_layers(cx);
+            let (layers, refused) = super::applicable(cx, &selected, audio);
+            if selected.is_empty() {
+                crate::presets::apply_to_new_layer(cx, &source, &effects);
+            } else if layers.is_empty() {
                 if refused {
                     super::refuse_lights_and_cameras(cx);
                 }

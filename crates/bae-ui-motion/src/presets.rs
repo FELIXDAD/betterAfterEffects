@@ -482,6 +482,40 @@ pub(crate) fn apply_to_layers(
     crate::effects::open_controls(cx, &layers[0]);
 }
 
+/// A preset double-clicked with no layer selected (AE): a new comp-size
+/// solid in the active comp, named after the preset, takes it in the same
+/// undo step and becomes the selected layer.
+pub(crate) fn apply_to_new_layer(
+    cx: &mut PanelContext<'_>,
+    source: &PresetSource,
+    effects: &[PresetEffect],
+) {
+    let session = crate::common::session(cx.resources);
+    let Some(info) = crate::common::active_comp(cx.stage, &session) else {
+        return;
+    };
+    if let Some(recent) = cx.resources.get::<Arc<RecentPresets>>() {
+        recent.note(source);
+    }
+    let time = {
+        let mut s = session.lock();
+        s.expect(crate::session::Pending::NewLayers {
+            comp: info.path.clone(),
+            before: query::comp_layers(cx.stage, &info.path),
+        });
+        s.active_time()
+    };
+    cx.invoke_with(
+        "effect.apply_preset",
+        json!({"layers": [], "effects": effects, "time": time,
+               "new_layer": {"comp": info.path, "name": source.name()}}),
+    );
+    cx.invoke_with(
+        bae_ui::action::ids::OPEN_PANEL,
+        json!({"id": "effect_controls"}),
+    );
+}
+
 /// Animation ▸ Apply Animation Preset...: the open panel, then the preset.
 pub(crate) fn apply(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let request = OpenRequest {

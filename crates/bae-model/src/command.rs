@@ -195,20 +195,39 @@ impl CommandRegistry {
         self.commands.is_empty()
     }
 
-    /// Run a command as one undo step by `author`, writing to the stage's edit target.
+    /// Run a command as one undo step by `author`, writing to the stage's edit
+    /// target (a step of the group in [`UNDO_GROUP`] when `params` name one).
     pub fn execute(
         &self,
         stage: &mut Stage,
         author: &AuthorId,
         id: &str,
-        params: serde_json::Value,
+        mut params: serde_json::Value,
     ) -> Result<CommandOutput, CommandError> {
         let cmd = self
             .commands
             .get(id)
             .ok_or_else(|| CommandError::Unknown(id.to_owned()))?;
         let label = cmd.info().title.clone();
-        let (output, event) = stage.transact(author, &label, |tx| cmd.run_json(tx, params))?;
+        let group = take_undo_group(&mut params);
+        let (output, event) = stage.transact(author, &label, |tx| {
+            if let Some(group) = group {
+                tx.join_undo_group(group);
+            }
+            cmd.run_json(tx, params)
+        })?;
         Ok(CommandOutput { output, event })
     }
+}
+
+/// The parameter that makes a command run part of an undo group
+/// ([`crate::UndoGroup`], a number): a dialog's live preview applies each
+/// change in one group, OK joins it, and Cancel takes it back
+/// ([`Stage::revert_group`]). Not a parameter of the command itself.
+pub const UNDO_GROUP: &str = "undo_group";
+
+/// Removes [`UNDO_GROUP`] from `params`; the group it names, if any.
+pub fn take_undo_group(params: &mut serde_json::Value) -> Option<crate::UndoGroup> {
+    let value = params.as_object_mut()?.remove(UNDO_GROUP)?;
+    serde_json::from_value(value).ok()
 }

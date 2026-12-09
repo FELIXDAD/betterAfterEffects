@@ -3,6 +3,7 @@
 //! times, layer/item paths for references, `{text, fontSize, …}` for a
 //! `TextDocument` and `{vertices, inTangents, outTangents, closed}` for a Shape.
 
+use bae_model::{BaselineDirection, TextJoin};
 use bae_model::{BezierPath, PrimPath, Time, Value, ValueType};
 use serde_json::{Value as Json, json};
 
@@ -35,10 +36,24 @@ pub fn to_js(v: &Value) -> Json {
             "strokeWidth": d.style.stroke_width,
             "applyFill": true,
             "applyStroke": d.style.stroke_color.is_some(),
+            "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
+            "lineJoinType": LINE_JOINS.iter().find(|(v, _)| *v == d.style.line_join).map(|(_, n)| *n),
         }),
         Value::Bytes(_) => Json::Null,
     }
 }
+
+/// AE's `BaselineDirection` and `LineJoinType` numbers (AE 26.2).
+const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
+    (BaselineDirection::Default, 11612),
+    (BaselineDirection::UprightRoman, 11613),
+    (BaselineDirection::TateChuYoko, 11614),
+];
+const LINE_JOINS: [(TextJoin, u32); 3] = [
+    (TextJoin::Miter, 11812),
+    (TextJoin::Round, 11813),
+    (TextJoin::Bevel, 11814),
+];
 
 /// A zero value of `ty`, used as the template for effect parameters that have
 /// no default.
@@ -143,6 +158,17 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                         }
                         if o.get("applyStroke") == Some(&Json::Bool(false)) {
                             style.stroke_color = None;
+                        }
+                        let number = |key: &str| o.get(key).and_then(Json::as_f64);
+                        if let Some((v, _)) = number("baselineDirection").and_then(|n| {
+                            BASELINE_DIRECTIONS.iter().find(|(_, x)| f64::from(*x) == n)
+                        }) {
+                            style.baseline_direction = *v;
+                        }
+                        if let Some((v, _)) = number("lineJoinType")
+                            .and_then(|n| LINE_JOINS.iter().find(|(_, x)| f64::from(*x) == n))
+                        {
+                            style.line_join = *v;
                         }
                     });
                 }

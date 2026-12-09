@@ -163,9 +163,11 @@ pub struct TransformValue {
     unit: Unit,
     preserve: Preserve,
     include_par: bool,
-    /// The first value opens edited (AE); Preview (live preview not yet).
+    /// The first value opens edited (AE); Preview: the project shows the
+    /// values while the dialog is open.
     first: bool,
     preview: bool,
+    live: super::live::LivePreview,
     /// Source size of the first target (pixels), comp size and pixel aspect.
     source: [f64; 2],
     comp: [f64; 2],
@@ -244,7 +246,7 @@ impl TransformValue {
         if targets.is_empty() {
             return None;
         }
-        Some(TransformValue {
+        let mut dialog = TransformValue {
             kind,
             targets,
             three_d,
@@ -260,26 +262,43 @@ impl TransformValue {
             include_par: false,
             first: true,
             preview: true,
+            live: Default::default(),
             source: size,
             comp: [f64::from(info.width), f64::from(info.height)],
             par: info.pixel_aspect,
-        })
+        };
+        dialog.live = super::live::LivePreview::opened_with(dialog.commands(stage));
+        Some(dialog)
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.transform-value");
         let shown = dialog::window(ctx, id, tr(self.kind.title()), |ui| self.body(ui, id));
-        match shown {
+        let commands = self.commands(cx.stage);
+        let open = match shown {
             Some(Outcome::Ok) => {
-                let edits = self.edits(cx.stage);
-                if !edits.is_empty() {
-                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                }
-                false
+                self.live.finish(cx, commands);
+                return false;
             }
             Some(Outcome::Cancel) => false,
             Some(Outcome::None) => true,
             None => !dialog::closed_by_title_bar(ctx, id),
+        };
+        if open && self.preview {
+            self.live.show(cx, commands);
+        } else {
+            self.live.revert(cx);
+        }
+        open
+    }
+
+    /// The command the values come to (none when no target changes).
+    fn commands(&self, stage: &Stage) -> super::live::Commands {
+        let edits = self.edits(stage);
+        if edits.is_empty() {
+            Vec::new()
+        } else {
+            vec![("attr.set_many", json!({ "edits": edits }))]
         }
     }
 
