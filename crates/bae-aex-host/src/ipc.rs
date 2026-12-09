@@ -508,7 +508,29 @@ impl Runner {
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
     ) -> Result<&[u8], RunnerError> {
-        let len = frame.input_len() + others.iter().map(|(_, p)| p.len()).sum::<usize>();
+        self.render_with(
+            instance,
+            at,
+            values,
+            frame,
+            |m| m.copy_from_slice(input),
+            others,
+        )
+    }
+
+    /// [`Self::render`], with `input` writing the input frame straight into
+    /// the frame memory.
+    pub fn render_with(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        input: impl FnOnce(&mut [u8]),
+        others: &[(OtherFrame, &[u8])],
+    ) -> Result<&[u8], RunnerError> {
+        let input_len = frame.input_len();
+        let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
         let out_len = frame.output_len();
         if self
             .shm
@@ -521,8 +543,9 @@ impl Runner {
             self.mapped = false;
         }
         let shm = self.shm.as_mut().unwrap();
-        let mut at_byte = 0;
-        for pixels in std::iter::once(input).chain(others.iter().map(|(_, p)| *p)) {
+        input(&mut shm.map[..input_len]);
+        let mut at_byte = input_len;
+        for (_, pixels) in others {
             shm.map[at_byte..at_byte + pixels.len()].copy_from_slice(pixels);
             at_byte += pixels.len();
         }

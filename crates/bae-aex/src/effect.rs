@@ -15,7 +15,7 @@ use bae_aex_host::ipc::{
     Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
-use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
+use bae_gpu::transfer::{self, MappedReadback, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
@@ -276,14 +276,9 @@ impl AexEffect {
     /// `image`'s pixels as an AE frame at `depth`: its texel size and where
     /// it starts in AE's layer pixels. Submits what the frame recorded so
     /// far.
-    fn read_back(
-        ctx: &mut EncodeContext<'_>,
-        image: &GpuImage,
-        depth: Depth,
-    ) -> Result<ReadBack, String> {
+    /// `image`'s texels copied back from the GPU.
+    fn map_back(ctx: &mut EncodeContext<'_>, image: &GpuImage) -> Result<MappedReadback, String> {
         let [w, h] = image.texel_size();
-        let s = image.pixel_scale;
-        let origin = [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32);
         let gpu = ctx.gpu.clone();
         let readback =
             TextureReadback::record_reusing(&gpu, ctx.encoder, &image.texture, region(w, h), None)
@@ -295,20 +290,36 @@ impl AexEffect {
             });
         let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
         gpu.queue().submit([recorded.finish()]);
-        let data = readback
+        readback
             .map()
             .wait_mapped(&gpu)
-            .map_err(|e| format!("readback: {e}"))?;
-        let mut frame = Vec::new();
+            .map_err(|e| format!("readback: {e}"))
+    }
+
+    /// Where `image` starts in AE's layer pixels.
+    fn origin(image: &GpuImage) -> [i32; 2] {
+        let s = image.pixel_scale;
+        [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32)
+    }
+
+    /// `image` as an AE frame.
+    fn read_back(
+        ctx: &mut EncodeContext<'_>,
+        image: &GpuImage,
+        depth: Depth,
+    ) -> Result<ReadBack, String> {
+        let [w, h] = image.texel_size();
+        let mut frame = vec![0; w as usize * h as usize * depth.pixel_bytes()];
         let format = image.texture.format();
-        data.with_rows(|rows, stride| {
-            convert::to_frame(rows, stride, format, image.alpha, [w, h], depth, &mut frame);
-        })
-        .map_err(|e| format!("readback: {e}"))?;
+        Self::map_back(ctx, image)?
+            .with_rows(|rows, stride| {
+                convert::to_frame(rows, stride, format, image.alpha, [w, h], depth, &mut frame);
+            })
+            .map_err(|e| format!("readback: {e}"))?;
         Ok(ReadBack {
             pixels: frame,
             size: [w, h],
-            origin,
+            origin: Self::origin(image),
         })
     }
 
@@ -328,11 +339,8 @@ impl AexEffect {
             return Err(format!("working format {working:?} is not supported"));
         }
         let depth = self.depth(params);
-        let ReadBack {
-            pixels: frame_in,
-            origin,
-            ..
-        } = Self::read_back(ctx, input, depth)?;
+        let mapped = Self::map_back(ctx, input)?;
+        let origin = Self::origin(input);
         // A SmartFX effect renders the requested output, others draw over
         // their input; `s` layer pixels to a texel.
         let s = input.pixel_scale;
@@ -397,25 +405,28 @@ impl AexEffect {
         let values = self.values(params, s);
         let others: Vec<(OtherFrame, &[u8])> =
             others.iter().map(|(o, p)| (*o, p.as_slice())).collect();
-        let pixels = self.plugin.with_runner(|r| {
-            r.render(
-                params.seed,
-                Self::at(params),
-                &values,
-                frame,
-                &frame_in,
-                &others,
-            )
-            .map(<[u8]>::to_vec)
-        })?;
-        let mut upload = Vec::new();
-        convert::from_frame(
-            &pixels,
-            depth,
-            [ow, oh],
-            image.texture.format(),
-            &mut upload,
-        );
+        let (alpha, out_format) = (input.alpha, image.texture.format());
+        // The input is converted straight into the frame memory, the output
+        // straight out of it.
+        let upload = mapped
+            .with_rows(|rows, stride| {
+                self.plugin.with_runner(|r| {
+                    r.render_with(
+                        params.seed,
+                        Self::at(params),
+                        &values,
+                        frame,
+                        |m| convert::to_frame(rows, stride, working, alpha, [w, h], depth, m),
+                        &others,
+                    )
+                    .map(|pixels| {
+                        let mut upload = Vec::new();
+                        convert::from_frame(pixels, depth, [ow, oh], out_format, &mut upload);
+                        upload
+                    })
+                })
+            })
+            .map_err(|e| format!("readback: {e}"))??;
         transfer::upload_texture(&ctx.gpu.clone(), &image.texture, region(ow, oh), &upload)
             .map_err(|e| format!("output upload: {e}"))?;
         image.alpha = ImageAlpha::Premultiplied;
