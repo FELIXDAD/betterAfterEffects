@@ -45,6 +45,8 @@ impl Builder<'_, '_> {
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
             layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
             scale: 1. / scale,
             layer_bounds: comp.rect().round_out(),
             frame_rate: comp.frame_rate,
@@ -53,6 +55,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);

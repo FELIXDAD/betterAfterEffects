@@ -39,7 +39,7 @@ key = "view"
 type = "popup"
 name = "View"
 default = 8
-choices = ["Source", "Uncorrected Matte Part A", "Corrected Matte Part A", "Uncorrected Matte Part B", "Corrected Matte Part B", "Uncorrected Matte", "Corrected Matte", "Final Output", "(-", "Corrected [A, B, Matte], Final"]
+choices = ["Source", "Matte Partial A Uncorrected", "Matte Partial A Corrected", "Matte Partial B Uncorrected", "Matte Partial B Corrected", "Matte Uncorrected", "Matte Corrected", "Final Output", "(-", "[A, B, Matte] Corrected, Final"]
 
 [[effect.param]]
 id = 3
@@ -60,7 +60,7 @@ choices = ["Faster", "More Accurate"]
 id = 5
 key = "black_in_part_a"
 type = "float"
-name = "Black In Part A"
+name = "Partial A In Black"
 default = 0
 range = [0, 255]
 
@@ -68,7 +68,7 @@ range = [0, 255]
 id = 6
 key = "white_in_part_a"
 type = "float"
-name = "White In Part A"
+name = "Partial A In White"
 default = 255
 range = [0, 255]
 
@@ -76,7 +76,7 @@ range = [0, 255]
 id = 7
 key = "gamma_part_a"
 type = "float"
-name = "Gamma Part A"
+name = "Partial A Gamma"
 default = 1
 range = [0, 10]
 
@@ -84,7 +84,7 @@ range = [0, 10]
 id = 8
 key = "black_out_part_a"
 type = "float"
-name = "Black Out Part A"
+name = "Partial A Out Black"
 default = 0
 range = [0, 255]
 
@@ -92,7 +92,7 @@ range = [0, 255]
 id = 9
 key = "white_out_part_a"
 type = "float"
-name = "White Out Part A"
+name = "Partial A Out White"
 default = 255
 range = [0, 255]
 
@@ -100,7 +100,7 @@ range = [0, 255]
 id = 10
 key = "black_in_part_b"
 type = "float"
-name = "Black In Part B"
+name = "Partial B In Black"
 default = 0
 range = [0, 255]
 
@@ -108,7 +108,7 @@ range = [0, 255]
 id = 11
 key = "white_in_part_b"
 type = "float"
-name = "White In Part B"
+name = "Partial B In White"
 default = 255
 range = [0, 255]
 
@@ -116,7 +116,7 @@ range = [0, 255]
 id = 12
 key = "gamma_part_b"
 type = "float"
-name = "Gamma Part B"
+name = "Partial B Gamma"
 default = 1
 range = [0, 10]
 
@@ -124,7 +124,7 @@ range = [0, 10]
 id = 13
 key = "black_out_part_b"
 type = "float"
-name = "Black Out Part B"
+name = "Partial B Out Black"
 default = 0
 range = [0, 255]
 
@@ -132,7 +132,7 @@ range = [0, 255]
 id = 14
 key = "white_out_part_b"
 type = "float"
-name = "White Out Part B"
+name = "Partial B Out White"
 default = 255
 range = [0, 255]
 
@@ -140,7 +140,7 @@ range = [0, 255]
 id = 15
 key = "black_in_matte"
 type = "float"
-name = "Black In Matte"
+name = "Matte In Black"
 default = 0
 range = [0, 255]
 
@@ -148,7 +148,7 @@ range = [0, 255]
 id = 16
 key = "white_in_matte"
 type = "float"
-name = "White In Matte"
+name = "Matte In White"
 default = 255
 range = [0, 255]
 
@@ -156,7 +156,7 @@ range = [0, 255]
 id = 17
 key = "gamma_matte"
 type = "float"
-name = "Gamma Matte"
+name = "Matte Gamma"
 default = 1
 range = [0, 10]
 
@@ -273,7 +273,7 @@ default = [0, 0, 1, 1]
 id = 4
 key = "match_colors"
 type = "popup"
-name = "Match Colors"
+name = "Match colors"
 default = 1
 choices = ["Using RGB", "Using Hue", "Using Chroma"]
 
@@ -353,7 +353,7 @@ range = [0, 100]
 id = 5
 key = "desaturation"
 type = "float"
-name = "Desaturation"
+name = "Desaturate"
 group = "ultra_settings"
 default = 50
 range = [0, 100]
@@ -362,7 +362,7 @@ range = [0, 100]
 id = 6
 key = "range"
 type = "float"
-name = "Range"
+name = "Spill Range"
 group = "ultra_settings"
 default = 50
 range = [0, 100]

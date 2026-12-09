@@ -62,7 +62,8 @@ pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::lumetri::{
-    LumetriCurve, LumetriLut, lumetri_key_edits, prepare_lumetri_lut,
+    LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
+    lumetri_rgb_with, prepare_lumetri_lut,
 };
 pub use module::EffectsModule;
 pub use target::{EffectTarget, IMAGE_USAGE, Standalone, TargetEffect};

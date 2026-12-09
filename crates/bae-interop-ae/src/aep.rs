@@ -771,6 +771,9 @@ impl<'a> Reader<'a> {
         if let Some(a) = cd.u32(172) {
             set(s, "shutter_angle", Value::Float(f64::from(a)));
         }
+        if let Some(phase) = cd.i32(180) {
+            set(s, "shutter_phase", Value::Float(f64::from(phase)));
+        }
         if let Some(n) = cd.u32(200) {
             set(s, "motion_blur_samples", Value::Int(i64::from(n)));
         }

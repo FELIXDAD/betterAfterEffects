@@ -22,7 +22,7 @@ shader = "shaders/channel_mixer.wgsl"
 id = 1
 key = "red_red"
 type = "float"
-name = "Red - Red"
+name = "Red-Red"
 default = 100
 range = [-200, 200]
 
@@ -30,7 +30,7 @@ range = [-200, 200]
 id = 2
 key = "red_green"
 type = "float"
-name = "Red - Green"
+name = "Red-Green"
 default = 0
 range = [-200, 200]
 
@@ -38,7 +38,7 @@ range = [-200, 200]
 id = 3
 key = "red_blue"
 type = "float"
-name = "Red - Blue"
+name = "Red-Blue"
 default = 0
 range = [-200, 200]
 
@@ -46,7 +46,7 @@ range = [-200, 200]
 id = 4
 key = "red_const"
 type = "float"
-name = "Red - Const"
+name = "Red-Const"
 default = 0
 range = [-200, 200]
 
@@ -54,7 +54,7 @@ range = [-200, 200]
 id = 5
 key = "green_red"
 type = "float"
-name = "Green - Red"
+name = "Green-Red"
 default = 0
 range = [-200, 200]
 
@@ -62,7 +62,7 @@ range = [-200, 200]
 id = 6
 key = "green_green"
 type = "float"
-name = "Green - Green"
+name = "Green-Green"
 default = 100
 range = [-200, 200]
 
@@ -70,7 +70,7 @@ range = [-200, 200]
 id = 7
 key = "green_blue"
 type = "float"
-name = "Green - Blue"
+name = "Green-Blue"
 default = 0
 range = [-200, 200]
 
@@ -78,7 +78,7 @@ range = [-200, 200]
 id = 8
 key = "green_const"
 type = "float"
-name = "Green - Const"
+name = "Green-Const"
 default = 0
 range = [-200, 200]
 
@@ -86,7 +86,7 @@ range = [-200, 200]
 id = 9
 key = "blue_red"
 type = "float"
-name = "Blue - Red"
+name = "Blue-Red"
 default = 0
 range = [-200, 200]
 
@@ -94,7 +94,7 @@ range = [-200, 200]
 id = 10
 key = "blue_green"
 type = "float"
-name = "Blue - Green"
+name = "Blue-Green"
 default = 0
 range = [-200, 200]
 
@@ -102,7 +102,7 @@ range = [-200, 200]
 id = 11
 key = "blue_blue"
 type = "float"
-name = "Blue - Blue"
+name = "Blue-Blue"
 default = 100
 range = [-200, 200]
 
@@ -110,7 +110,7 @@ range = [-200, 200]
 id = 12
 key = "blue_const"
 type = "float"
-name = "Blue - Const"
+name = "Blue-Const"
 default = 0
 range = [-200, 200]
 

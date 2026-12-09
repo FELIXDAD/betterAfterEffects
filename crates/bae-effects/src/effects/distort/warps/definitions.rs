@@ -158,8 +158,8 @@ fn magnify() -> Builtin {
         1,
         &[
             "None",
-            "Size to Magnification",
-            "Size and Feather to Magnification",
+            "Size To Magnification",
+            "Size & Feather To Magnification",
         ],
     );
     b = b.slider(
@@ -192,7 +192,7 @@ fn magnify() -> Builtin {
         2,
         "percent",
     );
-    b = b.popup(8, "Scale", "缩放", 1, &["Standard", "Soft", "Scatter"]);
+    b = b.popup(8, "Scaling", "缩放", 1, &["Standard", "Soft", "Scatter"]);
     b = b.popup(
         12,
         "Blending Mode",
@@ -302,7 +302,7 @@ fn warp() -> Builtin {
             "Wave",
             "Fish",
             "Rise",
-            "Fisheye",
+            "FishEye",
             "Inflate",
             "Twist",
             "Squeeze",

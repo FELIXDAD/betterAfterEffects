@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const BRIDGE: &str = include_str!("bridge.js");
+const CEP: &str = include_str!("cep.js");
 
 /// What the page knows from the start (synchronous CSInterface calls).
 #[derive(Clone, Debug)]
@@ -22,6 +23,20 @@ pub struct PageConstants {
     pub resource_bundle: Value,
     /// The panel's title.
     pub title: String,
+    /// Where the page's synchronous calls go (`bae-cep://localhost`).
+    pub host_origin: String,
+    /// The manifest asks for Node (`--enable-nodejs`): `require` with the
+    /// `fs`, `path` and `os` stand-ins.
+    pub node: bool,
+    /// `darwin` or `win32` (Node's `process.platform`).
+    pub platform: String,
+    pub home: String,
+    pub temp: String,
+    /// The bundle folder, the page file and its folder (`__filename`,
+    /// `__dirname`), native paths.
+    pub extension_folder: String,
+    pub page_file: String,
+    pub page_folder: String,
 }
 
 /// The script to run in the page before its own scripts.
@@ -34,8 +49,17 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "resourceBundle": page.resource_bundle,
         "apiVersion": crate::host::api_version(),
         "title": page.title,
-    });
-    BRIDGE.replace("BAE_CONSTANTS", &constants.to_string())
+        "hostOrigin": page.host_origin,
+        "node": page.node,
+        "platform": page.platform,
+        "home": page.home,
+        "temp": page.temp,
+        "extensionFolder": page.extension_folder,
+        "pageFile": page.page_file,
+        "pageFolder": page.page_folder,
+    })
+    .to_string();
+    format!("{BRIDGE}\n{CEP}").replace("BAE_CONSTANTS", &constants)
 }
 
 /// A CSXS event (`CSEvent`), between panels and from the host.
@@ -175,9 +199,18 @@ mod tests {
             extensions: vec![json!({"id": "com.a.panel"})],
             resource_bundle: json!({}),
             title: "面板 \"A\"".into(),
+            host_origin: "bae-cep://localhost".into(),
+            node: true,
+            platform: "darwin".into(),
+            home: "/Users/me".into(),
+            temp: "/tmp".into(),
+            extension_folder: "/ext".into(),
+            page_file: "/ext/index.html".into(),
+            page_folder: "/ext".into(),
         };
         let script = bootstrap(&page);
         assert!(!script.contains("BAE_CONSTANTS"));
+        assert!(script.contains("window.cep") && script.contains("window.require"));
         assert!(script.contains(r#""extensionId":"com.a.panel""#));
         assert_eq!(
             reply(7, "a\"b\n"),

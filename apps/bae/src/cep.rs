@@ -249,6 +249,8 @@ fn debug_mode() -> bool {
 /// extensions.
 pub struct PageInfo {
     pub extensions: Arc<Extensions>,
+    /// Answers the pages' synchronous calls.
+    pub host: Arc<HostCalls>,
     environment: String,
     user_data: PathBuf,
     common_files: PathBuf,
@@ -259,10 +261,10 @@ pub struct PageInfo {
 }
 
 impl PageInfo {
-    pub fn new(extensions: Arc<Extensions>) -> Self {
+    pub fn new(extensions: Arc<Extensions>, host: Arc<HostCalls>) -> Self {
         use bae_ui::theme::color;
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
-        let host = bae_cep::host::Host {
+        let described = bae_cep::host::Host {
             version: HOST_VERSION.to_owned(),
             locale: locale().to_owned(),
             skin: bae_cep::host::Skin {
@@ -293,7 +295,7 @@ impl PageInfo {
             )
         };
         PageInfo {
-            environment: bae_cep::host::environment(&host),
+            environment: bae_cep::host::environment(&described),
             user_data,
             common_files,
             documents: home.join("Documents"),
@@ -304,6 +306,7 @@ impl PageInfo {
                 .map(|l| bae_cep::host::extension_info(&l.bundle, &l.extension))
                 .collect(),
             extensions,
+            host,
         }
     }
 
@@ -315,6 +318,11 @@ impl PageInfo {
     /// The constants of `loaded`'s page.
     pub fn constants(&self, loaded: &Loaded) -> bae_cep::bridge::PageConstants {
         let application = self.executable.parent().unwrap_or(&self.executable);
+        let page = loaded
+            .extension
+            .main_path
+            .clone()
+            .unwrap_or_else(|| loaded.bundle.folder.clone());
         bae_cep::bridge::PageConstants {
             extension_id: loaded.extension.id.clone(),
             host_environment: self.environment.clone(),
@@ -331,17 +339,201 @@ impl PageInfo {
             extensions: self.infos.clone(),
             resource_bundle: json!(loaded.bundle.messages),
             title: loaded.extension.menu.clone().unwrap_or_default(),
+            host_origin: PAGE_ORIGIN.to_owned(),
+            node: loaded.extension.node(),
+            platform: if cfg!(windows) { "win32" } else { "darwin" }.to_owned(),
+            home: std::env::home_dir()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            temp: std::env::temp_dir().to_string_lossy().into_owned(),
+            extension_folder: loaded.bundle.folder.to_string_lossy().into_owned(),
+            page_file: page.to_string_lossy().into_owned(),
+            page_folder: page
+                .parent()
+                .unwrap_or(&loaded.bundle.folder)
+                .to_string_lossy()
+                .into_owned(),
         }
     }
 }
 
-/// The script one `evalScript` runs: the extension's host script, then the
-/// page's code (whose value is the result). Until bae-script keeps a
-/// session per extension, the host script runs again each time.
-pub fn eval_source(loaded: &Loaded, code: &str) -> String {
-    match &loaded.extension.script_path {
-        Some(path) => format!("$.evalFile({});\n{code}", json!(path.to_string_lossy())),
-        None => code.to_owned(),
+/// The origin of the pages' URLs (wry serves custom schemes as
+/// `http://<scheme>.<host>` on Windows).
+pub const PAGE_ORIGIN: &str = if cfg!(windows) {
+    "http://bae-cep.localhost"
+} else {
+    "bae-cep://localhost"
+};
+
+/// The pages' synchronous calls (`cep.fs`, `cep.process`, `cep.util`,
+/// Node's `fs` and `child_process`): `/__host/<path>` with a JSON body,
+/// answered with CEP's `{err, data}`. Programs' output goes to their page
+/// through the outbox, which the shell empties when woken.
+pub struct HostCalls {
+    prefs: Arc<bae_prefs::PrefsStore>,
+    processes: bae_cep::process::Processes,
+    outbox: Arc<Mutex<Vec<(PanelId, String)>>>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl HostCalls {
+    pub fn new(prefs: Arc<bae_prefs::PrefsStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        HostCalls {
+            prefs,
+            processes: Default::default(),
+            outbox: Default::default(),
+            wake: Arc::new(wake),
+        }
+    }
+
+    /// Scripts to run in pages since the last call (programs' output).
+    pub fn take_outbox(&self) -> Vec<(PanelId, String)> {
+        std::mem::take(&mut self.outbox.lock().unwrap())
+    }
+
+    /// AE's rule for scripts: writing files and running programs need
+    /// Preferences ▸ Scripting & Expressions ▸ Allow Scripts to Write Files
+    /// and Access Network.
+    fn allowed(&self) -> bool {
+        self.prefs
+            .current()
+            .bool("scripting_expressions.allow_scripts_to_write_files")
+    }
+
+    /// The answer to `path` (`fs/readFile`, `process/create`,
+    /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
+    pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
+        let args: serde_json::Value = serde_json::from_slice(body).unwrap_or(json!({}));
+        if let Some(op) = path.strip_prefix("fs/") {
+            return Some(bae_cep::fs::call(op, &args, self.allowed()));
+        }
+        if let Some(op) = path.strip_prefix("process/") {
+            return Some(self.process(panel, op, &args));
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(kind) = path.strip_prefix("dialog/") {
+            return Some(file_dialog(kind, &args));
+        }
+        match path {
+            "util/openURL" => {
+                let url = args.get("url").and_then(|u| u.as_str()).unwrap_or("");
+                let web = ["http://", "https://", "mailto:"]
+                    .iter()
+                    .any(|scheme| url.starts_with(scheme));
+                if !web {
+                    return Some(json!({ "err": 201 }));
+                }
+                bae_platform::open(std::path::Path::new(url));
+                Some(json!({ "err": 0 }))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `cep.fs.showOpenDialog(Ex)` / `showSaveDialogEx`: the system's file
+/// picker (modal; the page waits for it). `kind` is `open` or `save`.
+#[cfg(any(target_os = "macos", windows))]
+fn file_dialog(kind: &str, args: &serde_json::Value) -> serde_json::Value {
+    let text = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let mut dialog = rfd::FileDialog::new();
+    if !text("title").is_empty() {
+        dialog = dialog.set_title(text("title"));
+    }
+    if !text("initialPath").is_empty() {
+        dialog = dialog.set_directory(text("initialPath"));
+    }
+    let types: Vec<String> = args
+        .get("fileTypes")
+        .and_then(|t| t.as_array())
+        .map(|t| {
+            t.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !types.is_empty() {
+        dialog = dialog.add_filter(text("friendlyFilePrefix"), &types);
+    }
+    let paths: Vec<std::path::PathBuf> = if kind == "save" {
+        if !text("defaultName").is_empty() {
+            dialog = dialog.set_file_name(text("defaultName"));
+        }
+        dialog.save_file().into_iter().collect()
+    } else if args.get("chooseDirectory").and_then(|v| v.as_bool()) == Some(true) {
+        dialog.pick_folder().into_iter().collect()
+    } else if args.get("allowMultiple").and_then(|v| v.as_bool()) == Some(true) {
+        dialog.pick_files().unwrap_or_default()
+    } else {
+        dialog.pick_file().into_iter().collect()
+    };
+    let paths: Vec<String> = paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    if kind == "save" {
+        json!({ "err": 0, "data": paths.first().cloned().unwrap_or_default() })
+    } else {
+        json!({ "err": 0, "data": paths })
+    }
+}
+
+impl HostCalls {
+    fn process(&self, panel: &PanelId, op: &str, args: &serde_json::Value) -> serde_json::Value {
+        let pid = args.get("pid").and_then(|p| p.as_u64()).unwrap_or(0) as u32;
+        let flag = |ok: bool| json!({ "err": if ok { 0 } else { 1 } });
+        match op {
+            "isRunning" => json!({ "err": 0, "data": self.processes.is_running(pid) }),
+            "terminate" => flag(self.processes.terminate(pid)),
+            "stdin" => flag(
+                self.processes
+                    .write_stdin(pid, args.get("data").and_then(|d| d.as_str()).unwrap_or(""))
+                    .is_ok(),
+            ),
+            _ if !self.allowed() => json!({ "err": bae_cep::fs::err::CANT_WRITE }),
+            "create" => {
+                let list: Vec<String> = args
+                    .get("args")
+                    .and_then(|a| a.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let (outbox, wake, panel) = (self.outbox.clone(), self.wake.clone(), panel.clone());
+                let created = self.processes.create(&list, move |pid, output| {
+                    use bae_cep::process::Output;
+                    let (kind, data) = match output {
+                        Output::Stdout(text) => ("stdout", json!(text)),
+                        Output::Stderr(text) => ("stderr", json!(text)),
+                        Output::Quit(code) => ("quit", json!(code)),
+                    };
+                    let script = format!("window.__bae_cep.process({pid}, \"{kind}\", {data});");
+                    outbox.lock().unwrap().push((panel.clone(), script));
+                    wake();
+                });
+                match created {
+                    Ok(pid) => json!({ "err": 0, "data": pid }),
+                    Err(error) => {
+                        tracing::info!("CEP panel: {list:?}: {error}");
+                        json!({ "err": bae_cep::fs::err::NOT_FOUND })
+                    }
+                }
+            }
+            "run" => {
+                let command = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
+                match bae_cep::process::run(command) {
+                    Ok((status, stdout, stderr)) => json!({
+                        "err": if status == 0 { 0 } else { 1 },
+                        "data": { "status": status, "stdout": stdout, "stderr": stderr },
+                    }),
+                    Err(_) => json!({ "err": bae_cep::fs::err::NOT_FOUND }),
+                }
+            }
+            _ => json!({ "err": bae_cep::fs::err::INVALID_PARAMS }),
+        }
     }
 }
 
@@ -364,11 +556,11 @@ pub fn page_file(bundle: &std::path::Path, path: &str) -> Option<(Vec<u8>, &'sta
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let mime = match ext.as_str() {
-        "html" | "htm" => "text/html",
-        "js" | "mjs" | "jsx" => "text/javascript",
-        "css" => "text/css",
-        "json" => "application/json",
-        "svg" => "image/svg+xml",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" | "jsx" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml; charset=utf-8",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -378,8 +570,8 @@ pub fn page_file(bundle: &std::path::Path, path: &str) -> Option<(Vec<u8>, &'sta
         "ttf" => "font/ttf",
         "otf" => "font/otf",
         "wasm" => "application/wasm",
-        "xml" => "application/xml",
-        "txt" | "properties" => "text/plain",
+        "xml" => "application/xml; charset=utf-8",
+        "txt" | "properties" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
     Some((bytes, mime))
@@ -417,46 +609,35 @@ mod tests {
         let (bytes, mime) = page_file(dir.path(), "/client%201/%E7%B4%A2%E5%BC%95.html").unwrap();
         assert_eq!(
             (bytes.as_slice(), mime),
-            (b"<p>hi</p>".as_slice(), "text/html")
+            (b"<p>hi</p>".as_slice(), "text/html; charset=utf-8")
         );
         assert!(page_file(dir.path(), "/../secret.txt").is_none());
         assert!(page_file(dir.path(), "/client%201/missing.js").is_none());
     }
 
+    /// `cep.fs` reads always; it writes only with Allow Scripts to Write
+    /// Files and Access Network on. `cep.util` opens web URLs only.
     #[test]
-    fn eval_runs_the_host_script_first() {
-        let bundle = Arc::new(Bundle {
-            id: "b".into(),
-            version: "1".into(),
-            folder: "/ext".into(),
-            hosts: Vec::new(),
-            extensions: Vec::new(),
-            messages: Default::default(),
-        });
-        let extension = |script: Option<&str>| Extension {
-            id: "x".into(),
-            version: None,
-            kind: UiKind::Panel,
-            menu: None,
-            main_path: None,
-            script_path: script.map(PathBuf::from),
-            size: None,
-            min_size: None,
-            max_size: None,
-            icons: Default::default(),
-            auto_visible: false,
-            start_on: Vec::new(),
-            cef_args: Vec::new(),
-        };
-        let loaded = |script| Loaded {
-            key: "cep.78".into(),
-            bundle: bundle.clone(),
-            extension: extension(script),
-        };
-        assert_eq!(
-            eval_source(&loaded(Some("/ext/host/主.jsx")), "go()"),
-            "$.evalFile(\"/ext/host/主.jsx\");\ngo()"
-        );
-        assert_eq!(eval_source(&loaded(None), "go()"), "go()");
+    fn host_calls_follow_the_scripting_permission() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        std::fs::write(&file, "hi").unwrap();
+        let prefs = Arc::new(bae_prefs::PrefsStore::default());
+        let host = HostCalls::new(prefs.clone(), || {});
+        let panel = PanelId::new("cep.70");
+        let body = |v: serde_json::Value| v.to_string().into_bytes();
+        let path = file.to_string_lossy().into_owned();
+        let read = host.call(&panel, "fs/readFile", &body(json!({ "path": path })));
+        assert_eq!(read, Some(json!({"err": 0, "data": "hi"})));
+        let write = body(json!({ "path": path, "data": "new" }));
+        assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 6);
+        let mut allowed = prefs.current().as_ref().clone();
+        allowed.set("scripting_expressions.allow_scripts_to_write_files", true);
+        prefs.set(allowed).unwrap();
+        assert_eq!(host.call(&panel, "fs/writeFile", &write).unwrap()["err"], 0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        let url = body(json!({ "url": "file:///etc/passwd" }));
+        assert_eq!(host.call(&panel, "util/openURL", &url).unwrap()["err"], 201);
+        assert_eq!(host.call(&panel, "nope", b"{}"), None);
     }
 }

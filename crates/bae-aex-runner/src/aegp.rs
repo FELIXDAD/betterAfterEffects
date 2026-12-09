@@ -1,0 +1,1138 @@
+//! The AEGP suites (and AE's other application suites) as plug-ins see
+//! them in the runner: the functions effects call while they render are
+//! answered from the frame BAE sends; every other function of a suite AE
+//! always has is a stub that says which one (suite and slot) was called and
+//! fails. Suite versions are the numbers plug-ins ask for, not the numbers
+//! of the bindings' structs (Layer v14 is AEGP_LayerSuite8).
+
+// The bindings' enum constants are u32 on macOS and i32 on Windows: casts
+// that are no-ops on one are needed on the other.
+#![allow(clippy::unnecessary_cast)]
+
+use std::ffi::c_void;
+
+use after_effects_sys as ae;
+
+use crate::host::{When, call};
+
+// ---------------------------------------------------------------- stubbed suites
+
+/// Suites AE always has whose functions the runner does not give yet:
+/// plug-ins get them, and every function says which one was called (its
+/// slot in the suite) and fails, so a log shows what to implement next.
+const STUBBED_SUITES: [&[u8]; 36] = [
+    b"AEGP Stream Suite\0",
+    b"AEGP Keyframe Suite\0",
+    b"AEGP Dynamic Stream Suite\0",
+    b"AEGP Comp Suite\0",
+    b"AEGP Utility Suite\0",
+    b"PF Color Settings Suite\0",
+    b"AEGP Effect Suite\0",
+    b"AEGP Layer Suite\0",
+    b"AEGP Item Suite\0",
+    b"AEGP Proj Suite\0",
+    b"AEGP Memory Suite\0",
+    b"AEGP Layer Mask Suite\0",
+    b"AEGP Mask Outline Suite\0",
+    b"AEGP Footage Suite\0",
+    b"AEGP Command Suite\0",
+    b"AEGP Register Suite\0",
+    b"AEGP Render Suite\0",
+    b"AEGP Render Options Suite\0",
+    b"AEGP Layer Render Options Suite\0",
+    b"AEGP World Suite\0",
+    b"AEGP Persistent Data Suite\0",
+    b"AEGP Collection Suite\0",
+    b"AEGP Math Suite\0",
+    b"AEGP Marker Suite\0",
+    b"AEGP Camera Suite\0",
+    b"AEGP Light Suite\0",
+    b"AEGP Text Document Suite\0",
+    b"AEGP Text Layer Suite\0",
+    b"AEGP Composite Suite\0",
+    b"AEGP Iterate Suite\0",
+    b"AEGP Sound Data Suite\0",
+    b"AEGP Hash Suite\0",
+    b"AEGP Compute Cache\0",
+    b"AEGP Item View Suite\0",
+    b"AEGP QueryXform Suite\0",
+    b"PF AE App Suite\0",
+];
+
+/// Where the Layer suite is in [`STUBBED_SUITES`].
+const LAYER_SUITE_STUBS: usize = 7;
+/// Where the Color Settings suite is in [`STUBBED_SUITES`].
+const COLOR_SETTINGS_STUBS: usize = 5;
+
+/// Function slots of a stubbed suite (more than any of them has).
+const STUB_SLOTS: usize = 96;
+
+type Stub = unsafe extern "C" fn() -> ae::PF_Err;
+
+unsafe extern "C" fn stub<const S: usize, const I: usize>() -> ae::PF_Err {
+    stub_called(S, I)
+}
+
+/// What every stub does (one copy, so each stub is only a jump here).
+#[inline(never)]
+fn stub_called(suite: usize, slot: usize) -> ae::PF_Err {
+    let name = STUBBED_SUITES[suite];
+    eprintln!(
+        "bae-aex-runner: callback not provided: {} #{slot}",
+        String::from_utf8_lossy(&name[..name.len() - 1])
+    );
+    ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+macro_rules! stub_table {
+    ($s:literal; $($i:literal)*) => {
+        [$(stub::<$s, $i> as Stub),*]
+    };
+}
+
+/// One table per stubbed suite; a table is laid out as a suite of function
+/// pointers.
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 36] = [
+    stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(3; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(4; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(5; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(6; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(7; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(8; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(9; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(10; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(11; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(12; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(13; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(14; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(15; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(16; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(17; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(18; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(19; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(20; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(21; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(22; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(23; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(24; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(25; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(26; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(27; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(28; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(29; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(30; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(31; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
+];
+
+/// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
+/// timing (there is a layer only while a frame renders).
+unsafe extern "C" fn effect_layer(
+    effect_ref: ae::PF_ProgPtr,
+    layer: *mut ae::AEGP_LayerH,
+) -> ae::A_Err {
+    // SAFETY: `effect_ref` is this command's `Call`; `layer` the plug-in's
+    // out handle.
+    let (frame, out) = unsafe { (call(effect_ref).frame.as_mut(), layer.as_mut()) };
+    match (frame, out) {
+        (Some(frame), Some(out)) => {
+            *out = (&raw mut frame.when).cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// Layer time in comp time `seconds` of `when`'s layer, or comp time.
+fn layer_seconds(when: &When, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
+    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+        (seconds - when.layer.start) / when.layer.stretch
+    } else {
+        seconds
+    }
+}
+
+/// AEGP_GetLayerInPoint.
+unsafe extern "C" fn layer_in_point(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `time` the
+    // plug-in's out time.
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = when.time(layer_seconds(when, mode, when.layer.in_point));
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerDuration.
+unsafe extern "C" fn layer_duration(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_in_point`.
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let l = when.layer;
+            let span =
+                layer_seconds(when, mode, l.out_point) - layer_seconds(when, mode, l.in_point);
+            *out = when.time(span.abs());
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerParentComp: the comp, a handle to the same frame timing.
+unsafe extern "C" fn layer_parent_comp(
+    layer: ae::AEGP_LayerH,
+    comp: *mut ae::AEGP_CompH,
+) -> ae::A_Err {
+    // SAFETY: `comp` is the plug-in's out handle.
+    match (layer.is_null(), unsafe { comp.as_mut() }) {
+        (false, Some(out)) => {
+            *out = layer.cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// The working colour space's approximate gamma: what a colour profile
+/// handle points to.
+static LINEAR_GAMMA: f32 = 1.0;
+static ENCODED_GAMMA: f32 = 2.2;
+
+/// AEGP_GetNewWorkingSpaceColorProfile: the comp's working space.
+unsafe extern "C" fn working_space_profile(
+    _: ae::AEGP_PluginID,
+    comp: ae::AEGP_CompH,
+    profile: *mut ae::AEGP_ColorProfileP,
+) -> ae::A_Err {
+    // SAFETY: the comp handle is a `When` from `layer_parent_comp`;
+    // `profile` is the plug-in's out handle.
+    match unsafe { (comp.cast::<When>().as_ref(), profile.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let gamma = if when.linear {
+                &LINEAR_GAMMA
+            } else {
+                &ENCODED_GAMMA
+            };
+            *out = std::ptr::from_ref(gamma).cast_mut().cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_DisposeColorProfile: profiles are static.
+unsafe extern "C" fn dispose_profile(_: ae::AEGP_ColorProfileP) -> ae::A_Err {
+    ae::A_Err_NONE as ae::A_Err
+}
+
+/// AEGP_GetColorProfileApproximateGamma.
+unsafe extern "C" fn profile_gamma(
+    profile: ae::AEGP_ConstColorProfileP,
+    gamma: *mut ae::A_FpShort,
+) -> ae::A_Err {
+    // SAFETY: profiles point to a gamma; `gamma` is the plug-in's out value.
+    match unsafe { (profile.cast::<f32>().as_ref(), gamma.as_mut()) } {
+        (Some(g), Some(out)) => {
+            *out = *g;
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_IsOCIOColorManagementUsed: BAE does not use OCIO.
+unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -> ae::A_Err {
+    // SAFETY: `used` is the plug-in's out value.
+    match unsafe { used.as_mut() } {
+        Some(out) => {
+            *out = 0;
+            ae::A_Err_NONE as ae::A_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// The PF Color Settings suite: stubs, but for the functions given (their
+/// slots are the same in AEGP_ColorSettingsSuite2 to 5, versions 3 to 6;
+/// OCIO's is only in 5).
+static COLOR_SETTINGS_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| {
+        let mut table = STUB_TABLES[COLOR_SETTINGS_STUBS];
+        type Profile = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_CompH,
+            *mut ae::AEGP_ColorProfileP,
+        ) -> ae::A_Err;
+        type Dispose = unsafe extern "C" fn(ae::AEGP_ColorProfileP) -> ae::A_Err;
+        type Gamma =
+            unsafe extern "C" fn(ae::AEGP_ConstColorProfileP, *mut ae::A_FpShort) -> ae::A_Err;
+        type Ocio = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::A_Boolean) -> ae::A_Err;
+        // SAFETY: each slot gets a function of that slot's signature.
+        unsafe {
+            table[3] = std::mem::transmute::<Profile, Stub>(working_space_profile);
+            table[7] = std::mem::transmute::<Dispose, Stub>(dispose_profile);
+            table[8] = std::mem::transmute::<Gamma, Stub>(profile_gamma);
+            table[11] = std::mem::transmute::<Ocio, Stub>(ocio_used);
+        }
+        table
+    });
+
+static PF_INTERFACE_SUITE: std::sync::LazyLock<ae::AEGP_PFInterfaceSuite1> =
+    std::sync::LazyLock::new(|| ae::AEGP_PFInterfaceSuite1 {
+        AEGP_GetEffectLayer: Some(effect_layer),
+        AEGP_GetNewEffectForEffect: Some(new_effect_for_effect),
+        AEGP_ConvertEffectToCompTime: missing!(PFInterfaceSuite.AEGP_ConvertEffectToCompTime),
+        AEGP_GetEffectCamera: missing!(PFInterfaceSuite.AEGP_GetEffectCamera),
+        AEGP_GetEffectCameraMatrix: missing!(PFInterfaceSuite.AEGP_GetEffectCameraMatrix),
+    });
+
+/// The Layer suite: stubs, but for the functions given (their slots are
+/// the same in every version of AEGP_LayerSuite since 5).
+static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    let mut table = STUB_TABLES[LAYER_SUITE_STUBS];
+    type InPoint =
+        unsafe extern "C" fn(ae::AEGP_LayerH, ae::AEGP_LTimeMode, *mut ae::A_Time) -> ae::A_Err;
+    // SAFETY: a slot holds any function pointer the plug-in calls with the
+    // suite's signature for that slot; these two have those signatures.
+    unsafe {
+        type ParentComp = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_CompH) -> ae::A_Err;
+        table[6] = std::mem::transmute::<ParentComp, Stub>(layer_parent_comp);
+        type Flags = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_LayerFlags) -> ae::A_Err;
+        table[10] = std::mem::transmute::<Flags, Stub>(layer_flags);
+        table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
+        table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
+    }
+    table
+});
+
+// ---------------------------------------------------------------- tables
+
+/// A stubbed suite's table with `slots` given real functions.
+fn table(stubs: usize, slots: &[(usize, Stub)]) -> [Stub; STUB_SLOTS] {
+    let mut table = STUB_TABLES[stubs];
+    for &(slot, f) in slots {
+        table[slot] = f;
+    }
+    table
+}
+
+/// A function in a stub table's slot.
+macro_rules! slot {
+    ($f:expr, $ty:ty) => {{
+        let f: $ty = $f;
+        // SAFETY: the slot is called with this function's signature; the
+        // table only stores it.
+        unsafe { std::mem::transmute::<$ty, Stub>(f) }
+    }};
+}
+
+fn stubs_of(name: &[u8]) -> usize {
+    STUBBED_SUITES
+        .iter()
+        .position(|n| *n == name)
+        .expect("a stubbed suite")
+}
+
+/// The suites this module answers: `name` at `version`, the version a
+/// plug-in asks for. Each suite and version is logged once, so a stub's
+/// slot in the log can be read against the right struct.
+pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
+    let v = |n: u32| version == n as i32;
+    let found: *const c_void = match name {
+        n if n == ae::kAEGPPFInterfaceSuite => (&raw const *PF_INTERFACE_SUITE).cast(),
+        n if n == ae::kAEGPLayerSuite => (&raw const *LAYER_SUITE).cast(),
+        n if n == ae::kAEGPColorSettingsSuite => (&raw const *COLOR_SETTINGS_SUITE).cast(),
+        n if n == ae::kAEGPPersistentDataSuite && v(ae::kAEGPPersistentDataSuiteVersion4) => {
+            (&raw const *PERSISTENT_DATA_SUITE4).cast()
+        }
+        n if n == ae::kAEGPPersistentDataSuite && v(ae::kAEGPPersistentDataSuiteVersion3) => {
+            (&raw const *PERSISTENT_DATA_SUITE3).cast()
+        }
+        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion6) => {
+            (&raw const *UTILITY_SUITE6).cast()
+        }
+        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion5) => {
+            (&raw const *UTILITY_SUITE5).cast()
+        }
+        n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
+        n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
+        n => (&raw const STUB_TABLES[STUBBED_SUITES.iter().position(|s| *s == n)?]).cast(),
+    };
+    static SEEN: std::sync::Mutex<Vec<(Vec<u8>, i32)>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|(n, v)| n == name && *v == version) {
+        seen.push((name.to_vec(), version));
+        eprintln!(
+            "bae-aex-runner: suite {} v{version}",
+            String::from_utf8_lossy(&name[..name.len() - 1])
+        );
+    }
+    Some(found)
+}
+
+fn ok() -> ae::A_Err {
+    ae::A_Err_NONE as ae::A_Err
+}
+
+fn bad() -> ae::A_Err {
+    ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err
+}
+
+// ---------------------------------------------------------------- layers
+
+/// AEGP_GetLayerFlags: on, with its effects on; adjustment and 3D as BAE
+/// says.
+unsafe extern "C" fn layer_flags(
+    layer: ae::AEGP_LayerH,
+    flags: *mut ae::AEGP_LayerFlags,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `flags` is
+    // the plug-in's out value.
+    match unsafe { (layer.cast::<When>().as_ref(), flags.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let mut f = ae::AEGP_LayerFlag_VIDEO_ACTIVE | ae::AEGP_LayerFlag_EFFECTS_ACTIVE;
+            if when.layer.adjustment {
+                f |= ae::AEGP_LayerFlag_ADJUSTMENT_LAYER;
+            }
+            if when.layer.three_d {
+                f |= ae::AEGP_LayerFlag_LAYER_IS_3D;
+            }
+            *out = f as ae::AEGP_LayerFlags;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+// ---------------------------------------------------------------- effects
+
+/// AEGP_GetNewEffectForEffect: the effect itself, its handle the command's
+/// call.
+unsafe extern "C" fn new_effect_for_effect(
+    _: ae::AEGP_PluginID,
+    effect_ref: ae::PF_ProgPtr,
+    effect: *mut ae::AEGP_EffectRefH,
+) -> ae::A_Err {
+    // SAFETY: `effect` is the plug-in's out handle.
+    match (effect_ref.is_null(), unsafe { effect.as_mut() }) {
+        (false, Some(out)) => {
+            *out = effect_ref.cast();
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_DisposeEffect: effect handles are the commands' own calls.
+unsafe extern "C" fn dispose_effect(_: ae::AEGP_EffectRefH) -> ae::A_Err {
+    ok()
+}
+
+/// AEGP_GetEffectParamUnionByIndex: a parameter of the frame being
+/// rendered (0 is the input layer).
+unsafe extern "C" fn effect_param(
+    _: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    index: ae::PF_ParamIndex,
+    ty: *mut ae::PF_ParamType,
+    value: *mut ae::PF_ParamDefUnion,
+) -> ae::A_Err {
+    // SAFETY: effect handles are calls (`new_effect_for_effect`); `ty` and
+    // `value` are the plug-in's out values.
+    let frame = unsafe { call(effect.cast()) }.frame.as_ref();
+    let Some(def) = frame.and_then(|f| f.defs.get(index as usize)) else {
+        return bad();
+    };
+    // SAFETY: as above.
+    unsafe {
+        if let Some(t) = ty.as_mut() {
+            *t = def.param_type;
+        }
+        if let Some(v) = value.as_mut() {
+            *v = def.u;
+        }
+    }
+    ok()
+}
+
+/// The Effect suite: its slots are the same in AEGP_EffectSuite1 to 5.
+static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Param = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        ae::PF_ParamIndex,
+        *mut ae::PF_ParamType,
+        *mut ae::PF_ParamDefUnion,
+    ) -> ae::A_Err;
+    type Dispose = unsafe extern "C" fn(ae::AEGP_EffectRefH) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPEffectSuite),
+        &[
+            (3, slot!(effect_param, Param)),
+            (8, slot!(dispose_effect, Dispose)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- persistent data
+
+/// What plug-ins keep in AE's preferences (AEGP Persistent Data), by
+/// section and key, for the runner's life.
+static PREFERENCES: std::sync::Mutex<Preferences> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Values by (section, key).
+type Preferences = std::collections::BTreeMap<(Vec<u8>, Vec<u8>), Vec<u8>>;
+
+/// The one blob plug-ins get (its value is never read).
+static BLOB: u8 = 0;
+
+fn key(
+    section: *const std::ffi::c_char,
+    key: *const std::ffi::c_char,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    if section.is_null() || key.is_null() {
+        return None;
+    }
+    // SAFETY: plug-ins pass NUL-terminated keys.
+    unsafe {
+        Some((
+            std::ffi::CStr::from_ptr(section).to_bytes().to_vec(),
+            std::ffi::CStr::from_ptr(key).to_bytes().to_vec(),
+        ))
+    }
+}
+
+/// The value at `section`/`key`, `default` stored there first when there
+/// is none (as AE does); `None` without either.
+fn value_or(
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let k = key(section, value_key)?;
+    let mut prefs = PREFERENCES.lock().unwrap_or_else(|e| e.into_inner());
+    match (prefs.get(&k), default) {
+        (Some(v), _) => Some(v.clone()),
+        (None, Some(d)) => {
+            prefs.insert(k, d.clone());
+            Some(d)
+        }
+        (None, None) => None,
+    }
+}
+
+fn set(
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    value: Vec<u8>,
+) -> ae::A_Err {
+    match key(section, value_key) {
+        Some(k) => {
+            PREFERENCES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(k, value);
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn application_blob3(blob: *mut ae::AEGP_PersistentBlobH) -> ae::A_Err {
+    // SAFETY: `blob` is the plug-in's out handle.
+    match unsafe { blob.as_mut() } {
+        Some(out) => {
+            *out = std::ptr::from_ref(&BLOB).cast_mut().cast();
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn application_blob4(
+    _: ae::AEGP_PersistentType,
+    blob: *mut ae::AEGP_PersistentBlobH,
+) -> ae::A_Err {
+    // SAFETY: as in `application_blob3`.
+    unsafe { application_blob3(blob) }
+}
+
+unsafe extern "C" fn key_exists(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    exists: *mut ae::A_Boolean,
+) -> ae::A_Err {
+    let found = key(section, value_key).map(|k| {
+        PREFERENCES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&k)
+    });
+    // SAFETY: `exists` is the plug-in's out value.
+    match (found, unsafe { exists.as_mut() }) {
+        (Some(f), Some(out)) => {
+            *out = f as ae::A_Boolean;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+unsafe extern "C" fn get_data(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    size: ae::A_u_long,
+    default: *const c_void,
+    buf: *mut c_void,
+) -> ae::A_Err {
+    let n = size as usize;
+    let default = (!default.is_null()).then(|| {
+        // SAFETY: a default holds `size` bytes.
+        unsafe { std::slice::from_raw_parts(default.cast::<u8>(), n) }.to_vec()
+    });
+    match (value_or(section, value_key, default), buf.is_null()) {
+        (Some(v), false) if v.len() == n => {
+            // SAFETY: `buf` holds `size` bytes.
+            unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), n) };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn get_string(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: *const std::ffi::c_char,
+    buf_size: ae::A_u_long,
+    buf: *mut std::ffi::c_char,
+    actual: *mut ae::A_u_long,
+) -> ae::A_Err {
+    let default = (!default.is_null()).then(|| {
+        // SAFETY: a default is a C string.
+        unsafe { std::ffi::CStr::from_ptr(default) }
+            .to_bytes()
+            .to_vec()
+    });
+    let Some(v) = value_or(section, value_key, default) else {
+        return bad();
+    };
+    // SAFETY: `actual` is null or the plug-in's out size; `buf` null or
+    // `buf_size` bytes.
+    unsafe {
+        if let Some(a) = actual.as_mut() {
+            *a = (v.len() + 1) as ae::A_u_long;
+        }
+        if !buf.is_null() && buf_size > 0 {
+            let n = v.len().min(buf_size as usize - 1);
+            std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), n);
+            *buf.add(n) = 0;
+        }
+    }
+    ok()
+}
+
+/// A fixed-size value at `section`/`key`, `default` when there is none.
+///
+/// # Safety
+/// `out` is null or the plug-in's out value.
+unsafe fn get_value<T: Copy>(
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: T,
+    out: *mut T,
+) -> ae::A_Err {
+    // SAFETY: `T` is plain data; its bytes are what is stored.
+    let bytes = unsafe {
+        std::slice::from_raw_parts(std::ptr::from_ref(&default).cast::<u8>(), size_of::<T>())
+    }
+    .to_vec();
+    // SAFETY: the caller guarantees `out`.
+    match (value_or(section, value_key, Some(bytes)), unsafe {
+        out.as_mut()
+    }) {
+        (Some(v), Some(out)) if v.len() == size_of::<T>() => {
+            // SAFETY: `v` holds a `T`'s bytes.
+            *out = unsafe { v.as_ptr().cast::<T>().read_unaligned() };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// A plain value's bytes.
+fn bytes_of<T: Copy>(v: &T) -> Vec<u8> {
+    // SAFETY: `T` is plain data.
+    unsafe { std::slice::from_raw_parts(std::ptr::from_ref(v).cast::<u8>(), size_of::<T>()) }
+        .to_vec()
+}
+
+unsafe extern "C" fn get_long(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: ae::A_long,
+    out: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: `out` is the plug-in's out value.
+    unsafe { get_value(section, value_key, default, out) }
+}
+
+unsafe extern "C" fn get_fp_long(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: ae::A_FpLong,
+    out: *mut ae::A_FpLong,
+) -> ae::A_Err {
+    // SAFETY: as in `get_long`.
+    unsafe { get_value(section, value_key, default, out) }
+}
+
+unsafe extern "C" fn get_time(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: *const ae::A_Time,
+    out: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: `default` is a time; `out` the plug-in's out value.
+    match unsafe { default.as_ref() } {
+        // SAFETY: `out` is the plug-in's out value.
+        Some(d) => unsafe { get_value(section, value_key, *d, out) },
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn get_argb(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: *const ae::PF_PixelFloat,
+    out: *mut ae::PF_PixelFloat,
+) -> ae::A_Err {
+    // SAFETY: as in `get_time`.
+    match unsafe { default.as_ref() } {
+        // SAFETY: `out` is the plug-in's out value.
+        Some(d) => unsafe { get_value(section, value_key, *d, out) },
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn set_data(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    size: ae::A_u_long,
+    data: *const c_void,
+) -> ae::A_Err {
+    if data.is_null() {
+        return bad();
+    }
+    // SAFETY: `data` holds `size` bytes.
+    let v = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), size as usize) }.to_vec();
+    set(section, value_key, v)
+}
+
+unsafe extern "C" fn set_string(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    s: *const std::ffi::c_char,
+) -> ae::A_Err {
+    if s.is_null() {
+        return bad();
+    }
+    // SAFETY: plug-ins pass a C string.
+    let v = unsafe { std::ffi::CStr::from_ptr(s) }.to_bytes().to_vec();
+    set(section, value_key, v)
+}
+
+unsafe extern "C" fn set_long(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    v: ae::A_long,
+) -> ae::A_Err {
+    set(section, value_key, bytes_of(&v))
+}
+
+unsafe extern "C" fn set_fp_long(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    v: ae::A_FpLong,
+) -> ae::A_Err {
+    set(section, value_key, bytes_of(&v))
+}
+
+unsafe extern "C" fn set_time(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    v: *const ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: plug-ins pass a time.
+    match unsafe { v.as_ref() } {
+        Some(t) => set(section, value_key, bytes_of(t)),
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn set_argb(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    v: *const ae::PF_PixelFloat,
+) -> ae::A_Err {
+    // SAFETY: plug-ins pass a colour.
+    match unsafe { v.as_ref() } {
+        Some(c) => set(section, value_key, bytes_of(c)),
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn delete_entry(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+) -> ae::A_Err {
+    match key(section, value_key) {
+        Some(k) => {
+            PREFERENCES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&k);
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+type Blob = ae::AEGP_PersistentBlobH;
+type Text = *const std::ffi::c_char;
+type GetData =
+    unsafe extern "C" fn(Blob, Text, Text, ae::A_u_long, *const c_void, *mut c_void) -> ae::A_Err;
+type GetString = unsafe extern "C" fn(
+    Blob,
+    Text,
+    Text,
+    Text,
+    ae::A_u_long,
+    *mut std::ffi::c_char,
+    *mut ae::A_u_long,
+) -> ae::A_Err;
+type GetLong = unsafe extern "C" fn(Blob, Text, Text, ae::A_long, *mut ae::A_long) -> ae::A_Err;
+type GetFp = unsafe extern "C" fn(Blob, Text, Text, ae::A_FpLong, *mut ae::A_FpLong) -> ae::A_Err;
+type GetTime =
+    unsafe extern "C" fn(Blob, Text, Text, *const ae::A_Time, *mut ae::A_Time) -> ae::A_Err;
+type GetArgb = unsafe extern "C" fn(
+    Blob,
+    Text,
+    Text,
+    *const ae::PF_PixelFloat,
+    *mut ae::PF_PixelFloat,
+) -> ae::A_Err;
+type Exists = unsafe extern "C" fn(Blob, Text, Text, *mut ae::A_Boolean) -> ae::A_Err;
+type SetData = unsafe extern "C" fn(Blob, Text, Text, ae::A_u_long, *const c_void) -> ae::A_Err;
+type SetString = unsafe extern "C" fn(Blob, Text, Text, Text) -> ae::A_Err;
+type SetLong = unsafe extern "C" fn(Blob, Text, Text, ae::A_long) -> ae::A_Err;
+type SetFp = unsafe extern "C" fn(Blob, Text, Text, ae::A_FpLong) -> ae::A_Err;
+type SetTime = unsafe extern "C" fn(Blob, Text, Text, *const ae::A_Time) -> ae::A_Err;
+type SetArgb = unsafe extern "C" fn(Blob, Text, Text, *const ae::PF_PixelFloat) -> ae::A_Err;
+type Delete = unsafe extern "C" fn(Blob, Text, Text) -> ae::A_Err;
+
+/// Slots of AEGP_PersistentDataSuite4 (version 4).
+static PERSISTENT_DATA_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| {
+        type App = unsafe extern "C" fn(ae::AEGP_PersistentType, *mut Blob) -> ae::A_Err;
+        table(
+            stubs_of(ae::kAEGPPersistentDataSuite),
+            &[
+                (0, slot!(application_blob4, App)),
+                (3, slot!(key_exists, Exists)),
+                (7, slot!(get_data, GetData)),
+                (8, slot!(get_string, GetString)),
+                (9, slot!(get_long, GetLong)),
+                (10, slot!(get_fp_long, GetFp)),
+                (11, slot!(get_time, GetTime)),
+                (12, slot!(get_argb, GetArgb)),
+                (14, slot!(set_data, SetData)),
+                (15, slot!(set_string, SetString)),
+                (16, slot!(set_long, SetLong)),
+                (17, slot!(set_fp_long, SetFp)),
+                (18, slot!(set_time, SetTime)),
+                (19, slot!(set_argb, SetArgb)),
+                (20, slot!(delete_entry, Delete)),
+            ],
+        )
+    });
+
+/// Slots of AEGP_PersistentDataSuite3 (version 3: no times or colours).
+static PERSISTENT_DATA_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| {
+        type App = unsafe extern "C" fn(*mut Blob) -> ae::A_Err;
+        table(
+            stubs_of(ae::kAEGPPersistentDataSuite),
+            &[
+                (0, slot!(application_blob3, App)),
+                (3, slot!(key_exists, Exists)),
+                (7, slot!(get_data, GetData)),
+                (8, slot!(get_string, GetString)),
+                (9, slot!(get_long, GetLong)),
+                (10, slot!(get_fp_long, GetFp)),
+                (12, slot!(set_data, SetData)),
+                (13, slot!(set_string, SetString)),
+                (14, slot!(set_long, SetLong)),
+                (15, slot!(set_fp_long, SetFp)),
+                (16, slot!(delete_entry, Delete)),
+            ],
+        )
+    });
+
+// ---------------------------------------------------------------- utility
+
+/// AEGP_ReportInfo: what the plug-in would show the user.
+unsafe extern "C" fn report_info(_: ae::AEGP_PluginID, info: *const std::ffi::c_char) -> ae::A_Err {
+    if !info.is_null() {
+        // SAFETY: plug-ins pass a C string.
+        let text = unsafe { std::ffi::CStr::from_ptr(info) }.to_string_lossy();
+        eprintln!("bae-aex-runner: the plug-in reports: {text}");
+    }
+    ok()
+}
+
+/// AEGP_StartQuietErrors: the runner shows no error dialogs anyway.
+unsafe extern "C" fn start_quiet_errors(_: *mut ae::AEGP_ErrReportState) -> ae::A_Err {
+    ok()
+}
+
+unsafe extern "C" fn end_quiet_errors(
+    _: ae::A_Boolean,
+    _: *mut ae::AEGP_ErrReportState,
+) -> ae::A_Err {
+    ok()
+}
+
+/// AEGP_StartUndoGroup / EndUndoGroup: the runner changes no project.
+unsafe extern "C" fn start_undo_group(_: *const std::ffi::c_char) -> ae::A_Err {
+    ok()
+}
+
+unsafe extern "C" fn end_undo_group() -> ae::A_Err {
+    ok()
+}
+
+/// AEGP_RegisterWithAEGP: one plug-in per runner, id 1.
+unsafe extern "C" fn register_with_aegp(
+    _: ae::AEGP_GlobalRefcon,
+    _: *const std::ffi::c_char,
+    id: *mut ae::AEGP_PluginID,
+) -> ae::A_Err {
+    // SAFETY: `id` is the plug-in's out value.
+    match unsafe { id.as_mut() } {
+        Some(out) => {
+            *out = 1;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+type Report = unsafe extern "C" fn(ae::AEGP_PluginID, *const std::ffi::c_char) -> ae::A_Err;
+type StartQuiet = unsafe extern "C" fn(*mut ae::AEGP_ErrReportState) -> ae::A_Err;
+type EndQuiet = unsafe extern "C" fn(ae::A_Boolean, *mut ae::AEGP_ErrReportState) -> ae::A_Err;
+type StartUndo = unsafe extern "C" fn(*const std::ffi::c_char) -> ae::A_Err;
+type Register = unsafe extern "C" fn(
+    ae::AEGP_GlobalRefcon,
+    *const std::ffi::c_char,
+    *mut ae::AEGP_PluginID,
+) -> ae::A_Err;
+
+/// Slots of AEGP_UtilitySuite6 (version 13).
+static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    table(
+        stubs_of(ae::kAEGPUtilitySuite),
+        &[
+            (0, slot!(report_info, Report)),
+            (4, slot!(start_quiet_errors, StartQuiet)),
+            (5, slot!(end_quiet_errors, EndQuiet)),
+            (7, slot!(start_undo_group, StartUndo)),
+            (8, end_undo_group as Stub),
+            (9, slot!(register_with_aegp, Register)),
+        ],
+    )
+});
+
+/// Slots of AEGP_UtilitySuite5 (version 11).
+static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    table(
+        stubs_of(ae::kAEGPUtilitySuite),
+        &[
+            (0, slot!(report_info, Report)),
+            (3, slot!(start_quiet_errors, StartQuiet)),
+            (4, slot!(end_quiet_errors, EndQuiet)),
+            (6, slot!(start_undo_group, StartUndo)),
+            (7, end_undo_group as Stub),
+            (8, slot!(register_with_aegp, Register)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- application
+
+/// The panel grey of AE's dark interface, for plug-ins that draw their own
+/// controls.
+const PANEL: ae::PF_App_Color = ae::PF_App_Color {
+    red: 0x2323,
+    green: 0x2323,
+    blue: 0x2323,
+};
+
+unsafe extern "C" fn app_bg_color(color: *mut ae::PF_App_Color) -> ae::PF_Err {
+    // SAFETY: `color` is the plug-in's out value.
+    match unsafe { color.as_mut() } {
+        Some(out) => {
+            *out = PANEL;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+unsafe extern "C" fn app_color(
+    _: ae::PF_App_ColorType,
+    color: *mut ae::PF_App_Color,
+) -> ae::PF_Err {
+    // SAFETY: as in `app_bg_color`.
+    unsafe { app_bg_color(color) }
+}
+
+/// PF_GetPersonalInfo: no user name, organisation or serial number.
+unsafe extern "C" fn personal_info(info: *mut ae::PF_AppPersonalTextInfo) -> ae::PF_Err {
+    // SAFETY: `info` is the plug-in's out value.
+    match unsafe { info.as_mut() } {
+        Some(out) => {
+            // SAFETY: all-zero is empty text.
+            *out = unsafe { std::mem::zeroed() };
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// PF_IsRenderEngine: BAE is the application, not a render engine.
+unsafe extern "C" fn is_render_engine(engine: *mut ae::PF_Boolean) -> ae::PF_Err {
+    // SAFETY: `engine` is the plug-in's out value.
+    match unsafe { engine.as_mut() } {
+        Some(out) => {
+            *out = 0;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// Slots of PFAppSuite4 (the PF AE App Suite's version 6).
+static APP_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Bg = unsafe extern "C" fn(*mut ae::PF_App_Color) -> ae::PF_Err;
+    type Color = unsafe extern "C" fn(ae::PF_App_ColorType, *mut ae::PF_App_Color) -> ae::PF_Err;
+    type Personal = unsafe extern "C" fn(*mut ae::PF_AppPersonalTextInfo) -> ae::PF_Err;
+    type Engine = unsafe extern "C" fn(*mut ae::PF_Boolean) -> ae::PF_Err;
+    table(
+        stubs_of(ae::kPFAppSuite),
+        &[
+            (0, slot!(app_bg_color, Bg)),
+            (1, slot!(app_color, Color)),
+            (2, slot!(personal_info, Personal)),
+            (5, slot!(is_render_engine, Engine)),
+        ],
+    )
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_aex_host::ipc::{FrameTime, LayerInfo};
+
+    /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
+    /// to twice its length: AEGP's in point and duration in both modes.
+    #[test]
+    fn layer_times_answer_in_layer_and_comp_time() {
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 1.0,
+                in_point: 2.0,
+                out_point: 5.0,
+                stretch: 2.0,
+                adjustment: false,
+                three_d: false,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        type Ask =
+            unsafe extern "C" fn(ae::AEGP_LayerH, ae::AEGP_LTimeMode, *mut ae::A_Time) -> ae::A_Err;
+        let ask = |f: Ask, mode: u32| {
+            let mut t = ae::A_Time { value: 0, scale: 1 };
+            // SAFETY: `layer` is a live `When`; `t` an out time.
+            unsafe { f(layer, mode as ae::AEGP_LTimeMode, &mut t) };
+            (t.value, t.scale)
+        };
+        let (layer_time, comp_time) = (
+            ae::AEGP_LTimeMode_LayerTime as u32,
+            ae::AEGP_LTimeMode_CompTime as u32,
+        );
+        assert_eq!(ask(layer_in_point, layer_time), (15, 30));
+        assert_eq!(ask(layer_duration, layer_time), (45, 30));
+        assert_eq!(ask(layer_in_point, comp_time), (60, 30));
+        assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// Plug-ins' preferences: a missing value is the default, stored; a set
+    /// value is read back; deleting forgets it.
+    #[test]
+    fn persistent_data_keeps_what_plug_ins_set() {
+        let (section, key) = (c"Vendor Glow".as_ptr(), c"quality".as_ptr());
+        let blob = std::ptr::null_mut();
+        let mut v = 0;
+        // SAFETY: the keys are C strings; `v` an out value.
+        unsafe {
+            get_long(blob, section, key, 3, &mut v);
+            assert_eq!(v, 3);
+            set_long(blob, section, key, 7);
+            get_long(blob, section, key, 3, &mut v);
+            assert_eq!(v, 7);
+            delete_entry(blob, section, key);
+            get_long(blob, section, key, 5, &mut v);
+            assert_eq!(v, 5);
+        }
+    }
+}
