@@ -45,7 +45,7 @@
 - [x] 同步服务端（PR 1，#47）：`services/bae-hub`。
   - 直接建立在 09 的 `Relay` + `HubTransport::accept` 上，和客户端是同一个 WebSocket 库（tungstenite 0.30）。没有异步运行时，不用 tokio / axum（协调人的决定）。
   - 每个工程一个 Relay 线程；在线状态和建议性锁由 Relay 转发；工程按需加载、空闲卸载。
-  - 工程日志用 `DirTransport` 存在数据目录里（09 的共享目录日志格式，自动压缩，重启后读回）。
+  - 工程日志用 `DirTransport` 存在数据目录里（09 的共享目录日志格式，自动压缩（快照超过 1 GiB 的工程层除外），重启后读回）。
   - HTTP 接口：`/healthz`、`/v1/info`、`/v1/status`、`/v1/projects`。
   - 接口说明见 `services/bae-hub/README.md`。
 - [ ] 素材存储
@@ -111,6 +111,60 @@
 - **`max_backlog_mib = 0` 拒绝启动**，和其他上限一致（原来 PR 说明写的是拒绝，实际接受）；所有"不能是 0"的检查放在"配得上"的检查之前，报的就是"不能是 0"（`zero_limits_are_refused`）。README 和生成的配置文件里写明。
 - **多进程测试**：测试失败时不再留下 `bae-hub` 进程（丢弃子进程时先关它的标准输入，守护 Hub 的子进程来得及先杀 Hub）；杀 Hub 的测试一直编辑到重连之后再叫停；同一端口重启时的端口竞争写在注释里（spec 3.1）。
 - 09 侧：只读令牌连不发 `x-bae-access` 的旧 Hub（0.0.1）时，客户端会再查一次 `/v1/status`（spec 7.5）。
+
+### 2026-11-27（zjzcoder，C 多人协作，`collab/sync-too-large`）
+
+- **放不下的工程层不再断开客户端**（spec 2.4 第 3 步）：发给某个客户端的一个工程层超过 `max_message` 时，Relay 的会话只对它跳过这个工程层，连接不断（`PeerLink` 转发 `max_message_size`）。日志里记一条 warn，按这条消息的大小说怎么办（第三、四轮审查后的样子，见下）：超过 256 MiB（`max_message_mib` 的最大值）时这个工程层通不过 Hub：删掉其中的内容没用（放不下的是客户端缺的全部修改历史，不是现在的大小，删除只会再加修改），只能把内容移到新的、更小的工程层；否则说是 Hub 的 `max_message_mib`、客户端握手时说的上限还是两个都比它小，要调到多少。测试 `a_document_too_large_for_one_client_does_not_drop_its_link`。
+  - 审查后改：原来 warn 一律说"调大 `max_message_mib`"。默认配置下照做的话 Hub 拒绝启动（`validate` 不让它超过 256）；上限是客户端自己的时候，调了也没用（`the_too_large_warning_says_what_helps`）。
+  - 第二轮审查后改：默认上限下 warn 原来说工程层"拆小或者变小"之后能同步，可删内容只会再加修改，放不下的是客户端缺的修改历史，现在说删内容没用、要把内容移到新的、更小的工程层（README 同）。warn 里的大小原来一律按 MiB 写，客户端说自己收 5 KiB 以下时显示"0.00 MiB"，现在不到 1 MiB 按 KiB、不到 1 KiB 按字节写（`small_limits_in_the_too_large_warning_are_not_zero`）。`deploy/README.md` 原来说比上限大的工程层"Hub 日志里有 warn"，其实客户端自己的修改放不下时客户端自己跳过、Hub 什么都收不到也不记日志，只有 Hub 已有、发不给某个客户端的工程层才记（`the_hub_warns_only_about_layers_it_cannot_send` 抓 Relay 线程的日志验证两种情况）。
+  - 第三、四轮审查后改：warn 的建议原来只看上限、不看这条消息多大，也不知道客户端握手时说了多少：300 MiB 的工程层在 64 MiB 的 Hub 上让调大 `max_message_mib`（调到 256 也没用），两边都是 64 MiB 时只怪客户端。现在连接记下客户端握手时说的上限（`PeerInfo::max_incoming`，`/v1/projects` 每个连接的 `max_incoming` 也显示它），建议按消息大小分情况：超过 256 MiB 时只能移到新的工程层（`@history` 没有办法，不提工程层）；否则说是 Hub 的、客户端的还是两个都小，要调到多少（`the_too_large_warning_says_what_helps`；`the_hub_warns_only_about_layers_it_cannot_send` 检查连接记下的上限用上了）。别人的在线状态发不给某个客户端时只跳过、记一条 warn，不再断开它（09）。记 warn 改在处理断开之前（原来同一次 pump 里先跳过、后断开的连接已经查不到是谁），空闲时和关闭前的 `flush` 跳过的也记。README 和 `read_only_max_message_kib` 的说明改正：只读连接握手时说的是它和 `max_message_mib` 中较小的那个；旧客户端才会因为放不下"每次都被断开"。
+  - 第五轮审查发现（原来就有，没改，README 和 spec 4.2 写成已知问题）：Hub 的工程目录压缩时把整个工程层写成一条快照记录，不受链路 256 MiB 的限制；一个工程层压缩写的快照（全部历史加当前状态）超过 1 GiB 时，Hub 重启或卸载后再加载（默认 10 分钟没人连接就卸载）时会把这条记录当成写坏的尾巴截掉，这个工程层就从 Hub 上没了，客户端补传又超过 256 MiB；超过 4 GiB 时存盘线程 panic，到 5 秒后重开之前整个工程都不存盘，重开后可能很快又 panic。要另外修（分成几条记录的快照，或快照太大时不压缩并报告）。
+- **握手时说出接收上限**：101 响应带 `x-bae-max-incoming`（可写连接是 `max_message_mib`，只读连接是 `read_only_max_message_kib` 和 `max_message_mib` 中较小的那个；09 的 `HubTransport::accept_granting` 发出），新版本的客户端不再发 Hub 收不下的消息，`max_message_mib` 配小了也只是那个工程层不同步，不会断开、重连、再断开。客户端的请求也带它，Hub 发给它的消息不超过它说的值。旧版本两边都照旧。`read_only_connections_cannot_send_large_messages` 改为：客户端自己不发、连接不断；手写握手的客户端发来时照样被断开。
+
+### 2026-11-28（zjzcoder，C 多人协作，`collab/dir-record-limit`）
+
+- **工程目录不再写超过 1 GiB 的记录**（09 的 `DirTransport`，spec 4.2、4.3）。存盘链路报告的情况按原因各打一条 warn：Hub 自己的日志缺修改、正在从快照重写（重写完打一条 info）；重写用的快照超过一条记录的上限，修改照常转发但不保存；快照超过一条记录的上限，日志不压缩、随编辑一直变长。`/v1/projects` 的 `not_saved` 现在包括所有原因的文档，新增 `not_compacted`（为空时不输出）。存盘链路运行中不会因此出错、每 5 秒重开一次。卸载工程、退出时存盘链路关闭失败，就打一条 error，带关闭的错误，按关闭之后的 notes 列出修改没保存的文档和原因；关闭成功时不打。
+  - 测试（只在测试里编译的钩子把存盘的记录上限调成 64 KiB）：`a_change_over_the_store_record_limit_is_reported_not_saved`、`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted`、`what_the_last_writes_do_not_save_is_reported_at_unload`；存盘链路是脚本模拟的：`the_store_notes_are_reported_once_per_document_and_reason`。见 README 的测试一节。
+  - 审查后改：卸载时的 error 原来用关闭之前的 notes，可最后一次 `flush` 的内容是在关闭时才写的：那时才落后的文档没列出，关闭时才重写完的反而列为没保存；没有客户端发来内容的新格式日志在关闭成功时也列为"转发了但没保存"；关闭失败时还另打一条笼统的 error。现在按关闭之后的 notes（09 的 `Relay::close_peer_with_notes`）只打一条，关闭成功时不打。记录上限的测试原来可能在负载高或 Windows 的粗计时器下失败（底稿和大修改一起到存盘链路时，两者都不写，日志文件不存在），现在先等底稿存下；它也检查另一个客户端收到了修改，"只 warn 一次"在 notes 又变过之后才数。原因说明里"一次修改超过上限"改成"要写的一段增量"：客户端一次最多发 256 MiB。
+  - 第二轮审查后改：
+    - 存盘链路出错、重开之后，新链路开始时的空 notes 原来被当成"旧链路上正在重写的日志重写完了"，打一条不真实的 info。现在新链路不和旧链路比：不打 info，新链路列出的再 warn（`a_reopened_store_link_reports_its_own_notes`）。
+    - 卸载时关闭之前那次看 notes 去掉了：它和存盘线程赛跑，大约六次里有一次多打一条"正在重写"的 warn，紧接着关闭就失败了；卸载的测试也因此分不出关闭前后的 notes，现在它检查卸载时没有这条 warn。关闭时重写完的日志按关闭之后的 notes 打 info（`the_unload_reports_the_store_notes_after_its_close`）。`TooLarge` 之后写进了放得下的快照，也打这条 info。
+    - 卸载的 error 只在 Relay 有新格式日志的工程层的修改（客户端发来的）时才列出它：没有客户端发来它的内容时什么都没丢，以前别的工程层让关闭失败时也列出它。
+    - `a_change_over_the_store_record_limit_is_reported_not_saved` 原来看到 warn 就读状态，可状态是 Relay 线程在同一轮里稍后才发布的，偶尔失败；现在连状态一起等。
+    - README 写清：`not_compacted` 的工程层每次重新加载后，第一次修改时都在 Relay 线程上导出整个工程层一次（第五轮补上：从共享目录复制进来、有别人的日志的工程，第一轮清理时不用修改也导出一次）；Loro 导不出快照（4 GiB 以上）的已知问题；`TooLarge` 之后每有新工程层都再导出一遍缺的增量。
+  - 第三轮审查后改：
+    - 放不下的压缩快照会丢修改（09 的会话和 `DirTransport` 修了，见 09 的进度）：Hub 存盘的 `min_send_interval` 推迟的客户端修改只随快照送出，快照不写时它们不在 `hub.log` 里，之后的记录却声称有它们，重新加载后读不到之后的修改，卸载时也不报错。`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted` 以前大约一百多次里有两次因此失败。
+    - 卸载前刚重开、还没看过的存盘链路，关闭之后的 notes 原来和出错的旧链路比，打一条"重写完了、修改又保存了"的假 info，之后也没有 error。现在 `StoreNotes::closed` 也按链路重新开始；卸载的那一轮不再重开存盘链路（新链路在第一次扫描回答之前就关了，什么都写不进去）。
+    - 每条 warn 原来都带存盘链路的 `last_error`，常常是别的工程层的（比如日志被删时不设它，带上的是前一个工程层快照太大的错误）。现在只在它说的是列出的工程层之一的日志时带上（`a_warning_carries_the_stores_error_only_if_it_is_about_its_documents`）。
+    - 卸载时列出没保存的工程层的 error 改成"closed the project directory; edits to these documents are not saved in it"：原来以"project directory failed"开头，`deploy/README.md` 的排错表把它对应到数据目录写不进去、30 秒后自动恢复，这里两样都不对。没有可列的工程层时照旧是"project directory failed while closing; the last edits may not be saved"，补了测试（`a_failed_close_that_names_no_document_is_reported`）。
+    - README、spec 4.3 写清 `TooLarge` 的后果：没保存的修改只在 Hub 的内存里，卸载（默认 10 分钟没人连接）或重启后就没了，客户端补发的超过 256 MiB 发不下，这个工程层从此不再经 Hub 同步；补救是趁卸载之前把内容移到新的、更小的工程层。还写清从共享目录复制进来的工程里，新格式日志的工程层可能被别人的日志或保存的工程层带进 Relay，这时卸载的 error 什么都没收下也会列出它。
+    - 补了测试：`/v1/projects` 的 `not_saved`、`not_compacted` 取自工程状态（构造挪到 `ProjectSummary::new`，`the_listing_takes_what_is_not_saved_from_the_status`）；`TooLarge` 的大小变了不再 warn；"正在重写"的 warn 每个文档最多一条。
+    - **`deploy/README.md`**（合并前在这个 PR 里补上了）：排错表加了几行：日志里"is being rewritten from a snapshot"（正在重写，重写完打 info）、"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，存盘链路自己不写的，不是磁盘问题）。现有的"project directory failed"一行照旧对应磁盘：卸载时最后一次写失败的也以它开头（"project directory failed while closing; edits to these documents are not saved in it"，带着没保存的工程层，见第四轮）。第 5 节加了"换回旧版本"一条：升级到这个版本之后，日志里出现过"saved but not compacted"的数据目录不要换回旧版本：旧版本一般在第一次修改时就把它压缩成超过 1 GiB 的一条记录，重新加载时截掉，整个工程层就从 Hub 上没了（见 README"换回旧版本（降级）"）；日志格式版本没有变，换回去时什么提示都没有。还写了不能只看 `/v1/projects` 的 `not_compacted`：它只列已经加载的工程，一般要这次加载后改过这个工程层才列出。原来"project directory failed"一行只说每 30 秒重试：其实存盘链路出错后 5 秒（`STORE_RETRY`）重开，重开失败（"cannot reopen project directory"）之后每 30 秒（`STORE_RETRY * 6`）再试，卸载时出错的不重试、下次加载时再打开；现在这几样都写了。
+  - 第四轮审查后改：
+    - 卸载时最后一次写失败（磁盘满了、没权限）会让那个工程层的日志缺修改，于是它被列在"closed the project directory"那条 error 里，而文档说那句不是磁盘问题。现在关闭的错误是存盘链路自己报告没写的修改时（`SyncError::is_not_written`）才打这句；别的错误（最后一次写失败，关闭返回它遇到的第一个错误）打"project directory failed while closing; edits to these documents are not saved in it"，照样列出工程层，部署文档里对应磁盘的那一行照旧适用（`a_last_write_that_failed_is_reported_as_the_directory_failing`，真实存盘：`a_last_write_that_fails_at_unload_names_the_document_and_the_disk`）。
+    - 补了测试：`a_reopened_store_link_reports_its_own_notes` 原来在新链路第一次 `check` 之前先走了一遍 `closed`，它自己就清了列表，所以 `check` 里按链路重新开始那一步没被测到，不压缩的列表也没跨链路测过；现在像 `serve` 那样断开、重开，两个列表都测，新链路一开始就列出的也再 warn。卸载的那一轮不重开存盘链路加了测试（重开间隔在测试里可调，`the_store_is_not_reopened_in_the_round_that_unloads`）。`StoreNotes::closed` 的注释跟上：关闭的链路总在之前的一轮看过。
+    - README、spec 4.3 的 `TooLarge` 一条按起因分开写：只有起因是超过 1 GiB 的增量时，缺的才一定超过上限、存盘链路重开和客户端补发都补不上；日志被截短、被换成旧的，缺的只是丢的那部分，重新加载后客户端补发就补上了；日志被删时缺的是全部历史，存盘链路重开时 1 GiB 以内写得进去。重复导出在 Relay 线程上，这期间工程不转发，也写上了。
+    - 之后只改了测试：`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted` 每次修改都等存下再改下一次（存盘线程来不及回答 `Hello` 时，Relay 把已经写下的修改连同新的一起重发，五次以上合起来就超过上限，日志被重写，快照又放不下，见第五轮），超时的时候说出存盘链路报告了什么；`a_change_over_the_store_record_limit_is_reported_not_saved` 日志重写之后等状态，不再固定等 500 ms。
+  - 第五轮审查后改：
+    - warn 带的 `error` 原来按平台的分隔符拼 `updates/<文档>/hub.log` 去找：Windows 上 `log_path` 拼的路径保留工程层 ID 里的 `/`，第一次扫描找到的却全是 `\`，所以加载时"新格式日志"的 warn 对嵌套的工程层（`anim/a`）不带 `error`。现在统一换成 `/` 再比（`a_store_error_names_a_log_with_either_separator`；`a_newer_format_own_log_is_reported_at_load` 也检查 `error`；`a_warning_carries_the_stores_error_only_if_it_is_about_its_documents` 按日志里字段的样子比，Windows 上 `\` 会加倍）。
+    - 09 的修改对 Hub 的影响：只有已经写下的修改的重发不再让日志重写；卸载时最后几次写才发现日志是新格式的，打"closed the project directory"，不再当成磁盘问题，运行中的存盘链路也不再因此断开、重开。
+    - README：实现一节指向"工程目录的记录上限"的地方改成指向"消息大小与内存"里工程目录那一条（原来指到测试一节）；降级一节写上：本版本不压缩的工程层，换回旧版本后会被压缩成超过 1 GiB 的一条记录，重新加载后就没了，有这种工程层的数据目录不要降级；不压缩的工程层再导出一遍的时机补上第一轮清理（复制进来、有别人的日志的工程）；"正在重写"的起因补上 Relay 的重发。
+  - 第六轮审查后改：
+    - 09 的修改对 Hub 的影响：存盘会话回答压缩、接管请求之前先发的那条增量超过 1 GiB 时（被流量控制压着的几次上传合在一起），存盘链路不再立即再要一份快照，Relay 线程上少导出一整份（放得下时日志少重写一遍）。存盘链路的轮询间隔本来就是 60 秒，不压缩的工程层的日志落后之后怎么再要快照没有变。
+    - README：不压缩、存不下的列表里也可能是 `@history`（命名版本），它移不走，"移到新的、更小的工程层"对它不成立。
+  - 第七轮审查后改：
+    - 09 的修改对 Hub 的影响：存盘会话为接管从共享目录复制进来的工程层要快照、Hub 自己还没有它的日志时，回答之前先发的那条增量超过 1 GiB 也不再立即再要一份快照；存盘日志正在重写时，清理也不再为接管要快照。两种都是 Relay 线程上少导出一整份。
+    - 文档：`/v1/projects` 的 `not_compacted`（README、`ProjectStatus`、`ProjectSummary`）原来说"保存了"，日志之后又落后时这个工程层同时列在 `not_saved` 里、重写完之前不保存，现在写清；README 开头和数据目录一节说日志自动压缩，补上快照超过 1 GiB 的工程层除外。
+  - 第八轮审查后改（只改了文档）：
+    - `project.rs` 的模块注释和 `Project::shutdown` 原来说 `hub.log` 都会压缩、关闭时排着的都写进去；现在写清快照超过一条记录的工程层不压缩，关闭时存盘链路不写的修改在卸载时打出来（`RelayThread::report_closed`）。
+    - README："什么时候要"原来说从共享目录复制进来的工程加载后第一轮清理就为接管要快照，其实要等那些客户端算作离开（3 天没写过日志、没有心跳，按文件修改时间算：复制时没保留修改时间的话从复制时算起）；"清理"一条也补上这个条件。
+    - 上面对 `deploy/README.md` 的请求补上：有不压缩的工程层的数据目录升级后不要降级。
+  - 第九轮审查后改（只改了文档）：
+    - README："什么时候要"原来说加载时那些客户端已经算作离开的话，加载后第一轮清理（约 10 分钟后）就为接管要快照；那只是最早。每轮清理最多接管一个工程层（按工程层 ID 的字符串顺序，不是层叠顺序，`@history` 最后），一轮要先把离开的客户端的日志从头读一遍，Hub 每 60 秒轮询一次存盘目录、每次读约 50 ms，工程卸载时没做完的一轮作废。"清理"一条写清这些；不压缩的工程层每次加载都占掉一轮的名额，排在它后面的工程层要等同一次加载里的下一轮。
+  - 第十轮审查后改（只改了文档）：
+    - README "清理"：原来说接管"按工程层的顺序"，容易读成工程里的层叠顺序，其实按工程层 ID 的字符串顺序（逐字节比较，`@history` 最后）。原来还说日志大、每次只加载一会儿时"要好几次加载才删得完"：读到一半的进度不跨加载保留，第一轮在加载后约 10 分钟才开始，默认最后一个客户端断开 10 分钟后就卸载，所以某个工程层的日志（连同排在它前面、还删不掉的）一次加载里读不完的话，它和排在后面的工程层加载多少次都删不掉；已经处理完的工程层不受影响，同一次加载里只有第一轮从头读。现在写清这些，并建议这时调大 `idle_unload_secs`（或设为 0）。"什么时候要"一条也写清可能一直轮不到。
+    - README 原来说守流量控制的会话到不了 `max_unsent_mib`；快照请求的回答例外（不受流量控制，可能是一条增量加快照，见 09 的进度），读得慢的客户端要快照时可能超过默认的上限、被断开。BAE 客户端不向 Hub 要快照。
+  - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）
 

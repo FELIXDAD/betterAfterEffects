@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::config::HubConfig;
 use crate::error::HubError;
-use crate::project::{PeerStatus, Project, ProjectId};
+use crate::project::{PeerStatus, Project, ProjectId, ProjectStatus};
 
 /// A project's slot: its lock serializes loading and unloading that project
 /// without blocking the others.
@@ -30,13 +30,48 @@ pub struct ProjectSummary {
     pub disk_bytes: u64,
     /// `false` when the project directory could not be written recently.
     pub saving: bool,
-    /// Documents whose edits are relayed but not saved (only while loaded):
-    /// the hub's own log of them is of a newer format version, written by a
-    /// newer bae-hub on this data directory (spec 4.3). Run that one again.
+    /// Documents whose edits are relayed but not saved (only while loaded;
+    /// spec 4.3): the hub's own log of them is of a newer format version,
+    /// written by a newer bae-hub on this data directory (run that one
+    /// again); or it lacks edits and is being rewritten from a snapshot
+    /// (usually for a moment); or the snapshot to rewrite it with is larger
+    /// than a log record (1 GiB). The hub's log says which.
     pub not_saved: Vec<String>,
+    /// Documents whose log is saved but not compacted (only while loaded,
+    /// left out when empty): their snapshot is larger than a log record
+    /// (1 GiB), so the log keeps growing with edits. One also in
+    /// `not_saved` (its log fell behind and is being rewritten) is not
+    /// saved until its log is rewritten; if the snapshot to rewrite it with
+    /// does not fit either, it is only in `not_saved`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_compacted: Vec<String>,
     /// Protocol messages received from / sent to clients since loaded.
     pub messages_received: u64,
     pub messages_sent: u64,
+}
+
+impl ProjectSummary {
+    /// Project `id` of `disk_bytes` on disk, and `status` if it is loaded.
+    fn new(id: &ProjectId, disk_bytes: u64, status: Option<ProjectStatus>) -> Self {
+        ProjectSummary {
+            id: id.to_string(),
+            loaded: status.is_some(),
+            docs: status.as_ref().map(|s| s.docs),
+            peers: status.as_ref().map(|s| s.peers.clone()).unwrap_or_default(),
+            disk_bytes,
+            saving: status.as_ref().is_none_or(|s| s.store_ok),
+            not_saved: status
+                .as_ref()
+                .map(|s| s.not_saved.clone())
+                .unwrap_or_default(),
+            not_compacted: status
+                .as_ref()
+                .map(|s| s.not_compacted.clone())
+                .unwrap_or_default(),
+            messages_received: status.as_ref().map_or(0, |s| s.messages_received),
+            messages_sent: status.as_ref().map_or(0, |s| s.messages_sent),
+        }
+    }
 }
 
 pub(crate) struct Registry {
@@ -144,21 +179,7 @@ impl Registry {
         Ok(scan(&self.root)?
             .into_iter()
             .map(|(id, disk_bytes)| {
-                let status = self.loaded(&id).map(|p| p.status());
-                ProjectSummary {
-                    id: id.to_string(),
-                    loaded: status.is_some(),
-                    docs: status.as_ref().map(|s| s.docs),
-                    peers: status.as_ref().map(|s| s.peers.clone()).unwrap_or_default(),
-                    disk_bytes,
-                    saving: status.as_ref().is_none_or(|s| s.store_ok),
-                    not_saved: status
-                        .as_ref()
-                        .map(|s| s.not_saved.clone())
-                        .unwrap_or_default(),
-                    messages_received: status.as_ref().map_or(0, |s| s.messages_received),
-                    messages_sent: status.as_ref().map_or(0, |s| s.messages_sent),
-                }
+                ProjectSummary::new(&id, disk_bytes, self.loaded(&id).map(|p| p.status()))
             })
             .collect())
     }
@@ -210,4 +231,59 @@ fn dir_size(dir: &Path, depth: usize) -> u64 {
             _ => 0,
         })
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `/v1/projects` lists `not_saved` as before and `not_compacted` only
+    /// when it is not empty, so readers that know only the older fields
+    /// see what they did.
+    #[test]
+    fn not_compacted_is_left_out_when_empty() {
+        let mut summary = ProjectSummary {
+            id: "film".into(),
+            loaded: true,
+            docs: Some(2),
+            peers: Vec::new(),
+            disk_bytes: 0,
+            saving: true,
+            not_saved: vec!["anim/a".into()],
+            not_compacted: Vec::new(),
+            messages_received: 0,
+            messages_sent: 0,
+        };
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["not_saved"], serde_json::json!(["anim/a"]));
+        assert!(json.get("not_compacted").is_none(), "{json}");
+        summary.not_compacted = vec!["anim/b".into()];
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["not_compacted"], serde_json::json!(["anim/b"]));
+    }
+
+    /// A loaded project's entry takes what is not saved and what is not
+    /// compacted from its status (`Registry::list`, `/v1/projects`); an
+    /// unloaded one lists neither.
+    #[test]
+    fn the_listing_takes_what_is_not_saved_from_the_status() {
+        let id = ProjectId::new("film").unwrap();
+        let status = ProjectStatus {
+            docs: 3,
+            store_ok: true,
+            not_saved: vec!["anim/a".into()],
+            not_compacted: vec!["anim/b".into()],
+            ..ProjectStatus::default()
+        };
+        let json = serde_json::to_value(ProjectSummary::new(&id, 7, Some(status))).unwrap();
+        assert_eq!(json["loaded"], true);
+        assert_eq!(json["saving"], true);
+        assert_eq!(json["docs"], 3);
+        assert_eq!(json["not_saved"], serde_json::json!(["anim/a"]));
+        assert_eq!(json["not_compacted"], serde_json::json!(["anim/b"]));
+        let json = serde_json::to_value(ProjectSummary::new(&id, 7, None)).unwrap();
+        assert_eq!(json["loaded"], false);
+        assert_eq!(json["not_saved"], serde_json::json!([]));
+        assert!(json.get("not_compacted").is_none(), "{json}");
+    }
 }

@@ -1219,7 +1219,14 @@ impl Shell {
                 folder: s.folder.clone(),
                 status: s.connection.status(),
                 last_error: notes.last_error.clone(),
-                not_written: notes.not_written.len(),
+                // Only logs of a newer format: the popup's text asks for a
+                // newer BAE (a log being rewritten or too large is listed
+                // for other reasons).
+                not_written: notes
+                    .not_written
+                    .iter()
+                    .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                    .count(),
             }
         }));
     }

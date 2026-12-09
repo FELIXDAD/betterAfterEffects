@@ -14,7 +14,7 @@ use bae_model::project::Project;
 use bae_model::{AuthorId, Op, PrimType, Specifier, Stage, SublayerId, Value};
 use bae_sync::{
     Access, Backoff, ClientId, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
-    DirConfig, DocKey, Failure, PresenceState, Target,
+    DirConfig, DocKey, Failure, NotWritten, PresenceState, Target,
 };
 use common::*;
 
@@ -267,7 +267,15 @@ fn a_document_the_folder_does_not_write_is_reported() {
         a.conn.is_online() && b.conn.is_online()
     });
     let root = DocKey::sublayer(&SublayerId::root());
-    assert_eq!(a.conn.link_notes().not_written, std::slice::from_ref(&root));
+    assert_eq!(
+        a.conn.link_notes().not_written,
+        [(
+            root.clone(),
+            NotWritten::NewerFormat {
+                version: u64::from(bae_sync::LOG_VERSION) + 1
+            }
+        )]
+    );
     assert!(
         a.conn
             .link_notes()
@@ -304,6 +312,223 @@ fn a_document_the_folder_does_not_write_is_reported() {
             .as_ref()
             .is_err_and(|e| e.to_string().contains("newer version")),
         "{result:?}"
+    );
+}
+
+/// The largest record payload in any log under `updates/` of `dir`.
+fn largest_record(dir: &Path) -> usize {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "log") {
+                out.push(path);
+            }
+        }
+    }
+    let mut logs = Vec::new();
+    walk(&dir.join("updates"), &mut logs);
+    let mut largest = 0;
+    for log in logs {
+        let bytes = std::fs::read(&log).unwrap();
+        let mut at = 0;
+        while let Some(head) = bytes.get(at..at + 12) {
+            let len = u32::from_le_bytes(head[..4].try_into().unwrap()) as usize;
+            largest = largest.max(len);
+            at += 12 + len;
+        }
+    }
+    largest
+}
+
+/// Our log of a document lacks edits and is rewritten from a snapshot (the
+/// record limit is lowered to 64 KiB here, 1 GiB for real). While it is,
+/// `link_notes` lists it and its edits are unsynced; once the snapshot is
+/// written they are synced. If the snapshot is larger than a log record
+/// (here an edit of random letters larger than one, which Loro cannot
+/// compress: its snapshot is larger still), it cannot be written:
+/// the document stays unsynced, closing lists it and fails, other documents
+/// sync, and nothing larger than a record is written. The session counted
+/// the edits as delivered when it sent them, so before `not_written` listed
+/// such documents they showed as synced.
+#[test]
+fn a_log_that_cannot_be_written_yet_is_unsynced() {
+    const LIMIT: usize = 64 << 10;
+    let (_tmp, dir) = project_dir();
+    let mut alice = config("alice");
+    alice.folder.record_limit = LIMIT;
+    let mut a = App::join(&dir, alice);
+    let mut b = App::join(&dir, config("bob"));
+    wait("online", LONG, || {
+        a.pump();
+        b.pump();
+        a.conn.is_online() && b.conn.is_online()
+    });
+    a.create_layer("first");
+    wait("the first layer", LONG, || {
+        a.pump();
+        b.pump();
+        b.has_layer("first") && !a.conn.status().unsynced
+    });
+
+    // Deleted underneath us: the next edit has the log rewritten.
+    let log = dir.join("updates").join("anim").join("a").join("alice.log");
+    std::fs::remove_file(&log).unwrap();
+    a.create_layer("second");
+    wait("the rewritten log", LONG, || {
+        a.pump();
+        b.pump();
+        if a.conn.link_notes().not_written.is_empty() {
+            b.has_layer("second") && !a.conn.status().unsynced
+        } else {
+            assert_eq!(
+                a.conn.link_notes().not_written,
+                [(DocKey::sublayer(&sl("anim/a")), NotWritten::Rewriting)]
+            );
+            assert!(a.conn.status().unsynced);
+            false
+        }
+    });
+    assert!(log.exists());
+
+    // An edit larger than a log record.
+    let text: String = {
+        let mut rng = Rng::new(7);
+        (0..LIMIT + (16 << 10))
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    a.stage.set_edit_target(&SublayerId::root()).unwrap();
+    a.stage
+        .transact(&a.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: "note".into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+    let root = DocKey::sublayer(&SublayerId::root());
+    wait("reported", LONG, || {
+        a.pump();
+        b.pump();
+        matches!(
+            &a.conn.link_notes().not_written[..],
+            [(doc, NotWritten::TooLarge { size })] if *doc == root && *size > LIMIT as u64
+        )
+    });
+    assert!(a.conn.status().unsynced);
+    a.create_layer("third");
+    wait("another document", LONG, || {
+        a.pump();
+        b.pump();
+        b.has_layer("third")
+    });
+    for _ in 0..10 {
+        a.pump();
+        b.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(a.conn.status().unsynced);
+    assert!(a.conn.link_notes().not_written.len() == 1);
+    let mut closing = a.conn.close(&mut a.stage);
+    assert_eq!(closing.unsynced(), std::slice::from_ref(&root));
+    let result = closing.wait(LONG).expect("closed in time");
+    assert!(
+        result
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("larger than a log record")),
+        "{result:?}"
+    );
+    assert!(largest_record(&dir) <= LIMIT);
+}
+
+/// A document whose log cannot be written on this link (`TooLarge`: an edit
+/// larger than a log record, lowered to 64 KiB here) stays unsynced, but
+/// the app is not woken every `min_send_interval` for it (300 ms for a
+/// shared folder): nothing is held back, and pumping does not write it.
+/// Nothing wakes the app on a timer here (no presence heartbeat, no full
+/// checks of the folder), so an app that pumps only when woken is woken at
+/// most a few times once the document was reported: for what the report
+/// brings, however late a busy machine delivers that. It used to be woken
+/// every 300 ms for as long as the link lasted (10 times in 3 seconds).
+/// (The test used to compare that with how often the app was woken while
+/// idle, by those timers, in another 3 seconds: how busy the machine was in
+/// each decided the outcome.)
+#[test]
+fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
+    const LIMIT: usize = 64 << 10;
+    let (_tmp, dir) = project_dir();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let mut alice = {
+        let wakes = wakes.clone();
+        let mut c = config("alice");
+        c.wake = Arc::new(move || {
+            wakes.fetch_add(1, Ordering::Relaxed);
+        });
+        let mut session = Target::Folder(dir.clone()).session_config(c.client.clone());
+        session.presence_heartbeat = Duration::from_secs(3600);
+        c.session = Some(session);
+        // A full check (every 30 polls by default) hands on the saved
+        // sublayers again.
+        c.folder.full_check_every = 0;
+        c
+    };
+    alice.folder.record_limit = LIMIT;
+    let mut a = App::join(&dir, alice);
+    wait("online", LONG, || {
+        a.pump();
+        a.conn.is_online()
+    });
+    // Pumps whenever woken for `time`; how often it was woken.
+    let woken_for = |a: &mut App, time: Duration| -> usize {
+        let start = wakes.load(Ordering::Relaxed);
+        let mut seen = start;
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            let now = wakes.load(Ordering::Relaxed);
+            if now != seen {
+                seen = now;
+                a.pump();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        wakes.load(Ordering::Relaxed) - start
+    };
+    woken_for(&mut a, Duration::from_millis(500));
+    let idle = woken_for(&mut a, Duration::from_secs(1));
+
+    let text: String = {
+        let mut rng = Rng::new(7);
+        (0..LIMIT + (16 << 10))
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    a.stage.set_edit_target(&SublayerId::root()).unwrap();
+    a.stage
+        .transact(&a.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: "note".into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+    let root = DocKey::sublayer(&SublayerId::root());
+    wait("reported", LONG, || {
+        a.pump();
+        matches!(
+            &a.conn.link_notes().not_written[..],
+            [(doc, NotWritten::TooLarge { .. })] if *doc == root
+        )
+    });
+    woken_for(&mut a, Duration::from_millis(500));
+    let wakes = woken_for(&mut a, Duration::from_secs(3));
+    assert!(a.conn.status().unsynced);
+    assert!(
+        wakes <= 3,
+        "woken {wakes} times in 3 s ({idle} times in a second when idle)"
     );
 }
 
