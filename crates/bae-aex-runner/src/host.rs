@@ -367,6 +367,7 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFIterate16Suite => Some((&raw const *ITERATE16_SUITE).cast()),
         n if n == ae::kPFIterateFloatSuite => Some((&raw const *ITERATE_FLOAT_SUITE).cast()),
         n if n == ae::kPFEffectSequenceDataSuite => Some((&raw const SEQUENCE_DATA_SUITE).cast()),
+        n if n == ae::kPFChannelSuite1 => Some((&raw const *CHANNEL_SUITE).cast()),
         _ => None,
     };
     let found = found.or_else(|| crate::aegp::suite(name, version));
@@ -511,7 +512,11 @@ pub(crate) struct FrameCall {
     /// SmartFX layer checkouts: their id, and what they are.
     checkouts: Vec<(ae::A_long, Checkout)>,
     /// The layer at other times BAE sent.
-    others: Vec<(LayerTime, ae::PF_EffectWorld)>,
+    /// The other layers BAE sent: whose (0 the effect's own, else the layer
+    /// parameter), when, and the pixels.
+    others: Vec<(u32, LayerTime, ae::PF_EffectWorld)>,
+    /// Layer parameters set to a layer: the parameter and the layer's id.
+    layer_ids: Vec<(usize, u32)>,
     /// Other times of the layer asked for that BAE did not send.
     wanted: Vec<LayerTime>,
     /// Arbitrary data made for this frame: the parameter, its handle.
@@ -527,12 +532,32 @@ impl FrameCall {
 
     /// Whether layer parameter `index` is the effect's own layer.
     fn own_layer(&self, index: usize) -> bool {
-        index == 0
-            || self.defs.get(index).is_some_and(|d| {
+        if index == 0 {
+            return true;
+        }
+        match self.layer_id(index) {
+            Some(id) => id == self.when.layer.id,
+            None => self.defs.get(index).is_some_and(|d| {
                 d.param_type == ae::PF_Param_LAYER
                     // SAFETY: a layer definition's member is `ld`.
                     && unsafe { d.u.ld.dephault } == ae::PF_LayerDefault_MYSELF as ae::A_long
-            })
+            }),
+        }
+    }
+
+    /// The id of the layer layer parameter `index` is set to.
+    pub(crate) fn layer_id(&self, index: usize) -> Option<u32> {
+        self.layer_ids
+            .iter()
+            .find(|(i, _)| *i == index)
+            .map(|(_, id)| *id)
+    }
+
+    /// The layer BAE sent for layer parameter `index`, at the frame's time.
+    fn param_layer(&self, index: usize) -> Option<usize> {
+        self.others
+            .iter()
+            .position(|(p, t, _)| *p as usize == index && self.is_now(t.time, t.scale))
     }
 }
 
@@ -739,14 +764,18 @@ unsafe extern "C" fn checkout_layer(
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
     let checkout = if !frame.own_layer(index as usize) {
-        Checkout::Nothing
+        match frame.param_layer(index as usize) {
+            Some(i) if frame.is_now(what_time, time_scale) => Checkout::Other(i),
+            Some(_) => return unsupported(call, "a layer parameter's layer at another time"),
+            None => Checkout::Nothing,
+        }
     } else if frame.is_now(what_time, time_scale) {
         Checkout::Input
     } else {
         match frame
             .others
             .iter()
-            .position(|(t, _)| t.is(what_time, time_scale))
+            .position(|(p, t, _)| *p == 0 && t.is(what_time, time_scale))
         {
             Some(i) => Checkout::Other(i),
             // Noted: BAE renders the layer then and sends it next time.
@@ -772,7 +801,7 @@ unsafe extern "C" fn checkout_layer(
     };
     let bounds = match checkout {
         Checkout::Input | Checkout::Missing => rect(&frame.input),
-        Checkout::Other(i) => rect(&frame.others[i].1),
+        Checkout::Other(i) => rect(&frame.others[i].2),
         Checkout::Nothing => lrect(0, 0),
     };
     // SAFETY: all-zero is a valid PF_CheckoutResult.
@@ -810,7 +839,7 @@ unsafe extern "C" fn checkout_layer_pixels(
     };
     *out = match checkout {
         Checkout::Input => &raw mut frame.input,
-        Checkout::Other(i) => &raw mut frame.others[i].1,
+        Checkout::Other(i) => &raw mut frame.others[i].2,
         Checkout::Nothing => std::ptr::null_mut(),
         Checkout::Missing => return unsupported(call, "the layer at a time it was not rendered"),
     };
@@ -1537,6 +1566,51 @@ unsafe extern "C" fn composite_rect(
         )
     }
 }
+
+/// PF_GetLayerChannelCount: BAE's layers have no auxiliary channels (depth,
+/// normals, object ids).
+unsafe extern "C" fn layer_channel_count(
+    _: ae::PF_ProgPtr,
+    _: ae::PF_ParamIndex,
+    count: *mut ae::A_long,
+) -> ae::PF_Err {
+    // SAFETY: `count` is the plug-in's out value.
+    match unsafe { count.as_mut() } {
+        Some(out) => {
+            *out = 0;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+/// PF_GetLayerChannelIndexedRefAndDesc / TypedRefAndDesc: no channel found.
+unsafe extern "C" fn layer_channel_none<T>(
+    _: ae::PF_ProgPtr,
+    _: ae::PF_ParamIndex,
+    _: T,
+    found: *mut ae::PF_Boolean,
+    _: *mut ae::PF_ChannelRef,
+    _: *mut ae::PF_ChannelDesc,
+) -> ae::PF_Err {
+    // SAFETY: `found` is the plug-in's out value.
+    match unsafe { found.as_mut() } {
+        Some(out) => {
+            *out = 0;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+static CHANNEL_SUITE: std::sync::LazyLock<ae::PF_ChannelSuite1> =
+    std::sync::LazyLock::new(|| ae::PF_ChannelSuite1 {
+        PF_GetLayerChannelCount: Some(layer_channel_count),
+        PF_GetLayerChannelIndexedRefAndDesc: Some(layer_channel_none::<ae::PF_ChannelIndex>),
+        PF_GetLayerChannelTypedRefAndDesc: Some(layer_channel_none::<ae::PF_ChannelType>),
+        PF_CheckoutLayerChannel: missing!(ChannelSuite.PF_CheckoutLayerChannel),
+        PF_CheckinLayerChannel: missing!(ChannelSuite.PF_CheckinLayerChannel),
+    });
 
 static WORLD_TRANSFORM_SUITE: std::sync::LazyLock<ae::PF_WorldTransformSuite1> =
     std::sync::LazyLock::new(|| ae::PF_WorldTransformSuite1 {
@@ -2543,14 +2617,25 @@ impl Module {
         when: When,
         values: &[ParamValue],
         input: &mut World<'_>,
-        others: &mut [(LayerTime, World<'_>)],
+        others: &mut [(u32, LayerTime, World<'_>)],
         output: &mut World<'_>,
     ) -> Result<Call, Error> {
         let mut defs = self.params.clone();
         defs[0].u.ld = input.layer();
         let mut arbitrary = Vec::new();
+        let mut layer_ids = Vec::new();
         for ((i, def), value) in defs.iter_mut().enumerate().skip(1).zip(values) {
             match value {
+                ParamValue::Layer(id) if def.param_type == ae::PF_Param_LAYER => {
+                    layer_ids.push((i, *id));
+                    // Checked out (PF_CHECKOUT_PARAM) with the layer's pixels.
+                    if let Some((_, _, w)) = others
+                        .iter_mut()
+                        .find(|(p, t, _)| *p as usize == i && t.is(when.at.time, when.at.scale))
+                    {
+                        def.u.ld = w.layer();
+                    }
+                }
                 ParamValue::Arbitrary(flat) if def.param_type == ae::PF_Param_ARBITRARY_DATA => {
                     match self.unflatten(i, flat) {
                         Ok(handle) => {
@@ -2564,6 +2649,24 @@ impl Module {
                     }
                 }
                 _ => set_value(def, value),
+            }
+        }
+        // Layer parameters on the effect's own layer (set to it, or left at
+        // a default of "this layer") check out its input.
+        for (i, def) in defs.iter_mut().enumerate().skip(1) {
+            if def.param_type != ae::PF_Param_LAYER {
+                continue;
+            }
+            let own = match layer_ids.iter().find(|(p, _)| *p == i) {
+                Some((_, id)) => *id == when.layer.id,
+                None => {
+                    // SAFETY: a layer definition's member is `ld`.
+                    let default = unsafe { def.u.ld.dephault };
+                    default == ae::PF_LayerDefault_MYSELF as ae::A_long
+                }
+            };
+            if own {
+                def.u.ld = input.layer();
             }
         }
         // Arbitrary data the frame does not set is the plug-in's default.
@@ -2585,7 +2688,11 @@ impl Module {
                 input: input.layer(),
                 output: output.layer(),
                 checkouts: Vec::new(),
-                others: others.iter_mut().map(|(t, w)| (*t, w.layer())).collect(),
+                others: others
+                    .iter_mut()
+                    .map(|(p, t, w)| (*p, *t, w.layer()))
+                    .collect(),
+                layer_ids,
                 wanted: Vec::new(),
                 arbitrary,
             }),
@@ -2710,7 +2817,8 @@ impl Module {
 
     /// Renders `input` into `output` for `instance` with the parameter
     /// `values` (one per parameter, the input layer left out); `others` are
-    /// the layer at the other times the plug-in asks for. `output`'s origin
+    /// the other layers (whose: 0 the effect's own at the other times the
+    /// plug-in asks for, else a layer parameter's). `output`'s origin
     /// is where it sits in the input's pixels.
     pub fn render(
         &self,
@@ -2718,7 +2826,7 @@ impl Module {
         when: &When,
         values: &[ParamValue],
         input: &mut World<'_>,
-        others: &mut [(LayerTime, World<'_>)],
+        others: &mut [(u32, LayerTime, World<'_>)],
         output: &mut World<'_>,
     ) -> Result<(), Error> {
         let mut call = self.frame_call(instance, *when, values, input, others, output)?;
