@@ -1235,5 +1235,6 @@ pub const COMPARED_SETTINGS: &[&str] = &[
     "bit_depth",
     "working_space",
     "linearize",
+    "blend_colors_using_gamma_1",
     "expression_engine",
 ];

@@ -334,6 +334,7 @@ pub(crate) fn execute(
         next_sample: 0,
         next_lighting: 0,
         depth: graph.depth,
+        blend_gamma: graph.blend_gamma.unwrap_or(0.0),
         format,
         blendable,
         draw_calls: 0,
@@ -936,6 +937,9 @@ struct ExecCtx<'a> {
     next_sample: u32,
     next_lighting: u32,
     depth: crate::request::BitDepth,
+    /// [`crate::RenderGraph::blend_gamma`], 0 when off: every blend reads the
+    /// backdrop.
+    blend_gamma: f32,
     format: wgpu::TextureFormat,
     blendable: bool,
     draw_calls: usize,
@@ -966,8 +970,12 @@ struct Planned {
 
 impl ExecCtx<'_> {
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
-        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable)
-            == BlendKind::Replace
+        self.blend_kind(c, op) == BlendKind::Replace
+    }
+
+    fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
+        let blendable = self.blendable && self.blend_gamma == 0.0;
+        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable)
     }
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
@@ -1000,8 +1008,7 @@ impl ExecCtx<'_> {
         let mut lighting: Vec<[f32; 4]> = Vec::new();
         let mut drawn_any = false;
         for op in &c.ops {
-            let mut kind =
-                BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable);
+            let mut kind = self.blend_kind(c, op);
             let mut backdrop = kind == BlendKind::Replace;
             if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
                 // These modes reduce to Normal on a transparent backdrop, and
@@ -1051,6 +1058,7 @@ impl ExecCtx<'_> {
             data.mode[0] = op.blend.index();
             data.mode[1] = fl;
             data.mode[3] = op.dissolve_seed;
+            data.mask_val[2] = self.blend_gamma;
             data.target[3] = match self.depth {
                 crate::request::BitDepth::Bpc8 => 255.0,
                 crate::request::BitDepth::Bpc16 => 32768.0,

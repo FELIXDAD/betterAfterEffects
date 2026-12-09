@@ -76,7 +76,7 @@ fn the_layer_alpha_is_traced_in_the_background() {
     let Some(ctx) = bae_gpu::testing::shared_context() else {
         return;
     };
-    let mut renderer = Renderer::new(ctx);
+    let mut renderer = Renderer::new(ctx.clone());
     bae_effects::register(
         &mut bae_model::EffectRegistry::new(),
         renderer.effects_mut(),
@@ -99,9 +99,14 @@ fn the_layer_alpha_is_traced_in_the_background() {
     }];
     comp.layers.push(layer);
     let mut traced = None;
-    // One render records the read-back; asking for it moves it along.
+    // One render records the read-back; asking for it moves it along. It is
+    // mapped once the frame has run on the GPU, which a software adapter
+    // (Windows CI) can take seconds for: wait for the frame, not a time.
     renderer
         .render_frame(&comp, &RenderRequest::default())
+        .unwrap();
+    ctx.device()
+        .poll(bae_gpu::wgpu::PollType::wait_indefinitely())
         .unwrap();
     for _ in 0..100 {
         std::thread::sleep(std::time::Duration::from_millis(20));

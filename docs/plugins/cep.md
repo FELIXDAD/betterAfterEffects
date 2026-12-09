@@ -49,6 +49,7 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 | `evalScript(script, callback)` | 在 BAE 的 ExtendScript 引擎里对当前工程执行，回调拿到结果的字符串；出错时是 `EvalScript error.`，和 AE 一样。扩展的主机脚本（manifest 的 `ScriptPath`）在第一次调用前执行一次，之后的调用共用同一个环境：主机脚本和之前的调用定义的函数、全局变量都还在。各扩展默认共用 AE 的 main 引擎；主机脚本写了 `#targetengine "名字"` 的进同名的独立引擎，最后一个用它的面板关掉时释放。每次调用是一个撤销步骤，`app.beginUndoGroup` 的名字照用。`alert()` 显示成 BAE 的提示框 |
 | `addEventListener` / `removeEventListener` / `dispatchEvent` | CSXS 事件，在所有打开的 CEP 面板之间传递 |
 | 主题变化事件 | `com.adobe.csxs.events.ThemeColorChanged`：BAE 的界面语言变化时，新的主机环境连同这个事件一起发给每个面板 |
+| 面板显示、隐藏事件 | `com.adobe.csxs.events.WindowVisibilityChanged`：面板因为换了标签、折叠、所在的面板组关闭而看不见时发 `data` 为 `false`，重新显示时发 `true`（`appId` 是 `CSXS`，`data` 是布尔值，同 AE 26.2）。BAE 自己的菜单、弹出框临时盖住面板时不发。 |
 | `requestOpenExtension(id)` / `closeExtension()` | 打开另一个扩展的面板（或启动后台扩展），关闭自己 |
 | `getSystemPath(type)` | `userData`、`commonFiles`、`myDocuments`、`application`、`hostApplication`、`extension` |
 | `getExtensions()`、`getExtensionId()`、`getCurrentApiVersion()`（12.0.0）、`initResourceBundle()`、`getScaleFactor()`、`getHostCapabilities()` | 和 AE 的格式相同 |
@@ -87,4 +88,4 @@ manifest 里有 `--enable-nodejs` 的扩展另有 `require`、`process`、`__dir
 - Node 只有上面四个模块的替身，没有完整的 Node 运行时。
 - 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
 - `ModalDialog` 打开成浮动面板，不挡住 BAE 的其他操作。
-- AE 自己的事件（比如 `documentAfterActivate`）还不会发给扩展，后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。
+- AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

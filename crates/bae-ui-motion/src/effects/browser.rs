@@ -5,7 +5,7 @@
 //! or drag it onto a layer in the timeline or the composition viewer.
 //! Effects BAE does not implement are greyed.
 
-use crate::presets::PresetIndex;
+use crate::presets::{PresetIndex, PresetSource};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::{path::PathBuf, sync::Arc};
@@ -150,7 +150,7 @@ impl EffectsPanel {
         recipes: &'static [crate::presets::builtins::Recipe],
         prefix: &str,
         query: &str,
-        apply: &mut Option<Arc<[bae_motion::effect::PresetEffect]>>,
+        apply: &mut Option<(PresetSource, Arc<[bae_motion::effect::PresetEffect]>)>,
         rows: &mut Rows,
     ) {
         let segment = |r: &crate::presets::builtins::Recipe| {
@@ -184,9 +184,9 @@ impl EffectsPanel {
                             crate::drag_feedback::source(
                                 &resp,
                                 || crate::drag_feedback::Ghost::of(&resp, 1),
-                                || EffectDrag::Preset(vec![r.build()].into()),
+                                || EffectDrag::Preset(PresetSource::Builtin(r.name.into()), vec![r.build()].into()),
                             );
-                            if bae_ui::clicks::double_clicked(&resp) { *apply = Some(vec![r.build()].into()); }
+                            if bae_ui::clicks::double_clicked(&resp) { *apply = Some((PresetSource::Builtin(r.name.into()), vec![r.build()].into())); }
                         }
                     }
                 });
@@ -293,7 +293,7 @@ impl Panel for EffectsPanel {
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
-        let can_save = !crate::presets::effects_to_save(cx.stage, &session).is_empty();
+        let can_save = !crate::presets::effects_to_save(&session).is_empty();
         if ui
             .add_enabled(can_save, egui::Button::new(save_preset_title()))
             .clicked()
@@ -478,13 +478,13 @@ impl Panel for EffectsPanel {
                                 crate::drag_feedback::source(
                                     &resp,
                                     || crate::drag_feedback::Ghost::of(&resp, 1),
-                                    || EffectDrag::Preset(entry.effects.clone()),
+                                    || EffectDrag::Preset(PresetSource::File(path.clone()), entry.effects.clone()),
                                 );
                                 if resp.clicked() {
                                     self.selection = Some(Selection::Preset(path.clone()));
                                 }
                                 if bae_ui::clicks::double_clicked(&resp) {
-                                    apply_preset = Some(entry.effects.clone());
+                                    apply_preset = Some((PresetSource::File(path.clone()), entry.effects.clone()));
                                 }
                             });
                         }
@@ -556,7 +556,7 @@ impl Panel for EffectsPanel {
             let layers = super::selected_layers(cx);
             super::apply(cx, &layers, &m);
         }
-        if let Some(effects) = apply_preset {
+        if let Some((source, effects)) = apply_preset {
             let audio = effects.iter().all(|e| super::is_audio(cx, &e.match_name));
             let (layers, refused) = super::applicable(cx, &super::selected_layers(cx), audio);
             if layers.is_empty() {
@@ -564,7 +564,7 @@ impl Panel for EffectsPanel {
                     super::refuse_lights_and_cameras(cx);
                 }
             } else {
-                crate::presets::apply_to_layers(cx, &layers, &effects);
+                crate::presets::apply_to_layers(cx, &layers, &source, &effects);
             }
         }
     }

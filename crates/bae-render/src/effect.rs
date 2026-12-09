@@ -196,6 +196,35 @@ pub struct ParameterSample {
     pub values: Vec<(u32, Value)>,
 }
 
+/// What a layer holds, as AE's layer object types tell plug-ins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model or mesh.
+    Model,
+}
+
+impl LayerKind {
+    /// The kind of a layer with `content`.
+    pub fn of(content: &crate::input::LayerContent) -> Self {
+        use crate::input::LayerContent;
+        match content {
+            LayerContent::Custom(c) if c.provider == crate::anim::TEXT_PROVIDER => LayerKind::Text,
+            LayerContent::Custom(c) if c.provider == crate::anim::SHAPE_PROVIDER => {
+                LayerKind::Shape
+            }
+            LayerContent::Model(_) | LayerContent::Mesh(_) => LayerKind::Model,
+            _ => LayerKind::Av,
+        }
+    }
+}
+
 /// Evaluated parameters of one effect instance plus the frame context an
 /// effect needs (the equivalents of AE's `PF_InData`), with typed accessors.
 #[derive(Clone, Copy, Debug)]
@@ -224,6 +253,8 @@ pub struct EffectParams<'a> {
     pub layer_adjustment: bool,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
+    /// What the effect's layer holds.
+    pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
     pub comp_background: [f32; 4],
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
@@ -288,6 +319,7 @@ impl<'a> EffectParams<'a> {
             layer_out: Time::MAX,
             layer_adjustment: false,
             layer_3d: false,
+            layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
             history: &[],

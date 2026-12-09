@@ -386,7 +386,15 @@ impl Cols {
             );
             if matches!(c, Column::In | Column::Out) {
                 let cell = self.cell(c, row);
-                let resp = ui.interact(cell, ui.id().with((layer, c as u8)), Sense::click());
+                let name = query::display_name_of(stage, layer);
+                let column = tr(if c == Column::In { "In" } else { "Out" });
+                let resp = ui
+                    .interact(cell, ui.id().with((layer, c as u8)), Sense::click())
+                    .labeled_value(
+                        egui::WidgetType::Button,
+                        &bae_ui::a11y::context(&[&name, column]),
+                        &text,
+                    );
                 let mods = ui.input(|i| i.modifiers);
                 if resp.clicked() && (mods.alt || mods.command) {
                     use crate::actions::ids;

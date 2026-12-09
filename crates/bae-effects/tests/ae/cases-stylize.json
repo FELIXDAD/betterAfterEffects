@@ -1,6 +1,8 @@
 {
   "cases": [
     {"name": "bs_glow", "input": "chart", "effect": "ADBE Glo2", "params": {}, "tolerance": 5, "mean": 0.575},
+    {"name": "bs_glow_32", "input": "chart", "effect": "ADBE Glo2", "params": {}, "bpc": 32, "tolerance": 15, "mean": 2.0},
+    {"name": "bs_glow_ramp_32", "input": "ramp", "effect": "ADBE Glo2", "params": {"3": 10}, "bpc": 32, "tolerance": 7, "mean": 0.3},
     {"name": "bs_glow_alpha", "input": "soft", "effect": "ADBE Glo2", "params": {"1": 1, "5": 3, "7": 2, "12": [1, 0, 0, 1], "13": [0, 0, 1, 1]}, "tolerance": 5, "mean": 0.383},
     {"name": "bs_edges", "input": "chart", "effect": "ADBE Find Edges", "params": {}, "tolerance": 1, "mean": 0.05},
     {"name": "bs_edges_invert", "input": "soft", "effect": "ADBE Find Edges", "params": {"1": 1, "2": 0.25}, "tolerance": 1, "mean": 0.092},

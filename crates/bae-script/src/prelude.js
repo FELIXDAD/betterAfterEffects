@@ -282,7 +282,7 @@
     get comment() { return ""; },
     set comment(v) {},
     remove: function () { H("deleteItem", { path: this._p }); },
-    toJSON: function () { return { item: this._p, name: this.name }; },
+    toJSON: function () { return { item: this._p, name: this._p === "/" ? "Root" : H("nameOf", { path: this._p }) }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
 
@@ -1174,7 +1174,9 @@
     get Masks() { return masksGroup(this); },
     applyPreset: function () { unsupported("Layer.applyPreset"); },
     copyToComp: function (comp) { H("copyLayersToComp", { layers: [this._p], comp: comp._p, keepNames: true }); },
-    toJSON: function () { return { layer: this._p, name: this.name }; },
+    // A layer moved or deleted later in the script (the completion value of
+    // a precompose script) is reported by path, with a null name.
+    toJSON: function () { return { layer: this._p, name: H("nameOf", { path: this._p }) }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
   // Transform properties directly on the layer (`layer.position`), as AE allows.
