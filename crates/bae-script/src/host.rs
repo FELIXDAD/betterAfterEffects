@@ -442,8 +442,16 @@ impl RunState<'_, '_, '_> {
                             .selected_keys
                             .iter()
                             .any(|key| key.path == *path && key.attr == attr && key.time == *t);
+                        let f = k.flags;
                         json!({
                             "selected": selected,
+                            "temporal_continuous": f.temporal_continuous,
+                            "temporal_auto_bezier": f.temporal_auto_bezier,
+                            "spatial_continuous": f.spatial_continuous,
+                            "spatial_auto_bezier": f.spatial_auto_bezier,
+                            "roving": f.roving,
+                            "spatial_in": k.spatial_in, "spatial_out": k.spatial_out,
+                            "label": k.label,
                             "time": secs(query::to_comp_time(stage, path, *t)),
                             "value": to_js(&k.value),
                             "interp_in": k.interp_in, "interp_out": k.interp_out,
@@ -455,10 +463,32 @@ impl RunState<'_, '_, '_> {
             })
             .unwrap_or_default();
         let expr = spec.and_then(|s| s.expression.as_ref());
-        let selected = self.selected_props.iter().any(|(p, a)| p == path && a == attr);
+        let selected = self
+            .selected_props
+            .iter()
+            .any(|(p, a)| p == path && a == attr);
+        let spatial = spec
+            .is_some_and(|s| bae_anim::schema::curve_kind(attr, s) == bae_anim::CurveKind::Spatial);
+        // AE's PropertyValueType, and whether values interpolate (else only
+        // Hold keyframes are valid).
+        let (value_type, interpolates) = match query::sample_attr(stage, path, attr, Time::ZERO) {
+            None => ("NO_VALUE", false),
+            Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
+            Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
+            Some(Value::Vec2(_)) => (if spatial { "TwoD_SPATIAL" } else { "TwoD" }, true),
+            Some(Value::Vec3(_)) => (if spatial { "ThreeD_SPATIAL" } else { "ThreeD" }, true),
+            Some(Value::Color(_)) => ("COLOR", true),
+            Some(Value::Bezier(_)) => ("SHAPE", true),
+            Some(Value::TextDocument(_)) => ("TEXT_DOCUMENT", false),
+            Some(Value::PrimRef(_)) => ("LAYER_INDEX", false),
+            Some(_) => ("CUSTOM_VALUE", false),
+        };
         Ok(json!({
             "keys": keys,
             "selected": selected,
+            "spatial": spatial,
+            "valueType": value_type,
+            "interpolates": interpolates,
             "expression": expr.map_or("", |e| e.source.as_str()),
             "expressionEnabled": expr.is_some_and(|e| e.enabled),
         }))

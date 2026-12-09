@@ -482,6 +482,54 @@
       return Array.from({length: k.dimensions}, function () { return new KeyframeEase(0, 100 / 3); });
     };
   });
+  // AE's keyframe options: keyTemporalContinuous(i) / setTemporalContinuousAtKey(i, on) …
+  [["TemporalContinuous", "temporal_continuous", "continuous"],
+   ["TemporalAutoBezier", "temporal_auto_bezier", "auto_bezier"],
+   ["SpatialContinuous", "spatial_continuous", "spatial_continuous"],
+   ["SpatialAutoBezier", "spatial_auto_bezier", "spatial_auto_bezier"],
+   ["Roving", "roving", "roving"]].forEach(function (o) {
+    Property.prototype["key" + o[0]] = function (i) { return keyData(this, i)[o[1]]; };
+    Property.prototype["set" + o[0] + "AtKey"] = function (i, on) {
+      var fields = {};
+      fields[o[2]] = !!on;
+      editKey(this, i, fields);
+    };
+  });
+  // Spatial tangents have as many dimensions as the value.
+  ["In", "Out"].forEach(function (side) {
+    Property.prototype["key" + side + "SpatialTangent"] = function (i) {
+      var k = keyData(this, i), t = k["spatial_" + side.toLowerCase()] || [0, 0, 0];
+      return t.slice(0, k.value.length);
+    };
+  });
+  Property.prototype.setSpatialTangentsAtKey = function (i, inTangent, outTangent) {
+    var pad = function (t) { return [Number(t[0]) || 0, Number(t[1]) || 0, Number(t[2]) || 0]; };
+    keyData(this, i);
+    editKey(this, i, { spatial_in: pad(inTangent), spatial_out: pad(outTangent === undefined ? inTangent : outTangent) });
+  };
+  Property.prototype.keyLabel = function (i) { return keyData(this, i).label; };
+  Property.prototype.setLabelAtKey = function (i, label) { editKey(this, i, { label: Number(label) }); };
+  Property.prototype.isInterpolationTypeValid = function (type) {
+    if (!INTERP[type]) throw new RangeError("invalid keyframe interpolation");
+    return type === KeyframeInterpolationType.HOLD || propInfo(this).interpolates;
+  };
+  Object.defineProperty(Property.prototype, "propertyValueType", {
+    get: function () { return g.PropertyValueType[propInfo(this).valueType]; },
+  });
+  Object.defineProperty(Property.prototype, "isSpatial", {
+    get: function () { return propInfo(this).spatial; },
+  });
+  // `position.dimensionsSeparated` (AE: on the Position property).
+  Object.defineProperty(Property.prototype, "dimensionsSeparated", {
+    get: function () {
+      return this._a === "transform:position" &&
+        fromHost(H("sample", { path: this._p, attr: "transform:separate_dimensions" })) === true;
+    },
+    set: function (v) {
+      if (this._a !== "transform:position") throw new Error("only Position can separate dimensions");
+      H("invoke", { id: "transform.separate_dimensions", params: { layers: [this._p], separated: !!v } });
+    },
+  });
   Property.prototype.setTemporalEaseAtKey = function (i, incoming, outgoing) {
     var dims = keyData(this, i).dimensions;
     outgoing = outgoing === undefined ? incoming : outgoing;
