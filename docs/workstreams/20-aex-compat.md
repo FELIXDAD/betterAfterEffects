@@ -116,6 +116,16 @@
     - AEGP_GetNewEffectForEffect、AEGP_DisposeEffect、AEGP_GetEffectParamUnionByIndex（读正在渲染的这一帧的参数）。
     - get_platform_data 的 0（主窗口：没有，给空）和 1、2（插件路径的窄字符串）。
   - Windows 测试用的 `.aex` 改成和 Deep Glow 2 一样的真实布局：字符串的补齐算在 length 里，eINF 两个字节，补齐在 length 后面。
+- [x] P3b 第六批（2026-12-09）：5090 实测之后的修复。
+  - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
+  - SmartFX 插件可以拿到本图层在别的时间点的像素：预渲染时记下它要的时间点，BAE 先渲出来，随这一帧交给插件。
+  - 新增：Layer Suite 的 GetLayerMaskedBounds、ConvertLayerToCompTime；Comp Suite 的 GetCompBGColor；Utility v7；Register v6 的空闲回调（接受注册，但不会调用）；PF Pixel Data Suite。
+  - Windows 上加载插件时，也在插件自己的目录里找它依赖的 DLL；失败时写出系统给的原因。Sapphire 仍然报 126，等 5090 的依赖信息。
+  - BAE 放开 runner 时，先让它做 setdown（最多 2 秒），之后才杀掉。
+  - `try` 现在还会：
+    - 检查 BAE 是否注册这个效果；
+    - 把插件要的其他时间点的帧也给它；
+    - setdown 最多等 5 秒。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

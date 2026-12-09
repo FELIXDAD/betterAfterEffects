@@ -20,10 +20,20 @@ pub type ParamIndex = u32;
 /// Stable parameter identity persisted with projects (`PF_ParamDef::uu.id`).
 /// BAE stores effect param Attributes keyed by this id, never by index, so
 /// a plug-in update that re-orders params keeps old projects working.
+/// AE's ids are signed (hidden parameters often have negative ones, such as
+/// -9999990); they are kept as their 32 bits ([`DiskId::from_ae`]), the same
+/// way when a `.aep` names a parameter by its number.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub struct DiskId(pub u32);
+
+impl DiskId {
+    /// The key of AE's parameter id `id`.
+    pub fn from_ae(id: i32) -> DiskId {
+        DiskId(id as u32)
+    }
+}
 
 /// Parameter display name, limited to 31 bytes (not characters) plus NUL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -420,20 +430,6 @@ pub fn validate_param_list(params: &[ParamDescriptor]) -> Result<()> {
             }
             _ => {}
         }
-        if p.ui.std_control_only {
-            let forbidden = matches!(
-                p.kind,
-                ParamKind::NoData
-                    | ParamKind::Layer { .. }
-                    | ParamKind::ArbitraryData { .. }
-                    | ParamKind::Path { .. }
-            );
-            if forbidden || !p.flags.supervise {
-                return Err(HostError::OutOfRange {
-                    what: "STD_CONTROL_ONLY needs SUPERVISE and a standard type",
-                });
-            }
-        }
     }
     if depth != 0 {
         return Err(HostError::OutOfRange {
@@ -629,15 +625,16 @@ mod tests {
         let mut dup = ok.clone();
         dup[2].disk_id = DiskId(1);
         assert!(validate_param_list(&dup).is_err());
-        let mut bad = vec![p(
+        // AE takes UI flags as hints: a layer asking for its standard control
+        // only, without supervision, loads.
+        let mut hint = vec![p(
             1,
             ParamKind::Layer {
                 default_self: false,
             },
         )];
-        bad[0].ui.std_control_only = true;
-        bad[0].flags.supervise = true;
-        assert!(validate_param_list(&bad).is_err());
+        hint[0].ui.std_control_only = true;
+        assert!(validate_param_list(&hint).is_ok());
         let gap = vec![p(2, ParamKind::NoData)];
         assert!(validate_param_list(&gap).is_err());
     }

@@ -1,7 +1,8 @@
 //! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
-//! try <plugin>` renders a test frame with each effect; `bae-aex-runner
+//! try <plugin>` checks that BAE registers each effect and renders a test
+//! frame with it; `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -61,7 +62,13 @@ fn describe_cli(path: &Path) -> ExitCode {
                     Ok(e) => {
                         println!("{} ({}) in {}", e.name, e.match_name, e.category);
                         for p in e.params {
-                            println!("  {} {:?}", p.name.as_str(), p.kind);
+                            println!(
+                                "  #{} id {} {} {:?}",
+                                p.index,
+                                p.disk_id.0 as i32,
+                                p.name.as_str(),
+                                p.kind
+                            );
                         }
                     }
                     Err(e) => println!("{e}"),
@@ -117,6 +124,8 @@ fn try_cli(path: &Path) -> ExitCode {
             stretch: 1.0,
             adjustment: false,
             three_d: false,
+            bounds: [0.0, 0.0, 64.0, 64.0],
+            comp_background: [0.0, 0.0, 0.0],
         },
         linear: false,
     };
@@ -139,6 +148,12 @@ fn try_cli(path: &Path) -> ExitCode {
             caps.deep_color,
             caps.float_color
         );
+        // What BAE's registration makes of it (as the app would).
+        if let Err(e) = bae_aex_host::model::effect_def(&module.descriptor, &caps, &module.params())
+        {
+            println!("  BAE does not register it: {e}");
+            failed = true;
+        }
         let mut instance = match module.instance() {
             Ok(i) => i,
             Err(e) => {
@@ -159,7 +174,29 @@ fn try_cli(path: &Path) -> ExitCode {
             let input_rect = Rect::sized(64, 64);
             let rendered = module
                 .bounds(&instance, &when, &values, input_rect, depth)
-                .and_then(|bounds| {
+                .and_then(|pre| {
+                    let bounds = pre.bounds;
+                    // The layer at the other times it asks for (BAE renders
+                    // them first): here the same grey frame.
+                    let mut other_pixels: Vec<Vec<u8>> =
+                        pre.times.iter().map(|_| grey(depth)).collect();
+                    let mut others: Vec<_> = pre
+                        .times
+                        .iter()
+                        .zip(other_pixels.iter_mut())
+                        .map(|(t, p)| {
+                            (
+                                *t,
+                                World {
+                                    width: 64,
+                                    height: 64,
+                                    depth,
+                                    origin: [0, 0],
+                                    pixels: p,
+                                },
+                            )
+                        })
+                        .collect();
                     let mut pixels = grey(depth);
                     let mut out = vec![
                         0;
@@ -179,6 +216,7 @@ fn try_cli(path: &Path) -> ExitCode {
                                 origin: [0, 0],
                                 pixels: &mut pixels,
                             },
+                            &mut others,
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -187,15 +225,20 @@ fn try_cli(path: &Path) -> ExitCode {
                                 pixels: &mut out,
                             },
                         )
-                        .map(|()| bounds)
+                        .map(|()| (bounds, pre.times.len()))
                 });
             match rendered {
-                Ok(b) => println!(
-                    "  {depth:?}: rendered {}×{} at ({}, {})",
+                Ok((b, times)) => println!(
+                    "  {depth:?}: rendered {}×{} at ({}, {}){}",
                     b.width(),
                     b.height(),
                     b.left,
-                    b.top
+                    b.top,
+                    if times > 0 {
+                        format!(", with the layer at {times} other times")
+                    } else {
+                        String::new()
+                    }
                 ),
                 Err(e) => {
                     println!("  {depth:?}: {e}");
@@ -203,7 +246,21 @@ fn try_cli(path: &Path) -> ExitCode {
                 }
             }
         }
+        // The setdowns AE does at quit, given the time BAE gives them.
+        let (done, waiting) = std::sync::mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if waiting.recv_timeout(SETDOWN).is_err() {
+                println!(
+                    "  its setdowns did not finish within {} s",
+                    SETDOWN.as_secs()
+                );
+                std::process::exit(2);
+            }
+        });
         module.forget(instance);
+        drop(module);
+        let _ = done.send(());
+        let _ = watchdog.join();
     }
     if failed {
         ExitCode::FAILURE
@@ -211,6 +268,9 @@ fn try_cli(path: &Path) -> ExitCode {
         ExitCode::SUCCESS
     }
 }
+
+/// How long `try` waits for an effect's setdowns.
+const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The effects BAE finds in AE's plug-in folders.
 fn scan_cli() -> ExitCode {
@@ -276,6 +336,7 @@ impl State {
                 at,
                 values,
                 frame,
+                others,
                 shm,
             } => {
                 if let Some(spec) = shm {
@@ -288,11 +349,13 @@ impl State {
                     Some(m) => m,
                     None => return Reply::Failed("no frame memory".into()),
                 };
-                let (len, out_len) = (frame.input_len(), frame.output_len());
-                let reply = if shm.len() < len + out_len {
+                let len = frame.input_len();
+                let others_len: usize = others.iter().map(|o| o.len(frame.depth)).sum();
+                let out_len = frame.output_len();
+                let reply = if shm.len() < len + others_len + out_len {
                     Reply::Failed("the frame does not fit the frame memory".into())
                 } else {
-                    let (input, rest) = shm.split_at_mut(len);
+                    let (input, mut rest) = shm.split_at_mut(len);
                     let mut input = World {
                         width: frame.width,
                         height: frame.height,
@@ -300,6 +363,21 @@ impl State {
                         origin: frame.origin,
                         pixels: input,
                     };
+                    let mut other_worlds = Vec::with_capacity(others.len());
+                    for o in &others {
+                        let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
+                        rest = after;
+                        other_worlds.push((
+                            o.at,
+                            World {
+                                width: o.width,
+                                height: o.height,
+                                depth: frame.depth,
+                                origin: o.origin,
+                                pixels,
+                            },
+                        ));
+                    }
                     let o = frame.output;
                     let mut output = World {
                         width: o.width(),
@@ -320,6 +398,7 @@ impl State {
                                 },
                                 &values,
                                 &mut input,
+                                &mut other_worlds,
                                 &mut output,
                             )
                             .map_err(|e| e.to_string())

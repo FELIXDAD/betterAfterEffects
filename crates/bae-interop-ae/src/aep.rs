@@ -1603,8 +1603,8 @@ impl Controller {
         match self.path.first()?.1.as_str() {
             "ADBE Effect Parade" => {
                 let fx = child("effects", self.path.get(1)?.0?)?;
-                let id = self.path.get(2)?.1.rsplit_once('-')?.1.to_owned();
-                Some((format!("{layer_path}/effects/{fx}"), format!("param:{id}")))
+                let (_, key) = param_key(&self.path.get(2)?.1)?;
+                Some((format!("{layer_path}/effects/{fx}"), key))
             }
             "ADBE Mask Parade" => {
                 let mask = child("masks", self.path.get(1)?.0?)?;
@@ -2347,6 +2347,20 @@ const PARAM_CUSTOM: u8 = 11;
 /// No value to read: group markers, buttons, the built-in group.
 const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 
+/// An effect parameter stream's number and BAE attribute: "<effect
+/// matchName>-0007" is parameter 7, "…--9999990" (a plug-in's hidden
+/// parameter) -9999990, and numbers of any length. Negative numbers key as
+/// their 32 bits, as the plug-in runner keys AE's ids.
+fn param_key(mn: &str) -> Option<(i32, String)> {
+    let (head, digits) = mn.rsplit_once('-')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: i64 = digits.parse().ok()?;
+    let id = i32::try_from(if head.ends_with('-') { -n } else { n }).ok()?;
+    Some((id, bae_model::effect::param_attr(id as u32)))
+}
+
 impl Effects<'_> {
     /// The effect instances in the `ADBE Effect Parade` group, in order.
     fn read(&self, parade: &Chunk<'_>, report: &mut Vec<ReportItem>) -> Vec<PrimTree> {
@@ -2510,11 +2524,9 @@ impl Effects<'_> {
             "ADBE Pro Levels2-0002" => {}
             // Another effect's data (an AE plug-in's, such as Mocha AE's
             // tracks) as the plug-in flattened it, for the plug-in.
-            _ => match mn.rsplit_once('-') {
-                Some((_, id)) if id.len() == 4 && id.bytes().all(|b| b.is_ascii_digit()) => {
-                    set(spec, &format!("param:{id}"), Value::Bytes(data.to_vec()));
-                }
-                _ => unsupported(report, path, Some(mn), NOT_READ_YET),
+            _ => match param_key(mn) {
+                Some((_, key)) => set(spec, &key, Value::Bytes(data.to_vec())),
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
         }
     }
@@ -2528,19 +2540,14 @@ impl Effects<'_> {
         path: &str,
         report: &mut Vec<ReportItem>,
     ) {
-        // "<effect matchName>-0007" is parameter 7; 0 is the effect's own layer.
-        let Some(id) = mn
-            .rsplit_once('-')
-            .map(|(_, id)| id)
-            .filter(|id| id.len() == 4 && id.bytes().all(|b| b.is_ascii_digit()))
-        else {
+        // 0 is the effect's own layer.
+        let Some((id, key)) = param_key(mn) else {
             unsupported(report, path, Some(mn), NOT_READ_YET);
             return;
         };
-        if id == "0000" {
+        if id == 0 {
             return;
         }
-        let key = format!("param:{id}");
         let attr = match ty {
             Some(PARAM_LAYER) => tdbs
                 .child(b"tdpi")
@@ -3193,6 +3200,21 @@ fn doubles(data: &[u8], n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parameter_streams_of_any_number_key_like_plugin_ids() {
+        assert_eq!(param_key("ADBE Glo2-0007"), Some((7, "param:0007".into())));
+        assert_eq!(
+            param_key("PEDG2-12345"),
+            Some((12345, "param:12345".into()))
+        );
+        assert_eq!(
+            param_key("Unmult--9999990"),
+            Some((-9_999_990, format!("param:{}", -9_999_990i32 as u32)))
+        );
+        assert_eq!(param_key("ADBE Glo2-0000"), Some((0, "param:0000".into())));
+        assert_eq!(param_key("ADBE Group End"), None);
+    }
 
     /// Every Curves block in T11 (AE's own presets): each point lies on the
     /// curve AE computed and stored next to it.
