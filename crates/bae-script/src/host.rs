@@ -1280,6 +1280,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
+        // File.fs and Folder.fs are also available to scripts without a
+        // desktop, e.g. a preset with an absolute path.
+        "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
+            Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            }))
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;

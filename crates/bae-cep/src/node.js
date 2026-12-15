@@ -1470,10 +1470,45 @@
 
   // ---- require ----
 
+  // The legacy stream base class used by filesystem libraries.
+  function Stream() {
+    EventEmitter.call(this);
+  }
+  nodeUtil.inherits(Stream, EventEmitter);
+  Stream.Stream = Stream;
+  Stream.prototype.pipe = function (dest, options) {
+    var source = this;
+    function data(chunk) {
+      if (dest.write(chunk) === false && source.pause) source.pause();
+    }
+    function drain() {
+      if (source.resume) source.resume();
+    }
+    function end() {
+      cleanup();
+      if (!options || options.end !== false) dest.end();
+    }
+    function cleanup() {
+      source.off("data", data);
+      source.off("end", end);
+      source.off("close", cleanup);
+      dest.off("drain", drain);
+      dest.off("close", cleanup);
+    }
+    source.on("data", data);
+    source.on("end", end);
+    source.on("close", cleanup);
+    dest.on("drain", drain);
+    dest.on("close", cleanup);
+    dest.emit("pipe", source);
+    return dest;
+  };
+
   var builtins = {
     assert: assert,
     buffer: { Buffer: Buffer, kMaxLength: 4294967296, constants: { MAX_LENGTH: 4294967296 } },
     child_process: childProcess,
+    constants: nodeFs.constants,
     crypto: nodeCrypto,
     events: EventEmitter,
     fs: nodeFs,
@@ -1484,11 +1519,25 @@
     "path/win32": nodePath,
     process: nodeProcess,
     querystring: nodeQuerystring,
+    stream: Stream,
     string_decoder: { StringDecoder: StringDecoder },
     timers: nodeTimers,
     url: nodeUrl,
     util: nodeUtil,
   };
+  // CEP bundlers emit side-effect imports of Node core modules, even
+  // when a page uses none of their exports. Resolve the core names, but
+  // report the exact unsupported operation if a page asks for one.
+  ["cluster", "dgram", "dns", "domain", "http", "https", "net", "punycode",
+    "readline", "tls", "tty", "v8", "vm", "zlib"].forEach(function (name) {
+    builtins[name] = new Proxy(Object.create(null), {
+      get: function (_, key) {
+        var error = new Error("CEP does not implement " + name + "." + String(key));
+        error.code = "ERR_METHOD_NOT_IMPLEMENTED";
+        throw error;
+      },
+    });
+  });
   builtins.module = { builtinModules: Object.keys(builtins).concat(["module"]).sort() };
 
   function stat(path) {

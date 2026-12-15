@@ -1406,6 +1406,7 @@
     // Scripts check the After Effects version they run in: BAE answers as the
     // After Effects it matches (26.2.1); bae.version is BAE's own.
     get version() { return "26.2.1x2"; },
+    get isoLanguage() { return "en_US"; },
     get buildName() { return "BAE " + H("context").version; },
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
@@ -1497,6 +1498,12 @@
   g.BlendingMode = Object.freeze(modes);
   g.KeyframeInterpolationType = KeyframeInterpolationType;
   g.Item = Item;
+  g.BridgeTalk = {
+    appName: "aftereffects",
+    appLocale: app.isoLanguage,
+    appVersion: app.version,
+    appSpecifier: "aftereffects-" + parseInt(app.version, 10)
+  };
   g.FolderItem = FolderItem;
   g.AVItem = AVItem;
   g.FootageItem = FootageItem;
@@ -1514,6 +1521,51 @@
   g.Property = Property;
   g.PropertyGroup = PropertyGroup;
   g.MaskPropertyGroup = MaskPropertyGroup;
+  // QuickJS does not provide ExtendScript's source form of an object.
+  if (typeof Object.prototype.toSource === "undefined") {
+    var toSource = function () { return g.uneval(Object(this)); };
+    Object.defineProperty(Object.prototype, "toSource", {
+      value: toSource, writable: true, configurable: true
+    });
+    g.uneval = function (item) {
+      var seen = new Set();
+      function source(v) {
+        if (v === undefined) return "(void 0)";
+        if (typeof v === "string") return JSON.stringify(v);
+        if (v === null || typeof v !== "object" || v instanceof RegExp) return String(v);
+        if (seen.has(v)) return "{}";
+        if (typeof v.toSource === "function" && v.toSource !== toSource) return v.toSource();
+        if (v instanceof Date) return "(new Date(" + v.getTime() + "))";
+        if (v instanceof String || v instanceof Number || v instanceof Boolean)
+          return "(new " + v.constructor.name + "(" + source(v.valueOf()) + "))";
+        seen.add(v);
+        var text;
+        if (Array.isArray(v)) text = "[" + v.map(source).join(", ") + "]";
+        else {
+          text = "{" + Object.keys(v).map(function (key) {
+            var name = /^(?:[a-zA-Z_$][\w$]*|0|[1-9]\d*)$/.test(key) ? key : JSON.stringify(key);
+            return name + ":" + source(v[key]);
+          }).join(", ") + "}";
+          if (seen.size === 1) text = "(" + text + ")";
+        }
+        seen.delete(v);
+        return text;
+      }
+      return source(item);
+    };
+  }
+
+  // QuickJS: match ExtendScript's locale lookup and numbered substitutions.
+  if (typeof g.localize === "undefined") g.localize = function (value) {
+    if (value && typeof value === "object") {
+      var locale = g.$.locale, lang = locale.split("_")[0];
+      value = value[locale] !== undefined ? value[locale] : value[lang] !== undefined ? value[lang] : value.en;
+    }
+    var args = arguments;
+    return String(value).replace(/^\$\$\$\/[^=]*=/, "").replace(/%([1-9])/g, function (match, n) {
+      return n < args.length ? String(args[n]) : match;
+    });
+  };
   g.alert = function (msg) { H("alert", { text: String(msg) }); };
   // ExtendScript's clearOutput(): empties the run's console log.
   g.clearOutput = function () { H("clearOutput"); };
@@ -1529,6 +1581,7 @@
     sleep: function () {},
     global: g,
     get os() { return "BAE"; },
+    locale: app.isoLanguage,
     // ExtendScript's version in After Effects 26.
     get version() { return "4.5.6"; },
     get fileName() { return H("context").file || ""; },

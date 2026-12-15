@@ -121,9 +121,9 @@ fn known_folder(name: &str) -> Option<PathBuf> {
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
-        // System32: AE's on Windows (FMT starts
+        // AE 26 on Windows returns an uppercase final component (FMT starts
         // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
-        "system" => env("SystemRoot")?.join("System32"),
+        "system" => env("SystemRoot")?.join("SYSTEM32"),
         "startup" => exe?.parent()?.to_path_buf(),
         "appPackage" => {
             let exe = exe?;
@@ -144,6 +144,67 @@ fn binary(args: &Value) -> bool {
     args["encoding"]
         .as_str()
         .is_some_and(|e| e.eq_ignore_ascii_case("BINARY"))
+}
+
+#[cfg(windows)]
+fn code_page(args: &Value) -> u32 {
+    let Some(name) = args["encoding"].as_str() else {
+        return bae_platform::code_page::ansi();
+    };
+    match name.to_ascii_uppercase().as_str() {
+        "GBK" | "CP936" | "GB2312" | "WINDOWS-936" | "GB-2312-80" | "ISO-IR-58" | "CHINESE" => 936,
+        "UTF-8" | "UTF8" => 65001,
+        "ASCII" => 20127,
+        "ISO-8859-1" | "LATIN1" => 28591,
+        _ => bae_platform::code_page::ansi(),
+    }
+}
+
+fn read_text(bytes: &[u8], args: &Value) -> Result<Value> {
+    if binary(args) {
+        return Ok(json!(
+            bytes.iter().map(|&b| char::from(b)).collect::<String>()
+        ));
+    }
+    #[cfg(windows)]
+    {
+        let page = code_page(args);
+        if page == 65001 {
+            return Ok(json!(
+                String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+            ));
+        }
+        if let Some(utf8) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(utf8)}));
+        }
+        // ExtendScript probes the first 2 KiB. A multi-byte character
+        // can straddle the boundary of that sample.
+        let sample = &bytes[..bytes.len().min(2048)];
+        if !sample.is_ascii()
+            && !std::str::from_utf8(sample)
+                .is_err_and(|e| e.error_len().is_some() || bytes.len() == sample.len())
+        {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(bytes)}));
+        }
+        let text = bae_platform::code_page::decode(page, bytes).map_err(|e| e.to_string())?;
+        Ok(json!(text))
+    }
+    #[cfg(not(windows))]
+    Ok(json!(
+        String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+    ))
+}
+
+fn encode_text(text: &str, args: &Value) -> Result<Vec<u8>> {
+    if binary(args) {
+        return Ok(text.encode_utf16().map(|c| c as u8).collect());
+    }
+    #[cfg(windows)]
+    {
+        bae_platform::code_page::encode(code_page(args), text).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    Ok(text.as_bytes().to_vec())
 }
 
 fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> Value {
@@ -461,12 +522,10 @@ impl Desktop {
                 Ok(json!(true))
             }
             "mayWrite" => Ok(json!(self.may_write())),
-            "knownFolder" if args["name"] == "fs" => Ok(json!(if cfg!(windows) {
-                "Windows"
-            } else if cfg!(target_os = "macos") {
-                "Macintosh"
-            } else {
-                "Unix"
+            #[cfg(windows)]
+            "fileEncoding" => Ok(json!(match bae_platform::code_page::ansi() {
+                65001 => "UTF-8".to_owned(),
+                page => format!("CP{page}"),
             })),
             "knownFolder" => Ok(json!(known_folder(
                 args["name"].as_str().ok_or("expected a folder name")?
@@ -525,13 +584,7 @@ impl Desktop {
                         if bytes.len() > READ_LIMIT {
                             return Err("script text file exceeds 16 MiB".into());
                         }
-                        if binary(args) {
-                            return Ok(json!(
-                                bytes.iter().map(|&b| char::from(b)).collect::<String>()
-                            ));
-                        }
-                        let text = String::from_utf8_lossy(&bytes);
-                        Ok(json!(text.trim_start_matches('\u{feff}')))
+                        read_text(&bytes, args)
                     }
                     // Like AE, opening succeeds without the preference; the
                     // first write is refused.
@@ -550,11 +603,7 @@ impl Desktop {
             "append" => {
                 self.check_write()?;
                 let text = args["text"].as_str().ok_or("expected text")?;
-                let bytes: Vec<u8> = if binary(args) {
-                    text.chars().map(|c| c as u32 as u8).collect()
-                } else {
-                    text.as_bytes().to_vec()
-                };
+                let bytes = encode_text(text, args)?;
                 std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -929,7 +978,7 @@ mod file_tests {
         assert_eq!(d.resolve("~"), home);
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
         if cfg!(windows) {
-            assert!(known_folder("system").unwrap().ends_with("System32"));
+            assert!(known_folder("system").unwrap().ends_with("SYSTEM32"));
         }
     }
 

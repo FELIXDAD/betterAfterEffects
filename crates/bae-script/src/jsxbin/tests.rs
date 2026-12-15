@@ -341,6 +341,15 @@ fn eval_of_embedded_jsxbin_runs_its_javascript() {
     assert!(!expanded.contains("@JSXBIN@"));
     assert_eq!(run(&expanded), "ok");
     assert_eq!(expand_embedded("eval('1 + 1')"), None);
+
+    let mut wrapper = Enc::default();
+    let eval = wrapper.name("eval");
+    let arg = wrapper.value(s(&script));
+    let call = wrapper.call(eval, vec![arg], false);
+    let statement = wrapper.expr(0, call);
+    let outer = wrapper.script(&[], vec![], vec![statement]);
+    let js = crate::engine::script_text(&outer).unwrap();
+    assert_eq!(run(&format!("{js}\nanswer")), "ok");
 }
 
 #[test]

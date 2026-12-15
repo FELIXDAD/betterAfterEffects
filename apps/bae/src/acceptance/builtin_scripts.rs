@@ -444,3 +444,68 @@ fn vr_master_and_3d_edit_refresh_the_six_camera_scenes() {
         directions.push(forward);
     }
 }
+
+/// A docked ScriptUI panel can be shown explicitly. A tab selection
+/// changes the visible controls and calls the script with the new tab.
+#[test]
+fn docked_script_tabs_select_the_visible_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let folder = dirs.data.join("Scripts/ScriptUI Panels");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Tabs.jsx"),
+        r#"(function (panel) {
+            var data = {name:"Panel", values:[1, 2]};
+            data.link = data;
+            var copy = eval(data.toSource());
+            if (copy.name !== "Panel" || copy.values[1] !== 2 || copy.link === data) throw Error("toSource");
+            $.locale = app.isoLanguage;
+            if ($.locale.split("_")[0] !== "en" || BridgeTalk.appLocale !== app.isoLanguage) {
+                throw Error("Inconsistent script locale");
+            }
+            var tabs = panel.add("tabbedpanel");
+            var first = tabs.add("tab", undefined, "Page A");
+            var second = tabs.add("tab", undefined, "Page B");
+            var group = first.add("group { label: StaticText { text: 'First page' }, " +
+                "list: ListBox { properties: { numberOfColumns: 2 } } }");
+            var label = group.label;
+            var row = group.list.add("item", "item");
+            row.subItems[0].text = "column";
+            group.list.selection = row;
+            group.list.removeAll();
+            if (group.list.items.length || group.list.selection) throw Error("list not cleared");
+            label.preferredSize.width = 120;
+            var status = second.add("statictext", undefined, "Not changed");
+            tabs.selection = first;
+            tabs.onChange = function () {
+                status.text = tabs.selection.text + " selected";
+            };
+            panel.show();
+        })(this);"#,
+    )
+    .unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let app = crate::assemble_modules(builder).build();
+    app.resource::<bae_script::ScriptWindows>()
+        .unwrap()
+        .prewarm_panels();
+    let mut h = gui_with(Gui::with_app(app));
+    let id = h
+        .state()
+        .menu_items()
+        .into_iter()
+        .find(|i| i.title == "Tabs.jsx")
+        .unwrap()
+        .id;
+    assert!(h.state_mut().menu(&id));
+    settle(&mut h);
+    assert!(h.query_by_label("First page").is_some());
+    assert!(h.query_by_label("Not changed").is_none());
+    let button = h.get_by_label("Page B").rect().center();
+    click_at(&mut h, button);
+    settle(&mut h);
+    assert!(h.query_by_label("First page").is_none());
+    assert!(h.query_by_label("Page B selected").is_some());
+}

@@ -257,7 +257,11 @@ fn jsx_folder_settings_and_render_queue_use_application_state() {
     );
     assert_eq!(
         std::fs::read_to_string(dir.path().join("reports/caption.txt")).unwrap(),
-        "Alpha\nBeta"
+        if cfg!(windows) {
+            "Alpha\r\nBeta"
+        } else {
+            "Alpha\nBeta"
+        }
     );
     run(
         &mut h,
@@ -641,5 +645,85 @@ fn sessions_show_the_system_file_dialogs() {
             .as_str()
             .is_some_and(|e| e.contains("not available in this script session")),
         "{window}"
+    );
+}
+
+/// Compare the JS values and the actual bytes separately. A reader and
+/// writer that both ignore File.encoding would also pass a round trip.
+#[cfg(windows)]
+#[test]
+fn windows_script_text_encodings_and_line_feeds() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    std::fs::write(dir.path().join("bom.txt"), "\u{feff}中文\r\n").unwrap();
+    run(
+        &mut h,
+        r#"
+        function check(value, expected) {
+            if (value !== expected) throw Error(value + " != " + expected);
+        }
+        function save(name, encoding, feed) {
+            var file = new File(name);
+            file.encoding = encoding;
+            if (feed) file.lineFeed = feed;
+            if (!file.open("w") || !file.writeln("中文")) throw Error(file.error);
+            file.close();
+            var reader = new File(name);
+            reader.encoding = encoding;
+            if (!reader.open("r")) throw Error(reader.error);
+            check(reader.readln(), "中文");
+            check(reader.eof, true);
+            reader.close();
+        }
+        check(File.fs, "Windows");
+        check(new File("text").lineFeed, "Windows");
+        check(File.isEncodingAvailable("GBK"), true);
+        check(File.isEncodingAvailable(new File("text").encoding), true);
+        save("中文 1.txt", "GBK");
+        save("中文 2.txt", "UTF-8", "Unix");
+        save("中文 3.txt", "UTF-8", "Macintosh");
+        var f = new File("bom.txt");
+        if (!f.open("r")) throw Error(f.error);
+        check(f.read(), "中文\r\n");
+        f.close();
+        "#,
+    );
+    let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+    assert_eq!(bytes("中文 1.txt"), b"\xd6\xd0\xce\xc4\r\n");
+    assert_eq!(bytes("中文 2.txt"), "中文\n".as_bytes());
+    assert_eq!(bytes("中文 3.txt"), "中文\r".as_bytes());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_script_native_paths_and_uris() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"
+        function check(value, expected) {
+            if (value !== expected) throw Error(value + " != " + expected);
+        }
+        var include = new File("模块 1.jsx");
+        if (!include.open("w")) throw Error(include.error);
+        include.write("21 * 2");
+        include.close();
+        check($.evalFile(include), 42);
+        check($.evalFile(include.absoluteURI), 42);
+        var f = new File("C:/a/../A B/中文.txt");
+        check(f.fsName, "C:\\A B\\中文.txt");
+        check(f.absoluteURI, "/c/A%20B/%E4%B8%AD%E6%96%87.txt");
+        check(f.parent.fsName, "C:\\A B");
+        check(new File(f.absoluteURI).fsName, f.fsName);
+        check(new File("file:///C:/a%20b.txt").fsName, "C:\\a b.txt");
+        check(new Folder("/c").fsName, "C:\\");
+        check(new Folder("/c").parent, null);
+        var share = new File("//localhost/share/图 层.txt");
+        check(share.fsName, "\\\\localhost\\share\\图 层.txt");
+        check(new File(share.absoluteURI).fsName, share.fsName);
+        check(Folder.system.displayName, "SYSTEM32");
+        check(new Folder(Folder.system + "/tools").parent.fsName, Folder.system.fsName);
+        "#,
     );
 }
