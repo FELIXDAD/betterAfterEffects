@@ -550,6 +550,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         join_read: false,
         merging: None,
         merge_preview: None,
+        lines_menu: None,
         presence_sent: None,
         presence_due: None,
         collab_client: None,
@@ -637,6 +638,9 @@ struct Shell {
     merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
     /// The merge dialog's preview being worked out.
     merge_preview: Option<crate::collab::MergeJob>,
+    /// What File ▸ Branches ▸ Switch To lists: as of this history version
+    /// and line.
+    lines_menu: Option<(bae_model::loro::VersionVector, bae_sync::Line)>,
     /// The presence last sent to the shared folder and when; a playhead
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
@@ -1133,7 +1137,42 @@ impl Shell {
         }
         // A switch to another line: the others' marks are of that line.
         self.publish_collaborators();
+        self.note_line();
         self.request_redraw();
+    }
+
+    /// The project opens on the branch it was last worked on here.
+    fn back_to_last_line(&mut self) {
+        let Some((dirs, path)) = self
+            .app
+            .resource::<AppDirs>()
+            .zip(self.document.location().map(std::path::Path::to_owned))
+        else {
+            return;
+        };
+        let Some(branch) = crate::last_line::get(dirs, &path) else {
+            return;
+        };
+        let line = bae_sync::Line::Branch(branch);
+        let listed = self
+            .document
+            .versions()
+            .lock()
+            .history
+            .lines()
+            .contains(&line);
+        if listed && let Err(error) = self.document.switch_line(&line) {
+            tracing::warn!("back to the last branch: {error:#}");
+        }
+    }
+
+    /// Remember the line the project is on (this machine only).
+    fn note_line(&self) {
+        if let Some(dirs) = self.app.resource::<AppDirs>()
+            && let Some(path) = self.document.location()
+        {
+            crate::last_line::note(dirs, path, &self.document.line());
+        }
     }
 
     /// File ▸ Collaborate and the status popup's buttons.
@@ -1247,6 +1286,7 @@ impl Shell {
             return;
         };
         if pumped.branch_gone {
+            self.note_line();
             self.set_notice(
                 tr("The branch you were working on was deleted. You are on the main line now.")
                     .to_owned(),
@@ -2185,6 +2225,7 @@ impl Shell {
                     opened,
                     report.is_some(),
                 );
+                self.back_to_last_line();
                 // Join asked for it; a project that was shared opens shared,
                 // from every way of opening it (a second launch hands its
                 // paths over through file.open_project too).
@@ -2472,6 +2513,13 @@ impl Shell {
             menu.sync(workspace.keymap(), &cx, text_focus);
             menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
+            // File ▸ Branches ▸ Switch To, when the lines or the edited one changed.
+            let versions = document.versions().lock();
+            let key = (versions.history.version(), versions.line.clone());
+            if self.lines_menu.as_ref() != Some(&key) {
+                menu.set_lines(menu::menu_lines(&versions));
+                self.lines_menu = Some(key);
+            }
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
         }

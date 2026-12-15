@@ -190,7 +190,7 @@ pub fn run_version(
 }
 
 /// A line by its ID in invocations (`""`: the main line).
-fn line_of(id: &str) -> anyhow::Result<bae_sync::Line> {
+pub fn line_of(id: &str) -> anyhow::Result<bae_sync::Line> {
     Ok(if id.is_empty() {
         bae_sync::Line::Main
     } else {
@@ -205,23 +205,23 @@ pub fn start_merge_preview(
     running: Option<&MergeJob>,
     wake: impl Fn() + Send + 'static,
 ) -> Option<MergeJob> {
-    let (source, target, prefer, name) = {
+    let (source, target, choices, name) = {
         let v = doc.versions().lock();
         let m = v.merge.as_ref().filter(|m| m.result.is_none())?;
-        if running.is_some_and(|j| m.is(&j.source, &j.target, j.prefer)) {
+        if running.is_some_and(|j| m.is(&j.source, &j.target, &j.choices)) {
             return None;
         }
         (
             m.source.clone(),
             m.target.clone(),
-            m.prefer,
+            m.choices.clone(),
             m.source_name.clone(),
         )
     };
     let (send, receive) = std::sync::mpsc::channel();
     let readers = doc.line_readers([&source, &target]);
     let author = doc.author().clone();
-    let (s, t) = (source.clone(), prefer);
+    let (s, t) = (source.clone(), choices.clone());
     std::thread::spawn(move || {
         let result =
             readers
@@ -241,7 +241,7 @@ pub fn start_merge_preview(
     Some(MergeJob {
         source,
         target,
-        prefer,
+        choices,
         receive,
     })
 }
@@ -250,7 +250,7 @@ pub fn start_merge_preview(
 pub struct MergeJob {
     source: bae_sync::Line,
     target: bae_sync::Line,
-    prefer: bae_sync::Prefer,
+    choices: bae_sync::MergeChoices,
     receive: std::sync::mpsc::Receiver<Result<bae_sync::PreparedMerge, String>>,
 }
 
@@ -263,7 +263,7 @@ impl MergeJob {
         };
         let mut v = doc.versions().lock();
         if let Some(m) = &mut v.merge
-            && m.is(&self.source, &self.target, self.prefer)
+            && m.is(&self.source, &self.target, &self.choices)
         {
             m.result = Some(result);
         }
@@ -638,6 +638,8 @@ pub const ZH: &[(&str, &str)] = &[
     ("Merge...", "合并..."),
     ("Rename Branch...", "重命名分支..."),
     ("Delete Branch...", "删除分支..."),
+    ("Switch To", "切换到"),
+    ("Main Line", "主线"),
     ("Share Project to Hub...", "共享工程到 Hub..."),
     ("Join Hub Project...", "加入 Hub 上的工程..."),
     (
