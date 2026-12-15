@@ -59,7 +59,7 @@ use bae_app::{App, AppBuilder, AppModule};
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{
     DeviceLostSubscription, GpuContext, GpuContextDescriptor, GpuError, PresentModePreference,
-    SurfaceOptions, WindowSurface, wgpu,
+    SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
 use bae_platform::single_instance::SingleInstanceError;
 use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
@@ -778,6 +778,7 @@ impl Shell {
             } else {
                 PresentModePreference::LowLatency
             },
+            color: surface_color(&self.prefs.current()),
             ..SurfaceOptions::default()
         };
         let surface = WindowSurface::new(&gpu, surface, size.width, size.height, options)?;
@@ -873,7 +874,8 @@ impl Shell {
         );
         let mut viewport_info = egui::ViewportInfo::default();
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
-        let renderer = UiRenderer::new(&gpu, surface.format());
+        let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
+        renderer.set_output(&gpu, surface.format(), surface.color_space());
 
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
@@ -1482,6 +1484,11 @@ impl Shell {
             let standard = prefs.bool("composition.use_system_shortcut_keys");
             self.workspace.set_standard_system_shortcuts(standard);
             mac_panels::system_shortcuts(standard);
+        }
+        if let Some(view) = &mut self.view {
+            view.surface.set_color(surface_color(&prefs));
+            view.renderer
+                .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
         apply_version_prefs(&self.document, &prefs);
@@ -3331,5 +3338,15 @@ impl ApplicationHandler<UserEvent> for Shell {
         // Drop GPU objects while the window still exists.
         self.view = None;
         crate::session::end();
+    }
+}
+
+/// Preferences ▸ Video ▸ Enable Extended Display Range / High Dynamic Range
+/// Previews (When Available): the display's extended range when it has one.
+fn surface_color(prefs: &bae_prefs::Preferences) -> SurfaceColorPreference {
+    if prefs.bool("video.enable_hdr_previews") {
+        SurfaceColorPreference::Hdr
+    } else {
+        SurfaceColorPreference::Sdr
     }
 }
