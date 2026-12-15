@@ -1217,6 +1217,14 @@ fn style_from_script(field: &layer_styles::Field, js: &Json) -> Result<Value, St
 /// and is saved with the project, mixed into 53 bits (a number scripts keep
 /// exactly); prims without a node (the root, referenced ones) by their path.
 fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
+    // A layer's AE id (`Layer.id`, the same as AEGP's).
+    if let Some(bae_model::Value::Int(id)) = stage
+        .prim(path)
+        .and_then(|v| v.value(bae_model::AE_ID).cloned())
+        && id > 0
+    {
+        return id as u64;
+    }
     fn mix(mut z: u64) -> u64 {
         z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

@@ -14,6 +14,7 @@ use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Specifier};
 use crate::sublayer::Sublayer;
+use crate::value::Value;
 
 /// Default maximum of undo steps kept per author ([`Stage::set_undo_limit`]).
 pub const DEFAULT_UNDO_LIMIT: usize = 1000;
@@ -439,7 +440,8 @@ impl Stage {
             undo_label: None,
             memo: FxHashMap::default(),
         };
-        match f(&mut tx) {
+        let done = f(&mut tx).and_then(|r| tx.number_new_layers().map(|()| r).map_err(E::from));
+        match done {
             Ok(r) => {
                 let Transaction {
                     inverse,
@@ -705,6 +707,78 @@ pub struct Transaction<'s> {
     undo_label: Option<String>,
     /// [`Transaction::memo`].
     memo: FxHashMap<TypeId, Box<dyn Any>>,
+}
+
+/// The attribute holding a layer's AE id (`Layer.id`, `AEGP_GetLayerID`).
+pub const AE_ID: &str = "ae_id";
+
+impl Transaction<'_> {
+    /// AE's layer ids: each layer this step made (or brought back) without
+    /// an [`AE_ID`], or with one another layer has (a copy), gets the next
+    /// one, counted over the project's layers as AE counts them. An id
+    /// stays with its layer.
+    fn number_new_layers(&mut self) -> Result<()> {
+        let created: Vec<PrimPath> = self
+            .changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::PrimCreated { path } => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        if created.is_empty() {
+            return Ok(());
+        }
+        let stage = &*self.stage;
+        let id_of = |p: &PrimPath| {
+            stage
+                .prim(p)
+                .and_then(|v| match v.value(AE_ID) {
+                    Some(Value::Int(id)) => Some(*id),
+                    _ => None,
+                })
+                .filter(|id| *id > 0)
+        };
+        let layers: Vec<PrimPath> = stage
+            .traverse()
+            .into_iter()
+            .filter(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::LAYER)))
+            .collect();
+        let (new, old): (Vec<_>, Vec<_>) = layers
+            .into_iter()
+            .partition(|p| created.iter().any(|c| c == p || c.is_ancestor_of(p)));
+        if new.is_empty() {
+            return Ok(());
+        }
+        let mut used: rustc_hash::FxHashSet<i64> = old.iter().filter_map(&id_of).collect();
+        let mut next = used.iter().copied().max().unwrap_or(0);
+        // Only layers made where this step writes (not ones it composes in
+        // from another sublayer or a reference).
+        let here = |p: &PrimPath| {
+            stage
+                .sublayers
+                .get(&self.target)
+                .is_some_and(|s| s.node_id(p).is_some())
+        };
+        let mut assign = Vec::new();
+        for path in new {
+            match id_of(&path) {
+                Some(id) if used.insert(id) => next = next.max(id),
+                _ if here(&path) => assign.push(path),
+                _ => {}
+            }
+        }
+        for path in assign {
+            next += 1;
+            used.insert(next);
+            self.apply(Op::SetValue {
+                path,
+                attr: AE_ID.into(),
+                value: Some(Value::Int(next)),
+            })?;
+        }
+        Ok(())
+    }
 }
 
 impl Transaction<'_> {

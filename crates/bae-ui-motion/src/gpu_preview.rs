@@ -312,6 +312,9 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     ) -> Vec<bae_render::effect::LayerProperty> {
         self.inner.layer_properties(layer, time)
     }
+    fn ae_id(&self, layer: &bae_model::PrimPath) -> Option<u32> {
+        self.inner.ae_id(layer)
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,

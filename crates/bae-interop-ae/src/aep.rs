@@ -972,6 +972,8 @@ impl<'a> Reader<'a> {
         set(s, "name", Value::String(info.name.clone()));
         set(s, "kind", Value::Enum(info.kind.into()));
         set(s, "label", Value::Int(i64::from(info.label)));
+        // AE's own id, so plug-ins' and scripts' references to it hold.
+        set(s, bae_model::AE_ID, Value::Int(i64::from(info.id)));
         let source = info.source.and_then(|id| self.item(id));
         if let Some(src) = source
             && let Ok(p) = bae_model::PrimPath::new(&src.path)

@@ -885,3 +885,46 @@ fn a_reverted_undo_group_leaves_nothing_to_redo() {
         "already reverted"
     );
 }
+
+/// AE's layer ids (`ae_id`): new layers count up from 1, a deleted layer
+/// brought back by undo keeps its id, and a new layer after that takes the
+/// next one.
+#[test]
+fn layers_get_ae_ids() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let id = |stage: &Stage, path: &str| match stage
+        .prim(&p(path))
+        .and_then(|v| v.value("ae_id").cloned())
+    {
+        Some(Value::Int(i)) => i,
+        other => panic!("{path}: {other:?}"),
+    };
+    let title = "/comps/main/layers/title";
+    assert_eq!(id(&stage, title), 1);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/bg", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/bg"), 2);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.delete",
+        json!({"path": title}),
+    );
+    stage.undo(&author("user:a")).unwrap();
+    assert_eq!(id(&stage, title), 1);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/fx", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/fx"), 3);
+}

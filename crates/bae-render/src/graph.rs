@@ -646,6 +646,7 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
                 .map(|e| (e.path.clone(), e.effect.clone()))
                 .collect(),
             properties: Vec::new(),
+            ae_id: None,
         })
         .collect()
 }
@@ -680,6 +681,7 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
             (p.attr, p.animated).hash(h);
             crate::input::hash_value(&p.value, h);
         }
+        l.ae_id.hash(h);
     }
 }
 
@@ -818,6 +820,11 @@ pub trait CompFrames {
     /// What AE's comp queries say of `comp`, for effects that look at the
     /// comp ([`Effect::uses_comp_layers`]).
     fn comp_facts(&self, _comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        None
+    }
+
+    /// The AE id of `layer` (`Layer.id`), when it has one.
+    fn ae_id(&self, _layer: &PrimPath) -> Option<u32> {
         None
     }
 
@@ -4022,6 +4029,7 @@ impl Builder<'_, '_> {
         if let Some(frames) = self.frames.as_ref() {
             for l in &mut layers {
                 l.properties = frames.layer_properties(&l.path, comp.time);
+                l.ae_id = frames.ae_id(&l.path);
             }
         }
         let table: Arc<[_]> = layers.into();

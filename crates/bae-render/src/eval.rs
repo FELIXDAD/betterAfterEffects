@@ -93,6 +93,13 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         layer_properties(self.stage, layer, time)
     }
 
+    fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
+        match self.stage.prim(layer)?.value(bae_model::AE_ID)? {
+            Value::Int(id) if *id > 0 => u32::try_from(*id).ok(),
+            _ => None,
+        }
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         ids.is_empty()
             || self.stage.prim(effect).is_some_and(|fx| {

@@ -332,7 +332,7 @@ impl AexEffect {
     fn values(&self, params: &EffectParams<'_>, s: f64) -> Vec<ParamValue> {
         self.params
             .iter()
-            .map(|p| Self::value(p, params.value(p.disk_id.0), s))
+            .map(|p| Self::value(params, p, params.value(p.disk_id.0), s))
             .collect()
     }
 
@@ -365,7 +365,7 @@ impl AexEffect {
                             .iter()
                             .map(|key| ParamKey {
                                 time: key.time.as_seconds(),
-                                value: Self::value(p, Some(&key.value), s),
+                                value: Self::value(params, p, Some(&key.value), s),
                                 hold: key.hold,
                             })
                             .collect(),
@@ -378,7 +378,12 @@ impl AexEffect {
 
     /// A parameter's value as the plug-in gets it (`s`: layer pixels per
     /// BAE pixel at the render scale).
-    fn value(p: &ParamDescriptor, value: Option<&Value>, s: f64) -> ParamValue {
+    fn value(
+        params: &EffectParams<'_>,
+        p: &ParamDescriptor,
+        value: Option<&Value>,
+        s: f64,
+    ) -> ParamValue {
         match (&p.kind, value) {
             (ParamKind::IntSlider { .. }, Some(Value::Int(i))) => ParamValue::Int(*i as i32),
             (
@@ -397,7 +402,7 @@ impl AexEffect {
             }
             (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
             (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
-                ParamValue::Layer(layer_id(layer))
+                ParamValue::Layer(ae_layer_id(params, layer))
             }
             // Empty: the plug-in's own default (it was not flattened).
             (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
@@ -450,7 +455,7 @@ impl AexEffect {
                 .parent()
                 .and_then(|p| p.parent())
                 .as_ref()
-                .map_or(0, layer_id),
+                .map_or(0, |l| ae_layer_id(params, l)),
         }
     }
 
@@ -529,7 +534,7 @@ impl AexEffect {
             .comp_layers
             .iter()
             .map(|l| CompLayer {
-                id: layer_id(&l.path),
+                id: l.ae_id.unwrap_or_else(|| layer_id(&l.path)),
                 start: l.start_time.as_seconds(),
                 in_point: l.in_point.as_seconds(),
                 out_point: l.out_point.as_seconds(),
@@ -550,7 +555,7 @@ impl AexEffect {
         let layer = params
             .comp_layers
             .iter()
-            .find(|l| layer_id(&l.path) == r.layer)?;
+            .find(|l| l.ae_id.unwrap_or_else(|| layer_id(&l.path)) == r.layer)?;
         let stage = match layer.effects.get(r.effects as usize) {
             Some((effect, _)) => LayerStage::BeforeEffect {
                 effect: effect.clone(),
@@ -1268,6 +1273,17 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         preserve_resolution: c.preserve_resolution,
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
+}
+
+/// A layer's AEGP id: its AE id when it has one (what scripts read as
+/// `Layer.id`), else its path's hash.
+fn ae_layer_id(params: &EffectParams<'_>, layer: &PrimPath) -> u32 {
+    params
+        .comp_layers
+        .iter()
+        .find(|l| &l.path == layer)
+        .and_then(|l| l.ae_id)
+        .unwrap_or_else(|| layer_id(layer))
 }
 
 /// An AE layer id for `layer`: its path's hash, the same in every frame (0

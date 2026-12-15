@@ -56,7 +56,8 @@ pub use project::{
     export_prim_json, export_sublayer_json, extract_baez, set_mirror_cache,
 };
 pub use stage::{
-    DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup, editable_on_locked_layer,
+    AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,
+    editable_on_locked_layer,
 };
 pub use sublayer::Sublayer;
 pub use text::{

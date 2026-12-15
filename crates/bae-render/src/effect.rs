@@ -72,6 +72,8 @@ pub struct SceneLayer {
     /// Its properties at the frame's time, for effects that read layers'
     /// properties ([`Effect::uses_comp_layers`]).
     pub properties: Vec<LayerProperty>,
+    /// Its AE id (`Layer.id`), when it has one.
+    pub ae_id: Option<u32>,
 }
 
 /// A layer property at the frame's time, before expressions (what AE's
