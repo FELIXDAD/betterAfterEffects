@@ -79,7 +79,17 @@ pub fn is_version_command(id: &str) -> bool {
     use bae_ui_collab::ids;
     matches!(
         id,
-        ids::CREATE | ids::RENAME | ids::DELETE | ids::VIEW | ids::RETURN | ids::RESTORE
+        ids::CREATE
+            | ids::RENAME
+            | ids::DELETE
+            | ids::VIEW
+            | ids::RETURN
+            | ids::RESTORE
+            | ids::CREATE_BRANCH
+            | ids::SWITCH
+            | ids::RENAME_BRANCH
+            | ids::DELETE_BRANCH
+            | ids::MERGE
     )
 }
 
@@ -135,8 +145,129 @@ pub fn run_version(
             VersionDone::Nothing
         }
         ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        ids::CREATE_BRANCH => {
+            let from = inv
+                .params
+                .get("from")
+                .and_then(|v| v.as_str())
+                .map(|id| bae_sync::CheckpointId(id.to_owned()));
+            doc.create_branch(text("name"), text("note"), from.as_ref())?;
+            VersionDone::Changed
+        }
+        ids::SWITCH => {
+            doc.switch_line(&line_of(text("line"))?)?;
+            VersionDone::Changed
+        }
+        ids::RENAME_BRANCH => {
+            doc.rename_branch(
+                &bae_sync::BranchId::parse(text("id"))?,
+                text("name"),
+                text("note"),
+            )?;
+            VersionDone::Nothing
+        }
+        ids::DELETE_BRANCH => {
+            doc.delete_branch(&bae_sync::BranchId::parse(text("id"))?)?;
+            VersionDone::Changed
+        }
+        ids::MERGE => {
+            let preview = doc.versions().lock().merge.take();
+            let Some(bae_ui_collab::MergePreview {
+                target,
+                source_name,
+                result: Some(Ok(prepared)),
+                ..
+            }) = preview
+            else {
+                return Ok(VersionDone::Nothing);
+            };
+            doc.merge(prepared, &target, &source_name)?;
+            VersionDone::Changed
+        }
         _ => VersionDone::Nothing,
     })
+}
+
+/// A line by its ID in invocations (`""`: the main line).
+fn line_of(id: &str) -> anyhow::Result<bae_sync::Line> {
+    Ok(if id.is_empty() {
+        bae_sync::Line::Main
+    } else {
+        bae_sync::Line::Branch(bae_sync::BranchId::parse(id)?)
+    })
+}
+
+/// Works out the merge the merge dialog asks for on a worker: `wake` once
+/// done. `None` when nothing is asked or it is already being worked out.
+pub fn start_merge_preview(
+    doc: &crate::document::Document,
+    running: Option<&MergeJob>,
+    wake: impl Fn() + Send + 'static,
+) -> Option<MergeJob> {
+    let (source, target, prefer, name) = {
+        let v = doc.versions().lock();
+        let m = v.merge.as_ref().filter(|m| m.result.is_none())?;
+        if running.is_some_and(|j| m.is(&j.source, &j.target, j.prefer)) {
+            return None;
+        }
+        (
+            m.source.clone(),
+            m.target.clone(),
+            m.prefer,
+            m.source_name.clone(),
+        )
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    let readers = doc.line_readers([&source, &target]);
+    let author = doc.author().clone();
+    let (s, t) = (source.clone(), prefer);
+    std::thread::spawn(move || {
+        let result =
+            readers
+                .map_err(|e| format!("{e:#}"))
+                .and_then(|[read_source, read_target]| {
+                    let (theirs, ours) = (
+                        read_source().map_err(|e| e.to_string())?,
+                        read_target().map_err(|e| e.to_string())?,
+                    );
+                    let label = format!("{}“{name}”", crate::document::MERGE_LABEL);
+                    bae_sync::prepare_merge(&theirs, &s, &ours, t, &author, &label)
+                        .map_err(|e| e.to_string())
+                });
+        let _ = send.send(result);
+        wake();
+    });
+    Some(MergeJob {
+        source,
+        target,
+        prefer,
+        receive,
+    })
+}
+
+/// A merge preview being worked out ([`start_merge_preview`]).
+pub struct MergeJob {
+    source: bae_sync::Line,
+    target: bae_sync::Line,
+    prefer: bae_sync::Prefer,
+    receive: std::sync::mpsc::Receiver<Result<bae_sync::PreparedMerge, String>>,
+}
+
+impl MergeJob {
+    /// Hands the result to the dialog once there is one (unless it asks for
+    /// another merge by now); whether the job is over.
+    pub fn deliver(&self, doc: &crate::document::Document) -> bool {
+        let Ok(result) = self.receive.try_recv() else {
+            return false;
+        };
+        let mut v = doc.versions().lock();
+        if let Some(m) = &mut v.merge
+            && m.is(&self.source, &self.target, self.prefer)
+        {
+            m.result = Some(result);
+        }
+        true
+    }
 }
 
 /// A failed version change, for the notice.
@@ -208,8 +339,16 @@ pub fn only_time_differs(a: &PresenceState, b: &PresenceState) -> bool {
 }
 
 /// Someone else on the project as the panels show them.
-pub fn collaborator(peer: PeerPresence) -> Collaborator {
+pub fn collaborator(
+    peer: PeerPresence,
+    here: &bae_sync::Line,
+    history: &bae_sync::History,
+) -> Collaborator {
     let s = peer.state;
+    let theirs = s
+        .line
+        .clone()
+        .map_or(bae_sync::Line::Main, bae_sync::Line::Branch);
     let name = if s.name.is_empty() {
         s.user.as_ref().map_or_else(String::new, |u| {
             u.as_str().trim_start_matches("user:").to_owned()
@@ -217,7 +356,7 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
     } else {
         s.name
     };
-    Collaborator {
+    let mut c = Collaborator {
         id: peer.client.as_str().to_owned(),
         name,
         color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
@@ -226,7 +365,21 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
         playhead: s.playhead.map(|p| (p.comp, p.time)),
         property: s.property.map(|p| (p.path, p.attr)),
         panel: s.panel,
+        elsewhere: None,
+    };
+    if theirs != *here {
+        // Their prims and times are another line's.
+        c = Collaborator {
+            elsewhere: Some(bae_ui_collab::line_name(history, &theirs)),
+            ..Collaborator {
+                id: c.id,
+                name: c.name,
+                color: c.color,
+                ..Default::default()
+            }
+        };
     }
+    c
 }
 
 /// The shared project as the toolbar shows it.
@@ -448,6 +601,19 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     ("Restore “{name}”", "恢复“{name}”"),
     ("Restore Automatic Snapshot", "恢复自动快照"),
+    ("Merge “{name}”", "合并“{name}”"),
+    ("Before merging “{name}”", "合并“{name}”之前"),
+    ("Branch “{name}”", "分支“{name}”"),
+    // File ▸ Branches (the menu items are the shell's).
+    ("Branches", "分支"),
+    ("New Branch...", "新建分支..."),
+    ("Merge...", "合并..."),
+    ("Rename Branch...", "重命名分支..."),
+    ("Delete Branch...", "删除分支..."),
+    (
+        "The branch you were working on was deleted. You are on the main line now.",
+        "你正在使用的分支已被删除，现在回到主线。",
+    ),
     ("Restore Version", "恢复版本"),
     (" ({n} more)", "（另有 {n} 项）"),
     ("Retry", "重试"),
