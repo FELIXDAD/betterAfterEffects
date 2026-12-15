@@ -167,6 +167,11 @@
   - PF ANSI Suite（和 `utils->ansi` 同一组 C 库函数）。
   - "AEGP Mask Suite"（PF_MaskSuite）有存根表，调到会报出来。
   - 发现模式不再给只有 Premiere 才提供的套件（PF Utility、Source Settings、Transition、Background Frame）桩表：AE 不提供，插件拿到会走 Premiere 的路径。
+- [x] 宿主工具函数（插件性能清单第 3 项的一部分，2026-12-09）：PF_BLEND、PF_CONVOLVE、PF_TRANSFORM_WORLD，`utils` 里的 transfer_rect / composite_rect，PF Interface 的 ConvertEffectToCompTime。都按行在多核上算。
+  - transform_world：按 AE 的矩阵约定（行向量，平移在最后一行，可以是透视的）。多个矩阵（运动模糊）取平均。src2dst 时先求逆。低质量用最近点，否则双线性。合成走和 transfer_rect 同一套模式、不透明度和遮罩。
+  - convolve：1D（横或竖）和 2D。核是 long、fixed 或 char。NORMALIZED 时按类型的单位（65536，char 是 255）；否则除以核的和。边外透明或延伸边缘像素。整数世界截断到 0–1。
+  - Paramarama 示例以前缺 convolve，现在普通模式就能渲。
+  - gaussian_kernel 和 premultiply_color 还没做：AE 的公式还没核实。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
