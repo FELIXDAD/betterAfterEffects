@@ -2477,6 +2477,25 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
+/// Levels keeps every channel's settings in its Histogram data; the Input,
+/// Gamma and Output streams hold whatever was shown last. BAE's parameters
+/// 3–7 show the channel Channel selects.
+fn levels_shown(spec: &mut PrimSpec) {
+    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
+    let Some(blocks) = (match value("param:0002") {
+        Some(Value::Bytes(data)) => levels(data),
+        _ => None,
+    }) else {
+        return;
+    };
+    let channel = value("param:0001")
+        .and_then(Value::as_f64)
+        .map_or(0, |v| (v as usize).clamp(1, blocks.len()) - 1);
+    for (i, v) in blocks[channel].iter().enumerate() {
+        set(spec, &format!("param:{:04}", i + 3), Value::Float(*v));
+    }
+}
+
 /// Hue/Saturation keeps Master's and every hue range's values in its Channel
 /// Range data (big-endian integers: Master's hue, saturation, lightness, then
 /// per range four range points and its three values); the Hue, Saturation and
@@ -2593,8 +2612,10 @@ impl Effects<'_> {
         if let Some(g) = group {
             self.params(g, &mut spec, &path, report);
         }
-        if match_name == "ADBE HUE SATURATION" {
-            hue_saturation_shown(&mut spec);
+        match match_name {
+            "ADBE HUE SATURATION" => hue_saturation_shown(&mut spec),
+            "ADBE Easy Levels2" => levels_shown(&mut spec),
+            _ => {}
         }
         PrimTree {
             name,
@@ -2676,34 +2697,12 @@ impl Effects<'_> {
                 Some(points) => set(spec, "param:0001", Value::FloatList(points)),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
-            "ADBE Easy Levels2-0002" => {
-                // The controls show the selected channel's settings.
-                let channel = match spec.attrs.get("param:0001").and_then(|a| a.value.as_ref()) {
-                    Some(v) => v.as_f64().unwrap_or(1.0) as usize,
-                    None => 1,
-                };
-                match levels(data) {
-                    Some(blocks) => {
-                        let selected = channel.clamp(1, blocks.len()) - 1;
-                        for (i, v) in blocks[selected].iter().enumerate() {
-                            set(spec, &format!("param:{:04}", i + 3), Value::Float(*v));
-                        }
-                        let others = blocks
-                            .iter()
-                            .enumerate()
-                            .any(|(c, b)| c != selected && *b != LEVELS_DEFAULT);
-                        if others {
-                            unsupported(
-                                report,
-                                path,
-                                Some(mn),
-                                "levels of the other channels are not kept: BAE's Levels has one set of controls",
-                            );
-                        }
-                    }
-                    None => unsupported(report, path, Some(mn), NOT_READ_YET),
-                }
-            }
+            // Every channel's settings: kept for BAE's Levels, which reads them
+            // there too (the controls are set from them in `levels_shown`).
+            "ADBE Easy Levels2-0002" => match levels(data) {
+                Some(_) => set(spec, "param:0002", Value::Bytes(data.to_vec())),
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
             // Levels (Individual Controls) keeps its settings as parameters;
             // the data is only the histogram.
             "ADBE Pro Levels2-0002" => {}
@@ -2859,9 +2858,6 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     }
     Some(out)
 }
-
-/// Levels' default settings for a channel.
-const LEVELS_DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
 
 /// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
 /// input black, input white, gamma, output black, output white (f32).

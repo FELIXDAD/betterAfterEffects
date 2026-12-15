@@ -50,7 +50,6 @@ pub(crate) fn register(registry: &mut Registry) {
                 ]
             ),
             embedded!("exposure", ["shaders/exposure.wgsl"]),
-            embedded!("levels", ["shaders/levels.wgsl"]),
             embedded!("photo-filter", ["shaders/photo_filter.wgsl"]),
             embedded!("pro-levels", ["shaders/pro_levels.wgsl"]),
             embedded!("tint", ["shaders/tint.wgsl"]),
@@ -82,6 +81,29 @@ pub(crate) fn register(registry: &mut Registry) {
             "curves",
             "曲线",
             &["curve", "曲线"],
+        )],
+    );
+    let (levels, zh) = effects::color::Levels::new();
+    registry.native(
+        effects::color::prewarm,
+        [rust_builtin(
+            (Arc::new(levels), zh),
+            "levels",
+            "色阶",
+            &[
+                "levels",
+                "gamma",
+                "input",
+                "output",
+                "black point",
+                "white point",
+                "色阶",
+                "灰度系数",
+                "输入",
+                "输出",
+                "黑场",
+                "白场",
+            ],
         )],
     );
     let (hue_saturation, zh) = effects::color::HueSaturation::new();
