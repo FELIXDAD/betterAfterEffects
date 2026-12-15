@@ -129,6 +129,9 @@ struct Slot {
     /// Its target, handed to [`Spares`] when the frame is dropped.
     target: Option<OutputTarget>,
     spares: Arc<Mutex<Spares>>,
+    /// Its content key as drawn (0: unknown): kept through an edit that does
+    /// not change it ([`bae_render::FrameCache::suspect_with`]).
+    content_key: u64,
 }
 
 impl Drop for Slot {
@@ -323,16 +326,23 @@ impl DisplayCache {
         }
         self.uncached.clear();
         let previous = self.scene.replace(key.clone());
-        if !self.dynamic
-            && let Some(old) = previous
+        // Frames an edit may have changed stay, checked by their content key
+        // before they are shown again: an edit that changes nothing drawn
+        // (an empty layer, a hidden one) keeps them all.
+        if let Some(old) = previous
             && old.same_view(key)
             && let Some(changes) = stage.changes_since(old.revision)
         {
-            for event in changes {
-                self.frames
-                    .invalidate_with(event, |p| new_layer_span(stage, p));
-                self.ram
-                    .invalidate_with(event, |p| new_layer_span(stage, p));
+            if self.dynamic {
+                // They read more than their dependencies tell.
+                self.frames.suspect_all();
+                self.ram.suspect_all();
+            } else {
+                for event in changes {
+                    self.frames
+                        .suspect_with(event, |p| new_layer_span(stage, p));
+                    self.ram.suspect_with(event, |p| new_layer_span(stage, p));
+                }
             }
         } else {
             self.frames.clear();
@@ -443,6 +453,8 @@ struct Shared {
     changed: Condvar,
     /// Project versions restored for evaluation (tests count them).
     restored: std::sync::atomic::AtomicU64,
+    /// Frames kept through an edit and shown again without drawing.
+    kept: std::sync::atomic::AtomicU64,
     /// Each rendered frame's render time, GPU included.
     cost: crate::frame_cost::FrameCost,
 }
@@ -608,6 +620,23 @@ impl PlaybackPreview {
         state.cache.ram.clear();
         state.cache.uncached.clear();
         state.cache.revision += 1;
+    }
+
+    /// Frames kept through edits and shown again without drawing.
+    #[cfg(test)]
+    pub(crate) fn kept_frames(&self) -> u64 {
+        self.shared.kept.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Frames in the RAM cache (the green bar), checked or waiting to be.
+    #[cfg(test)]
+    pub(crate) fn cached_in_ram(&self) -> usize {
+        let state = self.shared.state.lock().unwrap();
+        state
+            .cache
+            .scene
+            .as_ref()
+            .map_or(0, |s| state.cache.ram.cached_times(&s.path).len())
     }
 
     #[cfg(test)]
@@ -1418,6 +1447,46 @@ fn render_worker(
             synced = Some(generations);
         }
         engine.extended = job.scene.key.float;
+        // A frame kept through an edit: shown again without drawing when its
+        // content key is unchanged, dropped when it is not.
+        let frame_key = job.scene.key.frame(job.time);
+        let kept = {
+            let state = shared.state.lock().unwrap();
+            state
+                .cache
+                .ram
+                .suspect(&frame_key)
+                .or_else(|| state.cache.frames.suspect(&frame_key))
+        };
+        if let Some(kept) = kept {
+            let same =
+                engine.content_key(&job.stage, &job.rc, job.scene.key.resolution) == Some(kept);
+            let mut state = shared.state.lock().unwrap();
+            if state.epoch == job.epoch {
+                let cache = &mut state.cache;
+                if same {
+                    cache.ram.confirm(&frame_key);
+                    cache.frames.confirm(&frame_key);
+                } else {
+                    cache.ram.remove(&frame_key);
+                    cache.frames.remove(&frame_key);
+                }
+                cache.revision += 1;
+                if same {
+                    shared
+                        .kept
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let time = job.time;
+                    state.queued.retain(|t| *t != time);
+                    if let Some(demand) = &state.demand {
+                        demand.repaint.request_repaint();
+                    }
+                    drop(state);
+                    shared.changed.notify_all();
+                    continue;
+                }
+            }
+        }
         // The disk cache keeps 8-bit frames only.
         let disk_key = disk
             .as_ref()
@@ -1474,6 +1543,7 @@ fn render_worker(
                         texture,
                         target: Some(target),
                         spares,
+                        content_key: 0,
                     });
                     match registry.publish(slot.id, &slot.texture, wgpu::FilterMode::Linear) {
                         Ok(()) => {
@@ -1537,6 +1607,7 @@ fn render_worker(
                     texture,
                     target: Some(target),
                     spares: spares.clone(),
+                    content_key: engine.content_key.unwrap_or(0),
                 });
                 registry
                     .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
@@ -1580,10 +1651,13 @@ fn render_worker(
                         // its RAM entry exists so a cache pass cannot repeat it.
                         let mut state = shared.state.lock().unwrap();
                         if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
-                            state
-                                .cache
-                                .frames
-                                .insert(key, slot.clone(), slot.bytes, deps, 0);
+                            state.cache.frames.insert(
+                                key,
+                                slot.clone(),
+                                slot.bytes,
+                                deps,
+                                slot.content_key,
+                            );
                             state.cache.dynamic |= dynamic;
                             publish(&shared, state, slot, false);
                         }
@@ -1742,13 +1816,17 @@ fn deliver(
     let cache = &mut state.cache;
     if let Some(frame) = ram {
         let bytes = frame.bytes();
-        cache.ram.insert(key.clone(), frame, bytes, deps.clone(), 0);
+        cache
+            .ram
+            .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);
     }
     if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
         cache.uncached.push(time);
     }
     if requested && !cache.frames.contains(&key) {
-        cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
+        cache
+            .frames
+            .insert(key, slot.clone(), slot.bytes, deps, slot.content_key);
     }
     cache.dynamic |= dynamic;
     cache.revision += 1;

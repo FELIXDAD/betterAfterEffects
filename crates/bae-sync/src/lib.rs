@@ -72,7 +72,8 @@ pub use history::{
 pub use hub::{ACCESS_HEADER, HubLimits, HubTransport};
 pub use lines::{BRANCHES_DIR, Lines, Refreshed, fork};
 pub use merge::{
-    ConflictKind, MergeConflict, MergeReport, Prefer, PreparedMerge, apply_merge, prepare_merge,
+    ConflictId, ConflictKind, MergeChoices, MergeConflict, MergeReport, Prefer, PreparedMerge,
+    apply_merge, prepare_merge,
 };
 pub use presence::{PeerPresence, Playhead, PresenceState, PropertyRef};
 pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION};

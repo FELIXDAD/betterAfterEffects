@@ -206,6 +206,10 @@ impl Effect for Forward {
         self.0.full_surface()
     }
 
+    fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
+        self.0.varies_with_time(params)
+    }
+
     fn layer_dependencies(
         &self,
         params: &EffectParams<'_>,

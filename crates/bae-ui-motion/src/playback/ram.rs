@@ -222,6 +222,7 @@ impl RamFrame {
             source,
             target: Some(target),
             spares: spares.clone(),
+            content_key: 0,
         });
         registry
             .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
