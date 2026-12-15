@@ -520,3 +520,59 @@ fn multiple_clicks_select_words_lines_paragraphs_and_all() {
         .to_owned();
     assert!(text.starts_with("Hello Xworld"), "{text:?}");
 }
+
+/// AE: while text is edited, a drag away from it (or with Cmd/Ctrl) moves the
+/// layer and editing goes on.
+#[test]
+fn dragging_away_from_edited_text_moves_the_layer() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(101.0, 180.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let r = h.drag((400.0, 300.0), (450.0, 320.0), Modifiers::NONE);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [150.0, 220.0, 0.0]
+    ));
+    assert_eq!(
+        h.viewer.type_tool.edited_layer(),
+        Some(&layer),
+        "still editing"
+    );
+    // Cmd/Ctrl: over the text too.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let cmd = Modifiers::COMMAND;
+    let (a, b) = (h.screen(160.0, 200.0), h.screen(170.0, 200.0));
+    h.move_to(a, cmd, Vec::new());
+    h.pointer_button(a, true, cmd);
+    for i in 1..=4 {
+        h.move_to(a + (b - a) * (i as f32 / 4.0), cmd, Vec::new());
+    }
+    let r = h.pointer_button(b, false, cmd);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [160.0, 220.0, 0.0]
+    ));
+    h.type_text(vec![Event::Text("!".into())]);
+    let r = h.commit_text();
+    assert!(
+        one(&r, "text.set_text")["text"]
+            .as_str()
+            .unwrap()
+            .contains('!')
+    );
+}

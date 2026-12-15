@@ -1612,11 +1612,18 @@ impl Panel for CompositionViewer {
             Some(Nudge::Layers(d, _)) => Some(d),
             _ => None,
         };
-        apply_overrides(&mut comp, self.select.drag.as_ref().or(nudged));
+        apply_overrides(
+            &mut comp,
+            self.select
+                .drag
+                .as_ref()
+                .or(nudged)
+                .or(self.type_tool.move_drag()),
+        );
         // Shape groups being dragged.
         for d in &self.select.group_drags {
             if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
-                d.preview(l);
+                d.preview(l, self.select.group_copy);
             }
         }
         // A mask or shape path being edited shows in the picture, not only as
@@ -2219,7 +2226,7 @@ impl Panel for CompositionViewer {
             effective,
             &painter,
         );
-        type_tool::frame(
+        let type_cursor = type_tool::frame(
             &mut self.type_tool,
             ui,
             &resp,
@@ -2368,7 +2375,7 @@ impl Panel for CompositionViewer {
                 dragging: self.panning,
             };
             let shown = pen.as_ref().map_or(effective, |p| p.tool);
-            match select_cursor {
+            match select_cursor.or(type_cursor) {
                 Some(icon) => ui.ctx().set_cursor_icon(icon),
                 None => cursor::show(ui, &painter, pos, cursor::for_tool(shown, hover)),
             }

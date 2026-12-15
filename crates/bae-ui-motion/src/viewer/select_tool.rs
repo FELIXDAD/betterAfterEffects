@@ -100,6 +100,8 @@ pub(crate) struct SelectState {
     pub(crate) group: Option<PrimPath>,
     /// A drag of the selected groups: the one grabbed first.
     pub(super) group_drags: Vec<group_edit::GroupDrag>,
+    /// Alt was down when it started: the copies take the drag (AE).
+    pub(super) group_copy: bool,
     /// A camera's or light's point of interest being dragged.
     target: Option<super::target_drag::TargetDrag>,
 }
@@ -1177,6 +1179,7 @@ pub(super) fn frame(
                         .find(|l| g.as_str().starts_with(l.path.as_str()))?;
                     group_edit::GroupDrag::new(l, &group_edit::group(l, g)?, kind, at)
                 };
+                state.group_copy = alt;
                 state.group_drags = drag(grabbed, kind)
                     .into_iter()
                     .chain(
@@ -1563,7 +1566,23 @@ pub(super) fn frame(
         let drags = std::mem::take(&mut state.group_drags);
         if drags.iter().any(|d| d.changed()) {
             let edits: Vec<_> = drags.iter().flat_map(|d| d.commit(stage, time)).collect();
-            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            if state.group_copy {
+                // AE: an Alt-drag leaves the groups where they were and
+                // transforms their copies, which become the selection.
+                let prims: Vec<&PrimPath> = drags.iter().map(|d| &d.group).collect();
+                let mut parents: Vec<PrimPath> = prims.iter().filter_map(|g| g.parent()).collect();
+                parents.dedup();
+                let before = parents.iter().flat_map(|p| stage.children(p)).collect();
+                session
+                    .lock()
+                    .expect(crate::session::Pending::NewContent { parents, before });
+                cx.invoke_with(
+                    "content.duplicate",
+                    json!({ "prims": prims, "edits": edits }),
+                );
+            } else {
+                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            }
         }
         if let Some(f) = state.free.as_mut() {
             f.release(cx, session, info);
@@ -1725,6 +1744,10 @@ pub(super) fn frame(
     {
         match target(pos, state) {
             Press::Handle(_, h) => cursor = Some(handle_cursor(h)),
+            // AE: Alt over a selected group's box shows the duplicate pointer.
+            Press::Group(_) | Press::GroupHandle(..) if alt => {
+                cursor = Some(CursorIcon::Copy);
+            }
             // AE: the layer a click would pick shows its corners (Selection
             // and Rotation tools, not with Alt held).
             Press::Layer(l)

@@ -67,12 +67,28 @@ pub(crate) struct TypeState {
     /// paragraph box. Editing starts on release so the field keeps its focus.
     press: Option<(Pos2, Option<PrimPath>)>,
     hit_layout: Option<bae_text::TextLayout>,
+    /// A drag moving the text being edited (AE: the Type tool away from the
+    /// text, or with Cmd/Ctrl).
+    moving: Option<Move>,
+}
+
+struct Move {
+    origin: Pos2,
+    /// The field's placement when it started.
+    to_comp: DMat4,
+    /// The edited layer's move (none for new text).
+    layer: Option<super::transform::TransformDrag>,
 }
 
 impl TypeState {
     /// The layer whose text is being edited (the viewer hides its rendering).
     pub(crate) fn edited_layer(&self) -> Option<&PrimPath> {
         self.editing.as_ref().and_then(|e| e.layer.as_ref())
+    }
+
+    /// The edited layer being moved, for the picture.
+    pub(crate) fn move_drag(&self) -> Option<&super::transform::TransformDrag> {
+        self.moving.as_ref()?.layer.as_ref()
     }
 }
 
@@ -170,6 +186,27 @@ impl Editing {
     fn screen(&self, view: &View, p: [f64; 2]) -> Pos2 {
         let w = self.to_comp.transform_point3(DVec3::new(p[0], p[1], 0.0));
         view.to_screen(DVec2::new(w.x, w.y))
+    }
+
+    /// The text on screen: its box, else its laid out characters (with a
+    /// little room); the Type tool moves the layer away from it (AE).
+    fn bounds(&self, view: &View) -> Option<Rect> {
+        if let Some((pos, b)) = self.text_box {
+            return Some(Rect::from_two_pos(
+                self.screen(view, pos),
+                self.screen(view, [pos[0] + b[0], pos[1] + b[1]]),
+            ));
+        }
+        let layout = &self.preview.as_ref()?.layout;
+        let points = layout.chars.iter().flat_map(|c| {
+            let [a, b] = layout.caret_edge(c, false);
+            let [d, e] = layout.caret_edge(c, true);
+            [a, b, d, e]
+        });
+        let r = points
+            .map(|p| self.screen(view, [p.x, p.y]))
+            .fold(Rect::NOTHING, |r, p| r.union(Rect::from_pos(p)));
+        r.is_positive().then(|| r.expand(4.0))
     }
 
     /// Where the text field goes on screen.
@@ -407,7 +444,7 @@ pub(super) fn frame(
     view: &View,
     tool: Tool,
     painter: &Painter,
-) {
+) -> Option<egui::CursorIcon> {
     let tools = crate::tools::shared(cx.resources);
     // Layer > New > Text and the like: edit this layer now.
     let (request, select_all) = {
@@ -469,16 +506,40 @@ pub(super) fn frame(
     let field = state.editing.as_ref().map(|e| e.rect(view, area));
     let pressed = ui.input(|i| i.pointer.primary_pressed());
     let press_pos = ui.input(|i| i.pointer.press_origin());
+    // While editing, the (invisible) field lies over the viewer.
     if tool.is_type()
         && pressed
-        && resp.hovered()
+        && (resp.hovered() || state.editing.is_some() && resp.contains_pointer())
         && let Some(pos) = press_pos
     {
         let inside = field.is_some_and(|r| r.contains(pos));
         // While editing, a click elsewhere in the viewer keeps editing (AE 26:
         // Esc, switching tools or Cmd/Ctrl+Enter commit).
+        let command = ui.input(|i| i.modifiers.command);
+        let on_text = state
+            .editing
+            .as_ref()
+            .and_then(|e| e.bounds(view))
+            .map_or(inside, |r| r.contains(pos));
         match state.editing.as_mut() {
-            Some(e) if !inside => e.refocus = true,
+            // AE: away from the text, or with Cmd/Ctrl, the Type tool moves
+            // the layer and editing goes on.
+            Some(e) if !on_text || command => {
+                e.refocus = true;
+                let start = view.to_comp(pos);
+                state.moving = Some(Move {
+                    origin: pos,
+                    to_comp: e.to_comp,
+                    layer: e.layer.as_ref().map(|l| {
+                        super::transform::TransformDrag::new(
+                            cx.stage,
+                            comp,
+                            std::slice::from_ref(l),
+                            super::transform::Kind::Move { start },
+                        )
+                    }),
+                });
+            }
             Some(_) => {}
             None => {
                 session.lock().text_selection = None;
@@ -557,8 +618,32 @@ pub(super) fn frame(
 
     // The text field.
     let Some(e) = state.editing.as_mut() else {
-        return;
+        state.moving = None;
+        return None;
     };
+    if let Some(m) = state.moving.as_mut() {
+        if let Some(p) = resp
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.latest_pos()))
+        {
+            let at = view.to_comp(p);
+            let d = at - view.to_comp(m.origin);
+            e.to_comp = DMat4::from_translation(d.extend(0.0)) * m.to_comp;
+            if let Some(t) = m.layer.as_mut() {
+                t.update(at, ui.input(|i| i.modifiers.shift), None);
+            }
+        }
+        if !ui.input(|i| i.pointer.primary_down())
+            && let Some(Move { layer: Some(t), .. }) = state.moving.take()
+            && t.changed()
+        {
+            let time = session.lock().time(&info.path);
+            let edits = t.commit(cx.stage, time);
+            if !edits.is_empty() {
+                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            }
+        }
+    }
     let rect = e.rect(view, area);
     if let Some((pos, b)) = e.text_box {
         let corners = [
@@ -703,7 +788,10 @@ pub(super) fn frame(
             egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))
         })
         .or(initial);
-    let pointer_cursors = if e.focused_once {
+    // A move keeps the selection.
+    let pointer_cursors = if state.moving.is_some() {
+        before
+    } else if e.focused_once {
         e.pointer_drag(ui, view, rect, before)
     } else {
         None
@@ -773,6 +861,13 @@ pub(super) fn frame(
         }
         e.commit(cx, session);
     }
+    // Away from the text (or with Cmd/Ctrl) the pointer moves the layer.
+    let command = ui.input(|i| i.modifiers.command);
+    let away = state.editing.as_ref().is_some_and(|e| {
+        resp.hover_pos()
+            .is_some_and(|p| command || !e.bounds(view).unwrap_or(e.rect(view, area)).contains(p))
+    });
+    (away || state.moving.is_some()).then_some(egui::CursorIcon::Move)
 }
 
 #[cfg(test)]
