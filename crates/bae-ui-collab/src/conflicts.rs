@@ -16,7 +16,7 @@ use egui::Ui;
 use crate::panel::{attr_name, by_layer, change_row, owner};
 
 /// "Title ▸ Opacity": a property by its layer (or item) and name.
-fn property(stage: &Stage, path: &PrimPath, attr: &str) -> String {
+pub(crate) fn property(stage: &Stage, path: &PrimPath, attr: &str) -> String {
     let layer = owner(path);
     let mut parts = vec![query::display_name_of(stage, &layer)];
     if *path != layer {

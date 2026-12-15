@@ -48,6 +48,8 @@ pub struct DeclarativeEffect {
     canvas_size: Option<[Expr; 2]>,
     whole_input: bool,
     grows: bool,
+    /// Its shaders read the frame's time (`frame.time`, `frame.frame_index`).
+    timed: bool,
     programs: Mutex<Vec<Arc<ProgramSlot>>>,
 }
 
@@ -150,6 +152,7 @@ impl DeclarativeEffect {
             .map(|[w, h]| [parse(w), parse(h)]);
         Self {
             def: effect.def.clone(),
+            timed: effect.shader_files.iter().any(|f| reads_time(&f.text)),
             shader: Arc::new(Shader {
                 sources: wgsl::sources(&decl),
                 decl,
@@ -622,6 +625,10 @@ impl Effect for DeclarativeEffect {
         &self.def
     }
 
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.timed
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let values = self.evaluate(params, input);
         if self.is_identity(&values) {
@@ -776,6 +783,14 @@ fn render_rect(r: IRect, scale: f64) -> IRect {
 fn pixel_rect(r: IRect, scale: f64) -> IRect {
     let px = |value| (f64::from(value) * scale).round() as i32;
     IRect::new(px(r.x0), px(r.y0), px(r.x1), px(r.y1))
+}
+
+/// Whether WGSL `source` names the time a shader can read (`BaeFrame`'s
+/// `time` and `frame_index`): any such word counts, comments included.
+fn reads_time(source: &str) -> bool {
+    source
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| word == "time" || word == "frame_index")
 }
 
 /// Per-frame values of `BaeFrame` that do not depend on the pass.

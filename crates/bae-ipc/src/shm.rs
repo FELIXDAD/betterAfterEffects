@@ -128,6 +128,11 @@ mod platform {
     unsafe impl Send for Mapping {}
 
     impl Mapping {
+        /// The file mapping (section) this is a view of.
+        pub fn section(&self) -> *mut std::ffi::c_void {
+            self._section.as_raw_handle()
+        }
+
         fn view(section: OwnedHandle, len: usize) -> io::Result<Self> {
             // SAFETY: section is live, and a successful view covers len bytes.
             let addr = unsafe { MapViewOfFile(section.as_raw_handle(), FILE_MAP_WRITE, 0, 0, len) };

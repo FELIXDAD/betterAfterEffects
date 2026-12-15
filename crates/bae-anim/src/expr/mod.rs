@@ -11,6 +11,7 @@
 //!   calling back into JavaScript.
 
 pub(crate) mod fast;
+mod noise;
 mod path;
 pub(crate) mod rewrite;
 
@@ -24,7 +25,7 @@ use rquickjs::{
     Array, CatchResultExt, CaughtError, Context, Ctx, Function, IntoJs, Object, Runtime,
 };
 
-use crate::eval::{CompiledComp, Cx, ExprProp, num};
+use crate::eval::{CompiledComp, Cx, ExprProp, Prop, num};
 use crate::evaluated::AttrError;
 use crate::reads::{ExprRead, ReadKind};
 use crate::schema::transform as tr;
@@ -1338,6 +1339,7 @@ fn split_line(message: String) -> (String, Option<u32>) {
         return (message, None);
     };
     match line.parse() {
+        Ok(n) if name.is_empty() => (text.to_owned(), Some(n)),
         Ok(n) if !name.contains(' ') => (format!("{name}: {text}"), Some(n)),
         _ => (message, None),
     }
@@ -1355,20 +1357,24 @@ fn describe(e: CaughtError<'_>) -> String {
                     .collect();
                 digits.parse::<usize>().ok()
             });
-            let name = ex
-                .get::<_, String>("name")
-                .unwrap_or_else(|_| "Error".to_owned());
+            // An error of AE's array operators shows without its name.
+            let name = if ex.get::<_, bool>("__bare").unwrap_or(false) {
+                String::new()
+            } else {
+                ex.get::<_, String>("name")
+                    .unwrap_or_else(|_| "Error".to_owned())
+            };
             match line {
                 Some(l) => format!("{name} at line {l}: {msg}"),
+                None if name.is_empty() => msg,
                 None => format!("{name}: {msg}"),
             }
         }
-        CaughtError::Value(v) => format!(
-            "Error: {}",
-            v.as_string()
-                .and_then(|s| s.to_string().ok())
-                .unwrap_or_else(|| format!("{v:?}"))
-        ),
+        // AE 26 shows `throw "plain"` as "plain".
+        CaughtError::Value(v) => v
+            .as_string()
+            .and_then(|s| s.to_string().ok())
+            .unwrap_or_else(|| format!("{v:?}")),
         CaughtError::Error(e) => e.to_string(),
     }
 }
@@ -1780,6 +1786,18 @@ fn path_to_js<'js>(ctx: &Ctx<'js>, p: &bae_model::BezierPath) -> rquickjs::Resul
     o.set("outTangents", round(&p.out_tangents))?;
     o.set("closed", p.closed)?;
     Ok(o)
+}
+
+/// Whether `prop` holds a path.
+fn holds_path(prop: &Prop) -> bool {
+    match prop {
+        Prop::Static(v) => matches!(v, Value::Bezier(_)),
+        Prop::Curve(c) => c
+            .keys()
+            .next()
+            .is_some_and(|(_, v)| matches!(v, Value::Bezier(_))),
+        Prop::Expr(e) => holds_path(&e.base),
+    }
 }
 
 /// A path returned by a path expression (`createPath(…)`, another path's
@@ -2591,6 +2609,28 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 o.set("op", item.static_str("operator").unwrap_or(""))?;
                 o.set("name", content_name(item))?;
                 Ok(Some(o))
+            },
+        )?,
+    )?;
+
+    h.set(
+        "noise",
+        Function::new(ctx.clone(), |v: Vec<f64>| noise::noise(&v))?,
+    )?;
+
+    h.set(
+        "isPath",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, prim: String, attr: String| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let layer = &comp.layers[li];
+                Ok::<_, rquickjs::Error>(
+                    layer
+                        .find_prop(own(&prim, layer), &attr)
+                        .is_some_and(holds_path),
+                )
             },
         )?,
     )?;
