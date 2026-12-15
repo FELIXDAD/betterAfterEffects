@@ -293,6 +293,61 @@ impl Frame {
     }
 }
 
+/// Where each region of the frame memory starts: a multiple of this, the
+/// largest page size BAE runs on (Apple silicon), so the GPU can bind a
+/// region (and wrap it as a buffer of its own).
+pub const REGION_ALIGN: usize = 16384;
+
+/// Where a frame's pixels are in the frame memory: the input, the other
+/// frames in their order, the output; each region aligned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameLayout {
+    /// The input.
+    pub input: std::ops::Range<usize>,
+    /// The other frames.
+    pub others: Vec<std::ops::Range<usize>>,
+    /// The output.
+    pub output: std::ops::Range<usize>,
+    /// Bytes of frame memory it needs (whole pages).
+    pub len: usize,
+}
+
+impl FrameLayout {
+    /// The layout of `frame` with `others`.
+    pub fn new(frame: &Frame, others: &[OtherFrame]) -> FrameLayout {
+        let mut at = 0;
+        let mut region = |len: usize| {
+            let start = at;
+            at = (start + len).next_multiple_of(REGION_ALIGN);
+            start..start + len
+        };
+        let input = region(frame.input_len());
+        let others = others.iter().map(|o| region(o.len(frame.depth))).collect();
+        let output = region(frame.output_len());
+        FrameLayout {
+            input,
+            others,
+            output,
+            len: at.max(REGION_ALIGN),
+        }
+    }
+}
+
+/// The runner's frame memory as BAE maps it: where it is and how big, and
+/// which one (it is made anew when it grows).
+#[derive(Clone, Copy, Debug)]
+pub struct FrameMemory {
+    /// Its first byte (page-aligned).
+    pub ptr: *mut u8,
+    /// Bytes (whole pages).
+    pub len: usize,
+    /// Changes when the memory is made anew.
+    pub id: u64,
+    /// Windows: the file mapping it is a view of.
+    #[cfg(windows)]
+    pub mapping: *mut std::ffi::c_void,
+}
+
 /// What an effect is, after its global and parameter setup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EffectInfo {
@@ -441,6 +496,8 @@ pub struct Runner {
     stdin: Option<RunnerInput>,
     replies: Receiver<io::Result<Vec<u8>>>,
     shm: Option<Shm>,
+    /// Counts the frame memories made.
+    shm_id: u64,
     /// The runner mapped the current `shm`.
     mapped: bool,
     alive: bool,
@@ -489,6 +546,7 @@ impl Runner {
             stdin: Some(stdin),
             replies,
             shm: None,
+            shm_id: 0,
             mapped: false,
             alive: true,
         })
@@ -595,9 +653,72 @@ impl Runner {
         }
     }
 
-    /// Renders `input` (`frame.input_len()` bytes) and the layer at
-    /// `others` times for `instance`; the output is in the returned slice
-    /// until the next call.
+    /// The frame memory, at least `len` bytes (made anew, and mapped by the
+    /// runner on the next render, when it is smaller). BAE writes a frame's
+    /// pixels into it as [`FrameLayout`] places them, then
+    /// [`Self::render_in_place`].
+    pub fn frame_memory(&mut self, len: usize) -> Result<FrameMemory, RunnerError> {
+        let len = len.next_multiple_of(REGION_ALIGN).max(REGION_ALIGN);
+        if self.shm.as_ref().is_none_or(|s| s.map.len() < len) {
+            let shm = Shm::create(len)
+                .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
+            self.shm = Some(shm);
+            self.shm_id += 1;
+            self.mapped = false;
+        }
+        let shm = self.shm.as_mut().unwrap();
+        Ok(FrameMemory {
+            ptr: shm.map.as_mut_ptr(),
+            len: shm.map.len(),
+            id: self.shm_id,
+            #[cfg(windows)]
+            mapping: shm.map.section(),
+        })
+    }
+
+    /// Bytes of the frame memory there is now (0 before the first frame).
+    pub fn frame_memory_len(&self) -> usize {
+        self.shm.as_ref().map_or(0, |s| s.map.len())
+    }
+
+    /// Renders the frame in the frame memory ([`Self::frame_memory`], laid
+    /// out as [`FrameLayout`] says) for `instance`: the output is there
+    /// when this returns.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_in_place(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        others: &[OtherFrame],
+        comp: &[CompLayer],
+    ) -> Result<(), RunnerError> {
+        let shm = self
+            .shm
+            .as_ref()
+            .ok_or_else(|| RunnerError::Failed("no frame memory to render in".into()))?;
+        let request = Request::Render {
+            instance,
+            at,
+            values: values.to_vec(),
+            frame,
+            others: others.to_vec(),
+            shm: (!self.mapped).then(|| shm.spec()),
+            comp: comp.to_vec(),
+        };
+        match self.exchange(&request, RENDER_TIMEOUT)? {
+            Reply::Rendered => {
+                self.mapped = true;
+                Ok(())
+            }
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Renders `input` (`frame.input_len()` bytes) and `others` for
+    /// `instance` through the frame memory; the output is in the returned
+    /// slice until the next call.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -609,66 +730,16 @@ impl Runner {
         others: &[(OtherFrame, &[u8])],
         comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
-        self.render_with(
-            instance,
-            at,
-            values,
-            frame,
-            |m| m.copy_from_slice(input),
-            others,
-            comp,
-        )
-    }
-
-    /// [`Self::render`], with `input` writing the input frame straight into
-    /// the frame memory.
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_with(
-        &mut self,
-        instance: u64,
-        at: FrameTime,
-        values: &[ParamValue],
-        frame: Frame,
-        input: impl FnOnce(&mut [u8]),
-        others: &[(OtherFrame, &[u8])],
-        comp: &[CompLayer],
-    ) -> Result<&[u8], RunnerError> {
-        let input_len = frame.input_len();
-        let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
-        let out_len = frame.output_len();
-        if self
-            .shm
-            .as_ref()
-            .is_none_or(|s| s.map.len() < len + out_len)
-        {
-            let shm = Shm::create((len + out_len).max(1))
-                .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
-            self.shm = Some(shm);
-            self.mapped = false;
+        let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
+        let layout = FrameLayout::new(&frame, &meta);
+        self.frame_memory(layout.len)?;
+        let map = &mut self.shm.as_mut().unwrap().map;
+        map[layout.input.clone()].copy_from_slice(input);
+        for ((_, pixels), r) in others.iter().zip(&layout.others) {
+            map[r.clone()].copy_from_slice(pixels);
         }
-        let shm = self.shm.as_mut().unwrap();
-        input(&mut shm.map[..input_len]);
-        let mut at_byte = input_len;
-        for (_, pixels) in others {
-            shm.map[at_byte..at_byte + pixels.len()].copy_from_slice(pixels);
-            at_byte += pixels.len();
-        }
-        let request = Request::Render {
-            instance,
-            at,
-            values: values.to_vec(),
-            frame,
-            others: others.iter().map(|(o, _)| *o).collect(),
-            shm: (!self.mapped).then(|| shm.spec()),
-            comp: comp.to_vec(),
-        };
-        match self.exchange(&request, RENDER_TIMEOUT)? {
-            Reply::Rendered => {
-                self.mapped = true;
-                Ok(&self.shm.as_ref().unwrap().map[len..len + out_len])
-            }
-            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
-        }
+        self.render_in_place(instance, at, values, frame, &meta, comp)?;
+        Ok(&self.shm.as_ref().unwrap().map[layout.output])
     }
 
     /// Idle time for the plug-in's idle hooks; `script` runs the scripts

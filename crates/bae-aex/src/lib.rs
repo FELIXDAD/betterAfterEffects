@@ -8,10 +8,11 @@
 //! in the runner process (docs/spec/aex-compat.md).
 
 pub mod catalog;
-pub mod convert;
 pub mod effect;
+pub mod gpu_frame;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Environment variable naming the runner executable (development, tests).
 pub const RUNNER_ENV: &str = "BAE_AEX_RUNNER";
@@ -43,6 +44,13 @@ pub fn runner_exe() -> Option<PathBuf> {
 /// with `wait` (a command-line render needs them). Needs the plugin runtime
 /// and the app's folders in the resources.
 pub fn load_installed(app: &mut bae_app::App, wait: bool) {
+    // The frame passes compile at startup, not on the first plug-in frame.
+    let owner = bae_app::Owner::plugin(catalog::OWNER);
+    let _ = app.registry::<dyn bae_gpu::warm_up::WarmUp>().register_arc(
+        owner,
+        "aex.frame",
+        Arc::new(FrameWarmUp),
+    );
     let (Some(runtime), Some(dirs)) = (
         app.resource::<bae_plugin::PluginRuntime>(),
         app.resource::<bae_platform::AppDirs>(),
@@ -92,5 +100,19 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
         })
     {
         tracing::warn!("AE plug-ins are not loaded: {e}");
+    }
+}
+
+/// Compiles the GPU passes that carry plug-in frames.
+struct FrameWarmUp;
+
+impl bae_gpu::warm_up::WarmUp for FrameWarmUp {
+    fn name(&self) -> &str {
+        "AE plug-in frames"
+    }
+
+    fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
+        gpu_frame::FramePasses::get(gpu);
+        Ok(())
     }
 }

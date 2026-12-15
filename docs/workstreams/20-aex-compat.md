@@ -201,6 +201,14 @@
   - 脚本改了工程后，BAE 把新的时间戳一起返回。插件随后再取时间戳（AEGP_GetCurrentTimestamp）时拿到的是新的，所以不会因为自己的改动再跑一次。
   - 补上了 Memory suite v1、Item suite 的 GetActiveItem / GetItemType、Render suite 的 GetCurrentTimestamp。不在空闲时间里调用 ExecuteScript 会报“不支持”（AE 也只在主线程上执行）。
   - 测试插件（不在仓库里）照 FMT 的做法：当前合成或时间戳一变，就运行脚本，只建一次叫 Tap 的调整图层。在独立的 BAE 实例里打开合成后，脚本只运行了一次，Tap 建好了，结果文本也传回了插件。
+- [x] 插件的帧不再经过 CPU 拷贝（零拷贝第 1 部分，2026-12-15；用户 12-14：性能第一）：
+  - runner 的帧内存直接包成 GPU 缓冲区（`bae-gpu` 新增 `external.rs`：Metal 用 newBufferWithBytesNoCopy，D3D12 用帧内存的文件映射打开堆再放一个缓冲区）。
+  - 输入、图层参数的图层、其他时间的帧、插件要的图层渲染，都由计算着色器从纹理直接写成 AE 的像素（8 位、16 位白为 32768、32 位浮点，预乘），写进帧内存；插件渲完后，计算着色器直接从帧内存读进输出纹理。读回、CPU 转换、上传的中转拷贝都没有了，原来的 CPU 转换（convert.rs）删掉。
+  - 帧内存里每段从 16 KiB 对齐的位置开始（`FrameLayout`，两边共用），GPU 可以按段绑定，以后 runner 也能把每段单独包成 Metal 缓冲区。帧内存变大重建前，先等 GPU 做完还在读旧内存的工作。
+  - 提前渲染的帧：输出留在它那个 runner 的帧内存里，取用时直接由 GPU 读出；在这之前那个 runner 不接别的帧。
+  - 着色器在启动时预热编译（warm-up “AE plug-in frames”）。
+  - 4K SDK_Noise 一帧（release，本机 M4，中位数）：8/16/32 bpc 从 26.6/24.3/23.3 ms 降到 5.3/6.8/9.7 ms，剩下的主要是插件本身和进程间通信。8 位结果和以前差一个半精度浮点的最低位（GPU 存 Rgba16Float 时舍入不同），远小于 8 位的精度。
+  - 待 Windows 验证：D3D12 从文件映射打开的堆能否被 wgpu 当存储缓冲区使用，以及速度。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
