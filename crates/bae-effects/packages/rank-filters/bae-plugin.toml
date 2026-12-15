@@ -97,7 +97,7 @@ identity_when = "params.radius == 0"
 read = "params.radius"
 
 [[effect.pass]]
-entry = "median"
+entry = "median_inside"
 reads = ["input"]
 writes = "output"
 

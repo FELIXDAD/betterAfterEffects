@@ -236,3 +236,16 @@ fn exposure_shows_and_resets_from_the_bar() {
     h.pointer_button(reset, false, Modifiers::NONE);
     assert_eq!(h.viewer.display.exposure, 0.0);
 }
+
+/// AE: Reset Exposure sets it to 0; clicked again it returns to the value it
+/// reset.
+#[test]
+fn reset_exposure_toggles_back_to_the_last_value() {
+    let mut h = H::new();
+    let d = &mut h.viewer.display;
+    d.exposure = 1.5;
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 0.0);
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 1.5);
+}

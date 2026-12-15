@@ -288,6 +288,8 @@ pub struct CompositionViewer {
     /// Magnification (1 = 100%: one comp pixel per screen pixel); `None` =
     /// fitted to the panel.
     zoom: Option<f32>,
+    /// The magnification being typed (AE: click the percentage).
+    zoom_edit: Option<String>,
     /// Fitted with AE's Fit (any magnification) rather than Fit up to 100%.
     fit_all: bool,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -550,7 +552,7 @@ impl CompositionViewer {
         let kind = if crate::tools::shared(cx.resources).lock().current() == Tool::PanBehind {
             transform::Kind::Anchor {
                 start: DVec2::ZERO,
-                compensate: true,
+                mode: transform::AnchorDrag::Compensate,
             }
         } else {
             transform::Kind::Move { start: DVec2::ZERO }
@@ -2332,7 +2334,28 @@ impl Panel for CompositionViewer {
             let items = item.layer_items(cx.stage, &info.path);
             if !items.is_empty() {
                 crate::drag_feedback::accept(ui.ctx());
-                let at = view.to_comp(p);
+                let mut at = view.to_comp(p);
+                // AE: with Shift the box snaps to the comp's center or edges.
+                if ui.input(|i| i.modifiers.shift)
+                    && let Some(size) = items
+                        .first()
+                        .and_then(|i| crate::project::item_size(cx.stage, i))
+                {
+                    let reach = f64::from(transform::SNAP_DISTANCE / view.scale);
+                    let comp = [f64::from(info.width), f64::from(info.height)];
+                    let half = [size.0 / 2.0, size.1 / 2.0];
+                    for axis in 0..2 {
+                        let v = if axis == 0 { &mut at.x } else { &mut at.y };
+                        let options = [comp[axis] / 2.0, half[axis], comp[axis] - half[axis]];
+                        if let Some(best) = options
+                            .into_iter()
+                            .filter(|o| (o - *v).abs() <= reach)
+                            .min_by(|a, b| (a - *v).abs().total_cmp(&(b - *v).abs()))
+                        {
+                            *v = best;
+                        }
+                    }
+                }
                 let clip = ui.painter_at(area);
                 for size in items
                     .iter()

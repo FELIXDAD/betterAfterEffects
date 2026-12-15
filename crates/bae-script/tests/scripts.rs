@@ -806,6 +806,18 @@ fn sessions_keep_their_globals_between_runs() {
     let r = fx.script("nosuch()", json!({ "session": "main" }));
     assert!(r.error.is_some());
     assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(5)));
+    // The caller sets the run's time limit (CEP's evalScript: none to speak
+    // of); a run past it stops.
+    let started = std::time::Instant::now();
+    let r = fx.script(
+        "var t = Date.now(); while (Date.now() - t < 5000) {} 1",
+        json!({ "session": "limited", "time_limit": 0.2 }),
+    );
+    assert!(
+        r.error.is_some() && started.elapsed().as_secs_f64() < 4.0,
+        "{:?}",
+        r.error
+    );
     assert_eq!(
         bae_script::target_engine("#target aftereffects\n#targetengine \"myPanel\";\nfoo()"),
         Some("myPanel".to_owned())
