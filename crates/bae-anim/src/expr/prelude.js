@@ -5,8 +5,8 @@
 //   __h.vel(c, l, prim, attr, t, pre) -> number[]    AE velocity (see velocityAtTime)
 //   __h.keys(c, l, prim, attr) -> {time, value}[]   in composition-time order
 //   __h.layerIndex(c, nameOrIndex) -> number         0-based layer index or -1
-//   __h.layerInfo(c, l) -> object                    name, inPoint, outPoint, ...
-//   __h.compInfo(c) -> object                        name, width, height, ...
+//   __h.layerInfo(c, l) -> object                    path, name, inPoint, ... (__layerInfo)
+//   __h.compInfo(c) -> object                        name, width, height, ... (__compInfo)
 //   __h.compByName(name) -> number                   comp id or -1
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
@@ -311,7 +311,7 @@ function __compId() { return __env_c; }
 var __env_c = 0;
 function timeToFrames(t, fps, isDuration) {
   if (t === undefined || fps === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (t === undefined) t = __now + c.displayStartTime;
     if (fps === undefined) fps = 1 / c.frameDuration;
   }
@@ -321,7 +321,7 @@ function timeToFrames(t, fps, isDuration) {
   return isDuration && f > 0 ? Math.ceil(f) : Math.floor(f);
 }
 function framesToTime(frames, fps) {
-  if (fps === undefined) fps = 1 / __h.compInfo(__env_c).frameDuration;
+  if (fps === undefined) fps = 1 / __compInfo(__env_c).frameDuration;
   return __val(frames) / __val(fps);
 }
 function __pad(n, w) { var s = String(Math.floor(Math.abs(n))); while (s.length < w) s = "0" + s; return s; }
@@ -343,7 +343,7 @@ function timeToTimecode(t, timecodeBase, isDuration) {
 }
 function timeToCurrentFormat(t, fps, isDuration, ntscDropFrame) {
   if (fps === undefined || ntscDropFrame === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (fps === undefined) fps = 1 / c.frameDuration;
     if (ntscDropFrame === undefined) ntscDropFrame = c.ntscDropFrame;
   }
@@ -408,6 +408,21 @@ function footage(name) {
 }
 
 // ---- evaluation entry (called from Rust) ----
+// Comp and layer facts by comp id, for one scope (Rust calls __newScope when
+// another begins): they do not change while it lasts, and comp ids are the
+// scope's.
+var __comps = [], __layers = [];
+function __newScope() { __comps = []; __layers = []; }
+function __compInfo(c) { return __comps[c] || (__comps[c] = __h.compInfo(c)); }
+function __layerInfo(c, l) {
+  var layers = __layers[c];
+  if (layers === undefined) {
+    // Dense (QuickJS keeps such arrays fast): a slot per layer.
+    layers = __layers[c] = [];
+    for (var n = __compInfo(c).numLayers; layers.length < n;) layers.push(null);
+  }
+  return layers[l] || (layers[l] = __h.layerInfo(c, l));
+}
 function __call(fn, c, l, prim, attr, t, seed) {
   var saveNow = __now, saveC = __env_c, saveRng = __rng, saveBase = __rngBase, saveOffset = __offset, saveTl = __timeless;
   __now = t;
@@ -457,7 +472,7 @@ function __fixed(v) {
 function Property(c, l, p, a) { this.__c = c; this.__l = l; this.__p = p; this.__a = a; }
 function __prop(c, l, p, a) { return new Property(c, l, p, a); }
 // Time grid of AE's valueAtTime: 1/1024 of a frame (measured in AE 26 at 30 fps).
-function __tick() { return __h.compInfo(__env_c).frameDuration / 1024; }
+function __tick() { return __compInfo(__env_c).frameDuration / 1024; }
 function __q(t) { var k = __tick(); return Math.round(t / k) * k; }
 function __unwrap(r) { return typeof r === "string" || r.length !== 1 ? r : r[0]; }
 Property.prototype = {
@@ -535,7 +550,7 @@ Property.prototype = {
     if (ks.length === 0) throw new Error("This property has no keyframes");
     if (ks.length < 2) return this.__pre(t);
     var first, last;
-    var bounds = duration === 0 ? __h.layerInfo(this.__c, this.__l) : null;
+    var bounds = duration === 0 ? __layerInfo(this.__c, this.__l) : null;
     if (out) {
       last = ks[ks.length - 1].time;
       first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
@@ -1054,7 +1069,7 @@ function Layer(c, l) {
 }
 Layer.prototype = {
   // Layer facts are fetched on first use (most expressions need none).
-  get __info() { return this.__i || (this.__i = __h.layerInfo(this.__c, this.__l)); },
+  get __info() { return this.__i || (this.__i = __layerInfo(this.__c, this.__l)); },
   get __path() { return this.__info.path; },
   get name() { return this.__info.name; },
   toString: function () { return this.name; },
@@ -1303,7 +1318,7 @@ function Comp(c) { this.__c = c; this.__i = null; }
 Comp.prototype = {
   toString: function () { return "[object Comp]"; },
   get marker() { return new MarkerProperty(this.__c, -1); },
-  get __info() { return this.__i || (this.__i = __h.compInfo(this.__c)); },
+  get __info() { return this.__i || (this.__i = __compInfo(this.__c)); },
   get name() { return this.__info.name; },
   get width() { return this.__info.width; },
   get height() { return this.__info.height; },
@@ -1317,7 +1332,7 @@ Comp.prototype = {
   get shutterAngle() { return this.__info.shutterAngle; },
   get shutterPhase() { return this.__info.shutterPhase; },
   get activeCamera() {
-    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __h.compInfo(__env_c).frameDuration));
+    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __compInfo(__env_c).frameDuration));
     return new Layer(this.__c, this.__info.activeCamera);
   },
   layer: function (nameOrIndex, relIndex) {
