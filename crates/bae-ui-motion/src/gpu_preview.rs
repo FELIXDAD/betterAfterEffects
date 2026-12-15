@@ -292,6 +292,16 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn animated_controls(&self, effect: &bae_model::PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
     }
+    fn parameter_keys(
+        &self,
+        effect: &bae_model::PrimPath,
+        ids: &[u32],
+    ) -> Vec<bae_render::effect::ParameterKeys> {
+        self.inner.parameter_keys(effect, ids)
+    }
+    fn document(&self) -> u64 {
+        self.inner.document()
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,

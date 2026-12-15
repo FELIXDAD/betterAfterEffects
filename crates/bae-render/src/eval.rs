@@ -49,6 +49,42 @@ pub struct EvaluatorFrames<'a> {
 }
 
 impl crate::graph::CompFrames for EvaluatorFrames<'_> {
+    fn parameter_keys(&self, effect: &PrimPath, ids: &[u32]) -> Vec<crate::effect::ParameterKeys> {
+        let Some(fx) = self.stage.prim(effect) else {
+            return Vec::new();
+        };
+        let mut keys: Vec<_> = fx
+            .attr_names()
+            .into_iter()
+            .filter_map(|name| {
+                let id = bae_model::effect::param_id(name)?;
+                let spec = fx.attr(name)?;
+                let animated = spec.is_animated() || spec.expression.is_some();
+                ((ids.is_empty() || ids.contains(&id)) && animated).then(|| {
+                    crate::effect::ParameterKeys {
+                        id,
+                        keys: spec
+                            .keyframes
+                            .iter()
+                            .map(|(time, k)| crate::effect::ParameterKey {
+                                time: *time,
+                                value: k.value.clone(),
+                                hold: k.interp_out == bae_model::Interpolation::Hold,
+                            })
+                            .collect(),
+                        expression: spec.expression.is_some(),
+                    }
+                })
+            })
+            .collect();
+        keys.sort_by_key(|k| k.id);
+        keys
+    }
+
+    fn document(&self) -> u64 {
+        self.stage.revision()
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         ids.is_empty()
             || self.stage.prim(effect).is_some_and(|fx| {

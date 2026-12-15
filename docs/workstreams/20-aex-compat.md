@@ -212,6 +212,20 @@
   - 4K SDK_Noise 一帧（release，本机 M4，中位数）：8/16/32 bpc 从 26.6/24.3/23.3 ms 降到 5.3/6.8/9.7 ms，剩下的主要是插件本身和进程间通信。8 位结果和以前差一个半精度浮点的最低位（GPU 存 Rgba16Float 时舍入不同），远小于 8 位的精度。
   - 回落路径（领导 12-15 要求）：启动预热时探测一次——把一个像素经 GPU 转换直接写进一小块帧内存再读回来；成功就用上面的直接路径，失败（外部内存导不进来）就记一条警告，改走回落：GPU 照样转换，但写进普通 GPU 缓冲区，再用一次拷贝（经映射缓冲区，多核并行）送到帧内存，读出也是一次拷贝进 GPU 缓冲区；CPU 转换不恢复。`BAE_AEX_STAGED=1` 强制走回落，方便在 Mac 上测。同一个 4K 帧走回落：8/16/32 bpc 8.4/13.4/21.8 ms，仍比原来的 CPU 路径快；回落时每个 runner 多占三份帧内存大小的 GPU/系统内存。
   - Windows 5090 D v2 实测通过。D3D12 文件映射堆可以直接用作存储缓冲区。4K 8 位 SDK_Noise 导出 16 帧，含预读和写盘的平均耗时从 92.44 降至 46.59 ms/帧。第 0、7、15 帧与原输出逐通道一致。设置 `BAE_AEX_STAGED=1` 时有复制提示，8 帧正常。此设备没有触发自动回落。
+- [x] 宿主给插件的状态按 SDK 补齐（2026-12-15，领导要求；起因是 FilmConvert 颗粒在 Windows 上和 AE 对不上）：
+  - SEQUENCE_SETUP 时 in_data 给出图层的宽高、time_step/time_scale 和 total_time，AEGP 的 GetEffectLayer 在这一步也能取到效果所在的图层。
+  - 渲染时 in_data 的 width/height 改成图层的全分辨率尺寸（SDK：源图层的尺寸，不受降采样影响），不再是输入缓冲区的尺寸。
+  - AEGP 补上 GetCompFramerate（Comp 套件各版本的槽位不同，按版本给表）和 GetLayerOffset。
+  - 每帧的 SMART_PRE_RENDER 从 4 次减到 1 次：每个实例记住最近一次预渲染，同样的输入（时间、参数值、输入和请求的区域、位深、合成图层）再问时直接给出结果。渲染时，如果这次预渲染只取了当前时刻的输入层，就直接用它和它的预渲染数据。原来求边界的预渲染不释放插件的预渲染数据，每帧漏三份，也一起修了。
+  - 测试插件 InData Probe（草稿区，不提交）：把每次命令拿到的 PF_InData 全部字段、渲染请求、world 和 AEGP 图层信息写进临时目录的日志，用来和 AE 对比。Windows 版已发到 5090。
+- [x] SDK 套件按完整函数表补齐，第 1 批（2026-12-15，领导要求：用户强调多适配插件）：
+  - PF Param Utils 套件 v2（SDK 的 PF_ParamUtilsSuite1，含三个旧的状态函数）和 v3 的全部函数。FMT 的 FluidText、Fluid 以前在 SMART_PRE_RENDER 拿不到这个套件就失败。
+    - 状态（GetCurrentState / AreStatesIdentical）：每个参数按它在整条时间线上的内容算哈希：静态值、关键帧，或者（表达式、图层参数、输入层）文档状态。所以没有修改时逐帧相同，模拟类插件的缓存能一直用；任何可能改变输入的修改都会让状态变。状态里也有实例 id，两个实例不会共用缓存。CHECK_ALL、CHECK_ALL_EXCEPT_LAYER_PARAMS、CHECK_ALL_HONOR_EXCLUDE（跳过 EXCLUDE_FROM_HAVE_INPUTS_CHANGED）都照 SDK。
+    - 关键帧（GetKeyframeCount、FindKeyframeTime 四个方向、CheckoutKeyframe、KeyIndexToTime、IsIdenticalCheckout）来自工程：渲染器的 `CompFrames` 新增 `parameter_keys` 和 `document`（`Stage::revision`），效果用 `Effect::parameter_keys` 要求，经 `EffectParams` 交给 AexEffect，再随每次渲染和求边界发给 runner。关键帧计入节点的缓存键，文档状态不计入。
+    - UpdateParamUI 接受调用；BAE 的效果控件还不接收插件改的界面。
+  - 预乘回调：FillMatte 套件的 premultiply、premultiply_color/16/float，以及 utils 的 premultiply_color/16，全平台按 SDK 实现（带底色预乘：c·a + 底色·(1−a)，以及反过来）。5090 PR #989 为 Deep Glow 2 写的特判不再需要。
+  - 渲染器建图时（求边界、ROI）效果也知道是 16 位工程（`EffectFrame.sixteen_bpc`）；以前只有渲染时知道，16 位工程里求边界按 8 位问插件，预渲染因此每帧多一次。
+  - 单独渲染的效果（没有图层）in_data 宽高用输入的尺寸。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
