@@ -205,6 +205,10 @@ pub struct PreRendered {
     pub bounds: Rect,
     /// The other times of its own layer the plug-in asks for.
     pub times: Vec<LayerTime>,
+    /// What of its input (its layer at the frame's time) the plug-in checks
+    /// out for the asked output; `None` when it checks none out.
+    #[serde(default)]
+    pub input: Option<Rect>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in

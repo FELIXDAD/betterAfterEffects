@@ -247,13 +247,14 @@ fn every_sample_renders_with_its_defaults() {
         for depth in depths {
             // The layer at the other times the effect asks for, as BAE
             // would render them first: here the input again.
-            let times = match module.bounds(&instance, &WHEN, &values, Rect::sized(4, 2), depth) {
-                Ok(pre) => pre.times,
-                Err(e) => {
-                    failed.push(format!("{} {depth:?}: {e}", path.display()));
-                    continue;
-                }
-            };
+            let times =
+                match module.bounds(&instance, &WHEN, &values, Rect::sized(4, 2), None, depth) {
+                    Ok(pre) => pre.times,
+                    Err(e) => {
+                        failed.push(format!("{} {depth:?}: {e}", path.display()));
+                        continue;
+                    }
+                };
             let mut pixels = input(depth);
             let mut others: Vec<Vec<u8>> = times.iter().map(|_| input(depth)).collect();
             let mut out = vec![0; pixels.len()];
@@ -297,7 +298,7 @@ fn resizer_output_reaches_past_its_input() {
     let values = vec![ParamValue::None; module.params().len()];
     let input_rect = Rect::sized(4, 2);
     let bounds = module
-        .bounds(&instance, &WHEN, &values, input_rect, Depth::Eight)
+        .bounds(&instance, &WHEN, &values, input_rect, None, Depth::Eight)
         .unwrap()
         .bounds;
     assert!(
@@ -405,7 +406,14 @@ fn smartfx_effects_get_their_layer_at_other_times() {
         ..WHEN
     };
     let pre = module
-        .bounds(&instance, &now, &values, Rect::sized(4, 2), Depth::Eight)
+        .bounds(
+            &instance,
+            &now,
+            &values,
+            Rect::sized(4, 2),
+            None,
+            Depth::Eight,
+        )
         .unwrap();
     assert_eq!(pre.times, [LayerTime { time: 9, scale: 30 }]);
     fn world(pixels: &mut [u8]) -> World<'_> {
@@ -496,5 +504,33 @@ fn layer_parameters_check_out_the_layer_they_are_set_to() {
         assert_eq!(&out[..4], &top, "{values:?}");
         assert_eq!(&out[16..20], &[255, 255, 0, 0], "the input below");
     }
+    module.forget(instance);
+}
+
+/// Asked for part of its output, a SmartFX plug-in (SDK_Noise checks out
+/// what it is asked for) says it needs only that part of its input.
+#[test]
+fn smartfx_effects_say_what_input_an_output_needs() {
+    let Some(plugin) = sample("SDKNoise") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let instance = module.instance().unwrap();
+    let values = vec![ParamValue::None; module.params().len()];
+    let input = Rect::sized(64, 64);
+    let asked = Rect {
+        left: 8,
+        top: 16,
+        right: 24,
+        bottom: 32,
+    };
+    let whole = module
+        .bounds(&instance, &WHEN, &values, input, None, Depth::Eight)
+        .unwrap();
+    assert_eq!(whole.input, Some(input));
+    let part = module
+        .bounds(&instance, &WHEN, &values, input, Some(asked), Depth::Eight)
+        .unwrap();
+    assert_eq!(part.input, Some(asked));
     module.forget(instance);
 }
