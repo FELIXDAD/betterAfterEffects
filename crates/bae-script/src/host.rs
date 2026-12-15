@@ -359,6 +359,18 @@ fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae:
 
 /// A stored value as the script sees it.
 fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
+    if let Value::PrimRef(layer) = v
+        && query::is_layer(stage, layer)
+    {
+        // AE's LAYER_INDEX.
+        return json!(
+            query::owning_comp(stage, layer)
+                .and_then(|c| query::comp_layers(stage, &c)
+                    .iter()
+                    .position(|l| l == layer))
+                .map_or(0, |i| i + 1)
+        );
+    }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
         None => to_js(v),
@@ -468,14 +480,33 @@ impl RunState<'_, '_, '_> {
 
     /// The effect parameter definition behind `param:NNNN` on an effect prim.
     fn effect_default(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        self.effect_param(path, attr, |p| {
+            p.default
+                .clone()
+                .or_else(|| p.kind.value_type().and_then(zero_of))
+        })
+        .flatten()
+    }
+
+    fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
+        self.effect_param(path, attr, |p| {
+            matches!(p.kind, bae_model::ParamKind::Layer)
+        })
+        .unwrap_or(false)
+    }
+
+    /// `f` of the definition of `attr` when `path` is an effect.
+    fn effect_param<T>(
+        &self,
+        path: &PrimPath,
+        attr: &str,
+        f: impl FnOnce(&bae_model::effect::EffectParamDef) -> T,
+    ) -> Option<T> {
         let id = bae_model::effect::param_id(attr)?;
         let v = self.stage().prim(path)?;
         let match_name = v.value("match_name")?.as_str()?.to_owned();
         let def = (self.env.effects)(&match_name)?;
-        let p = def.param(id)?;
-        p.default
-            .clone()
-            .or_else(|| p.kind.value_type().and_then(zero_of))
+        def.param(id).map(f)
     }
 
     /// Edit ▸ Copy, Cut, Paste or Duplicate on the run's selection (layer
@@ -687,6 +718,7 @@ impl RunState<'_, '_, '_> {
                 .flatten()
         });
         let (value_type, interpolates) = match sampled {
+            None if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
             None => ("NO_VALUE", false),
             Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
             Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
@@ -729,6 +761,25 @@ impl RunState<'_, '_, '_> {
         if attr == "text:source" && value.is_string() && !key {
             // Characters only, the way the Type tool edits them.
             self.invoke("text.set_text", json!({ "layer": path, "text": value }))?;
+        } else if self.is_layer_param(&path, &attr) {
+            // AE's LAYER_INDEX: a layer of the comp by its index, 0 for none.
+            let index = value.as_u64().ok_or("expected a layer index")?;
+            if index == 0 {
+                self.invoke("attr.clear", json!({ "path": path, "attr": attr }))?;
+            } else {
+                let stage = self.stage();
+                let layer = query::owning_comp(stage, &path)
+                    .and_then(|c| {
+                        query::comp_layers(stage, &c)
+                            .get(index as usize - 1)
+                            .cloned()
+                    })
+                    .ok_or_else(|| format!("{index} is not a layer of the composition"))?;
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": Value::PrimRef(layer) }),
+                )?;
+            }
         } else {
             let template = self.sample(&path, &attr, t);
             let v = match ae_conv(self.stage(), &path, &attr) {
@@ -1446,7 +1497,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             } else {
                 s.evaluate(&p, &attr, t)?
             };
-            Ok(value.map_or(Json::Null, |v| to_script(s.stage(), &p, &attr, &v)))
+            Ok(match value {
+                Some(v) => to_script(s.stage(), &p, &attr, &v),
+                // No layer chosen.
+                None if s.is_layer_param(&p, &attr) => json!(0),
+                None => Json::Null,
+            })
         }
         "effects" => Ok(Json::Array(children_of_type(
             s.stage(),

@@ -69,6 +69,24 @@ impl Fx {
         };
         defs.register(Owner::Core, "ADBE%20Gaussian%20Blur%202", blur)
             .unwrap();
+        let layer_control = EffectDef {
+            match_name: "ADBE Layer Control".into(),
+            name: "Layer Control".into(),
+            category: "Expression Controls".into(),
+            plugin: None,
+            params: vec![bae_model::EffectParamDef {
+                id: 1,
+                name: "Layer".into(),
+                match_name: Some("ADBE Layer Control-0001".into()),
+                kind: bae_model::ParamKind::Layer,
+                default: None,
+                flags: Default::default(),
+            }],
+            thread_safe: true,
+            gpu: true,
+        };
+        defs.register(Owner::Core, "ADBE%20Layer%20Control", layer_control)
+            .unwrap();
         let mut reg = bae_script::standard_commands(defs.clone());
         reg.register(RunScript::standalone(defs.clone())).unwrap();
         Fx {
@@ -377,7 +395,7 @@ fn duplicate_move_stretch_points_and_effects() {
             [100, 50],
             [0, 0],
             10213,
-            1,
+            2,
             "ADBE Gaussian Blur 2"
         ]))
     );
@@ -1126,6 +1144,45 @@ fn auto_kern_types_are_kept() {
         read
     "#);
     assert_eq!(out, norm(json!([11413, 11412, 11414])));
+}
+
+/// A Layer Control is set and read by layer index and keeps its layer when
+/// layers move; expressions get that layer (FMT's Shape Blur renderer).
+#[test]
+fn layer_controls_take_layer_indices() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var owner = c.layers.addNull(2);
+        owner.property("ADBE Transform Group").property("ADBE Opacity").setValue(40);
+        var s = c.layers.addSolid([1, 1, 1], "R", 200, 100, 1);
+        var link = s.property("ADBE Effect Parade").addProperty("ADBE Layer Control");
+        link.name = "Link";
+        var before = link.property(1).value;
+        link.property(1).setValue(owner.index);
+        s.moveAfter(owner);
+        var opacity = s.property("ADBE Transform Group").property("ADBE Opacity");
+        opacity.expression = 'effect("Link")(1).transform.opacity;';
+        var read = [before, link.property(1).value, owner.index,
+            link.property(1).propertyValueType === PropertyValueType.LAYER_INDEX, opacity.value];
+        link.property(1).setValue(0);
+        read.push(link.property(1).value);
+        read
+    "#);
+    assert_eq!(out, norm(json!([0, 1, 1, true, 40, 0])));
+}
+
+/// A solid's mainSource is a SolidSource (FMT's Glyph Flow tells solids
+/// from footage by it).
+#[test]
+fn solids_have_solid_sources() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var src = c.layers.addSolid([1, 0, 0], "S", 64, 64, 1).source.mainSource;
+        [src instanceof SolidSource, src instanceof FootageSource, src instanceof FileSource, src.color[0]]
+    "#);
+    assert_eq!(out, norm(json!([true, true, false, 1])));
 }
 
 /// AE lists selected shape groups among a comp's and layer's

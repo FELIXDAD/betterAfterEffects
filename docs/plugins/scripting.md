@@ -78,7 +78,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 所有项目：`id`、`name`（可写）、`typeName`（`"Composition"` / `"Folder"` / `"Footage"`）、`parentFolder`、`remove()`。
 
 - `FolderItem`：`items`、`numItems`、`item(i)`；`items.addComp(...)`、`items.addFolder(name)` 建在这个文件夹里。
-- `FootageItem`（素材和纯色）：`width`、`height`、`pixelAspect`、`duration`、`frameRate`、`file`（`{fsName, name}`）、`mainSource.color`（纯色的颜色）、`mainSource.isStill`。
+- `FootageItem`（素材和纯色）：`width`、`height`、`pixelAspect`、`duration`、`frameRate`、`file`（`{fsName, name}`）、`mainSource`（纯色是 `SolidSource`，带 `color`；文件素材是 `FileSource`，带 `file`；其余是 `PlaceholderSource`；都是 `FootageSource`，都有 `isStill`）。
 - `CompItem`：
   - 可读写：`name`、`width`、`height`、`pixelAspect`、`duration`、`frameRate`、`bgColor`（写入走 `comp.set_settings`），以及合成播放头 `time`
   - 只读：`frameDuration`、`workAreaStart`、`workAreaDuration`、`displayStartTime`、`numLayers`、`selectedLayers`
@@ -173,6 +173,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 ## 和 AE 的差别
 
 - `item.id`、`layer.id` 和 AE 一样是整数，改名、移动后不变；`app.project.itemByID()`、`app.project.layerByID()` 收这个数。工程里的路径（例如 `/comps/Comp_1`，`bae.commands.invoke` 的参数用它）是 BAE 扩展的 `item.primPath`、`layer.primPath`。
+- 图层控制（Layer Control）的值和 AE 一样是图层序号（`PropertyValueType.LAYER_INDEX`，0 表示无）；设好后图层移动，引用的还是同一个图层，读到的是它的新序号。
 - 文字的 `autoKernType` 三个值都能读写，`NO_AUTO_KERN` 会关掉字距调整；`OPTICAL_KERN`（视觉字距）会保存下来，但目前排版时按 `METRIC_KERN`（字体自带的字距对）处理。
 - ScriptUI 支持窗口、面板、分组、按钮、静态和可编辑文本、复选框、单选按钮、下拉框、列表、滑块和进度条。布局使用 `orientation`、`alignChildren`、`margins` 和 `spacing`；控件可绑定 `onClick` 和 `onChange`。
 - ExtendScript 的预处理行（`#target aftereffects`、`#include`、`#targetengine`）会被忽略；可以使用现代 JavaScript 语法（`let`、箭头函数、模板字符串……）。
