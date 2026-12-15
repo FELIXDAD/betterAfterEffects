@@ -1511,6 +1511,11 @@ fn render_worker(
             continue;
         }
         let started = Instant::now();
+        // The frame's render cost (what the disk cache and Adaptive
+        // Resolution weigh): the CPU time of the render call plus the GPU
+        // time of its own work, not the time it waited in the queue nor how
+        // late its completion was noticed.
+        let clock = bae_gpu::timer::FrameClock::start(&gpu);
         let spare = spares.lock().unwrap().take();
         // Playback and idle caching go forward frame by frame.
         let step = job.rc.frame_rate.frame_duration();
@@ -1586,9 +1591,19 @@ fn render_worker(
                     .zip(disk_key)
                     .filter(|_| !temporal && slot.channels.is_none());
                 let cost = Arc::new(std::sync::OnceLock::new());
+                let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
+                let timed = clock.is_some();
+                if let Some(clock) = clock {
+                    let (cost, report) = (cost.clone(), report.clone());
+                    let cpu = started.elapsed();
+                    clock.stop(&gpu, move |gpu_time| {
+                        let took = cpu + gpu_time;
+                        let _ = cost.set(took);
+                        report.record(resolution, took);
+                    });
+                }
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
-                    let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
@@ -1624,13 +1639,17 @@ fn render_worker(
                         Some(publish_frame)
                     };
                     gpu.queue().on_submitted_work_done(move || {
+                        // Without GPU timestamps: from the later of the
+                        // render's start and the previous completion.
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
                         let took = now - started.max(*last);
-                        let _ = cost.set(took);
                         *last = now;
                         drop(last);
-                        report.record(resolution, took);
+                        if !timed {
+                            let _ = cost.set(took);
+                            report.record(resolution, took);
+                        }
                         if let Some(publish_frame) = on_complete {
                             publish_frame();
                         }
