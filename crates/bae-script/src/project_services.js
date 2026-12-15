@@ -207,7 +207,14 @@
     saveToDisk:function() {}
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
-  g.app.executeCommand = function (id) { desktop("menu",{id:Number(id)}); };
+  // Edit's Copy, Cut, Paste and Duplicate run in this run's transaction (the
+  // script reads the result at once); other commands in the app.
+  g.app.executeCommand = function (id) {
+    var args = {id:Number(id)};
+    var done = typeof __hostValue === "function" ? __hostValue("scriptCommand", args)
+      : JSON.parse(__host("scriptCommand", JSON.stringify(args)));
+    if (!done) desktop("menu", args);
+  };
   g.CompItem.prototype.saveFrameToPng = function (time, file) {
     host("saveFrameToPng", {comp:this._p, time:Number(time), path:file.fsName || String(file)});
   };
