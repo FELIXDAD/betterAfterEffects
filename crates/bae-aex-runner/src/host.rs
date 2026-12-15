@@ -368,6 +368,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFIterateFloatSuite => Some((&raw const *ITERATE_FLOAT_SUITE).cast()),
         n if n == ae::kPFEffectSequenceDataSuite => Some((&raw const SEQUENCE_DATA_SUITE).cast()),
         n if n == ae::kPFChannelSuite1 => Some((&raw const *CHANNEL_SUITE).cast()),
+        n if n == ae::kPFANSISuite && version == ae::kPFANSISuiteVersion1 as i32 => {
+            Some((&raw const ANSI_SUITE).cast())
+        }
         _ => None,
     };
     let found = found.or_else(|| crate::aegp::suite(name, version));
@@ -2177,6 +2180,29 @@ unsafe extern "C" {
     fn strcpy(dst: *mut c_char, src: *const c_char) -> *mut c_char;
 }
 
+/// PF ANSI Suite: the same C library functions as `utils->ansi`.
+static ANSI_SUITE: ae::PF_ANSICallbacksSuite1 = ae::PF_ANSICallbacksSuite1 {
+    atan: Some(atan),
+    atan2: Some(atan2),
+    ceil: Some(ceil),
+    cos: Some(cos),
+    exp: Some(exp),
+    fabs: Some(fabs),
+    floor: Some(floor),
+    fmod: Some(fmod),
+    hypot: Some(hypot),
+    log: Some(log),
+    log10: Some(log10),
+    pow: Some(pow),
+    sin: Some(sin),
+    sqrt: Some(sqrt),
+    tan: Some(tan),
+    sprintf: Some(sprintf),
+    strcpy: Some(strcpy),
+    asin: Some(asin),
+    acos: Some(acos),
+};
+
 fn util_callbacks() -> ae::_PF_UtilCallbacks {
     // SAFETY: an all-null callback table is a valid value; every slot is
     // filled in below.
@@ -2735,6 +2761,9 @@ impl Module {
         in_data.downsample_y = downsample;
         in_data.width = input.width;
         in_data.height = input.height;
+        // The layer's duration (Sapphire counts its frames from it).
+        in_data.total_time = ((when.layer.out_point - when.layer.in_point) * f64::from(at.scale))
+            .round() as ae::A_long;
         // Where the layer's corner is in the input.
         in_data.pre_effect_source_origin_x = -input.origin_x;
         in_data.pre_effect_source_origin_y = -input.origin_y;

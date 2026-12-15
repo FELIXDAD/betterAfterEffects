@@ -162,6 +162,11 @@
   - 设成本图层、或没设且默认是“本图层”时，给效果的输入。
   - 别的时间的图层参数像素还没有（会报出来）。有这种参数的插件暂不预读（MFR）。
   - PF Channel Suite：BAE 的图层没有附加通道，数量给 0。SDK 的 Checkout 示例因此能跑。
+- [x] Sapphire（2026-12-09，5090 任务 T 之后）：
+  - `PF_InData.total_time` 以前是 0。Sapphire 按它数总帧数，打出 "global_total_frames is 0" 后崩溃。现在填图层时长。
+  - PF ANSI Suite（和 `utils->ansi` 同一组 C 库函数）。
+  - "AEGP Mask Suite"（PF_MaskSuite）有存根表，调到会报出来。
+  - 发现模式不再给只有 Premiere 才提供的套件（PF Utility、Source Settings、Transition、Background Frame）桩表：AE 不提供，插件拿到会走 Premiere 的路径。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

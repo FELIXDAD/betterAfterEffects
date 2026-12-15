@@ -24,7 +24,7 @@ use crate::host::{When, call, running};
 /// Suites AE always has whose functions the runner does not give yet:
 /// plug-ins get them, and every function says which one was called (its
 /// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 36] = [
+const STUBBED_SUITES: [&[u8]; 37] = [
     b"AEGP Stream Suite\0",
     b"AEGP Keyframe Suite\0",
     b"AEGP Dynamic Stream Suite\0",
@@ -61,6 +61,7 @@ const STUBBED_SUITES: [&[u8]; 36] = [
     b"AEGP Item View Suite\0",
     b"AEGP QueryXform Suite\0",
     b"PF AE App Suite\0",
+    b"AEGP Mask Suite\0",
 ];
 
 /// Where the Layer suite is in [`STUBBED_SUITES`].
@@ -173,6 +174,15 @@ pub fn discover() {
 fn discovering() -> bool {
     DISCOVER.load(Ordering::Relaxed)
 }
+
+/// Suites only Premiere Pro gives AE plug-ins: discover mode gives them no
+/// table, as AE gives none (a plug-in that gets one takes Premiere's path).
+const PREMIERE_ONLY: [&[u8]; 4] = [
+    b"PF Utility Suite\0",
+    b"PF Source Settings Suite\0",
+    b"PF Transition Suite\0",
+    b"PF Background Frame Suite\0",
+];
 
 /// Suites given spare tables, in order.
 static SPARES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
@@ -301,7 +311,7 @@ macro_rules! stub_table {
 
 /// One table per stubbed suite; a table is laid out as a suite of function
 /// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 37 + SPARE_TABLES] = [
     stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
@@ -350,6 +360,7 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
     stub_table!(45; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(46; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(47; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(48; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
@@ -640,7 +651,10 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
-            None if discovering() && crate::suite_table::SUITES.iter().any(|s| s.name == n) => {
+            None if discovering()
+                && !PREMIERE_ONLY.contains(&n)
+                && crate::suite_table::SUITES.iter().any(|s| s.name == n) =>
+            {
                 spare(n)?
             }
             None => return None,
