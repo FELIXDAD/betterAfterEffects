@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 
 use bae_aex_host::ipc::{
-    Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
+    Depth, EffectInfo, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
@@ -438,13 +438,12 @@ impl State {
                     Some(m) => m,
                     None => return Reply::Failed("no frame memory".into()),
                 };
-                let len = frame.input_len();
-                let others_len: usize = others.iter().map(|o| o.len(frame.depth)).sum();
-                let out_len = frame.output_len();
-                let reply = if shm.len() < len + others_len + out_len {
+                let layout = FrameLayout::new(&frame, &others);
+                let reply = if shm.len() < layout.len {
                     Reply::Failed("the frame does not fit the frame memory".into())
                 } else {
-                    let (input, mut rest) = shm.split_at_mut(len);
+                    let mut regions = regions(&mut shm, &layout).into_iter();
+                    let input = regions.next().unwrap();
                     let mut input = World {
                         width: frame.width,
                         height: frame.height,
@@ -455,8 +454,7 @@ impl State {
                     let mut other_worlds = Vec::with_capacity(others.len());
                     let mut renders = Vec::new();
                     for o in &others {
-                        let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
-                        rest = after;
+                        let pixels = regions.next().unwrap();
                         let world = World {
                             width: o.width,
                             height: o.height,
@@ -475,7 +473,7 @@ impl State {
                         height: o.height(),
                         depth: frame.depth,
                         origin: [o.left, o.top],
-                        pixels: &mut rest[..out_len],
+                        pixels: regions.next().unwrap(),
                     };
                     match self.instance(instance).and_then(|(module, instance)| {
                         module
@@ -564,6 +562,25 @@ impl Drop for State {
             }
         }
     }
+}
+
+/// The input, other frames and output regions of the frame memory, in that
+/// order, as `layout` places them.
+fn regions<'a>(memory: &'a mut [u8], layout: &FrameLayout) -> Vec<&'a mut [u8]> {
+    let mut out = Vec::with_capacity(layout.others.len() + 2);
+    let mut rest = memory;
+    let mut at = 0;
+    for r in std::iter::once(&layout.input)
+        .chain(&layout.others)
+        .chain(std::iter::once(&layout.output))
+    {
+        let (_, tail) = rest.split_at_mut(r.start - at);
+        let (region, tail) = tail.split_at_mut(r.len());
+        out.push(region);
+        rest = tail;
+        at = r.end;
+    }
+    out
 }
 
 fn serve() -> u8 {

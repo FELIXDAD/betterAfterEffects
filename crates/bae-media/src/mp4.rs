@@ -117,6 +117,23 @@ pub(crate) fn find_path<'a>(body: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8
     path.iter().try_fold(body, |body, kind| find(body, kind))
 }
 
+/// Adobe's alpha label of a QuickTime movie (`moov/udta/ALFA`, written by AE
+/// with alpha): AE 26 reads such a movie as premultiplied with the matte
+/// colour it names, without asking. Measured 2026-12-15: bytes 2–5 a
+/// big-endian 1 (premultiplied; zeros read as straight), bytes 6–8 the
+/// matte's RGB (AE premultiplies with the comp's background colour).
+pub(crate) fn adobe_alpha(moov: &[u8]) -> Option<(crate::AlphaMode, [u8; 3])> {
+    let alfa = find_path(moov, &[b"udta", b"ALFA"])?;
+    let matte = alfa.get(6..9)?;
+    Some(match be_u32(alfa, 2)? {
+        1 => (
+            crate::AlphaMode::Premultiplied,
+            [matte[0], matte[1], matte[2]],
+        ),
+        _ => (crate::AlphaMode::Straight, [0; 3]),
+    })
+}
+
 pub(crate) fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
@@ -773,5 +790,27 @@ mod tests {
         std::fs::write(&path, &trailing).unwrap();
         assert!(add_reorder_edit(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), trailing);
+    }
+
+    /// AE 26's `ALFA` labels (bytes copied from its ProRes 4444 renders of
+    /// comps with black and white backgrounds), and a label of zeros.
+    #[test]
+    fn adobe_alpha_labels() {
+        let moov = |alfa: &[u8]| boxed(b"udta", &boxed(b"ALFA", alfa));
+        let black = [1, 1, 0, 0, 0, 1, 0, 0, 0, 1];
+        let white = [1, 1, 0, 0, 0, 1, 0xff, 0xff, 0xff, 1];
+        assert_eq!(
+            adobe_alpha(&moov(&black)),
+            Some((crate::AlphaMode::Premultiplied, [0; 3]))
+        );
+        assert_eq!(
+            adobe_alpha(&moov(&white)),
+            Some((crate::AlphaMode::Premultiplied, [255; 3]))
+        );
+        assert_eq!(
+            adobe_alpha(&moov(&[1, 1, 0, 0, 0, 0, 0, 0, 0, 0])),
+            Some((crate::AlphaMode::Straight, [0; 3]))
+        );
+        assert_eq!(adobe_alpha(&boxed(b"udta", &[])), None);
     }
 }

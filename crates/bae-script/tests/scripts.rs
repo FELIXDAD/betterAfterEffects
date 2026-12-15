@@ -888,6 +888,10 @@ fn engine_speed() {
             "read 100 layer names 10x",
             "var c = app.project.items.addComp('R', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull(); var n = 0; for (var k = 0; k < 10; k++) for (var j = 1; j <= c.numLayers; j++) n += c.layer(j).name.length; n",
         ),
+        (
+            "50 comps of expressions, edit + valueAtTime 100x",
+            "for (var k = 0; k < 50; k++) { var o = app.project.items.addComp('O' + k, 100, 100, 1, 4, 24); for (var j = 0; j < 5; j++) o.layers.addNull().position.expression = 'value + [time, 0]'; } var c = app.project.items.addComp('E', 100, 100, 1, 4, 24); var n = c.layers.addNull(); var t = c.layers.addText('x'); t.text.sourceText.expression = 'thisComp.layer(\"Null 1\").transform.position[0].toFixed(0)'; var s; for (var i = 0; i < 100; i++) { n.position.setValue([i, 0]); s = t.text.sourceText.valueAtTime(0, false).text; } if (s !== '99') throw Error(s); s",
+        ),
     ] {
         let best = (0..7)
             .map(|_| {

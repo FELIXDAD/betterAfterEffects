@@ -164,6 +164,7 @@ fn footage_memory_with_several_renderers() {
     let config = |frame_cache_bytes| bae_render::RendererConfig {
         frame_cache_bytes,
         pool_idle_bytes: 128 << 20,
+        ..Default::default()
     };
     let mut renderers: Vec<Renderer> = [512 << 20, 0, 0]
         .into_iter()

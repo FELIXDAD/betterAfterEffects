@@ -138,6 +138,8 @@ fn still_video(
         sample_type,
         color: ColorInfo::default(),
         alpha: AlphaMode::Opaque,
+        alpha_unlabeled: false,
+        matte: [0; 3],
         codec: codec.to_owned(),
     }
 }
@@ -462,10 +464,11 @@ fn decode_webp(path: &Path) -> Result<Decoded, MediaError> {
 /// of multi-page files.
 ///
 /// Alpha: an extra sample after gray or RGB is alpha. `ExtraSamples` says how:
-/// associated (1) = premultiplied, unassociated (2) = straight. AE's "TIFF
-/// Sequence with Alpha" writes premultiplied pixels tagged *unspecified* (0)
-/// (checked against AE 2026 output), so an explicit 0 reads as premultiplied;
-/// a missing tag (writers that omit it) reads as straight.
+/// associated (1) = premultiplied, unassociated (2) = straight. Tagged
+/// unspecified (0, what AE's "TIFF Sequence with Alpha" writes over
+/// premultiplied pixels) or not tagged, the alpha is unlabeled: straight, as
+/// AE 26 reads it unless File ▸ Import asks (measured 2026-12-15: 0 and a
+/// missing tag open AE's unlabeled-alpha dialog, 1 and 2 do not).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TiffFormat;
 
@@ -478,6 +481,8 @@ struct TiffLayout {
     bits: u8,
     float: bool,
     alpha: AlphaMode,
+    /// The alpha is neither associated nor unassociated.
+    unlabeled: bool,
     /// The alpha sample is tagged "unspecified", which the `tiff` decoder
     /// drops; decoding works on a copy tagged "associated".
     unspecified_alpha: bool,
@@ -527,16 +532,10 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         .find_tag_unsigned_vec::<u16>(Tag::ExtraSamples)
         .map_err(err)?
         .and_then(|v| v.first().copied());
-    let alpha = if samples > color_samples {
-        match extra {
-            // Explicitly unspecified (AE) or associated.
-            Some(0 | 1) => AlphaMode::Premultiplied,
-            // Unassociated, or no tag at all (generic writers that omit it
-            // write straight RGBA).
-            _ => AlphaMode::Straight,
-        }
-    } else {
-        AlphaMode::Opaque
+    let alpha = match extra {
+        _ if samples == color_samples => AlphaMode::Opaque,
+        Some(1) => AlphaMode::Premultiplied,
+        _ => AlphaMode::Straight,
     };
     let icc = decoder.get_tag_u8_vec(Tag::IccProfile).ok();
     Ok(TiffLayout {
@@ -546,6 +545,7 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         bits: bits.min(32) as u8,
         float,
         alpha,
+        unlabeled: samples > color_samples && !matches!(extra, Some(1 | 2)),
         unspecified_alpha: samples > color_samples && extra == Some(0),
         icc,
     })
@@ -643,6 +643,7 @@ impl MediaFormat for TiffFormat {
             "tiff",
         );
         video.alpha = layout.alpha;
+        video.alpha_unlabeled = layout.unlabeled;
         video.color.matrix = MatrixCoefficients::Identity;
         if layout.float {
             video.color.transfer = TransferFunction::Linear;
