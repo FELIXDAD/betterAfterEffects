@@ -5,6 +5,7 @@
 //! is built from AE's own panel and dialog parts and wording.
 
 mod conflicts;
+mod hub;
 mod merge;
 mod panel;
 mod versions;
@@ -17,6 +18,7 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::{ActionHandler, ActionInfo, Invocation, PanelContext, PanelKind};
 
 pub use conflicts::notice_text;
+pub use hub::HubLogin;
 pub use versions::{
     DEFAULT_INTERVAL_MINUTES, MergePreview, SharedVersions, Versions, ids, line_name, local_time,
 };
@@ -48,7 +50,9 @@ impl AppModule for CollabUiModule {
         bae_ui::i18n::register(ZH);
         bae_ui::i18n::register(conflicts::ZH);
         bae_ui::i18n::register(merge::ZH);
+        bae_ui::i18n::register(hub::ZH);
         app.insert_resource(Arc::new(Dialogs::default()));
+        app.insert_resource(Arc::new(HubLogin::default()));
         // A registry refuses only an id already taken: these are this
         // module's own.
         app.register(
@@ -68,6 +72,8 @@ impl AppModule for CollabUiModule {
             (ids::MERGE_DIALOG, "Merge..."),
             (ids::RENAME_BRANCH_DIALOG, "Rename Branch..."),
             (ids::DELETE_BRANCH_DIALOG, "Delete Branch..."),
+            (ids::SHARE_HUB_DIALOG, "Share Project to Hub..."),
+            (ids::JOIN_HUB_DIALOG, "Join Hub Project..."),
         ] {
             app.register(id, ActionInfo::new(title))
                 .expect("the version and branch dialogs are this module's actions");
@@ -158,12 +164,23 @@ impl ActionHandler for Actions {
             ids::MERGE_DIALOG,
             ids::RENAME_BRANCH_DIALOG,
             ids::DELETE_BRANCH_DIALOG,
+            ids::SHARE_HUB_DIALOG,
+            ids::JOIN_HUB_DIALOG,
         ]
         .map(str::to_owned)
         .to_vec()
     }
 
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if inv.id == ids::JOIN_HUB_DIALOG || inv.id == ids::SHARE_HUB_DIALOG {
+            let join = inv.id == ids::JOIN_HUB_DIALOG;
+            let login = cx.resources.get::<Arc<HubLogin>>().cloned();
+            panel::ask(
+                cx,
+                panel::Ask::Hub(hub::HubForm::new(join, login.as_deref())),
+            );
+            return true;
+        }
         let Some(versions) = cx.resources.get::<SharedVersions>().cloned() else {
             return false;
         };
