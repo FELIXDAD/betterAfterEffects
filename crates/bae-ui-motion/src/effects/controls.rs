@@ -129,9 +129,49 @@ fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     }
 }
 
-/// Levels' Histogram row, which twirls AE's histogram control open.
+/// The Histogram row of Levels and of Levels (Individual Controls), which
+/// twirls AE's histogram control open.
 fn is_levels_histogram(def: &EffectDef, param: &EffectParamDef) -> bool {
-    def.match_name == "ADBE Easy Levels2" && param.id == 2
+    matches!(
+        def.match_name.as_str(),
+        "ADBE Easy Levels2" | "ADBE Pro Levels2"
+    ) && param.id == 2
+}
+
+/// The parameters with `channel`'s (0 RGB … 4 Alpha) input black, input
+/// white, gamma, output black and output white: Levels shows the chosen
+/// channel's in 3–7; Levels (Individual Controls) has a group per channel.
+fn levels_ids(def: &EffectDef, channel: usize) -> [u32; 5] {
+    if def.match_name == "ADBE Pro Levels2" {
+        let base = 4 + 7 * channel.min(4) as u32;
+        [base, base + 1, base + 2, base + 3, base + 4]
+    } else {
+        [3, 4, 5, 6, 7]
+    }
+}
+
+/// How a slider shows its value when that differs from the stored one: the
+/// factor and decimals. AE 26.2 shows the Levels effects' input and output
+/// levels in the project's units: 0–255 (one decimal) at 8 bpc, 0–32768
+/// (one decimal) at 16 bpc, 0–1 (four decimals) at 32 bpc; the effects
+/// keep 0–1.
+fn display_scale(
+    stage: &bae_model::Stage,
+    def: &EffectDef,
+    param: &EffectParamDef,
+) -> Option<(f64, usize)> {
+    let level = match def.match_name.as_str() {
+        "ADBE Easy Levels2" => matches!(param.id, 3 | 4 | 6 | 7),
+        "ADBE Pro Levels2" => {
+            (4..=36).contains(&param.id) && matches!((param.id - 4) % 7, 0 | 1 | 3 | 4)
+        }
+        _ => false,
+    };
+    level.then(|| match bae_motion::project_settings::bit_depth(stage) {
+        8 => (255.0, 1),
+        16 => (32768.0, 1),
+        _ => (1.0, 4),
+    })
 }
 
 /// The group starting at `params[start]` with everything inside it, up to
@@ -1011,7 +1051,8 @@ fn param_row(
     if open_now {
         if let Some(range) = super::slider_range(stage, effect, param) {
             let indent = STEP * depth.saturating_sub(1) as f32;
-            if let Some(e) = slider_area(ui, param, &label, range, value.as_ref(), indent) {
+            let shown = display_scale(stage, def, param);
+            if let Some(e) = slider_area(ui, shown, param, &label, range, value.as_ref(), indent) {
                 edit = e;
             }
         } else {
@@ -1193,26 +1234,27 @@ fn value_control(
             display,
             ..
         } => {
-            let model = value.and_then(Value::as_f64).unwrap_or(0.0);
+            let (scale, shown) = display_scale(cx.stage, def, param)
+                .unwrap_or((1.0, if *integer { 0 } else { usize::from(*precision) }));
+            let model = value.and_then(Value::as_f64).unwrap_or(0.0) * scale;
             let suffix = match display.as_str() {
                 "percent" => "%",
                 "degrees" => "°",
                 _ => "",
             };
-            let decimals = if *integer { 0 } else { usize::from(*precision) };
             let to_value = |v: f64| {
                 if *integer {
                     Value::Int(v.round() as i64)
                 } else {
-                    Value::Float(v)
+                    Value::Float(v / scale)
                 }
             };
             match hot_number(
                 ui,
                 id,
                 model,
-                decimals,
-                *valid_min..=*valid_max,
+                shown,
+                *valid_min * scale..=*valid_max * scale,
                 suffix,
                 label,
                 expression,
@@ -1401,6 +1443,7 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 /// the panel below them.
 fn slider_area(
     ui: &mut Ui,
+    shown: Option<(f64, usize)>,
     param: &EffectParamDef,
     label: &str,
     [min, max]: [f64; 2],
@@ -1413,7 +1456,7 @@ fn slider_area(
     else {
         return None;
     };
-    let decimals = usize::from(*precision);
+    let (scale, decimals) = shown.unwrap_or((1.0, usize::from(*precision)));
     let left = ui.max_rect().left() + NAME_X + indent;
     let right = ui.max_rect().right() - GUTTER - 8.0;
     let (rect, _) =
@@ -1427,7 +1470,7 @@ fn slider_area(
         p.text(
             pos2(x, labels_y),
             align,
-            format!("{end:.decimals$}"),
+            format!("{:.decimals$}", end * scale),
             theme::body(),
             color::TEXT,
         );
@@ -1666,6 +1709,38 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2 shows Levels' levels in the project's units.
+    #[test]
+    fn levels_levels_show_in_the_projects_units() {
+        let levels = bae_effects::get("ADBE Easy Levels2").unwrap().def().clone();
+        let mut stage = bae_model::Stage::new();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        for (depth, shown) in [("8", (255.0, 1)), ("16", (32768.0, 1)), ("32", (1.0, 4))] {
+            reg.execute(
+                &mut stage,
+                &author,
+                "project.set_settings",
+                json!({ "bit_depth": depth }),
+            )
+            .unwrap();
+            for id in [3, 4, 6, 7] {
+                let param = levels.param(id).unwrap();
+                assert_eq!(
+                    display_scale(&stage, &levels, param),
+                    Some(shown),
+                    "{depth} {id}"
+                );
+            }
+            // Gamma is shown as it is.
+            assert_eq!(
+                display_scale(&stage, &levels, levels.param(5).unwrap()),
+                None
+            );
+        }
+    }
 
     #[test]
     fn effect_text_previews_while_typing_and_commits_once_on_enter() {
