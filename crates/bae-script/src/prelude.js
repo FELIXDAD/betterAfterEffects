@@ -354,10 +354,24 @@
     mainSource: {
       get: function () {
         var i = this._i();
-        return { color: i.color && i.color.slice(), isStill: i.duration === 0, file: this.file };
+        var s = i.color ? new SolidSource() : i.file ? new FileSource() : new PlaceholderSource();
+        s.isStill = i.duration === 0;
+        if (i.color) s.color = i.color.slice();
+        if (i.file) s.file = this.file;
+        return s;
       },
     },
   });
+  // FootageItem.mainSource's kinds (AE's FootageSource classes).
+  function FootageSource() {}
+  function source(base) {
+    function S() {}
+    S.prototype = Object.create(base.prototype, { constructor: { value: S } });
+    return S;
+  }
+  var SolidSource = source(FootageSource);
+  var FileSource = source(FootageSource);
+  var PlaceholderSource = source(FootageSource);
 
   // The Composition viewer a comp opens in (BAE has one per comp tab).
   function Viewer(type) { hide(this, "_type", type); }
@@ -1486,6 +1500,10 @@
   g.FolderItem = FolderItem;
   g.AVItem = AVItem;
   g.FootageItem = FootageItem;
+  g.FootageSource = FootageSource;
+  g.SolidSource = SolidSource;
+  g.FileSource = FileSource;
+  g.PlaceholderSource = PlaceholderSource;
   g.CompItem = CompItem;
   g.Layer = Layer;
   g.AVLayer = AVLayer;
