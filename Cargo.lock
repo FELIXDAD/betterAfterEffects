@@ -551,6 +551,7 @@ dependencies = [
  "bae-cep",
  "bae-effects",
  "bae-gpu",
+ "bae-hub",
  "bae-interop-ae",
  "bae-interop-ai",
  "bae-media",

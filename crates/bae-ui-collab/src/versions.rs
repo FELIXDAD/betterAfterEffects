@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bae_model::loro::VersionVector;
-use bae_sync::{AutoSnapshots, CheckpointId, History, Line, Prefer, PreparedMerge, Retention};
+use bae_sync::{
+    AutoSnapshots, CheckpointId, History, Line, MergeChoices, PreparedMerge, Retention,
+};
 
 /// Invocations of the version history. The panel and the menus send them;
 /// the shell runs all but [`SAVE_VERSION`] on the document.
@@ -46,6 +48,15 @@ pub mod ids {
     pub const MERGE_DIALOG: &str = "branch.merge_dialog";
     /// Merge as the dialog's preview shows ([`Versions::merge`]).
     pub const MERGE: &str = "branch.merge";
+    /// File ▸ Collaborate ▸ Share Project to Hub…: the dialog.
+    pub const SHARE_HUB_DIALOG: &str = "collab.share_hub_dialog";
+    /// File ▸ Collaborate ▸ Join Hub Project…: the dialog.
+    pub const JOIN_HUB_DIALOG: &str = "collab.join_hub_dialog";
+    /// Share the open project to `{address, project}` on a hub (the token is
+    /// in [`crate::HubLogin`]).
+    pub const SHARE_HUB: &str = "collab.share_hub";
+    /// Join `{address, project}` on a hub in a new project.
+    pub const JOIN_HUB: &str = "collab.join_hub";
 }
 
 /// Minutes between automatic snapshots unless Preferences say otherwise.
@@ -70,7 +81,8 @@ pub struct Versions {
 pub struct MergePreview {
     pub source: Line,
     pub target: Line,
-    pub prefer: Prefer,
+    /// Which side each conflict keeps.
+    pub choices: MergeChoices,
     /// The source's name (labels, the version made before merging).
     pub source_name: String,
     pub result: Option<Result<PreparedMerge, String>>,
@@ -78,8 +90,8 @@ pub struct MergePreview {
 
 impl MergePreview {
     /// Asks for the same merge.
-    pub fn is(&self, source: &Line, target: &Line, prefer: Prefer) -> bool {
-        self.source == *source && self.target == *target && self.prefer == prefer
+    pub fn is(&self, source: &Line, target: &Line, choices: &MergeChoices) -> bool {
+        self.source == *source && self.target == *target && self.choices == *choices
     }
 }
 
