@@ -823,6 +823,11 @@ pub(crate) fn execute(
             }
         });
     }
+    if std::env::var_os("BAE_ZZ").is_some() {
+        let st = pool.stats();
+        let shared = bae_media::memory::rendered();
+        eprintln!("ZZ pool: created {} total, {} textures, {:.0} MB; shared budget {:.0} of {:.0} MB", st.created, st.textures, st.bytes as f64 / 1e6, shared.bytes() as f64 / 1e6, shared.limit(shared.budget()) as f64 / 1e6);
+    }
     let draw_calls = ctx.draw_calls;
     let passes = ctx.passes;
     let incomplete = incomplete || ctx.incomplete;
