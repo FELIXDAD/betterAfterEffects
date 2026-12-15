@@ -228,6 +228,8 @@ fn edits_that_draw_nothing_new_keep_the_frame() {
     hidden.visible = false;
     let mut away = solid("away");
     away.transform = DAffine2::from_translation(DVec2::new(500.0, 4.0));
+    // Keep the shared layer cache alive between the two renderer lifetimes.
+    let _cache = bae_render::LayerCache::shared(&s.gpu);
     for frames in [256 << 20, 0] {
         let mut r = s.renderer(frames, true);
         let comp = s.comp(base.clone());
