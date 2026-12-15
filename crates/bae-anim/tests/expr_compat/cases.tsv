@@ -594,3 +594,23 @@ key.arith	0.5	thisComp.layer("Anim").position.key(1) + [1,1]
 !raw.destructure	0.5	const [a, b] = [1, 2]; a + b
 !raw.class	0.5	class P { constructor(x) { this.x = x; } } new P(4).x
 !raw.letTop	0.5	let a = 2; a + 1
+err.activeCamera.none	0.5	comp("Other").activeCamera
+err.comp.marker.range	0.5	thisComp.marker.key(9)
+err.comp.marker.missing	0.5	thisComp.marker.key("nope")
+err.marker.range	0.5	thisComp.layer("Anim").marker.key(9)
+err.marker.nearestKey.none	0.5	thisComp.layer("Child").marker.nearestKey(0)
+err.propertyGroup.range	0.5	thisComp.layer("Anim").position.propertyGroup(3)
+err.points.notPath	0.5	thisComp.layer("Anim").position.points()
+err.createPath.empty	0.5	thisComp.layer("Anim").mask(1).maskPath.createPath([],[],[],true)
+err.createPath.tangents	0.5	thisComp.layer("Anim").mask(1).maskPath.createPath([[0,0],[1,1]],[[0,0]],[],true)
+err.createPath.notArray	0.5	thisComp.layer("Anim").mask(1).maskPath.createPath(5)
+err.noise.4	0.5	noise([1,2,3,4])
+err.noise.5	0.5	noise([1,2,3,4,5])
+err.layer.text.source	0.5	thisComp.layer("Txt").source.name
+err.null.source	0.5	thisComp.layer("Parent").source.name
+err.key.range	0.5	thisComp.layer("Anim").position.key(9)
+err.random.args	0.5	random(1,2,3)
+err.cross.dim	0.5	cross([1,2,3,4],[1,2,3,4])
+err.layer.args	0.5	thisComp.layer(1,2,3)
+err.index.stream	0.5	thisComp.layer("Anim").position[5]
+err.speed.color	0.5	thisComp.layer("Anim").effect("Color Control")("Color").speed

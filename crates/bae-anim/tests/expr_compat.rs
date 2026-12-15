@@ -30,6 +30,7 @@ const ACCEPTED: &[(&str, &str)] = &[
     ("error.constAssign", ENGINE_WORDING),
     ("error.notIterable", ENGINE_WORDING),
     ("!raw.syntax", ENGINE_WORDING),
+    ("err.points.notPath", ENGINE_WORDING),
     ("color.hexToRgb.empty", HEX_EMPTY),
     ("marker.key.value", MARKER_KEY),
     ("marker.key.keys", MARKER_KEY),
@@ -44,11 +45,12 @@ const PENDING: &[(&str, &str)] = &[
     ("space.toCompVec.3d.y", VEC_3D),
     ("space.toCompVec.3d.z", VEC_3D),
     ("space.fromCompVec.3d", VEC_3D),
-    (
-        "!raw.divzero",
-        "AE 自己的报错在横幅里不带“Error: ”前缀，BAE 带。",
-    ),
+    ("err.null.source", NULL_SOURCE),
+    ("err.random.args", RANDOM),
 ];
+const NULL_SOURCE: &str =
+    "AE 的空对象背后是一个纯色素材（建立时的名字，如“Null 1”，改图层名不变），BAE 的空对象没有素材，source 报错。";
+const RANDOM: &str = "random、gaussRandom、noise、wiggle 的逐值一致正在做（种子和噪声函数）。";
 const VEC_3D: &str =
     "有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。";
 

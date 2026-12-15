@@ -478,8 +478,9 @@ fn noise_varies_across_the_plane_and_volume() {
 }
 
 #[test]
-fn noise_accepts_one_component_and_color_arrays() {
-    let src = "var x=.25; (noise([x])===noise(x) && noise([x,.2,.3,1])===noise([x,.2,.3])) ? 1 : 0";
+fn noise_accepts_one_component_arrays() {
+    // Four components are an error in AE 26 (compat case err.noise.4).
+    let src = "var x=.25; noise([x])===noise(x) ? 1 : 0";
     assert_eq!(rotation_expression(src, 0.0), 1.0);
 }
 

@@ -592,3 +592,23 @@ key.arith	[101,201]
 !raw.destructure	3	
 !raw.class	4	
 !raw.letTop	3	
+err.activeCamera.none	ERR: No active camera at time 00:00:00:15	
+err.comp.marker.range	ERR: This property has no keyframe number 9	
+err.comp.marker.missing	ERR: No marker named 'nope'	
+err.marker.range	ERR: This property has no keyframe number 9	
+err.marker.nearestKey.none	ERR: This property has no keyframes	
+err.propertyGroup.range	ERR: countUp argument to propertyGroup() must be between 1 and 2 inclusive	
+err.points.notPath	ERR: thisComp.layer(...).position.points is not a function	
+err.createPath.empty	ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.tangents	ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.notArray	ERR: createPath requires an array as the first parameter	
+err.noise.4	ERR: argument to noise() must be of dimension 1, 2, or 3	
+err.noise.5	ERR: argument to noise() must be of dimension 1, 2, or 3	
+err.layer.text.source	ERR: this layer has no source	
+err.null.source	"Null 1"	
+err.key.range	ERR: This property has no keyframe number 9	
+err.random.args	1.977541	
+err.cross.dim	ERR: argument to cross() must be either 2d or 3d	
+err.layer.args	ERR: layer() requires 1 or 2 arguments	
+err.index.stream	undefined	
+err.speed.color	0	

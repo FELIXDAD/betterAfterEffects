@@ -19,6 +19,14 @@
 "use strict";
 var __now = 0;
 
+// An error of AE's vector arithmetic: its banner shows the message without
+// "Error: " (AE 26; its other errors keep it).
+function __mathError(message) {
+  var e = new Error(message);
+  Object.defineProperty(e, "__ae", { value: true });
+  return e;
+}
+
 // AE 26's messages (JavaScript engine) for names that do not resolve.
 function __missing(what, name, orDeleted) {
   return new Error(what + " named \u2018" + name + "\u2019 is missing or does not exist. It may have been renamed, moved, " +
@@ -72,7 +80,7 @@ function $bm_mul(a, b) {
   if (__isArr(a) && __isNum(b)) return a.map(function (x) { return x * b; });
   if (__isNum(a) && __isArr(b)) return b.map(function (x) { return a * x; });
   // Two vectors do not multiply (AE).
-  if (__isArr(a) && __isArr(b)) throw new Error("one argument to mul() must be a scalar");
+  if (__isArr(a) && __isArr(b)) throw __mathError("one argument to mul() must be a scalar");
   return a * b;
 }
 function $bm_div(a, b) {
@@ -98,10 +106,10 @@ function mul(a, b) { return $bm_mul(a, b); }
 // div() wants a scalar divisor and refuses a division by zero (AE).
 function div(a, b) {
   a = __val(a); b = __val(b);
-  if (__isArr(b)) throw new Error("second argument to div() must be a scalar");
+  if (__isArr(b)) throw __mathError("second argument to div() must be a scalar");
   var r = __isArr(a) ? a.map(function (x) { return x / b; }) : a / b;
   if (__isArr(r) ? r.some(function (x) { return !isFinite(x); }) : !isFinite(r)) {
-    throw new Error("invalid numeric result (divide by zero?)");
+    throw __mathError("invalid numeric result (divide by zero?)");
   }
   return r;
 }
@@ -124,6 +132,9 @@ function dot(a, b) {
 }
 function cross(a, b) {
   a = __val(a); b = __val(b);
+  if (!(a.length === 2 || a.length === 3) || !(b.length === 2 || b.length === 3)) {
+    throw new Error("argument to cross() must be either 2d or 3d");
+  }
   var az = a.length > 2 ? a[2] : 0, bz = b.length > 2 ? b[2] : 0;
   return [a[1] * bz - az * b[1], az * b[0] - a[0] * bz, a[0] * b[1] - a[1] * b[0]];
 }
@@ -289,10 +300,9 @@ function noise(v) {
   v = __val(v);
   if (!__isArr(v)) return __noise1(12345, v);
   if (v.length === 1) return __noise1(12345, v[0]);
-  if (v.length === 4) v = v.slice(0, 3);
   // Interpolate the gradient at each lattice corner along each input axis.
   var dims = v.length, cell = v.map(Math.floor);
-  if (dims !== 2 && dims !== 3) throw new Error("noise expects a number or an array of one to four components");
+  if (dims !== 2 && dims !== 3) throw new Error("argument to noise() must be of dimension 1, 2, or 3");
   var f = v.map(function (x, i) { return x - cell[i]; });
   var u = f.map(function (x) { return x * x * x * (x * (x * 6 - 15) + 10); });
   var sum = 0;
@@ -594,7 +604,9 @@ Property.prototype.propertyGroup = function (countUp) {
   var n = countUp === undefined ? 1 : countUp;
   if (n === 0) return this;
   var g = this.__chain().groups[n - 1];
-  if (!g) throw new Error("Property group " + n + " is out of range");
+  if (!g) {
+    throw new Error("countUp argument to propertyGroup() must be between 1 and " + this.__chain().groups.length + " inclusive");
+  }
   var c = this.__c, l = this.__l, layer = new Layer(c, l);
   switch (g.kind) {
     case "layer": return layer;
@@ -675,36 +687,43 @@ var __OPERATOR_PROPS = {
 
 // ---- paths (AE: mask paths, shape paths) ----
 Property.prototype.__path = function (t) {
-  var p = __h.prop(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, false);
-  if (!p || !p.__path) throw new Error("Property is not a path");
-  return p;
+  return __h.prop(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, false);
 };
-Property.prototype.points = function (t) { return this.__path(t).points; };
-Property.prototype.inTangents = function (t) { return this.__path(t).inTangents; };
-Property.prototype.outTangents = function (t) { return this.__path(t).outTangents; };
-Property.prototype.isClosed = function () { return this.__path(__now).closed; };
+// AE has these only on path properties (`position.points` is undefined).
+var __pathMethods = {
+  points: function (t) { return this.__path(t).points; },
+  inTangents: function (t) { return this.__path(t).inTangents; },
+  outTangents: function (t) { return this.__path(t).outTangents; },
+  isClosed: function () { return this.__path(__now).closed; },
+  // createPath(points = [[0,0], [100,0], [100,100], [0,100]], inTangents = [],
+  // outTangents = [], is_closed = true): a path a path expression can return.
+  createPath: function (points, inTangents, outTangents, isClosed) {
+    if (points === undefined) points = [[0, 0], [100, 0], [100, 100], [0, 100]];
+    points = __val(points);
+    var sizes = "createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size";
+    if (!__isArr(points)) throw new Error("createPath requires an array as the first parameter");
+    if (points.length < 1) throw new Error(sizes);
+    function tangents(v) {
+      v = v === undefined ? [] : __val(v);
+      if (v.length !== 0 && v.length !== points.length) throw new Error(sizes);
+      return v.length ? v : points.map(function () { return [0, 0]; });
+    }
+    return { __path: true, points: points, inTangents: tangents(inTangents),
+             outTangents: tangents(outTangents), closed: isClosed === undefined ? true : !!isClosed };
+  },
+};
 [["pointOnPath", 0], ["tangentOnPath", 1], ["normalOnPath", 2]].forEach(function (m) {
-  Property.prototype[m[0]] = function (percentage, t) {
+  __pathMethods[m[0]] = function (percentage, t) {
     return __h.pathAt(this.__c, this.__l, this.__p, this.__a,
       [percentage === undefined ? 0.5 : percentage, t === undefined ? __now : t, m[1]]);
   };
 });
-// createPath(points = [[0,0], [100,0], [100,100], [0,100]], inTangents = [],
-// outTangents = [], is_closed = true): a path a path expression can return.
-Property.prototype.createPath = function (points, inTangents, outTangents, isClosed) {
-  if (points === undefined) points = [[0, 0], [100, 0], [100, 100], [0, 100]];
-  points = __val(points);
-  if (!__isArr(points) || points.length < 1) throw new Error("createPath needs at least one point");
-  function tangents(v) {
-    v = v === undefined ? [] : __val(v);
-    if (v.length !== 0 && v.length !== points.length) {
-      throw new Error("Tangent array length must equal the number of points");
-    }
-    return v.length ? v : points.map(function () { return [0, 0]; });
-  }
-  return { __path: true, points: points, inTangents: tangents(inTangents),
-           outTangents: tangents(outTangents), closed: isClosed === undefined ? true : !!isClosed };
-};
+Object.keys(__pathMethods).forEach(function (name) {
+  var f = __pathMethods[name];
+  Object.defineProperty(Property.prototype, name, {
+    get: function () { return __h.isPath(this.__c, this.__l, this.__p, this.__a) ? f : undefined; },
+  });
+});
 
 // ---- text (AE: thisLayer.text.sourceText and the 17.0+ style API) ----
 Property.prototype.getStyleAt = function (charIndex, t) {
@@ -1264,7 +1283,7 @@ MarkerProperty.prototype = {
       throw new Error("No marker named '" + k + "'");
     }
     k = __val(k);
-    if (k < 1 || k > ks.length) throw new Error("Key index " + k + " out of range");
+    if (k < 1 || k > ks.length) throw new Error("This property has no keyframe number " + k);
     return ks[k - 1];
   },
   nearestKey: function (t) {
@@ -1273,7 +1292,7 @@ MarkerProperty.prototype = {
       var d = Math.abs(ks[i].time - t);
       if (d < bd) { bd = d; best = i; }
     }
-    if (best < 0) throw new Error("property has no keyframes");
+    if (best < 0) throw new Error("This property has no keyframes");
     return ks[best];
   },
 };
@@ -1310,10 +1329,11 @@ Comp.prototype = {
   get shutterAngle() { return this.__info.shutterAngle; },
   get shutterPhase() { return this.__info.shutterPhase; },
   get activeCamera() {
-    if (this.__info.activeCamera < 0) throw new Error("Composition has no active camera");
+    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __h.compInfo(__env_c).frameDuration));
     return new Layer(this.__c, this.__info.activeCamera);
   },
   layer: function (nameOrIndex, relIndex) {
+    if (arguments.length < 1 || arguments.length > 2) throw new Error("layer() requires 1 or 2 arguments");
     if (nameOrIndex instanceof Layer) {
       return this.layer(nameOrIndex.index + (relIndex || 0));
     }
