@@ -1061,7 +1061,7 @@ mod tests {
                         value: Some(value),
                     })?;
                 }
-                Ok(())
+                Ok::<_, bae_model::ModelError>(())
             })
             .unwrap();
         let color = FootageColor::of(&stage, &item);
