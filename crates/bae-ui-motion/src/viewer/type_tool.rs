@@ -482,10 +482,13 @@ pub(super) fn frame(
             Some(_) => {}
             None => {
                 session.lock().text_selection = None;
-                state.press = Some((
-                    pos,
-                    hit_text(cx.stage, comp, view, pos, &mut state.hit_layout),
-                ));
+                // AE: Shift-click makes new text, also over a text layer.
+                let hit = if ui.input(|i| i.modifiers.shift) {
+                    None
+                } else {
+                    hit_text(cx.stage, comp, view, pos, &mut state.hit_layout)
+                };
+                state.press = Some((pos, hit));
             }
         }
     }
@@ -530,7 +533,13 @@ pub(super) fn frame(
                     Some(match pointer.filter(|_| dragged) {
                         Some(p) => {
                             let b = view.to_comp(p);
-                            let (lo, hi) = (a.min(b), a.max(b));
+                            // AE: Alt/Option draws the box around the press.
+                            let (lo, hi) = if ui.input(|i| i.modifiers.alt) {
+                                let half = (b - a).abs();
+                                (a - half, a + half)
+                            } else {
+                                (a.min(b), a.max(b))
+                            };
                             new_text(
                                 info,
                                 lo,
@@ -663,6 +672,8 @@ pub(super) fn frame(
         edits: &mut e.edits,
         deleted: false,
     };
+    let before =
+        egui::TextEdit::load_state(ui.ctx(), text_id()).and_then(|s| s.cursor.char_range());
     let edit = egui::TextEdit::multiline(&mut buffer)
         .id(text_id())
         .frame(egui::Frame::NONE)
@@ -693,7 +704,7 @@ pub(super) fn frame(
         })
         .or(initial);
     let pointer_cursors = if e.focused_once {
-        e.pointer_drag(ui, view, rect)
+        e.pointer_drag(ui, view, rect, before)
     } else {
         None
     };

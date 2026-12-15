@@ -432,3 +432,91 @@ fn text_shortcuts_format_the_selection_while_editing() {
     h.escape();
     assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
 }
+
+/// AE: Shift-click with a Type tool makes new text even over a text layer;
+/// Alt-drag draws the paragraph box around the press.
+#[test]
+fn shift_click_makes_new_text_and_alt_drag_centers_the_box() {
+    let mut h = H::new();
+    h.fonts();
+    h.run(
+        "text.create",
+        json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+    );
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(101.0, 180.0, Modifiers::SHIFT);
+    assert!(h.viewer.type_tool.edited_layer().is_none());
+    h.type_text(vec![Event::Text("New".into())]);
+    let r = h.commit_text();
+    let p = one(&r, "text.create");
+    assert_eq!(p["text"], "New");
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.drag((300.0, 150.0), (400.0, 200.0), Modifiers::ALT);
+    h.type_text(vec![Event::Text("Box".into())]);
+    let r = h.commit_text();
+    let p = one(&r, "text.create");
+    assert_eq!(p["box_size"], json!([200.0, 100.0]));
+    assert_eq!(p["position"], json!([200.0, 100.0]));
+}
+
+/// AE: in text being edited a double-click selects the word, a triple-click
+/// the line, four clicks the paragraph, five all of the text; Shift-click
+/// extends the selection; Cmd+Left / Right moves by words (macOS).
+#[test]
+fn multiple_clicks_select_words_lines_paragraphs_and_all() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello world\rNext", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let layout = h.layout(&h.doc(&layer));
+    let x = |i: usize| {
+        let c = layout.chars.iter().find(|c| c.source.contains(&i)).unwrap();
+        100.0 + c.origin.x + c.advance / 2.0
+    };
+    h.tools().lock().set(Tool::TypeHorizontal);
+    let range = |h: &H| h.session().lock().text_range(Some(&layer));
+    let at = (x(8), 180.0);
+    h.click(at.0, at.1, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    for want in [6..11, 0..11, 0..11, 0..16] {
+        h.click(at.0, at.1, Modifiers::NONE);
+        assert_eq!(range(&h), Some(want.clone()));
+    }
+    // A pause, a click at "e" of Hello, a Shift-click at "r": the range.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x(1), 180.0, Modifiers::NONE);
+    assert_eq!(range(&h), None);
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x(8), 180.0, Modifiers::SHIFT);
+    let r = range(&h).unwrap();
+    assert!(r.start <= 2 && (8..=9).contains(&r.end), "{r:?}");
+    // Cmd+Left: to the start of "world".
+    let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+    let key = |pressed| Event::Key {
+        key: Key::ArrowLeft,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: cmd,
+    };
+    h.frame(vec![key(true)], cmd);
+    h.frame(vec![key(false)], cmd);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.type_text(vec![Event::Text("X".into())]);
+    let r = h.commit_text();
+    let text = one(&r, "text.set_text")["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(text.starts_with("Hello Xworld"), "{text:?}");
+}

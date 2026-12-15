@@ -696,3 +696,58 @@ fn alt_accent_grave_steps_through_the_masks() {
         h.frame(Vec::new(), Modifiers::NONE);
     }
 }
+
+/// AE: each double-click on a shape goes one group level deeper; Cmd/Ctrl
+/// (the Direct Selection tool) selects the innermost group at once; with a
+/// group selected, a click on a group beside it selects that one.
+#[test]
+fn double_clicks_go_deeper_and_direct_selection_picks_the_innermost_group() {
+    let mut h = H::new();
+    let r = h.draw(Tool::Rectangle, (200.0, 100.0), (300.0, 200.0));
+    h.apply(&r);
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    h.select(&[&layer]);
+    let r = h.draw(Tool::Rectangle, (350.0, 100.0), (450.0, 200.0));
+    h.apply(&r);
+    let rects = h.contents(&layer);
+    assert_eq!(rects.len(), 2, "{rects:?}");
+    let out = h.run("shape.group", json!({ "items": rects }));
+    let outer = path(&out["prims"][0]);
+    let inner = h.contents(&outer);
+    h.select(&[&layer]);
+    h.session().lock().selected_groups.clear();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(250.0, 150.0, Modifiers::NONE);
+    h.click(250.0, 150.0, Modifiers::NONE);
+    assert_eq!(h.viewer.select.group.as_ref(), Some(&outer));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(250.0, 150.0, Modifiers::NONE);
+    h.click(250.0, 150.0, Modifiers::NONE);
+    let left = inner
+        .iter()
+        .find(|g| h.viewer.select.group.as_ref() == Some(*g))
+        .cloned()
+        .expect("an inner group");
+    // A click on the group beside it.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(400.0, 150.0, Modifiers::NONE);
+    let right = h.viewer.select.group.clone().expect("a group");
+    assert!(inner.contains(&right) && right != left, "{right}");
+    // Direct Selection from nothing selected.
+    h.session().lock().selected_groups.clear();
+    h.session().lock().selected_layers.clear();
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(250.0, 150.0, Modifiers::COMMAND);
+    assert_eq!(h.viewer.select.group.as_ref(), Some(&left));
+    assert_eq!(
+        h.session().lock().selected_groups,
+        [format!("{layer}#{left}")]
+    );
+}

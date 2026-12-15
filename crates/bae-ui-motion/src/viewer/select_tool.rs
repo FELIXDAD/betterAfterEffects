@@ -128,6 +128,35 @@ impl SelectState {
     }
 }
 
+/// The group a press at `pos` selects: with `direct` (Cmd/Ctrl) the
+/// innermost one under it on the topmost shape layer there; else, with
+/// `selected` a group, a group beside it (same parent) under the pointer.
+fn pick_group(
+    stage: &bae_model::Stage,
+    comp: &EvaluatedComp,
+    view: &View,
+    pos: Pos2,
+    direct: bool,
+    selected: Option<&PrimPath>,
+) -> Option<(PrimPath, PrimPath)> {
+    if direct {
+        let l = layers_at(stage, comp, view, pos)
+            .filter_map(|p| comp.layer(&p))
+            .find(|l| l.kind == bae_model::LayerKind::Shape)?;
+        let g = group_edit::groups_at(l, view, pos).pop()?;
+        return Some((l.path.clone(), g));
+    }
+    let g = selected?;
+    let l = comp
+        .layers
+        .iter()
+        .find(|l| g.as_str().starts_with(&format!("{}/", l.path)))?;
+    let sibling = group_edit::groups_at(l, view, pos)
+        .into_iter()
+        .find(|h| h != g && h.parent() == g.parent())?;
+    Some((l.path.clone(), sibling))
+}
+
 /// The masks selected whole among `paths`.
 fn whole_paths(paths: &[EditablePath], sel: &VertexSelection) -> Vec<EditablePath> {
     paths
@@ -778,7 +807,7 @@ pub(super) fn frame(
                     // its points.
                     state.group = comp
                         .layer(layer)
-                        .and_then(|l| group_edit::group_at(l, view, pos));
+                        .and_then(|l| group_edit::group_at(l, view, pos, state.group.as_ref()));
                     if let Some(g) = &state.group {
                         let mut s = session.lock();
                         s.selected_layers = vec![layer.clone()];
@@ -931,11 +960,30 @@ pub(super) fn frame(
             // A click away from the box ends free transform.
             state.free = None;
         }
-        let t = if on_box {
+        let mut t = if on_box {
             Press::Free
         } else {
             target(pos, state)
         };
+        // AE: Cmd/Ctrl (the Direct Selection tool) selects the innermost
+        // group under the pointer on a shape layer; with a group selected, a
+        // click on a group beside it selects that one.
+        if tool == Tool::Selection
+            && matches!(t, Press::Layer(_) | Press::Empty | Press::Points)
+            && let Some((layer, g)) =
+                pick_group(stage, comp, view, pos, command, state.group.as_ref())
+        {
+            {
+                let mut s = session.lock();
+                s.selected_layers = vec![layer.clone()];
+                s.selected_groups = vec![format!("{layer}#{g}")];
+                s.selected_props.clear();
+                s.selected_keys.clear();
+            }
+            state.vertices.clear();
+            state.group = Some(g);
+            t = Press::Group;
+        }
         tracing::debug!(target: "bae::viewer::input", "select press at {pos:?}: {t:?}");
         // A press on a mask selected whole keeps it whole: a drag moves all
         // the masks selected, a click then selects only what it hit.

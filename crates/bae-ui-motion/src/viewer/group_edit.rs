@@ -63,8 +63,9 @@ pub(super) fn quad(layer: &EvaluatedLayer, found: &Found<'_>, view: &View) -> Op
     }))
 }
 
-/// The topmost top-level group of `layer` whose box contains `pos`.
-pub(super) fn group_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Option<PrimPath> {
+/// The groups of `layer` under `pos`, outermost first: at each level the
+/// topmost group whose box contains it, then inside that one.
+pub(super) fn groups_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Vec<PrimPath> {
     fn groups<'a>(items: &'a [EvaluatedPrim], out: &mut Vec<&'a EvaluatedPrim>) {
         for item in items {
             if item.prim_type.as_ref() == Some(&PrimType::SHAPE_GROUP) {
@@ -75,13 +76,37 @@ pub(super) fn group_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Option
             }
         }
     }
-    let mut all = Vec::new();
-    groups(&layer.contents, &mut all);
-    all.into_iter().find_map(|g| {
-        let f = group(layer, &g.path)?;
-        let q = quad(layer, &f, view)?;
-        render::quad_contains(&q, pos).then(|| g.path.clone())
-    })
+    let mut out = Vec::new();
+    let mut items: &[EvaluatedPrim] = &layer.contents;
+    loop {
+        let mut level = Vec::new();
+        groups(items, &mut level);
+        let Some(g) = level.into_iter().find(|g| {
+            group(layer, &g.path)
+                .and_then(|f| quad(layer, &f, view))
+                .is_some_and(|q| render::quad_contains(&q, pos))
+        }) else {
+            return out;
+        };
+        out.push(g.path.clone());
+        items = &g.children;
+    }
+}
+
+/// AE's double-click on a shape: the group under `pos` one level inside
+/// `selected` (the selected group stays when nothing is inside it), else the
+/// top-level group there.
+pub(super) fn group_at(
+    layer: &EvaluatedLayer,
+    view: &View,
+    pos: Pos2,
+    selected: Option<&PrimPath>,
+) -> Option<PrimPath> {
+    let chain = groups_at(layer, view, pos);
+    match selected.and_then(|g| chain.iter().position(|c| c == g)) {
+        Some(i) => chain.get(i + 1).or(chain.get(i)).cloned(),
+        None => chain.first().cloned(),
+    }
 }
 
 /// The eight handles (corners and edge midpoints, clockwise from the top left).
