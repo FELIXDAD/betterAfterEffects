@@ -45,6 +45,9 @@ pub struct Rewritten {
     /// Names assigned without a declaration (sloppy-mode globals in plain JS); the
     /// wrapper declares them so expressions do not leak globals into each other.
     pub undeclared_assignments: Vec<String>,
+    /// The first syntax after ES3 (`let`, arrows, template literals …) and
+    /// the error AE's ExtendScript engine gives for it: line, message.
+    pub es3_error: Option<(usize, String)>,
 }
 
 /// Rewrite an expression into the body of a function returning its completion value.
@@ -57,6 +60,7 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
         declared: HashSet::new(),
         assigned: Vec::new(),
         in_generator: false,
+        es3_error: None,
     };
     let mut stmts = Vec::new();
     while !p.at_end() {
@@ -85,6 +89,7 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
         idents: p.idents,
         declared: p.declared,
         undeclared_assignments: undeclared,
+        es3_error: p.es3_error.map(|(_, line, message)| (line, message)),
     })
 }
 
@@ -609,6 +614,9 @@ struct Parser {
     assigned: Vec<String>,
     /// Parsing a generator's body: `yield` is an operator.
     in_generator: bool,
+    /// The earliest syntax after ES3 met: token index, line, AE ExtendScript's
+    /// message (measured in AE 26).
+    es3_error: Option<(usize, usize, String)>,
 }
 
 type PResult<T> = Result<T, SyntaxError>;
@@ -673,10 +681,24 @@ impl Parser {
 
     fn eat_punct(&mut self, p: &str) -> bool {
         if self.is_punct(p) {
+            match p {
+                "..." => self.es3(".. does not have a value"),
+                "=>" => self.es3("> does not have a value"),
+                _ => {}
+            }
             self.bump();
             true
         } else {
             false
+        }
+    }
+
+    /// Notes syntax ExtendScript lacks at the current token.
+    fn es3(&mut self, message: impl Into<String>) {
+        let i = self.i.min(self.t.len().saturating_sub(1));
+        if self.es3_error.as_ref().is_none_or(|(at, ..)| i < *at) {
+            let line = self.t.get(i).map_or(1, |t| t.line);
+            self.es3_error = Some((i, line, message.into()));
         }
     }
 
@@ -907,9 +929,28 @@ impl Parser {
     }
 
     fn var_decl(&mut self) -> PResult<Stmt> {
+        let at = self.i;
         let kind = self.ident()?;
         let mut decls = Vec::new();
         loop {
+            if self.is_punct("[") || self.is_punct("{") {
+                self.es3("Variable expected");
+            }
+            let first = decls.is_empty();
+            let name = match self.peek() {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            if first {
+                let here = self.i;
+                self.i = at;
+                match (kind.as_str(), &name) {
+                    ("let", _) => self.es3("Expected: ;"),
+                    ("const", Some(n)) => self.es3(format!("{n} redeclared")),
+                    _ => {}
+                }
+                self.i = here;
+            }
             let target = self.binding_target()?;
             self.declare(&target);
             let init = if self.eat_punct("=") {
@@ -950,6 +991,17 @@ impl Parser {
         if let Ok(target) = self.binding_target_or_lhs(decl.is_some())
             && (self.is_word("in") || self.is_word("of"))
         {
+            let at = self.i;
+            self.i = save;
+            match decl.as_deref() {
+                Some("const") => self.es3("Illegal use of reserved word"),
+                Some("let") => self.es3("Expected: ;"),
+                _ => {}
+            }
+            self.i = at;
+            if self.is_word("of") {
+                self.es3("Expected: ;");
+            }
             if decl.is_some() {
                 self.declare(&target);
             } else if let Expr::Atom(a) = &target {
@@ -1056,6 +1108,7 @@ impl Parser {
 
     /// `class Name extends Base { members }`.
     fn class(&mut self, is_expr: bool) -> PResult<Expr> {
+        self.es3("Illegal use of reserved word");
         self.bump();
         let name = match self.peek() {
             Tok::Ident(n) if n != "extends" => {
@@ -1147,6 +1200,9 @@ impl Parser {
                 params.push(Expr::Spread(Box::new(self.binding_target()?)));
             } else {
                 let target = self.binding_target()?;
+                if self.is_punct("=") {
+                    self.es3("Expected: )");
+                }
                 if self.eat_punct("=") {
                     let d = self.assignment()?;
                     params.push(Expr::Assign("=", Box::new(target), Box::new(d)));
@@ -1467,6 +1523,7 @@ impl Parser {
                     optional: false,
                 };
             } else if let Tok::Template(t) = self.peek().clone() {
+                self.es3("Syntax error");
                 self.bump();
                 e = Expr::Tagged(Box::new(e), t);
             } else {
@@ -1534,6 +1591,9 @@ impl Parser {
                 Ok(Expr::Atom(n))
             }
             Tok::Str(s) | Tok::Template(s) | Tok::Regex(s) => {
+                if matches!(self.peek(), Tok::Template(_)) {
+                    self.es3("Syntax error");
+                }
                 self.bump();
                 Ok(Expr::Atom(s))
             }

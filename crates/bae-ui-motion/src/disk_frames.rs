@@ -10,11 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc, Mutex, OnceLock,
-    atomic::{AtomicBool, Ordering},
-    mpsc,
-};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A frame is written only when rendering it took this many times longer than
@@ -191,11 +187,10 @@ struct State {
     ready: bool,
     index: Option<Index>,
     speed: ReadSpeed,
-    /// Tests: every rendered frame is stored, however its render was timed
-    /// (back-to-back GPU completions under load, a layer cache shared by the
-    /// process's tests) and while another save is in flight.
+    /// Tests: every rendered frame counts as slower than it lasts (a test
+    /// frame renders faster than 1/999 s on a fast GPU).
     #[cfg(test)]
-    store_all: bool,
+    slow_renders: bool,
 }
 
 pub(crate) enum SaveImage {
@@ -220,13 +215,38 @@ impl SaveImage {
 enum Task {
     Refresh,
     Clear(PathBuf),
-    Save {
-        epoch: u64,
-        key: u64,
-        image: SaveImage,
-        rect: IRect,
-        cost_us: u32,
-    },
+    /// Store the oldest pending save.
+    Save,
+}
+
+/// A frame waiting to be written.
+struct PendingSave {
+    epoch: u64,
+    key: u64,
+    image: SaveImage,
+    rect: IRect,
+    cost_us: u32,
+}
+
+/// Saves that wait while one is written; more drop the oldest (a frame the
+/// playback has long moved past).
+const MAX_PENDING_SAVES: usize = 4;
+
+/// Queues `item` unless one with its key already waits, dropping the oldest
+/// when the queue is full; returns whether it was queued.
+fn enqueue<T>(
+    pending: &mut std::collections::VecDeque<T>,
+    item: T,
+    key: impl Fn(&T) -> u64,
+) -> bool {
+    if pending.iter().any(|p| key(p) == key(&item)) {
+        return false;
+    }
+    if pending.len() == MAX_PENDING_SAVES {
+        pending.pop_front();
+    }
+    pending.push_back(item);
+    true
 }
 
 /// Makes the texture a stored frame of this size is uploaded into.
@@ -244,7 +264,8 @@ pub struct DiskFrames {
     base: PathBuf,
     state: Arc<Mutex<State>>,
     binary_stamp: OnceLock<u64>,
-    busy: Arc<AtomicBool>,
+    /// Frames waiting to be written, oldest first.
+    pending: Arc<Mutex<std::collections::VecDeque<PendingSave>>>,
     tx: mpsc::Sender<Task>,
     rx: Mutex<Option<mpsc::Receiver<Task>>>,
     reads: mpsc::Sender<ReadTask>,
@@ -264,10 +285,10 @@ impl DiskFrames {
                 index: None,
                 speed: ReadSpeed::default(),
                 #[cfg(test)]
-                store_all: false,
+                slow_renders: false,
             })),
             binary_stamp: OnceLock::new(),
-            busy: Arc::default(),
+            pending: Arc::default(),
             tx,
             rx: Mutex::new(Some(rx)),
             reads,
@@ -352,41 +373,30 @@ impl DiskFrames {
         };
         let pixel_bytes = image.pixel_bytes();
         let read = state.speed.estimate(pixel_bytes, state.cfg.compressed);
-        // Tests store every frame they render, however the machine's load
-        // timed it and however many renders queue up.
         #[cfg(test)]
-        let (cost, store_all) = (
-            if state.store_all {
-                cost.max(frame * 2)
-            } else {
-                cost
-            },
-            state.store_all,
-        );
-        #[cfg(not(test))]
-        let store_all = false;
+        let cost = if state.slow_renders {
+            cost.max(frame * 2)
+        } else {
+            cost
+        };
         if !state.ready
             || !state.cfg.preview
             || index.limit == 0
             || cost <= frame
             || cost.as_secs_f64() <= SAVE_MARGIN * read
             || index.files.contains_key(&key)
-            || (!store_all && self.busy.swap(true, Ordering::AcqRel))
         {
             return false;
         }
-        let task = Task::Save {
+        let save = PendingSave {
             epoch: state.epoch,
             key,
             image,
             rect,
             cost_us: u32::try_from(cost.as_micros()).unwrap_or(u32::MAX),
         };
-        if self.tx.send(task).is_err() {
-            self.busy.store(false, Ordering::Release);
-            return false;
-        }
-        true
+        let queued = enqueue(&mut self.pending.lock().unwrap(), save, |p| p.key);
+        queued && self.tx.send(Task::Save).is_ok()
     }
 }
 
@@ -421,7 +431,7 @@ impl WarmUp for DiskFrames {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        let (state, busy, gpu) = (self.state.clone(), self.busy.clone(), gpu.clone());
+        let (state, pending, gpu) = (self.state.clone(), self.pending.clone(), gpu.clone());
         std::thread::Builder::new()
             .name("bae-disk-preview".into())
             .spawn(move || {
@@ -436,15 +446,14 @@ impl WarmUp for DiskFrames {
                             }
                             refresh(&state);
                         }
-                        Task::Save {
-                            epoch,
-                            key,
-                            image,
-                            rect,
-                            cost_us,
-                        } => {
-                            save_frame(&state, &gpu, epoch, key, image, rect, cost_us);
-                            busy.store(false, Ordering::Release);
+                        Task::Save => {
+                            // A dropped save leaves its wake-up behind.
+                            let next = pending.lock().unwrap().pop_front();
+                            if let Some(p) = next {
+                                save_frame(
+                                    &state, &gpu, p.epoch, p.key, p.image, p.rect, p.cost_us,
+                                );
+                            }
                         }
                     }
                 }
@@ -710,13 +719,14 @@ impl DiskFrames {
         let target = |size| OutputTarget::new(gpu.device(), size);
         load(&self.state, gpu, key, target, &mut Vec::new()).map(|(target, rect, _)| (target, rect))
     }
-    /// Reads cost nothing and every rendered frame counts as slow, so every
-    /// frame is stored: what is stored does not depend on how fast this
-    /// machine (or a cache warmed by other tests) renders.
+    /// Reads cost nothing, so every frame that renders slower than it lasts is stored.
     pub(crate) fn assume_free_reads(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.speed.per_byte = [0.0; 2];
-        state.store_all = true;
+        self.state.lock().unwrap().speed.per_byte = [0.0; 2];
+    }
+    /// Every rendered frame counts as slower than it lasts, however fast this
+    /// GPU drew it.
+    pub(crate) fn assume_slow_renders(&self) {
+        self.state.lock().unwrap().slow_renders = true;
     }
     /// How many stored frames were read back.
     pub(crate) fn reads(&self) -> u32 {
@@ -733,6 +743,19 @@ impl DiskFrames {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A save that arrives while another is written waits instead of being
+    /// dropped; a full queue lets the oldest go, and a frame waits once.
+    #[test]
+    fn saves_queue_up_to_a_limit() {
+        let mut q = std::collections::VecDeque::new();
+        for key in 1..=MAX_PENDING_SAVES as u64 {
+            assert!(enqueue(&mut q, key, |k| *k));
+        }
+        assert!(!enqueue(&mut q, 2, |k| *k));
+        assert!(enqueue(&mut q, 9, |k| *k));
+        assert_eq!(q, [2, 3, 4, 9]);
+    }
 
     fn wait<T>(mut f: impl FnMut() -> Option<T>) -> T {
         let start = Instant::now();

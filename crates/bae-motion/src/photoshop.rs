@@ -105,7 +105,7 @@ impl Command for ImportPhotoshop {
             && p.replace.is_none()
             && let Some(target) = &p.comp
         {
-            crate::import::add_imported_layer(tx, target, kind, &item)?;
+            crate::import::add_imported_layer(tx, target, kind, &item, None)?;
         }
         Ok(item)
     }
@@ -176,6 +176,7 @@ fn footage(
         name: layer.map(|l| l.name.clone()),
         attrs,
         folder: None,
+        markers: Vec::new(),
     };
     let item = if let Some(item) = &p.replace {
         ReplaceFile.run(
@@ -198,6 +199,7 @@ fn footage(
                     parent: Some(parent.clone()),
                     comp: None,
                     create_comp: false,
+                    footage_markers: None,
                     files: vec![file],
                 },
             )?

@@ -566,6 +566,15 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        // Preferences ▸ Appearance ▸ Use System Color Picker.
+        bae_ui::color_picker::set_system_picker(
+            ui.ctx(),
+            self.prefs
+                .current()
+                .bool("appearance.use_system_color_picker")
+                .then(crate::shell::system_color::picker)
+                .flatten(),
+        );
         // egui uses these timings for hover tips on both enabled and disabled controls.
         let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
         let interaction = &ui.ctx().global_style().interaction;

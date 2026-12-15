@@ -46,3 +46,23 @@ for codec, encoder in [("h264", "libx264"), ("hevc", "libx265"), ("hevc10", "lib
             check=True,
         )
         raw.unlink()
+
+# An open GOP with pictures 18 and 19 presented before the CRA at 20.
+# The luma ramp identifies the displayed frame, including the last GOP.
+if args.size == "192x128":
+    for codec, pixels in [("hevc", "yuv420p"), ("hevc10", "yuv420p10le")]:
+        with subprocess.Popen([
+            "ffmpeg", "-v", "error", "-y", "-filter_threads", "2",
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "320x180", "-r", "30", "-i", "-",
+            "-c:v", "libx265", "-g", "10", "-pix_fmt", pixels,
+            "-x265-params", "log-level=error:pools=2:scenecut=0:open-gop=1:bframes=4",
+            "-tag:v", "hvc1", "-crf", "10", "-threads", "2",
+            str(args.out / f"{codec}-open-gop.mp4"),
+        ], stdin=subprocess.PIPE) as proc:
+            for i in range(30):
+                gray = bytes([24 + 7 * i] * 3 + [255])
+                row = gray * 220 + bytes([200, 90, 28, 255]) * 100
+                proc.stdin.write(row * 40 + gray * (320 * 140))
+            proc.stdin.close()
+            if proc.wait():
+                raise SystemExit("open GOP encoding failed")
