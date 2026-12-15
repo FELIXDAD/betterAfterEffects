@@ -3706,7 +3706,8 @@ fn layer_copy_cut_and_paste() {
     assert_eq!(layers.len(), 3);
     let pasted = layers[0].clone();
     assert_eq!(layers[1], shape);
-    assert_eq!(query::display_name_of(&h.stage, &pasted), "Solid 2");
+    // AE 26.2: still named after its solid, the copy keeps "Solid 1".
+    assert_eq!(query::display_name_of(&h.stage, &pasted), "Solid 1");
     assert_eq!(h.session().lock().selected_layers, vec![pasted.clone()]);
     h.stage.undo(&h.author).unwrap();
     assert_eq!(
