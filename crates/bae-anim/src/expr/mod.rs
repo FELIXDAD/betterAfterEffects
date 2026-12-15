@@ -153,6 +153,9 @@ pub(crate) struct ProjectInfo {
     pub(crate) bit_depth: u32,
     pub(crate) linear_blending: bool,
     pub(crate) display_frames: bool,
+    /// The project's expressions run on AE's legacy ExtendScript engine (ES3:
+    /// later syntax is a syntax error there).
+    pub(crate) extendscript: bool,
     /// Display name, path, facts.
     pub(crate) assets: Vec<(String, PrimPath, crate::AssetInfo)>,
 }
@@ -177,6 +180,15 @@ pub(crate) struct Scope {
     /// incomplete (not memoised, errors not recorded) and is retried by the caller's
     /// warm-up passes ([`warm_up`]).
     deferred: bool,
+    /// Tells the JavaScript side a new scope began: its comp and layer facts
+    /// (by comp id, which is per scope) are fetched again.
+    generation: u32,
+}
+
+thread_local! {
+    static GENERATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The generation the JavaScript side has.
+    static SENT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Nested expression evaluations allowed on the native stack. Deeper dependency
@@ -207,6 +219,10 @@ impl Scope {
             deps: BTreeSet::new(),
             reads: None,
             deferred: false,
+            generation: GENERATION.with(|g| {
+                g.set(g.get().wrapping_add(1));
+                g.get()
+            }),
         }
     }
 
@@ -373,6 +389,13 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         Some(None) => return e.base.sample(cx),
         None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
+    }
+    // AE's ExtendScript engine knows ES3 only: later syntax is its syntax error.
+    if SCOPE.with(|s| s.borrow().as_ref().is_some_and(|s| s.project.extendscript))
+        && let Some((line, message)) = es3_error(&e.source)
+    {
+        record_error(cx, e, format!(" at line {line}: {message}"));
+        return e.base.sample(cx);
     }
     // Compiled expressions run in Rust. Those reading only their own property
     // need no stack entry or dependency; the others are on the stack like JS
@@ -1060,6 +1083,30 @@ pub(crate) fn memoize_pre(cx: &Cx<'_, '_>, e: &ExprProp) {
     });
 }
 
+/// AE ExtendScript's syntax error for a source: line, message.
+type Es3Error = Option<(usize, String)>;
+
+thread_local! {
+    /// ExtendScript's syntax error for an expression source, by its address
+    /// (compiled comps keep their sources), holding the source.
+    static ES3: RefCell<rustc_hash::FxHashMap<usize, (Arc<str>, Es3Error)>> = RefCell::default();
+}
+
+/// The error AE's ExtendScript engine gives `source` for syntax after ES3.
+fn es3_error(source: &Arc<str>) -> Es3Error {
+    let ptr = Arc::as_ptr(source).cast::<u8>() as usize;
+    ES3.with(|c| {
+        c.borrow_mut()
+            .entry(ptr)
+            .or_insert_with(|| {
+                let found = rewrite::rewrite(source).ok().and_then(|r| r.es3_error);
+                (source.clone(), found)
+            })
+            .1
+            .clone()
+    })
+}
+
 fn record_error(cx: &Cx<'_, '_>, e: &ExprProp, message: String) {
     SCOPE.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut() {
@@ -1316,6 +1363,11 @@ fn call<'js>(
 ) -> Result<rquickjs::Value<'js>, String> {
     let call: Function<'js> = ctx.globals().get("__call").map_err(|e| e.to_string())?;
     let seed = e.seed;
+    let generation = SCOPE.with(|s| s.borrow().as_ref().map_or(0, |s| s.generation));
+    if SENT.with(|g| g.replace(generation)) != generation {
+        let scope: Function<'js> = ctx.globals().get("__newScope").map_err(|e| e.to_string())?;
+        scope.call::<_, ()>(()).map_err(|e| e.to_string())?;
+    }
     call.call((
         func.clone(),
         cx.comp as i32,
@@ -2461,11 +2513,23 @@ fn layer_xform(
             (view * m).inverse().transform_point3(camera_point)
         }
         // Vectors transform as normals do (AE 26: toCompVec of a
-        // layer scaled 50% doubles the vector): the inverse
-        // transpose, and its inverse, the transpose.
-        2 | 3 if three_d => {
+        // layer scaled 50% doubles the vector), into the camera's space.
+        // AE's third component is the dot product with the layer's
+        // origin seen from the camera; fromCompVec goes back through the
+        // transpose after shifting z by (cx · x + cy · y) / zoom (both
+        // fitted to AE 26 on 34 camera and layer setups, 3e-7).
+        2 if three_d => {
             let (view, _) = comp.camera_at(ct, c, js);
-            normal_xform(view * m, kind == 2, v)
+            let to_camera = view * m;
+            let n = normal_xform(to_camera, true, v);
+            let origin = to_camera.transform_point3(glam::DVec3::ZERO);
+            glam::DVec3::new(n.x, n.y, origin.dot(n))
+        }
+        3 if three_d => {
+            let (view, zoom) = comp.camera_at(ct, c, js);
+            let (cx, cy) = (f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0);
+            let u = glam::DVec3::new(v.x, v.y, v.z + (cx * v.x + cy * v.y) / zoom);
+            normal_xform(view * m, false, u)
         }
         0 | 4 => m.transform_point3(v),
         1 | 5 => m.inverse().transform_point3(v),
@@ -2916,6 +2980,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 crate::eval::CompiledSource::None => {}
             }
+            let (w, h) = layer.source_size(&comp);
+            let source = layer
+                .source_comp()
+                .and_then(scope_comp_id)
+                .map_or(-1, |i| i as i32);
+            let comp_of = |p: &PrimPath| scope_comp_id(p).and_then(scope_comp);
+            let (video, audio) = layer.has_video_audio(&comp_of, 0);
             let o = Object::new(ctx.clone())?;
             o.set("path", layer.path.as_str())?;
             o.set("name", &*layer.name)?;
@@ -2928,16 +2999,9 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("kind", layer.kind.as_str())?;
             o.set("threeD", layer.switches.three_d)?;
             o.set("timeRemap", layer.time_remap.is_some())?;
-            let (w, h) = layer.source_size(&comp);
             o.set("width", w)?;
             o.set("height", h)?;
-            let source = layer
-                .source_comp()
-                .and_then(scope_comp_id)
-                .map_or(-1, |i| i as i32);
             o.set("sourceComp", source)?;
-            let comp_of = |p: &PrimPath| scope_comp_id(p).and_then(scope_comp);
-            let (video, audio) = layer.has_video_audio(&comp_of, 0);
             o.set("hasVideo", video)?;
             o.set("hasAudio", audio)?;
             Ok::<_, rquickjs::Error>(o)
@@ -2949,6 +3013,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), |ctx: Ctx<'js>, c: i32| {
             let comp = comp_or_throw(&ctx, c)?;
             note_read(|| ExprRead::prim(comp.path.clone(), ReadKind::Prim, None));
+            let cam = comp
+                .layers
+                .iter()
+                .position(|l| l.kind == bae_model::LayerKind::Camera && l.switches.enabled)
+                .map_or(-1, |i| i as i32);
             let o = Object::new(ctx.clone())?;
             o.set("name", comp.name.as_str())?;
             o.set("width", comp.width)?;
@@ -2965,11 +3034,6 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("bgColor", comp.bg_color.to_vec())?;
             o.set("shutterAngle", comp.motion_blur.shutter_angle)?;
             o.set("shutterPhase", comp.motion_blur.shutter_phase)?;
-            let cam = comp
-                .layers
-                .iter()
-                .position(|l| l.kind == bae_model::LayerKind::Camera && l.switches.enabled)
-                .map_or(-1, |i| i as i32);
             o.set("activeCamera", cam)?;
             Ok::<_, rquickjs::Error>(o)
         })?,

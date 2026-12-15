@@ -43,6 +43,7 @@ fn video_only_movies_split_at_the_size_limit() {
             },
             settings: &settings,
             encoders: None,
+            preview: None,
         },
         None,
         &mut |_| {},

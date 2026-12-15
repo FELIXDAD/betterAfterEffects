@@ -258,6 +258,62 @@ fn errors_fall_back_to_the_pre_expression_value() {
     );
 }
 
+/// A rotation expression in a project of `engine`: (value, error message, line).
+fn engine_expression(engine: &str, source: &str) -> (f64, Option<(String, Option<u32>)>) {
+    let s = stage(|b| {
+        b.prim("/project", PrimType::PROJECT).set(
+            "/project",
+            "expression_engine",
+            Value::Enum(engine.into()),
+        );
+        let l = b.layer(MAIN, "a", "null");
+        b.expr(&l, "transform:rotation", 0.0, source);
+    });
+    let comp = eval(&s, 0.0);
+    let error = comp.errors.first().map(|e| (e.message.clone(), e.line));
+    (comp.layers[0].transform.rotation.z, error)
+}
+
+#[test]
+fn extendscript_projects_reject_later_syntax_as_ae_does() {
+    // AE 26.2.1's ExtendScript engine (the JavaScript engine runs them all).
+    for (source, message, line) in [
+        ("const a = 5; a", "a redeclared", 1),
+        ("let a = 5; a", "Expected: ;", 1),
+        ("var f = (x) => x * 2; f(3)", "> does not have a value", 1),
+        ("var f = x => x + 1; f(3)", "> does not have a value", 1),
+        ("var s = `a${1}`; s.length", "Syntax error", 1),
+        ("var [a, b] = [1, 2]; a + b", "Variable expected", 1),
+        ("class P { }; 1", "Illegal use of reserved word", 1),
+        ("function f(x = 2) { return x; } f()", "Expected: )", 1),
+        (
+            "var s = 0; for (var x of [1,2]) s += x; s",
+            "Expected: ;",
+            1,
+        ),
+        ("Math.max(...[1,5,3])", ".. does not have a value", 1),
+        (
+            "var s = 0; for (const x in [1,2,3]) s++; s",
+            "Illegal use of reserved word",
+            1,
+        ),
+        ("var a = 1;\nlet b = 2;\nb", "Expected: ;", 2),
+    ] {
+        let (value, error) = engine_expression("extendscript", source);
+        assert_eq!(error, Some((message.to_owned(), Some(line))), "{source}");
+        assert_eq!(value, 0.0, "{source}");
+        let (value, error) = engine_expression("javascript", source);
+        assert!(
+            error.is_none() && value != 0.0,
+            "{source}: {value} {error:?}"
+        );
+    }
+    assert_eq!(
+        engine_expression("extendscript", "var a = 2; a * 3"),
+        (6.0, None)
+    );
+}
+
 #[test]
 fn runtime_error_reports_the_line() {
     let s = stage(|b| {
@@ -808,9 +864,11 @@ fn camera_space_and_world_space_round_trip_property_values() {
     });
     let comp = eval(&s, 0.0);
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    // AE 26's fromCompVec does not undo toCompVec with a camera (the third
+    // component of each is its own formula, measured in expr_compat).
     assert_eq!(
         comp.layers[2].text.as_ref().unwrap().text,
-        "true|true|true|true|true|3|2"
+        "true|true|false|true|true|3|2"
     );
 }
 
@@ -1749,6 +1807,61 @@ fn project_facts_follow_their_own_edits() {
 /// What the Rust path compiles beyond the compat cases (statements, `switch`,
 /// seeded random numbers, shape contents, keys, logic) gives exactly what
 /// JavaScript gives, inside and outside the keys.
+#[test]
+fn let_and_const_match_javascript() {
+    // Compiled (JavaScript-engine projects): block scopes, shadowing.
+    let compiled: &[&str] = &[
+        "let a = 5; a",
+        "const a = 2, b = a * 3; b + time",
+        "let a = 1; { let a = 2; a } a",
+        "let x; x = 4; x + 1",
+        "let a = value; if (time > 1) { const b = a * 2; a = b; } a",
+        "var v = 1; { let w = v + 1; v = w * 2; } v",
+    ];
+    // Left to JavaScript, which reports the errors: temporal dead zone, a
+    // const assigned, a lone declaration; per-iteration `let` and arrows'
+    // `this` / `arguments` need closures.
+    let javascript: &[&str] = &[
+        "let a = b + 1; let b = 2; a",
+        "let a = a + 1; a",
+        "{ c; } let c = 1; c",
+        "const a = 5; a = 6; a",
+        "if (time > 0) let x = 1; 2",
+        "var fs = []; for (let i = 0; i < 3; i++) fs.push(function () { return i; }); fs[0]() + fs[1]() * 10 + fs[2]() * 100",
+        "var o = { v: 3, f: function () { return [1].map(x => this.v)[0]; } }; o.f()",
+        "function g() { var h = () => arguments[0]; return h(9); } g(4)",
+    ];
+    for src in compiled {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in javascript {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    for src in compiled.iter().chain(javascript) {
+        let s = stage(|b| {
+            let p = b.layer(MAIN, "p", "solid");
+            let mut spec = AttrSpec::default();
+            spec.keyframes.insert(secs(1.0), Keyframe::linear(10.0));
+            spec.keyframes.insert(secs(2.0), Keyframe::linear(70.0));
+            spec.expression = Some(Expression::new(*src));
+            b.spec(&p, "transform:rotation", spec);
+        });
+        for t in [0.0, 1.5, 3.0] {
+            let run = |on: bool| {
+                bae_anim::set_compiled_expressions(on);
+                let ec = eval(&s, t);
+                bae_anim::set_compiled_expressions(true);
+                let error = ec.errors.first().map(|e| (e.message.clone(), e.line));
+                (ec.layers[0].transform.rotation.z, error)
+            };
+            assert_eq!(run(false), run(true), "{src} at {t}");
+        }
+    }
+}
+
 #[test]
 fn compiled_expressions_match_javascript() {
     let exprs: &[&str] = &[
