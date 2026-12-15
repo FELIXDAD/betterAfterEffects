@@ -353,7 +353,6 @@ fn scope_comp(c: usize) -> Option<Arc<CompiledComp>> {
 /// Evaluate the expression of `e` at `cx`. Errors are recorded in the scope and the
 /// pre-expression value is returned, as AE does.
 pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
-    let pre = e.base.sample(cx);
     let key = memo_key(cx, e);
     let state = SCOPE.with(|s| {
         let s = s.borrow();
@@ -370,57 +369,64 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     });
     match state {
         Some(Some(v)) => return v,
-        Some(None) => return pre,
-        None if SCOPE.with(|s| s.borrow().is_none()) => return pre,
+        Some(None) => return e.base.sample(cx),
+        None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
     }
-    // Common shapes run in Rust: they read only their own property, so they
-    // need no stack entry or dependency; anything unusual falls back to JS.
-    if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled())
-        && let Some(value) = eval_fast(f, cx, e, &pre)
-    {
-        let value = clamped(e, value);
-        #[cfg(test)]
-        FAST_HITS.with(|h| h.set(h.get() + 1));
+    // Compiled expressions run in Rust. Those reading only their own property
+    // need no stack entry or dependency; the others are on the stack like JS
+    // (cycles, the depth limit). Anything unusual falls back to JS.
+    let fast = e.fast.as_ref().filter(|_| fast_enabled());
+    let comp = fast.and_then(|_| scope_comp(cx.comp));
+    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
         SCOPE.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
-                s.memo.insert(key, value.clone());
+                s.memo.insert(key, v.clone());
             }
         });
-        return value;
+        return v;
     }
-    let too_deep = SCOPE.with(|s| {
-        let mut s = s.borrow_mut();
-        let s = s.as_mut().expect("scope");
-        if s.stack.len() >= MAX_DEPTH {
-            s.deferred = true;
-            true
-        } else {
-            false
+    let pre = e.base.sample(cx);
+    if let Some(f) = fast {
+        let stacked = f.reads_others();
+        if stacked && !push(cx, e) {
+            return pre;
         }
-    });
-    if too_deep {
+        let value = eval_fast(f, cx, e, &pre);
+        if stacked {
+            pop();
+            if is_deferred() {
+                return pre;
+            }
+        }
+        if let Some((value, steady)) = value {
+            let value = clamped(e, value);
+            #[cfg(test)]
+            FAST_HITS.with(|h| h.set(h.get() + 1));
+            if steady && let Some(c) = &comp {
+                e.settled.set(c.epoch, value.clone());
+            }
+            SCOPE.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    s.memo.insert(key, value.clone());
+                }
+            });
+            return value;
+        }
+    }
+    if !push(cx, e) {
         return pre;
     }
     let func = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
+            pop();
             record_error(cx, e, msg);
             return pre;
         }
     };
-    SCOPE.with(|s| {
-        if let Some(s) = s.borrow_mut().as_mut() {
-            s.stack
-                .push((cx.comp, cx.layer, e.prim.clone(), e.attr.clone(), cx.ct.0));
-        }
-    });
     let result = call(ctx, &func, cx, e);
-    SCOPE.with(|s| {
-        if let Some(s) = s.borrow_mut().as_mut() {
-            s.stack.pop();
-        }
-    });
+    pop();
     if is_deferred() {
         // A dependency was too deep to finish here; a later warm-up pass retries.
         return pre;
@@ -440,6 +446,30 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     value
 }
 
+/// Puts the evaluation of `e` on the stack; `false` (deferred) past the
+/// depth limit.
+fn push(cx: &Cx<'_, '_>, e: &ExprProp) -> bool {
+    SCOPE.with(|s| {
+        let mut s = s.borrow_mut();
+        let s = s.as_mut().expect("scope");
+        if s.stack.len() >= MAX_DEPTH {
+            s.deferred = true;
+            return false;
+        }
+        s.stack
+            .push((cx.comp, cx.layer, e.prim.clone(), e.attr.clone(), cx.ct.0));
+        true
+    })
+}
+
+fn pop() {
+    SCOPE.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.stack.pop();
+        }
+    });
+}
+
 /// One text unit's value of an Expression Selector's Amount (AE-TXT-076): the
 /// expression run with `textIndex` (1-based), `textTotal` and `selectorValue`
 /// (0–100 per component), and `random()` seeded per unit. A number applies
@@ -454,6 +484,11 @@ pub(crate) fn evaluate_selector(
 ) -> Option<[f64; 3]> {
     if SCOPE.with(|s| s.borrow().is_none()) {
         return None;
+    }
+    if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled())
+        && let Some(v) = eval_fast_selector(f, cx, e, index, total, selector_value)
+    {
+        return Some(v);
     }
     let func = match compile(ctx, &e.source) {
         Ok(f) => f,
@@ -504,6 +539,40 @@ pub(crate) fn evaluate_selector(
     }
 }
 
+/// [`evaluate_selector`] through the fast path: no stack entry, as the JS
+/// path; `random` seeded per text unit.
+fn eval_fast_selector(
+    f: &fast::Fast,
+    cx: &Cx<'_, '_>,
+    e: &ExprProp,
+    index: usize,
+    total: usize,
+    selector_value: [f64; 3],
+) -> Option<[f64; 3]> {
+    let comp = scope_comp(cx.comp)?;
+    let layer = comp.layers.get(cx.layer)?;
+    let env = FastEnv {
+        cx,
+        e,
+        layer,
+        tick: comp.frame_rate.frame_duration().as_seconds() / 1024.0,
+        flat: false,
+        seed: e.seed,
+        selector: Some(((index + 1) as f64, total as f64, selector_value)),
+        rng: fast::hash(e.seed, index as u32),
+    };
+    let c = match f.eval(&env)?.0 {
+        fast::Out::Nums(c) => c,
+        fast::Out::Bool(b) => smallvec::smallvec![f64::from(u8::from(b))],
+        fast::Out::Str(_) => return None,
+    };
+    if c.is_empty() || c.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
+    Some([at(0), at(1), at(2)])
+}
+
 /// `v` clamped to the property's range (Opacity), as after interpolation.
 fn clamped(e: &ExprProp, v: Value) -> Value {
     match (v, e.clamp) {
@@ -512,19 +581,32 @@ fn clamped(e: &ExprProp, v: Value) -> Value {
     }
 }
 
+thread_local! {
+    /// Off: every expression runs in JavaScript ([`set_compiled_expressions`]).
+    static COMPILED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
 #[cfg(test)]
 thread_local! {
-    /// Tests compare the fast path with JavaScript by turning it off.
-    pub(crate) static NO_FAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Evaluations the fast path finished.
     pub(crate) static FAST_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Runs the expressions this thread evaluates compiled (the default) or all
+/// in JavaScript, which tests compare the compiled path with.
+#[doc(hidden)]
+pub fn set_compiled_expressions(on: bool) {
+    COMPILED.with(|c| c.set(on));
+}
+
+/// Whether `source` compiles to the Rust path.
+#[doc(hidden)]
+pub fn expression_compiles(source: &str) -> bool {
+    fast::Fast::compile(source).is_some()
+}
+
 fn fast_enabled() -> bool {
-    #[cfg(test)]
-    return !NO_FAST.with(std::cell::Cell::get);
-    #[cfg(not(test))]
-    true
+    COMPILED.with(std::cell::Cell::get)
 }
 
 /// What the fast path reads: the property's own pre-expression value, keys
@@ -539,17 +621,21 @@ struct FastEnv<'a, 'b, 'js> {
     /// A 2D layer's Position, Anchor Point or Scale: two components in JS.
     flat: bool,
     seed: u32,
+    /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
+    selector: Option<(f64, f64, [f64; 3])>,
+    /// What `random` is seeded from.
+    rng: u32,
 }
 
 impl FastEnv<'_, '_, '_> {
-    fn sample(&self, ct: Time) -> Vec<f64> {
+    fn sample(&self, ct: Time) -> fast::Nums {
         self.note(Some(ct));
         let cx = Cx {
             ct,
             lt: self.layer.timing.layer_time(ct),
             ..*self.cx
         };
-        let mut out = components(&self.e.base.sample(&cx));
+        let mut out = nums(&self.e.base.sample(&cx));
         if self.flat {
             out.truncate(2);
         }
@@ -571,7 +657,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         self.cx.ct.as_seconds()
     }
 
-    fn pre(&self, t: f64) -> Vec<f64> {
+    fn pre(&self, t: f64) -> fast::Nums {
         self.sample(Time::from_seconds(self.grid(t)))
     }
 
@@ -582,12 +668,18 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         (a.min(b), a.max(b))
     }
 
-    fn keys(&self) -> Vec<(f64, Vec<f64>)> {
+    fn keys(&self) -> Vec<(f64, fast::Nums)> {
         self.note(None);
         self.e.base.curve().map_or_else(Vec::new, |c| {
             let mut keys: Vec<_> = c
                 .keys()
-                .map(|(t, v)| (self.layer.timing.comp_time(t).as_seconds(), components(v)))
+                .map(|(t, v)| {
+                    let mut v = nums(v);
+                    if self.flat {
+                        v.truncate(2);
+                    }
+                    (self.layer.timing.comp_time(t).as_seconds(), v)
+                })
                 .collect();
             if self.layer.timing.stretch < 0.0 {
                 keys.reverse();
@@ -596,7 +688,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         })
     }
 
-    fn pre_velocity(&self, t: f64) -> Vec<f64> {
+    fn pre_velocity(&self, t: f64) -> fast::Nums {
         let q = self.grid(t);
         let (t0, t1) = (Time::from_seconds(q), Time::from_seconds(q + self.tick));
         let (a, b) = (self.sample(t0), self.sample(t1));
@@ -607,10 +699,237 @@ impl fast::Env for FastEnv<'_, '_, '_> {
     fn seed(&self) -> u32 {
         self.seed
     }
+
+    fn here(&self) -> (usize, usize) {
+        (self.cx.comp, self.cx.layer)
+    }
+
+    fn layer_index(&self, comp: usize, which: fast::Which<'_>) -> Option<usize> {
+        let comp = scope_comp(comp)?;
+        match which {
+            fast::Which::Index(i) => (i <= comp.layers.len()).then(|| i - 1),
+            fast::Which::Name(name) => comp.layer_named(name),
+        }
+    }
+
+    fn layer_name(&self, comp: usize, layer: usize) -> Option<Arc<str>> {
+        let comp = scope_comp(comp)?;
+        let layer = comp.layers.get(layer)?;
+        note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Prim, None));
+        if let crate::eval::CompiledSource::Asset(p, _)
+        | crate::eval::CompiledSource::Comp { path: p, .. } = &layer.source
+        {
+            note_read(|| ExprRead::prim(p.clone(), ReadKind::Prim, None));
+        }
+        Some(layer.name.clone())
+    }
+
+    fn layer_facts(&self, c: usize, layer: usize) -> Option<fast::LayerFacts> {
+        // The same reads as its name (`layerInfo`).
+        self.layer_name(c, layer)?;
+        let comp = scope_comp(c)?;
+        let l = comp.layers.get(layer)?;
+        let size = match l.kind {
+            bae_model::LayerKind::Camera | bae_model::LayerKind::Light => None,
+            // A null is a 100 × 100 solid in AE.
+            bae_model::LayerKind::Null => Some([100.0, 100.0]),
+            _ => {
+                let (w, h) = l.source_size(&comp);
+                Some([f64::from(w), f64::from(h)])
+            }
+        };
+        Some(fast::LayerFacts {
+            in_point: l.timing.in_point.as_seconds(),
+            out_point: l.timing.out_point.as_seconds(),
+            start_time: l.timing.start_time.as_seconds(),
+            size,
+        })
+    }
+
+    fn comp_facts(&self, comp: usize) -> Option<fast::CompFacts> {
+        let comp = scope_comp(comp)?;
+        note_read(|| ExprRead::prim(comp.path.clone(), ReadKind::Prim, None));
+        Some(fast::CompFacts {
+            width: f64::from(comp.width),
+            height: f64::from(comp.height),
+            duration: comp.duration.as_seconds(),
+            frame_duration: comp.frame_rate.frame_duration().as_seconds(),
+            num_layers: comp.layers.len(),
+            pixel_aspect: comp.pixel_aspect,
+        })
+    }
+
+    fn effect(
+        &self,
+        comp: usize,
+        layer: usize,
+        which: fast::Which<'_>,
+    ) -> Option<(PrimPath, bool)> {
+        let comp = scope_comp(comp)?;
+        let e = find_effect(&comp.layers.get(layer)?.effects, which)?;
+        note_read(|| ExprRead::attr(e.path.clone(), "enabled", None));
+        Some((e.path.clone(), e.match_name == "ADBE Layer Control"))
+    }
+
+    fn param(
+        &self,
+        comp: usize,
+        layer: usize,
+        effect: &PrimPath,
+        which: fast::Which<'_>,
+    ) -> Option<fast::Attr> {
+        let comp = scope_comp(comp)?;
+        let e = comp
+            .layers
+            .get(layer)?
+            .effects
+            .iter()
+            .find(|e| e.path == *effect)?;
+        param_attr(e, which).map(|a| fast::Attr::Shared(Arc::from(a)))
+    }
+
+    fn seed_of(&self, p: &fast::PropRef) -> u32 {
+        scope_comp(p.comp)
+            .and_then(|comp| {
+                let layer = comp.layers.get(p.layer)?;
+                Some(seed_prefix(own(p.prim_str(), layer), p.attr.as_str()))
+            })
+            .unwrap_or_default()
+    }
+
+    fn content(
+        &self,
+        comp: usize,
+        layer: usize,
+        parent: Option<&PrimPath>,
+        which: fast::Which<'_>,
+    ) -> Option<fast::ShapeItem> {
+        let comp = scope_comp(comp)?;
+        let parent = parent.map_or("", PrimPath::as_str);
+        let (item, _) = find_content(comp.layers.get(layer)?, parent, which)?;
+        Some(fast::ShapeItem {
+            path: item.path.clone(),
+            kind: item
+                .prim_type
+                .as_ref()
+                .map_or("", |t| t.as_str())
+                .to_owned(),
+            operator: item.static_str("operator").unwrap_or("").to_owned(),
+            name: Arc::from(content_name(item)),
+        })
+    }
+
+    fn xform(&self, c: usize, layer: usize, t: f64, kind: u8, p: &[f64]) -> Option<fast::Nums> {
+        let comp = scope_comp(c)?;
+        if layer >= comp.layers.len() {
+            return None;
+        }
+        layer_xform(self.cx.js, &comp, c, layer, t, i32::from(kind), p).map(fast::Nums::from_vec)
+    }
+
+    fn own_animated(&self) -> bool {
+        self.e.base.curve().is_some()
+    }
+
+    fn pre_text(&self, t: f64) -> Option<String> {
+        let ct = Time::from_seconds(self.grid(t));
+        self.note(Some(ct));
+        let cx = Cx {
+            ct,
+            lt: self.layer.timing.layer_time(ct),
+            ..*self.cx
+        };
+        match self.e.base.sample(&cx) {
+            Value::TextDocument(doc) => Some(doc.text),
+            _ => None,
+        }
+    }
+
+    fn text(&self, p: &fast::PropRef, t: f64) -> Option<(String, bool)> {
+        let comp = scope_comp(p.comp)?;
+        comp.layers.get(p.layer)?;
+        let (prim, attr) = (p.prim_str(), p.attr.as_str());
+        match read_prop_settled(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)? {
+            (Value::TextDocument(doc), settled) => Some((doc.text, settled)),
+            _ => None,
+        }
+    }
+
+    fn selector(&self) -> Option<(f64, f64, [f64; 3])> {
+        self.selector
+    }
+
+    fn animator(
+        &self,
+        comp: usize,
+        layer: usize,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let (a, index) = find_animator(comp.layers.get(layer)?, which)?;
+        note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: a.path.clone(),
+            name: Arc::from(content_name(a)),
+            index,
+            attrs: a.attrs.iter().map(|(n, _)| n.clone()).collect(),
+            kind: String::new(),
+        })
+    }
+
+    fn selector_of(
+        &self,
+        comp: usize,
+        layer: usize,
+        animator: &PrimPath,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let a = comp
+            .layers
+            .get(layer)?
+            .text_animators
+            .iter()
+            .find(|a| a.path == *animator)?;
+        let (sel, index) = find_named(&a.children, which)?;
+        note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: sel.path.clone(),
+            name: Arc::from(content_name(sel)),
+            index,
+            attrs: Vec::new(),
+            kind: sel
+                .static_str("selector_type")
+                .unwrap_or("range")
+                .to_owned(),
+        })
+    }
+
+    fn rng_seed(&self) -> u32 {
+        self.rng
+    }
+
+    fn prop(&self, p: &fast::PropRef, t: f64) -> Option<(fast::Nums, bool)> {
+        let comp = scope_comp(p.comp)?;
+        let layer = comp.layers.get(p.layer)?;
+        let (prim, attr) = (p.prim_str(), p.attr.as_str());
+        let (v, settled) =
+            read_prop_settled(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)?;
+        match v {
+            Value::Bezier(_) | Value::TextDocument(_) | Value::String(_) => None,
+            v => {
+                let mut out = nums(&v);
+                if flat(layer, own(prim, layer), attr) {
+                    out.truncate(2);
+                }
+                Some((out, settled))
+            }
+        }
+    }
 }
 
 /// `e` through the fast path, or `None` when JS has to evaluate it.
-fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Option<Value> {
+fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Option<(Value, bool)> {
     let comp = scope_comp(cx.comp)?;
     let layer = comp.layers.get(cx.layer)?;
     let env = FastEnv {
@@ -622,26 +941,63 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
             && e.prim == layer.path
             && matches!(&*e.attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE),
         seed: e.seed,
+        selector: None,
+        rng: e.seed,
     };
-    let comps = f.eval(&env)?;
+    let (out, steady) = f.eval(&env)?;
+    // A result on text, a string elsewhere: as `to_value` takes them.
+    let comps = match (out, pre) {
+        (fast::Out::Str(s), Value::TextDocument(doc)) => {
+            let mut doc = doc.clone();
+            doc.set_text(&s);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Str(s), Value::String(_)) => {
+            return Some((Value::String(s.to_string()), steady));
+        }
+        (fast::Out::Str(s), Value::Float(_)) => {
+            let x = s.trim().parse::<f64>().ok()?;
+            return Some((Value::Float(x), steady));
+        }
+        (fast::Out::Str(_), _) => return None,
+        (out, Value::TextDocument(doc)) => {
+            let text = match out {
+                fast::Out::Bool(b) => b.to_string(),
+                fast::Out::Nums(n) => n
+                    .iter()
+                    .map(|x| fast::number_to_string(*x))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                fast::Out::Str(s) => s.to_string(),
+            };
+            let mut doc = doc.clone();
+            doc.set_text(&text);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Bool(b), _) => smallvec::smallvec![f64::from(u8::from(b))],
+        (fast::Out::Nums(n), _) => n,
+    };
     // Errors (non-finite results) are reported by the JS path.
     if comps.iter().any(|v| !v.is_finite()) {
         return None;
     }
     let pick = |i: usize, fallback: f64| comps.get(i).copied().unwrap_or(fallback);
-    Some(match pre {
-        Value::Float(_) => Value::Float(pick(0, 0.0)),
-        Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
-        Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
-        Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
-        Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
-        Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
-        Value::Color(t) => {
-            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
-        }
-        Value::FloatList(_) => Value::FloatList(comps),
-        _ => return None,
-    })
+    Some((
+        match pre {
+            Value::Float(_) => Value::Float(pick(0, 0.0)),
+            Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
+            Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
+            Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
+            Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
+            Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
+            Value::Color(t) => {
+                Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
+            }
+            Value::FloatList(_) => Value::FloatList(comps.to_vec()),
+            _ => return None,
+        },
+        steady,
+    ))
 }
 
 fn is_deferred() -> bool {
@@ -757,6 +1113,11 @@ fn compile<'js>(ctx: &Ctx<'js>, source: &Arc<str>) -> Result<Function<'js>, Stri
         }
     };
     fns.get(id as usize).map_err(|e| e.to_string())
+}
+
+/// Whether `name` is one of AE's names an expression reads ([`LOCALS`]).
+pub(crate) fn is_ae_name(name: &str) -> bool {
+    LOCALS.iter().any(|(n, _)| *n == name)
 }
 
 /// AE names that become function-local variables when an expression uses them.
@@ -1621,11 +1982,7 @@ fn text_style<'js>(
 
 fn js_display(v: &rquickjs::Value<'_>) -> String {
     if let Some(n) = v.as_number() {
-        let mut s = format!("{n}");
-        if s.ends_with(".0") {
-            s.truncate(s.len() - 2);
-        }
-        return s;
+        return fast::number_to_string(n);
     }
     if let Some(b) = v.as_bool() {
         return b.to_string();
@@ -1638,6 +1995,21 @@ fn js_display(v: &rquickjs::Value<'_>) -> String {
             .join(",");
     }
     String::new()
+}
+
+/// [`components`] inline.
+fn nums(v: &Value) -> fast::Nums {
+    match v {
+        Value::Float(x) => smallvec::smallvec![*x],
+        Value::Int(x) => smallvec::smallvec![*x as f64],
+        Value::Bool(b) => smallvec::smallvec![f64::from(u8::from(*b))],
+        Value::Time(t) => smallvec::smallvec![t.as_seconds()],
+        Value::Vec2(x) => fast::Nums::from_slice(x),
+        Value::Vec3(x) => fast::Nums::from_slice(x),
+        Value::Color(x) => fast::Nums::from_slice(x),
+        Value::FloatList(x) => fast::Nums::from_slice(x),
+        _ => smallvec::smallvec![num(v)],
+    }
 }
 
 fn components(v: &Value) -> Vec<f64> {
@@ -1772,17 +2144,318 @@ fn property_value<'js>(
     match value {
         Value::Bezier(p) => path_to_js(ctx, p)?.into_js(ctx),
         Value::TextDocument(doc) => doc.text.as_str().into_js(ctx),
-        _ => {
-            let mut out = components(value);
-            if !layer.switches.three_d
-                && prim == layer.path.as_str()
-                && matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
-            {
-                out.truncate(2);
-            }
-            out.into_js(ctx)
-        }
+        _ => js_components(layer, prim, attr, value).into_js(ctx),
     }
+}
+
+/// A number or vector property as JS sees it: a 2D layer's Position,
+/// Anchor Point and Scale have two components.
+fn js_components(
+    layer: &crate::eval::CompiledLayer,
+    prim: &str,
+    attr: &str,
+    value: &Value,
+) -> Vec<f64> {
+    let mut out = components(value);
+    if flat(layer, prim, attr) {
+        out.truncate(2);
+    }
+    out
+}
+
+/// A 2D layer's Position, Anchor Point and Scale (its own and its text
+/// animators') have two components in JS.
+fn flat(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) -> bool {
+    !layer.switches.three_d
+        && if prim == layer.path.as_str() {
+            matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
+        } else {
+            matches!(
+                attr,
+                "animator:position" | "animator:anchor_point" | "animator:scale"
+            )
+        }
+}
+
+/// Property `attr` of `prim` (empty: the layer) of layer `li` at comp time
+/// `t`, on AE's valueAtTime grid of 1/1024 frame; `pre`: before its
+/// expression. Notes the read and the dependency; `None` when the property
+/// does not exist.
+#[allow(clippy::too_many_arguments)]
+fn read_prop(
+    js: Option<&Ctx<'_>>,
+    comp: &CompiledComp,
+    c: usize,
+    li: usize,
+    prim: &str,
+    attr: &str,
+    t: f64,
+    pre: bool,
+) -> Option<Value> {
+    read_prop_settled(js, comp, c, li, prim, attr, t, pre).map(|(v, _)| v)
+}
+
+/// [`read_prop`], and whether the value is the same at every time (static,
+/// or an expression found settled).
+#[allow(clippy::too_many_arguments)]
+fn read_prop_settled(
+    js: Option<&Ctx<'_>>,
+    comp: &CompiledComp,
+    c: usize,
+    li: usize,
+    prim: &str,
+    attr: &str,
+    t: f64,
+    pre: bool,
+) -> Option<(Value, bool)> {
+    let layer = &comp.layers[li];
+    let prop = layer.find_prop(own(prim, layer), attr)?;
+    note_dependency(c, li);
+    let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
+    let ct = Time::from_seconds((t / tick).round() * tick);
+    note_read(|| ExprRead::attr(prim_path(prim, layer), attr, Some(ct)));
+    let cx = Cx {
+        comp: c,
+        layer: li,
+        ct,
+        lt: layer.timing.layer_time(ct),
+        js,
+    };
+    let v = match if pre {
+        prop.sample_pre(&cx)
+    } else {
+        prop.sample(&cx)
+    } {
+        Value::Enum(s) => menu_number(layer, prim, attr, &s).map_or(Value::Enum(s), Value::Float),
+        v => v,
+    };
+    let settled = match prop {
+        crate::eval::Prop::Static(_) => true,
+        crate::eval::Prop::Curve(_) => false,
+        crate::eval::Prop::Expr(e) if pre => e.base.curve().is_none(),
+        crate::eval::Prop::Expr(e) => settled(comp, e).is_some(),
+    };
+    Some((v, settled))
+}
+
+/// The value of `e` at every time, when an evaluation found it reads
+/// nothing changing with time.
+fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
+    e.settled.get(comp.epoch)
+}
+
+/// A text selector's menu (Units, Based On, Mode, Shape) as AE numbers it:
+/// 1-based, in the order of the schema's choices.
+fn menu_number(
+    layer: &crate::eval::CompiledLayer,
+    prim: &str,
+    attr: &str,
+    token: &str,
+) -> Option<f64> {
+    let selector = layer
+        .text_animators
+        .iter()
+        .find_map(|a| a.find_prim(prim))?;
+    if selector.prim_type.as_ref() != Some(&bae_model::PrimType::TEXT_SELECTOR) {
+        return None;
+    }
+    let def = bae_model::schema::attr_def(&bae_model::PrimType::TEXT_SELECTOR, attr)?;
+    Some((def.options.iter().position(|o| *o == token)? + 1) as f64)
+}
+
+/// A text layer's animator by name or 1-based index, and its index.
+fn find_animator<'a>(
+    layer: &'a crate::eval::CompiledLayer,
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    find_named(&layer.text_animators, which)
+}
+
+/// An item of `items` by its name or 1-based index, and its index.
+fn find_named<'a>(
+    items: &'a [crate::eval::CompiledPrim],
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    let index = match which {
+        fast::Which::Index(i) => i.wrapping_sub(1),
+        fast::Which::Name(name) => items.iter().position(|p| content_name(p) == name)?,
+    };
+    Some((items.get(index)?, index + 1))
+}
+
+/// An effect by its name (else its match name) or 1-based index (AE).
+fn find_effect<'a>(
+    effects: &'a [crate::eval::CompiledEffect],
+    which: fast::Which<'_>,
+) -> Option<&'a crate::eval::CompiledEffect> {
+    match which {
+        fast::Which::Index(i) => effects.get(i.wrapping_sub(1)),
+        fast::Which::Name(name) => effects
+            .iter()
+            .find(|e| e.name == name)
+            .or_else(|| effects.iter().find(|e| e.match_name == name)),
+    }
+}
+
+/// The attribute of an effect's parameter by name, match name or index.
+fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<String> {
+    let id = match which {
+        fast::Which::Index(i) => format!("{i:04}"),
+        // The model stores parameter IDs only: names come from the
+        // expression controls and the effect definitions; matchName
+        // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
+        fast::Which::Name(s) => {
+            if control_param_name(&e.match_name, s) {
+                "0001".into()
+            } else if let Some(id) =
+                crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, s))
+            {
+                format!("{id:04}")
+            } else {
+                s.rsplit('-').next().unwrap_or(s).to_owned()
+            }
+        }
+    };
+    if e.match_name == "ADBE Layer Control" && id == "0001" {
+        return Some("param:0001".to_owned());
+    }
+    e.params
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(i, _)| format!("param:{i}"))
+}
+
+/// An item of the layer's Contents (`parent` empty) or of a group's
+/// Contents, by name or 1-based index, and its index.
+fn find_content<'a>(
+    layer: &'a crate::eval::CompiledLayer,
+    parent: &str,
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    let items: &[crate::eval::CompiledPrim] = if parent.is_empty() {
+        &layer.contents
+    } else {
+        layer
+            .contents
+            .iter()
+            .find_map(|p| p.find_prim(parent))
+            .and_then(|g| g.children.iter().find(|c| c.path.name() == "contents"))
+            .map_or(&[], |f| f.children.as_slice())
+    };
+    let index = match which {
+        fast::Which::Index(i) => i.wrapping_sub(1),
+        fast::Which::Name(name) => items.iter().position(|p| content_name(p) == name)?,
+    };
+    Some((items.get(index)?, index + 1))
+}
+
+fn content_name(p: &crate::eval::CompiledPrim) -> String {
+    p.static_str("name").unwrap_or(p.path.name()).to_owned()
+}
+
+/// A layer, effect or parameter named or numbered in a JS call.
+fn which_of(v: &rquickjs::Value<'_>, name: &mut String) -> Option<usize> {
+    if let Some(n) = v.as_number() {
+        return Some(n as usize);
+    }
+    *name = v
+        .as_string()
+        .and_then(|s| s.to_string().ok())
+        .unwrap_or_default();
+    None
+}
+
+/// `__h.xform`: point or vector `p` of layer `li` through conversion `kind`
+/// (0 toComp, 1 fromComp, 2 toCompVec, 3 fromCompVec, 4–7 the world ones,
+/// 8 fromCompToSurface) at comp time `t`; `None` unless `p` is 2D or 3D.
+#[allow(clippy::too_many_arguments)]
+fn layer_xform(
+    js: Option<&Ctx<'_>>,
+    comp: &CompiledComp,
+    c: usize,
+    li: usize,
+    t: f64,
+    kind: i32,
+    p: &[f64],
+) -> Option<Vec<f64>> {
+    note_dependency(c, li);
+    let ct = Time::from_seconds(t);
+    if !(2..=3).contains(&p.len()) {
+        return None;
+    }
+    let three_d = comp.layers[li].switches.three_d;
+    let m = comp.world_at(li, ct, c, js);
+    let v = glam::DVec3::new(
+        p.first().copied().unwrap_or(0.0),
+        p.get(1).copied().unwrap_or(0.0),
+        p.get(2).copied().unwrap_or(0.0),
+    );
+    let r = match kind {
+        // fromCompToSurface: the comp point seen through the active
+        // camera, where its ray meets the layer's plane (2D layers:
+        // fromComp).
+        8 if three_d => {
+            let (view, zoom) = comp.camera_at(ct, c, js);
+            let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
+            let to_world = view.inverse();
+            let origin = to_world.transform_point3(glam::DVec3::ZERO);
+            let dir = to_world.transform_vector3(glam::DVec3::new(v.x - cx, v.y - cy, zoom));
+            let inv = m.inverse();
+            let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
+            if d.z.abs() < 1e-12 {
+                glam::DVec3::new(o.x, o.y, 0.0)
+            } else {
+                let s = -o.z / d.z;
+                glam::DVec3::new(o.x + s * d.x, o.y + s * d.y, 0.0)
+            }
+        }
+        8 => m.inverse().transform_point3(v),
+        // toComp of a 3D layer is in the comp's view: through the active
+        // camera (AE 26: matches the default camera's projection exactly).
+        0 if three_d => {
+            let w = m.transform_point3(v);
+            let (view, zoom) = comp.camera_at(ct, c, js);
+            let pc = view.transform_point3(w);
+            let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
+            // AE's third component is zoom · (1 − 1 / depth); a point
+            // in the camera's plane is [0, 0, −1] (AE 26).
+            if pc.z.abs() < 1e-12 {
+                glam::DVec3::new(0.0, 0.0, -1.0)
+            } else {
+                glam::DVec3::new(
+                    cx + pc.x * zoom / pc.z,
+                    cy + pc.y * zoom / pc.z,
+                    zoom - zoom / pc.z,
+                )
+            }
+        }
+        1 if three_d => {
+            let (view, zoom) = comp.camera_at(ct, c, js);
+            // The inverse of toComp's third component,
+            // zoom · (1 − 1 / depth); a 2D point is at z 0, one
+            // pixel in front of the camera (AE 26).
+            let depth = zoom / (zoom - p.get(2).copied().unwrap_or(0.0));
+            let camera_point = glam::DVec3::new(
+                (v.x - f64::from(comp.width) / 2.0) * depth / zoom,
+                (v.y - f64::from(comp.height) / 2.0) * depth / zoom,
+                depth,
+            );
+            (view * m).inverse().transform_point3(camera_point)
+        }
+        // Vectors transform as normals do (AE 26: toCompVec of a
+        // layer scaled 50% doubles the vector): the inverse
+        // transpose, and its inverse, the transpose.
+        2 | 3 if three_d => {
+            let (view, _) = comp.camera_at(ct, c, js);
+            normal_xform(view * m, kind == 2, v)
+        }
+        0 | 4 => m.transform_point3(v),
+        1 | 5 => m.inverse().transform_point3(v),
+        _ => normal_xform(m, matches!(kind, 2 | 6), v),
+    };
+    // A 2D layer answers in 2D whatever it was given (AE 26).
+    let dimensions = if three_d && kind != 8 { 3 } else { 2 };
+    Some(r.to_array()[..dimensions].to_vec())
 }
 
 fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
@@ -1795,27 +2468,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             |ctx: Ctx<'js>, c: i32, l: i32, prim: String, attr: String, t: f64, pre: bool| {
                 let comp = comp_or_throw(&ctx, c)?;
                 let li = layer_or_throw(&ctx, &comp, l)?;
-                let layer = &comp.layers[li];
-                let Some(prop) = layer.find_prop(own(&prim, layer), &attr) else {
+                let Some(v) = read_prop(Some(&ctx), &comp, c as usize, li, &prim, &attr, t, pre)
+                else {
                     return throw(&ctx, &format!("property {attr} does not exist"));
                 };
-                note_dependency(c as usize, li);
-                // AE's valueAtTime works on a grid of 1/1024 frame.
-                let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
-                let ct = Time::from_seconds((t / tick).round() * tick);
-                note_read(|| ExprRead::attr(prim_path(&prim, layer), &attr, Some(ct)));
-                let cx = Cx {
-                    comp: c as usize,
-                    layer: li,
-                    ct,
-                    lt: layer.timing.layer_time(ct),
-                    js: Some(&ctx),
-                };
-                let v = if pre {
-                    prop.sample_pre(&cx)
-                } else {
-                    prop.sample(&cx)
-                };
+                let layer = &comp.layers[li];
                 property_value(&ctx, layer, own(&prim, layer), &attr, &v)
             },
         )?,
@@ -1850,6 +2507,68 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
         )?,
     )?;
 
+    // Text animators and selectors: `text.animator(…)`, `.selector(…)`.
+    h.set(
+        "textAnimator",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((a, index)) = find_animator(&comp.layers[li], which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", a.path.as_str())?;
+                o.set("name", content_name(a))?;
+                o.set("index", index)?;
+                // The properties added to it (AE: no others).
+                let attrs: Vec<&str> = a.attrs.iter().map(|(n, _)| n.as_str()).collect();
+                o.set("attrs", attrs)?;
+                Ok(Some(o))
+            },
+        )?,
+    )?;
+
+    h.set(
+        "textSelector",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, animator: String, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let Some(a) = comp.layers[li]
+                    .text_animators
+                    .iter()
+                    .find(|a| a.path.as_str() == animator)
+                else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((sel, index)) = find_named(&a.children, which) else {
+                    return Ok(None);
+                };
+                note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", sel.path.as_str())?;
+                o.set("name", content_name(sel))?;
+                o.set("index", index)?;
+                o.set("type", sel.static_str("selector_type").unwrap_or("range"))?;
+                Ok(Some(o))
+            },
+        )?,
+    )?;
+
     h.set(
         "content",
         Function::new(
@@ -1857,42 +2576,20 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             |ctx: Ctx<'js>, c: i32, l: i32, parent: String, which: rquickjs::Value<'js>| {
                 let comp = comp_or_throw(&ctx, c)?;
                 let li = layer_or_throw(&ctx, &comp, l)?;
-                let layer = &comp.layers[li];
-                // The items of the layer's Contents, or of a group's Contents.
-                let items: &[crate::eval::CompiledPrim] = if parent.is_empty() {
-                    &layer.contents
-                } else {
-                    layer
-                        .contents
-                        .iter()
-                        .find_map(|p| p.find_prim(&parent))
-                        .and_then(|g| g.children.iter().find(|c| c.path.name() == "contents"))
-                        .map_or(&[], |f| f.children.as_slice())
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
                 };
-                let name_of = |p: &crate::eval::CompiledPrim| {
-                    p.static_str("name").unwrap_or(p.path.name()).to_owned()
-                };
-                let found = if let Some(n) = which.as_number() {
-                    items.get((n as usize).wrapping_sub(1))
-                } else {
-                    let name = which
-                        .as_string()
-                        .and_then(|s| s.to_string().ok())
-                        .unwrap_or_default();
-                    items.iter().find(|p| name_of(p) == name)
-                };
-                let Some(item) = found else {
+                let Some((item, index)) = find_content(&comp.layers[li], &parent, which) else {
                     return Ok::<_, rquickjs::Error>(None);
                 };
                 let o = Object::new(ctx.clone())?;
-                o.set(
-                    "index",
-                    items.iter().position(|p| p.path == item.path).unwrap() + 1,
-                )?;
+                o.set("index", index)?;
                 o.set("path", item.path.as_str())?;
                 o.set("type", item.prim_type.as_ref().map_or("", |t| t.as_str()))?;
                 o.set("op", item.static_str("operator").unwrap_or(""))?;
-                o.set("name", name_of(item))?;
+                o.set("name", content_name(item))?;
                 Ok(Some(o))
             },
         )?,
@@ -2160,12 +2857,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                     .as_string()
                     .and_then(|s| s.to_string().ok())
                     .unwrap_or_default();
-                Ok::<_, rquickjs::Error>(
-                    comp.layers
-                        .iter()
-                        .position(|l| *l.name == *name)
-                        .map_or(-1, |i| i as i32),
-                )
+                Ok::<_, rquickjs::Error>(comp.layer_named(&name).map_or(-1, |i| i as i32))
             },
         )?,
     )?;
@@ -2263,17 +2955,10 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 let comp = comp_or_throw(&ctx, c)?;
                 let li = layer_or_throw(&ctx, &comp, l)?;
                 let effects = &comp.layers[li].effects;
-                let found = if let Some(n) = which.as_number() {
-                    effects.get((n as usize).wrapping_sub(1))
-                } else {
-                    let name = which
-                        .as_string()
-                        .and_then(|s| s.to_string().ok())
-                        .unwrap_or_default();
-                    effects
-                        .iter()
-                        .find(|e| e.name == name)
-                        .or_else(|| effects.iter().find(|e| e.match_name == name))
+                let mut name = String::new();
+                let found = match which_of(&which, &mut name) {
+                    Some(i) => find_effect(effects, fast::Which::Index(i)),
+                    None => find_effect(effects, fast::Which::Name(&name)),
                 };
                 let Some(e) = found else {
                     return Ok::<_, rquickjs::Error>(None);
@@ -2316,35 +3001,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 else {
                     return Ok::<_, rquickjs::Error>(None);
                 };
-                let id = if let Some(n) = which.as_number() {
-                    format!("{:04}", n as i64)
-                } else {
-                    let s = which
-                        .as_string()
-                        .and_then(|s| s.to_string().ok())
-                        .unwrap_or_default();
-                    // The model stores parameter IDs only: names come from the
-                    // expression controls and the effect definitions; matchName
-                    // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
-                    if control_param_name(&e.match_name, &s) {
-                        "0001".into()
-                    } else if let Some(id) =
-                        crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, &s))
-                    {
-                        format!("{id:04}")
-                    } else {
-                        s.rsplit('-').next().unwrap_or(&s).to_owned()
-                    }
-                };
-                if e.match_name == "ADBE Layer Control" && id == "0001" {
-                    return Ok::<_, rquickjs::Error>(Some("param:0001".to_owned()));
-                }
-                Ok::<_, rquickjs::Error>(
-                    e.params
-                        .iter()
-                        .find(|(i, _)| *i == id)
-                        .map(|(i, _)| format!("param:{i}")),
-                )
+                let mut name = String::new();
+                Ok::<_, rquickjs::Error>(match which_of(&which, &mut name) {
+                    Some(i) => param_attr(e, fast::Which::Index(i)),
+                    None => param_attr(e, fast::Which::Name(&name)),
+                })
             },
         )?,
     )?;
@@ -2461,88 +3122,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             |ctx: Ctx<'js>, c: i32, l: i32, t: f64, kind: i32, p: Vec<f64>| {
                 let comp = comp_or_throw(&ctx, c)?;
                 let li = layer_or_throw(&ctx, &comp, l)?;
-                note_dependency(c as usize, li);
-                let ct = Time::from_seconds(t);
-                if !(2..=3).contains(&p.len()) {
-                    return throw(
+                match layer_xform(Some(&ctx), &comp, c as usize, li, t, kind, &p) {
+                    Some(r) => Ok::<_, rquickjs::Error>(r),
+                    None => throw(
                         &ctx,
                         "Layer-space transforms require a 2D or 3D point or vector",
-                    );
+                    ),
                 }
-                let three_d = comp.layers[li].switches.three_d;
-                let m = comp.world_at(li, ct, c as usize, Some(&ctx));
-                let v = glam::DVec3::new(
-                    p.first().copied().unwrap_or(0.0),
-                    p.get(1).copied().unwrap_or(0.0),
-                    p.get(2).copied().unwrap_or(0.0),
-                );
-                let r = match kind {
-                    // fromCompToSurface: the comp point seen through the active
-                    // camera, where its ray meets the layer's plane (2D layers:
-                    // fromComp).
-                    8 if three_d => {
-                        let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
-                        let to_world = view.inverse();
-                        let origin = to_world.transform_point3(glam::DVec3::ZERO);
-                        let dir =
-                            to_world.transform_vector3(glam::DVec3::new(v.x - cx, v.y - cy, zoom));
-                        let inv = m.inverse();
-                        let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
-                        if d.z.abs() < 1e-12 {
-                            glam::DVec3::new(o.x, o.y, 0.0)
-                        } else {
-                            let s = -o.z / d.z;
-                            glam::DVec3::new(o.x + s * d.x, o.y + s * d.y, 0.0)
-                        }
-                    }
-                    8 => m.inverse().transform_point3(v),
-                    // toComp of a 3D layer is in the comp's view: through the active
-                    // camera (AE 26: matches the default camera's projection exactly).
-                    0 if three_d => {
-                        let w = m.transform_point3(v);
-                        let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        let pc = view.transform_point3(w);
-                        let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
-                        // AE's third component is zoom · (1 − 1 / depth); a point
-                        // in the camera's plane is [0, 0, −1] (AE 26).
-                        if pc.z.abs() < 1e-12 {
-                            glam::DVec3::new(0.0, 0.0, -1.0)
-                        } else {
-                            glam::DVec3::new(
-                                cx + pc.x * zoom / pc.z,
-                                cy + pc.y * zoom / pc.z,
-                                zoom - zoom / pc.z,
-                            )
-                        }
-                    }
-                    1 if three_d => {
-                        let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        // The inverse of toComp's third component,
-                        // zoom · (1 − 1 / depth); a 2D point is at z 0, one
-                        // pixel in front of the camera (AE 26).
-                        let depth = zoom / (zoom - p.get(2).copied().unwrap_or(0.0));
-                        let camera_point = glam::DVec3::new(
-                            (v.x - f64::from(comp.width) / 2.0) * depth / zoom,
-                            (v.y - f64::from(comp.height) / 2.0) * depth / zoom,
-                            depth,
-                        );
-                        (view * m).inverse().transform_point3(camera_point)
-                    }
-                    // Vectors transform as normals do (AE 26: toCompVec of a
-                    // layer scaled 50% doubles the vector): the inverse
-                    // transpose, and its inverse, the transpose.
-                    2 | 3 if three_d => {
-                        let (view, _) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        normal_xform(view * m, kind == 2, v)
-                    }
-                    0 | 4 => m.transform_point3(v),
-                    1 | 5 => m.inverse().transform_point3(v),
-                    _ => normal_xform(m, matches!(kind, 2 | 6), v),
-                };
-                // A 2D layer answers in 2D whatever it was given (AE 26).
-                let dimensions = if three_d && kind != 8 { 3 } else { 2 };
-                Ok::<_, rquickjs::Error>(r.to_array()[..dimensions].to_vec())
             },
         )?,
     )?;

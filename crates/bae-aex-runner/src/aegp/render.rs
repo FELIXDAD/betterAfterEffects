@@ -556,6 +556,7 @@ type Region = unsafe extern "C" fn(ae::AEGP_FrameReceiptH, *mut ae::A_LRect) -> 
 /// The Render suite from version 4 (AEGP_RenderSuite4) on: version 5 put
 /// the asynchronous render and its cancel after RenderAndCheckoutLayerFrame.
 fn render_table(async_slots: usize) -> [Stub; STUB_SLOTS] {
+    type Stamp = unsafe extern "C" fn(*mut ae::AEGP_TimeStamp) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPRenderSuite),
         &[
@@ -563,6 +564,10 @@ fn render_table(async_slots: usize) -> [Stub; STUB_SLOTS] {
             (2 + async_slots, slot!(checkin, Checkin)),
             (3 + async_slots, slot!(receipt_world, ReceiptWorld)),
             (4 + async_slots, slot!(rendered_region, Region)),
+            (
+                7 + async_slots,
+                slot!(super::script::current_timestamp, Stamp),
+            ),
         ],
     )
 }

@@ -102,6 +102,7 @@ fn info(module: &Module) -> EffectInfo {
         match_name: d.match_name.as_str().to_owned(),
         caps: module.caps(),
         params: module.params(),
+        idle: bae_aex_runner::has_idle_hooks(),
     }
 }
 
@@ -539,6 +540,9 @@ impl State {
                     Err(e) => Reply::Failed(e),
                 }
             }
+            Request::Idle { .. } | Request::ScriptDone { .. } => {
+                Reply::Failed("idle time is served by the runner's loop".into())
+            }
             Request::Forget { instance } => {
                 if let (Some(module), Some(i)) =
                     (self.module.as_ref(), self.instances.remove(&instance))
@@ -594,7 +598,29 @@ fn serve() -> u8 {
                 return 1;
             }
         };
-        let reply = state.handle(request);
+        let reply = match request {
+            // Scripts the idle hooks run go to BAE and back meanwhile.
+            Request::Idle { active_comp, stamp } => {
+                let mut script = |source: &str| -> Result<String, String> {
+                    let ask = Reply::Script {
+                        source: source.to_owned(),
+                    };
+                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
+                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
+                    match serde_json::from_slice::<Request>(&bytes) {
+                        Ok(Request::ScriptDone { result, stamp }) => {
+                            bae_aex_runner::set_idle_stamp(stamp);
+                            result
+                        }
+                        Ok(_) => Err("BAE answered a script with another request".into()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                };
+                bae_aex_runner::idle(active_comp, stamp, &mut script);
+                Reply::Done
+            }
+            request => state.handle(request),
+        };
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }

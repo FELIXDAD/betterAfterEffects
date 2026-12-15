@@ -1359,3 +1359,97 @@ fn the_contents_row_add_menu_adds_to_the_selected_group() {
     assert_eq!(inv.params["targets"], json!([group]));
     assert_eq!(inv.params["item"], "fill");
 }
+
+/// AE 26.2: right-click a mask row and the composition menu opens, its
+/// Rename renaming the mask; right-click a shape's path and Layer ▸ Mask and
+/// Shape Path opens (Convert To Bezier Path for a parametric path). Both
+/// select the row.
+#[test]
+fn mask_and_shape_rows_have_ae_right_click_menus() {
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    h.run(
+        "mask.create",
+        json!({"layer": solid, "kind": "rect", "position": [100.0, 50.0], "size": [100.0, 50.0]}),
+    );
+    let mask = h.stage.children(&solid.child("masks").unwrap())[0].clone();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (shape, group) = (path(&out["layer"]), path(&out["group"]));
+    let rect = h.stage.children(&group.child("contents").unwrap())[0].clone();
+    let mut tl = TimelinePanel::default();
+    for id in [
+        solid.to_string(),
+        format!("{solid}#masks"),
+        shape.to_string(),
+        format!("{shape}#contents"),
+        format!("{shape}#{group}"),
+        format!("{shape}#{group}#contents"),
+    ] {
+        tl.expanded.insert(id);
+    }
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let row = |tl: &TimelinePanel, id: &str| {
+        tl.last_groups
+            .iter()
+            .find(|(g, ..)| g == id)
+            .map(|(_, _, name)| *name)
+            .unwrap_or_else(|| panic!("{id} not drawn: {:?}", tl.last_groups))
+    };
+    let find = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|(s, _)| s == text)
+            .map(|(_, r)| r.center())
+    };
+    let right_click = |h: &mut H, tl: &mut TimelinePanel, p: Pos2| {
+        let right = |down| Event::PointerButton {
+            pos: p,
+            button: PointerButton::Secondary,
+            pressed: down,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(
+            tl,
+            vec![Event::PointerMoved(p), right(true)],
+            Modifiers::NONE,
+        );
+        h.frame(tl, vec![right(false)], Modifiers::NONE);
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+    };
+    let mask_id = format!("{solid}#{mask}");
+    let at = row(&tl, &mask_id);
+    right_click(&mut h, &mut tl, at);
+    assert_eq!(
+        h.session().lock().selected_groups,
+        std::slice::from_ref(&mask_id)
+    );
+    let rename = find(&h, bae_ui::tr("Rename")).expect("Rename in the mask's menu");
+    h.click(&mut tl, rename, Modifiers::NONE);
+    assert_eq!(
+        tl.rename_group.as_ref().map(|(g, _)| g.as_str()),
+        Some(mask_id.as_str())
+    );
+    tl.rename_group = None;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let rect_id = format!("{shape}#{rect}");
+    let at = row(&tl, &rect_id);
+    right_click(&mut h, &mut tl, at);
+    assert_eq!(h.session().lock().selected_groups, [rect_id]);
+    let convert = find(&h, bae_ui::tr("Convert To Bezier Path")).expect("the shape menu");
+    let r = h.click(&mut tl, convert, Modifiers::NONE);
+    assert!(
+        r.invocations
+            .iter()
+            .any(|i| i.id == crate::path_menu::CONVERT),
+        "{:?}",
+        r.invocations
+    );
+}
