@@ -19,7 +19,7 @@ use bae_gpu::transfer::{self, MappedReadback, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
-use bae_render::effect::LayerDependency;
+use bae_render::effect::{EffectScene, LayerDependency};
 use bae_render::source::texels_for;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
@@ -442,9 +442,21 @@ impl AexEffect {
         let pool = pool_size(self.frame_bytes(params));
         for t in times {
             let image = Self::before_at(params, t).and_then(|d| ctx.effect_layer(&d).cloned());
-            let sample = params.history.iter().find(|(h, _)| *h == t);
-            let (Some(image), Some((_, sample))) = (image, sample) else {
+            let Some(i) = params.history.iter().position(|(h, _)| *h == t) else {
                 continue;
+            };
+            let Some(image) = image else {
+                continue;
+            };
+            let sample = &params.history[i].1;
+            // Where the layer is then (AEGP_GetLayerToWorldXform).
+            let scene = match (params.scene, params.history_worlds.get(i)) {
+                (Some(s), Some(world)) => Some(EffectScene {
+                    world: *world,
+                    ..s.clone()
+                }),
+                (Some(_), None) => continue,
+                (None, _) => None,
             };
             let [w, h] = image.texel_size();
             if w == 0 || h == 0 {
@@ -455,6 +467,7 @@ impl AexEffect {
                 effect: sample,
                 time: Time::from_flicks(params.time.flicks() + step.round() as i64),
                 comp_time: t,
+                scene: scene.as_ref(),
                 ..*params
             };
             let s = image.pixel_scale;
@@ -491,10 +504,7 @@ impl AexEffect {
                     right: out.x0 + ow as i32,
                     bottom: out.y0 + oh as i32,
                 },
-                layer: LayerInfo {
-                    to_world: None,
-                    ..Self::layer(&p)
-                },
+                layer: Self::layer(&p),
                 linear: p.linear,
             };
             let values = self.values(&p, s);
@@ -563,10 +573,6 @@ impl AexEffect {
         Plugin::give_back(&mut ahead, runner);
         let expected = Frame {
             output: f.frame.output,
-            layer: LayerInfo {
-                to_world: None,
-                ..frame.layer
-            },
             ..*frame
         };
         let why = match &result {
