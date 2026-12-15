@@ -1792,7 +1792,10 @@ fn path_to_js<'js>(ctx: &Ctx<'js>, p: &bae_model::BezierPath) -> rquickjs::Resul
 fn holds_path(prop: &Prop) -> bool {
     match prop {
         Prop::Static(v) => matches!(v, Value::Bezier(_)),
-        Prop::Curve(c) => c.keys().next().is_some_and(|(_, v)| matches!(v, Value::Bezier(_))),
+        Prop::Curve(c) => c
+            .keys()
+            .next()
+            .is_some_and(|(_, v)| matches!(v, Value::Bezier(_))),
         Prop::Expr(e) => holds_path(&e.base),
     }
 }

@@ -110,7 +110,9 @@ pub(crate) fn message(text: &str) -> String {
             let args = arguments(template, body)?;
             let translated = args
                 .iter()
-                .fold(tr(template).to_owned(), |t, (key, value)| t.replace(key, value));
+                .fold(tr(template).to_owned(), |t, (key, value)| {
+                    t.replace(key, value)
+                });
             Some(format!("{prefix}{translated}"))
         })
         .unwrap_or_else(|| text.to_owned())
@@ -239,7 +241,10 @@ mod tests {
             }
         }
         assert_eq!(
-            arguments(MESSAGES[17], "\"Cycle\" is not a legal value for argument 1 to loopOut"),
+            arguments(
+                MESSAGES[17],
+                "\"Cycle\" is not a legal value for argument 1 to loopOut"
+            ),
             Some(vec![("{a}", "\"Cycle\""), ("{b}", "1"), ("{c}", "loopOut")])
         );
         assert_eq!(arguments(MESSAGES[17], "Bad argument"), None);

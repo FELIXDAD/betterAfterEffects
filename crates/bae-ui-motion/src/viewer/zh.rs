@@ -158,7 +158,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("layer index {a} out of range", "图层索引 {a} 超出范围"),
     ("effect() index out of range", "effect() 索引超出范围"),
     ("index out of range", "索引超出范围"),
-    ("layer() requires 1 or 2 arguments", "layer() 需要 1 或 2 个参数"),
+    (
+        "layer() requires 1 or 2 arguments",
+        "layer() 需要 1 或 2 个参数",
+    ),
     (
         "layer has no parent, can\u{2019}t use .parent",
         "图层没有父级，无法使用 .parent",
@@ -173,7 +176,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "名为“{a}”的图层属性仅为 3D 图层存在",
     ),
     ("No active camera at time {a}", "在时间 {a} 没有活动摄像机"),
-    ("This property has no keyframe number {a}", "此属性没有关键帧编号 {a}"),
+    (
+        "This property has no keyframe number {a}",
+        "此属性没有关键帧编号 {a}",
+    ),
     ("This property has no keyframes", "此属性没有关键帧"),
     ("No marker named '{a}'", "没有名为“{a}”的标记"),
     (
@@ -208,10 +214,22 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "argument to cross() must be either 2d or 3d",
         "cross() 的参数必须是 2d 或者 3d",
     ),
-    ("one argument to mul() must be a scalar", "mul() 的一个参数必须是标量"),
-    ("second argument to div() must be a scalar", "div() 的第二个参数必须是标量"),
-    ("invalid numeric result (divide by zero?)", "数字结果无效（除以零？）"),
-    ("couldn\u{2019}t turn result into numeric value", "无法将结果转变成数值"),
+    (
+        "one argument to mul() must be a scalar",
+        "mul() 的一个参数必须是标量",
+    ),
+    (
+        "second argument to div() must be a scalar",
+        "div() 的第二个参数必须是标量",
+    ),
+    (
+        "invalid numeric result (divide by zero?)",
+        "数字结果无效（除以零？）",
+    ),
+    (
+        "couldn\u{2019}t turn result into numeric value",
+        "无法将结果转变成数值",
+    ),
     (
         "Undefined value used in expression (could be an out of range array subscript?)",
         "表达式中使用了未定义值（可能是超出范围的数组下标？）",
