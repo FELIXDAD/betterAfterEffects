@@ -1835,3 +1835,72 @@ fn compiled_expressions_match_javascript() {
         }
     }
 }
+
+/// A compiled expression reading nothing that changes with time is computed
+/// once and reused at later frames, and computed again after an edit it
+/// reads (a value, a layer renamed so another one takes the name).
+#[test]
+fn time_invariant_expressions_follow_edits() {
+    let mut s = stage(|b| {
+        let a = b.layer(MAIN, "A", "null");
+        b.set(&a, "transform:rotation", 10.0);
+        let other = b.layer(MAIN, "Other", "null");
+        b.set(&other, "transform:rotation", 5.0);
+        let l = b.layer(MAIN, "B", "null");
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            "thisComp.layer('A').transform.rotation * 2",
+        )
+        .expr(
+            &l,
+            "transform:opacity",
+            0.0,
+            "thisComp.layer('A').transform.rotation + time * 10",
+        );
+    });
+    let comp = p(MAIN);
+    let mut ev = bae_anim::Evaluator::new();
+    let b = |ev: &mut bae_anim::Evaluator, s: &Stage, t: f64| {
+        let l = ev.evaluate_comp(s, &comp, secs(t)).unwrap().layers[2].clone();
+        (l.transform.rotation.z, l.transform.opacity)
+    };
+    assert_eq!(b(&mut ev, &s, 0.0), (20.0, 10.0));
+    assert_eq!(b(&mut ev, &s, 1.0), (20.0, 20.0));
+    let author = AuthorId::new("user:test").unwrap();
+    let edit = |s: &mut Stage, path: &str, attr: &str, value: Value| {
+        s.transact(&author, "edit", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: p(path),
+                attr: attr.into(),
+                value: Some(value),
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "transform:rotation",
+        Value::Float(30.0),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 2.0), (60.0, 50.0));
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "name",
+        Value::String("X".into()),
+    );
+    ev.invalidate(&e);
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/Other",
+        "name",
+        Value::String("A".into()),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 3.0), (10.0, 35.0));
+}

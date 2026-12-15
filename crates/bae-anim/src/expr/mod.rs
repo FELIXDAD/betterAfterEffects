@@ -378,6 +378,15 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     // need no stack entry or dependency; the others are on the stack like JS
     // (cycles, the depth limit). Anything unusual falls back to JS.
     if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled()) {
+        let comp = scope_comp(cx.comp);
+        if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+            SCOPE.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    s.memo.insert(key, v.clone());
+                }
+            });
+            return v;
+        }
         let stacked = f.reads_others();
         if stacked && !push(cx, e) {
             return pre;
@@ -389,10 +398,16 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
                 return pre;
             }
         }
-        if let Some(value) = value {
+        if let Some((value, steady)) = value {
             let value = clamped(e, value);
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
+            if steady && let Some(c) = &comp {
+                c.settled
+                    .lock()
+                    .unwrap()
+                    .insert(std::ptr::from_ref(e) as usize, value.clone());
+            }
             SCOPE.with(|s| {
                 if let Some(s) = s.borrow_mut().as_mut() {
                     s.memo.insert(key, value.clone());
@@ -771,11 +786,16 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         layer_xform(self.cx.js, &comp, c, layer, t, i32::from(kind), p).map(fast::Nums::from_vec)
     }
 
-    fn prop(&self, p: &fast::PropRef, t: f64) -> Option<fast::Nums> {
+    fn own_animated(&self) -> bool {
+        self.e.base.curve().is_some()
+    }
+
+    fn prop(&self, p: &fast::PropRef, t: f64) -> Option<(fast::Nums, bool)> {
         let comp = scope_comp(p.comp)?;
         let layer = comp.layers.get(p.layer)?;
         let (prim, attr) = (p.prim_str(), p.attr.as_str());
-        let v = read_prop(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)?;
+        let (v, settled) =
+            read_prop_settled(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)?;
         match v {
             Value::Bezier(_) | Value::TextDocument(_) | Value::String(_) => None,
             v => {
@@ -786,14 +806,14 @@ impl fast::Env for FastEnv<'_, '_, '_> {
                 {
                     out.truncate(2);
                 }
-                Some(out)
+                Some((out, settled))
             }
         }
     }
 }
 
 /// `e` through the fast path, or `None` when JS has to evaluate it.
-fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Option<Value> {
+fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Option<(Value, bool)> {
     let comp = scope_comp(cx.comp)?;
     let layer = comp.layers.get(cx.layer)?;
     let env = FastEnv {
@@ -806,25 +826,28 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
             && matches!(&*e.attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE),
         seed: e.seed,
     };
-    let comps = f.eval(&env)?;
+    let (comps, steady) = f.eval(&env)?;
     // Errors (non-finite results) are reported by the JS path.
     if comps.iter().any(|v| !v.is_finite()) {
         return None;
     }
     let pick = |i: usize, fallback: f64| comps.get(i).copied().unwrap_or(fallback);
-    Some(match pre {
-        Value::Float(_) => Value::Float(pick(0, 0.0)),
-        Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
-        Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
-        Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
-        Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
-        Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
-        Value::Color(t) => {
-            Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
-        }
-        Value::FloatList(_) => Value::FloatList(comps.to_vec()),
-        _ => return None,
-    })
+    Some((
+        match pre {
+            Value::Float(_) => Value::Float(pick(0, 0.0)),
+            Value::Int(_) => Value::Int(pick(0, 0.0).round() as i64),
+            Value::Bool(_) => Value::Bool(pick(0, 0.0) != 0.0),
+            Value::Time(_) => Value::Time(Time::from_seconds(pick(0, 0.0))),
+            Value::Vec2(t) => Value::Vec2([pick(0, t[0]), pick(1, t[1])]),
+            Value::Vec3(t) => Value::Vec3([pick(0, t[0]), pick(1, t[1]), pick(2, t[2])]),
+            Value::Color(t) => {
+                Value::Color([pick(0, t[0]), pick(1, t[1]), pick(2, t[2]), pick(3, t[3])])
+            }
+            Value::FloatList(_) => Value::FloatList(comps.to_vec()),
+            _ => return None,
+        },
+        steady,
+    ))
 }
 
 fn is_deferred() -> bool {
@@ -2012,6 +2035,22 @@ fn read_prop(
     t: f64,
     pre: bool,
 ) -> Option<Value> {
+    read_prop_settled(js, comp, c, li, prim, attr, t, pre).map(|(v, _)| v)
+}
+
+/// [`read_prop`], and whether the value is the same at every time (static,
+/// or an expression found settled).
+#[allow(clippy::too_many_arguments)]
+fn read_prop_settled(
+    js: Option<&Ctx<'_>>,
+    comp: &CompiledComp,
+    c: usize,
+    li: usize,
+    prim: &str,
+    attr: &str,
+    t: f64,
+    pre: bool,
+) -> Option<(Value, bool)> {
     let layer = &comp.layers[li];
     let prop = layer.find_prop(own(prim, layer), attr)?;
     note_dependency(c, li);
@@ -2025,11 +2064,28 @@ fn read_prop(
         lt: layer.timing.layer_time(ct),
         js,
     };
-    Some(if pre {
+    let v = if pre {
         prop.sample_pre(&cx)
     } else {
         prop.sample(&cx)
-    })
+    };
+    let settled = match prop {
+        crate::eval::Prop::Static(_) => true,
+        crate::eval::Prop::Curve(_) => false,
+        crate::eval::Prop::Expr(e) if pre => e.base.curve().is_none(),
+        crate::eval::Prop::Expr(e) => settled(comp, e).is_some(),
+    };
+    Some((v, settled))
+}
+
+/// The value of `e` at every time, when an evaluation found it reads
+/// nothing changing with time.
+fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
+    comp.settled
+        .lock()
+        .unwrap()
+        .get(&(std::ptr::from_ref(e) as usize))
+        .cloned()
 }
 
 /// An effect by its name (else its match name) or 1-based index (AE).

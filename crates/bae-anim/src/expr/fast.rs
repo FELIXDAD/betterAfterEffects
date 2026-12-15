@@ -430,9 +430,11 @@ pub(crate) trait Env {
     /// A parameter's attribute.
     fn param(&self, comp: usize, layer: usize, effect: &PrimPath, which: Which<'_>)
     -> Option<Attr>;
-    /// A property's value (after its expression) at comp time `t`, `None`
-    /// when JS would throw.
-    fn prop(&self, p: &PropRef, t: f64) -> Option<Nums>;
+    /// A property's value (after its expression) at comp time `t`, and
+    /// whether it is the same at every time; `None` when JS would throw.
+    fn prop(&self, p: &PropRef, t: f64) -> Option<(Nums, bool)>;
+    /// The expression's own property has keyframes.
+    fn own_animated(&self) -> bool;
     /// A property's random seed (`wiggle` of another property).
     fn seed_of(&self, p: &PropRef) -> u32;
     /// An item of the layer's Contents (`parent` empty) or of a group's.
@@ -481,12 +483,15 @@ impl Fast {
         self.reads_others
     }
 
-    /// The result's components, or `None` when JS has to evaluate it.
-    pub(crate) fn eval(&self, env: &dyn Env) -> Option<Nums> {
+    /// The result's components, and whether it is the same at every time
+    /// (it read nothing changing with time); `None` when JS has to evaluate
+    /// it.
+    pub(crate) fn eval(&self, env: &dyn Env) -> Option<(Nums, bool)> {
         let mut run = Run {
             env,
             locals: smallvec![V::Undef; self.slots],
             completion: V::Undef,
+            steady: std::cell::Cell::new(true),
             rng: Rng {
                 base: env.seed(),
                 ..Rng::default()
@@ -495,12 +500,13 @@ impl Fast {
         run.block(&self.stmts)?;
         // `__val(r)` of the wrapper, then the JS result's numbers.
         let result = std::mem::replace(&mut run.completion, V::Undef);
-        match run.val(result)? {
-            V::N(n) => Some(smallvec![n]),
-            V::B(b) => Some(smallvec![f64::from(u8::from(b))]),
-            V::A(a) => Some(a),
-            _ => None,
-        }
+        let out = match run.val(result)? {
+            V::N(n) => smallvec![n],
+            V::B(b) => smallvec![f64::from(u8::from(b))],
+            V::A(a) => a,
+            _ => return None,
+        };
+        Some((out, run.steady.get()))
     }
 }
 
@@ -1344,6 +1350,8 @@ struct Run<'a> {
     env: &'a dyn Env,
     locals: SmallVec<[V; 8]>,
     completion: V,
+    /// Nothing read so far changes with time.
+    steady: std::cell::Cell<bool>,
     rng: Rng,
 }
 
@@ -1425,8 +1433,34 @@ impl Run<'_> {
         self.rng.state = Some(hash(self.offset_seed(self.rng.base), tick));
     }
 
+    /// The result changes with time.
+    fn unsteady(&self) {
+        self.steady.set(false);
+    }
+
+    /// A property's value at `t`, noting whether it changes with time.
+    fn read(&self, p: &PropRef, t: f64) -> Option<V> {
+        let (v, steady) = self.env.prop(p, t)?;
+        if !steady {
+            self.unsteady();
+        }
+        Some(unwrap(v))
+    }
+
+    /// The property's own value before its expression at `t`.
+    fn own(&self, t: f64) -> V {
+        if self.env.own_animated() {
+            self.unsteady();
+        }
+        unwrap(self.env.pre(t))
+    }
+
     /// `__uniform`: the next LCG state over `u32::MAX`.
     fn uniform(&mut self) -> f64 {
+        // Seeded by the time unless `seedRandom(…, true)`.
+        if !self.rng.timeless {
+            self.unsteady();
+        }
         if self.rng.state.is_none() {
             self.reseed();
         }
@@ -1485,8 +1519,8 @@ impl Run<'_> {
     /// A property object as its value (`__val`); other values unchanged.
     fn val(&self, v: V) -> Option<V> {
         Some(match v {
-            V::Prop(p) => unwrap(self.env.prop(&p, self.env.now())?),
-            V::Own => unwrap(self.env.pre(self.env.now())),
+            V::Prop(p) => self.read(&p, self.env.now())?,
+            V::Own => self.own(self.env.now()),
             V::Key(_, value, _) => unwrap(value),
             V::Undef => return None,
             v => v,
@@ -1548,8 +1582,11 @@ impl Run<'_> {
                 self.locals[*slot] = v.clone();
                 v
             }
-            Expr::Time => V::N(env.now()),
-            Expr::Value => unwrap(env.pre(env.now())),
+            Expr::Time => {
+                self.unsteady();
+                V::N(env.now())
+            }
+            Expr::Value => self.own(env.now()),
             Expr::ThisLayer => {
                 let (c, l) = env.here();
                 V::Layer(c, l)
@@ -1634,6 +1671,7 @@ impl Run<'_> {
                         V::Shape(c, l, Arc::new(item))
                     }
                     (Method::Xform(kind), V::Layer(c, l)) => {
+                        self.unsteady();
                         let mut vals = self.operands(args)?.into_iter();
                         let V::A(point) = vals.next()? else {
                             return None;
@@ -1657,8 +1695,9 @@ impl Run<'_> {
                         if args.len() > 5 {
                             return None;
                         }
+                        self.unsteady();
                         let (v, seed) = match &p {
-                            V::Prop(p) => (env.prop(p, t)?, env.seed_of(p)),
+                            V::Prop(p) => (env.prop(p, t)?.0, env.seed_of(p)),
                             _ => (env.pre(t), env.seed()),
                         };
                         let seed = self.offset_seed(seed);
@@ -1679,8 +1718,8 @@ impl Run<'_> {
                             return None;
                         };
                         match p {
-                            V::Prop(p) => unwrap(env.prop(&p, *t)?),
-                            _ => unwrap(env.pre(*t)),
+                            V::Prop(p) => self.read(&p, *t)?,
+                            _ => self.own(*t),
                         }
                     }
                     _ => return None,
@@ -1705,10 +1744,12 @@ impl Run<'_> {
                 Fun::EaseIn => interp(|f| f * f * (2.0 - f), self.operands(args)?)?,
                 Fun::EaseOut => interp(|f| f * (1.0 + f - f * f), self.operands(args)?)?,
                 Fun::Wiggle => {
+                    self.unsteady();
                     let args = self.nums(args)?;
                     wiggle(env, self.offset_seed(env.seed()), &args)?
                 }
                 Fun::Loop(out, by_duration) => {
+                    self.unsteady();
                     let vals = args
                         .iter()
                         .map(|a| self.eval(a))
@@ -1831,6 +1872,10 @@ impl Run<'_> {
                 | Member::Height),
             ) => {
                 let f = env.layer_facts(c, l)?;
+                // A layer's size is its source's, outside the comp.
+                if matches!(m, Member::Width | Member::Height) {
+                    self.unsteady();
+                }
                 V::N(match m {
                     Member::InPoint => f.in_point,
                     Member::OutPoint => f.out_point,
@@ -1843,8 +1888,8 @@ impl Run<'_> {
             (V::Key(t, _, _), Member::Time) => V::N(t),
             (V::Key(_, value, _), Member::Value) => unwrap(value),
             (V::Key(_, _, i), Member::Index) => V::N(i as f64),
-            (V::Prop(p), Member::Value) => unwrap(env.prop(&p, env.now())?),
-            (V::Own, Member::Value) => unwrap(env.pre(env.now())),
+            (V::Prop(p), Member::Value) => self.read(&p, env.now())?,
+            (V::Own, Member::Value) => self.own(env.now()),
             (V::Comp(c), m) => {
                 let f = env.comp_facts(c)?;
                 match m {

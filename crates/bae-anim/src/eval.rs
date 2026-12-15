@@ -323,6 +323,10 @@ pub(crate) struct CompiledComp {
     pub(crate) has_js_expressions: bool,
     /// Layer indices by name ([`CompiledComp::layer_named`]).
     pub(crate) layer_names: std::sync::OnceLock<rustc_hash::FxHashMap<Arc<str>, usize>>,
+    /// Values of expressions that depend on nothing changing with time, by
+    /// their [`ExprProp`]'s address: the value at every time, until the comp
+    /// compiles again.
+    pub(crate) settled: std::sync::Mutex<rustc_hash::FxHashMap<usize, Value>>,
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixel_aspect: f64,
@@ -716,6 +720,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         has_expressions,
         has_js_expressions,
         layer_names: Default::default(),
+        settled: Default::default(),
         path: path.clone(),
         width: int(c::WIDTH, 1920.0).max(0.0) as u32,
         height: int(c::HEIGHT, 1080.0).max(0.0) as u32,
@@ -833,8 +838,9 @@ fn recompile_layers(
     }
     comp.deps = comp_deps(&comp.path, &comp.layers);
     (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
-    // A recompiled layer may have a new name.
+    // A recompiled layer may have a new name, and settled values may read it.
     comp.layer_names = Default::default();
+    comp.settled = Default::default();
     Some(comp)
 }
 

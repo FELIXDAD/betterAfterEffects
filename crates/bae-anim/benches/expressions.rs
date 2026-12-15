@@ -3,7 +3,8 @@
 //! in JavaScript (QuickJS). Every layer has six expression properties: three
 //! simple ones (`wiggle`, `loopOut`, `linear`) and a rig's three (a
 //! cross-layer reference, statements with `Math`, another layer's
-//! `valueAtTime`). `BAE_BENCH_LAYERS` (default 100), `BAE_BENCH_FRAMES`
+//! `valueAtTime`); a third set reads a control layer's unanimated values
+//! (computed once). `BAE_BENCH_LAYERS` (default 100), `BAE_BENCH_FRAMES`
 //! (default 300 = 10 s).
 
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ enum Set {
     Fast,
     Js,
     Mixed,
+    Controls,
 }
 
 fn build(layers: usize, set: Set) -> Stage {
@@ -87,6 +89,33 @@ fn build(layers: usize, set: Set) -> Stage {
                     continue;
                 }
                 let previous = &names[i - 1];
+                if set == Set::Controls {
+                    set_attr(
+                        &l,
+                        "transform:position",
+                        expr(
+                            Value::Vec3([0.0, 0.0, 0.0]),
+                            "var c = thisComp.layer(\"Ctrl\").transform;\n[c.scale[0] * index, c.opacity * 5, 0]",
+                        ),
+                    )?;
+                    set_attr(
+                        &l,
+                        "transform:scale",
+                        expr(
+                            Value::Vec3([100.0, 100.0, 100.0]),
+                            "var s = thisComp.layer(\"Ctrl\").transform.scale; s / 2 + [index, 0, 0]",
+                        ),
+                    )?;
+                    set_attr(
+                        &l,
+                        "transform:opacity",
+                        expr(
+                            Value::Float(100.0),
+                            "clamp(thisComp.layer(\"Ctrl\").transform.opacity - index / 10, 0, 100)",
+                        ),
+                    )?;
+                    continue;
+                }
                 if set != Set::Js {
                     set_attr(
                         &l,
@@ -151,6 +180,7 @@ fn main() {
         ("simple (wiggle, loopOut, linear)", Set::Fast, 3),
         ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
         ("mixed", Set::Mixed, 6),
+        ("controls (unanimated control layer)", Set::Controls, 3),
     ] {
         let stage = build(layers, set);
         let comp = p(MAIN);
