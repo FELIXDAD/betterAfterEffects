@@ -213,6 +213,138 @@ impl Command for ConvertTextOrientation {
     }
 }
 
+pub struct SetTextBox;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetTextBoxParams {
+    pub layer: PrimPath,
+    /// The paragraph box's top-left corner in layer pixels.
+    pub position: [f64; 2],
+    /// Its width and height in layer pixels.
+    pub size: [f64; 2],
+}
+
+impl Command for SetTextBox {
+    type Params = SetTextBoxParams;
+    type Output = ();
+    const ID: &'static str = "text.set_box";
+    const TITLE: &'static str = "Resize Text Box";
+    const DESCRIPTION: &'static str = "Move and resize a paragraph text layer's box (AE: the Type tool's box handles); the text reflows. Every Source Text keyframe takes it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), [&p.layer])?;
+        let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
+            return Err(fail(format!("{} is not a text layer", p.layer)));
+        };
+        let size = [p.size[0].max(1.0), p.size[1].max(1.0)];
+        for value in spec
+            .value
+            .iter_mut()
+            .chain(spec.keyframes.values_mut().map(|key| &mut key.value))
+        {
+            if let Value::TextDocument(doc) = value
+                && doc.box_size.is_some()
+            {
+                doc.box_position = Some(p.position);
+                doc.box_size = Some(size);
+            }
+        }
+        crate::util::write_attr(tx, &p.layer, SOURCE, spec)
+    }
+}
+
+pub struct ConvertTextKind;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ConvertTextKindParams {
+    pub layer: PrimPath,
+    /// The paragraph box (top-left corner, size; layer pixels): point text
+    /// becomes paragraph text. Without it, paragraph text becomes point text.
+    #[serde(default)]
+    pub text_box: Option<([f64; 2], [f64; 2])>,
+    /// Point text: replacements, in order, on the text at `time` (AE ends
+    /// each wrapped line with a return and drops what did not fit).
+    #[serde(default)]
+    pub edits: Vec<TextReplacement>,
+    /// Point text: the Anchor Point that keeps the characters in place.
+    #[serde(default)]
+    pub anchor_point: Option<[f64; 3]>,
+    /// Layer time of the Source Text keyframe the edits go to.
+    #[serde(default)]
+    pub time: Option<Time>,
+}
+
+impl Command for ConvertTextKind {
+    type Params = ConvertTextKindParams;
+    type Output = ();
+    const ID: &'static str = "text.convert_kind";
+    const TITLE: &'static str = "Convert Text";
+    const DESCRIPTION: &'static str = "AE's Convert to Paragraph Text / Convert to Point Text (the Type tool's menu): every Source Text value takes the box or loses it; for point text the replacements apply to the value at `time` and the Anchor Point keeps the characters in place.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), [&p.layer])?;
+        let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
+            return Err(fail(format!("{} is not a text layer", p.layer)));
+        };
+        let time = p.time.unwrap_or(Time::ZERO);
+        let edited = spec
+            .keyframes
+            .range(..=time)
+            .next_back()
+            .or_else(|| spec.keyframes.iter().next())
+            .map(|(t, _)| *t);
+        let mut docs: Vec<(Option<Time>, &mut Value)> = spec
+            .value
+            .iter_mut()
+            .map(|v| (None, v))
+            .chain(
+                spec.keyframes
+                    .iter_mut()
+                    .map(|(t, k)| (Some(*t), &mut k.value)),
+            )
+            .collect();
+        for (at, value) in &mut docs {
+            let Value::TextDocument(doc) = value else {
+                continue;
+            };
+            match p.text_box {
+                Some((position, size)) => {
+                    doc.box_position = Some(position);
+                    doc.box_size = Some(size);
+                }
+                None => {
+                    doc.box_position = None;
+                    doc.box_size = None;
+                    if *at == edited {
+                        for e in &p.edits {
+                            doc.replace_range(e.range.clone(), &e.text);
+                        }
+                    }
+                }
+            }
+        }
+        tx.set_undo_label(if p.text_box.is_some() {
+            "Convert to Paragraph Text"
+        } else {
+            "Convert to Point Text"
+        });
+        crate::util::write_attr(tx, &p.layer, SOURCE, spec)?;
+        if let Some(a) = p.anchor_point {
+            SetAt.run(
+                tx,
+                SetAtParams {
+                    auto_key: false,
+                    path: p.layer.clone(),
+                    attr: "transform:anchor_point".into(),
+                    time,
+                    value: Value::Vec3(a),
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
 pub struct SetText;
 
 /// One replacement captured by the viewer in character coordinates.

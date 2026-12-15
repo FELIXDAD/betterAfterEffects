@@ -519,7 +519,14 @@ impl AexEffect {
     /// ones its other runners can take that are not rendering yet.
     fn ahead_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
         // Frames rendered ahead carry no other layers.
+        // A plug-in on the GPU renders in one runner: each runner would hold
+        // a device context of its own (600 MiB under CUDA) for a GPU that is
+        // busy anyway.
+        let on_gpu = self.caps.gpu_render_f32
+            && self.depth(params) == Depth::Float
+            && bae_aex_host::gpu_enabled();
         if !self.caps.threaded_rendering
+            || on_gpu
             || params.ahead.is_empty()
             || params.translated_values.is_some()
             || !self.param_layers(params).is_empty()

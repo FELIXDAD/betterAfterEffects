@@ -201,8 +201,10 @@ impl Editing {
 
     /// Moves the insertion point by the laid out lines (the egui field
     /// does not know where they break): Up / Down to the line above or
-    /// below, Home / End (Cmd+Left / Right on macOS) to the line's ends; in
-    /// vertical text the arrows follow the columns.
+    /// below, Home / End to the line's ends; in vertical text the arrows
+    /// follow the columns. Cmd+Left / Right on macOS moves by words, as
+    /// Ctrl does on Windows (AE's TextCursorToWord, not the system's line
+    /// ends).
     pub(super) fn navigation(&self, ui: &Ui) {
         if !ui.memory(|m| m.has_focus(text_id())) {
             return;
@@ -266,8 +268,13 @@ impl Editing {
                     (false, Key::Home | Key::End) => Self::line_ends(layout, line)
                         .map(|(a, b)| if *key == Key::Home { a } else { b }),
                     (false, Key::ArrowLeft | Key::ArrowRight) if modifiers.mac_cmd => {
-                        Self::line_ends(layout, line)
-                            .map(|(a, b)| if *key == Key::ArrowLeft { a } else { b })
+                        use egui::text_selection::text_cursor_state as words;
+                        let to = if *key == Key::ArrowLeft {
+                            words::ccursor_previous_word(&self.buffer, cursor.primary)
+                        } else {
+                            words::ccursor_next_word(&self.buffer, cursor.primary)
+                        };
+                        Some(to.index.0)
                     }
                     _ => return true,
                 };
@@ -284,17 +291,84 @@ impl Editing {
         state.store(ui.ctx(), text_id());
     }
 
-    /// The selection a press and drag inside the field makes.
-    pub(super) fn pointer_drag(&self, ui: &Ui, view: &View, rect: Rect) -> Option<CCursorRange> {
+    /// The selection a press and drag inside the field makes: from the
+    /// press, or with Shift from the selection's anchor (`current`); the
+    /// release of 2, 3, 4 or 5 clicks in a row selects the word, line,
+    /// paragraph or all of the text (AE).
+    pub(super) fn pointer_drag(
+        &self,
+        ui: &Ui,
+        view: &View,
+        rect: Rect,
+        current: Option<CCursorRange>,
+    ) -> Option<CCursorRange> {
         if !ui.input(|i| i.pointer.primary_down() || i.pointer.primary_released()) {
             return None;
         }
-        let (origin, end) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));
+        let (origin, end, shift) = ui.input(|i| {
+            (
+                i.pointer.press_origin(),
+                i.pointer.latest_pos(),
+                i.modifiers.shift,
+            )
+        });
+        // The release of a click (the press origin is gone by then).
+        let run = bae_ui::clicks::click_run(ui.ctx(), egui::PointerButton::Primary).unwrap_or(1);
+        if run >= 2 {
+            let at = self.cursor_at_screen(view, end.filter(|p| rect.contains(*p))?)?;
+            let (a, b) = self.unit_at(at.index.0, run);
+            return Some(CCursorRange::two(CCursor::new(a), CCursor::new(b)));
+        }
         let start = origin.filter(|p| rect.contains(*p))?;
+        let at = self.cursor_at_screen(view, start)?;
+        let anchor = match current {
+            Some(c) if shift => c.secondary,
+            _ => at,
+        };
         Some(CCursorRange::two(
-            self.cursor_at_screen(view, start)?,
+            anchor,
             self.cursor_at_screen(view, end?)?,
         ))
+    }
+
+    /// The word (`clicks` 2), laid out line (3), paragraph (4) or whole text
+    /// (5) at character `index`.
+    fn unit_at(&self, index: usize, clicks: u32) -> (usize, usize) {
+        let chars: Vec<char> = self.buffer.chars().collect();
+        let n = chars.len();
+        let is = |i: usize, f: &dyn Fn(char) -> bool| chars.get(i).is_some_and(|c| f(*c));
+        match clicks {
+            2 => {
+                let word = |c| egui::text_selection::text_cursor_state::is_word_char(c);
+                let Some(pivot) = [index, index.wrapping_sub(1)]
+                    .into_iter()
+                    .find(|i| is(*i, &word))
+                else {
+                    return (index.min(n), (index + 1).min(n));
+                };
+                let a = (0..pivot)
+                    .rev()
+                    .find(|i| !is(*i, &word))
+                    .map_or(0, |i| i + 1);
+                let b = (pivot..n).find(|i| !is(*i, &word)).unwrap_or(n);
+                (a, b)
+            }
+            3 => self
+                .preview
+                .as_ref()
+                .and_then(|p| Self::line_ends(&p.layout, self.caret(index).1))
+                .unwrap_or((0, n)),
+            4 => {
+                let breaks = |c| matches!(c, '\r' | '\n');
+                let a = (0..index.min(n))
+                    .rev()
+                    .find(|i| is(*i, &breaks))
+                    .map_or(0, |i| i + 1);
+                let b = (index.min(n)..n).find(|i| is(*i, &breaks)).unwrap_or(n);
+                (a, b)
+            }
+            _ => (0, n),
+        }
     }
 
     /// New text's glyphs, the selection over them in the layer's label

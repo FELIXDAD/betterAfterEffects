@@ -36,6 +36,7 @@ macro_rules! missing {
 }
 
 mod aegp;
+mod gpu;
 pub mod host;
 #[rustfmt::skip]
 mod suite_table;
