@@ -67,6 +67,11 @@ pub(crate) fn apply_layer_defaults(
     if p.bool("composition.default_position_separate_dimensions") {
         params["separate_position"] = json!(true);
     }
+    if matches!(kind, LayerKind::Footage | LayerKind::Audio)
+        && !p.bool("disk.create_layer_markers_from_xmp")
+    {
+        params["footage_markers"] = json!(false);
+    }
     if !matches!(
         kind,
         LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio

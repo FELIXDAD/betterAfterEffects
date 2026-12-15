@@ -1751,6 +1751,51 @@ fn import_creates_footage_items_in_one_step() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file's markers (its XMP metadata) stay on the item; layers made of it
+/// copy them at file time (AE's Create Layer Markers from Footage XMP
+/// Metadata, on by default) unless told not to; Update Markers From Source
+/// copies them again.
+#[test]
+fn footage_markers_reach_new_layers() {
+    let dir = std::env::temp_dir().join(format!("bae-footage-markers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("take.mov");
+    std::fs::write(&file, b"movie").unwrap();
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "item.import",
+        json!({"comp": comp, "files": [{"path": file, "attrs": {
+            "width": {"type": "int", "value": 320}, "height": {"type": "int", "value": 180}},
+            "markers": [{"time": SEC / 2, "duration": SEC * 3 / 10, "comment": "first",
+                "chapter": "cue1", "cue_point_name": "cue1", "url": "https://example.com"}]}]}),
+    );
+    let item = p(out["items"][0].as_str().unwrap());
+    let layer = p(out["layers"][0].as_str().unwrap());
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &item).len(), 1);
+    let marks = bae_motion::markers::markers_of(&fx.stage, &layer);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].1, Time::from_flicks(SEC / 2));
+    assert_eq!(
+        fx.value(&marks[0].0, "comment"),
+        Some(Value::String("first".into()))
+    );
+    assert_eq!(
+        fx.value(&marks[0].0, "url"),
+        Some(Value::String("https://example.com".into()))
+    );
+    // The preference off: no markers; Update Markers From Source adds them.
+    let bare = fx.layer(
+        &comp,
+        "footage",
+        json!({"source": item, "footage_markers": false}),
+    );
+    assert!(bae_motion::markers::markers_of(&fx.stage, &bare).is_empty());
+    fx.run("marker.update_from_source", json!({"layers": [bare]}));
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &bare).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Content-Aware Fill > Create Reference Frame: a one-frame still above the
 /// filled layer, parented to it at the fill's origin and marked as a
 /// reference; one undo step ("Create Reference Frame").
