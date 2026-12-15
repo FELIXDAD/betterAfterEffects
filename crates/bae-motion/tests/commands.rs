@@ -3114,3 +3114,28 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     );
     assert_eq!(fx.value(&solid, "text:path"), None);
 }
+
+#[test]
+fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let mut kinds = Vec::new();
+    for (attr, value) in [
+        ("opacity", Value::Float(50.0)),
+        ("text:reverse_path", Value::Bool(true)),
+    ] {
+        fx.run(
+            "effect.apply_preset",
+            json!({
+                "layers": [],
+                "properties": [{"attr": attr, "value": value}],
+                "new_layer": {"comp": comp, "name": attr},
+            }),
+        );
+        let layers = query::comp_layers(&fx.stage, &comp);
+        kinds.push(query::layer_kind(&fx.stage, &layers[0]).unwrap());
+    }
+    assert_eq!(kinds, ["solid", "text"]);
+}

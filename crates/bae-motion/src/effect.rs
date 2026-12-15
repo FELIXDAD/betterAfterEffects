@@ -242,6 +242,35 @@ pub struct ApplyPresetParams {
     pub contents: Vec<PresetLayerContent>,
     #[serde(default)]
     pub time: Time,
+    /// With no `layers`: a new layer in this comp, named after the preset,
+    /// takes it (AE: a preset double-clicked with no layer selected).
+    #[serde(default)]
+    pub new_layer: Option<NewPresetLayer>,
+}
+
+impl ApplyPresetParams {
+    /// Source Text, Animators, Path or More Options: AE puts such a preset
+    /// applied with no layer on a new text layer.
+    fn has_text(&self) -> bool {
+        let unmapped = bae_interop_ae::names::encode_names(&["ADBE Text Properties"]);
+        self.contents.iter().any(|c| c.container == "animators")
+            || self.properties.iter().any(|p| {
+                p.attr.starts_with(&unmapped)
+                    || bae_model::schema::attr_def(&PrimType::LAYER, &p.attr)
+                        .is_some_and(|d| d.kinds == ["text"])
+            })
+    }
+}
+
+/// The layer [`ApplyPreset`] makes for a preset applied with no layer: a
+/// text layer for a preset with text properties (AE), else a comp-size solid.
+#[derive(Deserialize, JsonSchema)]
+pub struct NewPresetLayer {
+    pub comp: PrimPath,
+    pub name: String,
+    /// A text layer even for a preset without text properties.
+    #[serde(default)]
+    pub text: bool,
 }
 
 impl bae_model::Command for ApplyPreset {
@@ -254,17 +283,29 @@ impl bae_model::Command for ApplyPreset {
     fn run(
         &self,
         tx: &mut Transaction<'_>,
-        p: Self::Params,
+        mut p: Self::Params,
     ) -> Result<EffectsOutput, CommandError> {
-        if p.layers.is_empty() {
-            return Err(fail("no layers given"));
-        }
         if p.effects.is_empty()
             && p.properties.is_empty()
             && p.styles.is_empty()
             && p.contents.is_empty()
         {
             return Err(fail("the preset has nothing to apply"));
+        }
+        if p.layers.is_empty() {
+            let Some(new) = &p.new_layer else {
+                return Err(fail("no layers given"));
+            };
+            let kind = if new.text || p.has_text() {
+                "text"
+            } else {
+                "solid"
+            };
+            let params = serde_json::from_value(serde_json::json!({
+                "comp": new.comp, "kind": kind, "name": new.name,
+            }))
+            .map_err(|e| fail(e.to_string()))?;
+            p.layers = vec![crate::layer::CreateLayer.run(tx, params)?.path];
         }
         // A pseudo effect is defined by the preset when the app does not
         // know it (AE's own effects never are).
