@@ -1081,6 +1081,8 @@ impl QuickTimeSource {
                     } else {
                         AlphaMode::Opaque
                     },
+                    alpha_unlabeled: false,
+                    matte: [0; 3],
                     codec: "animation".into(),
                 };
                 (
@@ -1095,6 +1097,12 @@ impl QuickTimeSource {
             }
             _ => unreachable!("picture_track selected a supported codec"),
         };
+        if video.alpha.has_alpha()
+            && let Some((alpha, matte)) = mp4::adobe_alpha(&moov)
+        {
+            video.alpha = alpha;
+            video.matte = matte;
+        }
         video.frame_count = Some(count as u64);
         video.frame_rate = Some(rate);
         video.pixel_aspect = pixel_aspect;
@@ -1553,6 +1561,26 @@ mod tests {
             assert_eq!(f.data, [red, 20, 30, 128, 0, 0, 0, 0]);
         }
         assert!(source.decode_cpu(&FrameRequest::new(3)).is_err());
+        drop(source);
+
+        // AE labels premultiplied QuickTime footage with its matte color.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let moov = bytes.windows(4).position(|s| s == b"moov").unwrap() - 4;
+        let end = moov + mp4::be_u32(&bytes, moov).unwrap() as usize;
+        let mut label = Vec::new();
+        atom(&mut label, b"udta", |b| {
+            atom(b, b"ALFA", |b| {
+                b.extend_from_slice(&[1, 1, 0, 0, 0, 1, 90, 45, 10, 1]);
+            });
+        });
+        let length = (end - moov + label.len()) as u32;
+        bytes[moov..moov + 4].copy_from_slice(&length.to_be_bytes());
+        bytes.splice(end..end, label);
+        std::fs::write(&path, bytes).unwrap();
+        let source = QuickTimeSource::open(&path).unwrap();
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(video.alpha, AlphaMode::Premultiplied);
+        assert_eq!(video.matte, [90, 45, 10]);
     }
 
     #[test]
@@ -1589,6 +1617,8 @@ mod tests {
                     sample_type: SampleType::UInt,
                     color: ColorInfo::srgb(),
                     alpha: AlphaMode::Straight,
+                    alpha_unlabeled: false,
+                    matte: [0; 3],
                     codec: "animation".into(),
                 }),
                 audio: Vec::new(),

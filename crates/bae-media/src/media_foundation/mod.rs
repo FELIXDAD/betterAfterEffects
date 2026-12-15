@@ -246,6 +246,8 @@ impl Source {
                 sample_type: SampleType::UInt,
                 color: color::read(&native),
                 alpha: AlphaMode::Opaque,
+                alpha_unlabeled: false,
+                matte: [0; 3],
                 codec: codec.into(),
             };
             let info = MediaInfo {

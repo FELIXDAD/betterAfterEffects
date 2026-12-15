@@ -367,40 +367,60 @@ fn hue_saturation() {
             ],
             |s| {
                 let orig = [s[0], s[1], s[2]];
-                let mut c = hs_lightness(orig, light);
-                let k = sat / 100.0;
-                if k != 0.0 {
-                    let mn = c[0].min(c[1]).min(c[2]);
-                    let mx = c[0].max(c[1]).max(c[2]);
-                    let mid = 0.5 * (mn + mx);
-                    let ch = (mx - mn).max(1e-4);
-                    let scale = if k > 0.0 {
-                        (1.0 / (1.0 - k.min(0.999)))
-                            .min(126.0)
-                            .min(mid.min(1.0 - mid).max(0.0) / ch * 2.0)
-                            .max(1.0)
+                // A range (default points: ±15° core, 30° falloff, on AE's
+                // 0..359 hue) scales its values by the input hue's weight;
+                // its lightness stays in the chroma.
+                let w = if range >= 2 {
+                    let h = rgb_to_hsl(orig)[0] * 359.0;
+                    let d = (h - (range - 2) as f64 * 60.0 + 540.0).rem_euclid(360.0) - 180.0;
+                    if d.abs() <= 15.0 {
+                        1.0
+                    } else if d < 0.0 {
+                        ((d + 45.0) / 30.0).clamp(0.0, 1.0)
                     } else {
-                        1.0 + k
-                    };
-                    c = c.map(|v| mid + (v - mid) * scale);
-                }
+                        ((45.0 - d) / 30.0).clamp(0.0, 1.0)
+                    }
+                } else {
+                    1.0
+                };
+                let mut c = orig;
                 if hue != 0.0 {
                     // HSL rotation keeps min and max (defined for HDR too).
                     let mn = c[0].min(c[1]).min(c[2]);
                     let mx = c[0].max(c[1]).max(c[2]);
                     if mx - mn > 1e-6 {
-                        let h = (rgb_to_hsl(c)[0] + hue / 360.0).rem_euclid(1.0);
+                        let h = (rgb_to_hsl(c)[0] + w * hue / 360.0).rem_euclid(1.0);
                         let pure = hsl_to_rgb([h, 1.0, 0.5]);
                         c = pure.map(|v| mn + (mx - mn) * v);
                     }
                 }
                 if range >= 2 {
-                    let h = rgb_to_hsl(orig)[0] * 360.0;
-                    let center = (range - 2) as f64 * 60.0;
-                    let mut d = (h - center).abs();
-                    d = d.min(360.0 - d);
-                    let w = ((45.0 - d) / 30.0).clamp(0.0, 1.0);
-                    c = std::array::from_fn(|i| lerp(orig[i], c[i], w));
+                    let l = w * light / 100.0;
+                    let mn = c[0].min(c[1]).min(c[2]);
+                    let mx = c[0].max(c[1]).max(c[2]);
+                    c = c.map(|v| {
+                        if l > 0.0 {
+                            v + (mx - v) * l
+                        } else {
+                            v + (v - mn) * l
+                        }
+                    });
+                } else {
+                    c = hs_lightness(c, light);
+                }
+                let k = sat / 100.0;
+                if k != 0.0 {
+                    let mn = c[0].min(c[1]).min(c[2]);
+                    let mx = c[0].max(c[1]).max(c[2]);
+                    let mid = 0.5 * (mn + mx);
+                    let full = if k > 0.0 {
+                        1.0 / (1.0 - k.min(0.992))
+                    } else {
+                        1.0 + k
+                    };
+                    // `check` renders 32 bpc: no 0..1 limit.
+                    let scale = 1.0 + w * (full - 1.0);
+                    c = c.map(|v| mid + (v - mid) * scale);
                 }
                 [c[0], c[1], c[2], s[3]]
             },
