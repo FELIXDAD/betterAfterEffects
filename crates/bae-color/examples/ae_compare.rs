@@ -5,12 +5,14 @@
 //! cargo run -p bae-color --example ae_compare > /private/tmp/bae-color-ae/bae.json
 //! ```
 
+#[path = "../tools/ae_ocio.rs"]
+mod ae_ocio;
+
 use bae_color::ocio::Config;
 use bae_color::{ColorSpace, ColorTransform, builtin};
 
 const W: usize = 32;
 const H: usize = 8;
-const AE_OCIO: &str = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/Resources/OpenColorIO-Configs";
 
 /// Mirrors `chart_value` in make_charts.py (values quantized to 16 bits).
 fn chart() -> Vec<[f64; 3]> {
@@ -81,8 +83,9 @@ fn main() {
     let _ = srgb_lin;
 
     // OCIO: AE's own ACES 1.3 CG config.
-    let path = format!("{AE_OCIO}/ACES 1.3 CG v1.0/cg-config-v1.0.0_aces-v1.3_ocio-v2.1.ocio");
-    match Config::load(std::path::Path::new(&path)) {
+    let path =
+        ae_ocio::directory().join("ACES 1.3 CG v1.0/cg-config-v1.0.0_aces-v1.3_ocio-v2.1.ocio");
+    match Config::load(&path) {
         Ok(cfg) => {
             let rule = cfg
                 .colorspace_for_path("chart.png")

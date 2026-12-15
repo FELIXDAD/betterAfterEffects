@@ -655,19 +655,13 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
 }
 
 impl EffectFrame {
-    /// Hashes everything an effect sees of the frame; the times only when
-    /// `timed` (the effect varies with time on its own).
+    /// Hashes everything an effect sees of the frame; the time itself only
+    /// when `timed` (the effect varies with time on its own).
     pub(crate) fn hash_into(&self, timed: bool, h: &mut impl Hasher) {
         if timed {
-            (
-                self.time,
-                self.comp_time,
-                self.layer_start_time,
-                self.layer_in,
-                self.layer_out,
-            )
-                .hash(h);
+            (self.time, self.comp_time).hash(h);
         }
+        (self.layer_start_time, self.layer_in, self.layer_out).hash(h);
         (
             self.layer_adjustment,
             self.layer_3d,
