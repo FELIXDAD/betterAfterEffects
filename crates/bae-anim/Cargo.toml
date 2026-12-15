@@ -18,6 +18,11 @@ serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true
 rquickjs = { workspace = true, features = ["parallel"] }
 rustc-hash.workspace = true
+smallvec.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[bench]]
+name = "expressions"
+harness = false

@@ -620,7 +620,7 @@ impl LayerPanel {
         if resp.dragged_by(egui::PointerButton::Middle)
             || (hand && resp.dragged_by(egui::PointerButton::Primary))
         {
-            self.pan += resp.drag_delta();
+            self.pan += crate::viewer::hand_pan(ui, resp.drag_delta());
         }
         if tool == crate::tools::Tool::Zoom
             && !space
