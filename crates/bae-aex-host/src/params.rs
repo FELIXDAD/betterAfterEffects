@@ -514,6 +514,9 @@ pub enum ParamValue {
     Choice(u32),
     /// Arbitrary data, flattened by the plug-in.
     Arbitrary(#[serde(with = "bae_model::base64_bytes")] Vec<u8>),
+    /// A layer parameter set to a layer: its id (AEGP layer id). Its pixels
+    /// come with the frame ([`crate::ipc::OtherFrame::param`]).
+    Layer(u32),
 }
 
 #[cfg(test)]
