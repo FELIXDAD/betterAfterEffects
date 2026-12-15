@@ -498,27 +498,28 @@ impl Source {
         self.keyframes.as_deref().unwrap_or_default()
     }
 
-    /// Whether reading on from frame `next` to `index` decodes more frames
-    /// than seeking (which decodes from the keyframe before `index`). Forward
-    /// within two seconds reads on unless a keyframe lies in between, close
-    /// enough before `index`: with long GOPs a seek decodes every frame since
-    /// the keyframe, and playback that falls one frame behind would otherwise
-    /// seek on every frame from then on.
-    fn reads_on(&mut self, next: Option<i64>, index: i64) -> bool {
-        let Some(next) = next else {
-            return false;
-        };
-        let ahead = index - next;
+    /// Read on for short forward steps. When seeking, start at the preceding
+    /// sync sample in presentation order: MF can otherwise land on the next
+    /// HEVC random access point and discard the pictures displayed before it.
+    fn seek_target(&mut self, next: Option<i64>, index: i64) -> Option<i64> {
         let limit = (2.0 * self.rate.as_f64()).ceil().max(8.0) as i64;
-        if !(0..=limit).contains(&ahead) {
-            return false;
+        let forward = next.filter(|&n| (0..=limit).contains(&(index - n)));
+        if forward.is_some_and(|n| index - n <= SEEK_FRAMES) {
+            return None;
         }
-        if ahead <= SEEK_FRAMES {
-            return true;
+        // The software HEVC decoder needs the preceding GOP for reference
+        // pictures after a discontinuity at a CRA. Starting at the CRA can
+        // produce no samples at all until the following random access point.
+        let preroll = !self.hardware && self.info.video.as_ref()?.codec == "hevc";
+        let keys = self.keyframes();
+        let end = keys.partition_point(|&k| k <= index);
+        let start = end.saturating_sub(if preroll { 2 } else { 1 });
+        let key = keys[..end].get(start).copied();
+        match forward {
+            Some(n) => key.filter(|&k| k - n > SEEK_FRAMES),
+            // Without a sample table only the reader can locate the GOP.
+            None => Some(key.unwrap_or(index)),
         }
-        let keyframes = self.keyframes();
-        let key = keyframes[..keyframes.partition_point(|&k| k <= index)].last();
-        !key.is_some_and(|&k| k > next && index - k + SEEK_FRAMES < ahead)
     }
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
@@ -533,15 +534,15 @@ impl Source {
         let _timed = timing::Timed::new(Stage::Decode);
         self.configure()?;
         let next = self.next.take();
-        let seek = !self.reads_on(next, index);
+        let seek = self.seek_target(next, index);
         // SAFETY: synchronous reads; MF seeks to the preceding keyframe. Discard
         // preroll by presentation timestamp, keeping this reader for the next call.
         unsafe {
-            if seek {
+            if let Some(target) = seek {
                 timing::note(timing::Event::Seek);
                 self.reader.SetCurrentPosition(
                     &GUID::zeroed(),
-                    &(self.start + timestamp(index, self.rate)).into(),
+                    &(self.start + timestamp(target, self.rate)).into(),
                 )?;
             }
             loop {

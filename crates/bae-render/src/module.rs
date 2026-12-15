@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! bae render <PROJECT> --comp <PATH|NAME> [--frame N | --time S | --frames A-B|all]
-//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|prores|prores4444]
+//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|mov-animation|prores|prores4444]
 //!            [--compression LEVEL] [--bits 8|16|32] [--threads N]
 //!            [--resolution full|half|third|quarter|N] [--depth 8|16|32]
 //!            [--alpha straight|premultiplied|background] [--roi X,Y,W,H] [--json]
@@ -203,7 +203,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("FORMAT")
             .value_parser(ExportFormat::NAMES)
             .help(
-                "png | tiff | exr image sequences, h264 | hevc movies, or prores (422 HQ) | \
+                "png | tiff | exr image sequences, wav, h264 | hevc | mov-animation movies, or prores (422 HQ) | \
                  prores4444 on macOS. Default: from the -o extension, else png",
             ),
     )
@@ -430,9 +430,12 @@ fn run(
             .and_then(|p| ExportFormat::from_path(p))
             .unwrap_or_default(),
     };
-    // QuickTime movies (ProRes, mov-*) are written with AVFoundation: say so
-    // before rendering anything elsewhere.
-    if format.is_quicktime() && !cfg!(target_os = "macos") {
+    // Animation uses BAE's own QuickTime writer. Only the other MOV codecs
+    // require AVFoundation.
+    if format.is_quicktime()
+        && format != ExportFormat::QuickTimeAnimation
+        && !cfg!(target_os = "macos")
+    {
         anyhow::bail!("{} export needs macOS", format.name());
     }
     let out_pattern = m.get_one::<PathBuf>("out").cloned().unwrap_or_else(|| {
@@ -1061,6 +1064,41 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[cfg(feature = "media")]
+    #[test]
+    fn animation_movie_uses_the_builtin_writer() {
+        use bae_media::{FrameRequest, MediaFormats, OpenOptions};
+        if !has_gpu() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = animated_project(dir.path());
+        let out = dir.path().join("animation.mov");
+        assert_eq!(
+            render_cli(&[
+                project.to_str().unwrap(),
+                "--comp",
+                "main",
+                "--frames",
+                "0-2",
+                "--format",
+                "mov-animation",
+                "-o",
+                out.to_str().unwrap(),
+            ])
+            .unwrap(),
+            ExitCode::SUCCESS
+        );
+        let mut source = MediaFormats::builtin()
+            .open(&out, &OpenOptions::default())
+            .unwrap();
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(video.frame_count, Some(3));
+        assert!(video.alpha.has_alpha());
+        let last = source.decode_cpu(&FrameRequest::new(2)).unwrap();
+        assert_eq!((last.width, last.height), (37, 23));
     }
 
     /// TIFF (uncompressed, AE's comparison format) and EXR sequences decode to

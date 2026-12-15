@@ -58,6 +58,29 @@ fn software_reader_preserves_colors_when_seeking_h264_and_hevc() {
 }
 
 #[test]
+fn hevc_seeks_return_leading_pictures_and_the_end_of_the_last_gop() {
+    if !hardware() {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hevc-open-gop.mp4");
+    for hardware in [true, false] {
+        let mut source = match Source::open_with_hardware(&path, hardware) {
+            Err(MediaError::HevcDecoderUnavailable) => continue,
+            result => result.unwrap(),
+        };
+        for index in [0, 29, 19, 18, 19, 20, 28, 27, 10, 9] {
+            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+            let gray = frame.pixel_f32(0, 0)[0] * 255.0;
+            let expected = (24 + 7 * index) as f32;
+            assert!(
+                (gray - expected).abs() < 3.0,
+                "frame {index}, hardware={hardware}: {gray}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ntsc_timestamps_round_trip() {
     for n in [0, 1, 2, 17, 30_000, 500_000] {
         assert_eq!(

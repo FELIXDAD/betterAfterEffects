@@ -8,7 +8,7 @@
 //! [`FrameCache`](crate::FrameCache).
 
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufRead, BufReader, Seek};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -74,7 +74,7 @@ impl MediaSource for StillSource {
         let path = &self.info.path;
         let video = self.video();
         let (width, height, format, data) = match self.codec {
-            StillCodec::Png => decode_png(path)?,
+            StillCodec::Png => decode_png(path, open_file(path)?)?,
             StillCodec::Jpeg => decode_jpeg(path)?,
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
@@ -167,31 +167,7 @@ impl MediaFormat for PngFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let reader = png::Decoder::new(open_file(path)?)
-            .read_info()
-            .map_err(|e| MediaError::decode(path, e))?;
-        let info = reader.info();
-        let has_alpha = matches!(
-            info.color_type,
-            png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
-        ) || info.trns.is_some();
-        let mut video = still_video(
-            info.width,
-            info.height,
-            info.bit_depth as u8,
-            SampleType::UInt,
-            "png",
-        );
-        video.alpha = if has_alpha {
-            AlphaMode::Straight
-        } else {
-            AlphaMode::Opaque
-        };
-        video.color = png_color(info);
-        if let Some(dims) = info.pixel_dims {
-            // Pixels per unit: fewer per unit horizontally = wider pixels.
-            video.pixel_aspect = PixelAspect::new(dims.yppu, dims.xppu);
-        }
+        let video = png_video(path, open_file(path)?)?;
         Ok(Box::new(StillSource::new(
             path,
             "png",
@@ -199,6 +175,35 @@ impl MediaFormat for PngFormat {
             video,
         )))
     }
+}
+
+pub(crate) fn png_video(path: &Path, input: impl BufRead + Seek) -> Result<VideoInfo, MediaError> {
+    let reader = png::Decoder::new(input)
+        .read_info()
+        .map_err(|e| MediaError::decode(path, e))?;
+    let info = reader.info();
+    let has_alpha = matches!(
+        info.color_type,
+        png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
+    ) || info.trns.is_some();
+    let mut video = still_video(
+        info.width,
+        info.height,
+        info.bit_depth as u8,
+        SampleType::UInt,
+        "png",
+    );
+    video.alpha = if has_alpha {
+        AlphaMode::Straight
+    } else {
+        AlphaMode::Opaque
+    };
+    video.color = png_color(info);
+    if let Some(dims) = info.pixel_dims {
+        // Pixels per unit: fewer per unit horizontally = wider pixels.
+        video.pixel_aspect = PixelAspect::new(dims.yppu, dims.xppu);
+    }
+    Ok(video)
 }
 
 fn png_color(info: &png::Info<'_>) -> ColorInfo {
@@ -248,8 +253,8 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
     color
 }
 
-fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
-    let mut decoder = png::Decoder::new(open_file(path)?);
+pub(crate) fn decode_png(path: &Path, input: impl BufRead + Seek) -> Result<Decoded, MediaError> {
+    let mut decoder = png::Decoder::new(input);
     // Palette → RGB, tRNS → alpha, 1/2/4-bit → 8-bit; 16-bit stays 16-bit.
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder
