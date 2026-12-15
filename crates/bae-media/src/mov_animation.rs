@@ -856,16 +856,43 @@ impl Drop for AnimationEncoder {
 
 // ---- reading -----------------------------------------------------------------
 
-/// The first video track this reader decodes, Animation (`rle `) or PNG
-/// (`png `), of a movie atom body: the track and its image description (from
-/// the entry's size field on).
-fn animation_track(moov: &[u8]) -> Option<(&[u8], &[u8])> {
+/// The codecs this reader decodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Codec {
+    /// Animation (`rle `).
+    Rle,
+    /// PNG (`png `): every sample a PNG file.
+    Png,
+    /// Apple ProRes (`apco` … `ap4x`): [`crate::prores`].
+    ProRes,
+}
+
+impl Codec {
+    fn of(fourcc: &[u8]) -> Option<Self> {
+        Some(match fourcc {
+            b"rle " => Codec::Rle,
+            b"png " => Codec::Png,
+            b"apco" | b"apcs" | b"apcn" | b"apch" | b"ap4h" | b"ap4x" => Codec::ProRes,
+            _ => return None,
+        })
+    }
+
+    /// Read here on this system: ProRes only where there is no system
+    /// decoder (Windows); macOS decodes it with VideoToolbox.
+    fn here(self) -> bool {
+        self != Codec::ProRes || cfg!(windows)
+    }
+}
+
+/// The first video track this reader decodes, of a movie atom body: the
+/// track, its image description (from the entry's size field on) and codec.
+fn animation_track(moov: &[u8]) -> Option<(&[u8], &[u8], Codec)> {
     mp4::children(moov)
         .filter(|(k, _)| k == b"trak")
         .find_map(|(_, trak)| {
             let stsd = mp4::find_path(trak, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
             let entry = stsd.get(8..)?;
-            matches!(entry.get(4..8)?, b"rle " | b"png ").then_some((trak, entry))
+            Some((trak, entry, Codec::of(entry.get(4..8)?)?))
         })
 }
 
@@ -882,10 +909,11 @@ impl MediaFormat for AnimationFormat {
         sniff_iso_bmff(header)
     }
 
-    /// Only movies with an Animation or PNG track; the system readers open
-    /// the rest (Media Foundation decodes neither).
+    /// Only movies with an Animation or PNG track, or ProRes on Windows; the
+    /// system readers open the rest (Media Foundation decodes none of them).
     fn accepts(&self, path: &Path) -> bool {
-        mp4::read_moov(path).is_some_and(|moov| animation_track(&moov).is_some())
+        mp4::read_moov(path)
+            .is_some_and(|moov| animation_track(&moov).is_some_and(|(_, _, codec)| codec.here()))
     }
 
     fn is_image(&self) -> bool {
@@ -911,7 +939,8 @@ impl MediaFormat for AnimationFormat {
 ///
 /// QuickTime PNG movies (`png `, every sample a PNG file) read here too: RGBA
 /// 8 or 16 bit as the PNGs are, straight alpha unless AE's `ALFA` label says
-/// premultiplied.
+/// premultiplied. So do ProRes movies on Windows ([`crate::prores`]): RGBA 16
+/// bit, alpha as for PNG.
 pub struct AnimationSource {
     info: MediaInfo,
     file: File,
@@ -920,8 +949,7 @@ pub struct AnimationSource {
     /// Key frames (0-based, ascending); `None`: every frame.
     sync: Option<Vec<usize>>,
     depth: u16,
-    /// A PNG movie: every sample is a PNG.
-    png: bool,
+    codec: Codec,
     /// The picture of frame `decoded`.
     image: Vec<[u8; 4]>,
     decoded: Option<usize>,
@@ -932,7 +960,8 @@ impl AnimationSource {
     pub fn open(path: &Path) -> Result<Self, MediaError> {
         let bad = |m: &str| MediaError::decode(path, m);
         let moov = mp4::read_moov(path).ok_or_else(|| bad("no movie atom"))?;
-        let (trak, entry) = animation_track(&moov).ok_or_else(|| bad("no Animation track"))?;
+        let (trak, entry, codec) =
+            animation_track(&moov).ok_or_else(|| bad("no Animation track"))?;
         let field = |at: usize| {
             entry
                 .get(at..at + 2)
@@ -941,8 +970,7 @@ impl AnimationSource {
         let (Some(width), Some(height), Some(depth)) = (field(32), field(34), field(82)) else {
             return Err(bad("short image description"));
         };
-        let png = entry.get(4..8) == Some(b"png ");
-        if !png && !matches!(depth, 24 | 32) {
+        if codec == Codec::Rle && !matches!(depth, 24 | 32) {
             return Err(MediaError::Unsupported(format!("Animation depth {depth}")));
         }
         let stbl = mp4::find_path(trak, &[b"mdia", b"minf", b"stbl"])
@@ -1050,20 +1078,42 @@ impl AnimationSource {
             .and_then(|p| Some(PixelAspect::new(be32(p, 0)?, be32(p, 4)?)))
             .unwrap_or(PixelAspect::SQUARE);
         let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
-        // A PNG movie: the first PNG's header says the depth and whether
-        // there is alpha.
-        let (has_alpha, bits) = if png {
-            let &(at, size) = samples.first().ok_or_else(|| bad("no frames"))?;
-            let sample = read_sample(&mut file, path, at, size, Vec::new())?;
-            let info = png::Decoder::new(std::io::Cursor::new(&sample))
-                .read_info()
-                .map_err(|e| MediaError::decode(path, e))?
-                .info()
-                .clone();
-            let alpha = info.color_type.samples() % 2 == 0 || info.trns.is_some();
-            (alpha, if info.bit_depth == png::BitDepth::Sixteen { 16 } else { 8 })
-        } else {
-            (depth == 32, 8)
+        // PNG and ProRes: the first frame's header says the depth and
+        // whether there is alpha (and ProRes the colour).
+        let mut color = ColorInfo::srgb();
+        let (has_alpha, bits) = match codec {
+            Codec::Rle => (depth == 32, 8),
+            Codec::Png | Codec::ProRes => {
+                let &(at, size) = samples.first().ok_or_else(|| bad("no frames"))?;
+                let sample = read_sample(&mut file, path, at, size, Vec::new())?;
+                if codec == Codec::Png {
+                    let info = png::Decoder::new(std::io::Cursor::new(&sample))
+                        .read_info()
+                        .map_err(|e| MediaError::decode(path, e))?
+                        .info()
+                        .clone();
+                    let alpha = info.color_type.samples() % 2 == 0 || info.trns.is_some();
+                    (
+                        alpha,
+                        if info.bit_depth == png::BitDepth::Sixteen {
+                            16
+                        } else {
+                            8
+                        },
+                    )
+                } else {
+                    let header = crate::prores::header(&sample).map_err(bad)?;
+                    let code = |c: u8| if c == 0 || c == 2 { 1 } else { c };
+                    color = ColorInfo::from_cicp(
+                        code(header.primaries),
+                        code(header.transfer),
+                        0,
+                        true,
+                    );
+                    color.matrix = crate::MatrixCoefficients::Identity;
+                    (header.alpha != 0, if header.chroma444 { 12 } else { 10 })
+                }
+            }
         };
         let (alpha, matte) = match mp4::adobe_alpha(&moov) {
             Some(label) if has_alpha => label,
@@ -1078,11 +1128,24 @@ impl AnimationSource {
             frame_count: Some(count as u64),
             bit_depth: bits,
             sample_type: SampleType::UInt,
-            color: ColorInfo::srgb(),
+            color,
             alpha,
             alpha_unlabeled: false,
             matte,
-            codec: if png { "png" } else { "animation" }.into(),
+            codec: match codec {
+                Codec::Rle => "animation".into(),
+                Codec::Png => "png".into(),
+                // The names macOS's reader gives them.
+                Codec::ProRes => match entry.get(4..8).unwrap_or_default() {
+                    b"apco" => "prores422proxy",
+                    b"apcs" => "prores422lt",
+                    b"apcn" => "prores422",
+                    b"apch" => "prores422hq",
+                    b"ap4h" => "prores4444",
+                    _ => "prores4444xq",
+                }
+                .into(),
+            },
         };
         let info = MediaInfo {
             path: path.to_owned(),
@@ -1099,7 +1162,7 @@ impl AnimationSource {
             samples,
             sync,
             depth,
-            png,
+            codec,
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
@@ -1154,11 +1217,31 @@ impl MediaSource for AnimationSource {
             .expect("Animation movies have a picture");
         let (width, height) = (video.width as usize, video.height as usize);
         let index = request.index as usize;
-        if self.png {
+        if self.codec == Codec::ProRes {
             let (at, size) = self.samples[index];
             let buf = std::mem::take(&mut self.sample);
             let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
-            let decoded = crate::still::decode_png_from(std::io::Cursor::new(&sample), &self.info.path);
+            let mut data = vec![0; width * height * 8];
+            let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+            let decoded = crate::prores::decode(&sample, &mut data, 1, threads);
+            self.sample = sample;
+            decoded.map_err(|e| MediaError::decode(&self.info.path, e))?;
+            return Ok(CpuFrame {
+                width: width as u32,
+                height: height as u32,
+                format: PixelFormat::Rgba16,
+                data,
+                pixel_aspect: video.pixel_aspect,
+                alpha: video.alpha,
+                color: video.color.clone(),
+            });
+        }
+        if self.codec == Codec::Png {
+            let (at, size) = self.samples[index];
+            let buf = std::mem::take(&mut self.sample);
+            let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
+            let decoded =
+                crate::still::decode_png_from(std::io::Cursor::new(&sample), &self.info.path);
             self.sample = sample;
             let (width, height, format, data) = decoded?;
             return Ok(CpuFrame {
@@ -1549,6 +1632,7 @@ mod tests {
                 .collect(),
             sync: Some(vec![0, 2]),
             depth: 32,
+            codec: Codec::Rle,
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
@@ -1582,7 +1666,12 @@ mod tests {
     /// AE's `ALFA` label.
     fn png_movie(path: &Path, frames: &[[[u8; 4]; 2]], alfa: Option<[u8; 10]>) {
         fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-            [&(body.len() as u32 + 8).to_be_bytes(), kind.as_slice(), body].concat()
+            [
+                &(body.len() as u32 + 8).to_be_bytes(),
+                kind.as_slice(),
+                body,
+            ]
+            .concat()
         }
         let pngs: Vec<Vec<u8>> = frames
             .iter()
@@ -1613,7 +1702,13 @@ mod tests {
             boxed(b"stsc", &full(&words(&[1, 1, n, 1]))),
             boxed(
                 b"stsz",
-                &full(&[words(&[0, n]), words(&pngs.iter().map(|p| p.len() as u32).collect::<Vec<_>>())].concat()),
+                &full(
+                    &[
+                        words(&[0, n]),
+                        words(&pngs.iter().map(|p| p.len() as u32).collect::<Vec<_>>()),
+                    ]
+                    .concat(),
+                ),
             ),
             boxed(b"stco", &full(&words(&[1, (ftyp.len() + 8) as u32]))),
         ]
@@ -1647,7 +1742,12 @@ mod tests {
         let mut source = formats.open(&path, &Default::default()).unwrap();
         let video = source.info().video.clone().unwrap();
         assert_eq!(
-            (video.codec.as_str(), video.alpha, video.frame_count, video.width),
+            (
+                video.codec.as_str(),
+                video.alpha,
+                video.frame_count,
+                video.width
+            ),
             ("png", AlphaMode::Straight, Some(2), 2)
         );
         let frame = source.decode_cpu(&FrameRequest::new(1)).unwrap();
@@ -1655,7 +1755,16 @@ mod tests {
         assert_eq!(frame.data, frames[1].as_flattened());
         // AE's label: premultiplied, matted with white.
         png_movie(&path, &frames, Some([1, 1, 0, 0, 0, 1, 255, 255, 255, 1]));
-        let video = formats.open(&path, &Default::default()).unwrap().info().video.clone().unwrap();
-        assert_eq!((video.alpha, video.matte), (AlphaMode::Premultiplied, [255; 3]));
+        let video = formats
+            .open(&path, &Default::default())
+            .unwrap()
+            .info()
+            .video
+            .clone()
+            .unwrap();
+        assert_eq!(
+            (video.alpha, video.matte),
+            (AlphaMode::Premultiplied, [255; 3])
+        );
     }
 }
