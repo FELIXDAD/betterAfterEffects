@@ -190,14 +190,17 @@ pub(crate) fn parse_guides(text: &str, size: [u32; 2]) -> Option<Vec<Guide>> {
     )
 }
 
-/// View ▸ Export Guides…: the viewed item's guides to a JSON file.
+/// AE's guide files: JSON in a `.guides` file (older exports may be `.json`).
+const GUIDES_EXT: &str = "guides";
+
+/// View ▸ Export Guides…: the viewed item's guides to a `.guides` file.
 fn export_guides(cx: &PanelContext<'_>, item: &PrimPath) {
     let (name, _) = item_info(cx.stage, item);
     let request = bae_ui::files::SaveRequest {
         title: bae_ui::tr("Export Guides").to_owned(),
-        filters: vec![("JSON".to_owned(), vec!["json".to_owned()])],
+        filters: vec![(bae_ui::tr("Guides").to_owned(), vec![GUIDES_EXT.to_owned()])],
         directory: None,
-        file_name: format!("{name}.json"),
+        file_name: format!("{name}.{GUIDES_EXT}"),
     };
     let Some(path) = bae_ui::files::SharedFilePicker::save(cx.resources, &request) else {
         return;
@@ -209,12 +212,15 @@ fn export_guides(cx: &PanelContext<'_>, item: &PrimPath) {
     }
 }
 
-/// View ▸ Import Guides…: guides from a JSON file are added to the viewed item's.
+/// View ▸ Import Guides…: guides from a guide file are added to the viewed item's.
 fn import_guides(cx: &mut PanelContext<'_>, item: &PrimPath) {
     let (_, size) = item_info(cx.stage, item);
     let request = bae_ui::files::OpenRequest {
         title: bae_ui::tr("Import Guides").to_owned(),
-        filters: vec![("JSON".to_owned(), vec!["json".to_owned()])],
+        filters: vec![(
+            bae_ui::tr("Guides").to_owned(),
+            vec![GUIDES_EXT.to_owned(), "json".to_owned()],
+        )],
         multiple: false,
         folders: false,
     };

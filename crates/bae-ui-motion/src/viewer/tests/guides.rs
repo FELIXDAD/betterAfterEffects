@@ -211,3 +211,48 @@ fn display_color_management_and_simulate_output() {
     );
     assert_ne!(now(&h).0, mac.0, "another transform");
 }
+
+/// AE's View ▸ Export Guides… writes a `.guides` file.
+#[test]
+fn export_guides_writes_a_guides_file() {
+    use bae_ui::files::{FilePicker, OpenRequest, SaveRequest, SharedFilePicker};
+    use std::sync::{Arc, Mutex};
+    struct Save(std::path::PathBuf, Arc<Mutex<Option<String>>>);
+    impl FilePicker for Save {
+        fn open(&self, _: &OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, request: &SaveRequest) -> Option<std::path::PathBuf> {
+            *self.1.lock().unwrap() = Some(request.file_name.clone());
+            Some(self.0.clone())
+        }
+    }
+    let mut h = H::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("out.guides");
+    let asked = Arc::new(Mutex::new(None));
+    h.resources
+        .insert(SharedFilePicker::new(Save(file.clone(), asked.clone())));
+    {
+        let mut requests = bae_ui::PanelRequests::default();
+        let pid = bae_ui::PanelId::new("composition");
+        let mut cx = bae_ui::PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        assert!(crate::viewer::guides::handle(
+            &bae_ui::Invocation::new("motion.view.export_guides"),
+            &mut cx
+        ));
+    }
+    let name = asked.lock().unwrap().clone().expect("a save panel");
+    assert!(name.ends_with(".guides"), "{name}");
+    let comp = h.session().lock().active_comp.clone().unwrap();
+    let info = bae_motion::query::comp_info(&h.stage, &comp).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(crate::viewer::guides::parse_guides(&text, [info.width, info.height]).is_some());
+}
