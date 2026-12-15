@@ -30,9 +30,20 @@ fn free_transform_points_moves_and_scales_a_mask() {
     assert!(close3(h.v3(&a, "transform:position"), [320.0, 180.0, 0.0]));
     h.stage.undo(&h.author).unwrap();
     h.frame(Vec::new(), Modifiers::NONE);
-    // The bottom-right handle (comp (370, 205)) out by (50, 25): twice the size
-    // around the box's center.
+    // The bottom-right handle (comp (370, 205)) out by (50, 25): 1.5 times
+    // the size, the opposite (top-left) corner staying put (AE).
     let r = h.drag((370.0, 205.0), (420.0, 230.0), Modifiers::NONE);
+    h.apply(&r);
+    let b = h.bezier(&mask);
+    assert!(
+        near(b.vertices[0], [200.0, 25.0]) && near(b.vertices[2], [50.0, 100.0]),
+        "{:?}",
+        b.vertices
+    );
+    h.stage.undo(&h.author).unwrap();
+    h.frame(Vec::new(), Modifiers::NONE);
+    // Cmd/Ctrl: around the box's anchor (its center): twice the size.
+    let r = h.drag((370.0, 205.0), (420.0, 230.0), Modifiers::COMMAND);
     h.apply(&r);
     let b = h.bezier(&mask);
     assert!(

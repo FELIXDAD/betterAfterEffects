@@ -429,7 +429,7 @@ pub fn note_project_default(schema: &mut serde_json::Map<String, Json>) {
 /// Every tool offered to an agent with `permission`: built-ins first, then the
 /// registry's commands. Read-only agents only see read-only tools.
 pub fn catalog(registry: &CommandRegistry, permission: Permission) -> Vec<ToolEntry> {
-    let mut tools = builtin_tools();
+    let mut tools = BUILTINS.clone();
     for info in registry.infos() {
         let entry = command_entry(info);
         if tools.iter().any(|t| t.name == entry.name) {
@@ -448,11 +448,29 @@ pub fn catalog(registry: &CommandRegistry, permission: Permission) -> Vec<ToolEn
     tools
 }
 
-/// Find a tool by MCP name or canonical ID.
+/// The built-in tools, made once: their schemas never change.
+static BUILTINS: std::sync::LazyLock<Vec<ToolEntry>> = std::sync::LazyLock::new(builtin_tools);
+
+/// Find a tool by MCP name or canonical ID: the one [`catalog`] lists under
+/// it, made alone (every call resolves its tool; the whole catalog took
+/// milliseconds to build).
 pub fn resolve(registry: &CommandRegistry, name: &str) -> Option<ToolEntry> {
-    catalog(registry, Permission::AnyLayer)
-        .into_iter()
-        .find(|t| t.name == name || t.id == name)
+    if let Some(tool) = BUILTINS.iter().find(|t| t.name == name || t.id == name) {
+        return Some(tool.clone());
+    }
+    let mut taken: std::collections::HashSet<String> =
+        BUILTINS.iter().map(|t| t.name.clone()).collect();
+    for info in registry.infos() {
+        let tool = tool_name(&info.id);
+        if taken.contains(&tool) {
+            continue;
+        }
+        if tool == name || info.id == name {
+            return Some(command_entry(info));
+        }
+        taken.insert(tool);
+    }
+    None
 }
 
 /// Command ID for a batch step given as an ID or a tool name.
@@ -514,6 +532,14 @@ mod tests {
     #[test]
     fn resolves_names_and_ids() {
         let r = registry();
+        // The tool the catalog lists under each name and ID.
+        for t in catalog(&r, Permission::AnyLayer) {
+            for key in [&t.name, &t.id] {
+                let found = resolve(&r, key).unwrap();
+                assert_eq!((found.name, found.id), (t.name.clone(), t.id.clone()));
+            }
+        }
+        assert!(resolve(&r, "no_such_tool").is_none());
         assert_eq!(resolve(&r, "attr_set").unwrap().id, "attr.set");
         assert_eq!(
             resolve(&r, "stage.describe").unwrap().name,

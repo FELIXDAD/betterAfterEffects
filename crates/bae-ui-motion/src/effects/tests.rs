@@ -666,7 +666,7 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         &mut cx,
         std::slice::from_ref(&other),
         &source,
-        &preset.effects,
+        &preset.effects.clone().into(),
     );
     fx.exec_all(requests);
     assert_eq!(recent.names(), ["Blur 25"]);
@@ -1765,7 +1765,7 @@ fn a_preset_with_no_layer_selected_goes_on_a_new_solid() {
         &fx.resources,
         &mut requests,
     );
-    crate::presets::apply_to_new_layer(&mut cx, &source, &[recipe.build()]);
+    crate::presets::apply_to_new_layer(&mut cx, &source, &vec![recipe.build()].into());
     let steps = commands(requests);
     assert_eq!(steps.len(), 1, "one undo step");
     for inv in steps {

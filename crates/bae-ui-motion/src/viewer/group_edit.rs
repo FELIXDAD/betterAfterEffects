@@ -63,8 +63,9 @@ pub(super) fn quad(layer: &EvaluatedLayer, found: &Found<'_>, view: &View) -> Op
     }))
 }
 
-/// The topmost top-level group of `layer` whose box contains `pos`.
-pub(super) fn group_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Option<PrimPath> {
+/// The groups of `layer` under `pos`, outermost first: at each level the
+/// topmost group whose box contains it, then inside that one.
+pub(super) fn groups_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Vec<PrimPath> {
     fn groups<'a>(items: &'a [EvaluatedPrim], out: &mut Vec<&'a EvaluatedPrim>) {
         for item in items {
             if item.prim_type.as_ref() == Some(&PrimType::SHAPE_GROUP) {
@@ -75,13 +76,37 @@ pub(super) fn group_at(layer: &EvaluatedLayer, view: &View, pos: Pos2) -> Option
             }
         }
     }
-    let mut all = Vec::new();
-    groups(&layer.contents, &mut all);
-    all.into_iter().find_map(|g| {
-        let f = group(layer, &g.path)?;
-        let q = quad(layer, &f, view)?;
-        render::quad_contains(&q, pos).then(|| g.path.clone())
-    })
+    let mut out = Vec::new();
+    let mut items: &[EvaluatedPrim] = &layer.contents;
+    loop {
+        let mut level = Vec::new();
+        groups(items, &mut level);
+        let Some(g) = level.into_iter().find(|g| {
+            group(layer, &g.path)
+                .and_then(|f| quad(layer, &f, view))
+                .is_some_and(|q| render::quad_contains(&q, pos))
+        }) else {
+            return out;
+        };
+        out.push(g.path.clone());
+        items = &g.children;
+    }
+}
+
+/// AE's double-click on a shape: the group under `pos` one level inside
+/// `selected` (the selected group stays when nothing is inside it), else the
+/// top-level group there.
+pub(super) fn group_at(
+    layer: &EvaluatedLayer,
+    view: &View,
+    pos: Pos2,
+    selected: Option<&PrimPath>,
+) -> Option<PrimPath> {
+    let chain = groups_at(layer, view, pos);
+    match selected.and_then(|g| chain.iter().position(|c| c == g)) {
+        Some(i) => chain.get(i + 1).or(chain.get(i)).cloned(),
+        None => chain.first().cloned(),
+    }
 }
 
 /// The eight handles (corners and edge midpoints, clockwise from the top left).
@@ -301,33 +326,62 @@ impl GroupDrag {
         self.now != (self.position, self.scale, self.rotation)
     }
 
+    /// Follow `lead`, the group grabbed, as another selected group (AE
+    /// transforms them together): moved as far, scaled by the same factors
+    /// and turned by the same angle, each about its own anchor.
+    pub fn follow(&mut self, lead: &GroupDrag, p: DVec2, shift: bool) {
+        match lead.kind {
+            Kind::Move => self.update(p, shift),
+            Kind::Scale(_) => {
+                let ratio = |now: f64, was: f64| if was.abs() > 1e-9 { now / was } else { 1.0 };
+                let r = DVec2::new(
+                    ratio(lead.now.1.x, lead.scale.x),
+                    ratio(lead.now.1.y, lead.scale.y),
+                );
+                self.now = (self.position, self.scale * r, self.rotation);
+            }
+            Kind::Rotate => {
+                let turned = lead.now.2 - lead.rotation;
+                self.now = (self.position, self.scale, self.rotation + turned);
+            }
+        }
+    }
+
     /// Show the drag: the group's Transform in `layer`'s evaluated contents
-    /// (copied on write: the evaluator shares static contents).
-    pub fn preview(&self, layer: &mut EvaluatedLayer) {
+    /// (copied on write: the evaluator shares static contents); with `copy`
+    /// on a copy above it, the group staying (AE's Alt-drag).
+    pub fn preview(&self, layer: &mut EvaluatedLayer, copy: bool) {
         fn holds(items: &[EvaluatedPrim], group: &PrimPath) -> bool {
             items
                 .iter()
                 .any(|i| i.path == *group || holds(&i.children, group))
         }
-        fn patch(items: &mut std::sync::Arc<[EvaluatedPrim]>, d: &GroupDrag) -> bool {
+        fn patch(items: &mut std::sync::Arc<[EvaluatedPrim]>, d: &GroupDrag, copy: bool) -> bool {
             let Some(i) = items
                 .iter()
                 .position(|item| item.path == d.group || holds(&item.children, &d.group))
             else {
                 return false;
             };
-            let item = &mut std::sync::Arc::make_mut(items)[i];
-            if item.path != d.group {
-                return patch(&mut item.children, d);
+            if items[i].path != d.group {
+                return patch(&mut std::sync::Arc::make_mut(items)[i].children, d, copy);
             }
+            let mut item = items[i].clone();
             let (p, s, r) = d.now;
             let attrs = std::sync::Arc::make_mut(&mut item.attrs);
             attrs.insert("transform:position".into(), Value::Vec2(p.to_array()));
             attrs.insert("transform:scale".into(), Value::Vec2(s.to_array()));
             attrs.insert("transform:rotation".into(), Value::Float(r));
+            if copy {
+                let mut all = items.to_vec();
+                all.insert(i, item);
+                *items = all.into();
+            } else {
+                std::sync::Arc::make_mut(items)[i] = item;
+            }
             true
         }
-        patch(&mut layer.contents, self);
+        patch(&mut layer.contents, self, copy);
     }
 
     /// The `attr.set_many` edits.

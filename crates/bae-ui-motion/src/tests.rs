@@ -4603,6 +4603,99 @@ fn shift_continues_the_last_stroke_and_command_sizes_the_brush() {
     assert!((d - 60.0).abs() < 1.0, "{d}");
 }
 
+/// AE: Ctrl/Cmd+Shift-drag paints with the Eraser in Last Stroke Only
+/// mode; Alt/Option makes the Brush an eyedropper (no stroke); with the
+/// Clone Stamp, Alt/Option+Shift-drag moves the clone source.
+#[test]
+fn paint_tool_modifiers_erase_sample_and_move_the_clone_source() {
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let tools = h
+        .resources
+        .get::<crate::tools::SharedTools>()
+        .unwrap()
+        .clone();
+    tools.lock().set(crate::tools::Tool::Brush);
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    let mut panel = crate::layer_panel::LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
+        let mut r = PanelRequests::default();
+        for (i, p) in [from, from, to, to].into_iter().enumerate() {
+            let mut evs = Vec::new();
+            pointer(
+                &mut evs,
+                p,
+                match i {
+                    1 => Some(true),
+                    3 => Some(false),
+                    _ => None,
+                },
+            );
+            r.invocations
+                .extend(h.frame_mods("layer", panel, evs, m).invocations);
+        }
+        r
+    };
+    let both = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    let r = drag(&mut h, &mut panel, at(10.0, 10.0), at(60.0, 10.0), both);
+    let stroke = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "paint.add_stroke")
+        .unwrap_or_else(|| panic!("{:?}", r.invocations));
+    assert_eq!(stroke.params["tool"], "eraser");
+    assert_eq!(stroke.params["erase"], "last_stroke");
+    // Alt/Option-click: the eyedropper, nothing painted.
+    let r = drag(
+        &mut h,
+        &mut panel,
+        at(30.0, 30.0),
+        at(30.0, 30.0),
+        egui::Modifiers::ALT,
+    );
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    // Clone Stamp: Alt/Option+Shift-drag 40 points right moves the source.
+    tools.lock().set(crate::tools::Tool::CloneStamp);
+    tools.lock().options.paint.clone_offset = [5.0, 5.0];
+    let alt_shift = egui::Modifiers::ALT | egui::Modifiers::SHIFT;
+    let r = drag(
+        &mut h,
+        &mut panel,
+        at(100.0, 50.0),
+        at(140.0, 50.0),
+        alt_shift,
+    );
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let o = tools.lock().options.paint.clone_offset;
+    assert!(
+        (o[0] + 35.0).abs() < 1.0 && (o[1] - 5.0).abs() < 1.0,
+        "{o:?}"
+    );
+}
+
+/// AE: Alt/Option-click on a Clone Preset button pastes the selected
+/// preset's settings into it; the selection stays.
+#[test]
+fn alt_click_on_a_clone_preset_pastes_the_selected_one() {
+    let mut p = crate::tools::PaintOptions {
+        clone_offset: [10.0, 20.0],
+        ..Default::default()
+    };
+    p.copy_clone_preset_to(3);
+    assert_eq!(p.clone_preset, 0);
+    p.clone_offset = [1.0, 1.0];
+    p.choose_clone_preset(3);
+    assert_eq!(p.clone_offset, [10.0, 20.0]);
+}
+
 /// The Paint panel's Clone presets recall their Clone Options.
 #[test]
 fn clone_presets_recall_their_options() {
