@@ -40,9 +40,9 @@ enum Press {
     Free,
     Path(path_edit::Hit),
     Handle(PrimPath, transform::Handle),
-    /// Inside the selected shape group's box, or on one of its handles.
-    Group,
-    GroupHandle(usize),
+    /// Inside a selected shape group's box, or on one of its handles.
+    Group(PrimPath),
+    GroupHandle(PrimPath, usize),
     /// A part of a 3D layer's gizmo.
     Gizmo(PrimPath, Part),
     /// A selected camera's or light's point of interest.
@@ -94,9 +94,14 @@ pub(crate) struct SelectState {
     path_drag: Option<PathDrag>,
     /// Free Transform Points box.
     pub(crate) free: Option<FreeTransform>,
-    /// The shape group selected by a double-click, and its drag.
+    /// The shape groups selected (their Timeline rows) and the last one
+    /// selected (a double-click goes deeper from it).
+    pub(crate) groups: Vec<PrimPath>,
     pub(crate) group: Option<PrimPath>,
-    pub(super) group_drag: Option<group_edit::GroupDrag>,
+    /// A drag of the selected groups: the one grabbed first.
+    pub(super) group_drags: Vec<group_edit::GroupDrag>,
+    /// Alt was down when it started: the copies take the drag (AE).
+    pub(super) group_copy: bool,
     /// A camera's or light's point of interest being dragged.
     target: Option<super::target_drag::TargetDrag>,
 }
@@ -124,7 +129,7 @@ impl SelectState {
             || self.points_marquee.is_some()
             || self.path_drag.is_some()
             || self.free.as_ref().is_some_and(|f| f.dragging())
-            || self.group_drag.is_some()
+            || !self.group_drags.is_empty()
     }
 }
 
@@ -278,22 +283,38 @@ fn quad_overlaps(q: &[Pos2; 4], r: Rect) -> bool {
     })
 }
 
-/// The shape group selected in the Timeline, while its layer stays selected.
-fn selected_shape_group(
+/// The shape groups selected in the Timeline whose layers stay selected.
+fn selected_shape_groups(
     stage: &bae_model::Stage,
     s: &crate::session::Session,
     selected: &[PrimPath],
-) -> Option<PrimPath> {
+) -> Vec<PrimPath> {
     s.selected_groups
         .iter()
-        .rev()
         .filter_map(|id| crate::session::group_prim(id))
-        .find(|g| {
+        .filter(|g| {
             stage
                 .prim(g)
                 .is_some_and(|v| v.is_a(&bae_model::PrimType::SHAPE_GROUP))
+                && selected.iter().any(|l| g.as_str().starts_with(l.as_str()))
         })
-        .filter(|g| selected.iter().any(|l| g.as_str().starts_with(l.as_str())))
+        .collect()
+}
+
+/// Select shape group `g` of `layer` (its Timeline row); `add`: to the
+/// groups selected (AE: Shift).
+fn select_group(s: &mut crate::session::Session, layer: &PrimPath, g: &PrimPath, add: bool) {
+    let row = format!("{layer}#{g}");
+    if add && s.selected_layers.contains(layer) {
+        if !s.selected_groups.contains(&row) {
+            s.selected_groups.push(row);
+        }
+    } else {
+        s.selected_layers = vec![layer.clone()];
+        s.selected_groups = vec![row];
+    }
+    s.selected_props.clear();
+    s.selected_keys.clear();
 }
 
 fn is_shape_path(stage: &bae_model::Stage, p: &PrimPath) -> bool {
@@ -651,7 +672,7 @@ pub(super) fn frame(
     // selected (its paths outlined), a group selected (double-click: its
     // paths' vertices show as dots and a click on one edits that path), a
     // path targeted (its vertices are squares to click, drag and marquee).
-    let group_now = selected_shape_group(stage, &session.lock(), &selected);
+    let group_now = selected_shape_groups(stage, &session.lock(), &selected).pop();
     let targets = targeted_paths(stage, &session.lock(), &state.vertices);
     let shape_paths = if show_paths && tool == Tool::Selection {
         overlay::editable_paths(stage, comp, &selected, Some(prefs))
@@ -805,16 +826,13 @@ pub(super) fn frame(
                     // its paths' vertices as dots); a click on a vertex then
                     // edits that path, a double-click on the path transforms
                     // its points.
+                    // Shift adds it to the groups selected.
                     state.group = comp
                         .layer(layer)
                         .and_then(|l| group_edit::group_at(l, view, pos, state.group.as_ref()));
                     if let Some(g) = &state.group {
-                        let mut s = session.lock();
-                        s.selected_layers = vec![layer.clone()];
                         // The Timeline selects its row too.
-                        s.selected_groups = vec![format!("{layer}#{g}")];
-                        s.selected_props.clear();
-                        s.selected_keys.clear();
+                        select_group(&mut session.lock(), layer, g, shift);
                         state.vertices.clear();
                     }
                 }
@@ -836,18 +854,31 @@ pub(super) fn frame(
     // The shape group selected in the Timeline shows its box (AE: a shape
     // tool's new group, a group row clicked); the viewer selects groups there.
     // Read again: a double-click above may have selected a group.
-    state.group = {
+    state.groups = {
         let s = session.lock();
-        selected_shape_group(stage, &s, &s.selected_layers)
+        selected_shape_groups(stage, &s, &s.selected_layers)
     };
-    let group_quad = |state: &SelectState| -> Option<(PrimPath, [Pos2; 4])> {
-        let g = state.group.as_ref()?;
-        let l = comp
-            .layers
+    if state
+        .group
+        .as_ref()
+        .is_none_or(|g| !state.groups.contains(g))
+    {
+        state.group = state.groups.last().cloned();
+    }
+    // Each selected group's layer and box.
+    let group_quads = |state: &SelectState| -> Vec<(PrimPath, PrimPath, [Pos2; 4])> {
+        state
+            .groups
             .iter()
-            .find(|l| g.as_str().starts_with(l.path.as_str()))?;
-        let f = group_edit::group(l, g)?;
-        Some((l.path.clone(), group_edit::quad(l, &f, view)?))
+            .filter_map(|g| {
+                let l = comp
+                    .layers
+                    .iter()
+                    .find(|l| g.as_str().starts_with(l.path.as_str()))?;
+                let f = group_edit::group(l, g)?;
+                Some((l.path.clone(), g.clone(), group_edit::quad(l, &f, view)?))
+            })
+            .collect()
     };
     // What is under the pointer.
     let style = gizmo_style(tool, options.gizmo);
@@ -885,18 +916,19 @@ pub(super) fn frame(
         {
             return Press::Segment { path, segment };
         }
-        if matches!(tool, Tool::Selection | Tool::Rotation)
-            && let Some((_, q)) = group_quad(state)
-        {
-            if tool == Tool::Selection
-                && let Some(h) = group_edit::handles(&q)
-                    .iter()
-                    .position(|p| p.distance(pos) <= transform::HANDLE_PICK)
-            {
-                return Press::GroupHandle(h);
+        if matches!(tool, Tool::Selection | Tool::Rotation) {
+            let quads = group_quads(state);
+            for (_, g, q) in &quads {
+                if tool == Tool::Selection
+                    && let Some(h) = group_edit::handles(q)
+                        .iter()
+                        .position(|p| p.distance(pos) <= transform::HANDLE_PICK)
+                {
+                    return Press::GroupHandle(g.clone(), h);
+                }
             }
-            if render::quad_contains(&q, pos) {
-                return Press::Group;
+            if let Some((_, g, _)) = quads.iter().find(|(.., q)| render::quad_contains(q, pos)) {
+                return Press::Group(g.clone());
             }
         }
         // Editing points: everything else is a marquee or leaves the path.
@@ -967,22 +999,20 @@ pub(super) fn frame(
         };
         // AE: Cmd/Ctrl (the Direct Selection tool) selects the innermost
         // group under the pointer on a shape layer; with a group selected, a
-        // click on a group beside it selects that one.
+        // click on a group beside it selects that one; Shift adds them.
         if tool == Tool::Selection
             && matches!(t, Press::Layer(_) | Press::Empty | Press::Points)
             && let Some((layer, g)) =
                 pick_group(stage, comp, view, pos, command, state.group.as_ref())
         {
-            {
-                let mut s = session.lock();
-                s.selected_layers = vec![layer.clone()];
-                s.selected_groups = vec![format!("{layer}#{g}")];
-                s.selected_props.clear();
-                s.selected_keys.clear();
-            }
+            select_group(&mut session.lock(), &layer, &g, shift);
+            state.groups = {
+                let s = session.lock();
+                selected_shape_groups(stage, &s, &s.selected_layers)
+            };
             state.vertices.clear();
-            state.group = Some(g);
-            t = Press::Group;
+            state.group = Some(g.clone());
+            t = Press::Group(g);
         }
         tracing::debug!(target: "bae::viewer::input", "select press at {pos:?}: {t:?}");
         // A press on a mask selected whole keeps it whole: a drag moves all
@@ -1038,13 +1068,13 @@ pub(super) fn frame(
             _ if !shift => state.vertices.clear(),
             _ => {}
         }
-        if !matches!(t, Press::Group | Press::GroupHandle(_))
-            && let Some(g) = state.group.take()
-        {
+        if !matches!(t, Press::Group(_) | Press::GroupHandle(..)) && !state.groups.is_empty() {
+            let groups = std::mem::take(&mut state.groups);
+            state.group = None;
             session
                 .lock()
                 .selected_groups
-                .retain(|id| crate::session::group_prim(id).as_ref() != Some(&g));
+                .retain(|id| crate::session::group_prim(id).is_none_or(|g| !groups.contains(&g)));
         }
         state.vertices.masks = whole_masks(stage, &session.lock(), &paths);
         state.press = Some((t, pos));
@@ -1135,21 +1165,31 @@ pub(super) fn frame(
         let at = view.to_comp(origin);
         session.lock().stop();
         match press {
-            Press::Group | Press::GroupHandle(_) => {
+            Press::Group(ref grabbed) | Press::GroupHandle(ref grabbed, _) => {
                 let kind = match press {
-                    Press::GroupHandle(h) => group_edit::Kind::Scale(h),
+                    Press::GroupHandle(_, h) => group_edit::Kind::Scale(h),
                     _ if tool == Tool::Rotation => group_edit::Kind::Rotate,
                     _ => group_edit::Kind::Move,
                 };
-                if let Some(g) = state.group.clone()
-                    && let Some(l) = comp
+                // The grabbed group first; the other selected groups follow.
+                let drag = |g: &PrimPath, kind| {
+                    let l = comp
                         .layers
                         .iter()
-                        .find(|l| g.as_str().starts_with(l.path.as_str()))
-                    && let Some(f) = group_edit::group(l, &g)
-                {
-                    state.group_drag = group_edit::GroupDrag::new(l, &f, kind, at);
-                }
+                        .find(|l| g.as_str().starts_with(l.path.as_str()))?;
+                    group_edit::GroupDrag::new(l, &group_edit::group(l, g)?, kind, at)
+                };
+                state.group_copy = alt;
+                state.group_drags = drag(grabbed, kind)
+                    .into_iter()
+                    .chain(
+                        state
+                            .groups
+                            .iter()
+                            .filter(|g| *g != grabbed)
+                            .filter_map(|g| drag(g, group_edit::Kind::Move)),
+                    )
+                    .collect();
             }
             Press::Free => {}
             Press::Path(_) | Press::Whole { .. } => {
@@ -1415,10 +1455,14 @@ pub(super) fn frame(
     {
         t.update(view.to_comp(pos), session);
     }
-    if let Some(d) = state.group_drag.as_mut()
+    if let Some((lead, others)) = state.group_drags.split_first_mut()
         && let Some(pos) = pointer
     {
-        d.update(view.to_comp(pos), shift);
+        let p = view.to_comp(pos);
+        lead.update(p, shift);
+        for d in others {
+            d.follow(lead, p, shift);
+        }
     }
     if let Some(d) = state.path_drag.as_mut()
         && let Some(pos) = pointer
@@ -1519,10 +1563,26 @@ pub(super) fn frame(
         {
             d.commit(cx, session, info);
         }
-        if let Some(d) = state.group_drag.take()
-            && d.changed()
-        {
-            cx.invoke_with("attr.set_many", json!({ "edits": d.commit(stage, time) }));
+        let drags = std::mem::take(&mut state.group_drags);
+        if drags.iter().any(|d| d.changed()) {
+            let edits: Vec<_> = drags.iter().flat_map(|d| d.commit(stage, time)).collect();
+            if state.group_copy {
+                // AE: an Alt-drag leaves the groups where they were and
+                // transforms their copies, which become the selection.
+                let prims: Vec<&PrimPath> = drags.iter().map(|d| &d.group).collect();
+                let mut parents: Vec<PrimPath> = prims.iter().filter_map(|g| g.parent()).collect();
+                parents.dedup();
+                let before = parents.iter().flat_map(|p| stage.children(p)).collect();
+                session
+                    .lock()
+                    .expect(crate::session::Pending::NewContent { parents, before });
+                cx.invoke_with(
+                    "content.duplicate",
+                    json!({ "prims": prims, "edits": edits }),
+                );
+            } else {
+                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            }
         }
         if let Some(f) = state.free.as_mut() {
             f.release(cx, session, info);
@@ -1582,12 +1642,11 @@ pub(super) fn frame(
         shown.into_iter().partition(|p| dotted.contains(&p.prim));
     path_edit::paint(painter, view, &points, &state.vertices);
     path_edit::paint_dots(painter, view, &dots);
-    if let Some((layer, q)) = group_quad(state) {
+    for (layer, g, q) in group_quads(state) {
         let c = label_color(stage, &layer);
         group_edit::paint(painter, &q, view, c);
-        if let Some(g) = &state.group
-            && let Some(l) = comp.layer(&layer)
-            && let Some(f) = group_edit::group(l, g)
+        if let Some(l) = comp.layer(&layer)
+            && let Some(f) = group_edit::group(l, &g)
         {
             group_edit::paint_anchor(painter, l, &f, view, c);
         }
@@ -1685,6 +1744,10 @@ pub(super) fn frame(
     {
         match target(pos, state) {
             Press::Handle(_, h) => cursor = Some(handle_cursor(h)),
+            // AE: Alt over a selected group's box shows the duplicate pointer.
+            Press::Group(_) | Press::GroupHandle(..) if alt => {
+                cursor = Some(CursorIcon::Copy);
+            }
             // AE: the layer a click would pick shows its corners (Selection
             // and Rotation tools, not with Alt held).
             Press::Layer(l)

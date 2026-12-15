@@ -914,17 +914,22 @@ impl Default for ClonePreset {
 }
 
 impl PaintOptions {
-    /// Recalls Clone preset `i`, keeping the current options in the one in
-    /// use first (AE: changes go to the selected preset).
-    pub fn choose_clone_preset(&mut self, i: usize) {
-        let i = i.min(4);
-        self.clone_presets[self.clone_preset.min(4)] = ClonePreset {
+    /// The Clone Options as they are now.
+    fn clone_settings(&self) -> ClonePreset {
+        ClonePreset {
             source: self.clone_source.clone(),
             aligned: self.aligned,
             lock_source_time: self.lock_source_time,
             offset: self.clone_offset,
             time_shift: self.clone_time_shift,
-        };
+        }
+    }
+
+    /// Recalls Clone preset `i`, keeping the current options in the one in
+    /// use first (AE: changes go to the selected preset).
+    pub fn choose_clone_preset(&mut self, i: usize) {
+        let i = i.min(4);
+        self.clone_presets[self.clone_preset.min(4)] = self.clone_settings();
         let p = self.clone_presets[i].clone();
         self.clone_source = p.source;
         self.aligned = p.aligned;
@@ -932,6 +937,14 @@ impl PaintOptions {
         self.clone_offset = p.offset;
         self.clone_time_shift = p.time_shift;
         self.clone_preset = i;
+    }
+
+    /// AE's Alt/Option-click on a Clone Preset button: the selected preset's
+    /// settings are pasted into preset `i`; the selection stays.
+    pub fn copy_clone_preset_to(&mut self, i: usize) {
+        let current = self.clone_settings();
+        self.clone_presets[self.clone_preset.min(4)] = current.clone();
+        self.clone_presets[i.min(4)] = current;
     }
 }
 
