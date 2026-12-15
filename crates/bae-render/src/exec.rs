@@ -310,9 +310,9 @@ pub(crate) fn execute(
     let buffers = draw_buffer.buffer.as_ref().expect("ensured");
     let blendable = format != wgpu::TextureFormat::Rgba32Float
         || gpu.features().contains(wgpu::Features::FLOAT32_BLENDABLE);
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("bae-render.frame"),
-    });
+    let mut encoder = frame_encoder(device);
+    let submitter = Submitter::new(gpu);
+    let mut since_split = 0;
     let needed = needed_nodes(graph, &pipelines.mesh());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
@@ -362,6 +362,7 @@ pub(crate) fn execute(
             }
             continue;
         }
+        since_split += 1;
         let mut surface_key = tiles.as_ref().and_then(|cache| match &node.kind {
             NodeKind::Effect(fx)
                 if fx.feedback.is_some()
@@ -786,21 +787,23 @@ pub(crate) fn execute(
             image.content_key = Some(identity.finish());
         }
         outputs[index] = Some(image);
+        let last = position + 1 == order.len();
         // A worker render hands the GPU to the UI between slices.
         if let Some(slicer) = slices.as_deref_mut()
-            && index + 1 < graph.nodes.len()
+            && !last
             && slicer.tick()
         {
-            let done = std::mem::replace(
-                &mut encoder,
-                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("bae-render.frame"),
-                }),
-            );
-            gpu.queue().submit([done.finish()]);
+            let done = std::mem::replace(&mut encoder, frame_encoder(device));
+            submitter.send(done);
+            submitter.flush();
             let waiting = std::time::Instant::now();
             gpu.wait_idle()?;
             slicer.ran(waiting.elapsed());
+            since_split = 0;
+        } else if !last && since_split >= SPLIT_NODES {
+            // The recorded part goes to the GPU while the rest is recorded.
+            submitter.send(std::mem::replace(&mut encoder, frame_encoder(device)));
+            since_split = 0;
         }
         if let Some(started) = started {
             node_times[index] = started.elapsed();
@@ -829,7 +832,8 @@ pub(crate) fn execute(
         let incomplete = graph.incomplete || incomplete;
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
-    gpu.queue().submit([encoder.finish()]);
+    submitter.send(encoder);
+    submitter.flush();
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
@@ -877,6 +881,90 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// Needed nodes recorded into one command encoder before it is handed to
+/// the [`Submitter`].
+const SPLIT_NODES: usize = 64;
+
+fn frame_encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
+    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("bae-render.frame"),
+    })
+}
+
+/// Finishes and submits a frame's command encoders on a thread of its own,
+/// in the order they come. wgpu turns the recorded commands into the GPU's in
+/// `finish` (a third of a frame's CPU time); meanwhile the next part of the
+/// frame is recorded, and the GPU starts on the parts already submitted.
+/// Queue writes made while recording a part reach the GPU with or before the
+/// submission of that part, ahead of the commands that read them; uniforms
+/// and draws are written at offsets that only grow within a frame, so an
+/// earlier part never sees a later part's data.
+struct Submitter {
+    tx: Option<std::sync::mpsc::Sender<Submit>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+enum Submit {
+    Encoder(wgpu::CommandEncoder),
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+
+impl Submitter {
+    fn new(gpu: &Arc<GpuContext>) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let gpu = gpu.clone();
+        let thread = std::thread::Builder::new()
+            .name("bae-render-submit".into())
+            .spawn(move || {
+                for message in rx {
+                    match message {
+                        Submit::Encoder(encoder) => {
+                            gpu.queue().submit([encoder.finish()]);
+                        }
+                        Submit::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            })
+            .expect("spawn the frame submission thread");
+        Self {
+            tx: Some(tx),
+            thread: Some(thread),
+        }
+    }
+
+    fn send(&self, encoder: wgpu::CommandEncoder) {
+        let _ = self
+            .tx
+            .as_ref()
+            .expect("open until dropped")
+            .send(Submit::Encoder(encoder));
+    }
+
+    /// Returns once everything sent is submitted.
+    fn flush(&self) {
+        let (done, wait) = std::sync::mpsc::sync_channel(1);
+        let _ = self
+            .tx
+            .as_ref()
+            .expect("open until dropped")
+            .send(Submit::Flush(done));
+        let _ = wait.recv();
+    }
+}
+
+impl Drop for Submitter {
+    /// Everything sent is submitted before the frame (or its error) returns,
+    /// so the next frame's queue writes come after it.
+    fn drop(&mut self) {
+        drop(self.tx.take());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// The order the nodes execute in: by dependency depth (one more than the
 /// deepest node a node reads), then by kind, so independent passes of one kind
 /// follow one another (the fills of every layer, the effects of many layers,
