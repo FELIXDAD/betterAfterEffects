@@ -23,6 +23,7 @@ mod cep;
 mod collab;
 mod document;
 mod emergency;
+mod expr_corpus;
 mod file_association;
 mod file_error;
 mod files;
@@ -53,6 +54,11 @@ fn main() -> ExitCode {
         && flag == "--bake-fxc"
     {
         return bake_fxc(std::path::Path::new(directory));
+    }
+    if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == "--expr-corpus"
+    {
+        return expr_corpus::run(std::path::Path::new(directory));
     }
     if std::env::args_os()
         .skip(1)
