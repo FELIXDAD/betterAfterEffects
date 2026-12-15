@@ -26,6 +26,8 @@ enum Set {
     Js,
     Mixed,
     Controls,
+    /// No expressions: the rest of a frame's evaluation.
+    None,
 }
 
 fn build(layers: usize, set: Set) -> Stage {
@@ -89,6 +91,10 @@ fn build(layers: usize, set: Set) -> Stage {
                     continue;
                 }
                 let previous = &names[i - 1];
+                if set == Set::None {
+                    set_attr(&l, "transform:rotation", rotation)?;
+                    continue;
+                }
                 if set == Set::Controls {
                     set_attr(
                         &l,
@@ -181,10 +187,11 @@ fn main() {
         ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
         ("mixed", Set::Mixed, 6),
         ("controls (unanimated control layer)", Set::Controls, 3),
+        ("no expressions (the rest of the frame)", Set::None, 0),
     ] {
         let stage = build(layers, set);
         let comp = p(MAIN);
-        for compiled in [false, true] {
+        for (mode, compiled) in [("JavaScript", false), ("compiled", true)] {
             bae_anim::set_compiled_expressions(compiled);
             let mut ev = Evaluator::new();
             let t = Instant::now();
@@ -203,11 +210,10 @@ fn main() {
             let exprs = (layers - 1) * per_layer;
             let p50 = times[times.len() / 2];
             println!(
-                "{name}, {}: {exprs} expressions, first frame {:.1} ms, then p50 {p50:.3} ms p95 {:.3} ms per frame ({:.2} µs per expression)",
-                if compiled { "compiled" } else { "JavaScript" },
+                "{name}, {mode}: {exprs} expressions, first frame {:.1} ms, then p50 {p50:.3} ms p95 {:.3} ms per frame ({:.2} µs per expression)",
                 ms(first),
                 times[times.len() * 95 / 100],
-                p50 * 1e3 / exprs as f64,
+                p50 * 1e3 / exprs.max(1) as f64,
             );
         }
     }

@@ -353,7 +353,6 @@ fn scope_comp(c: usize) -> Option<Arc<CompiledComp>> {
 /// Evaluate the expression of `e` at `cx`. Errors are recorded in the scope and the
 /// pre-expression value is returned, as AE does.
 pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
-    let pre = e.base.sample(cx);
     let key = memo_key(cx, e);
     let state = SCOPE.with(|s| {
         let s = s.borrow();
@@ -370,23 +369,25 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     });
     match state {
         Some(Some(v)) => return v,
-        Some(None) => return pre,
-        None if SCOPE.with(|s| s.borrow().is_none()) => return pre,
+        Some(None) => return e.base.sample(cx),
+        None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
     }
     // Compiled expressions run in Rust. Those reading only their own property
     // need no stack entry or dependency; the others are on the stack like JS
     // (cycles, the depth limit). Anything unusual falls back to JS.
-    if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled()) {
-        let comp = scope_comp(cx.comp);
-        if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
-            SCOPE.with(|s| {
-                if let Some(s) = s.borrow_mut().as_mut() {
-                    s.memo.insert(key, v.clone());
-                }
-            });
-            return v;
-        }
+    let fast = e.fast.as_ref().filter(|_| fast_enabled());
+    let comp = fast.and_then(|_| scope_comp(cx.comp));
+    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+        SCOPE.with(|s| {
+            if let Some(s) = s.borrow_mut().as_mut() {
+                s.memo.insert(key, v.clone());
+            }
+        });
+        return v;
+    }
+    let pre = e.base.sample(cx);
+    if let Some(f) = fast {
         let stacked = f.reads_others();
         if stacked && !push(cx, e) {
             return pre;
@@ -403,10 +404,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
             if steady && let Some(c) = &comp {
-                c.settled
-                    .lock()
-                    .unwrap()
-                    .insert(std::ptr::from_ref(e) as usize, value.clone());
+                e.settled.set(c.epoch, value.clone());
             }
             SCOPE.with(|s| {
                 if let Some(s) = s.borrow_mut().as_mut() {
@@ -2081,11 +2079,7 @@ fn read_prop_settled(
 /// The value of `e` at every time, when an evaluation found it reads
 /// nothing changing with time.
 fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
-    comp.settled
-        .lock()
-        .unwrap()
-        .get(&(std::ptr::from_ref(e) as usize))
-        .cloned()
+    e.settled.get(comp.epoch)
 }
 
 /// An effect by its name (else its match name) or 1-based index (AE).
