@@ -382,6 +382,7 @@ function __dataPath(p) {
   return p.map(function (i) { return Number(i); });
 }
 Footage.prototype = {
+  toString: function () { return "[object Footage]"; },
   // Data-driven footage: JSON, CSV, TSV, mgJSON (AE 15+).
   __data: function () { if (!this.__fmt) throw new Error("Footage is not a data file"); },
   get sourceText() { this.__data(); return __h.dataText(this.name); },

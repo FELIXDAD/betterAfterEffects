@@ -967,7 +967,11 @@ impl ExportFormat {
     /// AVFoundation puts HEVC with alpha only into QuickTime movies.
     pub fn carries_alpha(self) -> bool {
         match self {
+            #[cfg(feature = "media")]
             Self::QuickTimeHevc => bae_media::VideoCodec::Hevc.supports_alpha(),
+            // Without the media feature nothing writes movies.
+            #[cfg(not(feature = "media"))]
+            Self::QuickTimeHevc => false,
             Self::Wav
             | Self::H264
             | Self::Hevc

@@ -41,18 +41,9 @@ const HEX_EMPTY: &str = "AE 对空字符串返回不固定的值（读到未初�
 const MARKER_KEY: &str =
     "AE 的标记是内部对象（Object.keys 只有 className），BAE 是普通对象；文档列出的属性一致。";
 /// Differences still to fix (the note goes into the table as "待修").
-const PENDING: &[(&str, &str)] = &[
-    ("space.toCompVec.3d", VEC_3D),
-    ("space.toCompVec.3d.y", VEC_3D),
-    ("space.toCompVec.3d.z", VEC_3D),
-    ("space.fromCompVec.3d", VEC_3D),
-    ("err.null.source", NULL_SOURCE),
-];
-const NULL_SOURCE: &str = "AE 的空对象背后是一个纯色素材（建立时的名字，如“Null 1”，改图层名不变），BAE 的空对象没有素材，source 报错。";
+const PENDING: &[(&str, &str)] = &[];
 const RANDOM: &str =
     "随机数的种子是 AE 没有公开的哈希，具体数值不同；生成器、取值范围和分布与 AE 一致。";
-const VEC_3D: &str =
-    "有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。";
 
 const SAMPLE_IMAGE: &str = "AE 在脚本取值时不渲染，sampleImage 一律得 0；BAE 取的是图层真实像素。";
 const ENGINE_WORDING: &str =
@@ -233,6 +224,18 @@ fn scene() -> Stage {
 
             let child = b.solid(MAIN, "Child", [100, 100], [0.0, 0.0, 1.0, 1.0]);
             let parent = b.layer(MAIN, "Parent", "null");
+            // A null's own solid keeps the name it was made with (AE).
+            b.prim("/assets/null_1", PrimType::ASSET)
+                .set("/assets/null_1", "name", "Null 1")
+                .set("/assets/null_1", "kind", Value::Enum("solid".into()))
+                .set("/assets/null_1", "width", 100)
+                .set("/assets/null_1", "height", 100)
+                .set(
+                    "/assets/null_1",
+                    "solid_color",
+                    Value::Color([1.0, 1.0, 1.0, 1.0]),
+                )
+                .set(&parent, "source", Value::AssetRef(p("/assets/null_1")));
             b.set(&child, "parent", Value::PrimRef(p(&parent)))
                 .set(&child, "transform:position", Value::Vec2([100.0, 0.0]))
                 .set(&parent, "transform:anchor_point", Value::Vec2([0.0, 0.0]))

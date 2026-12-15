@@ -220,9 +220,13 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
+            // Effect data (Levels' channels, Hue/Saturation's ranges):
+            // likewise (levels_keep_every_channel,
+            // hue_saturation_shows_the_selected_range).
             // A pseudo effect's definition: likewise (pseudo_effects_* in
             // the reader's unit tests).
-            let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
+            let curve = matches!(a.value, Some(Value::FloatList(_) | Value::Bytes(_)))
+                && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
@@ -1090,4 +1094,35 @@ fn hue_saturation_shows_the_selected_range() {
     );
     assert_eq!(hue(&reds), Some(90.0));
     assert!(matches!(value(&reds, "param:0003"), Some(Value::Bytes(b)) if b.len() == 180));
+}
+
+/// `levels_channels.aep`: AE 26.2 Levels set per channel (comp "combo":
+/// RGB gamma 1.6, then Red input white 0.6). AE keeps every channel's
+/// settings in the Histogram data, which BAE's Levels reads; the controls
+/// show RGB's (AE keeps no other channel shown).
+#[test]
+fn levels_keep_every_channel() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("levels_channels.aep.gz")),
+        "levels_channels.aep",
+    )
+    .unwrap();
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "combo")
+        .unwrap();
+    let effect = &children(&children(comp, "layers")[0], "effects")[0];
+    let num = |id: &str| value(effect, id).and_then(Value::as_f64);
+    assert_eq!(num("param:0005"), Some(f64::from(1.6f32)));
+    assert_eq!(num("param:0004"), Some(1.0));
+    let Some(Value::Bytes(data)) = value(effect, "param:0002") else {
+        panic!("no Histogram data");
+    };
+    // Red's input white (channel 1, second value) is kept in the data.
+    assert_eq!(f32::from_be_bytes(data[32..36].try_into().unwrap()), 0.6);
 }
