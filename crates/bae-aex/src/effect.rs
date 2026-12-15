@@ -1086,6 +1086,13 @@ impl Effect for AexEffect {
         &self.def
     }
 
+    /// AE's rule: a picture is reused across times unless the plug-in says
+    /// its output varies with more than its parameters (`NON_PARAM_VARY`)
+    /// or it reads other times (`WIDE_TIME_INPUT`).
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    }
+
     /// SmartFX effects say what they cover (SMART_PRE_RENDER), in the same
     /// layer pixels at the render scale as BAE's bounds.
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {

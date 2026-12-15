@@ -112,12 +112,15 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.collaborate.join",
     "shell.file.collaborate.stop",
     "shell.file.collaborate.offline",
+    "shell.file.collaborate.share_hub",
+    "shell.file.collaborate.join_hub",
     "shell.window.collaborators",
     // Window ▸ Version History, File ▸ Save Version….
     "shell.window.version_history",
     "shell.file.save_version",
     "shell.file.branches.new",
     "shell.file.branches.merge",
+    "shell.file.branches.switch_to",
     "shell.file.branches.rename",
     "shell.file.branches.delete",
 ];

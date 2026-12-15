@@ -1571,6 +1571,8 @@ struct Rng {
     offset: u32,
     timeless: bool,
     state: Option<u32>,
+    /// `gaussRandom`'s own generator (AE's draws leave `random()`'s alone).
+    gauss: u32,
 }
 
 impl Run<'_> {
@@ -1638,7 +1640,9 @@ impl Run<'_> {
         } else {
             number_seed(self.env.now())
         };
-        self.rng.state = Some(hash(self.offset_seed(self.rng.base), tick));
+        let seed = hash(self.offset_seed(self.rng.base), tick);
+        self.rng.state = Some(seed);
+        self.rng.gauss = hash(seed, GAUSS_SALT);
     }
 
     /// The result changes with time.
@@ -1692,18 +1696,34 @@ impl Run<'_> {
         f64::from(s) / 4_294_967_295.0
     }
 
+    /// `__gaussian`: AE's bell curve, mean 0.5 and standard deviation 0.25
+    /// (95% within 0–1), from its own LCG.
     fn gaussian(&mut self) -> f64 {
-        let a = self.uniform() * 4_294_967_295.0 + 1.0;
-        let r = (-2.0 * (a / 4_294_967_296.0).ln()).sqrt();
-        0.5 + r * (2.0 * std::f64::consts::PI * self.uniform()).cos() / 3.289_707_253_9
+        if !self.rng.timeless {
+            self.unsteady();
+        }
+        if self.rng.state.is_none() {
+            self.reseed();
+        }
+        let mut next = || {
+            self.rng.gauss = self
+                .rng
+                .gauss
+                .wrapping_mul(1_664_525)
+                .wrapping_add(1_013_904_223);
+            f64::from(self.rng.gauss)
+        };
+        let r = (-2.0 * ((next() + 1.0) / 4_294_967_296.0).ln()).sqrt();
+        0.5 + 0.25 * r * (2.0 * std::f64::consts::PI * next() / 4_294_967_296.0).cos()
     }
 
-    /// `__drawRange`: `draw()`, from 0 to `a`, or from `a` to `b`, per
-    /// component of vectors.
+    /// `__drawRange`: `draw()`; with one bound `draw() × max`, with two
+    /// `max + draw() × (min − max)` (AE: `random(10, 20)` is 20 − 10 ×
+    /// `random()`), per component of vectors.
     fn draw(&mut self, gauss: bool, args: Vec<V>) -> Option<V> {
         let draw = |r: &mut Self| if gauss { r.gaussian() } else { r.uniform() };
         let (a, b) = match <[V; 2]>::try_from(args) {
-            Ok([a, b]) => (a, b),
+            Ok([a, b]) => (b, a),
             Err(args) => match <[V; 1]>::try_from(args) {
                 Ok([b]) => (V::N(0.0), b),
                 Err(args) if args.is_empty() => return Some(V::N(draw(self))),
@@ -2064,10 +2084,15 @@ impl Run<'_> {
                     V::S(Arc::from(js_string(&self.val(x)?)?))
                 }
                 Fun::Noise => {
-                    let [x] = &self.nums(args)?[..] else {
+                    let [x] = &args[..] else {
                         return None;
                     };
-                    V::N(noise1(12345, *x))
+                    let x = self.eval(x)?;
+                    match self.operand(x)? {
+                        V::N(x) => V::N(super::noise::noise(&[x])),
+                        V::A(v) if (1..=3).contains(&v.len()) => V::N(super::noise::noise(&v)),
+                        _ => return None,
+                    }
                 }
                 Fun::SeedRandom => {
                     let (seed, timeless) = match &args[..] {
@@ -2632,21 +2657,13 @@ fn math(f: MathFn, args: &[f64]) -> Option<f64> {
 }
 
 /// `__hash` of the prelude (32-bit integer mixing, as `Math.imul`).
+/// Seeds `gaussRandom`'s generator from `random()`'s seed.
+pub(crate) const GAUSS_SALT: u32 = 0x6a09_e667;
+
 pub(crate) fn hash(a: u32, b: u32) -> u32 {
     let mut h = a ^ b.wrapping_add(0x9e37_79b9).wrapping_mul(0x85eb_ca6b);
     h = (h ^ (h >> 13)).wrapping_mul(0xc2b2_ae35);
     h ^ (h >> 16)
-}
-
-/// `__noise1`: 1-D gradient noise in [-1, 1].
-pub(crate) fn noise1(seed: u32, x: f64) -> f64 {
-    let i = x.floor();
-    let f = x - i;
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    let grad = |i: f64| (f64::from(hash(seed, i as i64 as u32)) / 4_294_967_296.0) * 2.0 - 1.0;
-    let a = grad(i) * f;
-    let b = grad(i + 1.0) * (f - 1.0);
-    (a + (b - a) * u) * 2.0
 }
 
 fn interp(shape: fn(f64) -> f64, args: Vec<V>) -> Option<V> {
@@ -2678,15 +2695,20 @@ fn interp(shape: fn(f64) -> f64, args: Vec<V>) -> Option<V> {
     bin(Op::Add, v1, bin(Op::Mul, delta, V::N(p))?)
 }
 
-pub(super) fn wiggle_noise(seed: u32, dim: u32, mut x: f64, octaves: f64, mult: f64) -> f64 {
-    let (mut sum, mut amplitude) = (0.0, 1.0);
+/// One dimension of `wiggle` at `x` (time × frequency): AE adds octave k
+/// as the noise at 2^k × (x + phase), weighted by amp_mult^k. The phase and
+/// the noise's other two coordinates come from the seed; the second one is
+/// a whole number (AE 26: that gives its spread, 0.417 × amp for one octave).
+pub(super) fn wiggle_noise(seed: u32, dim: u32, x: f64, octaves: f64, mult: f64) -> f64 {
+    let h = hash(seed, dim);
+    let coordinate = |salt: u32| f64::from(hash(h, salt)) / 4_294_967_296.0 * 4096.0;
+    let (phase, y, z) = (coordinate(1), coordinate(2).floor(), coordinate(3));
+    let (mut sum, mut amplitude, mut scale) = (0.0, 1.0, 1.0);
     // More than 53 doublings exceed the precision of a double's mantissa.
-    for octave in 0..(octaves as u32).clamp(1, 53) {
-        let channel = hash(seed, dim.wrapping_mul(131).wrapping_add(octave));
-        let phase = f64::from(channel) / 4_294_967_296.0;
-        sum += noise1(channel, x + phase) * amplitude;
+    for _ in 0..(octaves as u32).clamp(1, 53) {
+        sum += super::noise::lattice([scale * (x + phase), y, z]) * amplitude;
         amplitude *= mult;
-        x *= 2.0;
+        scale *= 2.0;
     }
     sum
 }
