@@ -3,7 +3,7 @@
 //! times, layer/item paths for references, `{text, fontSize, …}` for a
 //! `TextDocument` and `{vertices, inTangents, outTangents, closed}` for a Shape.
 
-use bae_model::{BaselineDirection, TextJoin};
+use bae_model::{AutoKern, BaselineDirection, TextJoin};
 use bae_model::{BezierPath, PrimPath, Time, Value, ValueType};
 use serde_json::{Value as Json, json};
 
@@ -38,6 +38,7 @@ pub fn to_js(v: &Value) -> Json {
             "applyStroke": d.style.stroke_color.is_some(),
             "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
             "lineJoinType": LINE_JOINS.iter().find(|(v, _)| *v == d.style.line_join).map(|(_, n)| *n),
+            "autoKernType": AUTO_KERNS.iter().find(|(v, _)| *v == d.style.auto_kern).map(|(_, n)| *n),
         }),
         Value::Bytes(_) => Json::Null,
     }
@@ -48,6 +49,11 @@ const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
     (BaselineDirection::Default, 11612),
     (BaselineDirection::UprightRoman, 11613),
     (BaselineDirection::TateChuYoko, 11614),
+];
+const AUTO_KERNS: [(AutoKern, u32); 3] = [
+    (AutoKern::None, 11412),
+    (AutoKern::Metrics, 11413),
+    (AutoKern::Optical, 11414),
 ];
 const LINE_JOINS: [(TextJoin, u32); 3] = [
     (TextJoin::Miter, 11812),
@@ -169,6 +175,11 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                             .and_then(|n| LINE_JOINS.iter().find(|(_, x)| f64::from(*x) == n))
                         {
                             style.line_join = *v;
+                        }
+                        if let Some((v, _)) = number("autoKernType")
+                            .and_then(|n| AUTO_KERNS.iter().find(|(_, x)| f64::from(*x) == n))
+                        {
+                            style.auto_kern = *v;
                         }
                     });
                 }
