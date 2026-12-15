@@ -151,7 +151,16 @@ mod imp {
                 gpu,
                 path: path.to_path_buf(),
                 open,
-                request: FrameRequest::new(0),
+                request: FrameRequest {
+                    alpha_override: color.alpha.map(|a| match a {
+                        crate::input::FootageAlpha::Ignore => AlphaMode::Ignore,
+                        crate::input::FootageAlpha::Straight => AlphaMode::Straight,
+                        crate::input::FootageAlpha::Premultiplied => AlphaMode::Premultiplied,
+                    }),
+                    invert_alpha: color.invert_alpha,
+                    matte: color.matte,
+                    ..FrameRequest::new(0)
+                },
                 bars: std::sync::OnceLock::new(),
                 color_hash: rustc_hash::FxBuildHasher.hash_one(&color),
                 color,
