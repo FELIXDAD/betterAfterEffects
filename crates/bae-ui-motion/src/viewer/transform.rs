@@ -776,9 +776,29 @@ impl TransformDrag {
     }
 
     /// The `attr.set_many` edits of the drag.
+    /// How far the masks of `e`'s layer move (layer space) so they stay
+    /// where they are while Pan Behind slides the content under them (AE).
+    pub fn mask_shift(&self, e: &LayerEdit) -> Option<DVec2> {
+        matches!(
+            self.kind,
+            Kind::Anchor {
+                mode: AnchorDrag::Pan,
+                ..
+            }
+        )
+        .then(|| {
+            let d = e.now.anchor_point - e.start.anchor_point;
+            DVec2::new(d.x, d.y)
+        })
+        .filter(|d| *d != DVec2::ZERO)
+    }
+
     pub fn commit(&self, stage: &Stage, time: Time) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         for e in &self.edits {
+            if let Some(d) = self.mask_shift(e) {
+                mask_edits(stage, &e.path, d, &mut out);
+            }
             let t = query::to_key_time(stage, &e.path, time);
             let mut push = |attr: &str, v: Value| {
                 out.push(json!({"path": e.path, "attr": attr, "time": t, "value": v}));
@@ -807,6 +827,40 @@ impl TransformDrag {
             }
         }
         out
+    }
+}
+
+/// The edits that move every mask path of `layer` by `d` (layer space), each
+/// keyframe of an animated one.
+fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_json::Value>) {
+    let Ok(folder) = layer.child("masks") else {
+        return;
+    };
+    for mask in stage.children(&folder) {
+        let Some(spec) = query::attr_spec(stage, &mask, "path") else {
+            continue;
+        };
+        let shifted = |v: &Value| match v {
+            Value::Bezier(b) => {
+                let mut b = b.clone();
+                for p in &mut b.vertices {
+                    *p = [p[0] + d.x, p[1] + d.y];
+                }
+                Some(Value::Bezier(b))
+            }
+            _ => None,
+        };
+        if spec.keyframes.is_empty() {
+            if let Some(v) = spec.value.as_ref().and_then(shifted) {
+                out.push(json!({"path": mask, "attr": "path", "time": Time::ZERO, "value": v}));
+            }
+        } else {
+            for (t, k) in &spec.keyframes {
+                if let Some(v) = shifted(&k.value) {
+                    out.push(json!({"path": mask, "attr": "path", "time": t, "value": v}));
+                }
+            }
+        }
     }
 }
 

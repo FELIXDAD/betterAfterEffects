@@ -507,32 +507,39 @@ fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession
 pub(crate) fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
     let session = common::session(cx.resources);
     let targets = add_targets(cx.stage, &session);
-    let mut picked = None;
     ui.add_enabled_ui(!targets.is_empty(), |ui| {
         ui.label(small(tr("Add:")));
         let resp = icons::button(ui, Icon::PlayCircle, 20.0, false)
             .labeled(egui::WidgetType::Button, tr("Add"))
             .on_hover_text(tr("Add"))
             .on_disabled_hover_text(tr("Add"));
-        common::popup_menu(&resp, &mut |ui| {
-            for entry in ADD_MENU {
-                match entry {
-                    None => {
-                        ui.separator();
-                    }
-                    Some((id, title)) => {
-                        if ui.button(tr(title)).clicked() {
-                            picked = Some(*id);
-                            ui.close();
-                        }
-                    }
+        common::popup_menu(&resp, &mut |ui| add_menu_items(ui, cx, o));
+    });
+}
+
+/// The Add menu's items: a pick adds the item to the selected shape groups,
+/// else to the selected shape layers (the Timeline's Contents row has the
+/// same menu).
+pub(crate) fn add_menu_items(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
+    let mut picked = None;
+    for entry in ADD_MENU {
+        match entry {
+            None => {
+                ui.separator();
+            }
+            Some((id, title)) => {
+                if ui.button(tr(title)).clicked() {
+                    picked = Some(*id);
+                    ui.close();
                 }
             }
-        });
-    });
+        }
+    }
     let Some(item) = picked else {
         return;
     };
+    let session = common::session(cx.resources);
+    let targets = add_targets(cx.stage, &session);
     let mut params = json!({"targets": targets, "item": item});
     match item {
         "fill" => params["color"] = json!(o.fill.color),

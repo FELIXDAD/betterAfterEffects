@@ -21,6 +21,14 @@ function tag(obj, role, master) {
   attr(obj, "vr:role", "string", role);
   if (master) attr(obj, "vr:master", "prim_ref", master.primPath);
 }
+// The panel passes project paths; itemByID takes AE's integer ids.
+function itemAt(path) {
+  for (let i = 1; i <= app.project.numItems; i++) {
+    const item = app.project.item(i);
+    if (item.primPath === path) return item;
+  }
+  return null;
+}
 function members(master, role) {
   const found = [];
   for (let i = 1; i <= app.project.numItems; i++) {
@@ -284,7 +292,7 @@ export function edit(args) {
     }
     return comp.primPath;
   }
-  const master = app.project.itemByID(args.master);
+  const master = itemAt(args.master);
   if (!(master instanceof CompItem)) throw new Error("Choose a composition.");
   if (args.action === "cube") {
     const out = output(master, {});
@@ -297,7 +305,7 @@ export function edit(args) {
   }
   if (args.action === "output") return output(master, args).primPath;
   if (args.action === "delete") {
-    const edit = app.project.itemByID(args.edit);
+    const edit = itemAt(args.edit);
     if (!["edit2d", "edit3d"].includes(read(edit, "vr:role")) || read(edit, "vr:master") !== master.primPath)
       throw new Error("Choose a VR edit.");
     const remove = [edit.primPath];
@@ -313,7 +321,7 @@ export function edit(args) {
     return output(master, {}).primPath;
   }
   if (args.action === "properties") {
-    const edit = app.project.itemByID(args.edit);
+    const edit = itemAt(args.edit);
     if (read(edit, "vr:master") !== master.primPath) throw new Error("Edit belongs to another VR environment.");
     const aspect = args.aspect ?? 3;
     edit.width = width;

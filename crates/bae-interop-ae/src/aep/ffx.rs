@@ -454,6 +454,7 @@ fn effect(
         layer_path: "",
         size: [1.0; 3],
         layer_ref: &|_| None,
+        masks: &[],
         clock: cx.clock,
         layer: cx.layer,
     };
