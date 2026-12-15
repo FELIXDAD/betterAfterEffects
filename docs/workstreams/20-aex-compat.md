@@ -195,6 +195,7 @@
   - Layer Render Options suite v1/v2：NewFromLayer、NewFromUpstreamOfEffect、NewFromDownstreamOfEffect，以及时间、位深、分辨率、蒙版模式。Render suite v4/v5：RenderAndCheckoutLayerFrame、CheckinFrame、GetReceiptWorld、GetRenderedRegion。World suite v2/v3。
   - 流程照 ROI 和其他时间的做法：BAE 只问边界时（SMART_PRE_RENDER），runner 记下插件要的图层渲染，回执里没有 world。BAE 用已有的图层依赖把它渲出来（图层加蒙版和前 N 个效果；调整图层在效果之前就是它下面的合成），随帧发过去。正式渲染时插件拿到的 world 按它要的位深转换，要求 STRAIGHT 时转成直通 alpha。BAE 没发的渲染、分辨率和这一帧不同的渲染、绕着自己效果的渲染，都报“不支持”。
   - 测试插件（不在仓库里）照 Liquid Glass 的取法：按 id 找到下一层，取它的第 1 个效果，在效果之前渲 32 bpc、直通 alpha。下一层是调整图层时拿到下面的红色，是纯色层时拿到纯色本身（它的反相效果之前）。8/16/32 bpc 都对。
+- [x] Windows 实机验证 FMT Liquid Glass（2026-12-15）。脚本可读写并保存图层注释，重复同步时复用同一个背景取样层。二维文字和形状上的 SmartFX 在实际引用其他图层时按合成坐标取样，以完整图层尺寸作为参考。SmartFX 的二维文字、形状边界向外取整，边界为空时采用输入的全分辨率尺寸。MCP 快照刷新沿用 #977。验证了 1280×720 彩条上的圆形折射和 4K Deep Glow 2 的 30 帧预读，后者复用 29 帧、丢弃 0 帧。
 - [x] 插件的空闲时间和 AEGP_ExecuteScript（2026-12-14；FMT Liquid Glass 靠它在下面建背景层）：
   - 插件注册的空闲回调（AEGP_RegisterIdleHook）现在会被调用。BAE 在界面线程的空闲时，给要了空闲时间的插件发送当前合成和工程的时间戳；只在它们变了以后才发。插件正在渲染时跳过，下一次再给，界面不会等渲染。
   - 回调里的 AEGP_ExecuteScript 通过 runner 交给 BAE，在 ExtendScript 的 main 引擎里运行，和 AE 一样，也和 CEP 的 evalScript 走同一条路。结果和错误按 AE 的格式放进 MemHandle（UTF-8，或者平台编码），alert 照常显示。
