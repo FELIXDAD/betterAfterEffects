@@ -681,17 +681,30 @@ impl RenderMemo {
         scale: f64,
         render: impl FnOnce() -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
-        use bae_render::cache::RetainedGpuBytes;
-        let gpu = Arc::downgrade(gpu);
-        if let Some(e) = self.0.lock().upgrade()
-            && e.gpu.ptr_eq(&gpu)
-            && e.roi == roi
-            && e.scale == scale.to_bits()
-            && RetainedGpuBytes::within_budget()
-        {
-            return Ok(e.image.clone());
+        if let Some(image) = self.get(gpu, roi, scale) {
+            return Ok(image);
         }
         let image = render()?;
+        self.remember(gpu, roi, scale, &image);
+        Ok(image)
+    }
+
+    /// The remembered image for `roi` at `scale` on `gpu`.
+    pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
+        let e = self.0.lock().upgrade()?;
+        (e.gpu.ptr_eq(&gpu)
+            && e.roi == roi
+            && e.scale == scale.to_bits()
+            && RetainedGpuBytes::within_budget())
+        .then(|| e.image.clone())
+    }
+
+    /// Remembers `image` as the one for `roi` at `scale` on `gpu`.
+    pub fn remember(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64, image: &GpuImage) {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
         let bytes = image.byte_size();
         const RASTER_LIMIT: u64 = 128 << 20;
         if bytes <= RASTER_LIMIT {
@@ -721,7 +734,6 @@ impl RenderMemo {
                 rasters.remove(0);
             }
         }
-        Ok(image)
     }
 }
 
