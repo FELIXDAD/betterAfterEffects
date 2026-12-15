@@ -2477,6 +2477,29 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
+/// Hue/Saturation keeps Master's and every hue range's values in its Channel
+/// Range data (big-endian integers: Master's hue, saturation, lightness, then
+/// per range four range points and its three values); the Hue, Saturation and
+/// Lightness streams keep their defaults. BAE's parameters 4–6 show the slot
+/// Channel Control selects, as AE's controls do.
+fn hue_saturation_shown(spec: &mut PrimSpec) {
+    let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
+    let Some(Value::Bytes(data)) = value("param:0003") else {
+        return;
+    };
+    let slot = value("param:0002")
+        .and_then(Value::as_f64)
+        .map_or(0, |v| (v as usize).clamp(1, 7) - 1);
+    let first = if slot == 0 { 0 } else { 3 + 7 * (slot - 1) + 4 };
+    let words: Vec<f64> = (first..first + 3)
+        .filter_map(|w| data.get(4 * w..4 * w + 4))
+        .map(|b| f64::from(i32::from_be_bytes([b[0], b[1], b[2], b[3]])))
+        .collect();
+    for (i, v) in words.into_iter().enumerate() {
+        set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
+    }
+}
+
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
 const PARAM_LAYER: u8 = 0;
 const PARAM_COLOR: u8 = 5;
@@ -2569,6 +2592,9 @@ impl Effects<'_> {
         set(&mut spec, "enabled", Value::Bool(enabled));
         if let Some(g) = group {
             self.params(g, &mut spec, &path, report);
+        }
+        if match_name == "ADBE HUE SATURATION" {
+            hue_saturation_shown(&mut spec);
         }
         PrimTree {
             name,

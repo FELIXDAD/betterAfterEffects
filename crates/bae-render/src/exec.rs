@@ -320,6 +320,15 @@ pub(crate) fn execute(
             src.source.prefetch(&src.request);
         }
     }
+    // Work the sources share (vector rasters drawn in one pass), before the
+    // first of them renders.
+    let mut batches = crate::source::FrameBatches::new(gpu.clone());
+    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+        if let NodeKind::Source(src) = &node.kind {
+            src.source.batch(&mut batches, &src.request);
+        }
+    }
+    batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
