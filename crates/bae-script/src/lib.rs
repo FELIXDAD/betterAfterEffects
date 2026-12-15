@@ -185,15 +185,24 @@ pub trait ScriptApplication: Send + Sync {
     /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
     /// and stores them in `samples`: the app's renderer serves them as it
     /// does for the viewer and the render queue. `stage` is the running
-    /// transaction's, `edits` the changes it has made so far.
+    /// transaction's.
     fn render_samples(
         &self,
         stage: &Stage,
-        edits: usize,
+        run: RunChanges<'_>,
         comp: &PrimPath,
         time: Time,
         samples: &Arc<bae_anim::ImageSamples>,
     ) -> Result<(), String>;
+}
+
+/// What a script run has changed so far ([`ScriptApplication::render_samples`]).
+pub struct RunChanges<'a> {
+    /// Identifies the run: another one may have edited the project, or this
+    /// one edited its layer stack, which has no changes.
+    pub run: u64,
+    /// The run's changes, oldest first, with those prims referencing them see.
+    pub changes: &'a [bae_model::Change],
 }
 
 /// An exported function of an installed ES module.
@@ -251,6 +260,8 @@ fn new_state<'a, 'e, 't>(
         generation: 0,
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
+        seen: Default::default(),
+        evaluated: 0,
         output_bytes: 0,
         report: ScriptReport {
             name: name.to_owned(),

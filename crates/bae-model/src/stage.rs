@@ -731,6 +731,27 @@ impl Transaction<'_> {
         &self.changes
     }
 
+    /// [`Transaction::changes`] from `from` on as the event it publishes will
+    /// list them: with the changes prims that reference them see. Evaluators
+    /// that draw the transaction's stage invalidate with them.
+    pub fn changes_through_references(&mut self, from: usize) -> Vec<Change> {
+        let mut event = StageEvent {
+            origin: EventOrigin::Local,
+            author: None,
+            sublayers: Vec::new(),
+            changes: self.changes[from..].to_vec(),
+        };
+        if event
+            .changes
+            .iter()
+            .any(|c| !matches!(c, Change::AttrChanged { .. }))
+        {
+            self.stage.ref_index = None;
+        }
+        self.stage.expand_through_references(&mut event);
+        event.changes
+    }
+
     /// A value commands keep for later commands of this transaction, one per
     /// type: an index they bring up to date from [`Transaction::changes`].
     /// Layer stack edits change composition without changes and drop them all.
