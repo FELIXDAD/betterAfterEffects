@@ -9,7 +9,7 @@ use bae_media::{
     AlphaMode, FrameRate, FrameRequest, MediaError, MediaFormats, MediaKind, OpenOptions,
     PixelFormat, Time,
 };
-use common::movie::{ALPHA, Codec, frame_of, write_movie};
+use common::movie::{ALPHA, Codec, Content, frame_of, write_movie, write_movie_with};
 
 fn open(path: &std::path::Path) -> Box<dyn bae_media::MediaSource> {
     MediaFormats::builtin()
@@ -142,6 +142,101 @@ fn prores4444_keeps_alpha_and_precision() {
     };
     assert_eq!(frame_of(64, straight), 3);
     assert!((pixels.pixel_f32(5, 5)[3] - f32::from(ALPHA) / 255.0).abs() < 0.02);
+}
+
+/// BAE's own ProRes decoder (Windows reads ProRes with it) against
+/// VideoToolbox: every profile, 4444 and 4444 XQ with alpha, written by
+/// AVFoundation at a size that is not a multiple of 16, decodes to the same
+/// pixels (measured: under 0.15/255 apart at worst).
+#[test]
+fn prores_decoder_matches_videotoolbox() {
+    let dir = tempfile::tempdir().unwrap();
+    for codec in [
+        Codec::ProRes422Proxy,
+        Codec::ProRes422Lt,
+        Codec::ProRes422,
+        Codec::ProRes422Hq,
+        Codec::ProRes4444,
+        Codec::ProRes4444Xq,
+    ] {
+        let path = dir.path().join("prores.mov");
+        let _ = std::fs::remove_file(&path);
+        write_movie_with(
+            &path,
+            codec,
+            120,
+            72,
+            FrameRate::FPS_24,
+            3,
+            Content::Textured,
+        );
+        let mut system = open(&path);
+        use bae_media::MediaSource as _;
+        let mut ours = bae_media::mov_animation::AnimationSource::open(&path).unwrap();
+        let (a, b) = (
+            system.info().video.clone().unwrap(),
+            ours.info().video.clone().unwrap(),
+        );
+        assert_eq!(
+            (&a.codec, a.alpha, a.width, a.height, a.frame_count),
+            (&b.codec, b.alpha, b.width, b.height, b.frame_count)
+        );
+        for index in 0..3 {
+            let request = FrameRequest::new(index);
+            let (a, b) = (
+                system.decode_cpu(&request).unwrap(),
+                ours.decode_cpu(&request).unwrap(),
+            );
+            assert_eq!(b.format, PixelFormat::Rgba16);
+            let (mut worst, mut total) = (0.0_f32, 0.0_f64);
+            for y in 0..72 {
+                for x in 0..120 {
+                    let (p, q) = (a.pixel_f32(x, y), b.pixel_f32(x, y));
+                    for c in 0..4 {
+                        let d = (p[c] - q[c]).abs();
+                        worst = worst.max(d);
+                        total += f64::from(d);
+                    }
+                }
+            }
+            let mean = total / (120.0 * 72.0 * 4.0);
+            assert!(
+                worst < 0.5 / 255.0 && mean < 0.05 / 255.0,
+                "{codec:?} frame {index}: worst {worst}, mean {mean}"
+            );
+        }
+    }
+}
+
+/// BAE's ProRes decoder at 4K (the CPU part of Windows' ProRes playback):
+/// `cargo test -p bae-media --release --test video -- --ignored --nocapture
+/// prores_decoder_throughput_4k`.
+#[test]
+#[ignore = "benchmark: writes 4K movies"]
+fn prores_decoder_throughput_4k() {
+    use bae_media::MediaSource as _;
+    let dir = tempfile::tempdir().unwrap();
+    for codec in [Codec::ProRes422Hq, Codec::ProRes4444] {
+        let path = dir.path().join("bench.mov");
+        let _ = std::fs::remove_file(&path);
+        write_movie_with(
+            &path,
+            codec,
+            3840,
+            2160,
+            FrameRate::FPS_30,
+            30,
+            Content::Textured,
+        );
+        let mut ours = bae_media::mov_animation::AnimationSource::open(&path).unwrap();
+        ours.decode_cpu(&FrameRequest::new(0)).unwrap();
+        let start = std::time::Instant::now();
+        for index in 1..30 {
+            ours.decode_cpu(&FrameRequest::new(index)).unwrap();
+        }
+        let ms = start.elapsed().as_secs_f64() * 1e3 / 29.0;
+        eprintln!("{codec:?} 4K: {ms:.1} ms a frame ({:.0} fps)", 1e3 / ms);
+    }
 }
 
 /// 4K decode throughput, decoder → working texture (GPU work included):
