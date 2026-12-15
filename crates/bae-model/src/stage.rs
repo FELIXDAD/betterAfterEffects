@@ -52,7 +52,9 @@ struct UndoEntry {
 /// into its author's last step when that step is of the same group and nothing
 /// else was done since. A script that waits for a dialog, a file picker or a
 /// render between its parts is one run in several transactions, undone in one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// It travels in a command's parameters as a number ([`crate::UNDO_GROUP`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct UndoGroup(u64);
 
 impl UndoGroup {
@@ -580,6 +582,20 @@ impl Stage {
 
     pub fn redo(&mut self, author: &AuthorId) -> Option<StageEvent> {
         self.replay(author, false)
+    }
+
+    /// Takes back `author`'s last step when it is of `group` (the live
+    /// preview of a dialog that was cancelled): undone like [`Stage::undo`],
+    /// but leaving nothing to redo. `None` when the last step is another one.
+    pub fn revert_group(&mut self, author: &AuthorId, group: UndoGroup) -> Option<StageEvent> {
+        if self.undo.get(author)?.last()?.group != Some(group) {
+            return None;
+        }
+        let event = self.replay(author, true);
+        if let Some(redo) = self.redo.get_mut(author) {
+            redo.pop();
+        }
+        event
     }
 
     pub fn can_undo(&self, author: &AuthorId) -> bool {

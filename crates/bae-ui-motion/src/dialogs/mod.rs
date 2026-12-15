@@ -18,6 +18,7 @@ pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
 mod layer_time;
 mod light_settings;
+mod live;
 mod mask_value;
 pub mod memory;
 pub(crate) mod package_project;
