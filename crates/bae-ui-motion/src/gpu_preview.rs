@@ -301,6 +301,9 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn document(&self) -> u64 {
         self.inner.document()
     }
+    fn comp_facts(&self, comp: &bae_model::PrimPath) -> Option<bae_render::effect::CompFacts> {
+        self.inner.comp_facts(comp)
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,

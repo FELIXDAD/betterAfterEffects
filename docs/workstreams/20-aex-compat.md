@@ -226,6 +226,15 @@
   - 预乘回调：FillMatte 套件的 premultiply、premultiply_color/16/float，以及 utils 的 premultiply_color/16，全平台按 SDK 实现（带底色预乘：c·a + 底色·(1−a)，以及反过来）。5090 PR #989 为 Deep Glow 2 写的特判不再需要。
   - 渲染器建图时（求边界、ROI）效果也知道是 16 位工程（`EffectFrame.sixteen_bpc`）；以前只有渲染时知道，16 位工程里求边界按 8 位问插件，预渲染因此每帧多一次。
   - 单独渲染的效果（没有图层）in_data 宽高用输入的尺寸。
+- [x] SDK 套件第 2 批（2026-12-15）：
+  - AEGP Comp 套件全表（各版本按 SDK 结构体里的函数名排槽位）。
+    - 取值函数都从 BAE 发来的合成信息回答：渲染时是效果所在的合成，空闲时是当前合成。信息由渲染器的 `CompFrames::comp_facts`（`bae_render::eval::comp_facts`）给出，计入节点缓存键。涵盖 GetCompFromItem/GetItemFromComp、降采样、背景色、标志、帧率、快门角度/相位和帧范围、运动模糊采样数和自适应上限、工作区、显示起始时间、帧时长、最近使用的合成、丢帧显示。
+    - 设置函数（降采样、背景色、帧率、运动模糊采样、工作区、显示起始、时长、像素宽高比、尺寸、丢帧）在空闲钩子里经 BAE 脚本作用于当前合成；渲染中按 AE 的做法拒绝。
+    - 新建图层、合成，以及选择集合相关的函数（CreateSolid/Camera/Light/Null/Text/BoxText/Vector、CreateComp、DuplicateComp、GetNewCollectionFromCompSelection、SetSelection、ReorderCompSelection、GetNewCompMarkerStream）仍是报告型桩：需要空闲时的图层和项目句柄，下一步做。显示图层名/混合模式列的两个设置函数，BAE 没有对应的脚本属性，也是桩。
+  - PF Path Query 和 Path Data 套件全平台：效果所在图层的蒙版（渲染器按 `path_dependencies` 给出，求边界、ROI、渲染时都一样），顶点切线为相对值；线段长度按采样表求，弧长取点和一阶导数。只能取当前时刻的路径。
+  - PF Batch Sampling 套件全平台：begin/end_sampling 可用；AE 自己的批量采样函数签名不公开，get_batch_func/16 明确报不支持，插件改走 Sampling 套件。#980 只在 Windows 上给的三个空表删掉了。
+  - 生成的 `suite_table.rs` 修正：bindgen 在冒号后换行、或文档里带方括号的字段以前被漏掉，后面的槽位名全部错位（例如 Comp 套件第 28 个槽位是 GetCompDisplayStartTime，以前报成 SetCompDisplayStartTime）。现在和 SDK 结构体的字段数一致。
+  - 每个实例保留最近 4 次预渲染，求边界和渲染之间插进来的依赖查询不再把结果挤掉。带蒙版的图层每帧 2 次 PRE_RENDER：多的一次是按整个图层问依赖，因为 BAE 把带蒙版图层的输入裁到了蒙版范围。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

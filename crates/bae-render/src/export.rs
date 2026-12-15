@@ -2161,6 +2161,10 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.document()
     }
 
+    fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        self.inner.comp_facts(comp)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
     }

@@ -8,6 +8,7 @@ use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
+use bae_aex_host::ipc::CompInfo;
 
 use super::{STUB_SLOTS, Stub, bad, ok, stubs_of, table};
 use crate::host::{running, unsupported};
@@ -24,9 +25,9 @@ pub(super) static GLOBAL_REFCON: Mutex<usize> = Mutex::new(0);
 
 /// What AE would say while the hooks run: the active comp and the
 /// project's timestamp.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Idle {
-    active_comp: Option<u32>,
+    active_comp: Option<CompInfo>,
     stamp: u64,
 }
 
@@ -49,7 +50,7 @@ pub fn has_idle_hooks() -> bool {
 
 /// Runs the idle hooks once, `active_comp` the active item and `stamp` the
 /// project's timestamp; `script` runs the scripts they ask for.
-pub fn idle(active_comp: Option<u32>, stamp: u64, script: &mut Script<'_>) {
+pub fn idle(active_comp: Option<CompInfo>, stamp: u64, script: &mut Script<'_>) {
     let hooks = HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let refcon = *GLOBAL_REFCON.lock().unwrap_or_else(|e| e.into_inner());
     *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Idle { active_comp, stamp });
@@ -308,40 +309,58 @@ pub(super) unsafe extern "C" fn execute_script(
 
 // ---------------------------------------------------------------- items
 
+/// The active comp BAE said, in idle time.
+pub(super) fn idle_comp() -> Option<CompInfo> {
+    IDLE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|i| i.active_comp.clone())
+}
+
+/// The item handle of comp `id`: the same for the same item.
+pub(super) fn item_handle(id: u32) -> ae::AEGP_ItemH {
+    let mut items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = match items.iter().position(|b| **b == id) {
+        Some(i) => i,
+        None => {
+            items.push(Box::new(id));
+            items.len() - 1
+        }
+    };
+    (&raw const *items[at]).cast_mut().cast()
+}
+
+/// The comp id of an item handle [`item_handle`] gave.
+pub(super) fn item_id(item: ae::AEGP_ItemH) -> Option<u32> {
+    ITEMS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|b| std::ptr::eq(&***b, item.cast::<u32>()))
+        .map(|b| **b)
+}
+
+/// Runs `source` in BAE as the idle hooks' scripts run (`None` outside
+/// idle time).
+pub(super) fn run_script(source: &str) -> Option<Result<String, String>> {
+    let script = SCRIPT.with(|s| *s.borrow())?;
+    // SAFETY: set by `idle` for the hooks' duration, on this thread.
+    Some(unsafe { (*script)(source) })
+}
+
 /// AEGP_GetActiveItem: the active comp BAE said, in idle time.
 unsafe extern "C" fn active_item(item: *mut ae::AEGP_ItemH) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     let Some(out) = (unsafe { item.as_mut() }) else {
         return bad();
     };
-    let active = IDLE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .and_then(|i| i.active_comp);
-    *out = match active {
-        Some(id) => {
-            let mut items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
-            let at = match items.iter().position(|b| **b == id) {
-                Some(i) => i,
-                None => {
-                    items.push(Box::new(id));
-                    items.len() - 1
-                }
-            };
-            (&raw const *items[at]).cast_mut().cast()
-        }
-        None => std::ptr::null_mut(),
-    };
+    *out = idle_comp().map_or(std::ptr::null_mut(), |c| item_handle(c.id));
     ok()
 }
 
 /// AEGP_GetItemType: the items handed out are comps.
 unsafe extern "C" fn item_type(item: ae::AEGP_ItemH, ty: *mut ae::AEGP_ItemType) -> ae::A_Err {
-    let known = ITEMS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|b| std::ptr::eq(&**b, item.cast::<u32>()));
+    let known = item_id(item).is_some();
     // SAFETY: the plug-in's out value.
     match (known, unsafe { ty.as_mut() }) {
         (true, Some(out)) => {
@@ -381,6 +400,7 @@ pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp
     let s = IDLE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
         .map_or(0, |i| i.stamp);
     let folded = (s ^ (s >> 32)) as u32;
     out.a = folded.to_ne_bytes().map(|b| b as c_char);
@@ -419,7 +439,7 @@ mod tests {
         let mut seen: Vec<String> = Vec::new();
         // SAFETY: the hook and its refcon outlive the idle call.
         unsafe { register_idle_hook(1, Some(hook), (&raw mut seen).cast()) };
-        idle(Some(7), 5, &mut |source| {
+        idle(None, 5, &mut |source| {
             set_idle_stamp(9);
             Ok(format!("ran {source}"))
         });

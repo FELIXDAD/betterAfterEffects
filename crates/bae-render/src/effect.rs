@@ -257,6 +257,44 @@ impl ParameterKeys {
     }
 }
 
+/// The comp an effect's layer is in, as AE's comp queries tell plug-ins
+/// ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompFacts {
+    /// The comp prim.
+    pub path: PrimPath,
+    pub name: String,
+    pub size: [u32; 2],
+    pub pixel_aspect: f64,
+    pub frame_rate: FrameRate,
+    pub duration: Time,
+    /// Background colour (RGB).
+    pub background: [f32; 3],
+    /// Work area start and duration.
+    pub work_area: [Time; 2],
+    /// The time its first frame shows as.
+    pub display_start: Time,
+    /// Shutter angle and phase (degrees).
+    pub shutter: [f64; 2],
+    /// Enable Motion Blur (the comp switch).
+    pub motion_blur: bool,
+    pub motion_blur_samples: u32,
+    pub motion_blur_adaptive_limit: u32,
+    /// Enable Frame Blending (the comp switch).
+    pub frame_blending: bool,
+    pub draft_3d: bool,
+    pub hide_shy_layers: bool,
+    /// Preserve resolution when nested.
+    pub preserve_resolution: bool,
+}
+
+impl CompFacts {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        format!("{self:?}").hash(h);
+    }
+}
+
 /// What a layer holds, as AE's layer object types tell plug-ins.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayerKind {
@@ -375,6 +413,9 @@ pub struct EffectParams<'a> {
     /// not known), for an effect that asks ([`Effect::parameter_keys`]):
     /// the same state, the same inputs at every time.
     pub document: u64,
+    /// Its comp, for an effect that looks at the comp
+    /// ([`Effect::uses_comp_layers`]).
+    pub comp: Option<&'a CompFacts>,
 }
 
 impl<'a> EffectParams<'a> {
@@ -420,6 +461,7 @@ impl<'a> EffectParams<'a> {
             seed: h.finish(),
             parameter_keys: &[],
             document: 0,
+            comp: None,
         }
     }
 }

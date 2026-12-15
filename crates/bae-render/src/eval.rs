@@ -85,6 +85,10 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         self.stage.revision()
     }
 
+    fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        comp_facts(self.stage, comp)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         ids.is_empty()
             || self.stage.prim(effect).is_some_and(|fx| {
@@ -717,6 +721,48 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Value {
         }
         _ => a.clone(),
     }
+}
+
+/// What AE's comp queries say of comp `path` (its settings, not animated).
+pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompFacts> {
+    let view = stage.prim(path)?;
+    let t = Time::ZERO;
+    let time = |attr| sample(&view, attr, t).and_then(|v| v.as_time());
+    let duration = time("duration").unwrap_or(Time::from_flicks(10 * Time::FLICKS_PER_SECOND));
+    let work_start = time("work_area_start").unwrap_or(Time::ZERO);
+    let [r, g, b, _] = color(&view, "bg_color", t).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let count = |attr, default: u32| {
+        int(&view, attr, t).map_or(default, |v| v.clamp(0, i64::from(u32::MAX)) as u32)
+    };
+    Some(crate::effect::CompFacts {
+        path: path.clone(),
+        name: string(&view, "name", t).unwrap_or_default(),
+        size: [count("width", 1920), count("height", 1080)],
+        pixel_aspect: float(&view, "pixel_aspect", t).unwrap_or(1.0),
+        frame_rate: match sample(&view, "frame_rate", t) {
+            Some(Value::FrameRate(r)) => r,
+            _ => FrameRate::FPS_30,
+        },
+        duration,
+        background: [r, g, b],
+        // No duration: to the end.
+        work_area: [
+            work_start,
+            time("work_area_duration").unwrap_or(duration - work_start),
+        ],
+        display_start: time("display_start_time").unwrap_or(Time::ZERO),
+        shutter: [
+            float(&view, "shutter_angle", t).unwrap_or(180.0),
+            float(&view, "shutter_phase", t).unwrap_or(-90.0),
+        ],
+        motion_blur: boolean(&view, "motion_blur", t).unwrap_or(false),
+        motion_blur_samples: count("motion_blur_samples", 16),
+        motion_blur_adaptive_limit: count("motion_blur_adaptive_limit", 128),
+        frame_blending: boolean(&view, "frame_blending", t).unwrap_or(false),
+        draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
+        hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
+        preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+    })
 }
 
 fn float(view: &PrimView<'_>, attr: &str, t: Time) -> Option<f64> {

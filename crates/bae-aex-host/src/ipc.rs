@@ -202,6 +202,79 @@ impl OtherFrame {
     }
 }
 
+/// What a frame's effect is told besides its parameter values and pixels:
+/// its parameters over time, its comp and its layer's masks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FrameContext {
+    /// The parameters over time.
+    pub animation: Animation,
+    /// The effect's comp.
+    pub comp: Option<CompInfo>,
+    /// The masks of the effect's layer, top first.
+    pub masks: Vec<MaskPath>,
+}
+
+/// A mask of the effect's layer as the PF Path suites see it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskPath {
+    /// Its PF_PathID (never 0).
+    pub id: u32,
+    /// Its name.
+    pub name: String,
+    /// The last vertex joins the first.
+    pub closed: bool,
+    /// Inverted.
+    pub inverted: bool,
+    /// Its mode (PF_MaskMode).
+    pub mode: u8,
+    /// Vertices in layer pixels at full resolution: position, then the in
+    /// and out tangents relative to it.
+    pub vertices: Vec<[f64; 6]>,
+}
+
+/// A comp as AEGP's comp queries see it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompInfo {
+    /// Its item id.
+    pub id: u32,
+    /// Its name.
+    pub name: String,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Pixel aspect ratio.
+    pub pixel_aspect: f64,
+    /// Frames per second as a ratio (numerator, denominator).
+    pub frame_rate: [u32; 2],
+    /// Duration, seconds.
+    pub duration: f64,
+    /// Background colour (RGB, 0–1).
+    pub background: [f64; 3],
+    /// Work area start and duration, seconds.
+    pub work_area: [f64; 2],
+    /// The time its first frame shows as, seconds.
+    pub display_start: f64,
+    /// Shutter angle and phase, degrees.
+    pub shutter: [f64; 2],
+    /// Enable Motion Blur.
+    pub motion_blur: bool,
+    /// Motion blur samples per frame.
+    pub motion_blur_samples: u32,
+    /// Motion blur adaptive sample limit.
+    pub motion_blur_adaptive_limit: u32,
+    /// Enable Frame Blending.
+    pub frame_blending: bool,
+    /// Draft 3D.
+    pub draft_3d: bool,
+    /// Hide Shy Layers.
+    pub hide_shy_layers: bool,
+    /// Preserve resolution when nested.
+    pub preserve_resolution: bool,
+    /// The render's resolution as AE's downsample factor (1 full, 2 half).
+    pub downsample: u32,
+}
+
 /// What the effect's parameters do over time, for AE's Param Utils suite:
 /// the document state they come from and the animated ones' keyframes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -437,9 +510,9 @@ pub enum Request {
         /// The layers of the effect's comp.
         #[serde(default)]
         comp: Vec<CompLayer>,
-        /// The parameters over time.
+        /// What the effect is told besides values and pixels.
         #[serde(default)]
-        animation: Animation,
+        context: FrameContext,
     },
     /// What SMART_PRE_RENDER says for the whole input `frame` at this time
     /// (`frame.output` is ignored).
@@ -455,15 +528,15 @@ pub enum Request {
         /// The layers of the effect's comp.
         #[serde(default)]
         comp: Vec<CompLayer>,
-        /// The parameters over time.
+        /// What the effect is told besides values and pixels.
         #[serde(default)]
-        animation: Animation,
+        context: FrameContext,
     },
     /// Idle time: the plug-in's idle hooks run, with what AE would say is
     /// the active item and the project's timestamp.
     Idle {
-        /// The active comp's id, if a comp is active.
-        active_comp: Option<u32>,
+        /// The active comp, if a comp is active.
+        active_comp: Option<CompInfo>,
         /// Changes whenever the project changes.
         stamp: u64,
     },
@@ -679,7 +752,7 @@ impl Runner {
         values: &[ParamValue],
         frame: Frame,
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
     ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
@@ -687,7 +760,7 @@ impl Runner {
             values: values.to_vec(),
             frame,
             comp: comp.to_vec(),
-            animation: animation.clone(),
+            context: context.clone(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
@@ -735,7 +808,7 @@ impl Runner {
         frame: Frame,
         others: &[OtherFrame],
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
     ) -> Result<(), RunnerError> {
         let shm = self
             .shm
@@ -749,7 +822,7 @@ impl Runner {
             others: others.to_vec(),
             shm: (!self.mapped).then(|| shm.spec()),
             comp: comp.to_vec(),
-            animation: animation.clone(),
+            context: context.clone(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Rendered => {
@@ -773,7 +846,7 @@ impl Runner {
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
     ) -> Result<&[u8], RunnerError> {
         let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
         let layout = FrameLayout::new(&frame, &meta);
@@ -783,7 +856,7 @@ impl Runner {
         for ((_, pixels), r) in others.iter().zip(&layout.others) {
             map[r.clone()].copy_from_slice(pixels);
         }
-        self.render_in_place(instance, at, values, frame, &meta, comp, animation)?;
+        self.render_in_place(instance, at, values, frame, &meta, comp, context)?;
         Ok(&self.shm.as_ref().unwrap().map[layout.output])
     }
 
@@ -792,12 +865,16 @@ impl Runner {
     /// project's timestamp after it. The timestamp after the hooks.
     pub fn idle(
         &mut self,
-        active_comp: Option<u32>,
+        active_comp: Option<&CompInfo>,
         stamp: u64,
         script: &mut dyn FnMut(&str) -> ScriptOutcome,
     ) -> Result<u64, RunnerError> {
         let mut stamp = stamp;
-        let mut reply = self.exchange(&Request::Idle { active_comp, stamp }, RENDER_TIMEOUT)?;
+        let request = Request::Idle {
+            active_comp: active_comp.cloned(),
+            stamp,
+        };
+        let mut reply = self.exchange(&request, RENDER_TIMEOUT)?;
         loop {
             match reply {
                 Reply::Done => return Ok(stamp),

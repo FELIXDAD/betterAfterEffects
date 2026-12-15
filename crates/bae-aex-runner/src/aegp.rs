@@ -748,6 +748,7 @@ macro_rules! slot {
     }};
 }
 
+mod comp;
 mod render;
 mod script;
 
@@ -793,16 +794,7 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPComputeCacheSuite && v(ae::kAEGPComputeCacheSuiteVersion1) => {
             (&raw const COMPUTE_CACHE_SUITE).cast()
         }
-        n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
-            let table: &[Stub; STUB_SLOTS] = if version < ae::kAEGPCompSuiteVersion5 as i32 {
-                &COMP_SUITE2
-            } else if version < ae::kAEGPCompSuiteVersion10 as i32 {
-                &COMP_SUITE5
-            } else {
-                &COMP_SUITE10
-            };
-            (&raw const *table).cast()
-        }
+        n if n == ae::kAEGPCompSuite => comp::suite(version)?,
         n if n == ae::kAEGPLayerRenderOptionsSuite
             && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>
         {
@@ -832,12 +824,6 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *script::ITEM_SUITE).cast()
         }
         n if n == ae::kAEGPItemSuite => (&raw const *script::ITEM_SUITE_OLD).cast(),
-        // Windows Sapphire expects these AE tables even when no slot is
-        // used. Keep the normal error for any unimplemented callback.
-        #[cfg(windows)]
-        b"PF Param Utils Suite\0" if version == 2 => spare(name)?,
-        #[cfg(windows)]
-        b"PF Path Data Suite\0" | b"PF Batch Sampling Suite\0" if version == 1 => spare(name)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -1089,67 +1075,6 @@ unsafe extern "C" fn layer_to_world(
         _ => bad(),
     }
 }
-
-// ---------------------------------------------------------------- comps
-
-/// AEGP_GetCompBGColor: the comp's background, opaque.
-unsafe extern "C" fn comp_bg_color(
-    comp: ae::AEGP_CompH,
-    color: *mut ae::AEGP_ColorVal,
-) -> ae::A_Err {
-    // SAFETY: the comp handle is a `When` from `layer_parent_comp`; `color`
-    // is the plug-in's out value.
-    match unsafe { (comp.cast::<When>().as_ref(), color.as_mut()) } {
-        (Some(when), Some(out)) => {
-            let [r, g, b] = when.layer.comp_background;
-            *out = ae::AEGP_ColorVal {
-                alphaF: 1.0,
-                redF: r,
-                greenF: g,
-                blueF: b,
-            };
-            ok()
-        }
-        _ => bad(),
-    }
-}
-
-/// AEGP_GetCompFramerate: the comp's frames per second.
-unsafe extern "C" fn comp_framerate(comp: ae::AEGP_CompH, fps: *mut ae::A_FpLong) -> ae::A_Err {
-    // SAFETY: the comp handle is a `When` from `layer_parent_comp`; `fps`
-    // is the plug-in's out value.
-    match unsafe { (comp.cast::<When>().as_ref(), fps.as_mut()) } {
-        (Some(when), Some(out)) if when.at.step > 0 => {
-            *out = f64::from(when.at.scale) / f64::from(when.at.step);
-            ok()
-        }
-        _ => bad(),
-    }
-}
-
-/// The Comp suite in AEGP_CompSuite2 to 12 (every version but 4): slot 4
-/// is GetCompBGColor; GetCompFramerate is at `framerate`, which moved.
-fn comp_suite(framerate: usize) -> [Stub; STUB_SLOTS] {
-    type Bg = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::AEGP_ColorVal) -> ae::A_Err;
-    type Fps = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::A_FpLong) -> ae::A_Err;
-    table(
-        stubs_of(ae::kAEGPCompSuite),
-        &[
-            (4, slot!(comp_bg_color, Bg)),
-            (framerate, slot!(comp_framerate, Fps)),
-        ],
-    )
-}
-
-/// AEGP_CompSuite2 to 4.
-static COMP_SUITE2: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| comp_suite(6));
-/// AEGP_CompSuite5 to 9.
-static COMP_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| comp_suite(7));
-/// AEGP_CompSuite10 to 12.
-static COMP_SUITE10: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| comp_suite(11));
 
 // ---------------------------------------------------------------- effects
 
@@ -2538,21 +2463,6 @@ static APP_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock
 mod tests {
     use super::*;
     use bae_aex_host::ipc::{FrameTime, IDENTITY, LayerInfo};
-
-    #[cfg(windows)]
-    #[test]
-    fn sapphire_can_acquire_ae_tables_without_discovery() {
-        for (name, version) in [
-            (&b"PF Param Utils Suite\0"[..], 2),
-            (&b"PF Path Data Suite\0"[..], 1),
-            (&b"PF Batch Sampling Suite\0"[..], 1),
-        ] {
-            let table = suite(name, version).unwrap();
-            assert_eq!(table, spare(name).unwrap());
-        }
-        assert!(suite(b"PF Param Utils Suite\0", 3).is_none());
-        assert!(suite(b"PF Utility Suite\0", 8).is_none());
-    }
 
     /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
     /// to twice its length: AEGP's in point and duration in both modes.

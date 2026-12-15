@@ -1969,8 +1969,11 @@ impl Shell {
             .resource::<bae_ui_motion::SharedSession>()
             .and_then(|s| s.lock().active_comp.clone());
         let stamp = self.document.stage().revision();
+        let facts = active
+            .as_ref()
+            .and_then(|c| bae_render::eval::comp_facts(self.document.stage(), c));
         let mut changed = false;
-        bae_aex::effect::idle(active.as_ref(), stamp, &mut |plugin, source| {
+        bae_aex::effect::idle(facts.as_ref(), stamp, &mut |plugin, source| {
             let inv = Invocation::with_params(
                 bae_script::RUN_SCRIPT,
                 serde_json::json!({ "session": "main", "source": source, "name": plugin }),

@@ -13,14 +13,15 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    Animation, CompLayer, Depth, Frame, FrameLayout, FrameMemory, FrameTime, IDENTITY, LayerInfo,
-    LayerKind, LayerRender, LayerTime, OtherFrame, ParamKey, ParamKeys, PreRendered, Rect, Runner,
-    RunnerError,
+    Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
+    FrameTime, IDENTITY, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
+    ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
+use bae_render::effect::MaskSelect;
 use bae_render::effect::{EffectScene, LayerDependency, LayerStage};
 use bae_render::source::texels_for;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
@@ -72,11 +73,12 @@ static PLUGINS: Mutex<Vec<std::sync::Weak<Plugin>>> = Mutex::new(Vec::new());
 /// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
 /// result as text or the error, and the project's stamp after it.
 pub fn idle(
-    active_comp: Option<&PrimPath>,
+    active_comp: Option<&bae_render::effect::CompFacts>,
     stamp: u64,
     script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
 ) {
-    let comp = active_comp.map(layer_id);
+    let info = active_comp.map(|c| comp_info(c, 1.0));
+    let comp = info.as_ref().map(|c| c.id);
     let plugins: Vec<Arc<Plugin>> = PLUGINS
         .lock()
         .iter()
@@ -92,7 +94,9 @@ pub fn idle(
         let Some(runner) = state.runner.as_mut().filter(|r| r.alive()) else {
             continue;
         };
-        match runner.idle(comp, stamp, &mut |source| script(&plugin.name, source)) {
+        match runner.idle(info.as_ref(), stamp, &mut |source| {
+            script(&plugin.name, source)
+        }) {
             Ok(after) => state.idled = Some((comp, after)),
             Err(e) => {
                 tracing::warn!("{}: idle time: {e}", plugin.name);
@@ -332,6 +336,16 @@ impl AexEffect {
             .collect()
     }
 
+    /// What the plug-in is told besides values and pixels: its parameters
+    /// over time, its comp and its layer's masks.
+    fn context(&self, params: &EffectParams<'_>) -> FrameContext {
+        FrameContext {
+            animation: self.animation(params),
+            comp: params.comp.map(|c| comp_info(c, params.scale)),
+            masks: params.mask_paths.iter().map(mask_path).collect(),
+        }
+    }
+
     /// The parameters over time (AE's Param Utils suite): the document
     /// state and the animated ones' keyframes, valued as [`Self::values`].
     fn animation(&self, params: &EffectParams<'_>) -> Animation {
@@ -503,7 +517,7 @@ impl AexEffect {
                 &values,
                 frame,
                 &Self::comp(params, true),
-                &self.animation(params),
+                &self.context(params),
             )
         })
     }
@@ -740,8 +754,7 @@ impl AexEffect {
                 (frames, frame_memory),
                 p.seed,
                 Self::at(&p),
-                Self::comp(&p, false),
-                self.animation(&p),
+                (Self::comp(&p, false), self.context(&p)),
             ));
         }
         if started.is_empty() {
@@ -759,15 +772,14 @@ impl AexEffect {
             (frames, frame_memory),
             seed,
             at,
-            comp,
-            animation,
+            (comp, context),
         ) in started
         {
             frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
             let job = std::thread::spawn(move || {
                 let result = runner
-                    .render_in_place(seed, at, &job_values, frame, &[], &comp, &animation)
+                    .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
                     .map_err(|e| e.to_string());
                 let runner = runner.alive().then_some((runner, memory));
                 (runner, result)
@@ -1039,7 +1051,7 @@ impl AexEffect {
                 frame,
                 &meta,
                 &comp,
-                &self.animation(params),
+                &self.context(params),
             )?;
             Ok((frames, frame_memory))
         })?;
@@ -1109,6 +1121,61 @@ fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
     }
 }
 
+/// A mask as the PF Path suites see it: AE's mode numbers, vertices with
+/// their tangents (relative, as BAE keeps them), named as its prim.
+fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
+    let shape = &m.shape;
+    let at = |v: &[[f64; 2]], i: usize| v.get(i).copied().unwrap_or([0.0; 2]);
+    MaskPath {
+        id: layer_id(&m.path),
+        name: m.path.name().to_owned(),
+        closed: shape.closed,
+        inverted: m.inverted,
+        mode: match m.mode {
+            bae_render::MaskMode::None => 0,
+            bae_render::MaskMode::Add => 1,
+            bae_render::MaskMode::Subtract => 2,
+            bae_render::MaskMode::Intersect => 3,
+            bae_render::MaskMode::Lighten => 4,
+            bae_render::MaskMode::Darken => 5,
+            bae_render::MaskMode::Difference => 6,
+        },
+        vertices: (0..shape.vertices.len())
+            .map(|i| {
+                let [x, y] = shape.vertices[i];
+                let [ix, iy] = at(&shape.in_tangents, i);
+                let [ox, oy] = at(&shape.out_tangents, i);
+                [x, y, ix, iy, ox, oy]
+            })
+            .collect(),
+    }
+}
+
+/// A comp as AEGP's comp queries see it, rendered at `scale`.
+pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
+    CompInfo {
+        id: layer_id(&c.path),
+        name: c.name.clone(),
+        width: c.size[0],
+        height: c.size[1],
+        pixel_aspect: c.pixel_aspect,
+        frame_rate: [c.frame_rate.num, c.frame_rate.den],
+        duration: c.duration.as_seconds(),
+        background: c.background.map(f64::from),
+        work_area: c.work_area.map(|t| t.as_seconds()),
+        display_start: c.display_start.as_seconds(),
+        shutter: c.shutter,
+        motion_blur: c.motion_blur,
+        motion_blur_samples: c.motion_blur_samples,
+        motion_blur_adaptive_limit: c.motion_blur_adaptive_limit,
+        frame_blending: c.frame_blending,
+        draft_3d: c.draft_3d,
+        hide_shy_layers: c.hide_shy_layers,
+        preserve_resolution: c.preserve_resolution,
+        downsample: (1.0 / scale).round().max(1.0) as u32,
+    }
+}
+
 /// An AE layer id for `layer`: its path's hash, the same in every frame (0
 /// is no layer in AE).
 fn layer_id(layer: &PrimPath) -> u32 {
@@ -1172,6 +1239,11 @@ impl Effect for AexEffect {
     /// (the Param Utils suite).
     fn parameter_keys(&self) -> bool {
         true
+    }
+
+    /// Plug-ins may read their layer's masks (the PF Path suites).
+    fn path_dependencies(&self, _params: &EffectParams<'_>) -> Option<MaskSelect> {
+        Some(MaskSelect::All)
     }
 
     /// The effect's layer at the other times a SmartFX plug-in checks it
