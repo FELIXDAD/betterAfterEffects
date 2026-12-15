@@ -212,9 +212,7 @@ pub(super) fn area(ui: &mut Ui, id: Id, value: Option<&Value>, channel: usize) -
             };
             if point.is_none()
                 && !near(ch)
-                && let Some(other) = [1, 2, 3, 4, 0]
-                    .into_iter()
-                    .find(|&c| c != ch && near(c))
+                && let Some(other) = [1, 2, 3, 4, 0].into_iter().find(|&c| c != ch && near(c))
             {
                 ch = other;
                 out.edits.push((2, Edit::Commit(Value::Int(ch as i64 + 1))));
