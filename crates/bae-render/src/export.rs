@@ -1217,6 +1217,9 @@ pub struct ExportSettings {
     pub crop: [i32; 4],
     /// Duration mixed at a time for movie sound and standalone WAV.
     pub audio_block: Time,
+    /// ProRes in the media engine where there is one (Preferences ▸ Export
+    /// ▸ Enable Hardware Accelerated Encoding for ProRes).
+    pub hardware_prores: bool,
 }
 
 impl ExportSettings {
@@ -1244,6 +1247,7 @@ impl ExportSettings {
             resize: None,
             crop: [0; 4],
             audio_block: Time::ONE_SECOND,
+            hardware_prores: false,
         }
     }
 
@@ -1437,6 +1441,7 @@ fn encode_settings(
         ExportFormat::QuickTimeAnimation => VideoCodec::Animation,
     };
     let mut encode = EncodeSettings::new(path, codec, size[0], size[1], rate);
+    encode.hardware_prores = settings.hardware_prores;
     match (format, level) {
         (ExportFormat::Png, Some(level)) => {
             encode.png_compression =

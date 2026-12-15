@@ -729,6 +729,9 @@ pub struct RenderQueue {
     render_threads: Option<usize>,
     /// Export ▸ Play Sound When Render Finishes, when the batch started.
     sound_when_done: bool,
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes, when the
+    /// batch started.
+    hardware_prores: bool,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1113,6 +1116,7 @@ impl RenderQueue {
                 Time::from_seconds(seconds) + item.rate.frame_to_time(i64::from(frames))
             }),
             render_threads: self.render_threads,
+            hardware_prores: self.hardware_prores,
             start: item.start,
             end: item.end,
             resolution: item.resolution,
@@ -1265,6 +1269,7 @@ pub(crate) struct Job {
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<Time>,
     render_threads: Option<usize>,
+    hardware_prores: bool,
     start: i64,
     end: i64,
     resolution: QueueResolution,
@@ -1428,7 +1433,9 @@ pub(crate) fn render_job(
         .iter()
         .map(|o| {
             let path = output_path(Path::new(&o.output), o.format, &info.name)?;
-            let settings = export_settings(o, path.clone(), job.render_threads, job.audio_block);
+            let mut settings =
+                export_settings(o, path.clone(), job.render_threads, job.audio_block);
+            settings.hardware_prores = job.hardware_prores;
             settings.validate(job.rate, &request)?;
             Ok((path, settings))
         })
@@ -1568,6 +1575,7 @@ pub fn start(
             .bool("export.segment_sequences_enabled")
             .then(|| prefs.int("export.segment_sequences_files").clamp(1, 99999) as usize);
         queue.sound_when_done = prefs.bool("export.play_sound_when_render_finishes");
+        queue.hardware_prores = prefs.bool("export.enable_prores_hardware_encoding");
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
@@ -3237,6 +3245,19 @@ mod tests {
         assert!(columns.visible(status) && columns.visible(name));
         assert!(ZH.contains(&(status.title, "状态")));
         assert!(crate::project::ZH.contains(&("Rename This...", "重命名此项...")));
+    }
+
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes reaches the
+    /// jobs of the batch (and from them the encoder settings).
+    #[test]
+    fn the_prores_hardware_preference_reaches_the_job() {
+        for on in [true, false] {
+            let mut q = RenderQueue::default();
+            q.add(&comp_info("/comps/a", "A"), Path::new("/renders"));
+            q.hardware_prores = on;
+            assert!(q.begin());
+            assert_eq!(q.take_next(&|_| Some(30)).unwrap().hardware_prores, on);
+        }
     }
 
     #[test]
