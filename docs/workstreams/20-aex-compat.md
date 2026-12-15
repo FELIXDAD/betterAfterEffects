@@ -235,6 +235,13 @@
   - PF Batch Sampling 套件全平台：begin/end_sampling 可用；AE 自己的批量采样函数签名不公开，get_batch_func/16 明确报不支持，插件改走 Sampling 套件。#980 只在 Windows 上给的三个空表删掉了。
   - 生成的 `suite_table.rs` 修正：bindgen 在冒号后换行、或文档里带方括号的字段以前被漏掉，后面的槽位名全部错位（例如 Comp 套件第 28 个槽位是 GetCompDisplayStartTime，以前报成 SetCompDisplayStartTime）。现在和 SDK 结构体的字段数一致。
   - 每个实例保留最近 4 次预渲染，求边界和渲染之间插进来的依赖查询不再把结果挤掉。带蒙版的图层每帧 2 次 PRE_RENDER：多的一次是按整个图层问依赖，因为 BAE 把带蒙版图层的输入裁到了蒙版范围。
+- [x] SDK 套件第 3 批（2026-12-15，领导排第一：Saber、Element 这类插件靠它）：
+  - AEGP Stream 套件全表（各版本按函数名排槽位）。流分三类：效果参数、图层属性、图层的蒙版。
+    - 图层属性由渲染器读出（`CompFrames::layer_properties`：变换、摄像机、灯光、材质，按图层类型），随合成图层一起发给 runner，计入缓存键。取的是表达式之前的值。
+    - 名称（英文）、单位、范围和空间标志、是否随时间变化、可用插值、表达式文字都按 SDK 回答。
+    - 参数在其他时刻的值：没有动画、正好在关键帧上、或在定格关键帧之后时直接给出；其他情况（关键帧之间插值、有表达式）明确报不支持。
+    - 渲染中改值或改表达式按 AE 的做法拒绝。
+  - AEGP Layer Mask 套件和 Mask Outline 套件全表：效果所在图层的蒙版，包括反转、模式、ID、羽化衰减、不透明度、羽化、扩展和可变羽化点。蒙版路径由流的值持有一份副本，顶点和羽化点可以照 AE 的方式修改。蒙版颜色、锁定和 RotoBezier 还没发送，明确报不支持；读取别的图层的蒙版也还不支持。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
