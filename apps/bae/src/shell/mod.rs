@@ -880,11 +880,11 @@ impl Shell {
                 .resource::<bae_ui_motion::script_services::Desktop>()
             {
                 desktop.use_file_picker(&picker);
-                // `app.quit()`: Quit as from the menu, unsaved changes asked about.
+                // Scripts' `app.quit()`, `project.close()` and a session's menu
+                // commands: run after the script, as from the menu.
                 let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_quit(move || {
-                    let quit = Invocation::new(bae_ui::action::ids::QUIT);
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(quit));
+                desktop.use_actions(move |inv| {
+                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
                 });
             }
             self.app.insert_resource(picker);
@@ -1775,6 +1775,50 @@ impl Shell {
                 }))
             })
             .clone()
+    }
+
+    /// Idle time for AE plug-ins that asked for it (AEGP idle hooks), with
+    /// the active comp and the project's revision; the scripts they run
+    /// (AEGP_ExecuteScript) run in ExtendScript's main engine, as in AE.
+    /// A plug-in busy rendering gets it on a later tick.
+    #[cfg(any(target_os = "macos", windows))]
+    fn run_aex_idle(&mut self) {
+        let active = self
+            .app
+            .resource::<bae_ui_motion::SharedSession>()
+            .and_then(|s| s.lock().active_comp.clone());
+        let stamp = self.document.stage().revision();
+        let mut changed = false;
+        bae_aex::effect::idle(active.as_ref(), stamp, &mut |plugin, source| {
+            let inv = Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({ "session": "main", "source": source, "name": plugin }),
+            );
+            let (outcome, output) = self.document.run_with_output(&inv);
+            changed |= matches!(outcome, Outcome::Changed);
+            let stamp = self.document.stage().revision();
+            let report = match serde_json::from_value::<bae_script::ScriptReport>(output) {
+                Ok(report) => report,
+                Err(e) => return (Err(e.to_string()), stamp),
+            };
+            for alert in &report.alerts {
+                self.workspace.alert(PendingAlert::new(Alert::ok(
+                    AlertKind::Warning,
+                    alert.as_str(),
+                )));
+            }
+            let result = match report.error {
+                Some(error) => Err(error),
+                None => Ok(bae_cep::bridge::eval_result(Ok(&report.result))),
+            };
+            (result, stamp)
+        });
+        if changed {
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
     }
 
     /// What CEP pages asked: `evalScript` runs in ExtendScript, events go to
@@ -3000,6 +3044,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         {
             self.sync_cep();
             self.run_cep_messages();
+            self.run_aex_idle();
         }
         self.run_pending(event_loop);
         self.finish_read();
