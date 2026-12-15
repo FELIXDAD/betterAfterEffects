@@ -73,6 +73,7 @@ pub mod timing;
 pub mod trim;
 pub mod visual_audio;
 pub mod wav;
+pub mod xmp;
 mod yuv;
 
 use std::sync::Arc;

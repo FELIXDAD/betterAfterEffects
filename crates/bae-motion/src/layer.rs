@@ -87,6 +87,10 @@ pub struct NewLayerDefaults {
     /// Separate the final initial position into its component properties.
     #[serde(default)]
     pub separate_position: bool,
+    /// A footage layer copies its file's markers (default on: AE's Create
+    /// Layer Markers from Footage XMP Metadata).
+    #[serde(default)]
+    pub footage_markers: Option<bool>,
 }
 
 impl NewLayerDefaults {
@@ -380,6 +384,15 @@ impl Command for CreateLayer {
                 set(tx, &path, "source", Value::PrimRef(src.clone()))?;
                 // Data footage: a data layer with the file's values (AE).
                 crate::data::add_streams(tx, &path, src)?;
+                // The file's markers (a footage item's, not a comp's: AE).
+                if p.defaults.footage_markers != Some(false)
+                    && tx
+                        .stage()
+                        .prim(src)
+                        .is_some_and(|v| v.is_a(&PrimType::ASSET))
+                {
+                    crate::markers::copy_source_markers(tx, &path, src)?;
+                }
                 anchor = if model {
                     [0.0, 0.0]
                 } else {
