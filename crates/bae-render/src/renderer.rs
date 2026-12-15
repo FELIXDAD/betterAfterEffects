@@ -699,7 +699,7 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<RenderedFrame, RenderError> {
-        Ok(self.render(comp, request, frames, None)?.0)
+        Ok(self.render(comp, request, frames, None, None)?.0)
     }
 
     /// [`Renderer::render_frame_with`] followed by [`Renderer::output_texture`]
@@ -713,8 +713,24 @@ impl Renderer {
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
+        self.render_frame_output_over(comp, request, frames, alpha, available, None)
+    }
+
+    /// [`Renderer::render_frame_output`] onto a target that shows the frame
+    /// with content key `shown` (converted the same way): when the frame
+    /// comes out the same picture, the target comes back as it is, with no
+    /// GPU work at all.
+    pub fn render_frame_output_over(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn crate::graph::CompFrames>,
+        alpha: OutputAlpha,
+        available: Option<OutputTarget>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
         let output = self.display_output(output_params(alpha, false), None, available);
-        let (frame, target) = self.render(comp, request, frames, Some(output))?;
+        let (frame, target) = self.render(comp, request, frames, Some(output), shown)?;
         Ok((frame, target.expect("display output requested")))
     }
 
@@ -786,6 +802,7 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
         output: Option<DisplayOutput>,
+        shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.follow_gpu_memory();
         let lookup = (self.frames.stats().budget > 0).then(|| {
@@ -846,7 +863,11 @@ impl Renderer {
             && let Some(image) = self.frames.get(key).cloned()
         {
             self.frames.set_content_hash(key, *hash);
-            let output = output.map(|out| self.submit_output(&image, out, false));
+            let output = output.map(|out| match out.available {
+                // The target already shows this picture.
+                Some(target) if shown == Some(root) => target,
+                _ => self.submit_output(&image, out, false),
+            });
             return Ok((
                 RenderedFrame {
                     image,

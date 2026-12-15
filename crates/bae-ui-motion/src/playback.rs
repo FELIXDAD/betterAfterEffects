@@ -1525,6 +1525,7 @@ fn render_worker(
                 bae_render::Display::default(),
                 None,
                 spare,
+                None,
             )
             .map_err(|e| e.to_string())
             .and_then(|(target, source, temporal)| {

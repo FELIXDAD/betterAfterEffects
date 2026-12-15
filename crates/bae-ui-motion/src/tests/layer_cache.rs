@@ -3,7 +3,9 @@
 //! whole range again after it (frames kept, time taken).
 //!
 //! `cargo test --release -p bae-ui-motion --lib layer_cache_bench -- --ignored --nocapture`
-//! (`BAE_BENCH_FRAMES`, default 100: the playback range).
+//! (`BAE_BENCH_FRAMES`, default 100: the playback range; `BAE_BENCH_MIX=1`:
+//! the layers below the top one take turns with Glow, Drop Shadow, Tint and
+//! Find Edges at their defaults instead of the blur).
 
 use super::Harness;
 use crate::gpu_preview::{GpuPreview, PreviewEffects, PreviewSources};
@@ -41,6 +43,7 @@ fn scene() -> Scene {
     let comp = PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
     let mut layers = Vec::new();
     let mut blurs = Vec::new();
+    let mix = std::env::var("BAE_BENCH_MIX").is_ok_and(|v| v == "1");
     for i in 0..LAYERS {
         let hue = i as f64 / LAYERS as f64;
         let layer = h.run(
@@ -54,15 +57,28 @@ fn scene() -> Scene {
             "attr.set",
             json!({"path":layer,"attr":"transform:opacity","value":{"type":"float","value":60.0}}),
         );
+        let others = [
+            "ADBE Glo2",
+            "ADBE Drop Shadow",
+            "ADBE Tint",
+            "ADBE Find Edges",
+        ];
+        let effect = if mix && i + 1 < LAYERS && i % 5 != 0 {
+            others[i % 5 - 1]
+        } else {
+            "ADBE Gaussian Blur 2"
+        };
         let fx = h.run(
             "effect.apply",
-            json!({"layers":[layer],"match_name":"ADBE Gaussian Blur 2"}),
+            json!({"layers":[layer],"match_name":effect}),
         )["effects"][0]
             .clone();
-        h.run(
-            "attr.set",
-            json!({"path":fx,"attr":"param:0001","value":{"type":"float","value":30.0}}),
-        );
+        if effect == "ADBE Gaussian Blur 2" {
+            h.run(
+                "attr.set",
+                json!({"path":fx,"attr":"param:0001","value":{"type":"float","value":30.0}}),
+            );
+        }
         layers.push(layer);
         blurs.push(fx);
     }

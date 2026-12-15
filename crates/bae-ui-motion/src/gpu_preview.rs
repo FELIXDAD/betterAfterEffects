@@ -155,6 +155,7 @@ impl RenderEngine {
     /// frame's size) and its floating-point image, `None` when the frame is incomplete
     /// (something still warming up: not shown, and `reuse` comes back
     /// untouched).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render(
         &mut self,
         stage: &Stage,
@@ -163,6 +164,7 @@ impl RenderEngine {
         display: bae_render::Display,
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
+        shown: Option<u64>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
         let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
@@ -189,12 +191,13 @@ impl RenderEngine {
         };
         let (frame, target) = if display == bae_render::Display::default() && sampled.is_none() {
             // The frame and its 8-bit conversion in one GPU submission.
-            self.renderer.render_frame_output(
+            self.renderer.render_frame_output_over(
                 rc,
                 &request,
                 Some(&mut frames),
                 OutputAlpha::Premultiplied,
                 reuse,
+                shown,
             )?
         } else {
             // Show Channel / Exposure: the conversion applies them.
@@ -353,6 +356,9 @@ pub(crate) struct GpuPreview {
     last_view: Option<(bae_render::Display, Option<IRect>)>,
     /// The display transform of the published frame (its key).
     color: u64,
+    /// Content key of the frame `target` holds as converted for `last_view`
+    /// and `color`: an edit that leaves it the same picture keeps it.
+    shown: Option<u64>,
     /// Snapshots 1–4 (AE's Take Snapshot): a published frame.
     snapshots: [Option<(wgpu::Texture, IRect, Option<Hold>)>; 4],
     /// The registry shows `target`'s view (not a snapshot).
@@ -450,6 +456,7 @@ impl GpuPreview {
             display: bae_render::Display::default(),
             roi: None,
             last_view: None,
+            shown: None,
             color: 0,
             snapshots: Default::default(),
             target_shown: false,
@@ -649,11 +656,13 @@ impl GpuPreview {
         if color != self.color {
             self.color = color;
             self.last = None;
+            self.shown = None;
         }
         let key = (self.engine.renderer.content_hash(&rc), rc.time, resolution);
         let view = (self.display, self.roi);
         self.live_sent = None;
         if self.last != Some(key) || self.last_view != Some(view) {
+            let shown = self.shown.filter(|_| self.last_view == Some(view));
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_size = self.target.as_ref().map(OutputTarget::size);
@@ -665,6 +674,7 @@ impl GpuPreview {
                 self.display,
                 self.roi,
                 self.target.take(),
+                shown,
             ) {
                 Ok(rendered) => rendered,
                 Err(e) => {
@@ -723,6 +733,7 @@ impl GpuPreview {
                 session.lock().channel_frame = self.engine.channels.clone();
             }
             self.last = Some(key);
+            self.shown = self.engine.content_key;
             self.rect = Some(target.rect());
             self.direct_source = Some(source);
             self.target = Some(target);
