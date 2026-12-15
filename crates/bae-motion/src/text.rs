@@ -213,6 +213,46 @@ impl Command for ConvertTextOrientation {
     }
 }
 
+pub struct SetTextBox;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetTextBoxParams {
+    pub layer: PrimPath,
+    /// The paragraph box's top-left corner in layer pixels.
+    pub position: [f64; 2],
+    /// Its width and height in layer pixels.
+    pub size: [f64; 2],
+}
+
+impl Command for SetTextBox {
+    type Params = SetTextBoxParams;
+    type Output = ();
+    const ID: &'static str = "text.set_box";
+    const TITLE: &'static str = "Resize Text Box";
+    const DESCRIPTION: &'static str = "Move and resize a paragraph text layer's box (AE: the Type tool's box handles); the text reflows. Every Source Text keyframe takes it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), [&p.layer])?;
+        let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
+            return Err(fail(format!("{} is not a text layer", p.layer)));
+        };
+        let size = [p.size[0].max(1.0), p.size[1].max(1.0)];
+        for value in spec
+            .value
+            .iter_mut()
+            .chain(spec.keyframes.values_mut().map(|key| &mut key.value))
+        {
+            if let Value::TextDocument(doc) = value
+                && doc.box_size.is_some()
+            {
+                doc.box_position = Some(p.position);
+                doc.box_size = Some(size);
+            }
+        }
+        crate::util::write_attr(tx, &p.layer, SOURCE, spec)
+    }
+}
+
 pub struct SetText;
 
 /// One replacement captured by the viewer in character coordinates.

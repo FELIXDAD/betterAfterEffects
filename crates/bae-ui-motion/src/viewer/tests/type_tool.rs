@@ -576,3 +576,54 @@ fn dragging_away_from_edited_text_moves_the_layer() {
             .contains('!')
     );
 }
+
+/// AE: a paragraph text's box has handles while it is edited: a drag
+/// resizes the box from the opposite side (the text reflows), with Cmd/Ctrl
+/// about its middle; one `text.set_box` per drag.
+#[test]
+fn paragraph_box_handles_resize_the_box() {
+    let mut h = H::new();
+    h.fonts();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.drag((100.0, 50.0), (300.0, 150.0), Modifiers::NONE);
+    h.type_text(vec![Event::Text("Box".into())]);
+    let r = h.commit_text();
+    h.apply(&r);
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(110.0, 70.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    // The right edge's handle, 50 px to the right.
+    let r = h.drag((300.0, 100.0), (350.0, 100.0), Modifiers::NONE);
+    let p = one(&r, "text.set_box");
+    assert_eq!(p["position"], json!([-100.0, -50.0]));
+    assert_eq!(p["size"], json!([250.0, 100.0]));
+    h.apply(&r);
+    let d = h.doc(&layer);
+    assert_eq!(d.box_size, Some([250.0, 100.0]));
+    assert_eq!(
+        h.viewer.type_tool.edited_layer(),
+        Some(&layer),
+        "still editing"
+    );
+    // Cmd/Ctrl on the left edge: about the middle.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let cmd = Modifiers::COMMAND;
+    let (a, b) = (h.screen(100.0, 100.0), h.screen(90.0, 100.0));
+    h.move_to(a, cmd, Vec::new());
+    h.pointer_button(a, true, cmd);
+    for i in 1..=4 {
+        h.move_to(a + (b - a) * (i as f32 / 4.0), cmd, Vec::new());
+    }
+    let r = h.pointer_button(b, false, cmd);
+    let p = one(&r, "text.set_box");
+    assert_eq!(p["position"], json!([-110.0, -50.0]));
+    assert_eq!(p["size"], json!([270.0, 100.0]));
+}

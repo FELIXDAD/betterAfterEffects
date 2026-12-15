@@ -70,6 +70,78 @@ pub(crate) struct TypeState {
     /// A drag moving the text being edited (AE: the Type tool away from the
     /// text, or with Cmd/Ctrl).
     moving: Option<Move>,
+    /// A drag of a paragraph box handle: which one, the box when it started.
+    box_drag: Option<(usize, TextBox)>,
+}
+
+/// A paragraph box in layer pixels: top-left corner, size.
+type TextBox = ([f64; 2], [f64; 2]);
+
+/// The box's handles: corners and edge middles clockwise from the top left.
+fn box_handles((p, s): TextBox) -> [[f64; 2]; 8] {
+    let (x0, y0, x1, y1) = (p[0], p[1], p[0] + s[0], p[1] + s[1]);
+    let (xm, ym) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    [
+        [x0, y0],
+        [xm, y0],
+        [x1, y0],
+        [x1, ym],
+        [x1, y1],
+        [xm, y1],
+        [x0, y1],
+        [x0, ym],
+    ]
+}
+
+/// `start` with handle `h` dragged to `q` (layer pixels), AE's way: the
+/// opposite side stays (`center`: the middle stays, both sides move);
+/// `proportional` keeps the width to height ratio.
+fn resized(start: TextBox, h: usize, q: [f64; 2], proportional: bool, center: bool) -> TextBox {
+    let ([x0, y0], [w0, h0]) = start;
+    let c = [x0 + w0 / 2.0, y0 + h0 / 2.0];
+    // Per axis: whether the handle moves its low or high side.
+    let sides = [
+        (matches!(h, 0 | 6 | 7), matches!(h, 2..=4)),
+        (matches!(h, 0..=2), matches!(h, 4..=6)),
+    ];
+    let lo = [x0, y0];
+    let size0 = [w0, h0];
+    let mut size = size0;
+    for axis in 0..2 {
+        let (low, high) = sides[axis];
+        let m = q[axis];
+        size[axis] = if center && (low || high) {
+            2.0 * (m - c[axis]).abs()
+        } else if low {
+            lo[axis] + size0[axis] - m
+        } else if high {
+            m - lo[axis]
+        } else {
+            size0[axis]
+        }
+        .max(1.0);
+    }
+    if proportional {
+        let k = [size[0] / size0[0].max(1e-9), size[1] / size0[1].max(1e-9)];
+        let k = match (sides[0].0 || sides[0].1, sides[1].0 || sides[1].1) {
+            (true, true) => k[0].max(k[1]),
+            (true, false) => k[0],
+            _ => k[1],
+        };
+        size = [size0[0] * k, size0[1] * k];
+    }
+    let mut pos = lo;
+    for axis in 0..2 {
+        let (low, high) = sides[axis];
+        pos[axis] = if center || !(low || high) {
+            c[axis] - size[axis] / 2.0
+        } else if low {
+            lo[axis] + size0[axis] - size[axis]
+        } else {
+            lo[axis]
+        };
+    }
+    (pos, size)
 }
 
 struct Move {
@@ -188,6 +260,24 @@ impl Editing {
         view.to_screen(DVec2::new(w.x, w.y))
     }
 
+    /// The paragraph box handle under `pos`, if any.
+    fn handle_at(&self, view: &View, pos: Pos2) -> Option<(usize, TextBox)> {
+        let b = self.text_box?;
+        box_handles(b)
+            .iter()
+            .position(|h| self.screen(view, *h).distance(pos) <= 6.0)
+            .map(|i| (i, b))
+    }
+
+    /// A screen point in layer pixels.
+    fn to_layer(&self, view: &View, pos: Pos2) -> [f64; 2] {
+        let p = self
+            .to_comp
+            .inverse()
+            .transform_point3(view.to_comp(pos).extend(0.0));
+        [p.x, p.y]
+    }
+
     /// The text on screen: its box, else its laid out characters (with a
     /// little room); the Type tool moves the layer away from it (AE).
     fn bounds(&self, view: &View) -> Option<Rect> {
@@ -264,7 +354,10 @@ impl Editing {
                 }
             }
             None => {
-                let origin = self.to_comp.transform_point3(DVec3::ZERO);
+                let corner = self.text_box.map_or([0.0; 2], |(p, _)| p);
+                let origin = self
+                    .to_comp
+                    .transform_point3(DVec3::new(corner[0], corner[1], 0.0));
                 let folder = query::layers_folder(&self.comp);
                 // AE names a text layer after its text.
                 let name = self
@@ -521,7 +614,13 @@ pub(super) fn frame(
             .as_ref()
             .and_then(|e| e.bounds(view))
             .map_or(inside, |r| r.contains(pos));
+        let handle = state.editing.as_ref().and_then(|e| e.handle_at(view, pos));
         match state.editing.as_mut() {
+            // AE: a paragraph box handle resizes the box.
+            Some(e) if handle.is_some() => {
+                e.refocus = true;
+                state.box_drag = handle;
+            }
             // AE: away from the text, or with Cmd/Ctrl, the Type tool moves
             // the layer and editing goes on.
             Some(e) if !on_text || command => {
@@ -619,8 +718,40 @@ pub(super) fn frame(
     // The text field.
     let Some(e) = state.editing.as_mut() else {
         state.moving = None;
+        state.box_drag = None;
         return None;
     };
+    if let Some((h, start)) = state.box_drag {
+        let (shift, command, down) = ui.input(|i| {
+            (
+                i.modifiers.shift,
+                i.modifiers.command,
+                i.pointer.primary_down(),
+            )
+        });
+        if let Some(p) = resp
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.latest_pos()))
+        {
+            let b = resized(start, h, e.to_layer(view, p), shift, command);
+            if e.text_box != Some(b) {
+                e.text_box = Some(b);
+                // The text reflows.
+                e.preview_key = None;
+            }
+        }
+        if !down {
+            state.box_drag = None;
+            if let (Some(layer), Some((position, size))) = (&e.layer, e.text_box)
+                && e.text_box != Some(start)
+            {
+                cx.invoke_with(
+                    "text.set_box",
+                    json!({ "layer": layer, "position": position, "size": size }),
+                );
+            }
+        }
+    }
     if let Some(m) = state.moving.as_mut() {
         if let Some(p) = resp
             .interact_pointer_pos()
@@ -656,6 +787,16 @@ pub(super) fn frame(
             corners.to_vec(),
             Stroke::new(1.0, Color32::from_gray(160)),
         ));
+        for h in box_handles((pos, b)) {
+            let r = Rect::from_center_size(e.screen(view, h), vec2(5.0, 5.0));
+            painter.rect_filled(r, 0.0, Color32::from_gray(30));
+            painter.rect_stroke(
+                r,
+                0.0,
+                Stroke::new(1.0, Color32::from_gray(160)),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     // Edit ▸ Paste Text and Match Formatting: the clipboard's plain text typed
     // at the insertion point takes the formatting there (AE 25+).
@@ -788,8 +929,8 @@ pub(super) fn frame(
             egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))
         })
         .or(initial);
-    // A move keeps the selection.
-    let pointer_cursors = if state.moving.is_some() {
+    // A move or a box resize keeps the selection.
+    let pointer_cursors = if state.moving.is_some() || state.box_drag.is_some() {
         before
     } else if e.focused_once {
         e.pointer_drag(ui, view, rect, before)
@@ -860,6 +1001,19 @@ pub(super) fn frame(
             e.selection = None;
         }
         e.commit(cx, session);
+    }
+    // Over a box handle: the resize pointer.
+    let handle = state.box_drag.map(|(h, _)| h).or_else(|| {
+        let e = state.editing.as_ref()?;
+        e.handle_at(view, resp.hover_pos()?).map(|(h, _)| h)
+    });
+    if let Some(h) = handle {
+        return Some(match h {
+            0 | 4 => egui::CursorIcon::ResizeNwSe,
+            2 | 6 => egui::CursorIcon::ResizeNeSw,
+            1 | 5 => egui::CursorIcon::ResizeVertical,
+            _ => egui::CursorIcon::ResizeHorizontal,
+        });
     }
     // Away from the text (or with Cmd/Ctrl) the pointer moves the layer.
     let command = ui.input(|i| i.modifiers.command);
@@ -1097,5 +1251,32 @@ impl TypeState {
             json!({"layers": [layer], "time": time, "style": change, "range": range}),
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod box_tests {
+    use super::resized;
+
+    /// A 200 × 100 box at (0, 0): the bottom-right corner dragged to
+    /// (300, 120) with Shift keeps 2:1 (the larger change wins); a top edge
+    /// dragged up with Shift grows the width about the middle.
+    #[test]
+    fn shift_keeps_the_box_proportions() {
+        let b = ([0.0, 0.0], [200.0, 100.0]);
+        assert_eq!(
+            resized(b, 4, [300.0, 120.0], true, false),
+            ([0.0, 0.0], [300.0, 150.0])
+        );
+        assert_eq!(
+            resized(b, 4, [300.0, 120.0], false, false),
+            ([0.0, 0.0], [300.0, 120.0])
+        );
+        assert_eq!(
+            resized(b, 1, [100.0, -50.0], true, false),
+            ([-50.0, -50.0], [300.0, 150.0])
+        );
+        // Past the opposite side: a 1 px box, not a flipped one.
+        assert_eq!(resized(b, 3, [-40.0, 50.0], false, false).1, [1.0, 100.0]);
     }
 }
