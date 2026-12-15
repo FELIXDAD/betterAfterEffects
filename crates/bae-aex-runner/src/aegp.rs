@@ -866,7 +866,11 @@ unsafe extern "C" fn layer_to_world(
                 eprintln!("bae-aex-runner: the layer's transform at another time is not provided");
                 return bad();
             }
-            out.mat = when.layer.to_world;
+            let Some(m) = when.layer.to_world else {
+                eprintln!("bae-aex-runner: the layer's transform is not provided ahead of time");
+                return bad();
+            };
+            out.mat = m;
             ok()
         }
         _ => bad(),
@@ -1898,7 +1902,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Av,
                 id: 1,
             },
@@ -1971,7 +1975,7 @@ mod tests {
                 three_d: true,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Text,
                 id: 42,
             },
@@ -2023,7 +2027,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world,
+                to_world: Some(to_world),
                 kind: LayerKind::Av,
                 id: 1,
             },
@@ -2060,7 +2064,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Av,
                 id: 1,
             },

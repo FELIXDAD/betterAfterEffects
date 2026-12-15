@@ -75,7 +75,7 @@ const LAYER: LayerInfo = LayerInfo {
     three_d: false,
     bounds: [0.0, 0.0, 64.0, 64.0],
     comp_background: [0.0, 0.0, 0.0],
-    to_world: IDENTITY,
+    to_world: Some(IDENTITY),
     kind: LayerKind::Av,
     id: 1,
 };
