@@ -527,10 +527,13 @@ pub(super) fn frame(
         && let Some(pos) = hover
         && let Some(hit) = overlay::hit(&paths, view, pos)
     {
-        let pi = match hit {
-            overlay::PathHit::Vertex { path, .. } | overlay::PathHit::Segment { path, .. } => path,
+        // A double-click on a segment transforms the whole path (its first
+        // click selected that segment); on a vertex, the vertices selected.
+        let (pi, on_vertex) = match hit {
+            overlay::PathHit::Vertex { path, .. } => (path, true),
+            overlay::PathHit::Segment { path, .. } => (path, false),
         };
-        let sel = if state.vertices.prim.as_ref() == Some(&paths[pi].prim) {
+        let sel = if on_vertex && state.vertices.prim.as_ref() == Some(&paths[pi].prim) {
             state.vertices.indices.clone()
         } else {
             Vec::new()
@@ -624,7 +627,9 @@ pub(super) fn frame(
         {
             return Press::Path(h);
         }
-        if points_mode
+        // AE: a click on a mask's (or edited path's) segment selects that
+        // segment, also before any of its points is selected.
+        if tool == Tool::Selection
             && let Some(overlay::PathHit::Segment { path, segment, .. }) =
                 overlay::hit(&paths, view, pos)
             && !dotted.contains(&paths[path].prim)
@@ -1107,7 +1112,7 @@ pub(super) fn frame(
         && f.dragging()
         && let Some(pos) = pointer
     {
-        f.update(view, pos, shift);
+        f.update(view, pos, shift, command);
     }
     if let Some(m) = state.marquee.as_mut()
         && let Some(pos) = pointer
