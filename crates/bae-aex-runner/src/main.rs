@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 
 use bae_aex_host::ipc::{
-    Depth, EffectInfo, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
+    Depth, EffectInfo, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
@@ -102,6 +102,7 @@ fn info(module: &Module) -> EffectInfo {
         match_name: d.match_name.as_str().to_owned(),
         caps: module.caps(),
         params: module.params(),
+        idle: bae_aex_runner::has_idle_hooks(),
     }
 }
 
@@ -243,7 +244,7 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, None, depth)
+                .bounds(&instance, &when, &values, input_rect, None, depth, &[])
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -288,6 +289,8 @@ fn try_cli(path: &Path) -> u8 {
                                 pixels: &mut pixels,
                             },
                             &mut others,
+                            &mut [],
+                            &[],
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -423,6 +426,7 @@ impl State {
                 frame,
                 others,
                 shm,
+                comp,
             } => {
                 if let Some(spec) = shm {
                     match spec.open() {
@@ -434,13 +438,12 @@ impl State {
                     Some(m) => m,
                     None => return Reply::Failed("no frame memory".into()),
                 };
-                let len = frame.input_len();
-                let others_len: usize = others.iter().map(|o| o.len(frame.depth)).sum();
-                let out_len = frame.output_len();
-                let reply = if shm.len() < len + others_len + out_len {
+                let layout = FrameLayout::new(&frame, &others);
+                let reply = if shm.len() < layout.len {
                     Reply::Failed("the frame does not fit the frame memory".into())
                 } else {
-                    let (input, mut rest) = shm.split_at_mut(len);
+                    let mut regions = regions(&mut shm, &layout).into_iter();
+                    let input = regions.next().unwrap();
                     let mut input = World {
                         width: frame.width,
                         height: frame.height,
@@ -449,20 +452,20 @@ impl State {
                         pixels: input,
                     };
                     let mut other_worlds = Vec::with_capacity(others.len());
+                    let mut renders = Vec::new();
                     for o in &others {
-                        let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
-                        rest = after;
-                        other_worlds.push((
-                            o.param,
-                            o.at,
-                            World {
-                                width: o.width,
-                                height: o.height,
-                                depth: frame.depth,
-                                origin: o.origin,
-                                pixels,
-                            },
-                        ));
+                        let pixels = regions.next().unwrap();
+                        let world = World {
+                            width: o.width,
+                            height: o.height,
+                            depth: frame.depth,
+                            origin: o.origin,
+                            pixels,
+                        };
+                        match o.render {
+                            Some(r) => renders.push((r, world)),
+                            None => other_worlds.push((o.param, o.at, world)),
+                        }
                     }
                     let o = frame.output;
                     let mut output = World {
@@ -470,7 +473,7 @@ impl State {
                         height: o.height(),
                         depth: frame.depth,
                         origin: [o.left, o.top],
-                        pixels: &mut rest[..out_len],
+                        pixels: regions.next().unwrap(),
                     };
                     match self.instance(instance).and_then(|(module, instance)| {
                         module
@@ -485,6 +488,8 @@ impl State {
                                 &values,
                                 &mut input,
                                 &mut other_worlds,
+                                &mut renders,
+                                &comp,
                                 &mut output,
                             )
                             .map_err(|e| e.to_string())
@@ -501,6 +506,7 @@ impl State {
                 at,
                 values,
                 frame,
+                comp,
             } => {
                 let input = Rect {
                     left: frame.origin[0],
@@ -524,12 +530,16 @@ impl State {
                             (frame.output.width() > 0 && frame.output.height() > 0)
                                 .then_some(frame.output),
                             frame.depth,
+                            &comp,
                         )
                         .map_err(|e| e.to_string())
                 }) {
                     Ok(r) => Reply::Bounds(r),
                     Err(e) => Reply::Failed(e),
                 }
+            }
+            Request::Idle { .. } | Request::ScriptDone { .. } => {
+                Reply::Failed("idle time is served by the runner's loop".into())
             }
             Request::Forget { instance } => {
                 if let (Some(module), Some(i)) =
@@ -552,6 +562,25 @@ impl Drop for State {
             }
         }
     }
+}
+
+/// The input, other frames and output regions of the frame memory, in that
+/// order, as `layout` places them.
+fn regions<'a>(memory: &'a mut [u8], layout: &FrameLayout) -> Vec<&'a mut [u8]> {
+    let mut out = Vec::with_capacity(layout.others.len() + 2);
+    let mut rest = memory;
+    let mut at = 0;
+    for r in std::iter::once(&layout.input)
+        .chain(&layout.others)
+        .chain(std::iter::once(&layout.output))
+    {
+        let (_, tail) = rest.split_at_mut(r.start - at);
+        let (region, tail) = tail.split_at_mut(r.len());
+        out.push(region);
+        rest = tail;
+        at = r.end;
+    }
+    out
 }
 
 fn serve() -> u8 {
@@ -586,7 +615,29 @@ fn serve() -> u8 {
                 return 1;
             }
         };
-        let reply = state.handle(request);
+        let reply = match request {
+            // Scripts the idle hooks run go to BAE and back meanwhile.
+            Request::Idle { active_comp, stamp } => {
+                let mut script = |source: &str| -> Result<String, String> {
+                    let ask = Reply::Script {
+                        source: source.to_owned(),
+                    };
+                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
+                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
+                    match serde_json::from_slice::<Request>(&bytes) {
+                        Ok(Request::ScriptDone { result, stamp }) => {
+                            bae_aex_runner::set_idle_stamp(stamp);
+                            result
+                        }
+                        Ok(_) => Err("BAE answered a script with another request".into()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                };
+                bae_aex_runner::idle(active_comp, stamp, &mut script);
+                Reply::Done
+            }
+            request => state.handle(request),
+        };
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }

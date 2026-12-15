@@ -607,7 +607,7 @@ impl LayerPanel {
                 self.zoom_by(w.pinch, pointer, area, size, ppp);
             } else if w.notches != 0.0 {
                 let (_, mag) = self.view(area, size, ppp);
-                let to = m.wheel_zoom(mag, w.notches, &mut self.wheel_rest);
+                let to = m.wheel_zoom(mag, w.notches, w.rate, &mut self.wheel_rest);
                 if to != mag {
                     self.zoom_by(to / mag, around, area, size, ppp);
                 }
@@ -620,7 +620,7 @@ impl LayerPanel {
         if resp.dragged_by(egui::PointerButton::Middle)
             || (hand && resp.dragged_by(egui::PointerButton::Primary))
         {
-            self.pan += resp.drag_delta();
+            self.pan += crate::viewer::hand_pan(ui, resp.drag_delta());
         }
         if tool == crate::tools::Tool::Zoom
             && !space
