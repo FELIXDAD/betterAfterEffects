@@ -1645,7 +1645,9 @@ impl Panel for CompositionViewer {
             || measure
             || self.display.render() != bae_render::Display::default()
             || self.display.roi().is_some();
-        let image = if wireframe {
+        // AE: Caps Lock stops the viewer refreshing; the last picture stays.
+        let frozen = bae_ui::keylocks::caps_lock(cx.resources);
+        let image = if wireframe || frozen {
             None
         } else if direct {
             self.gpu.as_mut().and_then(|g| {
@@ -2426,6 +2428,7 @@ impl Panel for CompositionViewer {
         }
         self.banner.ui(ui, cx, &session, area);
         crate::tracker::camera::banner(ui, cx, area);
+        caps_lock_bar(ui, cx, area);
         self.other_views(ui, cx, &session, &info, &comp, &pane_rects, &panes, active);
         let camera = comp.camera.and_then(|i| comp.layers.get(i));
         let camera = camera.map(|l| (l.name.clone(), l.path.clone()));
@@ -2526,6 +2529,23 @@ type LastPicture = Option<(
 
 /// `image` (remembered as the last picture of `comp`), or while there is none
 /// yet, the last picture of `comp`.
+/// AE's red bar while Caps Lock keeps the viewer from refreshing.
+fn caps_lock_bar(ui: &Ui, cx: &PanelContext<'_>, area: Rect) {
+    if !bae_ui::keylocks::caps_lock(cx.resources) {
+        return;
+    }
+    let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 20.0), area.max);
+    ui.painter()
+        .rect_filled(bar, 0.0, Color32::from_rgb(0xc8, 0x1e, 0x1e));
+    ui.painter().text(
+        bar.center(),
+        Align2::CENTER_CENTER,
+        tr("Refresh Disabled (release Caps Lock to refresh view)"),
+        theme::body(),
+        Color32::WHITE,
+    );
+}
+
 fn keep_picture(
     last: &mut LastPicture,
     gpu: Option<&GpuPreview>,
