@@ -5,8 +5,8 @@
 //   __h.vel(c, l, prim, attr, t, pre) -> number[]    AE velocity (see velocityAtTime)
 //   __h.keys(c, l, prim, attr) -> {time, value}[]   in composition-time order
 //   __h.layerIndex(c, nameOrIndex) -> number         0-based layer index or -1
-//   __h.layerInfo(c, l) -> object                    name, inPoint, outPoint, ...
-//   __h.compInfo(c) -> object                        name, width, height, ...
+//   __h.layerInfo(c, l) -> object                    path, name, inPoint, ... (__layerInfo)
+//   __h.compInfo(c) -> object                        name, width, height, ... (__compInfo)
 //   __h.compByName(name) -> number                   comp id or -1
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
@@ -311,7 +311,7 @@ function __compId() { return __env_c; }
 var __env_c = 0;
 function timeToFrames(t, fps, isDuration) {
   if (t === undefined || fps === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (t === undefined) t = __now + c.displayStartTime;
     if (fps === undefined) fps = 1 / c.frameDuration;
   }
@@ -321,7 +321,7 @@ function timeToFrames(t, fps, isDuration) {
   return isDuration && f > 0 ? Math.ceil(f) : Math.floor(f);
 }
 function framesToTime(frames, fps) {
-  if (fps === undefined) fps = 1 / __h.compInfo(__env_c).frameDuration;
+  if (fps === undefined) fps = 1 / __compInfo(__env_c).frameDuration;
   return __val(frames) / __val(fps);
 }
 function __pad(n, w) { var s = String(Math.floor(Math.abs(n))); while (s.length < w) s = "0" + s; return s; }
@@ -343,7 +343,7 @@ function timeToTimecode(t, timecodeBase, isDuration) {
 }
 function timeToCurrentFormat(t, fps, isDuration, ntscDropFrame) {
   if (fps === undefined || ntscDropFrame === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (fps === undefined) fps = 1 / c.frameDuration;
     if (ntscDropFrame === undefined) ntscDropFrame = c.ntscDropFrame;
   }
@@ -408,13 +408,29 @@ function footage(name) {
 }
 
 // ---- evaluation entry (called from Rust) ----
-function __call(fn, c, l, prim, attr, t, seed) {
-  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveBase = __rngBase, saveOffset = __offset, saveTl = __timeless;
+// Comp and layer facts by comp id, for one scope (Rust calls __newScope when
+// another begins): they do not change while it lasts, and comp ids are the
+// scope's.
+var __comps = [], __layers = [];
+function __newScope() { __comps = []; __layers = []; }
+function __compInfo(c) { return __comps[c] || (__comps[c] = __h.compInfo(c)); }
+function __layerInfo(c, l) {
+  var layers = __layers[c];
+  if (layers === undefined) {
+    // Dense (QuickJS keeps such arrays fast): a slot per layer.
+    layers = __layers[c] = [];
+    for (var n = __compInfo(c).numLayers; layers.length < n;) layers.push(null);
+  }
+  return layers[l] || (layers[l] = __h.layerInfo(c, l));
+}
+function __call(fn, c, l, prim, attr, t, seed, v) {
+  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveGauss = __gauss, saveBase = __rngBase,
+    saveOffset = __offset, saveTl = __timeless;
   __now = t;
   __env_c = c;
   __resetRandom(seed);
   try {
-    var r = fn(c, l, prim, attr, t);
+    var r = fn(c, l, prim, attr, t, v);
     // A Source Text expression may end with a text style (AE 17.0+).
     if (r instanceof TextStyle) {
       var f = r.__f, edits = r.__edits;
@@ -434,7 +450,8 @@ function __call(fn, c, l, prim, attr, t, seed) {
     }
     return __val(r);
   } finally {
-    __now = saveNow; __env_c = saveC; __rng = saveRng; __rngBase = saveBase; __offset = saveOffset; __timeless = saveTl;
+    __now = saveNow; __env_c = saveC; __rng = saveRng; __gauss = saveGauss; __rngBase = saveBase;
+    __offset = saveOffset; __timeless = saveTl;
   }
 }
 
@@ -457,7 +474,7 @@ function __fixed(v) {
 function Property(c, l, p, a) { this.__c = c; this.__l = l; this.__p = p; this.__a = a; }
 function __prop(c, l, p, a) { return new Property(c, l, p, a); }
 // Time grid of AE's valueAtTime: 1/1024 of a frame (measured in AE 26 at 30 fps).
-function __tick() { return __h.compInfo(__env_c).frameDuration / 1024; }
+function __tick() { return __compInfo(__env_c).frameDuration / 1024; }
 function __q(t) { var k = __tick(); return Math.round(t / k) * k; }
 function __unwrap(r) { return typeof r === "string" || r.length !== 1 ? r : r[0]; }
 Property.prototype = {
@@ -535,7 +552,7 @@ Property.prototype = {
     if (ks.length === 0) throw new Error("This property has no keyframes");
     if (ks.length < 2) return this.__pre(t);
     var first, last;
-    var bounds = duration === 0 ? __h.layerInfo(this.__c, this.__l) : null;
+    var bounds = duration === 0 ? __layerInfo(this.__c, this.__l) : null;
     if (out) {
       last = ks[ks.length - 1].time;
       first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
@@ -595,7 +612,7 @@ Property.prototype.propertyGroup = function (countUp) {
   if (!g) {
     throw new Error("countUp argument to propertyGroup() must be between 1 and " + this.__chain().groups.length + " inclusive");
   }
-  var c = this.__c, l = this.__l, layer = new Layer(c, l);
+  var c = this.__c, l = this.__l, layer = Layer(c, l);
   switch (g.kind) {
     case "layer": return layer;
     case "transform": var t = layer.transform; t.name = g.name; return t;
@@ -1033,8 +1050,10 @@ function __callableGroup(name, item) {
   Object.defineProperty(g, "name", { value: name });
   return g;
 }
+// A callable layer (`thisLayer("Effects")`), made without `new` (the object
+// `new` would make is not the layer) from an arrow (cheaper to create).
 function Layer(c, l) {
-  function layer(name) {
+  var layer = (name) => {
     var group = Object.prototype.hasOwnProperty.call(__layerGroups, name) ? __layerGroups[name] : undefined;
     switch (group) {
       case "transform": return __namedTransform(layer);
@@ -1044,17 +1063,16 @@ function Layer(c, l) {
       case undefined: throw __noMember(name, "Group");
       default: return layer[group];
     }
-  }
+  };
   delete layer.name; // Use the layer name getter on the prototype.
   Object.setPrototypeOf(layer, Layer.prototype);
   layer.__c = c;
   layer.__l = l;
-  layer.__i = null;
   return layer;
 }
 Layer.prototype = {
   // Layer facts are fetched on first use (most expressions need none).
-  get __info() { return this.__i || (this.__i = __h.layerInfo(this.__c, this.__l)); },
+  get __info() { return this.__i || (this.__i = __layerInfo(this.__c, this.__l)); },
   get __path() { return this.__info.path; },
   get name() { return this.__info.name; },
   toString: function () { return this.name; },
@@ -1066,7 +1084,7 @@ Layer.prototype = {
   get hasParent() { return this.__info.parent >= 0; },
   get parent() {
     if (this.__info.parent < 0) throw new Error("layer has no parent, can\u2019t use .parent");
-    return new Layer(this.__c, this.__info.parent);
+    return Layer(this.__c, this.__info.parent);
   },
   get enabled() { return this.__info.enabled; },
   get active() { return this.__info.enabled && __now >= Math.min(this.inPoint, this.outPoint) && __now < Math.max(this.inPoint, this.outPoint); },
@@ -1150,7 +1168,7 @@ Layer.prototype = {
       if (a == null) throw __noMember(param, "Group");
       if (effect.layerControl) {
         var index = __h.effectLayer(c, l, p, a, __now);
-        return index < 0 ? null : new Layer(c, index);
+        return index < 0 ? null : Layer(c, index);
       }
       return __prop(c, l, p, a);
     };
@@ -1303,7 +1321,7 @@ function Comp(c) { this.__c = c; this.__i = null; }
 Comp.prototype = {
   toString: function () { return "[object Comp]"; },
   get marker() { return new MarkerProperty(this.__c, -1); },
-  get __info() { return this.__i || (this.__i = __h.compInfo(this.__c)); },
+  get __info() { return this.__i || (this.__i = __compInfo(this.__c)); },
   get name() { return this.__info.name; },
   get width() { return this.__info.width; },
   get height() { return this.__info.height; },
@@ -1317,8 +1335,8 @@ Comp.prototype = {
   get shutterAngle() { return this.__info.shutterAngle; },
   get shutterPhase() { return this.__info.shutterPhase; },
   get activeCamera() {
-    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __h.compInfo(__env_c).frameDuration));
-    return new Layer(this.__c, this.__info.activeCamera);
+    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __compInfo(__env_c).frameDuration));
+    return Layer(this.__c, this.__info.activeCamera);
   },
   layer: function (nameOrIndex, relIndex) {
     if (arguments.length < 1 || arguments.length > 2) throw new Error("layer() requires 1 or 2 arguments");
@@ -1331,7 +1349,7 @@ Comp.prototype = {
       if (typeof nameOrIndex === "number") throw new Error("layer index " + Math.floor(nameOrIndex) + " out of range");
       throw __missing("layer", nameOrIndex, true);
     }
-    return new Layer(this.__c, l);
+    return Layer(this.__c, l);
   },
 };
 

@@ -1364,6 +1364,8 @@ fn project_info(stage: &Stage) -> expr::ProjectInfo {
                 .unwrap_or(16);
             info.display_frames = setting_str(&v, pt, "time_display").as_deref() == Some("frames");
             info.linear_blending = setting_bool(&v, pt, "blend_colors_using_gamma_1");
+            info.extendscript =
+                setting_str(&v, pt, "expression_engine").as_deref() == Some("extendscript");
         } else if v.is_a(&PrimType::ASSET) {
             let name = v
                 .value(schema::layer::NAME)

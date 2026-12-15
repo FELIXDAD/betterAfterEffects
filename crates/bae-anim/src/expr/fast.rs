@@ -646,10 +646,7 @@ impl Fast {
         if r.names.iter().any(|n| reserved(n)) {
             return None;
         }
-        let stmts = stmts
-            .into_iter()
-            .map(|s| r.stmt(s))
-            .collect::<Option<Vec<_>>>()?;
+        let stmts = r.scoped(stmts)?;
         Some(Fast {
             stmts,
             slots: r.names.len(),
@@ -832,6 +829,8 @@ fn lex(src: &str) -> Option<Vec<Token>> {
 #[derive(Clone, Debug)]
 enum S {
     Var(Vec<(String, Option<E>)>),
+    /// `let` / `const` (true): block-scoped (JavaScript-engine projects).
+    Let(bool, Vec<(String, Option<E>)>),
     Expr(E),
     If(E, Vec<S>, Vec<S>),
     Block(Vec<S>),
@@ -906,6 +905,35 @@ impl Parser<'_> {
         if self.eat("{") {
             return Some(S::Block(self.block()?));
         }
+        if (self.keyword("let") || self.keyword("const"))
+            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)))
+        {
+            let constant = self.keyword("const");
+            self.i += 1;
+            let mut decls = Vec::new();
+            loop {
+                let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                    return None;
+                };
+                if reserved(&name) || is_keyword(&name) {
+                    return None;
+                }
+                self.i += 1;
+                let init = if self.eat("=") {
+                    Some(self.assign()?)
+                } else if constant {
+                    return None;
+                } else {
+                    None
+                };
+                decls.push((name, init));
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.end()?;
+            return Some(S::Let(constant, decls));
+        }
         if self.keyword("var") {
             self.i += 1;
             let mut decls = Vec::new();
@@ -948,7 +976,11 @@ impl Parser<'_> {
                 self.expect(":")?;
                 let mut body = Vec::new();
                 while !self.keyword("case") && !self.keyword("default") && !self.is("}") {
-                    body.push(self.stmt()?);
+                    let s = self.stmt()?;
+                    if matches!(s, S::Let(..)) {
+                        return None;
+                    }
+                    body.push(s);
                 }
                 cases.push((test, body));
             }
@@ -988,7 +1020,12 @@ impl Parser<'_> {
     }
 
     fn branch(&mut self) -> Option<Vec<S>> {
-        Some(vec![self.stmt()?])
+        let s = self.stmt()?;
+        // `if (c) let x = 1;` is a syntax error: JS reports it.
+        if matches!(s, S::Let(..)) {
+            return None;
+        }
+        Some(vec![s])
     }
 
     fn block(&mut self) -> Option<Vec<S>> {
@@ -1231,9 +1268,25 @@ fn is_keyword(w: &str) -> bool {
 
 #[derive(Default)]
 struct Resolver {
-    /// Local variables (declared or assigned), by slot.
+    /// Local variables (declared or assigned), by slot; a block's `let` and
+    /// `const` take slots too, under names no lookup matches.
     names: Vec<String>,
+    /// Names declared with `var` (a `let` of one is a syntax error).
+    vars: Vec<String>,
+    /// The `let` / `const` bindings of the blocks being resolved, innermost
+    /// last.
+    blocks: Vec<Vec<Binding>>,
     reads_others: bool,
+}
+
+/// A `let` or `const`.
+struct Binding {
+    name: String,
+    slot: usize,
+    constant: bool,
+    /// Its declaration has run: before, it is in its temporal dead zone (a
+    /// read is a ReferenceError: JS reports it).
+    ready: bool,
 }
 
 impl Resolver {
@@ -1253,11 +1306,16 @@ impl Resolver {
             S::Var(decls) => {
                 for (name, init) in decls {
                     self.slot(name);
+                    self.vars.push(name.clone());
                     if let Some(e) = init {
                         self.declare_expr(e);
                     }
                 }
             }
+            S::Let(_, decls) => decls
+                .iter()
+                .filter_map(|(_, init)| init.as_ref())
+                .for_each(|e| self.declare_expr(e)),
             S::Expr(e) => self.declare_expr(e),
             S::If(c, a, b) => {
                 self.declare_expr(c);
@@ -1302,8 +1360,64 @@ impl Resolver {
         }
     }
 
+    /// The binding `name` reads in the blocks being resolved.
+    fn binding(&self, name: &str) -> Option<&Binding> {
+        self.blocks
+            .iter()
+            .rev()
+            .find_map(|scope| scope.iter().find(|b| b.name == name))
+    }
+
+    /// Whether `name` is the expression's own variable (shadowing AE's names).
+    fn local(&self, name: &str) -> bool {
+        self.binding(name).is_some() || self.names.iter().any(|n| n == name)
+    }
+
+    /// Statements of a block: its `let` and `const` exist from its start.
+    fn scoped(&mut self, stmts: Vec<S>) -> Option<Vec<Stmt>> {
+        let mut scope: Vec<Binding> = Vec::new();
+        for (constant, name) in stmts.iter().flat_map(|s| match s {
+            S::Let(constant, decls) => decls.iter().map(|(n, _)| (*constant, n)).collect(),
+            _ => Vec::new(),
+        }) {
+            if self.vars.contains(name) || scope.iter().any(|b| b.name == *name) {
+                return None;
+            }
+            scope.push(Binding {
+                name: name.clone(),
+                slot: self.names.len(),
+                constant,
+                ready: false,
+            });
+            self.names.push(format!("\0{name}"));
+        }
+        self.blocks.push(scope);
+        let out = self.stmts(stmts);
+        self.blocks.pop();
+        out
+    }
+
     fn stmt(&mut self, s: S) -> Option<Stmt> {
         Some(match s {
+            S::Let(_, decls) => Stmt::Var(
+                decls
+                    .into_iter()
+                    .map(|(name, init)| {
+                        let init = match init {
+                            Some(e) => Some(self.expr(e)?),
+                            None => None,
+                        };
+                        let b = self
+                            .blocks
+                            .last_mut()?
+                            .iter_mut()
+                            .find(|b| b.name == name)?;
+                        b.ready = true;
+                        // `let x;` is undefined (its slot starts so).
+                        Some((b.slot, init))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
             S::Var(decls) => Stmt::Var(
                 decls
                     .into_iter()
@@ -1319,7 +1433,7 @@ impl Resolver {
             ),
             S::Expr(e) => Stmt::Expr(self.expr(e)?),
             S::If(c, a, b) => Stmt::If(self.expr(c)?, self.stmts(a)?, self.stmts(b)?),
-            S::Block(b) => Stmt::Block(self.stmts(b)?),
+            S::Block(b) => Stmt::Block(self.scoped(b)?),
             S::Switch(d, cases) => Stmt::Switch(
                 self.expr(d)?,
                 cases
@@ -1355,7 +1469,15 @@ impl Resolver {
             E::Str(s) => Expr::Str(Arc::from(s)),
             E::Bool(b) => Expr::Bool(b),
             E::Ident(name) => self.ident(&name)?,
-            E::Assign(name, rhs) => Expr::Assign(self.slot(&name), self.boxed(*rhs)?),
+            E::Assign(name, rhs) => {
+                let rhs = self.boxed(*rhs)?;
+                let slot = match self.binding(&name) {
+                    Some(b) if !b.ready || b.constant => return None,
+                    Some(b) => b.slot,
+                    None => self.slot(&name),
+                };
+                Expr::Assign(slot, rhs)
+            }
             E::Arr(items) => Expr::Arr(self.exprs(items)?),
             E::Neg(a) => Expr::Neg(self.boxed(*a)?),
             E::Not(a) => Expr::Not(self.boxed(*a)?),
@@ -1367,7 +1489,7 @@ impl Resolver {
             E::Member(obj, name) => {
                 if let E::Ident(o) = &*obj
                     && o == "Math"
-                    && !self.names.iter().any(|n| n == "Math")
+                    && !self.local("Math")
                 {
                     return match name.as_str() {
                         "PI" => Some(Expr::Num(std::f64::consts::PI)),
@@ -1382,7 +1504,7 @@ impl Resolver {
             E::Call(callee, args) => {
                 let args = self.exprs(args)?;
                 match *callee {
-                    E::Ident(name) if !self.names.contains(&name) => {
+                    E::Ident(name) if !self.local(&name) => {
                         if name == "effect" {
                             self.reads_others = true;
                             Expr::Method(Box::new(Expr::ThisLayer), Method::Effect, args)
@@ -1401,8 +1523,7 @@ impl Resolver {
                         }
                     }
                     E::Member(obj, name)
-                        if matches!(&*obj, E::Ident(o) if o == "Math")
-                            && !self.names.iter().any(|n| n == "Math") =>
+                        if matches!(&*obj, E::Ident(o) if o == "Math") && !self.local("Math") =>
                     {
                         Expr::Call(Fun::Math(math_fn(&name)?), args)
                     }
@@ -1434,6 +1555,9 @@ impl Resolver {
     }
 
     fn ident(&mut self, name: &str) -> Option<Expr> {
+        if let Some(b) = self.binding(name) {
+            return b.ready.then_some(Expr::Local(b.slot));
+        }
         if let Some(slot) = self.names.iter().position(|n| n == name) {
             return Some(Expr::Local(slot));
         }
@@ -1451,6 +1575,10 @@ impl Resolver {
             "thisLayer" => {
                 self.reads_others = true;
                 Expr::ThisLayer
+            }
+            "transform" => {
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), Member::Transform)
             }
             "thisComp" => {
                 self.reads_others = true;

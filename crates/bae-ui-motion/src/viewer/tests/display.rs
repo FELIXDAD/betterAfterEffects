@@ -45,8 +45,9 @@ fn previews_from_disk(ram: bool) {
     };
     let Some(gpu) = shared_context() else { return };
     let mut h = H::new();
-    // Free reads and every rendered frame counted as slow: each frame is
-    // stored, whatever the shared layer cache already holds.
+    // At 999 fps a frame must take over 1 ms of GPU time to be stored; a
+    // fast GPU draws this one quicker, so renders count as slow (and reads
+    // as free).
     h.comp = path(
         &h.run(
             "comp.create",
@@ -68,6 +69,7 @@ fn previews_from_disk(ram: bool) {
     let cache = crate::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
     cache.run(&gpu).unwrap();
     cache.assume_free_reads();
+    cache.assume_slow_renders();
     let registry = Arc::new(ViewportTextureRegistry::new());
     h.resources.insert(registry.clone());
     h.resources.insert(prefs);

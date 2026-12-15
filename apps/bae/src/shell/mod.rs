@@ -35,6 +35,7 @@ mod project_read;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
+pub(crate) mod system_color;
 #[cfg(windows)]
 mod win_import;
 #[cfg(any(windows, test))]
