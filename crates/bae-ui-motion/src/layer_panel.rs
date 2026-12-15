@@ -64,6 +64,15 @@ pub struct LayerPanel {
     clone_point: Option<DVec2>,
     /// The stroke being painted continues the previous one (Shift-drag).
     continuing: bool,
+    /// The stroke being painted is Ctrl/Cmd+Shift's temporary Eraser, Last
+    /// Stroke Only (AE).
+    erasing_last: bool,
+    /// The Brush's Alt/Option-click eyedropper: the comp point and the
+    /// square's side (1, or 4 with Ctrl/Cmd) waiting for the reading.
+    sampling: Option<([f64; 2], u32)>,
+    /// Clone Stamp Alt/Option+Shift-drag moving the source: where it started
+    /// (layer pixels) and the offset then.
+    source_drag: Option<(DVec2, DVec2)>,
     /// Ctrl/Cmd-drag sizing the brush: where it started (screen) and whether
     /// it still sets the diameter (else the hardness, once Ctrl is let go).
     sizing: Option<(egui::Pos2, bool)>,
@@ -790,7 +799,8 @@ impl LayerPanel {
     }
 
     /// The paint tools: drag to paint a stroke; Alt/Option-click with the
-    /// Clone Stamp sets its source. `false` when no paint tool is active.
+    /// Clone Stamp sets its source, with the Brush picks its color (AE).
+    /// `false` when no paint tool is active.
     fn paint(
         &mut self,
         ui: &Ui,
@@ -813,26 +823,78 @@ impl LayerPanel {
         let resp = ui.interact(area, ui.id().with("paint"), Sense::click_and_drag());
         let to_layer = |pos: egui::Pos2| view.to_comp(pos) + min;
         let to_screen = |q: DVec2| view.to_screen(q - min);
-        let alt = ui.input(|i| i.modifiers.alt);
+        let (alt, command, shift) =
+            ui.input(|i| (i.modifiers.alt, i.modifiers.command, i.modifiers.shift));
         if tool == Tool::CloneStamp
             && alt
+            && !shift
             && resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             self.clone_point = Some(to_layer(pos));
             return true;
         }
-        let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+        // AE: Alt/Option makes the Brush an eyedropper for the foreground
+        // color (with Ctrl/Cmd, the average of 4 × 4 pixels).
+        if tool == Tool::Brush
+            && alt
+            && resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let p = view.to_comp(pos);
+            self.sampling = Some(([p.x, p.y], if command { 4 } else { 1 }));
+        }
+        if let Some((p, n)) = self.sampling
+            && let Some(g) = self.gpu.as_mut()
+            && let Some(c) = g.sample(p, n, ui.ctx())
+        {
+            self.sampling = None;
+            let f = |v: u8| f64::from(v) / 255.0;
+            shared.lock().options.paint.foreground = [f(c[0]), f(c[1]), f(c[2])];
+        }
+        if tool == Tool::Brush && alt {
+            if let Some(pos) = resp.hover_pos() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                ui.painter_at(area).circle_stroke(
+                    pos,
+                    4.0,
+                    Stroke::new(1.0, Color32::from_gray(220)),
+                );
+            }
+            return true;
+        }
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = ui.input(|i| i.pointer.press_origin())
         {
-            if command {
+            if tool == Tool::CloneStamp && alt && shift {
+                // AE: Alt/Option+Shift-drag moves the clone source.
+                let offset = match self.clone_point.take() {
+                    Some(c) => c - to_layer(pos),
+                    None => DVec2::from_array(p.clone_offset),
+                };
+                self.source_drag = Some((to_layer(pos), offset));
+            } else if command && shift {
+                // AE: Ctrl/Cmd+Shift-drag erases with Last Stroke Only.
+                self.stroke = Some((vec![to_layer(pos)], std::time::Instant::now()));
+                self.erasing_last = true;
+            } else if command {
                 self.sizing = Some((pos, true));
             } else {
                 self.stroke = Some((vec![to_layer(pos)], std::time::Instant::now()));
                 self.continuing = shift;
             }
         }
+        if let Some((start, offset)) = self.source_drag {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                let o = offset - (to_layer(pos) - start);
+                shared.lock().options.paint.clone_offset = [o.x, o.y];
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.source_drag = None;
+            }
+        }
+        // The options as they are now (the source drag above moves it).
+        let p = shared.lock().options.paint.clone();
         // Ctrl/Cmd-drag (AE): the brush's diameter; let go of Ctrl and keep
         // dragging for its hardness. Only the settings change.
         if let Some((centre, diameter)) = &mut self.sizing {
@@ -882,8 +944,9 @@ impl LayerPanel {
         let radius = (p.diameter / 2.0) as f32 * view.scale;
         // Clone Source Overlay: the source over the layer, lined up with the
         // pointer (AE).
+        // Alt/Option+Shift shows it while held (AE).
         if tool == Tool::CloneStamp
-            && p.clone_overlay
+            && (p.clone_overlay || alt && shift || self.source_drag.is_some())
             && let (Some((texture, rect)), Some(pos)) = (self.picture_drawn, resp.hover_pos())
         {
             let offset = match self.clone_point {
@@ -920,7 +983,7 @@ impl LayerPanel {
         if let Some((points, _)) = &self.stroke {
             let to = |v: f64| (v.clamp(0.0, 1.0) * 255.0) as u8;
             let c = match tool {
-                Tool::Brush => Color32::from_rgb(
+                Tool::Brush if !self.erasing_last => Color32::from_rgb(
                     to(p.foreground[0]),
                     to(p.foreground[1]),
                     to(p.foreground[2]),
@@ -936,6 +999,12 @@ impl LayerPanel {
         if !ui.input(|i| i.pointer.primary_down())
             && let Some((points, started)) = self.stroke.take()
         {
+            let temporary = std::mem::take(&mut self.erasing_last);
+            let (tool, erase) = if temporary {
+                (Tool::Eraser, "last_stroke")
+            } else {
+                (tool, p.erase.as_str())
+            };
             let first = points[0];
             let offset = match (tool, self.clone_point) {
                 (Tool::CloneStamp, Some(c)) => {
@@ -968,7 +1037,7 @@ impl LayerPanel {
                 "flow": p.flow,
                 "channels": p.channels,
                 "mode": p.mode,
-                "erase": (tool == Tool::Eraser).then_some(&p.erase),
+                "erase": (tool == Tool::Eraser).then_some(erase),
                 "clone_source": p.clone_source,
                 "clone_offset": [offset.x, offset.y],
                 "clone_time_shift": flicks(p.clone_time_shift),
