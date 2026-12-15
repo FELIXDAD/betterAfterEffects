@@ -586,6 +586,15 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Whether the output changes with time by itself, beyond its evaluated
+    /// parameters and inputs (noise that evolves, a wave that travels, a
+    /// simulation). An effect that does not is drawn once and its picture
+    /// reused at every time its parameters and input stay the same (the
+    /// layered preview cache). Default: it does.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        true
+    }
+
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()

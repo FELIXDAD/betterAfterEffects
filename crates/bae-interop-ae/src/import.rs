@@ -1092,12 +1092,12 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
     }
 }
 
-fn is_authored(a: &AttrSpec) -> bool {
+pub(crate) fn is_authored(a: &AttrSpec) -> bool {
     !a.keyframes.is_empty() || a.expression.is_some()
 }
 
 /// An animator property at AE's value for a property not added to it.
-fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
+pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     let Some(v) = &a.value else {
         return true;
     };

@@ -230,6 +230,8 @@ impl Host for AppHost {
             author: &self.user,
             label_next: &label_next,
             selection: &selection,
+            line: bae_sync::Line::Main,
+            branches: None,
         });
         job(&mut view);
         Ok(())

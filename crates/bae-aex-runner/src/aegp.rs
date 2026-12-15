@@ -731,6 +731,9 @@ macro_rules! slot {
 }
 
 mod render;
+mod script;
+
+pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
 
 fn stubs_of(name: &[u8]) -> usize {
     STUBBED_SUITES
@@ -797,6 +800,13 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPWorldSuite && v(ae::kAEGPWorldSuiteVersion3) => {
             (&raw const *render::WORLD_SUITE3).cast()
         }
+        n if n == ae::kAEGPMemorySuite && v(ae::kAEGPMemorySuiteVersion1) => {
+            (&raw const *script::MEMORY_SUITE1).cast()
+        }
+        n if n == ae::kAEGPItemSuite && version >= ae::kAEGPItemSuiteVersion6 as i32 => {
+            (&raw const *script::ITEM_SUITE).cast()
+        }
+        n if n == ae::kAEGPItemSuite => (&raw const *script::ITEM_SUITE_OLD).cast(),
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -2289,7 +2299,7 @@ unsafe extern "C" fn end_undo_group() -> ae::A_Err {
 
 /// AEGP_RegisterWithAEGP: one plug-in per runner, id 1.
 unsafe extern "C" fn register_with_aegp(
-    _: ae::AEGP_GlobalRefcon,
+    refcon: ae::AEGP_GlobalRefcon,
     _: *const std::ffi::c_char,
     id: *mut ae::AEGP_PluginID,
 ) -> ae::A_Err {
@@ -2297,11 +2307,22 @@ unsafe extern "C" fn register_with_aegp(
     match unsafe { id.as_mut() } {
         Some(out) => {
             *out = 1;
+            *script::GLOBAL_REFCON
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = refcon as usize;
             ok()
         }
         None => bad(),
     }
 }
+
+type ExecuteScript = unsafe extern "C" fn(
+    ae::AEGP_PluginID,
+    *const std::ffi::c_char,
+    ae::A_Boolean,
+    *mut ae::AEGP_MemHandle,
+    *mut ae::AEGP_MemHandle,
+) -> ae::A_Err;
 
 type Report = unsafe extern "C" fn(ae::AEGP_PluginID, *const std::ffi::c_char) -> ae::A_Err;
 type StartQuiet = unsafe extern "C" fn(*mut ae::AEGP_ErrReportState) -> ae::A_Err;
@@ -2327,6 +2348,7 @@ static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
             (9, slot!(register_with_aegp, Register)),
+            (28, slot!(script::execute_script, ExecuteScript)),
         ],
     )
 });
@@ -2345,6 +2367,7 @@ static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
             (8, slot!(register_with_aegp, Register)),
+            (27, slot!(script::execute_script, ExecuteScript)),
         ],
     )
 });
@@ -2369,16 +2392,6 @@ static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
 
 // ---------------------------------------------------------------- register
 
-/// AEGP_RegisterIdleHook: taken; the runner only renders and has no idle
-/// time, so it is never called.
-unsafe extern "C" fn register_idle_hook(
-    _: ae::AEGP_PluginID,
-    _: ae::AEGP_IdleHook,
-    _: ae::AEGP_IdleRefcon,
-) -> ae::A_Err {
-    ok()
-}
-
 /// Slots of AEGP_RegisterSuite5 (version 6).
 static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
     type Idle = unsafe extern "C" fn(
@@ -2388,7 +2401,7 @@ static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Laz
     ) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPRegisterSuite),
-        &[(8, slot!(register_idle_hook, Idle))],
+        &[(8, slot!(script::register_idle_hook, Idle))],
     )
 });
 
