@@ -28,6 +28,7 @@ const DECLARED: &[&str] = &[
     "categories/simulation/particles/surface.rs",
     "categories/text/glyphs/format.rs",
     "categories/transition/layer_wipes/mod.rs",
+    "effects/audio_visual/geometry.rs",
     "effects/color/temporal_stats.rs",
     // Wave Warp and Ripple (the family's other effects do not).
     "effects/distort/mod.rs",
