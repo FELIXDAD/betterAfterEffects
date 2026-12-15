@@ -64,6 +64,25 @@ enum Stmt {
     Break,
     /// `throw`: JavaScript throws it (the evaluation falls back there).
     Throw,
+    Continue,
+    /// An expression whose value is not the script's (a `for` head).
+    Eval(Expr),
+    /// `for` / `while` (`test_first`) / `do … while`.
+    Loop {
+        init: Option<Box<Stmt>>,
+        cond: Option<Expr>,
+        update: Option<Expr>,
+        body: Vec<Stmt>,
+        test_first: bool,
+    },
+}
+
+/// How a block of statements ended.
+#[derive(Clone, Copy, PartialEq)]
+enum Flow {
+    Normal,
+    Break,
+    Continue,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +92,10 @@ enum Expr {
     Bool(bool),
     Local(usize),
     Assign(usize, Box<Expr>),
+    /// `++` / `--` of a local: the step and whether it is a prefix.
+    Update(usize, f64, bool),
+    /// `let x;`, which each turn of a loop starts again.
+    Undefined,
     Time,
     Value,
     ThisLayer,
@@ -145,6 +168,9 @@ enum Fun {
     Str,
     /// `String.fromCharCode`.
     FromCharCode,
+    PosterizeTime,
+    FramesToTime,
+    TimeToFrames,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,6 +228,15 @@ enum Member {
     /// `sourceRectAtTime`'s `top` and `left`.
     Top,
     Left,
+    Marker,
+    /// A marker's fields.
+    Comment,
+    Chapter,
+    Url,
+    FrameTarget,
+    CuePointName,
+    ProtectedRegion,
+    EventCuePoint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,6 +255,7 @@ enum Method {
     Animator,
     Selector,
     SourceRect,
+    NearestKey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -522,12 +558,28 @@ pub(crate) enum Which<'a> {
 
 /// A comp's facts expressions read (`thisComp.width` …).
 pub(crate) struct CompFacts {
+    pub display_start: f64,
     pub width: f64,
     pub height: f64,
     pub duration: f64,
     pub frame_duration: f64,
     pub num_layers: usize,
     pub pixel_aspect: f64,
+}
+
+/// A comp's or layer's markers; a layer's are in its time base.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Markers {
+    pub list: Arc<[crate::eval::CompiledMarker]>,
+    pub timing: Option<crate::time::LayerTiming>,
+}
+
+impl Markers {
+    /// Marker `i`'s comp time (seconds).
+    fn time(&self, i: usize) -> f64 {
+        let t = self.list[i].time;
+        self.timing.map_or(t, |l| l.comp_time(t)).as_seconds()
+    }
 }
 
 /// A shape layer's content item (`content("Group 1")`).
@@ -577,6 +629,10 @@ pub(crate) enum V {
     AnimatorProps(usize, usize, Arc<TextItem>),
     /// `sourceRectAtTime`'s object: left, top, width, height.
     Rect([f64; 4]),
+    /// A layer's or comp's `marker`.
+    Markers(Markers),
+    /// One of them (0-based).
+    Marker(Markers, usize),
     /// An array of strings (`split`): indexed, its `length`, `join`.
     Strings(Arc<[Arc<str>]>),
     /// A text selector, a Range Selector's `advanced` group.
@@ -668,6 +724,8 @@ pub(crate) trait Env {
     fn xform(&self, comp: usize, layer: usize, t: f64, kind: u8, p: &[f64]) -> Option<Nums>;
     /// `sourceRectAtTime`: left, top, width, height.
     fn source_rect(&self, comp: usize, layer: usize, t: f64, extents: bool) -> Option<[f64; 4]>;
+    /// A layer's markers, or the comp's (`layer` `None`), by time.
+    fn markers(&self, comp: usize, layer: Option<usize>) -> Option<Markers>;
 }
 
 impl Fast {
@@ -677,6 +735,7 @@ impl Fast {
             t: &tokens,
             i: 0,
             switches: 0,
+            loops: 0,
         };
         let mut stmts = Vec::new();
         while p.i < tokens.len() {
@@ -714,6 +773,7 @@ impl Fast {
                 base: env.rng_seed(),
                 ..Rng::default()
             },
+            now: env.now(),
         };
         run.block(&self.stmts)?;
         // `__val(r)` of the wrapper, then the JS result's numbers.
@@ -769,8 +829,9 @@ struct Token {
 }
 
 const PUNCT: &[&str] = &[
-    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "(", ")", "[", "]",
-    "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "=",
+    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=",
+    "(", ")", "[", "]", "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?", ":",
+    "=",
 ];
 
 fn lex(src: &str) -> Option<Vec<Token>> {
@@ -900,6 +961,15 @@ enum S {
     /// falls back to JavaScript, which runs the handler.
     Try(Vec<S>, Vec<S>),
     Throw,
+    Continue,
+    /// `for`, `while` (`test_first`) and `do … while`.
+    Loop {
+        init: Option<Box<S>>,
+        cond: Option<E>,
+        update: Option<E>,
+        body: Vec<S>,
+        test_first: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -910,6 +980,8 @@ enum E {
     Ident(String),
     /// `name = e` (compound assignments become `name = name op e`).
     Assign(String, Box<E>),
+    /// `++name` / `name--` …: the step and whether it is a prefix.
+    Update(String, f64, bool),
     Arr(Vec<E>),
     Neg(Box<E>),
     Not(Box<E>),
@@ -927,6 +999,8 @@ struct Parser<'a> {
     i: usize,
     /// `switch` statements around (`break` leaves the innermost).
     switches: usize,
+    /// Loops around (`break` and `continue`).
+    loops: usize,
 }
 
 impl Parser<'_> {
@@ -969,55 +1043,9 @@ impl Parser<'_> {
         if self.eat("{") {
             return Some(S::Block(self.block()?));
         }
-        if (self.keyword("let") || self.keyword("const"))
-            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)))
-        {
-            let constant = self.keyword("const");
-            self.i += 1;
-            let mut decls = Vec::new();
-            loop {
-                let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                    return None;
-                };
-                if reserved(&name) || is_keyword(&name) {
-                    return None;
-                }
-                self.i += 1;
-                let init = if self.eat("=") {
-                    Some(self.assign()?)
-                } else if constant {
-                    return None;
-                } else {
-                    None
-                };
-                decls.push((name, init));
-                if !self.eat(",") {
-                    break;
-                }
-            }
+        if let Some(d) = self.declaration()? {
             self.end()?;
-            return Some(S::Let(constant, decls));
-        }
-        if self.keyword("var") {
-            self.i += 1;
-            let mut decls = Vec::new();
-            loop {
-                let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                    return None;
-                };
-                self.i += 1;
-                let init = if self.eat("=") {
-                    Some(self.assign()?)
-                } else {
-                    None
-                };
-                decls.push((name, init));
-                if !self.eat(",") {
-                    break;
-                }
-            }
-            self.end()?;
-            return Some(S::Var(decls));
+            return Some(d);
         }
         if self.keyword("switch") {
             self.i += 1;
@@ -1053,11 +1081,92 @@ impl Parser<'_> {
         }
         if self.keyword("break") {
             self.i += 1;
-            if self.switches == 0 {
+            if self.switches + self.loops == 0 {
                 return None;
             }
             self.end()?;
             return Some(S::Break);
+        }
+        if self.keyword("continue") {
+            self.i += 1;
+            if self.loops == 0 {
+                return None;
+            }
+            self.end()?;
+            return Some(S::Continue);
+        }
+        if self.keyword("while") {
+            self.i += 1;
+            self.expect("(")?;
+            let cond = self.expr()?;
+            self.expect(")")?;
+            let body = self.loop_body()?;
+            return Some(S::Loop {
+                init: None,
+                cond: Some(cond),
+                update: None,
+                body,
+                test_first: true,
+            });
+        }
+        if self.keyword("do") {
+            self.i += 1;
+            let body = self.loop_body()?;
+            if !self.keyword("while") {
+                return None;
+            }
+            self.i += 1;
+            self.expect("(")?;
+            let cond = self.expr()?;
+            self.expect(")")?;
+            // A `;` after `do … while (…)` is optional, even on the same line.
+            self.eat(";");
+            return Some(S::Loop {
+                init: None,
+                cond: Some(cond),
+                update: None,
+                body,
+                test_first: false,
+            });
+        }
+        if self.keyword("for") {
+            self.i += 1;
+            self.expect("(")?;
+            let init = if self.is(";") {
+                None
+            } else if let Some(d) = self.declaration()? {
+                Some(d)
+            } else {
+                Some(S::Expr(self.expr()?))
+            };
+            // `for (… in …)` runs in JavaScript.
+            self.expect(";")?;
+            let cond = if self.is(";") {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            self.expect(";")?;
+            let update = if self.is(")") {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            self.expect(")")?;
+            let body = self.loop_body()?;
+            let looped = |init| S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                test_first: true,
+            };
+            // A `let` of the head is the loop's (a block around it; each
+            // turn's own copy only shows in closures, which run in JS).
+            return Some(match init {
+                Some(d @ S::Let(..)) => S::Block(vec![d, looped(None)]),
+                init => looped(init.map(Box::new)),
+            });
         }
         if self.keyword("if") {
             self.i += 1;
@@ -1119,6 +1228,52 @@ impl Parser<'_> {
         Some(S::Expr(e))
     }
 
+    /// `var`, `let` or `const` declarations (without the statement's end);
+    /// `Some(None)` when none starts here.
+    fn declaration(&mut self) -> Option<Option<S>> {
+        let var = self.keyword("var");
+        let lexical = (self.keyword("let") || self.keyword("const"))
+            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)));
+        if !var && !lexical {
+            return Some(None);
+        }
+        let constant = self.keyword("const");
+        self.i += 1;
+        let mut decls = Vec::new();
+        loop {
+            let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                return None;
+            };
+            if lexical && (reserved(&name) || is_keyword(&name)) {
+                return None;
+            }
+            self.i += 1;
+            let init = if self.eat("=") {
+                Some(self.assign()?)
+            } else if constant {
+                return None;
+            } else {
+                None
+            };
+            decls.push((name, init));
+            if !self.eat(",") {
+                break;
+            }
+        }
+        Some(Some(if var {
+            S::Var(decls)
+        } else {
+            S::Let(constant, decls)
+        }))
+    }
+
+    fn loop_body(&mut self) -> Option<Vec<S>> {
+        self.loops += 1;
+        let body = self.branch();
+        self.loops -= 1;
+        body
+    }
+
     fn branch(&mut self) -> Option<Vec<S>> {
         let s = self.stmt()?;
         // `if (c) let x = 1;` is a syntax error: JS reports it.
@@ -1149,6 +1304,7 @@ impl Parser<'_> {
             Some(Tok::P("-=")) => Some(Op::Sub),
             Some(Tok::P("*=")) => Some(Op::Mul),
             Some(Tok::P("/=")) => Some(Op::Div),
+            Some(Tok::P("%=")) => Some(Op::Rem),
             _ => return Some(lhs),
         };
         let E::Ident(name) = lhs else {
@@ -1264,7 +1420,27 @@ impl Parser<'_> {
         if self.eat("!") {
             return Some(E::Not(Box::new(self.unary()?)));
         }
-        self.postfix()
+        for (p, by) in [("++", 1.0), ("--", -1.0)] {
+            if self.eat(p) {
+                let E::Ident(name) = self.unary()? else {
+                    return None;
+                };
+                return Some(E::Update(name, by, true));
+            }
+        }
+        let e = self.postfix()?;
+        // `a\n++b` is `a; ++b`.
+        if self.t.get(self.i).is_some_and(|t| !t.nl) {
+            for (p, by) in [("++", 1.0), ("--", -1.0)] {
+                if self.eat(p) {
+                    let E::Ident(name) = e else {
+                        return None;
+                    };
+                    return Some(E::Update(name, by, false));
+                }
+            }
+        }
+        Some(e)
     }
 
     fn postfix(&mut self) -> Option<E> {
@@ -1433,7 +1609,20 @@ impl Resolver {
             }
             // The handler's `var`s are the function's too.
             S::Try(body, handler) => body.iter().chain(handler).for_each(|s| self.declare(s)),
-            S::Break | S::Throw => {}
+            S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                ..
+            } => {
+                if let Some(i) = init {
+                    self.declare(i);
+                }
+                cond.iter().chain(update).for_each(|e| self.declare_expr(e));
+                body.iter().for_each(|s| self.declare(s));
+            }
+            S::Break | S::Throw | S::Continue => {}
         }
     }
 
@@ -1458,7 +1647,8 @@ impl Resolver {
                 self.declare_expr(a);
                 self.declare_expr(b);
             }
-            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) => {}
+            // An update of an undeclared name is JS's ReferenceError.
+            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) | E::Update(..) => {}
         }
     }
 
@@ -1506,8 +1696,8 @@ impl Resolver {
                     .into_iter()
                     .map(|(name, init)| {
                         let init = match init {
-                            Some(e) => Some(self.expr(e)?),
-                            None => None,
+                            Some(e) => self.expr(e)?,
+                            None => Expr::Undefined,
                         };
                         let b = self
                             .blocks
@@ -1515,8 +1705,7 @@ impl Resolver {
                             .iter_mut()
                             .find(|b| b.name == name)?;
                         b.ready = true;
-                        // `let x;` is undefined (its slot starts so).
-                        Some((b.slot, init))
+                        Some((b.slot, Some(init)))
                     })
                     .collect::<Option<_>>()?,
             ),
@@ -1552,6 +1741,30 @@ impl Resolver {
                     .collect::<Option<_>>()?,
             ),
             S::Break => Stmt::Break,
+            S::Continue => Stmt::Continue,
+            S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                test_first,
+            } => Stmt::Loop {
+                init: match init.map(|i| *i) {
+                    None => None,
+                    Some(S::Expr(e)) => Some(Box::new(Stmt::Eval(self.expr(e)?))),
+                    Some(s) => Some(Box::new(self.stmt(s)?)),
+                },
+                cond: match cond {
+                    Some(c) => Some(self.expr(c)?),
+                    None => None,
+                },
+                update: match update {
+                    Some(u) => Some(self.expr(u)?),
+                    None => None,
+                },
+                body: self.stmts(body)?,
+                test_first,
+            },
         })
     }
 
@@ -1581,6 +1794,14 @@ impl Resolver {
                     None => self.slot(&name),
                 };
                 Expr::Assign(slot, rhs)
+            }
+            E::Update(name, by, prefix) => {
+                let slot = match self.binding(&name) {
+                    Some(b) if !b.ready || b.constant => return None,
+                    Some(b) => b.slot,
+                    None => self.names.iter().position(|n| *n == name)?,
+                };
+                Expr::Update(slot, by, prefix)
             }
             E::Arr(items) => Expr::Arr(self.exprs(items)?),
             E::Neg(a) => Expr::Neg(self.boxed(*a)?),
@@ -1616,6 +1837,8 @@ impl Resolver {
                             Expr::Method(Box::new(Expr::ThisProperty), Method::ValueAtTime, args)
                         } else if name == "key" {
                             Expr::Method(Box::new(Expr::ThisProperty), Method::Key, args)
+                        } else if name == "nearestKey" {
+                            Expr::Method(Box::new(Expr::ThisProperty), Method::NearestKey, args)
                         } else if name == "content" {
                             self.reads_others = true;
                             Expr::Method(Box::new(Expr::ThisLayer), Method::Content, args)
@@ -1647,6 +1870,7 @@ impl Resolver {
                             "layer" => Method::Layer,
                             "valueAtTime" => Method::ValueAtTime,
                             "key" => Method::Key,
+                            "nearestKey" => Method::NearestKey,
                             "content" => Method::Content,
                             "wiggle" => Method::Wiggle,
                             "animator" => Method::Animator,
@@ -1701,6 +1925,7 @@ impl Resolver {
             }
             "index" => Expr::Member(Box::new(Expr::ThisLayer), Member::Index),
             "numKeys" => Expr::Member(Box::new(Expr::ThisProperty), Member::NumKeys),
+            "marker" => Expr::Member(Box::new(Expr::ThisLayer), Member::Marker),
             "inPoint" | "outPoint" | "startTime" | "width" | "height" => {
                 self.reads_others = true;
                 Expr::Member(Box::new(Expr::ThisLayer), member(name)?)
@@ -1739,6 +1964,14 @@ fn member(name: &str) -> Option<Member> {
         "propertyIndex" => Member::PropertyIndex,
         "top" => Member::Top,
         "left" => Member::Left,
+        "marker" => Member::Marker,
+        "comment" => Member::Comment,
+        "chapter" => Member::Chapter,
+        "url" => Member::Url,
+        "frameTarget" => Member::FrameTarget,
+        "cuePointName" => Member::CuePointName,
+        "protectedRegion" => Member::ProtectedRegion,
+        "eventCuePoint" => Member::EventCuePoint,
         _ => Member::Named(named(name)?),
     })
 }
@@ -1767,6 +2000,9 @@ fn function(name: &str) -> Option<Fun> {
         "seedRandom" => Fun::SeedRandom,
         "noise" => Fun::Noise,
         "String" => Fun::Str,
+        "posterizeTime" => Fun::PosterizeTime,
+        "framesToTime" => Fun::FramesToTime,
+        "timeToFrames" => Fun::TimeToFrames,
         _ => return None,
     })
 }
@@ -1806,6 +2042,8 @@ struct Run<'a> {
     /// Nothing read so far changes with time.
     steady: std::cell::Cell<bool>,
     rng: Rng,
+    /// `time`: the comp time, or `posterizeTime`'s.
+    now: f64,
 }
 
 /// The prelude's random state: seeded on the evaluation's first draw from
@@ -1821,8 +2059,8 @@ struct Rng {
 }
 
 impl Run<'_> {
-    /// Runs `stmts`; `true` when a `break` left them.
-    fn block(&mut self, stmts: &[Stmt]) -> Option<bool> {
+    /// Runs `stmts`: how they ended (a `break` or `continue` leaves them).
+    fn block(&mut self, stmts: &[Stmt]) -> Option<Flow> {
         for s in stmts {
             match s {
                 Stmt::Var(decls) => {
@@ -1833,15 +2071,20 @@ impl Run<'_> {
                     }
                 }
                 Stmt::Expr(e) => self.completion = self.eval(e)?,
+                Stmt::Eval(e) => {
+                    self.eval(e)?;
+                }
                 Stmt::If(c, a, b) => {
                     let yes = truthy(&self.eval(c)?);
-                    if self.block(if yes { a } else { b })? {
-                        return Some(true);
+                    let flow = self.block(if yes { a } else { b })?;
+                    if flow != Flow::Normal {
+                        return Some(flow);
                     }
                 }
                 Stmt::Block(b) => {
-                    if self.block(b)? {
-                        return Some(true);
+                    let flow = self.block(b)?;
+                    if flow != Flow::Normal {
+                        return Some(flow);
                     }
                 }
                 Stmt::Switch(d, cases) => {
@@ -1858,17 +2101,48 @@ impl Run<'_> {
                     }
                     if let Some(i) = start.or_else(|| cases.iter().position(|(t, _)| t.is_none())) {
                         for (_, body) in &cases[i..] {
-                            if self.block(body)? {
-                                break;
+                            match self.block(body)? {
+                                Flow::Normal => {}
+                                Flow::Break => break,
+                                // `continue` is the enclosing loop's.
+                                Flow::Continue => return Some(Flow::Continue),
                             }
                         }
                     }
                 }
-                Stmt::Break => return Some(true),
+                Stmt::Loop {
+                    init,
+                    cond,
+                    update,
+                    body,
+                    test_first,
+                } => {
+                    if let Some(i) = init {
+                        self.block(std::slice::from_ref(i))?;
+                    }
+                    let mut test = *test_first;
+                    loop {
+                        if test
+                            && let Some(c) = cond
+                            && !truthy(&self.eval(c)?)
+                        {
+                            break;
+                        }
+                        test = true;
+                        if self.block(body)? == Flow::Break {
+                            break;
+                        }
+                        if let Some(u) = update {
+                            self.eval(u)?;
+                        }
+                    }
+                }
+                Stmt::Break => return Some(Flow::Break),
+                Stmt::Continue => return Some(Flow::Continue),
                 Stmt::Throw => return None,
             }
         }
-        Some(false)
+        Some(Flow::Normal)
     }
 
     /// `__offsetSeed`: `seed` through `seedRandom`'s offset.
@@ -1884,7 +2158,7 @@ impl Run<'_> {
         let tick = if self.rng.timeless {
             0
         } else {
-            number_seed(self.env.now())
+            number_seed(self.now)
         };
         let seed = hash(self.offset_seed(self.rng.base), tick);
         self.rng.state = Some(seed);
@@ -2003,8 +2277,8 @@ impl Run<'_> {
     /// A property object as its value (`__val`); other values unchanged.
     fn val(&self, v: V) -> Option<V> {
         Some(match v {
-            V::Prop(p) => self.read(&p, self.env.now())?,
-            V::Own => self.own(self.env.now()),
+            V::Prop(p) => self.read(&p, self.now)?,
+            V::Own => self.own(self.now),
             V::Key(_, value, _) => unwrap(value),
             V::Undef => return None,
             v => v,
@@ -2068,9 +2342,9 @@ impl Run<'_> {
             }
             Expr::Time => {
                 self.unsteady();
-                V::N(env.now())
+                V::N(self.now)
             }
-            Expr::Value => self.own(env.now()),
+            Expr::Value => self.own(self.now),
             Expr::ThisLayer => {
                 let (c, l) = env.here();
                 V::Layer(c, l)
@@ -2082,6 +2356,15 @@ impl Run<'_> {
             Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
             // An array keeps its booleans as booleans in JavaScript (they
             // print as `true`), which a number array cannot.
+            Expr::Update(slot, by, prefix) => {
+                let old = self.locals[*slot].clone();
+                let V::N(n) = self.operand(old)? else {
+                    return None;
+                };
+                self.locals[*slot] = V::N(n + by);
+                V::N(if *prefix { n + by } else { n })
+            }
+            Expr::Undefined => V::Undef,
             Expr::Arr(items) => V::A(
                 items
                     .iter()
@@ -2162,6 +2445,51 @@ impl Run<'_> {
                         let l = env.layer_index(c, self.which(args)?.as_ref())?;
                         V::Layer(c, l)
                     }
+                    (Method::Key, V::Markers(m)) => {
+                        let [k] = &self.operands(args)?[..] else {
+                            return None;
+                        };
+                        // A missing name or number is AE's error.
+                        let i = match k {
+                            V::S(name) => m.list.iter().position(|k| k.comment == *name)?,
+                            V::N(n)
+                                if n.fract() == 0.0 && *n >= 1.0 && *n <= m.list.len() as f64 =>
+                            {
+                                *n as usize - 1
+                            }
+                            _ => return None,
+                        };
+                        V::Marker(m, i)
+                    }
+                    (Method::NearestKey, obj @ (V::Markers(_) | V::Own)) => {
+                        let [V::N(t)] = self.operands(args)?[..] else {
+                            return None;
+                        };
+                        // The first of equally near keys; none is AE's error.
+                        let nearest = |times: &mut dyn Iterator<Item = f64>| {
+                            let mut best = None;
+                            let mut distance = f64::INFINITY;
+                            for (i, k) in times.enumerate() {
+                                if (k - t).abs() < distance {
+                                    distance = (k - t).abs();
+                                    best = Some(i);
+                                }
+                            }
+                            best
+                        };
+                        match obj {
+                            V::Markers(m) => {
+                                let i = nearest(&mut (0..m.list.len()).map(|i| m.time(i)))?;
+                                V::Marker(m, i)
+                            }
+                            _ => {
+                                let keys = env.keys();
+                                let i = nearest(&mut keys.iter().map(|k| k.0))?;
+                                let (time, value) = keys.into_iter().nth(i)?;
+                                V::Key(time, value, i + 1)
+                            }
+                        }
+                    }
                     (Method::Key, V::Own) => {
                         let [n] = &self.nums(args)?[..] else {
                             return None;
@@ -2189,7 +2517,7 @@ impl Run<'_> {
                         let mut vals = self.operands(args)?.into_iter();
                         let t = match vals.next() {
                             Some(V::N(t)) => t,
-                            None | Some(V::Undef) => env.now(),
+                            None | Some(V::Undef) => self.now,
                             Some(_) => return None,
                         };
                         let extents = vals.next().is_some_and(|v| truthy(&v));
@@ -2206,7 +2534,7 @@ impl Run<'_> {
                         };
                         let t = match vals.next() {
                             Some(V::N(t)) => t,
-                            None => env.now(),
+                            None => self.now,
                             Some(_) => return None,
                         };
                         if vals.next().is_some() {
@@ -2219,7 +2547,7 @@ impl Run<'_> {
                         let (freq, amp) = (*args.first()?, *args.get(1)?);
                         let octaves = args.get(2).copied().unwrap_or(1.0);
                         let mult = args.get(3).copied().unwrap_or(0.5);
-                        let t = args.get(4).copied().unwrap_or_else(|| env.now());
+                        let t = args.get(4).copied().unwrap_or(self.now);
                         if args.len() > 5 {
                             return None;
                         }
@@ -2297,7 +2625,7 @@ impl Run<'_> {
                 Fun::Wiggle => {
                     self.unsteady();
                     let args = self.nums(args)?;
-                    wiggle(env, self.offset_seed(env.seed()), &args)?
+                    wiggle(env, self.now, self.offset_seed(env.seed()), &args)?
                 }
                 Fun::Loop(out, by_duration) => {
                     self.unsteady();
@@ -2305,7 +2633,7 @@ impl Run<'_> {
                         .iter()
                         .map(|a| self.eval(a))
                         .collect::<Option<Vec<V>>>()?;
-                    looped(env, *out, *by_duration, &vals)?
+                    looped(env, self.now, *out, *by_duration, &vals)?
                 }
                 Fun::Math(f) => V::N(math(*f, &self.nums(args)?)?),
                 Fun::DegToRad => V::N(*self.nums(args)?.first()? * std::f64::consts::PI / 180.0),
@@ -2358,6 +2686,73 @@ impl Run<'_> {
                     let x = self.eval(x)?;
                     V::S(Arc::from(js_string(&self.val(x)?)?))
                 }
+                Fun::PosterizeTime => {
+                    let [f] = &args[..] else {
+                        return None;
+                    };
+                    let f = self.eval(f)?;
+                    let V::N(f) = self.operand(f)? else {
+                        return None;
+                    };
+                    self.unsteady();
+                    if f >= 0.0 {
+                        self.now = if f == 0.0 {
+                            0.0
+                        } else {
+                            (self.now * f + 1e-9).floor() / f
+                        };
+                        self.reseed();
+                    }
+                    V::N(self.now)
+                }
+                Fun::FramesToTime => {
+                    let (frames, fps) = match &self.nums(args)?[..] {
+                        [frames] => (*frames, 1.0 / env.comp_facts(env.here().0)?.frame_duration),
+                        [frames, fps] => (*frames, *fps),
+                        _ => return None,
+                    };
+                    V::N(frames / fps)
+                }
+                Fun::TimeToFrames => {
+                    if args.len() > 3 {
+                        return None;
+                    }
+                    let mut nums = Vec::new();
+                    for a in args.iter().take(2) {
+                        let v = self.eval(a)?;
+                        let V::N(n) = self.operand(v)? else {
+                            return None;
+                        };
+                        nums.push(n);
+                    }
+                    let is_duration = match args.get(2) {
+                        Some(a) => truthy(&self.eval(a)?),
+                        None => false,
+                    };
+                    let facts = || env.comp_facts(env.here().0);
+                    let t = match nums.first() {
+                        Some(t) => *t,
+                        None => {
+                            self.unsteady();
+                            self.now + facts()?.display_start
+                        }
+                    };
+                    let fps = match nums.get(1) {
+                        Some(fps) => *fps,
+                        None => 1.0 / facts()?.frame_duration,
+                    };
+                    // Within a few ulps of a whole frame counts as it.
+                    let mut f = t * fps;
+                    let near = f.round();
+                    if (f - near).abs() <= 4.0 * f64::EPSILON * f.abs().max(1.0) {
+                        f = near;
+                    }
+                    V::N(if is_duration && f > 0.0 {
+                        f.ceil()
+                    } else {
+                        f.floor()
+                    })
+                }
                 Fun::FromCharCode => {
                     let units = self
                         .nums(args)?
@@ -2406,6 +2801,25 @@ impl Run<'_> {
     fn member(&self, obj: V, m: Member) -> Option<V> {
         let env = self.env;
         Some(match (obj, m) {
+            (V::Layer(c, l), Member::Marker) => V::Markers(env.markers(c, Some(l))?),
+            (V::Comp(c), Member::Marker) => V::Markers(env.markers(c, None)?),
+            (V::Markers(m), Member::NumKeys) => V::N(m.list.len() as f64),
+            (V::Marker(m, i), m2) => {
+                let k = &m.list[i];
+                match m2 {
+                    Member::Time => V::N(m.time(i)),
+                    Member::Index => V::N((i + 1) as f64),
+                    Member::Duration => V::N(k.duration.as_seconds()),
+                    Member::Value | Member::Comment => V::S(k.comment.clone()),
+                    Member::Chapter => V::S(k.chapter.clone()),
+                    Member::Url => V::S(k.url.clone()),
+                    Member::FrameTarget => V::S(k.frame_target.clone()),
+                    Member::CuePointName => V::S(k.cue_point_name.clone()),
+                    Member::ProtectedRegion => V::B(k.protected_region),
+                    Member::EventCuePoint => V::B(true),
+                    _ => return None,
+                }
+            }
             (V::Rect(r), Member::Left) => V::N(r[0]),
             (V::Rect(r), Member::Top) => V::N(r[1]),
             (V::Rect(r), Member::Width) => V::N(r[2]),
@@ -2480,7 +2894,7 @@ impl Run<'_> {
                 };
                 let attr = lookup(ADVANCED_PROPS, name)?;
                 // Smoothness only for the Square shape (AE).
-                if attr == "smoothness" && self.read(&prop("shape"), env.now())? != V::N(1.0) {
+                if attr == "smoothness" && self.read(&prop("shape"), self.now)? != V::N(1.0) {
                     return Some(V::Undef);
                 }
                 V::Prop(prop(attr))
@@ -2529,9 +2943,9 @@ impl Run<'_> {
             (V::Key(t, _, _), Member::Time) => V::N(t),
             (V::Key(_, value, _), Member::Value) => unwrap(value),
             (V::Key(_, _, i), Member::Index) => V::N(i as f64),
-            (V::Prop(p), Member::Value) => self.read(&p, env.now())?,
+            (V::Prop(p), Member::Value) => self.read(&p, self.now)?,
             (V::S(_) | V::N(_), Member::Value) => return None,
-            (V::Own, Member::Value) => self.own(env.now()),
+            (V::Own, Member::Value) => self.own(self.now),
             (V::Comp(c), m) => {
                 let f = env.comp_facts(c)?;
                 match m {
@@ -3181,14 +3595,13 @@ pub(super) fn wiggle_noise(seed: u32, dim: u32, x: f64, octaves: f64, mult: f64)
 
 /// `wiggle` of the prelude; `seed`: the property's, through `seedRandom`'s
 /// offset.
-fn wiggle(env: &dyn Env, seed: u32, args: &[f64]) -> Option<V> {
+fn wiggle(env: &dyn Env, t: f64, seed: u32, args: &[f64]) -> Option<V> {
     let (freq, amp) = (*args.first()?, *args.get(1)?);
     let octaves = args.get(2).copied().unwrap_or(1.0);
     let mult = args.get(3).copied().unwrap_or(0.5);
     if args.len() > 4 {
         return None;
     }
-    let t = env.now();
     let w = |dim| wiggle_noise(seed, dim, t * freq, octaves, mult) * amp;
     Some(match unwrap(env.pre(t)) {
         V::N(x) => V::N(x + w(0)),
@@ -3203,7 +3616,7 @@ fn wiggle(env: &dyn Env, seed: u32, args: &[f64]) -> Option<V> {
 }
 
 /// `__loop` of the prelude.
-fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
+fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
     let kind = match args.first() {
         None => "cycle".to_owned(),
         Some(V::S(s)) => s.to_string(),
@@ -3223,7 +3636,6 @@ fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> 
         (n, None)
     };
     let ks = env.keys();
-    let t = env.now();
     let pre = |t: f64| unwrap(env.pre(t));
     if ks.len() < 2 {
         return Some(pre(t));

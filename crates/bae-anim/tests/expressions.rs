@@ -2146,6 +2146,143 @@ fn try_source_rect_and_string_methods_match_javascript() {
 }
 
 #[test]
+fn loops_markers_and_time_functions_match_javascript() {
+    // Numbers, on layers with markers and keyframes.
+    let numbers: &[&str] = &[
+        "var s = 0; for (var i = 0; i < 10; i++) { if (i == 3) continue; if (i == 7) break; s += i; } s",
+        "var s = 0, i = 0; while (i < 5) { s += i * i; i += 1; } s",
+        "var n = 0; do { n++; } while (n < 3); n",
+        "var n = 10; do n--; while (false) n",
+        "var s = 0; for (var i = 0; i < 3; i++) { let x; if (i == 0) x = 5; s = s + (x || 1); } s",
+        "var s = 0; for (var i = 0; i < 6; i++) { switch (i % 3) { case 0: continue; case 1: s += 10; break; default: s += 1; } s += 100; } s",
+        "var s = 0; switch (1) { case 1: for (var i = 0; i < 9; i++) { if (i > 2) break; s += i; } s += 50; } s",
+        "var s = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j > i) break; s += 1; } s",
+        "var s = 0; for (;;) { s++; if (s > 4) break; } s",
+        "var i = 5; var a = i++; var b = ++i; var c = i--; var d = --i; a * 1000 + b * 100 + c * 10 + d",
+        "var x = 7; x %= 4; x",
+        "var t = posterizeTime(4); t + time * 10",
+        "posterizeTime(3); value",
+        "posterizeTime(5); random() + wiggle(2, 10)",
+        "posterizeTime(0); time + 1",
+        "posterizeTime(-1) + time",
+        "framesToTime(12) + framesToTime(12, 24) * 10 + timeToFrames() * 100",
+        "timeToFrames(1.5, 24, true) + timeToFrames(0.1 * 3, 10) * 10 + timeToFrames(time, 30, true) * 100",
+        "marker.numKeys * 1000 + marker.key(1).time * 100 + marker.key('late').time * 10 + thisComp.marker.key('intro').duration + marker.nearestKey(time).index / 10",
+        "thisComp.marker.nearestKey(time).time + (marker.key(2).protectedRegion ? 1 : 0) + (marker.key(1).eventCuePoint ? 10 : 0)",
+        "nearestKey(time).time * 10 + nearestKey(time).index + thisProperty.nearestKey(2).value",
+        "var n = 0; for (var i = 1; i <= marker.numKeys; i++) n += marker.key(i).time; n",
+    ];
+    let texts: &[&str] = &[
+        "var s = ''; for (var i = 0; i < 3; i++) s += i; s",
+        "marker.key(1).comment + '|' + marker.key(1).chapter + '|' + thisComp.marker.key(1).value + '|' + marker.key(2).url + marker.key(2).cuePointName + marker.key(2).frameTarget",
+        "var w = thisComp.layer('Src').text.sourceText.value.split(' '); var s = ''; for (var i = w.length - 1; i >= 0; i--) s += w[i] + (i ? ' ' : ''); s",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "for (var k in [1, 2]) {}",
+        "outer: for (;;) break outer;",
+        "var o; o.a++",
+        "undeclared++",
+        "const c = 1; c++",
+        "for (var i = 0; i < 2; i++, i++) {}",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let marked = |b: &mut B<'_, '_>, l: &str| {
+        b.set(l, "start_time", Value::Time(secs(0.25)))
+            .prim(&format!("{l}/markers"), PrimType::FOLDER)
+            .prim(&format!("{l}/markers/a"), PrimType::MARKER)
+            .set(&format!("{l}/markers/a"), "time", Value::Time(secs(3.0)))
+            .set(&format!("{l}/markers/a"), "comment", "late")
+            .prim(&format!("{l}/markers/b"), PrimType::MARKER)
+            .set(&format!("{l}/markers/b"), "time", Value::Time(secs(0.5)))
+            .set(&format!("{l}/markers/b"), "chapter", "One")
+            .set(&format!("{l}/markers/b"), "url", "u")
+            .set(&format!("{l}/markers/b"), "cue_point_name", "cue")
+            .set(&format!("{l}/markers/b"), "frame_target", "f")
+            .set(&format!("{l}/markers/b"), "protected_region", true);
+    };
+    let s = stage(|b| {
+        b.set(MAIN, "display_start_time", Value::Time(secs(2.0)))
+            .prim(&format!("{MAIN}/markers"), PrimType::FOLDER)
+            .prim(&format!("{MAIN}/markers/m1"), PrimType::MARKER)
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "time",
+                Value::Time(secs(2.0)),
+            )
+            .set(&format!("{MAIN}/markers/m1"), "comment", "intro")
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "duration",
+                Value::Time(secs(0.5)),
+            )
+            .prim(&format!("{MAIN}/markers/m2"), PrimType::MARKER)
+            .set(
+                &format!("{MAIN}/markers/m2"),
+                "time",
+                Value::Time(secs(0.75)),
+            );
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two three", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            marked(b, &l);
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            marked(b, &l);
+            let mut rotation = AttrSpec::default();
+            rotation.keyframes.insert(secs(1.0), Keyframe::linear(0.0));
+            rotation
+                .keyframes
+                .insert(secs(3.0), Keyframe::linear(100.0));
+            rotation.expression = Some(Expression::new(*src));
+            b.spec(&l, "transform:rotation", rotation);
+        }
+    });
+    for t in [0.0, 0.4, 1.25, 2.6, 3.9] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
 fn compiled_text_and_selectors_match_javascript() {
     let texts: &[&str] = &[
         "\"Count: \" + Math.round(time * 10)",
