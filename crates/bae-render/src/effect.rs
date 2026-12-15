@@ -551,12 +551,15 @@ pub trait Effect: Send + Sync {
     }
 
     /// Whether the output changes with time by itself, beyond its evaluated
-    /// parameters and inputs (noise that evolves, a wave that travels, a
-    /// simulation). An effect that does not is drawn once and its picture
-    /// reused at every time its parameters and input stay the same (the
-    /// layered preview cache). Default: it does.
+    /// parameters, its input and the layers it reads (noise that evolves on
+    /// its own, a seed that changes every frame, a wave that travels, a
+    /// simulation, a picture taken at another time). The others are drawn
+    /// once and their picture reused at every time their parameters and
+    /// inputs stay the same (the layered preview cache): animated parameters
+    /// and moving inputs already change what they are keyed by. Effect types
+    /// that read the time themselves must say so. Default: they do not.
     fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
-        true
+        false
     }
 
     /// Other layers this instance reads (scheduled before it). Default: none.

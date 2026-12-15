@@ -53,6 +53,11 @@ fn neighbor(p: &EffectParams<'_>) -> (Time, f32) {
     }
 }
 impl Effect for Rolling {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
