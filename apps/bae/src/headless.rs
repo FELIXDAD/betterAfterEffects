@@ -50,6 +50,9 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
     };
     crash::set_context("gpu", gpu.summary());
     app.insert_resource(gpu.clone());
+    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        desktop.use_gpu(&gpu);
+    }
 
     let project = global.open.first().map(std::path::PathBuf::as_path);
     if global.open.len() > 1 {
