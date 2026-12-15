@@ -67,6 +67,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         build: env!("BAE_BUILD_SHA").to_owned(),
         ..CrashConfig::new(dirs.crash_reports.clone())
     });
+    if !is_subcommand {
+        crate::session::begin(&dirs);
+    }
     if !is_subcommand && let Some(report) = crash::take_previous_crash(&dirs.crash_reports) {
         tracing::warn!("the previous session crashed; report: {}", report.display());
         app.insert_resource(crate::emergency::PreviousCrash {
