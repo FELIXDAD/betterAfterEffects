@@ -703,8 +703,13 @@ impl AnimEvaluator {
         )
         .clamp(0.0, 30000.0)
             * 0.001;
+        // The waveform is centred on the frame; AE's spectrum reads the
+        // `duration` that starts half a duration after it.
         let start = ec.time
-            + Time::from_seconds(n(if spectrum { 11 } else { 8 }, 0.0) * 0.001 - duration * 0.5);
+            + Time::from_seconds(
+                n(if spectrum { 11 } else { 8 }, 0.0) * 0.001
+                    + if spectrum { 0.5 } else { -0.5 } * duration,
+            );
         let points = n(
             if spectrum { 8 } else { 5 },
             if spectrum { 64.0 } else { 120.0 },
@@ -767,9 +772,8 @@ impl AnimEvaluator {
             }
         };
         let envelope = if spectrum {
-            let average = fx.param(22).and_then(Value::as_bool).unwrap_or(false);
             self.spectrum_plans
-                .spectrum(&pcm, points, n(6, 20.0), n(7, 2000.0), average)
+                .spectrum(&pcm, points, n(6, 20.0), n(7, 2000.0))
         } else {
             visual_audio::waveform(&pcm, points)
         };

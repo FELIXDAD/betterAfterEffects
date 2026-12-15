@@ -34,6 +34,7 @@ mod pack_cli;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;
+mod session;
 mod shell;
 mod startup;
 mod ui;
