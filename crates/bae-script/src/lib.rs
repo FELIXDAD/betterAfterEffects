@@ -184,10 +184,12 @@ pub trait ScriptApplication: Send + Sync {
     /// Draws the layers whose pixels `sampleImage` asked for while a script
     /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
     /// and stores them in `samples`: the app's renderer serves them as it
-    /// does for the viewer and the render queue.
+    /// does for the viewer and the render queue. `stage` is the running
+    /// transaction's, `edits` the changes it has made so far.
     fn render_samples(
         &self,
         stage: &Stage,
+        edits: usize,
         comp: &PrimPath,
         time: Time,
         samples: &Arc<bae_anim::ImageSamples>,

@@ -626,7 +626,8 @@ impl RunState<'_, '_, '_> {
             if !samples.has_requests() {
                 break;
             }
-            app.render_samples(self.tx.stage(), comp, flicks(t), &samples)?;
+            let edits = self.tx.changes().len();
+            app.render_samples(self.tx.stage(), edits, comp, flicks(t), &samples)?;
             value = self
                 .evaluator
                 .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));

@@ -96,7 +96,9 @@ fn run_with(h: &mut Ui, params: serde_json::Value) {
 
 /// `valueAtTime(t, false)` runs the expression, and the pixels its
 /// `sampleImage` reads are drawn by the app's renderer (as FMT's anchor
-/// buttons measure a layer's visible bounds).
+/// buttons measure a layer's visible bounds), as the project stands after
+/// the run's edits: FMT measures in a duplicate comp it deletes after, and
+/// the next duplicate takes the same path.
 #[test]
 fn value_at_time_runs_expressions_with_sampled_pixels() {
     let Some(gpu) = gpu() else {
@@ -112,12 +114,19 @@ fn value_at_time_runs_expressions_with_sampled_pixels() {
     run(
         &mut h,
         r#"
-        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
-        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
-        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
-        doc.expression = 'thisComp.layer("Red").sampleImage([50, 50], [2, 2]).map(function (v) { return Math.round(v * 100) / 100; }).join(",")';
-        var got = doc.valueAtTime(0, false).text;
-        if (got !== "1,0,0,1") throw Error("sampled " + got);
+        function sample(color) {
+            var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+            var red = c.layers.addSolid(color, "Red", 100, 100, 1);
+            var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+            doc.expression = 'thisComp.layer("Red").sampleImage([50, 50], [2, 2]).map(function (v) { return Math.round(v * 100) / 100; }).join(",")';
+            var got = [doc.valueAtTime(0, false).text];
+            red.property("ADBE Effect Parade").addProperty("ADBE Fill").property("ADBE Fill-0002").setValue([0, 0, 1, 1]);
+            got.push(doc.valueAtTime(0, false).text);
+            c.remove();
+            return got.join(" ");
+        }
+        var got = [sample([1, 0, 0]), sample([0, 1, 0])].join(" ");
+        if (got !== "1,0,0,1 0,0,1,1 0,1,0,1 0,0,1,1") throw Error("sampled " + got);
         "#,
     );
 }

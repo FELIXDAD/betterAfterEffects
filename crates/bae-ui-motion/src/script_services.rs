@@ -172,6 +172,14 @@ fn call_system(command: &str) -> Result<Value> {
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
 
+/// The renderer scripts draw with, the layer sources' generation it has and
+/// the project it compiled comps of ([`Desktop::with_engine`]).
+struct Sampler {
+    engine: crate::gpu_preview::RenderEngine,
+    sources: Option<u64>,
+    project: Option<(u64, usize)>,
+}
+
 /// Runs an app action after the current script run ([`Desktop::use_actions`]).
 type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
 
@@ -193,8 +201,8 @@ struct State {
     /// The app's GPU, once it has one (`use_gpu`), and the renderer that
     /// draws what scripts' `sampleImage` reads.
     gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
-    /// The renderer and the layer sources' generation it has.
-    sampler: Mutex<Option<(crate::gpu_preview::RenderEngine, Option<u64>)>>,
+    /// The renderer scripts draw with.
+    sampler: Mutex<Option<Sampler>>,
     /// Layer sources (shape layers …) and effects other modules registered,
     /// as the viewer draws with them.
     sources: Mutex<Option<Arc<bae_app::Registry<dyn bae_render::SourceProvider>>>>,
@@ -251,9 +259,13 @@ impl Desktop {
     }
 
     /// Runs `f` with the renderer scripts draw with (`sampleImage`,
-    /// `saveFrameToPng`) on the app's GPU.
+    /// `saveFrameToPng`) on the app's GPU. `project` identifies the project
+    /// it draws (the stage's revision and the running transaction's edits):
+    /// the comps the engine compiled for another one are dropped (a script
+    /// may delete a comp and make another at its path), always without one.
     fn with_engine(
         &self,
+        project: Option<(u64, usize)>,
         f: impl FnOnce(
             &mut crate::gpu_preview::RenderEngine,
         ) -> std::result::Result<(), bae_render::RenderError>,
@@ -261,10 +273,14 @@ impl Desktop {
         let gpu = self.0.gpu.lock().unwrap().clone();
         let gpu = gpu.ok_or("rendering needs the GPU")?;
         let mut slot = self.0.sampler.lock().unwrap();
-        let (engine, sources_gen) =
-            slot.get_or_insert_with(|| (crate::gpu_preview::RenderEngine::new(gpu, 0), None));
+        let sampler = slot.get_or_insert_with(|| Sampler {
+            engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
+            sources: None,
+            project: None,
+        });
+        let engine = &mut sampler.engine;
         if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
-            && *sources_gen != Some(sources.generation())
+            && sampler.sources != Some(sources.generation())
         {
             for entry in sources.snapshot().iter() {
                 engine
@@ -272,7 +288,14 @@ impl Desktop {
                     .providers_mut()
                     .register(entry.item().clone());
             }
-            *sources_gen = Some(sources.generation());
+            sampler.sources = Some(sources.generation());
+        }
+        if project.is_none() || sampler.project != project {
+            // Without the samples of the last draw: clearing would empty them
+            // (the script's own, still in use).
+            bae_render::CompEvaluator::set_image_samples(&mut engine.anim, None);
+            engine.anim.clear_compiled();
+            sampler.project = project;
         }
         if let Some(effects) = self.0.effects.lock().unwrap().as_ref() {
             engine.renderer.sync_effects(effects);
@@ -288,7 +311,7 @@ impl Desktop {
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
         let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
         let samples = Arc::new(bae_anim::ImageSamples::new());
-        self.with_engine(|engine| {
+        self.with_engine(None, |engine| {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let mut rc = engine.anim.evaluate(stage, &comp, time)?;
@@ -653,11 +676,12 @@ impl bae_script::ScriptApplication for Desktop {
     fn render_samples(
         &self,
         stage: &Stage,
+        edits: usize,
         comp: &PrimPath,
         time: bae_model::Time,
         samples: &Arc<bae_anim::ImageSamples>,
     ) -> Result<()> {
-        self.with_engine(|engine| {
+        self.with_engine(Some((stage.revision(), edits)), |engine| {
             bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
             let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)?;
             engine.read_samples(stage, &rc, samples)?;
