@@ -165,6 +165,20 @@ impl Sublayer {
         Ok((layer, used))
     }
 
+    /// Encodes the document for export on a thread of its own and drops the
+    /// bytes: Loro keeps what it encoded, so the next save only writes. After
+    /// a big import the first export encodes every new operation (about 110 ms
+    /// for 1040 layers), later ones about 4 ms.
+    pub fn encode_ahead(&self) {
+        let doc = self.doc.clone();
+        // Without a thread the next save simply encodes it.
+        let _ = std::thread::Builder::new()
+            .name("bae-model-encode".into())
+            .spawn(move || {
+                let _ = doc.export(ExportMode::Snapshot);
+            });
+    }
+
     /// The mirror (every spec with its tree node) and the version it shows,
     /// for [`Sublayer::from_snapshot_with_mirror`].
     pub fn export_mirror(&self) -> Vec<u8> {

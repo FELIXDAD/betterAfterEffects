@@ -221,6 +221,16 @@ impl Project {
         open_inner(path.as_ref(), options, &mut chain)
     }
 
+    /// Encodes every sublayer for export in the background
+    /// ([`Sublayer::encode_ahead`]): call after a large change made in one go
+    /// (an After Effects project read in), so the first save does not wait
+    /// for it.
+    pub fn encode_ahead(&self) {
+        for layer in self.stage.sublayers() {
+            layer.encode_ahead();
+        }
+    }
+
     /// Save to the current location.
     pub fn save(&mut self) -> Result<(), ProjectError> {
         let loc = self.location.clone().ok_or(ProjectError::NoLocation)?;
