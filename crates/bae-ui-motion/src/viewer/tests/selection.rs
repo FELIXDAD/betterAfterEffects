@@ -751,3 +751,56 @@ fn double_clicks_go_deeper_and_direct_selection_picks_the_innermost_group() {
         [format!("{layer}#{left}")]
     );
 }
+
+/// AE: Shift-click adds shape groups; every selected group shows its box,
+/// and a drag moves or scales them all (each about its own anchor), one
+/// undo step.
+#[test]
+fn shift_click_selects_several_groups_that_transform_together() {
+    let mut h = H::new();
+    let r = h.draw(Tool::Rectangle, (200.0, 100.0), (300.0, 200.0));
+    h.apply(&r);
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    h.select(&[&layer]);
+    let r = h.draw(Tool::Rectangle, (350.0, 100.0), (450.0, 200.0));
+    h.apply(&r);
+    let (a, b) = {
+        let g = h.contents(&layer);
+        (g[0].clone(), g[1].clone())
+    };
+    h.select(&[&layer]);
+    h.session().lock().selected_groups.clear();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(250.0, 150.0, Modifiers::NONE);
+    h.click(250.0, 150.0, Modifiers::NONE);
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(400.0, 150.0, Modifiers::SHIFT);
+    let mut groups = h.viewer.select.groups.clone();
+    groups.sort();
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort();
+    assert_eq!(groups, both);
+    let pos = |h: &H, g: &PrimPath| vec2v(h.value(g, "transform:position"));
+    let (pa, pb) = (pos(&h, &a), pos(&h, &b));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let r = h.drag((250.0, 150.0), (260.0, 170.0), Modifiers::NONE);
+    assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+    h.apply(&r);
+    assert!(close(pos(&h, &a), [pa[0] + 10.0, pa[1] + 20.0]));
+    assert!(close(pos(&h, &b), [pb[0] + 10.0, pb[1] + 20.0]));
+    h.stage.undo(&h.author).unwrap();
+    assert!(close(pos(&h, &a), pa) && close(pos(&h, &b), pb));
+    // A's right edge handle: both groups scale by the same factor.
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = h.drag((300.0, 150.0), (350.0, 150.0), Modifiers::NONE);
+    h.apply(&r);
+    let scale = |h: &H, g: &PrimPath| vec2v(h.value(g, "transform:scale"));
+    let (sa, sb) = (scale(&h, &a), scale(&h, &b));
+    assert!(sa[0] > 100.0 && close(sa, sb), "{sa:?} {sb:?}");
+    assert!(close(pos(&h, &b), pb), "each about its own anchor");
+}

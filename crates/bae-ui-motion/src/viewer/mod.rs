@@ -1613,11 +1613,11 @@ impl Panel for CompositionViewer {
             _ => None,
         };
         apply_overrides(&mut comp, self.select.drag.as_ref().or(nudged));
-        // A shape group being dragged.
-        if let Some(d) = &self.select.group_drag
-            && let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer)
-        {
-            d.preview(l);
+        // Shape groups being dragged.
+        for d in &self.select.group_drags {
+            if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
+                d.preview(l);
+            }
         }
         // A mask or shape path being edited shows in the picture, not only as
         // its outline (#593).
@@ -1988,9 +1988,9 @@ impl Panel for CompositionViewer {
             // A selected shape group shows its own box and anchor instead.
             let group_shown = self
                 .select
-                .group
-                .as_ref()
-                .is_some_and(|g| g.as_str().starts_with(&format!("{}/", l.path)));
+                .groups
+                .iter()
+                .any(|g| g.as_str().starts_with(&format!("{}/", l.path)));
             // AE 26: no box line, eight solid 8 pt handles with a 1 pt
             // shadow to the lower right; none while points are edited.
             if let Some(q) = render::bounds_quad(l, &view, &outer)

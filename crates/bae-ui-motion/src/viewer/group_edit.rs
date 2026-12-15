@@ -326,6 +326,27 @@ impl GroupDrag {
         self.now != (self.position, self.scale, self.rotation)
     }
 
+    /// Follow `lead`, the group grabbed, as another selected group (AE
+    /// transforms them together): moved as far, scaled by the same factors
+    /// and turned by the same angle, each about its own anchor.
+    pub fn follow(&mut self, lead: &GroupDrag, p: DVec2, shift: bool) {
+        match lead.kind {
+            Kind::Move => self.update(p, shift),
+            Kind::Scale(_) => {
+                let ratio = |now: f64, was: f64| if was.abs() > 1e-9 { now / was } else { 1.0 };
+                let r = DVec2::new(
+                    ratio(lead.now.1.x, lead.scale.x),
+                    ratio(lead.now.1.y, lead.scale.y),
+                );
+                self.now = (self.position, self.scale * r, self.rotation);
+            }
+            Kind::Rotate => {
+                let turned = lead.now.2 - lead.rotation;
+                self.now = (self.position, self.scale, self.rotation + turned);
+            }
+        }
+    }
+
     /// Show the drag: the group's Transform in `layer`'s evaluated contents
     /// (copied on write: the evaluator shares static contents).
     pub fn preview(&self, layer: &mut EvaluatedLayer) {
