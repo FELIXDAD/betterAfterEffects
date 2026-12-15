@@ -45,7 +45,8 @@ fn previews_from_disk(ram: bool) {
     };
     let Some(gpu) = shared_context() else { return };
     let mut h = H::new();
-    // At 999 fps every frame renders slower than it lasts; with free reads it is stored.
+    // Free reads and every rendered frame counted as slow: each frame is
+    // stored, whatever the shared layer cache already holds.
     h.comp = path(
         &h.run(
             "comp.create",
@@ -103,7 +104,11 @@ fn previews_from_disk(ram: bool) {
             }
             assert!(
                 Instant::now() < deadline,
-                "disk viewer reopen={reopen}, ready={ready}, presented={presented}"
+                "disk viewer reopen={reopen}, ready={ready}, presented={presented}, stored={}, reads={}, enabled={}, slots={}",
+                cache.stored(),
+                cache.reads(),
+                cache.enabled(),
+                registry.snapshot().len()
             );
             std::thread::sleep(Duration::from_millis(5));
         }
