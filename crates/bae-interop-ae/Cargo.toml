@@ -10,6 +10,7 @@ publish.workspace = true
 
 # No GPU, window or platform dependencies: imports run headless (agents, CI).
 [dependencies]
+effectcraft-psd.workspace = true
 bae-model.workspace = true
 schemars.workspace = true
 serde.workspace = true

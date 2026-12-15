@@ -1,29 +1,99 @@
-//! Expressions evaluated in Rust without entering JavaScript: arithmetic on
-//! numbers, `time`, `value` and array literals, `Math.*`, `linear` / `ease` /
-//! `easeIn` / `easeOut`, `wiggle(freq, amp[, octaves[, ampMult]])` and the
-//! `loopIn` / `loopOut` family. The source is recognised once when the comp
-//! compiles; everything else (statements, other names) runs in QuickJS.
+//! Expressions evaluated in Rust without entering JavaScript. The source is
+//! compiled once when its comp compiles, for the JavaScript AE users write
+//! most (AE's 621 presets: 2 lines at the median, no functions or loops):
 //!
-//! The results equal the JavaScript prelude's: the same AE vector arithmetic
-//! (`$bm_sum` …), noise and seeds. An evaluation the fast path cannot finish
-//! exactly (a shape it does not handle) returns `None` and falls back to JS.
+//! - `var` declarations, assignments (`=`, `+=` …), `if` / `else`,
+//!   `switch`, blocks;
+//! - numbers, strings, `true` / `false`, array literals, indexing;
+//! - `+ - * / %` with AE's vector semantics, comparisons, `&&`, `||`, `!`,
+//!   `?:`;
+//! - `time`, `value`, `index`, `thisLayer`, `thisComp`, `thisProperty`, the
+//!   layer's transform shortcuts (`position` …), `thisComp.layer(…)`,
+//!   `.transform.…`, `effect(…)(…)`, `.value`, `.valueAtTime(t)`, a layer's
+//!   `inPoint` / `outPoint` / `startTime` / `width` / `height`, the
+//!   property's `numKeys` and `key(n)`, `.wiggle(…)` on a property,
+//!   `toComp` / `fromComp` and the other space conversions, shape layers'
+//!   `content(…)` items and their properties;
+//! - `Math.*`, `linear` / `ease` / `easeIn` / `easeOut`, `clamp`, `length`,
+//!   `add` / `sub` / `mul` / `div`, `degreesToRadians` / `radiansToDegrees`,
+//!   `random` / `gaussRandom` / `seedRandom`, and `wiggle` and the
+//!   `loopIn` / `loopOut` family on the property itself;
+//! - text: strings and concatenation, numbers as JavaScript writes them,
+//!   `toFixed`, `toString`, `String(…)`, `length` and the common string
+//!   methods (UTF-16 indices), `text.sourceText` of any layer, results on
+//!   Source Text, `text.animator(…)` with its `property` and
+//!   `selector(…)` groups; in Expression Selectors `textIndex`, `textTotal`
+//!   and `selectorValue`.
+//!
+//! Only syntax both of AE's expression engines read (ES3: no `let`, arrow
+//! functions, templates …) compiles, so a legacy ExtendScript project gets
+//! the same results. The results equal the JavaScript prelude's (the same
+//! vector arithmetic, noise and seeds); anything else, and any evaluation
+//! that would end in an error or depends on JavaScript's conversions (a
+//! string and a number, an object compared), returns `None` and runs in
+//! QuickJS, which reports it as before.
 
-/// A compiled fast expression.
+use std::sync::Arc;
+
+use bae_model::PrimPath;
+use smallvec::{SmallVec, smallvec};
+
+/// A number's or vector's components (AE vectors have up to four).
+pub(crate) type Nums = SmallVec<[f64; 4]>;
+
+/// A compiled expression.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Fast(Node);
+pub(crate) struct Fast {
+    stmts: Vec<Stmt>,
+    slots: usize,
+    /// Reads anything but its own property (other layers, effects, the
+    /// layer's transform): evaluated on the expression stack, like JS.
+    reads_others: bool,
+}
 
 #[derive(Clone, Debug, PartialEq)]
-enum Node {
+enum Stmt {
+    /// `var a = …, b;` (no completion value).
+    Var(Vec<(usize, Option<Expr>)>),
+    /// The script's value is the last expression statement executed.
+    Expr(Expr),
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    Block(Vec<Stmt>),
+    /// The cases' tests (`None`: `default`) and statements.
+    Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
+    Break,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Expr {
     Num(f64),
-    Str(String),
+    Str(Arc<str>),
+    Bool(bool),
+    Local(usize),
+    Assign(usize, Box<Expr>),
     Time,
     Value,
-    Arr(Vec<Node>),
-    Neg(Box<Node>),
-    Bin(Op, Box<Node>, Box<Node>),
-    Call(Fun, Vec<Node>),
-    /// `value[0]`, `[a, b][1]`.
-    Index(Box<Node>, Box<Node>),
+    ThisLayer,
+    ThisComp,
+    ThisProperty,
+    /// An Expression Selector's `textIndex`, `textTotal`, `selectorValue`.
+    TextIndex,
+    TextTotal,
+    SelectorValue,
+    Arr(Vec<Expr>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    Bin(Op, Box<Expr>, Box<Expr>),
+    Cmp(Cmp, Box<Expr>, Box<Expr>),
+    /// `&&` (true) or `||`.
+    Logic(bool, Box<Expr>, Box<Expr>),
+    Cond(Box<Expr>, Box<Expr>, Box<Expr>),
+    Call(Fun, Vec<Expr>),
+    Member(Box<Expr>, Member),
+    Method(Box<Expr>, Method, Vec<Expr>),
+    /// Calling a value: an effect with a parameter's name or index.
+    Invoke(Box<Expr>, Vec<Expr>),
+    Index(Box<Expr>, Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +103,18 @@ enum Op {
     Mul,
     Div,
     Rem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cmp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+    StrictEq,
+    StrictNe,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,6 +129,18 @@ enum Fun {
     Math(MathFn),
     DegToRad,
     RadToDeg,
+    Clamp,
+    Length,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Random,
+    GaussRandom,
+    SeedRandom,
+    Noise,
+    /// `String(x)`.
+    Str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,52 +164,553 @@ enum MathFn {
     Max,
 }
 
-/// A value while evaluating: a number or an array (AE vectors).
+/// Members the compiled path reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Member {
+    Transform,
+    /// A property by its expression name (`position`, `size`, `copies` …),
+    /// resolved by what it is read from.
+    Named(&'static str),
+    Value,
+    Index,
+    Name,
+    Width,
+    Height,
+    Duration,
+    FrameDuration,
+    NumLayers,
+    InPoint,
+    OutPoint,
+    StartTime,
+    NumKeys,
+    /// A keyframe's time.
+    Time,
+    PixelAspect,
+    /// A layer's `text` group, its `sourceText`.
+    Text,
+    SourceText,
+    /// A string's or array's `length`.
+    Length,
+    /// A text animator's `property` group, a Range Selector's `advanced`.
+    Property,
+    Advanced,
+    PropertyIndex,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Method {
+    Effect,
+    Layer,
+    ValueAtTime,
+    Key,
+    Content,
+    Wiggle,
+    /// The space conversion `__h.xform` numbers (0 toComp … 8
+    /// fromCompToSurface).
+    Xform(u8),
+    /// A number's or string's method.
+    Str(StrFn),
+    Animator,
+    Selector,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StrFn {
+    ToFixed,
+    ToString,
+    CharAt,
+    Substr,
+    Substring,
+    Slice,
+    IndexOf,
+    ToUpperCase,
+    ToLowerCase,
+}
+
+fn str_fn(name: &str) -> Option<StrFn> {
+    Some(match name {
+        "toFixed" => StrFn::ToFixed,
+        "toString" => StrFn::ToString,
+        "charAt" => StrFn::CharAt,
+        "substr" => StrFn::Substr,
+        "substring" => StrFn::Substring,
+        "slice" => StrFn::Slice,
+        "indexOf" => StrFn::IndexOf,
+        "toUpperCase" => StrFn::ToUpperCase,
+        "toLowerCase" => StrFn::ToLowerCase,
+        _ => return None,
+    })
+}
+
+/// The space conversions by name and `__h.xform`'s number.
+const XFORMS: &[(&str, u8)] = &[
+    ("toComp", 0),
+    ("fromComp", 1),
+    ("toCompVec", 2),
+    ("fromCompVec", 3),
+    ("toWorld", 4),
+    ("fromWorld", 5),
+    ("toWorldVec", 6),
+    ("fromWorldVec", 7),
+    ("fromCompToSurface", 8),
+];
+
+/// A layer's transform properties by their expression names (the prelude's
+/// `__TRANSFORM`, without the 3D-only and separated ones).
+const TRANSFORM: &[(&str, &str)] = &[
+    ("anchorPoint", "transform:anchor_point"),
+    ("position", "transform:position"),
+    ("scale", "transform:scale"),
+    ("rotation", "transform:rotation"),
+    ("zRotation", "transform:rotation"),
+    ("opacity", "transform:opacity"),
+];
+
+/// A shape group's transform (the prelude's `__ShapeItem.transform`).
+const SHAPE_TRANSFORM: &[(&str, &str)] = &[
+    ("anchorPoint", "transform:anchor_point"),
+    ("position", "transform:position"),
+    ("scale", "transform:scale"),
+    ("skew", "transform:skew"),
+    ("skewAxis", "transform:skew_axis"),
+    ("rotation", "transform:rotation"),
+    ("opacity", "transform:opacity"),
+];
+
+type Names = &'static [(&'static str, &'static str)];
+
+/// Shape items' properties by item type (the prelude's `__SHAPE_PROPS`).
+const SHAPE_PROPS: &[(&str, Names)] = &[
+    (
+        "Rect",
+        &[
+            ("size", "size"),
+            ("position", "position"),
+            ("roundness", "roundness"),
+        ],
+    ),
+    ("Ellipse", &[("size", "size"), ("position", "position")]),
+    (
+        "Star",
+        &[
+            ("points", "points"),
+            ("position", "position"),
+            ("rotation", "rotation"),
+            ("innerRadius", "inner_radius"),
+            ("outerRadius", "outer_radius"),
+            ("innerRoundness", "inner_roundness"),
+            ("outerRoundness", "outer_roundness"),
+        ],
+    ),
+    ("Path", &[("path", "path")]),
+    ("Fill", &[("color", "color"), ("opacity", "opacity")]),
+    (
+        "Stroke",
+        &[
+            ("color", "color"),
+            ("opacity", "opacity"),
+            ("strokeWidth", "width"),
+            ("miterLimit", "miter_limit"),
+        ],
+    ),
+    (
+        "GradientFill",
+        &[
+            ("startPoint", "start_point"),
+            ("endPoint", "end_point"),
+            ("highlightLength", "highlight_length"),
+            ("highlightAngle", "highlight_angle"),
+            ("opacity", "opacity"),
+        ],
+    ),
+    (
+        "GradientStroke",
+        &[
+            ("startPoint", "start_point"),
+            ("endPoint", "end_point"),
+            ("highlightLength", "highlight_length"),
+            ("highlightAngle", "highlight_angle"),
+            ("opacity", "opacity"),
+            ("strokeWidth", "width"),
+            ("miterLimit", "miter_limit"),
+        ],
+    ),
+];
+
+/// Shape operators' properties by operator (`__OPERATOR_PROPS`).
+const OPERATOR_PROPS: &[(&str, Names)] = &[
+    (
+        "trim",
+        &[
+            ("start", "trim:start"),
+            ("end", "trim:end"),
+            ("offset", "trim:offset"),
+        ],
+    ),
+    (
+        "repeater",
+        &[("copies", "repeater:copies"), ("offset", "repeater:offset")],
+    ),
+];
+
+/// A text animator's properties by expression name (the prelude's
+/// `__ANIMATOR_PROPS`).
+const ANIMATOR_PROPS: Names = &[
+    ("anchorPoint", "animator:anchor_point"),
+    ("position", "animator:position"),
+    ("scale", "animator:scale"),
+    ("skew", "animator:skew"),
+    ("skewAxis", "animator:skew_axis"),
+    ("xRotation", "animator:rotation_x"),
+    ("yRotation", "animator:rotation_y"),
+    ("rotation", "animator:rotation"),
+    ("zRotation", "animator:rotation"),
+    ("opacity", "animator:opacity"),
+    ("fillColor", "animator:fill_color"),
+    ("fillHue", "animator:fill_hue"),
+    ("fillSaturation", "animator:fill_saturation"),
+    ("fillBrightness", "animator:fill_brightness"),
+    ("fillOpacity", "animator:fill_opacity"),
+    ("strokeColor", "animator:stroke_color"),
+    ("strokeHue", "animator:stroke_hue"),
+    ("strokeSaturation", "animator:stroke_saturation"),
+    ("strokeBrightness", "animator:stroke_brightness"),
+    ("strokeOpacity", "animator:stroke_opacity"),
+    ("strokeWidth", "animator:stroke_width"),
+    ("trackingAmount", "animator:tracking"),
+    ("lineAnchor", "animator:line_anchor"),
+    ("lineSpacing", "animator:line_spacing"),
+    ("characterValue", "animator:character_value"),
+    ("characterOffset", "animator:character_offset"),
+    ("blur", "animator:blur"),
+];
+
+/// Text selectors' properties by kind (`__SELECTOR_PROPS`).
+const SELECTOR_PROPS: &[(&str, Names)] = &[
+    (
+        "range",
+        &[("start", "start"), ("end", "end"), ("offset", "offset")],
+    ),
+    (
+        "wiggly",
+        &[
+            ("mode", "mode"),
+            ("maxAmount", "max_amount"),
+            ("minAmount", "min_amount"),
+            ("basedOn", "based_on"),
+            ("wigglesSecond", "wiggles_per_second"),
+            ("correlation", "correlation"),
+            ("temporalPhase", "temporal_phase"),
+            ("spatialPhase", "spatial_phase"),
+            ("lockDimensions", "lock_dimensions"),
+            ("randomSeed", "random_seed"),
+        ],
+    ),
+    (
+        "expression",
+        &[("basedOn", "based_on"), ("amount", "expression_amount")],
+    ),
+];
+
+/// A Range Selector's Advanced group (`__ADVANCED_PROPS`).
+const ADVANCED_PROPS: Names = &[
+    ("units", "units"),
+    ("basedOn", "based_on"),
+    ("mode", "mode"),
+    ("amount", "amount"),
+    ("shape", "shape"),
+    ("smoothness", "smoothness"),
+    ("easeHigh", "ease_high"),
+    ("easeLow", "ease_low"),
+    ("randomizeOrder", "randomize_order"),
+    ("randomSeed", "random_seed"),
+];
+
+fn lookup(names: Names, name: &str) -> Option<&'static str> {
+    names.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
+}
+
+/// The static spelling of a property name any table knows.
+fn named(name: &str) -> Option<&'static str> {
+    TRANSFORM
+        .iter()
+        .chain(SHAPE_TRANSFORM)
+        .chain(SHAPE_PROPS.iter().flat_map(|(_, n)| n.iter()))
+        .chain(OPERATOR_PROPS.iter().flat_map(|(_, n)| n.iter()))
+        .chain(ANIMATOR_PROPS)
+        .chain(SELECTOR_PROPS.iter().flat_map(|(_, n)| n.iter()))
+        .chain(ADVANCED_PROPS)
+        .find(|(n, _)| *n == name)
+        .map(|(n, _)| *n)
+}
+
+/// A property of a layer, of one of its effects or of a shape item.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PropRef {
+    pub comp: usize,
+    pub layer: usize,
+    /// `None`: the layer itself.
+    pub prim: Option<PrimPath>,
+    pub attr: Attr,
+}
+
+/// An attribute name: one of the tables', or an effect parameter's.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Attr {
+    Static(&'static str),
+    Shared(Arc<str>),
+}
+
+impl Attr {
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Attr::Static(s) => s,
+            Attr::Shared(s) => s,
+        }
+    }
+}
+
+impl PropRef {
+    /// The prim as the host functions take it (empty: the layer).
+    pub(crate) fn prim_str(&self) -> &str {
+        self.prim.as_ref().map_or("", PrimPath::as_str)
+    }
+}
+
+/// A layer or effect parameter named or numbered (1-based) in the source.
+pub(crate) enum Which<'a> {
+    Name(&'a str),
+    Index(usize),
+}
+
+/// A comp's facts expressions read (`thisComp.width` …).
+pub(crate) struct CompFacts {
+    pub width: f64,
+    pub height: f64,
+    pub duration: f64,
+    pub frame_duration: f64,
+    pub num_layers: usize,
+    pub pixel_aspect: f64,
+}
+
+/// A shape layer's content item (`content("Group 1")`).
+#[derive(Debug, PartialEq)]
+pub(crate) struct ShapeItem {
+    pub path: PrimPath,
+    /// `ShapeGroup`, `Rect` … or `ShapeOperator`.
+    pub kind: String,
+    /// A shape operator's kind (`trim`, `repeater` …).
+    pub operator: String,
+    pub name: Arc<str>,
+}
+
+/// A layer's facts expressions read (`inPoint` …; no size: a camera or light).
+pub(crate) struct LayerFacts {
+    pub in_point: f64,
+    pub out_point: f64,
+    pub start_time: f64,
+    pub size: Option<[f64; 2]>,
+}
+
+/// A value while evaluating.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum V {
     N(f64),
-    A(Vec<f64>),
-    S(String),
+    B(bool),
+    A(Nums),
+    S(Arc<str>),
+    Undef,
+    Layer(usize, usize),
+    Comp(usize),
+    Transform(usize, usize),
+    Prop(PropRef),
+    /// The expression's own property (`thisProperty`).
+    Own,
+    /// An effect of a layer: its prim path and whether it is a Layer Control.
+    Effect(usize, usize, PrimPath, bool),
+    /// A keyframe of the property: time, value and 1-based index.
+    Key(f64, Nums, usize),
+    Shape(usize, usize, Arc<ShapeItem>),
+    /// A shape group's transform (its group's path).
+    ShapeTransform(usize, usize, PrimPath),
+    /// A layer's `text` group.
+    TextGroup(usize, usize),
+    /// A text animator, its `property` group.
+    Animator(usize, usize, Arc<TextItem>),
+    AnimatorProps(usize, usize, Arc<TextItem>),
+    /// A text selector, a Range Selector's `advanced` group.
+    Selector(usize, usize, Arc<TextItem>),
+    Advanced(usize, usize, Arc<TextItem>),
 }
 
-/// What an expression reads from its property and layer.
+/// A text animator or selector.
+#[derive(Debug, PartialEq)]
+pub(crate) struct TextItem {
+    pub path: PrimPath,
+    pub name: Arc<str>,
+    pub index: usize,
+    /// An animator's properties (the ones added to it); a selector's kind
+    /// (`range`, `wiggly`, `expression`).
+    pub attrs: Vec<String>,
+    pub kind: String,
+}
+
+/// An expression's result as JavaScript ends it (`__val` of the wrapper).
+pub(crate) enum Out {
+    Nums(Nums),
+    Bool(bool),
+    Str(Arc<str>),
+}
+
+/// What an expression reads, exactly as the JS host functions give it.
 pub(crate) trait Env {
     /// `time` (comp seconds).
     fn now(&self) -> f64;
     fn bounds(&self) -> (f64, f64);
     /// The pre-expression value at comp time `t` (seconds), as JS sees it.
-    fn pre(&self, t: f64) -> Vec<f64>;
+    fn pre(&self, t: f64) -> Nums;
     /// Keyframes: comp time (seconds) and value, in order.
-    fn keys(&self) -> Vec<(f64, Vec<f64>)>;
+    fn keys(&self) -> Vec<(f64, Nums)>;
     /// Pre-expression velocity at `t` (AE's forward difference).
-    fn pre_velocity(&self, t: f64) -> Vec<f64>;
+    fn pre_velocity(&self, t: f64) -> Nums;
     /// The property's random seed (`wiggle`).
     fn seed(&self) -> u32;
+    /// The expression's comp and layer.
+    fn here(&self) -> (usize, usize);
+    fn layer_index(&self, comp: usize, which: Which<'_>) -> Option<usize>;
+    fn layer_name(&self, comp: usize, layer: usize) -> Option<Arc<str>>;
+    fn layer_facts(&self, comp: usize, layer: usize) -> Option<LayerFacts>;
+    fn comp_facts(&self, comp: usize) -> Option<CompFacts>;
+    /// An effect's path and whether it is a Layer Control.
+    fn effect(&self, comp: usize, layer: usize, which: Which<'_>) -> Option<(PrimPath, bool)>;
+    /// A parameter's attribute.
+    fn param(&self, comp: usize, layer: usize, effect: &PrimPath, which: Which<'_>)
+    -> Option<Attr>;
+    /// A property's value (after its expression) at comp time `t`, and
+    /// whether it is the same at every time; `None` when JS would throw.
+    fn prop(&self, p: &PropRef, t: f64) -> Option<(Nums, bool)>;
+    /// The expression's own property has keyframes.
+    fn own_animated(&self) -> bool;
+    /// The own property's text before its expression at `t`, when it is
+    /// Source Text.
+    fn pre_text(&self, t: f64) -> Option<String>;
+    /// A Source Text property's text (after its expression) at `t`, and
+    /// whether it is the same at every time.
+    fn text(&self, p: &PropRef, t: f64) -> Option<(String, bool)>;
+    /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
+    fn selector(&self) -> Option<(f64, f64, [f64; 3])>;
+    /// A text layer's animator by name or index.
+    fn animator(&self, comp: usize, layer: usize, which: Which<'_>) -> Option<TextItem>;
+    /// An animator's selector by name or index.
+    fn selector_of(
+        &self,
+        comp: usize,
+        layer: usize,
+        animator: &PrimPath,
+        which: Which<'_>,
+    ) -> Option<TextItem>;
+    /// The seed `random` starts from (a selector's is per text unit).
+    fn rng_seed(&self) -> u32 {
+        self.seed()
+    }
+    /// A property's random seed (`wiggle` of another property).
+    fn seed_of(&self, p: &PropRef) -> u32;
+    /// An item of the layer's Contents (`parent` empty) or of a group's.
+    fn content(
+        &self,
+        comp: usize,
+        layer: usize,
+        parent: Option<&PrimPath>,
+        which: Which<'_>,
+    ) -> Option<ShapeItem>;
+    /// `__h.xform`: point `p` through conversion `kind` at comp time `t`.
+    fn xform(&self, comp: usize, layer: usize, t: f64, kind: u8, p: &[f64]) -> Option<Nums>;
 }
 
 impl Fast {
     pub(crate) fn compile(source: &str) -> Option<Fast> {
         let tokens = lex(source)?;
-        let mut p = Parser { t: &tokens, i: 0 };
-        let node = p.expr()?;
-        while p.peek() == Some(&Tok::Semi) {
-            p.i += 1;
+        let mut p = Parser {
+            t: &tokens,
+            i: 0,
+            switches: 0,
+        };
+        let mut stmts = Vec::new();
+        while p.i < tokens.len() {
+            stmts.push(p.stmt()?);
         }
-        (p.i == tokens.len()).then_some(Fast(node))
+        let mut r = Resolver::default();
+        for s in &stmts {
+            r.declare(s);
+        }
+        if r.names.iter().any(|n| reserved(n)) {
+            return None;
+        }
+        let stmts = stmts
+            .into_iter()
+            .map(|s| r.stmt(s))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Fast {
+            stmts,
+            slots: r.names.len(),
+            reads_others: r.reads_others,
+        })
     }
 
-    /// The result's components, or `None` when JS has to evaluate it.
-    pub(crate) fn eval(&self, env: &dyn Env) -> Option<Vec<f64>> {
-        match eval(&self.0, env)? {
-            V::N(n) => Some(vec![n]),
-            V::A(a) => Some(a),
-            V::S(_) => None,
-        }
+    pub(crate) fn reads_others(&self) -> bool {
+        self.reads_others
+    }
+
+    /// The result's components, and whether it is the same at every time
+    /// (it read nothing changing with time); `None` when JS has to evaluate
+    /// it.
+    pub(crate) fn eval(&self, env: &dyn Env) -> Option<(Out, bool)> {
+        let mut run = Run {
+            env,
+            locals: smallvec![V::Undef; self.slots],
+            completion: V::Undef,
+            steady: std::cell::Cell::new(true),
+            rng: Rng {
+                base: env.rng_seed(),
+                ..Rng::default()
+            },
+        };
+        run.block(&self.stmts)?;
+        // `__val(r)` of the wrapper, then the JS result's numbers.
+        let result = std::mem::replace(&mut run.completion, V::Undef);
+        let out = match run.val(result)? {
+            V::N(n) => Out::Nums(smallvec![n]),
+            V::B(b) => Out::Bool(b),
+            V::A(a) => Out::Nums(a),
+            V::S(s) => Out::Str(s),
+            _ => return None,
+        };
+        Some((out, run.steady.get()))
     }
 }
 
+/// Names the compiler gives meanings: a script declaring or assigning one
+/// (shadowing `position` …) runs in JS.
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "time"
+            | "value"
+            | "thisLayer"
+            | "thisComp"
+            | "thisProperty"
+            | "Math"
+            | "true"
+            | "false"
+            | "textIndex"
+            | "textTotal"
+            | "selectorValue"
+    ) || function(name).is_some()
+        || super::is_ae_name(name)
+}
+
 // ---------------------------------------------------------------------------
-// Lexer and parser
+// Lexer
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,19 +718,52 @@ enum Tok {
     Num(f64),
     Str(String),
     Ident(String),
-    Punct(char),
-    Semi,
+    P(&'static str),
 }
 
-fn lex(src: &str) -> Option<Vec<Tok>> {
+#[derive(Clone, Debug, PartialEq)]
+struct Token {
+    tok: Tok,
+    /// A line break precedes it (automatic semicolon insertion).
+    nl: bool,
+}
+
+const PUNCT: &[&str] = &[
+    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "(", ")", "[", "]",
+    "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "=",
+];
+
+fn lex(src: &str) -> Option<Vec<Token>> {
     let b = src.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
+    let mut nl = false;
     while i < b.len() {
-        let c = b[i] as char;
+        let c = b[i];
+        if c == b'\n' || c == b'\r' {
+            nl = true;
+            i += 1;
+            continue;
+        }
         if c.is_ascii_whitespace() {
             i += 1;
-        } else if c.is_ascii_digit() || (c == '.' && b.get(i + 1).is_some_and(u8::is_ascii_digit)) {
+            continue;
+        }
+        if c == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' && b[i] != b'\r' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == b'/' && b.get(i + 1) == Some(&b'*') {
+            let end = src[i + 2..].find("*/")? + i + 2;
+            nl |= src[i..end].contains(['\n', '\r']);
+            i = end + 2;
+            continue;
+        }
+        let tok = if c.is_ascii_digit()
+            || (c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit))
+        {
             let start = i;
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
                 i += 1;
@@ -149,154 +777,728 @@ fn lex(src: &str) -> Option<Vec<Tok>> {
                     i += 1;
                 }
             }
-            out.push(Tok::Num(src[start..i].parse().ok()?));
-        } else if c.is_ascii_alphabetic() || c == '_' || c == '$' {
+            // `0x10`, `5px` …
+            if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
+                return None;
+            }
+            Tok::Num(src[start..i].parse().ok()?)
+        } else if c.is_ascii_alphabetic() || c == b'_' || c == b'$' {
             let start = i;
-            while i < b.len()
-                && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'.' || b[i] == b'$')
-            {
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
                 i += 1;
             }
-            out.push(Tok::Ident(src[start..i].to_owned()));
-        } else if c == '"' || c == '\'' {
-            let end = src[i + 1..].find(c)? + i + 1;
-            let s = &src[i + 1..end];
-            if s.contains('\\') {
-                return None;
+            Tok::Ident(src[start..i].to_owned())
+        } else if c == b'"' || c == b'\'' {
+            let mut s = String::new();
+            let mut chars = src[i + 1..].char_indices();
+            loop {
+                let (k, ch) = chars.next()?;
+                match ch {
+                    '\\' => {
+                        let (_, e) = chars.next()?;
+                        s.push(match e {
+                            'n' => '\n',
+                            't' => '\t',
+                            'r' => '\r',
+                            '\\' | '\'' | '"' => e,
+                            _ => return None,
+                        });
+                    }
+                    '\n' | '\r' => return None,
+                    ch if ch as u32 == u32::from(c) => {
+                        i += 1 + k + 1;
+                        break;
+                    }
+                    ch => s.push(ch),
+                }
             }
-            out.push(Tok::Str(s.to_owned()));
-            i = end + 1;
-        } else if "()[],+-*/%".contains(c) {
-            // Comments and anything else are left to JS.
-            if c == '/' && matches!(b.get(i + 1), Some(b'/' | b'*')) {
-                return None;
-            }
-            out.push(Tok::Punct(c));
-            i += 1;
-        } else if c == ';' {
-            out.push(Tok::Semi);
-            i += 1;
+            Tok::Str(s)
         } else {
-            return None;
-        }
+            let p = PUNCT.iter().find(|p| src[i..].starts_with(**p))?;
+            i += p.len();
+            Tok::P(p)
+        };
+        out.push(Token { tok, nl });
+        nl = false;
     }
     Some(out)
 }
 
+// ---------------------------------------------------------------------------
+// Parser (names unresolved)
+// ---------------------------------------------------------------------------
+
+/// Source syntax before names resolve.
+#[derive(Clone, Debug)]
+enum S {
+    Var(Vec<(String, Option<E>)>),
+    Expr(E),
+    If(E, Vec<S>, Vec<S>),
+    Block(Vec<S>),
+    Switch(E, Vec<(Option<E>, Vec<S>)>),
+    Break,
+}
+
+#[derive(Clone, Debug)]
+enum E {
+    Num(f64),
+    Str(String),
+    Bool(bool),
+    Ident(String),
+    /// `name = e` (compound assignments become `name = name op e`).
+    Assign(String, Box<E>),
+    Arr(Vec<E>),
+    Neg(Box<E>),
+    Not(Box<E>),
+    Bin(Op, Box<E>, Box<E>),
+    Cmp(Cmp, Box<E>, Box<E>),
+    Logic(bool, Box<E>, Box<E>),
+    Cond(Box<E>, Box<E>, Box<E>),
+    Member(Box<E>, String),
+    Call(Box<E>, Vec<E>),
+    Index(Box<E>, Box<E>),
+}
+
 struct Parser<'a> {
-    t: &'a [Tok],
+    t: &'a [Token],
     i: usize,
+    /// `switch` statements around (`break` leaves the innermost).
+    switches: usize,
 }
 
 impl Parser<'_> {
     fn peek(&self) -> Option<&Tok> {
-        self.t.get(self.i)
+        self.t.get(self.i).map(|t| &t.tok)
     }
 
-    fn eat(&mut self, c: char) -> bool {
-        if self.peek() == Some(&Tok::Punct(c)) {
+    fn is(&self, p: &str) -> bool {
+        matches!(self.peek(), Some(Tok::P(q)) if *q == p)
+    }
+
+    fn eat(&mut self, p: &str) -> bool {
+        let yes = self.is(p);
+        if yes {
             self.i += 1;
-            true
-        } else {
-            false
+        }
+        yes
+    }
+
+    fn expect(&mut self, p: &str) -> Option<()> {
+        self.eat(p).then_some(())
+    }
+
+    fn keyword(&self, k: &str) -> bool {
+        matches!(self.peek(), Some(Tok::Ident(w)) if w == k)
+    }
+
+    /// The end of a statement: `;`, or before `}`, the end or a line break.
+    fn end(&mut self) -> Option<()> {
+        if self.eat(";") || self.is("}") || self.i == self.t.len() || self.t[self.i].nl {
+            return Some(());
+        }
+        None
+    }
+
+    fn stmt(&mut self) -> Option<S> {
+        if self.eat(";") {
+            return Some(S::Block(Vec::new()));
+        }
+        if self.eat("{") {
+            return Some(S::Block(self.block()?));
+        }
+        if self.keyword("var") {
+            self.i += 1;
+            let mut decls = Vec::new();
+            loop {
+                let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                    return None;
+                };
+                self.i += 1;
+                let init = if self.eat("=") {
+                    Some(self.assign()?)
+                } else {
+                    None
+                };
+                decls.push((name, init));
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.end()?;
+            return Some(S::Var(decls));
+        }
+        if self.keyword("switch") {
+            self.i += 1;
+            self.expect("(")?;
+            let d = self.expr()?;
+            self.expect(")")?;
+            self.expect("{")?;
+            self.switches += 1;
+            let mut cases = Vec::new();
+            while !self.eat("}") {
+                let test = if self.keyword("case") {
+                    self.i += 1;
+                    Some(self.expr()?)
+                } else if self.keyword("default") {
+                    self.i += 1;
+                    None
+                } else {
+                    return None;
+                };
+                self.expect(":")?;
+                let mut body = Vec::new();
+                while !self.keyword("case") && !self.keyword("default") && !self.is("}") {
+                    body.push(self.stmt()?);
+                }
+                cases.push((test, body));
+            }
+            self.switches -= 1;
+            return Some(S::Switch(d, cases));
+        }
+        if self.keyword("break") {
+            self.i += 1;
+            if self.switches == 0 {
+                return None;
+            }
+            self.end()?;
+            return Some(S::Break);
+        }
+        if self.keyword("if") {
+            self.i += 1;
+            self.expect("(")?;
+            let cond = self.expr()?;
+            self.expect(")")?;
+            let then = self.branch()?;
+            let other = if self.keyword("else") {
+                self.i += 1;
+                self.branch()?
+            } else {
+                Vec::new()
+            };
+            return Some(S::If(cond, then, other));
+        }
+        if let Some(Tok::Ident(w)) = self.peek()
+            && is_keyword(w)
+        {
+            return None;
+        }
+        let e = self.expr()?;
+        self.end()?;
+        Some(S::Expr(e))
+    }
+
+    fn branch(&mut self) -> Option<Vec<S>> {
+        Some(vec![self.stmt()?])
+    }
+
+    fn block(&mut self) -> Option<Vec<S>> {
+        let mut out = Vec::new();
+        while !self.eat("}") {
+            out.push(self.stmt()?);
+        }
+        Some(out)
+    }
+
+    /// An expression without the comma operator.
+    fn expr(&mut self) -> Option<E> {
+        self.assign()
+    }
+
+    fn assign(&mut self) -> Option<E> {
+        let lhs = self.cond()?;
+        let op = match self.peek() {
+            Some(Tok::P("=")) => None,
+            Some(Tok::P("+=")) => Some(Op::Add),
+            Some(Tok::P("-=")) => Some(Op::Sub),
+            Some(Tok::P("*=")) => Some(Op::Mul),
+            Some(Tok::P("/=")) => Some(Op::Div),
+            _ => return Some(lhs),
+        };
+        let E::Ident(name) = lhs else {
+            return None;
+        };
+        self.i += 1;
+        let rhs = self.assign()?;
+        let rhs = match op {
+            None => rhs,
+            Some(op) => E::Bin(op, Box::new(E::Ident(name.clone())), Box::new(rhs)),
+        };
+        Some(E::Assign(name, Box::new(rhs)))
+    }
+
+    fn cond(&mut self) -> Option<E> {
+        let c = self.or()?;
+        if !self.eat("?") {
+            return Some(c);
+        }
+        let a = self.assign()?;
+        self.expect(":")?;
+        let b = self.assign()?;
+        Some(E::Cond(Box::new(c), Box::new(a), Box::new(b)))
+    }
+
+    fn or(&mut self) -> Option<E> {
+        let mut lhs = self.and()?;
+        while self.eat("||") {
+            lhs = E::Logic(false, Box::new(lhs), Box::new(self.and()?));
+        }
+        Some(lhs)
+    }
+
+    fn and(&mut self) -> Option<E> {
+        let mut lhs = self.equality()?;
+        while self.eat("&&") {
+            lhs = E::Logic(true, Box::new(lhs), Box::new(self.equality()?));
+        }
+        Some(lhs)
+    }
+
+    fn equality(&mut self) -> Option<E> {
+        let mut lhs = self.relational()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::P("==")) => Cmp::Eq,
+                Some(Tok::P("!=")) => Cmp::Ne,
+                Some(Tok::P("===")) => Cmp::StrictEq,
+                Some(Tok::P("!==")) => Cmp::StrictNe,
+                _ => return Some(lhs),
+            };
+            self.i += 1;
+            lhs = E::Cmp(op, Box::new(lhs), Box::new(self.relational()?));
         }
     }
 
-    fn expr(&mut self) -> Option<Node> {
+    fn relational(&mut self) -> Option<E> {
+        let mut lhs = self.additive()?;
+        loop {
+            let op = match self.peek() {
+                Some(Tok::P("<")) => Cmp::Lt,
+                Some(Tok::P("<=")) => Cmp::Le,
+                Some(Tok::P(">")) => Cmp::Gt,
+                Some(Tok::P(">=")) => Cmp::Ge,
+                _ => return Some(lhs),
+            };
+            self.i += 1;
+            lhs = E::Cmp(op, Box::new(lhs), Box::new(self.additive()?));
+        }
+    }
+
+    fn additive(&mut self) -> Option<E> {
         let mut lhs = self.term()?;
         loop {
-            let op = if self.eat('+') {
+            let op = if self.eat("+") {
                 Op::Add
-            } else if self.eat('-') {
+            } else if self.eat("-") {
                 Op::Sub
             } else {
                 return Some(lhs);
             };
-            lhs = Node::Bin(op, Box::new(lhs), Box::new(self.term()?));
+            lhs = E::Bin(op, Box::new(lhs), Box::new(self.term()?));
         }
     }
 
-    fn term(&mut self) -> Option<Node> {
+    fn term(&mut self) -> Option<E> {
         let mut lhs = self.unary()?;
         loop {
-            let op = if self.eat('*') {
+            let op = if self.eat("*") {
                 Op::Mul
-            } else if self.eat('/') {
+            } else if self.eat("/") {
                 Op::Div
-            } else if self.eat('%') {
+            } else if self.eat("%") {
                 Op::Rem
             } else {
                 return Some(lhs);
             };
-            lhs = Node::Bin(op, Box::new(lhs), Box::new(self.unary()?));
+            lhs = E::Bin(op, Box::new(lhs), Box::new(self.unary()?));
         }
     }
 
-    fn unary(&mut self) -> Option<Node> {
-        if self.eat('-') {
-            return Some(Node::Neg(Box::new(self.unary()?)));
+    fn unary(&mut self) -> Option<E> {
+        if self.eat("-") {
+            return Some(E::Neg(Box::new(self.unary()?)));
         }
-        if self.eat('+') {
-            return self.unary();
+        if self.eat("+") {
+            // `+x` converts to a number; only numbers stay as they are.
+            return match self.unary()? {
+                e @ E::Num(_) => Some(e),
+                _ => None,
+            };
         }
-        let mut node = self.primary()?;
-        while self.eat('[') {
-            let index = self.expr()?;
-            if !self.eat(']') {
-                return None;
+        if self.eat("!") {
+            return Some(E::Not(Box::new(self.unary()?)));
+        }
+        self.postfix()
+    }
+
+    fn postfix(&mut self) -> Option<E> {
+        let mut e = self.primary()?;
+        loop {
+            if self.eat(".") {
+                let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                    return None;
+                };
+                self.i += 1;
+                e = E::Member(Box::new(e), name);
+            } else if self.eat("[") {
+                let index = self.expr()?;
+                self.expect("]")?;
+                e = E::Index(Box::new(e), Box::new(index));
+            } else if self.eat("(") {
+                e = E::Call(Box::new(e), self.list(")")?);
+            } else {
+                return Some(e);
             }
-            node = Node::Index(Box::new(node), Box::new(index));
         }
-        Some(node)
     }
 
-    fn list(&mut self, close: char) -> Option<Vec<Node>> {
+    fn list(&mut self, close: &str) -> Option<Vec<E>> {
         let mut items = Vec::new();
         if self.eat(close) {
             return Some(items);
         }
         loop {
-            items.push(self.expr()?);
+            items.push(self.assign()?);
             if self.eat(close) {
                 return Some(items);
             }
-            if !self.eat(',') {
-                return None;
-            }
+            self.expect(",")?;
         }
     }
 
-    fn primary(&mut self) -> Option<Node> {
+    fn primary(&mut self) -> Option<E> {
         let tok = self.peek()?.clone();
         self.i += 1;
         match tok {
-            Tok::Num(n) => Some(Node::Num(n)),
-            Tok::Str(s) => Some(Node::Str(s)),
-            Tok::Punct('(') => {
+            Tok::Num(n) => Some(E::Num(n)),
+            Tok::Str(s) => Some(E::Str(s)),
+            Tok::P("(") => {
                 let e = self.expr()?;
-                self.eat(')').then_some(e)
+                self.expect(")")?;
+                Some(e)
             }
-            Tok::Punct('[') => Some(Node::Arr(self.list(']')?)),
-            Tok::Ident(name) => match name.as_str() {
-                "time" => Some(Node::Time),
-                "value" => Some(Node::Value),
-                "Math.PI" => Some(Node::Num(std::f64::consts::PI)),
-                "Math.E" => Some(Node::Num(std::f64::consts::E)),
-                _ => {
-                    let fun = function(&name)?;
-                    if !self.eat('(') {
-                        return None;
-                    }
-                    Some(Node::Call(fun, self.list(')')?))
-                }
-            },
+            Tok::P("[") => Some(E::Arr(self.list("]")?)),
+            Tok::Ident(w) if w == "true" => Some(E::Bool(true)),
+            Tok::Ident(w) if w == "false" => Some(E::Bool(false)),
+            Tok::Ident(w) if is_keyword(&w) => None,
+            Tok::Ident(w) => Some(E::Ident(w)),
             _ => None,
         }
     }
 }
 
+/// Reserved words and literals the compiler does not take.
+fn is_keyword(w: &str) -> bool {
+    matches!(
+        w,
+        "var"
+            | "if"
+            | "else"
+            | "for"
+            | "while"
+            | "do"
+            | "function"
+            | "return"
+            | "new"
+            | "this"
+            | "null"
+            | "undefined"
+            | "typeof"
+            | "instanceof"
+            | "in"
+            | "delete"
+            | "void"
+            | "switch"
+            | "case"
+            | "break"
+            | "continue"
+            | "try"
+            | "catch"
+            | "finally"
+            | "throw"
+            | "let"
+            | "const"
+            | "class"
+            | "with"
+            | "default"
+            | "NaN"
+            | "Infinity"
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Name resolution
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Resolver {
+    /// Local variables (declared or assigned), by slot.
+    names: Vec<String>,
+    reads_others: bool,
+}
+
+impl Resolver {
+    fn slot(&mut self, name: &str) -> usize {
+        match self.names.iter().position(|n| n == name) {
+            Some(i) => i,
+            None => {
+                self.names.push(name.to_owned());
+                self.names.len() - 1
+            }
+        }
+    }
+
+    /// Every declared and assigned name gets its slot first (`var` hoists).
+    fn declare(&mut self, s: &S) {
+        match s {
+            S::Var(decls) => {
+                for (name, init) in decls {
+                    self.slot(name);
+                    if let Some(e) = init {
+                        self.declare_expr(e);
+                    }
+                }
+            }
+            S::Expr(e) => self.declare_expr(e),
+            S::If(c, a, b) => {
+                self.declare_expr(c);
+                a.iter().chain(b).for_each(|s| self.declare(s));
+            }
+            S::Block(b) => b.iter().for_each(|s| self.declare(s)),
+            S::Switch(d, cases) => {
+                self.declare_expr(d);
+                for (test, body) in cases {
+                    if let Some(t) = test {
+                        self.declare_expr(t);
+                    }
+                    body.iter().for_each(|s| self.declare(s));
+                }
+            }
+            S::Break => {}
+        }
+    }
+
+    fn declare_expr(&mut self, e: &E) {
+        match e {
+            E::Assign(name, rhs) => {
+                self.slot(name);
+                self.declare_expr(rhs);
+            }
+            E::Call(callee, args) => {
+                self.declare_expr(callee);
+                args.iter().for_each(|i| self.declare_expr(i));
+            }
+            E::Arr(items) => items.iter().for_each(|i| self.declare_expr(i)),
+            E::Neg(a) | E::Not(a) | E::Member(a, _) => self.declare_expr(a),
+            E::Bin(_, a, b) | E::Cmp(_, a, b) | E::Logic(_, a, b) | E::Index(a, b) => {
+                self.declare_expr(a);
+                self.declare_expr(b);
+            }
+            E::Cond(c, a, b) => {
+                self.declare_expr(c);
+                self.declare_expr(a);
+                self.declare_expr(b);
+            }
+            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) => {}
+        }
+    }
+
+    fn stmt(&mut self, s: S) -> Option<Stmt> {
+        Some(match s {
+            S::Var(decls) => Stmt::Var(
+                decls
+                    .into_iter()
+                    .map(|(name, init)| {
+                        let slot = self.slot(&name);
+                        let init = match init {
+                            Some(e) => Some(self.expr(e)?),
+                            None => None,
+                        };
+                        Some((slot, init))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+            S::Expr(e) => Stmt::Expr(self.expr(e)?),
+            S::If(c, a, b) => Stmt::If(self.expr(c)?, self.stmts(a)?, self.stmts(b)?),
+            S::Block(b) => Stmt::Block(self.stmts(b)?),
+            S::Switch(d, cases) => Stmt::Switch(
+                self.expr(d)?,
+                cases
+                    .into_iter()
+                    .map(|(test, body)| {
+                        let test = match test {
+                            Some(t) => Some(self.expr(t)?),
+                            None => None,
+                        };
+                        Some((test, self.stmts(body)?))
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+            S::Break => Stmt::Break,
+        })
+    }
+
+    fn stmts(&mut self, s: Vec<S>) -> Option<Vec<Stmt>> {
+        s.into_iter().map(|s| self.stmt(s)).collect()
+    }
+
+    fn exprs(&mut self, e: Vec<E>) -> Option<Vec<Expr>> {
+        e.into_iter().map(|e| self.expr(e)).collect()
+    }
+
+    fn boxed(&mut self, e: E) -> Option<Box<Expr>> {
+        self.expr(e).map(Box::new)
+    }
+
+    fn expr(&mut self, e: E) -> Option<Expr> {
+        Some(match e {
+            E::Num(n) => Expr::Num(n),
+            E::Str(s) => Expr::Str(Arc::from(s)),
+            E::Bool(b) => Expr::Bool(b),
+            E::Ident(name) => self.ident(&name)?,
+            E::Assign(name, rhs) => Expr::Assign(self.slot(&name), self.boxed(*rhs)?),
+            E::Arr(items) => Expr::Arr(self.exprs(items)?),
+            E::Neg(a) => Expr::Neg(self.boxed(*a)?),
+            E::Not(a) => Expr::Not(self.boxed(*a)?),
+            E::Bin(op, a, b) => Expr::Bin(op, self.boxed(*a)?, self.boxed(*b)?),
+            E::Cmp(op, a, b) => Expr::Cmp(op, self.boxed(*a)?, self.boxed(*b)?),
+            E::Logic(and, a, b) => Expr::Logic(and, self.boxed(*a)?, self.boxed(*b)?),
+            E::Cond(c, a, b) => Expr::Cond(self.boxed(*c)?, self.boxed(*a)?, self.boxed(*b)?),
+            E::Index(a, i) => Expr::Index(self.boxed(*a)?, self.boxed(*i)?),
+            E::Member(obj, name) => {
+                if let E::Ident(o) = &*obj
+                    && o == "Math"
+                    && !self.names.iter().any(|n| n == "Math")
+                {
+                    return match name.as_str() {
+                        "PI" => Some(Expr::Num(std::f64::consts::PI)),
+                        "E" => Some(Expr::Num(std::f64::consts::E)),
+                        _ => None,
+                    };
+                }
+                let member = member(&name)?;
+                self.reads_others = true;
+                Expr::Member(self.boxed(*obj)?, member)
+            }
+            E::Call(callee, args) => {
+                let args = self.exprs(args)?;
+                match *callee {
+                    E::Ident(name) if !self.names.contains(&name) => {
+                        if name == "effect" {
+                            self.reads_others = true;
+                            Expr::Method(Box::new(Expr::ThisLayer), Method::Effect, args)
+                        } else if name == "valueAtTime" {
+                            Expr::Method(Box::new(Expr::ThisProperty), Method::ValueAtTime, args)
+                        } else if name == "key" {
+                            Expr::Method(Box::new(Expr::ThisProperty), Method::Key, args)
+                        } else if name == "content" {
+                            self.reads_others = true;
+                            Expr::Method(Box::new(Expr::ThisLayer), Method::Content, args)
+                        } else if let Some((_, k)) = XFORMS.iter().find(|(n, _)| *n == name) {
+                            self.reads_others = true;
+                            Expr::Method(Box::new(Expr::ThisLayer), Method::Xform(*k), args)
+                        } else {
+                            Expr::Call(function(&name)?, args)
+                        }
+                    }
+                    E::Member(obj, name)
+                        if matches!(&*obj, E::Ident(o) if o == "Math")
+                            && !self.names.iter().any(|n| n == "Math") =>
+                    {
+                        Expr::Call(Fun::Math(math_fn(&name)?), args)
+                    }
+                    E::Member(obj, name) => {
+                        let method = match name.as_str() {
+                            "effect" => Method::Effect,
+                            "layer" => Method::Layer,
+                            "valueAtTime" => Method::ValueAtTime,
+                            "key" => Method::Key,
+                            "content" => Method::Content,
+                            "wiggle" => Method::Wiggle,
+                            "animator" => Method::Animator,
+                            "selector" => Method::Selector,
+                            n => match str_fn(n) {
+                                Some(f) => Method::Str(f),
+                                None => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
+                            },
+                        };
+                        self.reads_others = true;
+                        Expr::Method(self.boxed(*obj)?, method, args)
+                    }
+                    callee => {
+                        self.reads_others = true;
+                        Expr::Invoke(self.boxed(callee)?, args)
+                    }
+                }
+            }
+        })
+    }
+
+    fn ident(&mut self, name: &str) -> Option<Expr> {
+        if let Some(slot) = self.names.iter().position(|n| n == name) {
+            return Some(Expr::Local(slot));
+        }
+        Some(match name {
+            "time" => Expr::Time,
+            "value" => Expr::Value,
+            "thisProperty" => Expr::ThisProperty,
+            "textIndex" => Expr::TextIndex,
+            "textTotal" => Expr::TextTotal,
+            "selectorValue" => Expr::SelectorValue,
+            "text" => {
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), Member::Text)
+            }
+            "thisLayer" => {
+                self.reads_others = true;
+                Expr::ThisLayer
+            }
+            "thisComp" => {
+                self.reads_others = true;
+                Expr::ThisComp
+            }
+            "index" => Expr::Member(Box::new(Expr::ThisLayer), Member::Index),
+            "numKeys" => Expr::Member(Box::new(Expr::ThisProperty), Member::NumKeys),
+            "inPoint" | "outPoint" | "startTime" | "width" | "height" => {
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), member(name)?)
+            }
+            _ => {
+                let (name, _) = TRANSFORM.iter().find(|(n, _)| *n == name)?;
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), Member::Named(name))
+            }
+        })
+    }
+}
+
+fn member(name: &str) -> Option<Member> {
+    Some(match name {
+        "transform" => Member::Transform,
+        "value" => Member::Value,
+        "index" => Member::Index,
+        "name" => Member::Name,
+        "width" => Member::Width,
+        "height" => Member::Height,
+        "duration" => Member::Duration,
+        "frameDuration" => Member::FrameDuration,
+        "numLayers" => Member::NumLayers,
+        "inPoint" => Member::InPoint,
+        "outPoint" => Member::OutPoint,
+        "startTime" => Member::StartTime,
+        "numKeys" => Member::NumKeys,
+        "time" => Member::Time,
+        "pixelAspect" => Member::PixelAspect,
+        "text" => Member::Text,
+        "sourceText" => Member::SourceText,
+        "length" => Member::Length,
+        "property" => Member::Property,
+        "advanced" => Member::Advanced,
+        "propertyIndex" => Member::PropertyIndex,
+        _ => Member::Named(named(name)?),
+    })
+}
+
 fn function(name: &str) -> Option<Fun> {
-    use MathFn::*;
     Some(match name {
         "linear" => Fun::Linear,
         "ease" => Fun::Ease,
@@ -309,26 +1511,42 @@ fn function(name: &str) -> Option<Fun> {
         "loopInDuration" => Fun::Loop(false, true),
         "degreesToRadians" => Fun::DegToRad,
         "radiansToDegrees" => Fun::RadToDeg,
-        _ => Fun::Math(match name.strip_prefix("Math.")? {
-            "abs" => Abs,
-            "floor" => Floor,
-            "ceil" => Ceil,
-            "round" => Round,
-            "sqrt" => Sqrt,
-            "sin" => Sin,
-            "cos" => Cos,
-            "tan" => Tan,
-            "asin" => Asin,
-            "acos" => Acos,
-            "atan" => Atan,
-            "atan2" => Atan2,
-            "exp" => Exp,
-            "log" => Log,
-            "pow" => Pow,
-            "min" => Min,
-            "max" => Max,
-            _ => return None,
-        }),
+        "clamp" => Fun::Clamp,
+        "length" => Fun::Length,
+        "add" => Fun::Add,
+        "sub" => Fun::Sub,
+        "mul" => Fun::Mul,
+        "div" => Fun::Div,
+        "random" => Fun::Random,
+        "gaussRandom" => Fun::GaussRandom,
+        "seedRandom" => Fun::SeedRandom,
+        "noise" => Fun::Noise,
+        "String" => Fun::Str,
+        _ => return None,
+    })
+}
+
+fn math_fn(name: &str) -> Option<MathFn> {
+    use MathFn::*;
+    Some(match name {
+        "abs" => Abs,
+        "floor" => Floor,
+        "ceil" => Ceil,
+        "round" => Round,
+        "sqrt" => Sqrt,
+        "sin" => Sin,
+        "cos" => Cos,
+        "tan" => Tan,
+        "asin" => Asin,
+        "acos" => Acos,
+        "atan" => Atan,
+        "atan2" => Atan2,
+        "exp" => Exp,
+        "log" => Log,
+        "pow" => Pow,
+        "min" => Min,
+        "max" => Max,
+        _ => return None,
     })
 }
 
@@ -336,14 +1554,776 @@ fn function(name: &str) -> Option<Fun> {
 // Evaluation (the prelude's semantics)
 // ---------------------------------------------------------------------------
 
+struct Run<'a> {
+    env: &'a dyn Env,
+    locals: SmallVec<[V; 8]>,
+    completion: V,
+    /// Nothing read so far changes with time.
+    steady: std::cell::Cell<bool>,
+    rng: Rng,
+}
+
+/// The prelude's random state: seeded on the evaluation's first draw from
+/// the property's seed, `seedRandom`'s offset and the time.
+#[derive(Default)]
+struct Rng {
+    base: u32,
+    offset: u32,
+    timeless: bool,
+    state: Option<u32>,
+}
+
+impl Run<'_> {
+    /// Runs `stmts`; `true` when a `break` left them.
+    fn block(&mut self, stmts: &[Stmt]) -> Option<bool> {
+        for s in stmts {
+            match s {
+                Stmt::Var(decls) => {
+                    for (slot, init) in decls {
+                        if let Some(e) = init {
+                            self.locals[*slot] = self.eval(e)?;
+                        }
+                    }
+                }
+                Stmt::Expr(e) => self.completion = self.eval(e)?,
+                Stmt::If(c, a, b) => {
+                    let yes = truthy(&self.eval(c)?);
+                    if self.block(if yes { a } else { b })? {
+                        return Some(true);
+                    }
+                }
+                Stmt::Block(b) => {
+                    if self.block(b)? {
+                        return Some(true);
+                    }
+                }
+                Stmt::Switch(d, cases) => {
+                    let d = self.eval(d)?;
+                    let mut start = None;
+                    for (i, (test, _)) in cases.iter().enumerate() {
+                        if let Some(t) = test {
+                            let v = self.eval(t)?;
+                            if compare(Cmp::StrictEq, &d, &v)? {
+                                start = Some(i);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(i) = start.or_else(|| cases.iter().position(|(t, _)| t.is_none())) {
+                        for (_, body) in &cases[i..] {
+                            if self.block(body)? {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Stmt::Break => return Some(true),
+            }
+        }
+        Some(false)
+    }
+
+    /// `__offsetSeed`: `seed` through `seedRandom`'s offset.
+    fn offset_seed(&self, seed: u32) -> u32 {
+        if self.rng.offset == 0 {
+            seed
+        } else {
+            hash(seed, self.rng.offset)
+        }
+    }
+
+    fn reseed(&mut self) {
+        let tick = if self.rng.timeless {
+            0
+        } else {
+            number_seed(self.env.now())
+        };
+        self.rng.state = Some(hash(self.offset_seed(self.rng.base), tick));
+    }
+
+    /// The result changes with time.
+    fn unsteady(&self) {
+        self.steady.set(false);
+    }
+
+    /// A property's value at `t`, noting whether it changes with time.
+    fn read(&self, p: &PropRef, t: f64) -> Option<V> {
+        if p.attr.as_str() == "text:source" {
+            let (s, steady) = self.env.text(p, t)?;
+            if !steady {
+                self.unsteady();
+            }
+            return Some(V::S(Arc::from(s)));
+        }
+        let (v, steady) = self.env.prop(p, t)?;
+        if !steady {
+            self.unsteady();
+        }
+        Some(unwrap(v))
+    }
+
+    /// The property's own value before its expression at `t`.
+    fn own(&self, t: f64) -> V {
+        if self.env.own_animated() {
+            self.unsteady();
+        }
+        match self.env.pre_text(t) {
+            Some(s) => V::S(Arc::from(s)),
+            None => unwrap(self.env.pre(t)),
+        }
+    }
+
+    /// `__uniform`: the next LCG state over `u32::MAX`.
+    fn uniform(&mut self) -> f64 {
+        // Seeded by the time unless `seedRandom(…, true)`.
+        if !self.rng.timeless {
+            self.unsteady();
+        }
+        if self.rng.state.is_none() {
+            self.reseed();
+        }
+        let s = self
+            .rng
+            .state
+            .unwrap_or_default()
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        self.rng.state = Some(s);
+        f64::from(s) / 4_294_967_295.0
+    }
+
+    fn gaussian(&mut self) -> f64 {
+        let a = self.uniform() * 4_294_967_295.0 + 1.0;
+        let r = (-2.0 * (a / 4_294_967_296.0).ln()).sqrt();
+        0.5 + r * (2.0 * std::f64::consts::PI * self.uniform()).cos() / 3.289_707_253_9
+    }
+
+    /// `__drawRange`: `draw()`, from 0 to `a`, or from `a` to `b`, per
+    /// component of vectors.
+    fn draw(&mut self, gauss: bool, args: Vec<V>) -> Option<V> {
+        let draw = |r: &mut Self| if gauss { r.gaussian() } else { r.uniform() };
+        let (a, b) = match <[V; 2]>::try_from(args) {
+            Ok([a, b]) => (a, b),
+            Err(args) => match <[V; 1]>::try_from(args) {
+                Ok([b]) => (V::N(0.0), b),
+                Err(args) if args.is_empty() => return Some(V::N(draw(self))),
+                Err(_) => return None,
+            },
+        };
+        if let (V::N(a), V::N(b)) = (&a, &b) {
+            return Some(V::N(a + draw(self) * (b - a)));
+        }
+        let len = |v: &V| match v {
+            V::A(a) => Some(a.len()),
+            V::N(_) => Some(0),
+            _ => None,
+        };
+        let n = len(&a)?.max(len(&b)?);
+        let at = |v: &V, i: usize| match v {
+            V::A(a) => a.get(i).copied().unwrap_or(0.0),
+            V::N(x) => *x,
+            _ => 0.0,
+        };
+        Some(V::A(
+            (0..n)
+                .map(|i| {
+                    let lo = at(&a, i);
+                    lo + draw(self) * (at(&b, i) - lo)
+                })
+                .collect(),
+        ))
+    }
+
+    /// A property object as its value (`__val`); other values unchanged.
+    fn val(&self, v: V) -> Option<V> {
+        Some(match v {
+            V::Prop(p) => self.read(&p, self.env.now())?,
+            V::Own => self.own(self.env.now()),
+            V::Key(_, value, _) => unwrap(value),
+            V::Undef => return None,
+            v => v,
+        })
+    }
+
+    /// A number or vector operand of AE's arithmetic.
+    fn operand(&self, v: V) -> Option<V> {
+        match self.val(v)? {
+            V::B(b) => Some(V::N(f64::from(u8::from(b)))),
+            v @ (V::N(_) | V::A(_) | V::S(_)) => Some(v),
+            _ => None,
+        }
+    }
+
+    fn nums(&mut self, args: &[Expr]) -> Option<Nums> {
+        args.iter()
+            .map(|a| {
+                let v = self.eval(a)?;
+                match self.operand(v)? {
+                    V::N(n) => Some(n),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    fn operands(&mut self, args: &[Expr]) -> Option<Vec<V>> {
+        args.iter()
+            .map(|a| {
+                let v = self.eval(a)?;
+                self.operand(v)
+            })
+            .collect()
+    }
+
+    fn which(&mut self, args: &[Expr]) -> Option<WhichOwned> {
+        let [arg] = args else {
+            return None;
+        };
+        Some(match self.eval(arg)? {
+            V::S(s) => WhichOwned::Name(s),
+            // A fraction or a number out of range is AE's error, or a
+            // difference between its engines.
+            V::N(n) if n >= 1.0 && n.fract() == 0.0 => WhichOwned::Index(n as usize),
+            _ => return None,
+        })
+    }
+
+    fn eval(&mut self, e: &Expr) -> Option<V> {
+        let env = self.env;
+        Some(match e {
+            Expr::Num(n) => V::N(*n),
+            Expr::Str(s) => V::S(s.clone()),
+            Expr::Bool(b) => V::B(*b),
+            Expr::Local(slot) => self.locals[*slot].clone(),
+            Expr::Assign(slot, rhs) => {
+                let v = self.eval(rhs)?;
+                self.locals[*slot] = v.clone();
+                v
+            }
+            Expr::Time => {
+                self.unsteady();
+                V::N(env.now())
+            }
+            Expr::Value => self.own(env.now()),
+            Expr::ThisLayer => {
+                let (c, l) = env.here();
+                V::Layer(c, l)
+            }
+            Expr::ThisComp => V::Comp(env.here().0),
+            Expr::ThisProperty => V::Own,
+            Expr::TextIndex => V::N(env.selector()?.0),
+            Expr::TextTotal => V::N(env.selector()?.1),
+            Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
+            Expr::Arr(items) => V::A(self.nums(items)?),
+            Expr::Neg(a) => {
+                let v = self.eval(a)?;
+                match self.operand(v)? {
+                    V::N(n) => V::N(-n),
+                    V::A(a) => V::A(a.into_iter().map(|x| -x).collect()),
+                    _ => return None,
+                }
+            }
+            Expr::Not(a) => V::B(!truthy(&self.eval(a)?)),
+            Expr::Bin(op, a, b) => {
+                let (a, b) = (self.eval(a)?, self.eval(b)?);
+                let (a, b) = (self.val(a)?, self.val(b)?);
+                // `$bm_sum` of a string: concatenation.
+                if matches!(a, V::S(_)) || matches!(b, V::S(_)) {
+                    if *op != Op::Add {
+                        return None;
+                    }
+                    return Some(V::S(Arc::from(format!(
+                        "{}{}",
+                        js_string(&a)?,
+                        js_string(&b)?
+                    ))));
+                }
+                bin(*op, self.operand(a)?, self.operand(b)?)?
+            }
+            Expr::Cmp(op, a, b) => {
+                let (a, b) = (self.eval(a)?, self.eval(b)?);
+                V::B(compare(*op, &a, &b)?)
+            }
+            Expr::Logic(and, a, b) => {
+                let a = self.eval(a)?;
+                if truthy(&a) == *and { self.eval(b)? } else { a }
+            }
+            Expr::Cond(c, a, b) => {
+                if truthy(&self.eval(c)?) {
+                    self.eval(a)?
+                } else {
+                    self.eval(b)?
+                }
+            }
+            Expr::Index(a, i) => {
+                let a = self.eval(a)?;
+                let i = self.eval(i)?;
+                let (V::A(a), V::N(i)) = (self.val(a)?, i) else {
+                    return None;
+                };
+                // Out of range: `undefined`, which JS reports.
+                if i < 0.0 || i.fract() != 0.0 {
+                    return None;
+                }
+                V::N(*a.get(i as usize)?)
+            }
+            Expr::Member(obj, m) => {
+                let obj = self.eval(obj)?;
+                self.member(obj, *m)?
+            }
+            Expr::Method(obj, m, args) => {
+                let obj = self.eval(obj)?;
+                match (m, obj) {
+                    (Method::Effect, V::Layer(c, l)) => {
+                        let (path, control) = env.effect(c, l, self.which(args)?.as_ref())?;
+                        V::Effect(c, l, path, control)
+                    }
+                    (Method::Layer, V::Comp(c)) => {
+                        let l = env.layer_index(c, self.which(args)?.as_ref())?;
+                        V::Layer(c, l)
+                    }
+                    (Method::Key, V::Own) => {
+                        let [n] = &self.nums(args)?[..] else {
+                            return None;
+                        };
+                        // Out of range: AE's error.
+                        if n.fract() != 0.0 || *n < 1.0 {
+                            return None;
+                        }
+                        let i = *n as usize;
+                        let (t, value) = env.keys().into_iter().nth(i - 1)?;
+                        V::Key(t, value, i)
+                    }
+                    (Method::Content, V::Layer(c, l)) => {
+                        let item = env.content(c, l, None, self.which(args)?.as_ref())?;
+                        V::Shape(c, l, Arc::new(item))
+                    }
+                    (Method::Content, V::Shape(c, l, parent)) => {
+                        let item =
+                            env.content(c, l, Some(&parent.path), self.which(args)?.as_ref())?;
+                        V::Shape(c, l, Arc::new(item))
+                    }
+                    (Method::Xform(kind), V::Layer(c, l)) => {
+                        self.unsteady();
+                        let mut vals = self.operands(args)?.into_iter();
+                        let V::A(point) = vals.next()? else {
+                            return None;
+                        };
+                        let t = match vals.next() {
+                            Some(V::N(t)) => t,
+                            None => env.now(),
+                            Some(_) => return None,
+                        };
+                        if vals.next().is_some() {
+                            return None;
+                        }
+                        V::A(env.xform(c, l, t, *kind, &point)?)
+                    }
+                    (Method::Wiggle, p @ (V::Prop(_) | V::Own)) => {
+                        let args = self.nums(args)?;
+                        let (freq, amp) = (*args.first()?, *args.get(1)?);
+                        let octaves = args.get(2).copied().unwrap_or(1.0);
+                        let mult = args.get(3).copied().unwrap_or(0.5);
+                        let t = args.get(4).copied().unwrap_or_else(|| env.now());
+                        if args.len() > 5 {
+                            return None;
+                        }
+                        self.unsteady();
+                        let (v, seed) = match &p {
+                            V::Prop(p) => (env.prop(p, t)?.0, env.seed_of(p)),
+                            _ => (env.pre(t), env.seed()),
+                        };
+                        let seed = self.offset_seed(seed);
+                        let w = |dim| wiggle_noise(seed, dim, t * freq, octaves, mult) * amp;
+                        match unwrap(v) {
+                            V::N(x) => V::N(x + w(0)),
+                            V::A(a) => V::A(
+                                a.into_iter()
+                                    .enumerate()
+                                    .map(|(i, x)| x + w(i as u32))
+                                    .collect(),
+                            ),
+                            _ => return None,
+                        }
+                    }
+                    (Method::Animator, V::TextGroup(c, l)) => {
+                        let item = env.animator(c, l, self.which(args)?.as_ref())?;
+                        V::Animator(c, l, Arc::new(item))
+                    }
+                    (Method::Selector, V::Animator(c, l, a)) => {
+                        let item = env.selector_of(c, l, &a.path, self.which(args)?.as_ref())?;
+                        V::Selector(c, l, Arc::new(item))
+                    }
+                    (Method::Str(f), obj) => {
+                        // A property's own methods: `toString` (its value's),
+                        // and Source Text's string methods; numbers' methods
+                        // are not a property's.
+                        let text = matches!(&obj, V::Prop(p) if p.attr.as_str() == "text:source");
+                        let obj = match obj {
+                            V::Prop(_) | V::Own if *f != StrFn::ToString && !text => return None,
+                            v => self.val(v)?,
+                        };
+                        let args = args
+                            .iter()
+                            .map(|a| self.eval(a))
+                            .collect::<Option<Vec<V>>>()?;
+                        string_method(*f, obj, &args)?
+                    }
+                    (Method::ValueAtTime, p @ (V::Prop(_) | V::Own)) => {
+                        let [t] = &self.nums(args)?[..] else {
+                            return None;
+                        };
+                        match p {
+                            V::Prop(p) => self.read(&p, *t)?,
+                            _ => self.own(*t),
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            Expr::Invoke(callee, args) => match self.eval(callee)? {
+                // A Layer Control's parameter is a layer (or null).
+                V::Effect(c, l, path, false) => {
+                    let attr = env.param(c, l, &path, self.which(args)?.as_ref())?;
+                    V::Prop(PropRef {
+                        comp: c,
+                        layer: l,
+                        prim: Some(path),
+                        attr,
+                    })
+                }
+                _ => return None,
+            },
+            Expr::Call(fun, args) => match fun {
+                Fun::Linear => interp(|f| f, self.operands(args)?)?,
+                Fun::Ease => interp(|f| f * f * (3.0 - 2.0 * f), self.operands(args)?)?,
+                Fun::EaseIn => interp(|f| f * f * (2.0 - f), self.operands(args)?)?,
+                Fun::EaseOut => interp(|f| f * (1.0 + f - f * f), self.operands(args)?)?,
+                Fun::Wiggle => {
+                    self.unsteady();
+                    let args = self.nums(args)?;
+                    wiggle(env, self.offset_seed(env.seed()), &args)?
+                }
+                Fun::Loop(out, by_duration) => {
+                    self.unsteady();
+                    let vals = args
+                        .iter()
+                        .map(|a| self.eval(a))
+                        .collect::<Option<Vec<V>>>()?;
+                    looped(env, *out, *by_duration, &vals)?
+                }
+                Fun::Math(f) => V::N(math(*f, &self.nums(args)?)?),
+                Fun::DegToRad => V::N(*self.nums(args)?.first()? * std::f64::consts::PI / 180.0),
+                Fun::RadToDeg => V::N(*self.nums(args)?.first()? * 180.0 / std::f64::consts::PI),
+                Fun::Clamp => {
+                    let [v, lo, hi] = <[V; 3]>::try_from(self.operands(args)?).ok()?;
+                    clamp(v, lo, hi)?
+                }
+                Fun::Length => {
+                    let mut vals = self.operands(args)?.into_iter();
+                    let a = vals.next()?;
+                    let a = match vals.next() {
+                        Some(b) => bin(Op::Sub, a, b)?,
+                        None => a,
+                    };
+                    if vals.next().is_some() {
+                        return None;
+                    }
+                    match a {
+                        V::N(n) => V::N(n.abs()),
+                        V::A(a) => V::N(a.iter().map(|x| x * x).sum::<f64>().sqrt()),
+                        _ => return None,
+                    }
+                }
+                Fun::Add | Fun::Sub | Fun::Mul => {
+                    let [a, b] = <[V; 2]>::try_from(self.operands(args)?).ok()?;
+                    let op = match fun {
+                        Fun::Add => Op::Add,
+                        Fun::Sub => Op::Sub,
+                        _ => Op::Mul,
+                    };
+                    bin(op, a, b)?
+                }
+                Fun::Div => {
+                    // div() refuses a division by zero (AE's error); `/` does not.
+                    let [a, b] = <[V; 2]>::try_from(self.operands(args)?).ok()?;
+                    match bin(Op::Div, a, b)? {
+                        V::N(x) if !x.is_finite() => return None,
+                        v => v,
+                    }
+                }
+                Fun::Random | Fun::GaussRandom => {
+                    let args = self.operands(args)?;
+                    self.draw(*fun == Fun::GaussRandom, args)?
+                }
+                Fun::Str => {
+                    let [x] = &args[..] else {
+                        return None;
+                    };
+                    let x = self.eval(x)?;
+                    V::S(Arc::from(js_string(&self.val(x)?)?))
+                }
+                Fun::Noise => {
+                    let [x] = &self.nums(args)?[..] else {
+                        return None;
+                    };
+                    V::N(noise1(12345, *x))
+                }
+                Fun::SeedRandom => {
+                    let (seed, timeless) = match &args[..] {
+                        [s] => (s, None),
+                        [s, t] => (s, Some(t)),
+                        _ => return None,
+                    };
+                    let seed = self.eval(seed)?;
+                    let V::N(seed) = self.operand(seed)? else {
+                        return None;
+                    };
+                    let timeless = match timeless {
+                        Some(t) => truthy(&self.eval(t)?),
+                        None => false,
+                    };
+                    if seed.is_nan() {
+                        return None;
+                    }
+                    self.rng.offset = number_seed(seed);
+                    self.rng.timeless = timeless;
+                    self.reseed();
+                    V::Undef
+                }
+            },
+        })
+    }
+
+    fn member(&self, obj: V, m: Member) -> Option<V> {
+        let env = self.env;
+        Some(match (obj, m) {
+            (V::Layer(c, l) | V::Transform(c, l), Member::Named(name)) => V::Prop(PropRef {
+                comp: c,
+                layer: l,
+                prim: None,
+                attr: Attr::Static(lookup(TRANSFORM, name)?),
+            }),
+            (V::ShapeTransform(c, l, path), Member::Named(name)) => V::Prop(PropRef {
+                comp: c,
+                layer: l,
+                prim: Some(path),
+                attr: Attr::Static(lookup(SHAPE_TRANSFORM, name)?),
+            }),
+            (V::Shape(c, l, item), Member::Named(name)) => {
+                let table = if item.kind == "ShapeOperator" {
+                    OPERATOR_PROPS.iter().find(|(o, _)| *o == item.operator)
+                } else {
+                    SHAPE_PROPS.iter().find(|(k, _)| *k == item.kind)
+                };
+                V::Prop(PropRef {
+                    comp: c,
+                    layer: l,
+                    prim: Some(item.path.clone()),
+                    attr: Attr::Static(lookup(table?.1, name)?),
+                })
+            }
+            (V::Shape(c, l, item), Member::Transform) if item.kind == "ShapeGroup" => {
+                V::ShapeTransform(c, l, item.path.clone())
+            }
+            (V::Shape(_, _, item), Member::Name) => V::S(item.name.clone()),
+            (V::Layer(c, l), Member::Text) => V::TextGroup(c, l),
+            (V::Animator(c, l, a), Member::Property) => V::AnimatorProps(c, l, a),
+            (V::Animator(_, _, a) | V::Selector(_, _, a), Member::Name) => V::S(a.name.clone()),
+            (V::Animator(_, _, a) | V::Selector(_, _, a), Member::PropertyIndex) => {
+                V::N(a.index as f64)
+            }
+            // A property not added to the animator is undefined (AE).
+            (V::AnimatorProps(c, l, a), Member::Named(name)) => {
+                let attr = lookup(ANIMATOR_PROPS, name)?;
+                if !a.attrs.iter().any(|x| x == attr) {
+                    return Some(V::Undef);
+                }
+                V::Prop(PropRef {
+                    comp: c,
+                    layer: l,
+                    prim: Some(a.path.clone()),
+                    attr: Attr::Static(attr),
+                })
+            }
+            (V::Selector(c, l, s), Member::Named(name)) => {
+                let (_, table) = SELECTOR_PROPS.iter().find(|(k, _)| *k == s.kind)?;
+                match lookup(table, name) {
+                    Some(attr) => V::Prop(PropRef {
+                        comp: c,
+                        layer: l,
+                        prim: Some(s.path.clone()),
+                        attr: Attr::Static(attr),
+                    }),
+                    None => V::Undef,
+                }
+            }
+            (V::Selector(c, l, s), Member::Advanced) if s.kind == "range" => V::Advanced(c, l, s),
+            (V::Advanced(c, l, s), Member::Named(name)) => {
+                let prop = |attr: &'static str| PropRef {
+                    comp: c,
+                    layer: l,
+                    prim: Some(s.path.clone()),
+                    attr: Attr::Static(attr),
+                };
+                let attr = lookup(ADVANCED_PROPS, name)?;
+                // Smoothness only for the Square shape (AE).
+                if attr == "smoothness" && self.read(&prop("shape"), env.now())? != V::N(1.0) {
+                    return Some(V::Undef);
+                }
+                V::Prop(prop(attr))
+            }
+            (V::TextGroup(c, l), Member::SourceText) => V::Prop(PropRef {
+                comp: c,
+                layer: l,
+                prim: None,
+                attr: Attr::Static("text:source"),
+            }),
+            (v @ (V::S(_) | V::A(_) | V::Prop(_) | V::Own), Member::Length) => {
+                match self.val(v)? {
+                    V::S(s) => V::N(s.encode_utf16().count() as f64),
+                    V::A(a) => V::N(a.len() as f64),
+                    // A property's `length` is 1 unless its value is a vector.
+                    V::N(_) | V::B(_) => V::N(1.0),
+                    _ => return None,
+                }
+            }
+            (V::Layer(c, l), Member::Transform) => V::Transform(c, l),
+            (V::Layer(_, l), Member::Index) => V::N((l + 1) as f64),
+            (V::Layer(c, l), Member::Name) => V::S(env.layer_name(c, l)?),
+            (
+                V::Layer(c, l),
+                m @ (Member::InPoint
+                | Member::OutPoint
+                | Member::StartTime
+                | Member::Width
+                | Member::Height),
+            ) => {
+                let f = env.layer_facts(c, l)?;
+                // A layer's size is its source's, outside the comp.
+                if matches!(m, Member::Width | Member::Height) {
+                    self.unsteady();
+                }
+                V::N(match m {
+                    Member::InPoint => f.in_point,
+                    Member::OutPoint => f.out_point,
+                    Member::StartTime => f.start_time,
+                    Member::Width => f.size?[0],
+                    _ => f.size?[1],
+                })
+            }
+            (V::Own, Member::NumKeys) => V::N(env.keys().len() as f64),
+            (V::Key(t, _, _), Member::Time) => V::N(t),
+            (V::Key(_, value, _), Member::Value) => unwrap(value),
+            (V::Key(_, _, i), Member::Index) => V::N(i as f64),
+            (V::Prop(p), Member::Value) => self.read(&p, env.now())?,
+            (V::S(_) | V::N(_), Member::Value) => return None,
+            (V::Own, Member::Value) => self.own(env.now()),
+            (V::Comp(c), m) => {
+                let f = env.comp_facts(c)?;
+                match m {
+                    Member::Width => V::N(f.width),
+                    Member::Height => V::N(f.height),
+                    Member::Duration => V::N(f.duration),
+                    Member::FrameDuration => V::N(f.frame_duration),
+                    Member::NumLayers => V::N(f.num_layers as f64),
+                    Member::PixelAspect => V::N(f.pixel_aspect),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+}
+
+enum WhichOwned {
+    Name(Arc<str>),
+    Index(usize),
+}
+
+impl WhichOwned {
+    fn as_ref(&self) -> Which<'_> {
+        match self {
+            WhichOwned::Name(s) => Which::Name(s),
+            WhichOwned::Index(i) => Which::Index(*i),
+        }
+    }
+}
+
+/// JavaScript's truthiness; objects (layers, properties …) are true.
+fn truthy(v: &V) -> bool {
+    match v {
+        V::N(n) => *n != 0.0 && !n.is_nan(),
+        V::B(b) => *b,
+        V::S(s) => !s.is_empty(),
+        V::Undef => false,
+        _ => true,
+    }
+}
+
+/// A comparison JS answers the same way for these operands; `None` for the
+/// ones its conversions decide (objects, a string and a number).
+fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
+    let n = |v: &V| match v {
+        V::N(n) => Some(*n),
+        V::B(b) => Some(f64::from(u8::from(*b))),
+        _ => None,
+    };
+    Some(match op {
+        Cmp::Lt | Cmp::Le | Cmp::Gt | Cmp::Ge => {
+            if let (V::S(x), V::S(y)) = (a, b) {
+                // UTF-16 code units, as JavaScript compares strings.
+                let order = x.encode_utf16().cmp(y.encode_utf16());
+                return Some(match op {
+                    Cmp::Lt => order.is_lt(),
+                    Cmp::Le => order.is_le(),
+                    Cmp::Gt => order.is_gt(),
+                    _ => order.is_ge(),
+                });
+            }
+            let (x, y) = (n(a)?, n(b)?);
+            match op {
+                Cmp::Lt => x < y,
+                Cmp::Le => x <= y,
+                Cmp::Gt => x > y,
+                _ => x >= y,
+            }
+        }
+        Cmp::StrictEq | Cmp::StrictNe => {
+            let same = match (a, b) {
+                (V::N(x), V::N(y)) => x == y,
+                (V::B(x), V::B(y)) => x == y,
+                (V::S(x), V::S(y)) => x == y,
+                (V::Undef, V::Undef) => true,
+                (
+                    V::N(_) | V::B(_) | V::S(_) | V::Undef,
+                    V::N(_) | V::B(_) | V::S(_) | V::Undef,
+                ) => false,
+                _ => return None,
+            };
+            same == (op == Cmp::StrictEq)
+        }
+        Cmp::Eq | Cmp::Ne => {
+            let same = match (a, b) {
+                (V::S(x), V::S(y)) => x == y,
+                (V::Undef, V::Undef) => true,
+                _ => n(a)? == n(b)?,
+            };
+            same == (op == Cmp::Eq)
+        }
+    })
+}
+
 /// A property value as JS sees it: one component is a number.
-fn unwrap(c: Vec<f64>) -> V {
+fn unwrap(c: Nums) -> V {
     if c.len() == 1 { V::N(c[0]) } else { V::A(c) }
 }
 
+/// `$bm_sum` … for numbers, vectors and (`+`) two strings.
 fn bin(op: Op, a: V, b: V) -> Option<V> {
     use V::*;
     Some(match (op, a, b) {
+        (Op::Add, S(x), S(y)) => S(Arc::from(format!("{x}{y}"))),
         (Op::Add, N(x), N(y)) => N(x + y),
         (Op::Sub, N(x), N(y)) => N(x - y),
         (Op::Mul, N(x), N(y)) => N(x * y),
@@ -381,18 +2361,237 @@ fn bin(op: Op, a: V, b: V) -> Option<V> {
                 })
                 .collect())
         }
-        // $bm_mul / $bm_div.
+        // $bm_mul; two vectors do not multiply (AE's error).
         (Op::Mul, A(a), N(y)) => A(a.into_iter().map(|x| x * y).collect()),
         (Op::Mul, N(x), A(b)) => A(b.into_iter().map(|y| x * y).collect()),
-        (Op::Div, A(a), N(y)) => A(a.into_iter().map(|x| x / y).collect()),
-        (Op::Div, N(x), A(b)) => A(b.into_iter().map(|y| x / y).collect()),
-        (Op::Mul | Op::Div, A(a), A(b)) => A(a
-            .iter()
-            .zip(&b)
-            .map(|(x, y)| if op == Op::Mul { x * y } else { x / y })
-            .collect()),
+        // div(): a scalar divisor, and no division by zero (AE's error).
+        (Op::Div, A(a), N(y)) => {
+            let out: Nums = a.into_iter().map(|x| x / y).collect();
+            if out.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            A(out)
+        }
         _ => return None,
     })
+}
+
+/// `clamp` of the prelude: a scalar limit of a vector is `[limit, 0, 0 …]`.
+fn clamp(v: V, lo: V, hi: V) -> Option<V> {
+    let bound = |x: f64, l: f64, h: f64| x.max(l.min(h)).min(l.max(h));
+    if let (V::N(x), V::N(l), V::N(h)) = (&v, &lo, &hi) {
+        return Some(V::N(bound(*x, *l, *h)));
+    }
+    let len = |a: &V| match a {
+        V::A(a) => Some(a.len()),
+        V::N(_) => Some(0),
+        _ => None,
+    };
+    let n = len(&v)?.max(len(&lo)?).max(len(&hi)?);
+    let vec = matches!(v, V::A(_));
+    let at = |a: &V, i: usize| match a {
+        V::A(a) => a.get(i).copied().unwrap_or(0.0),
+        V::N(_) if vec && i > 0 => 0.0,
+        V::N(x) => *x,
+        _ => 0.0,
+    };
+    Some(V::A(
+        (0..n)
+            .map(|i| bound(at(&v, i), at(&lo, i), at(&hi, i)))
+            .collect(),
+    ))
+}
+
+/// `ToString` of a primitive as JavaScript writes it (`None`: an object or
+/// vector, which the engines write differently).
+fn js_string(v: &V) -> Option<String> {
+    Some(match v {
+        V::S(s) => s.to_string(),
+        V::N(n) => number_to_string(*n),
+        V::B(b) => b.to_string(),
+        _ => return None,
+    })
+}
+
+/// `Number.prototype.toString()`: the shortest digits that read back as `x`,
+/// in decimal from 1e-6 up to 1e21, else in exponent form.
+pub(crate) fn number_to_string(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    if x < 0.0 {
+        return format!("-{}", number_to_string(-x));
+    }
+    // Rust writes the shortest round-trip digits too: d.ddde±k.
+    let e = format!("{x:e}");
+    let (mantissa, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    let n = exp + 1;
+    if k <= n && n <= 21 {
+        format!("{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", "0".repeat((-n) as usize))
+    } else {
+        let sign = if n > 0 { '+' } else { '-' };
+        let e = (n - 1).abs();
+        if k == 1 {
+            format!("{digits}e{sign}{e}")
+        } else {
+            format!("{}.{}e{sign}{e}", &digits[..1], &digits[1..])
+        }
+    }
+}
+
+/// `Number.prototype.toFixed(digits)`: rounded to the nearest, an exact
+/// half away from zero (JavaScript takes the larger `n`).
+fn to_fixed(x: f64, digits: f64) -> Option<String> {
+    let f = digits.trunc();
+    if !(0.0..=100.0).contains(&f) {
+        return None;
+    }
+    let f = f as usize;
+    if x.is_nan() {
+        return Some("NaN".into());
+    }
+    if x.abs() >= 1e21 {
+        return Some(number_to_string(x));
+    }
+    let sign = if x < 0.0 { "-" } else { "" };
+    let a = x.abs();
+    let scaled = a * 10f64.powi(f as i32);
+    let near_half = (scaled.fract() - 0.5).abs() < 1e-6;
+    let body = if near_half {
+        // Exactly a half? The exact decimal expansion says.
+        let exact = format!("{a:.1100}");
+        let (int, frac) = exact.split_once('.').unwrap_or((&exact, ""));
+        let rest = &frac[f..];
+        if rest.starts_with('5') && rest[1..].bytes().all(|b| b == b'0') {
+            let mut kept: Vec<u8> = format!("{int}{}", &frac[..f]).into_bytes();
+            let mut i = kept.len();
+            loop {
+                if i == 0 {
+                    kept.insert(0, b'1');
+                    break;
+                }
+                i -= 1;
+                if kept[i] == b'9' {
+                    kept[i] = b'0';
+                } else {
+                    kept[i] += 1;
+                    break;
+                }
+            }
+            let kept = String::from_utf8(kept).ok()?;
+            let split = kept.len() - f;
+            if f == 0 {
+                kept
+            } else {
+                format!("{}.{}", &kept[..split], &kept[split..])
+            }
+        } else {
+            format!("{a:.f$}")
+        }
+    } else {
+        format!("{a:.f$}")
+    };
+    Some(format!("{sign}{body}"))
+}
+
+/// A string's UTF-16 code units (JavaScript's indices).
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn from_units(u: &[u16]) -> Option<Arc<str>> {
+    String::from_utf16(u).ok().map(Arc::from)
+}
+
+/// JavaScript's `ToIntegerOrInfinity` of an argument (`undefined` is 0).
+fn int_arg(args: &[V], i: usize, default: f64) -> Option<f64> {
+    match args.get(i) {
+        None => Some(default),
+        Some(V::N(n)) if n.is_nan() => Some(0.0),
+        Some(V::N(n)) => Some(n.trunc()),
+        Some(_) => None,
+    }
+}
+
+/// A number's or string's method.
+fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
+    let clamp = |x: f64, len: usize| x.max(0.0).min(len as f64) as usize;
+    let rel = |x: f64, len: usize| {
+        if x < 0.0 {
+            (len as f64 + x).max(0.0) as usize
+        } else {
+            x.min(len as f64) as usize
+        }
+    };
+    Some(match (f, obj) {
+        (StrFn::ToFixed, V::N(x)) => V::S(Arc::from(to_fixed(x, int_arg(args, 0, 0.0)?)?)),
+        (StrFn::ToString, v @ (V::N(_) | V::B(_) | V::S(_))) if args.is_empty() => {
+            V::S(Arc::from(js_string(&v)?))
+        }
+        (StrFn::ToUpperCase, V::S(s)) => V::S(Arc::from(s.to_uppercase())),
+        (StrFn::ToLowerCase, V::S(s)) => V::S(Arc::from(s.to_lowercase())),
+        (StrFn::CharAt, V::S(s)) => {
+            let u = units(&s);
+            let i = int_arg(args, 0, 0.0)?;
+            if i < 0.0 || i >= u.len() as f64 {
+                V::S(Arc::from(""))
+            } else {
+                V::S(from_units(&u[i as usize..i as usize + 1])?)
+            }
+        }
+        (StrFn::Substring, V::S(s)) => {
+            let u = units(&s);
+            let a = clamp(int_arg(args, 0, 0.0)?, u.len());
+            let b = clamp(int_arg(args, 1, u.len() as f64)?, u.len());
+            V::S(from_units(&u[a.min(b)..a.max(b)])?)
+        }
+        (StrFn::Slice, V::S(s)) => {
+            let u = units(&s);
+            let a = rel(int_arg(args, 0, 0.0)?, u.len());
+            let b = rel(int_arg(args, 1, u.len() as f64)?, u.len());
+            V::S(from_units(if a < b { &u[a..b] } else { &[] })?)
+        }
+        (StrFn::Substr, V::S(s)) => {
+            let u = units(&s);
+            let a = rel(int_arg(args, 0, 0.0)?, u.len());
+            let n = int_arg(args, 1, f64::INFINITY)?.max(0.0);
+            let b = (a as f64 + n).min(u.len() as f64) as usize;
+            V::S(from_units(&u[a..b.max(a)])?)
+        }
+        (StrFn::IndexOf, V::S(s)) => {
+            let V::S(needle) = args.first()? else {
+                return None;
+            };
+            let (u, n) = (units(&s), units(needle));
+            let from = clamp(int_arg(args, 1, 0.0)?, u.len());
+            let found = (from..=u.len().saturating_sub(n.len()))
+                .find(|&i| i + n.len() <= u.len() && u[i..i + n.len()] == n[..]);
+            V::N(found.map_or(-1.0, |i| i as f64))
+        }
+        _ => return None,
+    })
+}
+
+/// `__numberSeed`: an int32 as itself, any other number by its bits.
+fn number_seed(x: f64) -> u32 {
+    if x == f64::from(x as i32) {
+        return x as i32 as u32;
+    }
+    let bits = x.to_bits();
+    hash((bits >> 32) as u32, bits as u32)
 }
 
 fn num(v: &V) -> Option<f64> {
@@ -468,15 +2667,12 @@ fn interp(shape: fn(f64) -> f64, args: Vec<V>) -> Option<V> {
         }
         _ => return None,
     };
-    let (mut t0, mut t1) = (t0, t1);
-    if t0 > t1 {
-        std::mem::swap(&mut t0, &mut t1);
+    // An empty range gives the first value (AE: linear(0.5, 0, 0, 10, 20) is 10).
+    if t0 == t1 {
+        return Some(v1);
     }
-    let f = if t1 == t0 {
-        if t < t0 { 0.0 } else { 1.0 }
-    } else {
-        (t - t0) / (t1 - t0)
-    };
+    let (t0, t1) = if t0 > t1 { (t1, t0) } else { (t0, t1) };
+    let f = (t - t0) / (t1 - t0);
     let p = shape(f.clamp(0.0, 1.0));
     let delta = bin(Op::Sub, v2, v1.clone())?;
     bin(Op::Add, v1, bin(Op::Mul, delta, V::N(p))?)
@@ -495,7 +2691,9 @@ pub(super) fn wiggle_noise(seed: u32, dim: u32, mut x: f64, octaves: f64, mult: 
     sum
 }
 
-fn wiggle(env: &dyn Env, args: &[f64]) -> Option<V> {
+/// `wiggle` of the prelude; `seed`: the property's, through `seedRandom`'s
+/// offset.
+fn wiggle(env: &dyn Env, seed: u32, args: &[f64]) -> Option<V> {
     let (freq, amp) = (*args.first()?, *args.get(1)?);
     let octaves = args.get(2).copied().unwrap_or(1.0);
     let mult = args.get(3).copied().unwrap_or(0.5);
@@ -503,7 +2701,6 @@ fn wiggle(env: &dyn Env, args: &[f64]) -> Option<V> {
         return None;
     }
     let t = env.now();
-    let seed = env.seed();
     let w = |dim| wiggle_noise(seed, dim, t * freq, octaves, mult) * amp;
     Some(match unwrap(env.pre(t)) {
         V::N(x) => V::N(x + w(0)),
@@ -513,7 +2710,7 @@ fn wiggle(env: &dyn Env, args: &[f64]) -> Option<V> {
                 .map(|(i, x)| x + w(i as u32))
                 .collect(),
         ),
-        V::S(_) => return None,
+        _ => return None,
     })
 }
 
@@ -521,7 +2718,7 @@ fn wiggle(env: &dyn Env, args: &[f64]) -> Option<V> {
 fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
     let kind = match args.first() {
         None => "cycle".to_owned(),
-        Some(V::S(s)) => s.clone(),
+        Some(V::S(s)) => s.to_string(),
         Some(_) => return None,
     };
     let n = match args.get(1) {
@@ -605,46 +2802,6 @@ fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> 
         return bin(if out { Op::Add } else { Op::Sub }, v, shift);
     }
     Some(v)
-}
-
-fn eval(node: &Node, env: &dyn Env) -> Option<V> {
-    Some(match node {
-        Node::Num(n) => V::N(*n),
-        Node::Str(s) => V::S(s.clone()),
-        Node::Time => V::N(env.now()),
-        Node::Value => unwrap(env.pre(env.now())),
-        Node::Arr(items) => V::A(
-            items
-                .iter()
-                .map(|n| num(&eval(n, env)?))
-                .collect::<Option<Vec<f64>>>()?,
-        ),
-        Node::Neg(n) => V::N(-num(&eval(n, env)?)?),
-        Node::Bin(op, a, b) => bin(*op, eval(a, env)?, eval(b, env)?)?,
-        // Out of range or on a number: `undefined` in JS, which reports it.
-        Node::Index(a, i) => match (eval(a, env)?, num(&eval(i, env)?)?) {
-            (V::A(a), i) if i >= 0.0 && i.fract() == 0.0 => V::N(*a.get(i as usize)?),
-            _ => return None,
-        },
-        Node::Call(fun, args) => {
-            let vals = args
-                .iter()
-                .map(|a| eval(a, env))
-                .collect::<Option<Vec<V>>>()?;
-            let nums = || vals.iter().map(num).collect::<Option<Vec<f64>>>();
-            match fun {
-                Fun::Linear => interp(|f| f, vals)?,
-                Fun::Ease => interp(|f| f * f * (3.0 - 2.0 * f), vals)?,
-                Fun::EaseIn => interp(|f| f * f * (2.0 - f), vals)?,
-                Fun::EaseOut => interp(|f| f * (1.0 + f - f * f), vals)?,
-                Fun::Wiggle => wiggle(env, &nums()?)?,
-                Fun::Loop(out, by_duration) => looped(env, *out, *by_duration, &vals)?,
-                Fun::Math(f) => V::N(math(*f, &nums()?)?),
-                Fun::DegToRad => V::N(*nums()?.first()? * std::f64::consts::PI / 180.0),
-                Fun::RadToDeg => V::N(*nums()?.first()? * 180.0 / std::f64::consts::PI),
-            }
-        }
-    })
 }
 
 #[cfg(test)]
@@ -780,11 +2937,11 @@ mod tests {
             assert!(Fast::compile(src).is_some(), "fast: {src}");
         }
         let run = |no_fast: bool, t: f64| {
-            super::super::NO_FAST.with(|c| c.set(no_fast));
+            super::super::set_compiled_expressions(!no_fast);
             super::super::FAST_HITS.with(|c| c.set(0));
             let ec =
                 crate::evaluate_comp(&stage, &p("/comps/main"), Time::from_seconds(t)).unwrap();
-            super::super::NO_FAST.with(|c| c.set(false));
+            super::super::set_compiled_expressions(true);
             let hits = super::super::FAST_HITS.with(std::cell::Cell::get);
             assert_eq!(
                 hits,
