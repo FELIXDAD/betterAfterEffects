@@ -349,6 +349,8 @@ pub(crate) struct GpuPreview {
     samples: Arc<bae_anim::ImageSamples>,
     /// The last frame held the previous image back for missing samples.
     waiting: bool,
+    /// The render times of the frames rendered here.
+    cost: crate::frame_cost::FrameCost,
 }
 
 type PixelKey = (u32, u32, u64);
@@ -424,6 +426,7 @@ impl GpuPreview {
             live_generation: 0,
             samples,
             waiting: false,
+            cost: Default::default(),
         }
     }
 
@@ -615,6 +618,7 @@ impl GpuPreview {
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_size = self.target.as_ref().map(OutputTarget::size);
+            let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
                 &rc,
@@ -629,10 +633,11 @@ impl GpuPreview {
                     return None;
                 }
             };
-            if let Some(elapsed) = self.engine.render_time.take()
-                && let Some(session) = resources.get::<crate::session::SharedSession>()
-            {
-                session.lock().frame_render_time = Some(elapsed);
+            if let Some(elapsed) = self.engine.render_time.take() {
+                self.cost.record_when_done(&self.gpu, resolution, started);
+                if let Some(session) = resources.get::<crate::session::SharedSession>() {
+                    session.lock().frame_render_time = Some(elapsed);
+                }
             }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
@@ -884,6 +889,19 @@ impl GpuPreview {
                 scene
             }
         }
+    }
+
+    /// The newest render time reported since the last call, from the live
+    /// renderer, the background renderer or this one.
+    pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
+        [
+            self.cost.take(),
+            self.playback.cost().take(),
+            self.live.cost().take(),
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|c| c.at)
     }
 
     /// Once the background renderer has restored the project, the live

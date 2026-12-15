@@ -443,6 +443,8 @@ struct Shared {
     changed: Condvar,
     /// Project versions restored for evaluation (tests count them).
     restored: std::sync::atomic::AtomicU64,
+    /// Each rendered frame's render time, GPU included.
+    cost: crate::frame_cost::FrameCost,
 }
 
 pub(super) struct PlaybackPreview {
@@ -457,6 +459,11 @@ pub(super) struct PlaybackPreview {
 }
 
 impl PlaybackPreview {
+    /// The render times of its frames.
+    pub(super) fn cost(&self) -> &crate::frame_cost::FrameCost {
+        &self.shared.cost
+    }
+
     pub(super) fn new(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         Self {
             shared: Arc::default(),
@@ -1559,6 +1566,7 @@ fn render_worker(
                 let cost = Arc::new(std::sync::OnceLock::new());
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
+                    let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
@@ -1593,9 +1601,11 @@ fn render_worker(
                     gpu.queue().on_submitted_work_done(move || {
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
-                        let _ = cost.set(now - started.max(*last));
+                        let took = now - started.max(*last);
+                        let _ = cost.set(took);
                         *last = now;
                         drop(last);
+                        report.record(resolution, took);
                         if let Some(publish_frame) = on_complete {
                             publish_frame();
                         }
