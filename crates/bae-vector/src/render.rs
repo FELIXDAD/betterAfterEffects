@@ -423,11 +423,11 @@ impl VelloRenderer {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, RenderError> {
-        let Some(renderer) = &self.renderer else {
+        if self.renderer.is_none() {
             return Err(RenderError::Other(
                 "vello GPU rendering is disabled on this adapter (CPU backend)".into(),
             ));
-        };
+        }
         Self::check_size(gpu, width, height)?;
         let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("bae-vector"),
@@ -449,13 +449,33 @@ impl VelloRenderer {
             return Ok(texture);
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.render_into(gpu, scene, &view, width, height)?;
+        Ok(texture)
+    }
+
+    /// [`VelloRenderer::render`] into the top left `width × height` texels of
+    /// `target`, a [`VELLO_FORMAT`] texture with storage access (texels
+    /// beyond them are left as they are).
+    pub fn render_into(
+        &self,
+        gpu: &GpuContext,
+        scene: &vello::Scene,
+        target: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Result<(), RenderError> {
+        let Some(renderer) = &self.renderer else {
+            return Err(RenderError::Other(
+                "vello GPU rendering is disabled on this adapter (CPU backend)".into(),
+            ));
+        };
         renderer
             .lock()
             .render_to_texture(
                 gpu.device(),
                 gpu.queue(),
                 scene,
-                &view,
+                target,
                 &vello::RenderParams {
                     base_color: Color::TRANSPARENT,
                     width,
@@ -463,8 +483,7 @@ impl VelloRenderer {
                     antialiasing_method: vello::AaConfig::Area,
                 },
             )
-            .map_err(vello_error)?;
-        Ok(texture)
+            .map_err(vello_error)
     }
 
     /// Rasterizes `width × height` texels with `vello_cpu` and uploads them as a
@@ -681,17 +700,30 @@ impl RenderMemo {
         scale: f64,
         render: impl FnOnce() -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
-        use bae_render::cache::RetainedGpuBytes;
-        let gpu = Arc::downgrade(gpu);
-        if let Some(e) = self.0.lock().upgrade()
-            && e.gpu.ptr_eq(&gpu)
-            && e.roi == roi
-            && e.scale == scale.to_bits()
-            && RetainedGpuBytes::within_budget()
-        {
-            return Ok(e.image.clone());
+        if let Some(image) = self.get(gpu, roi, scale) {
+            return Ok(image);
         }
         let image = render()?;
+        self.remember(gpu, roi, scale, &image);
+        Ok(image)
+    }
+
+    /// The remembered image for `roi` at `scale` on `gpu`.
+    pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
+        let e = self.0.lock().upgrade()?;
+        (e.gpu.ptr_eq(&gpu)
+            && e.roi == roi
+            && e.scale == scale.to_bits()
+            && RetainedGpuBytes::within_budget())
+        .then(|| e.image.clone())
+    }
+
+    /// Remembers `image` as the one for `roi` at `scale` on `gpu`.
+    pub fn remember(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64, image: &GpuImage) {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
         let bytes = image.byte_size();
         const RASTER_LIMIT: u64 = 128 << 20;
         if bytes <= RASTER_LIMIT {
@@ -721,7 +753,6 @@ impl RenderMemo {
                 rasters.remove(0);
             }
         }
-        Ok(image)
     }
 }
 
