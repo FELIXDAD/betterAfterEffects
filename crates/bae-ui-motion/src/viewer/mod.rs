@@ -87,6 +87,10 @@ const ZOOM_STEPS: [f32; 13] = [
 
 /// Zoom to 100 % (/ in the Composition panel).
 pub(crate) const ZOOM_100: &str = "motion.viewer.zoom_100";
+/// Alt/Option+` and Shift+Alt/Option+`: the next or previous mask on the
+/// layer, selected whole (AE).
+pub(crate) const SELECT_NEXT_MASK: &str = "motion.layer.select_next_mask";
+pub(crate) const SELECT_PREVIOUS_MASK: &str = "motion.layer.select_previous_mask";
 /// View ▸ Fit up to 100% (Alt/Option+/).
 pub(crate) const FIT_UP_TO_100: &str = "motion.viewer.fit_up_to_100";
 /// Zoom In / Out and Resize (Alt/Option+. and ,): the zoom steps and a
@@ -525,22 +529,36 @@ impl CompositionViewer {
             return false;
         };
         let selected = session.lock().selected_layers.clone();
-        if !self.select.vertices.is_empty() {
-            let prefs = prefs::ViewerPrefs::current(cx.resources);
-            let paths =
-                select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
-            let Some(p) = paths
-                .iter()
-                .find(|p| self.select.vertices.prim.as_ref() == Some(&p.prim))
-            else {
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let paths =
+            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
+        let masks = select_tool::whole_masks(cx.stage, &session.lock(), &paths);
+        // Selected vertices, else the masks selected whole, move (AE).
+        let moved = if self.select.vertices.is_empty() {
+            masks.first()
+        } else {
+            self.select.vertices.prim.as_ref()
+        };
+        if let Some(prim) = moved {
+            let Some(p) = paths.iter().find(|p| &p.prim == prim) else {
                 return false;
             };
+            let sel = path_edit::VertexSelection {
+                masks: masks.clone(),
+                ..self.select.vertices.clone()
+            };
+            let others = paths
+                .iter()
+                .filter(|p| masks.contains(&p.prim))
+                .cloned()
+                .collect();
             let mut drag = path_edit::PathDrag::new(
                 p.clone(),
                 path_edit::Hit::Vertex { path: 0, index: 0 },
-                &self.select.vertices,
+                &sel,
                 DVec2::ZERO,
-            );
+            )
+            .with_others(others);
             drag.update(d, false);
             self.nudge = Some(Nudge::Vertices(drag, d));
             return true;
@@ -580,6 +598,36 @@ impl CompositionViewer {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Select All, Deselect All and Alt+` while masks or path points are
+    /// selected act on the paths (AE); false: not handled here.
+    fn select_paths(&mut self, id: &str, cx: &PanelContext<'_>, session: &SharedSession) -> bool {
+        use crate::actions::ids;
+        if ![
+            ids::SELECT_ALL,
+            ids::DESELECT_ALL,
+            SELECT_NEXT_MASK,
+            SELECT_PREVIOUS_MASK,
+        ]
+        .contains(&id)
+        {
+            return false;
+        }
+        let Some(info) = common::active_comp(cx.stage, session) else {
+            return false;
+        };
+        let Some(comp) = self.evaluate(cx, session, &info) else {
+            return false;
+        };
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let sel = &mut self.select.vertices;
+        let paths = select_tool::point_paths(cx.stage, &comp, session, sel, prefs);
+        match id {
+            ids::SELECT_ALL => select_tool::select_all(cx.stage, session, sel, &paths),
+            ids::DESELECT_ALL => select_tool::deselect_paths(cx.stage, session, sel, &paths),
+            _ => select_tool::step_mask(cx.stage, session, sel, &paths, id == SELECT_NEXT_MASK),
         }
     }
 
@@ -871,6 +919,9 @@ impl Panel for CompositionViewer {
             return true;
         }
         let session = common::session(cx.resources);
+        if self.select_paths(&action.id, cx, &session) {
+            return true;
+        }
         match action.id.as_str() {
             display::SHOW_CHANNEL => {
                 self.display.shortcut(&action.params);
@@ -1570,18 +1621,17 @@ impl Panel for CompositionViewer {
         }
         // A mask or shape path being edited shows in the picture, not only as
         // its outline (#593).
-        let nudged_path = match &self.nudge {
-            Some(Nudge::Vertices(d, _)) => Some((d.prim().clone(), d.preview().path)),
-            _ => None,
-        };
-        if let Some((prim, path)) = self
-            .select
-            .path_preview()
-            .or(self.pen.path_preview())
-            .or(self.feather.path_preview())
-            .or(nudged_path)
+        let mut previews = self.select.path_previews();
+        if previews.is_empty() {
+            previews.extend(self.pen.path_preview().or(self.feather.path_preview()));
+        }
+        if previews.is_empty()
+            && let Some(Nudge::Vertices(d, _)) = &self.nudge
         {
-            overlay::apply_path_preview(&mut comp, &prim, &path);
+            previews = d.previews();
+        }
+        for (prim, path) in &previews {
+            overlay::apply_path_preview(&mut comp, prim, path);
         }
         // The 3D view: 3D layers are seen through its camera.
         let size = DVec2::new(f64::from(info.width), f64::from(info.height));
@@ -2039,13 +2089,32 @@ impl Panel for CompositionViewer {
             && !navigating
             && (tool == Tool::Hand || self.space_hold.is_some() || self.panning);
         // Cmd/Ctrl makes the pen tools the Selection tool while held (AE-SHP-044).
-        let command = ui.input(|i| i.modifiers.command);
+        let (command, alt) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
+        // Cmd/Ctrl+Alt/Option makes the Selection tool the Pen over a path:
+        // Add Vertex on a segment, Convert Vertex on a vertex (AE).
+        let over_path = || {
+            let (selected, shown) = {
+                let s = session.lock();
+                (s.selected_layers.clone(), s.view_options.paths)
+            };
+            if !shown {
+                return false;
+            }
+            let paths = overlay::editable_paths(cx.stage, &comp, &selected, Some(self.prefs));
+            resp.hover_pos()
+                .and_then(|pos| overlay::hit(&paths, &view, pos))
+                .is_some()
+        };
         let effective = if navigating {
             camera_tool
         } else if roi_busy || hand {
             Tool::Hand
         } else if tool.is_pen() && command && !self.pen.busy() {
             Tool::Selection
+        } else if tool == Tool::Selection
+            && (self.pen.busy() || command && alt && !self.select.busy() && over_path())
+        {
+            Tool::Pen
         } else {
             tool
         };
@@ -2119,6 +2188,13 @@ impl Panel for CompositionViewer {
         if let Some(d) = &self.shape {
             d.paint(&painter, &view);
         }
+        // AE: the Pen or Add Vertex tool on a motion path adds a Position
+        // keyframe at the frame clicked.
+        self.pen.press_taken = matches!(effective, Tool::Pen | Tool::AddVertex)
+            && self.pen.drawing.is_none()
+            && resp.hovered()
+            && ui.input(|i| i.pointer.primary_pressed())
+            && pointer.is_some_and(|pos| motion_path::add_key(&self.motion_path, cx, pos));
         let pen = pen_tool::frame(
             &mut self.pen,
             ui,

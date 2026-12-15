@@ -42,6 +42,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Zoom Out and Resize", "缩小调整大小"),
     ("Zoom without Scrolling", "缩放无滚动"),
     ("Copy Frame to Clipboard", "复制帧到剪贴板"),
+    ("Select Next Mask", "选择下一个蒙版"),
+    ("Select Previous Mask", "选择上一个蒙版"),
     ("Magnification percentage popup", "放大百分比弹出式菜单"),
     (
         "Resolution/Down Sample Factor Popup",

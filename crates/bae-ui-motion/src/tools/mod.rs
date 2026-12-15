@@ -587,6 +587,8 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (crate::viewer::ZOOM_OUT_RESIZE, "Zoom Out and Resize"),
             (crate::viewer::ZOOM_100_RESIZE, "Zoom without Scrolling"),
             (crate::viewer::COPY_FRAME, "Copy Frame to Clipboard"),
+            (crate::viewer::SELECT_NEXT_MASK, "Select Next Mask"),
+            (crate::viewer::SELECT_PREVIOUS_MASK, "Select Previous Mask"),
         ])
         .chain(crate::path_menu::ACTIONS.iter().copied())
         .chain(crate::viewer::view3d::ACTIONS.iter().copied())

@@ -542,3 +542,157 @@ fn clicking_a_mask_segment_selects_it() {
         );
     }
 }
+
+/// A solid at comp (220…420, 130…230) with 40 × 40 rect masks centered at
+/// the layer points `centers`.
+fn masked_solid(h: &mut H, centers: &[[f64; 2]]) -> (PrimPath, Vec<PrimPath>) {
+    let a = h.solid([200.0, 100.0], [320.0, 180.0]);
+    for c in centers {
+        h.run(
+            "mask.create",
+            json!({"layer": a, "kind": "rect", "position": c, "size": [40.0, 40.0]}),
+        );
+    }
+    let masks = h.children(&a.child("masks").unwrap());
+    h.select(&[&a]);
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    (a, masks)
+}
+
+fn mask_rows(h: &H) -> Vec<PrimPath> {
+    h.session()
+        .lock()
+        .selected_groups
+        .iter()
+        .filter_map(|id| crate::session::group_prim(id))
+        .collect()
+}
+
+/// AE: Alt-clicking a mask's segment or vertex selects the whole mask (its
+/// Timeline row), Alt+Shift-click adds masks; dragging a vertex of either
+/// moves both masks, one undo step; a click on a vertex then selects only it.
+#[test]
+fn alt_click_selects_whole_masks_that_move_together() {
+    let mut h = H::new();
+    // Comp (250…290, 160…200) and (350…390, 160…200).
+    let (_, masks) = masked_solid(&mut h, &[[50.0, 50.0], [150.0, 50.0]]);
+    let (m1, m2) = (masks[0].clone(), masks[1].clone());
+    h.click(270.0, 160.0, Modifiers::ALT);
+    assert_eq!(mask_rows(&h), std::slice::from_ref(&m1));
+    assert!(h.viewer.select.vertices.is_empty());
+    h.click(350.0, 160.0, Modifiers::ALT | Modifiers::SHIFT);
+    assert_eq!(mask_rows(&h), [m1.clone(), m2.clone()]);
+    let (b1, b2) = (h.bezier(&m1), h.bezier(&m2));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let r = h.drag((290.0, 200.0), (300.0, 205.0), Modifiers::NONE);
+    assert_eq!(r.invocations.len(), 2, "{:?}", r.invocations);
+    h.apply(&r);
+    for (m, b) in [(&m1, &b1), (&m2, &b2)] {
+        let now = h.bezier(m);
+        for (v, w) in now.vertices.iter().zip(&b.vertices) {
+            assert!(near(*v, [w[0] + 10.0, w[1] + 5.0]), "{m}: {v:?} from {w:?}");
+        }
+    }
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!((h.bezier(&m1), h.bezier(&m2)), (b1, b2));
+    // A click on a vertex of a whole mask: only that vertex.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(350.0, 160.0, Modifiers::NONE);
+    assert!(mask_rows(&h).is_empty());
+    assert_eq!(h.viewer.select.vertices.prim.as_ref(), Some(&m2));
+    assert_eq!(h.viewer.select.vertices.indices.len(), 1);
+}
+
+/// AE: Select All with part of a mask selected selects the whole mask, again
+/// every mask on the layer, again the layers; Deselect All deselects the
+/// masks only.
+#[test]
+fn select_all_escalates_from_a_point_to_masks_to_layers() {
+    let mut h = H::new();
+    let (a, masks) = masked_solid(&mut h, &[[50.0, 50.0], [150.0, 50.0]]);
+    let b = h.solid([50.0, 50.0], [600.0, 400.0]);
+    h.click(250.0, 160.0, Modifiers::NONE);
+    assert_eq!(h.viewer.select.vertices.prim.as_ref(), Some(&masks[0]));
+    assert!(h.action(crate::actions::ids::SELECT_ALL));
+    assert_eq!(mask_rows(&h), [masks[0].clone()]);
+    assert!(h.viewer.select.vertices.is_empty());
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.action(crate::actions::ids::SELECT_ALL);
+    assert_eq!(mask_rows(&h), masks);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.action(crate::actions::ids::SELECT_ALL);
+    assert!(mask_rows(&h).is_empty());
+    let mut layers = h.session().lock().selected_layers.clone();
+    layers.sort();
+    let mut both = vec![a.clone(), b];
+    both.sort();
+    assert_eq!(layers, both);
+    // Deselect All with a mask selected: the mask only.
+    h.select(&[&a]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(270.0, 160.0, Modifiers::ALT);
+    assert!(h.action(crate::actions::ids::DESELECT_ALL));
+    assert!(mask_rows(&h).is_empty());
+    assert_eq!(h.session().lock().selected_layers, [a]);
+}
+
+/// AE: Select All with a shape path's vertex selected selects all its
+/// vertices, again all the layer's shapes.
+#[test]
+fn select_all_on_a_shape_path_selects_its_vertices_then_the_shapes() {
+    let mut h = H::new();
+    h.tools().lock().set(Tool::Pen);
+    for (x, y) in [
+        (200.0, 100.0),
+        (300.0, 100.0),
+        (300.0, 200.0),
+        (200.0, 200.0),
+        (200.0, 100.0),
+    ] {
+        let r = h.click(x, y, Modifiers::NONE);
+        h.apply(&r);
+    }
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let group = h.contents(&layer)[0].clone();
+    let path = h.contents(&group)[0].clone();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(300.0, 100.0, Modifiers::NONE);
+    assert_eq!(h.viewer.select.vertices.indices.len(), 1);
+    assert!(h.action(crate::actions::ids::SELECT_ALL));
+    assert_eq!(h.viewer.select.vertices.prim.as_ref(), Some(&path));
+    assert_eq!(h.viewer.select.vertices.indices.len(), 4);
+    assert!(h.action(crate::actions::ids::SELECT_ALL));
+    assert!(h.viewer.select.vertices.is_empty());
+    assert_eq!(
+        h.session().lock().selected_groups,
+        [format!("{layer}#{group}")]
+    );
+}
+
+/// AE: Alt+` selects the next mask on the layer, Shift+Alt+` the previous
+/// one; they wrap around.
+#[test]
+fn alt_accent_grave_steps_through_the_masks() {
+    let mut h = H::new();
+    let (_, masks) = masked_solid(&mut h, &[[30.0, 30.0], [100.0, 50.0], [170.0, 70.0]]);
+    let next = crate::viewer::SELECT_NEXT_MASK;
+    let previous = crate::viewer::SELECT_PREVIOUS_MASK;
+    for (id, at) in [
+        (next, 0),
+        (next, 1),
+        (next, 2),
+        (next, 0),
+        (previous, 2),
+        (previous, 1),
+    ] {
+        assert!(h.action(id));
+        assert_eq!(mask_rows(&h), [masks[at].clone()], "{id}");
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+}
