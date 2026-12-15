@@ -177,6 +177,15 @@ pub(crate) struct Scope {
     /// incomplete (not memoised, errors not recorded) and is retried by the caller's
     /// warm-up passes ([`warm_up`]).
     deferred: bool,
+    /// Tells the JavaScript side a new scope began: its comp and layer facts
+    /// (by comp id, which is per scope) are fetched again.
+    generation: u32,
+}
+
+thread_local! {
+    static GENERATION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// The generation the JavaScript side has.
+    static SENT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Nested expression evaluations allowed on the native stack. Deeper dependency
@@ -207,6 +216,10 @@ impl Scope {
             deps: BTreeSet::new(),
             reads: None,
             deferred: false,
+            generation: GENERATION.with(|g| {
+                g.set(g.get().wrapping_add(1));
+                g.get()
+            }),
         }
     }
 
@@ -1316,6 +1329,11 @@ fn call<'js>(
 ) -> Result<rquickjs::Value<'js>, String> {
     let call: Function<'js> = ctx.globals().get("__call").map_err(|e| e.to_string())?;
     let seed = e.seed;
+    let generation = SCOPE.with(|s| s.borrow().as_ref().map_or(0, |s| s.generation));
+    if SENT.with(|g| g.replace(generation)) != generation {
+        let scope: Function<'js> = ctx.globals().get("__newScope").map_err(|e| e.to_string())?;
+        scope.call::<_, ()>(()).map_err(|e| e.to_string())?;
+    }
     call.call((
         func.clone(),
         cx.comp as i32,
@@ -2928,6 +2946,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 crate::eval::CompiledSource::None => {}
             }
+            let (w, h) = layer.source_size(&comp);
+            let source = layer
+                .source_comp()
+                .and_then(scope_comp_id)
+                .map_or(-1, |i| i as i32);
+            let comp_of = |p: &PrimPath| scope_comp_id(p).and_then(scope_comp);
+            let (video, audio) = layer.has_video_audio(&comp_of, 0);
             let o = Object::new(ctx.clone())?;
             o.set("path", layer.path.as_str())?;
             o.set("name", &*layer.name)?;
@@ -2940,16 +2965,9 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("kind", layer.kind.as_str())?;
             o.set("threeD", layer.switches.three_d)?;
             o.set("timeRemap", layer.time_remap.is_some())?;
-            let (w, h) = layer.source_size(&comp);
             o.set("width", w)?;
             o.set("height", h)?;
-            let source = layer
-                .source_comp()
-                .and_then(scope_comp_id)
-                .map_or(-1, |i| i as i32);
             o.set("sourceComp", source)?;
-            let comp_of = |p: &PrimPath| scope_comp_id(p).and_then(scope_comp);
-            let (video, audio) = layer.has_video_audio(&comp_of, 0);
             o.set("hasVideo", video)?;
             o.set("hasAudio", audio)?;
             Ok::<_, rquickjs::Error>(o)
@@ -2961,6 +2979,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), |ctx: Ctx<'js>, c: i32| {
             let comp = comp_or_throw(&ctx, c)?;
             note_read(|| ExprRead::prim(comp.path.clone(), ReadKind::Prim, None));
+            let cam = comp
+                .layers
+                .iter()
+                .position(|l| l.kind == bae_model::LayerKind::Camera && l.switches.enabled)
+                .map_or(-1, |i| i as i32);
             let o = Object::new(ctx.clone())?;
             o.set("name", comp.name.as_str())?;
             o.set("width", comp.width)?;
@@ -2977,11 +3000,6 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("bgColor", comp.bg_color.to_vec())?;
             o.set("shutterAngle", comp.motion_blur.shutter_angle)?;
             o.set("shutterPhase", comp.motion_blur.shutter_phase)?;
-            let cam = comp
-                .layers
-                .iter()
-                .position(|l| l.kind == bae_model::LayerKind::Camera && l.switches.enabled)
-                .map_or(-1, |i| i as i32);
             o.set("activeCamera", cam)?;
             Ok::<_, rquickjs::Error>(o)
         })?,

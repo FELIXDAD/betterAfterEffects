@@ -1452,6 +1452,10 @@ impl Resolver {
                 self.reads_others = true;
                 Expr::ThisLayer
             }
+            "transform" => {
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), Member::Transform)
+            }
             "thisComp" => {
                 self.reads_others = true;
                 Expr::ThisComp
