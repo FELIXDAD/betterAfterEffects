@@ -880,6 +880,7 @@ pub(crate) fn execute(
             && let Some(key) = l.keys[index]
             && crate::layer_cache::keeps(&node.kind)
             && (l.keep_output || index != graph.output.index())
+            && l.keeps(key)
         {
             fresh_bytes += image.byte_size();
             fresh.push_back((key, image.clone()));

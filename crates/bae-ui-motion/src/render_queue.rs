@@ -1682,6 +1682,7 @@ pub(crate) fn run_worker(
         gpu,
         RendererConfig {
             frame_cache_bytes: 0,
+            batch: true,
             ..RendererConfig::default()
         },
     );

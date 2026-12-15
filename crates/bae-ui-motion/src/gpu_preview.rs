@@ -117,6 +117,7 @@ impl RenderEngine {
                     frame_cache_bytes: cache,
                     pool_idle_bytes: 128 << 20,
                     layer_cache: true,
+                    batch: false,
                 },
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
