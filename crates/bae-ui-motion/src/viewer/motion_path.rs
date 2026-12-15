@@ -99,6 +99,9 @@ pub(crate) struct MotionPathState {
     pressed: Option<(KeyRef, Option<bool>, Pos2)>,
     /// Last frame's keyframe squares on screen (the right-click menu).
     on_screen: Vec<(KeyRef, Pos2)>,
+    /// Last frame's frame dots on screen: where a Position key at that
+    /// frame would go.
+    dots: Vec<(Pos2, KeyRef)>,
     /// Last frame's geometry, for tests.
     #[cfg(test)]
     pub(crate) last: Drawn,
@@ -111,6 +114,8 @@ pub(crate) struct Drawn {
     /// (keyframe, outgoing, handle position)
     pub handles: Vec<(KeyRef, bool, Pos2)>,
     pub dots: Vec<Pos2>,
+    /// The keyframe time of each dot.
+    pub dot_times: Vec<Time>,
 }
 
 /// What the motion path did this frame.
@@ -257,6 +262,7 @@ fn geometry(
                 let kt = query::to_key_time(stage, &p.layer, ct);
                 if let Some(v) = comps(&curve.sample(kt)) {
                     d.dots.push(p.screen(view, vec3(&v)));
+                    d.dot_times.push(kt);
                 }
             }
             f += 1;
@@ -395,6 +401,31 @@ fn convert_edit(key: &KeyRef, paths: &[LayerPath]) -> Option<KeyEdit> {
     Some(e)
 }
 
+/// The Pen or Add Vertex tool pressed at `pos`: on a frame dot of a motion
+/// path, a Position keyframe at that frame (AE), and true.
+pub(crate) fn add_key(state: &MotionPathState, cx: &mut PanelContext<'_>, pos: Pos2) -> bool {
+    let Some((_, k)) = state
+        .dots
+        .iter()
+        .filter(|(p, _)| p.distance(pos) <= PICK)
+        .min_by(|a, b| a.0.distance(pos).total_cmp(&b.0.distance(pos)))
+    else {
+        return false;
+    };
+    let keyed = query::attr_spec(cx.stage, &k.path, &k.attr)
+        .is_some_and(|s| s.keyframes.contains_key(&k.time));
+    if !keyed
+        && query::locked_layer_of(cx.stage, &k.path).is_none()
+        && let Some(value) = query::sample_attr(cx.stage, &k.path, &k.attr, k.time)
+    {
+        cx.invoke_with(
+            "attr.set_at",
+            json!({"path": k.path, "attr": k.attr, "time": k.time, "value": value}),
+        );
+    }
+    true
+}
+
 /// Draw the motion paths of the selected layers and, with the Selection tool, edit
 /// them.
 #[allow(clippy::too_many_arguments)]
@@ -453,6 +484,15 @@ pub(crate) fn frame(
     state.on_screen = drawn
         .iter()
         .flat_map(|(_, d)| d.keys.iter().cloned())
+        .collect();
+    state.dots = drawn
+        .iter()
+        .flat_map(|(pi, d)| {
+            d.dots
+                .iter()
+                .zip(&d.dot_times)
+                .map(|(p, t)| (*p, KeyRef::new(paths[*pi].layer.clone(), POSITION, *t)))
+        })
         .collect();
     let selected = session.lock().selected_keys.clone();
 
@@ -847,6 +887,31 @@ mod tests {
         assert!(!k.flags.spatial_auto_bezier, "linear again");
         let zero = |t: Option<[f64; 3]>| t.is_none_or(|t| t == [0.0; 3]);
         assert!(zero(k.spatial_in) && zero(k.spatial_out), "{k:?}");
+    }
+
+    /// AE: a Pen click on a frame dot of the motion path adds a Position
+    /// keyframe at that frame, on the path; no path is started.
+    #[test]
+    fn the_pen_on_the_motion_path_adds_a_keyframe_at_that_frame() {
+        let mut h = H::new();
+        h.resources
+            .get::<SharedTools>()
+            .unwrap()
+            .lock()
+            .set(Tool::Pen);
+        h.frame(Vec::new(), Modifiers::NONE);
+        let at = h.drawn().dots[45];
+        let t = Time(SEC * 3 / 2);
+        let before = query::sample_attr(&h.stage, &h.layer, POSITION, t).unwrap();
+        h.frame(vec![Event::PointerMoved(at)], Modifiers::NONE);
+        let mut r = h.button(at, true, Modifiers::NONE);
+        r.invocations
+            .extend(h.button(at, false, Modifiers::NONE).invocations);
+        assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+        assert_eq!(r.invocations[0].id, "attr.set_at");
+        h.apply(&r);
+        assert_eq!(h.kf(t.0).value, before);
+        assert!(h.viewer.pen.drawing.is_none());
     }
 
     #[test]
