@@ -117,6 +117,10 @@ pub(super) struct PathDrag {
     what: Hit,
     indices: Vec<usize>,
     start: DVec2,
+    /// Guide and grid lines the grabbed vertex snaps to (`(vertical, at)`,
+    /// comp pixels) and how near it must come.
+    lines: Vec<(bool, f64)>,
+    line_snap: f64,
 }
 
 impl PathDrag {
@@ -127,7 +131,48 @@ impl PathDrag {
             what,
             indices: sel.indices.clone(),
             start,
+            lines: Vec::new(),
+            line_snap: 0.0,
         }
+    }
+
+    /// Snap the grabbed vertex to these guide and grid lines (AE: Snap to
+    /// Guides / Grid apply to mask and shape vertices too).
+    pub fn with_lines(mut self, lines: Vec<(bool, f64)>, distance: f64) -> Self {
+        self.lines = lines;
+        self.line_snap = distance;
+        self
+    }
+
+    /// `d` moved so the grabbed vertex lands on a line within reach, each axis
+    /// on its own.
+    fn snapped(&self, mut d: DVec2) -> DVec2 {
+        let Hit::Vertex { index, .. } = self.what else {
+            return d;
+        };
+        let Some(v) = self.path.path.vertices.get(index) else {
+            return d;
+        };
+        let at = self
+            .path
+            .to_comp
+            .transform_point3(DVec3::new(v[0], v[1], 0.0));
+        let to = DVec2::new(at.x, at.y) + d;
+        for (vertical, value) in [(true, to.x), (false, to.y)] {
+            if let Some((_, line)) = self
+                .lines
+                .iter()
+                .filter(|(vv, l)| *vv == vertical && (value - l).abs() <= self.line_snap)
+                .min_by(|a, b| (value - a.1).abs().total_cmp(&(value - b.1).abs()))
+            {
+                if vertical {
+                    d.x += line - value;
+                } else {
+                    d.y += line - value;
+                }
+            }
+        }
+        d
     }
 
     fn local_vector(&self, d: DVec2) -> [f64; 2] {
@@ -153,6 +198,7 @@ impl PathDrag {
                         d.x = 0.0;
                     }
                 }
+                let d = self.snapped(d);
                 let l = self.local_vector(d);
                 for &i in &self.indices {
                     if let Some(v) = self.now.vertices.get_mut(i) {

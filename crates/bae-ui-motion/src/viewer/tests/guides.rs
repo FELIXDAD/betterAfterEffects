@@ -211,3 +211,78 @@ fn display_color_management_and_simulate_output() {
     );
     assert_ne!(now(&h).0, mac.0, "another transform");
 }
+
+/// AE's View ▸ Export Guides… writes a `.guides` file.
+#[test]
+fn export_guides_writes_a_guides_file() {
+    use bae_ui::files::{FilePicker, OpenRequest, SaveRequest, SharedFilePicker};
+    use std::sync::{Arc, Mutex};
+    struct Save(std::path::PathBuf, Arc<Mutex<Option<String>>>);
+    impl FilePicker for Save {
+        fn open(&self, _: &OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, request: &SaveRequest) -> Option<std::path::PathBuf> {
+            *self.1.lock().unwrap() = Some(request.file_name.clone());
+            Some(self.0.clone())
+        }
+    }
+    let mut h = H::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("out.guides");
+    let asked = Arc::new(Mutex::new(None));
+    h.resources
+        .insert(SharedFilePicker::new(Save(file.clone(), asked.clone())));
+    {
+        let mut requests = bae_ui::PanelRequests::default();
+        let pid = bae_ui::PanelId::new("composition");
+        let mut cx = bae_ui::PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        assert!(crate::viewer::guides::handle(
+            &bae_ui::Invocation::new("motion.view.export_guides"),
+            &mut cx
+        ));
+    }
+    let name = asked.lock().unwrap().clone().expect("a save panel");
+    assert!(name.ends_with(".guides"), "{name}");
+    let comp = h.session().lock().active_comp.clone().unwrap();
+    let info = bae_motion::query::comp_info(&h.stage, &comp).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(crate::viewer::guides::parse_guides(&text, [info.width, info.height]).is_some());
+}
+
+/// AE: with Snap to Guides on, a dragged mask vertex snaps to a guide too.
+#[test]
+fn dragged_mask_vertices_snap_to_guides() {
+    let mut h = H::new();
+    let a = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "mask.create",
+        json!({"layer": a, "kind": "rect", "position": [100.0, 50.0], "size": [100.0, 50.0]}),
+    );
+    let mask = h.children(&a.child("masks").unwrap())[0].clone();
+    // The layer's top-left corner is at comp (220, 130).
+    let v = h.bezier(&mask).vertices[2];
+    let (x, y) = (v[0] + 220.0, v[1] + 130.0);
+    let comp = h.comp.clone();
+    h.run(
+        "attr.set",
+        json!({"path": comp, "attr": "guides", "value": {"type": "float_list", "value": [1.0, x + 30.0]}}),
+    );
+    tool_action(&h, "motion.view.snap_to_guides", json!({}));
+    h.select(&[&a]);
+    h.tools().lock().set(Tool::Selection);
+    h.click(x, y, Modifiers::NONE);
+    assert_eq!(h.viewer.select.vertices.indices, [2]);
+    let r = h.drag((x, y), (x + 27.0, y + 5.0), Modifiers::NONE);
+    h.apply(&r);
+    let moved = h.bezier(&mask).vertices[2];
+    assert!((moved[0] + 220.0 - (x + 30.0)).abs() < 1e-6, "{moved:?}");
+    assert!((moved[1] + 130.0 - (y + 5.0)).abs() < 1e-6, "{moved:?}");
+}

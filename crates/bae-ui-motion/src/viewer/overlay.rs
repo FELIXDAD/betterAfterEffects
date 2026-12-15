@@ -195,11 +195,10 @@ pub(crate) fn editable_paths(
 ) -> Vec<EditablePath> {
     let mut out = Vec::new();
     for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-        for m in l
-            .masks
-            .iter()
-            .filter(|m| crate::masks::shown(stage, &l.path, &m.path))
-        {
+        // A locked mask cannot be selected or edited (AE).
+        for m in l.masks.iter().filter(|m| {
+            crate::masks::shown(stage, &l.path, &m.path) && !crate::masks::locked(stage, &m.path)
+        }) {
             out.push(EditablePath {
                 prim: m.path.clone(),
                 path: m.shape.clone(),

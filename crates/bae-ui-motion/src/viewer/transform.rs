@@ -101,6 +101,17 @@ pub(super) fn anchor_screen(l: &EvaluatedLayer, view: &View) -> Pos2 {
         .unwrap_or(Pos2::new(f32::MAX, f32::MAX))
 }
 
+/// What a Pan Behind (Anchor Point) drag changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnchorDrag {
+    /// The anchor point; Position compensates so the layer stays.
+    Compensate,
+    /// The anchor point only (Alt/Opt): the layer shifts with it (AE).
+    AnchorOnly,
+    /// Dragging elsewhere on the layer: the content pans behind the anchor.
+    Pan,
+}
+
 /// What a drag does.
 pub(crate) enum Kind {
     Move {
@@ -120,9 +131,7 @@ pub(crate) enum Kind {
     },
     Anchor {
         start: DVec2,
-        /// Dragging the anchor point: Position compensates so the layer stays;
-        /// otherwise the content pans behind the anchor.
-        compensate: bool,
+        mode: AnchorDrag,
     },
     /// A 3D layer's axis arrow: Position along `dir` (comp space, unit).
     Axis {
@@ -338,7 +347,7 @@ impl TransformDrag {
         let anchor = matches!(
             self.kind,
             Kind::Anchor {
-                compensate: true,
+                mode: AnchorDrag::Compensate,
                 ..
             }
         );
@@ -630,19 +639,21 @@ impl TransformDrag {
                     }
                 }
             }
-            Kind::Anchor { compensate, .. } => {
-                let compensate = *compensate;
+            Kind::Anchor { mode, .. } => {
+                let mode = *mode;
                 let d = offset;
                 for e in &mut self.edits {
                     let local = e
                         .world()
                         .inverse()
                         .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-                    if compensate {
-                        e.now.anchor_point = e.start.anchor_point + local;
-                        e.now.position = e.start.position + e.to_parent(d);
-                    } else {
-                        e.now.anchor_point = e.start.anchor_point - local;
+                    match mode {
+                        AnchorDrag::Compensate => {
+                            e.now.anchor_point = e.start.anchor_point + local;
+                            e.now.position = e.start.position + e.to_parent(d);
+                        }
+                        AnchorDrag::AnchorOnly => e.now.anchor_point = e.start.anchor_point + local,
+                        AnchorDrag::Pan => e.now.anchor_point = e.start.anchor_point - local,
                     }
                 }
             }

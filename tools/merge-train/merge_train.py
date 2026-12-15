@@ -1012,6 +1012,25 @@ def rerun_dev_cancelled(st, sha, latest):
         log("dev %s: %s was cancelled; reran job %d" % (sha[:7], name, r["id"]))
 
 
+def newest_finished_full(sha, red, latest):
+    """The newest dev commit after `red` whose full checks all finished green, or None.
+
+    Busy days push to dev faster than a full run takes, so the newest commit's run is
+    often cancelled by the next push; a pause would then never lift. Walk back from
+    `sha` to the first commit whose full checks all completed (not cancelled): green
+    lifts the pause, red keeps it."""
+    full = CFG["checks"]["full"]
+    commits = [sha] + git("rev-list", "--max-count=30", "%s..%s~1" % (red, sha)).split()
+    for i, c in enumerate(commits):
+        runs = latest if i == 0 else check_runs(c)
+        done = [runs[n] for n in full if n in runs and runs[n]["status"] == "completed"
+                and runs[n]["conclusion"] != "cancelled"]
+        if len(done) < len(full):
+            continue
+        return c if all(r["conclusion"] == "success" for r in done) else None
+    return None
+
+
 def auto_resume_if_green(st, sha, latest):
     """Lift a pause the train put on itself for a red dev commit once the newest dev
     commit's full checks are all green. Manual pauses are left alone."""
@@ -1019,10 +1038,10 @@ def auto_resume_if_green(st, sha, latest):
     if not red:
         return False
     full = CFG["checks"]["full"]
-    if not all(n in latest and latest[n]["status"] == "completed"
-               and latest[n]["conclusion"] == "success" for n in full):
+    green = newest_finished_full(sha, red, latest)
+    if not green:
         return False
-    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (sha[:7], red[:7])
+    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (green[:7], red[:7])
     log(line)
     if not mutate("auto-resume the queue and notify %s" % LEADERS.get("pause_notify")):
         return True

@@ -218,6 +218,11 @@ pub struct AddShapeParams {
     /// Stroke of the new group; omitted = no Stroke.
     #[serde(default)]
     pub stroke: Option<StrokeParams>,
+    /// Shape layer: put the new group above this item of its contents (the
+    /// top-level group holding it); omitted = at the top (AE adds a new shape
+    /// above the selected shape or group).
+    #[serde(default)]
+    pub above: Option<PrimPath>,
     /// Translated base names of the group's items.
     #[serde(default)]
     pub names: Option<ShapeNames>,
@@ -330,8 +335,22 @@ impl Command for AddShape {
             &contents,
             &query::unique_child_name(tx.stage(), &contents, &group_name),
         )?;
-        // New shapes go on top (AE adds them above the existing contents).
-        create(tx, &group, PrimType::SHAPE_GROUP, Some(0))?;
+        // New shapes go on top, or above the selected shape or group (AE).
+        let index = p
+            .above
+            .as_ref()
+            .and_then(|a| {
+                let mut top = a.clone();
+                while top.parent().as_ref() != Some(&contents) {
+                    top = top.parent()?;
+                }
+                tx.stage()
+                    .children(&contents)
+                    .iter()
+                    .position(|c| *c == top)
+            })
+            .unwrap_or(0);
+        create(tx, &group, PrimType::SHAPE_GROUP, Some(index))?;
         set(tx, &group, "name", Value::String(group_name))?;
         if p.geometry.kind != ShapeKind::Path {
             let [x, y] = group_position;

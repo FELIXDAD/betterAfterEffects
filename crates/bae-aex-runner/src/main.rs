@@ -188,7 +188,7 @@ fn try_cli(path: &Path) -> u8 {
             three_d: false,
             bounds: [0.0, 0.0, 64.0, 64.0],
             comp_background: [0.0, 0.0, 0.0],
-            to_world: IDENTITY,
+            to_world: Some(IDENTITY),
             kind: LayerKind::Av,
             id: 1,
         },
@@ -207,12 +207,13 @@ fn try_cli(path: &Path) -> u8 {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}; loaded in {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
             caps.float_color,
+            caps.threaded_rendering,
             seconds(loading)
         );
         // What BAE's registration makes of it (as the app would).
@@ -241,7 +242,7 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, depth)
+                .bounds(&instance, &when, &values, input_rect, None, depth)
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -254,6 +255,7 @@ fn try_cli(path: &Path) -> u8 {
                         .zip(other_pixels.iter_mut())
                         .map(|(t, p)| {
                             (
+                                0,
                                 *t,
                                 World {
                                     width: 64,
@@ -440,6 +442,7 @@ impl State {
                         let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
                         rest = after;
                         other_worlds.push((
+                            o.param,
                             o.at,
                             World {
                                 width: o.width,
@@ -506,6 +509,9 @@ impl State {
                             },
                             &values,
                             input,
+                            // An empty output asks for all it can make.
+                            (frame.output.width() > 0 && frame.output.height() > 0)
+                                .then_some(frame.output),
                             frame.depth,
                         )
                         .map_err(|e| e.to_string())
