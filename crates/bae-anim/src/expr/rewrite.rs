@@ -684,6 +684,7 @@ impl Parser {
             match p {
                 "..." => self.es3(".. does not have a value"),
                 "=>" => self.es3("> does not have a value"),
+                "?." => self.es3(". does not have a value"),
                 _ => {}
             }
             self.bump();
@@ -695,7 +696,12 @@ impl Parser {
 
     /// Notes syntax ExtendScript lacks at the current token.
     fn es3(&mut self, message: impl Into<String>) {
-        let i = self.i.min(self.t.len().saturating_sub(1));
+        self.es3_at(self.i, message);
+    }
+
+    /// Notes syntax ExtendScript lacks at token `i`.
+    fn es3_at(&mut self, i: usize, message: impl Into<String>) {
+        let i = i.min(self.t.len().saturating_sub(1));
         if self.es3_error.as_ref().is_none_or(|(at, ..)| i < *at) {
             let line = self.t.get(i).map_or(1, |t| t.line);
             self.es3_error = Some((i, line, message.into()));
@@ -859,6 +865,8 @@ impl Parser {
                             self.declare(&p);
                             param = Some(p);
                             self.expect_punct(")")?;
+                        } else {
+                            self.es3("Expected: (");
                         }
                         handler = Some(self.block()?);
                     }
@@ -1312,6 +1320,12 @@ impl Parser {
                     | "??="
             )
         {
+            match op {
+                "**=" => self.es3("*= does not have a value"),
+                "&&=" | "||=" => self.es3("= does not have a value"),
+                "??=" => self.es3("? does not have a value"),
+                _ => {}
+            }
             self.bump();
             if let Expr::Atom(a) = &lhs {
                 self.assigned.push(a.clone());
@@ -1389,6 +1403,11 @@ impl Parser {
         while let Some((op, prec)) = self.binary_op() {
             if prec < min_prec {
                 break;
+            }
+            match op {
+                BinOp::Punct("??") => self.es3("? does not have a value"),
+                BinOp::Punct("**") => self.es3("Expected: ;"),
+                _ => {}
             }
             self.bump();
             // `**` is right-associative.
@@ -1587,6 +1606,11 @@ impl Parser {
     fn primary(&mut self) -> PResult<Expr> {
         match self.peek().clone() {
             Tok::Num(n) => {
+                if n.starts_with("0b") || n.starts_with("0B") {
+                    self.es3("Bad digit in number");
+                } else if n.contains('_') || n.starts_with("0o") || n.starts_with("0O") {
+                    self.es3("Expected: ;");
+                }
                 self.bump();
                 Ok(Expr::Atom(n))
             }
@@ -1659,11 +1683,14 @@ impl Parser {
                     && !matches!(self.peek_at(1), Tok::Punct(":" | "(" | "," | "}"))
                 {
                     self.bump();
+                    self.es3("Expected: :");
                     kind = Some(w);
                 }
+                let at = self.i;
                 let key = match self.bump() {
                     Tok::Ident(s) | Tok::Str(s) | Tok::Num(s) => PropKey::Atom(s),
                     Tok::Punct("[") => {
+                        self.es3_at(at, "Variable expected");
                         let e = self.assignment()?;
                         self.expect_punct("]")?;
                         PropKey::Computed(e)
@@ -1675,6 +1702,7 @@ impl Parser {
                     }
                 };
                 if self.is_punct("(") {
+                    self.es3("Expected: :");
                     let params = self.params()?;
                     let body = self.block()?;
                     props.push(PropDef::Method {
@@ -1686,6 +1714,7 @@ impl Parser {
                 } else if self.eat_punct(":") {
                     props.push(PropDef::KeyValue(key, self.assignment()?));
                 } else if let PropKey::Atom(name) = key {
+                    self.es3("Expected: :");
                     if self.eat_punct("=") {
                         // Shorthand with default (only valid in patterns).
                         let d = self.assignment()?;

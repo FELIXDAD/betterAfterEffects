@@ -4060,6 +4060,26 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
             .invocations
             .is_empty()
     );
+    // A project on AE's legacy ExtendScript engine: syntax after ES3 is its
+    // syntax error, worded as AE 26.2.1 shows it.
+    h.run(
+        "project.set_settings",
+        json!({"expression_engine": "extendscript"}),
+    );
+    h.run(
+        "attr.set_expression",
+        json!({"path": shape, "attr": "transform:rotation", "source": "var a = 2;\na ** 3"}),
+    );
+    h.frame("composition", &mut viewer, Vec::new());
+    let errors = h.session().lock().expr_errors.clone();
+    assert_eq!(
+        crate::viewer::errors::describe(&h.stage, &errors[0]),
+        format!(
+            "Error at line 2 in property \u{2018}Rotation\u{2019} of layer {index} \
+             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}. Expected: ;, \
+             an expression was disabled as a result of an error."
+        )
+    );
     // Fixed: the errors go away.
     h.run(
         "attr.set_expression",

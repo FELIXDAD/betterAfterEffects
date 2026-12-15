@@ -116,6 +116,13 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - 箭头函数是“> does not have a value”，模板字符串是“Syntax error”
   - 解构是“Variable expected”，`class` 是“Illegal use of reserved word”
   - 默认参数是“Expected: )”，`...` 是“.. does not have a value”，`for…of` 是“Expected: ;”
+  - `?.` 是“. does not have a value”，`??` 和 `??=` 是“? does not have a value”
+  - `**` 是“Expected: ;”，`**=` 是“*= does not have a value”，`||=`、`&&=` 是“= does not have a value”
+  - 不带括号的 `catch {` 是“Expected: (”
+  - 数字 `1_000`、`0o17` 是“Expected: ;”，`0b101` 是“Bad digit in number”
+  - 对象字面量的简写 `{a}`、方法 `{f() {}}`、取值器 `{get a() {}}` 是“Expected: :”，计算属性名 `{[k]: 1}` 是“Variable expected”
+  - 调用参数末尾的逗号（`Math.max(1, 2,)`）两种引擎都接受
+  - 行号是出错记号所在的行。错误横幅和 JavaScript 引擎的格式相同，例如“Error at line 2 in property ‘Rotation’ of layer 1 (‘Probe’) in comp ‘Main’. Expected: ;, an expression was disabled as a result of an error.”（在 AE 界面里核对过）；表达式也不会被停用。
 
   JavaScript 引擎的工程照常运行这些写法，其中 `let`/`const` 也走编译路径（按块作用域）。
 - 表达式出错时的表现和 AE 26 一样（在 AE 界面里核对过）：
