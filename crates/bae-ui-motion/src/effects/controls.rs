@@ -990,8 +990,9 @@ fn param_row(
                 .or_else(|| def.param(id).and_then(|p| p.default.clone()))
                 .and_then(|v| v.as_f64())
         };
-        let channel = read(1).unwrap_or(1.0) as usize;
-        let values = [3, 4, 5, 6, 7].map(|id| read(id).unwrap_or(0.0));
+        let channel = (read(1).unwrap_or(1.0) as usize).clamp(1, 5) - 1;
+        let ids = levels_ids(def, channel);
+        let values = ids.map(|id| read(id).unwrap_or(0.0));
         let frame = ui.ctx().cumulative_frame_nr();
         let histogram = {
             let mut s = session.lock();
@@ -1004,21 +1005,10 @@ fn param_row(
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
         let id = ui.id().with(("fx-levels", effect.as_str()));
-        if let Some((which, edit)) = super::levels_ui::area(
-            ui,
-            id,
-            histogram.as_deref(),
-            channel.clamp(1, 5) - 1,
-            values,
-        ) {
-            common::apply_edit(
-                cx,
-                session,
-                effect,
-                &param_attr(3 + which as u32),
-                now,
-                edit,
-            );
+        if let Some((which, edit)) =
+            super::levels_ui::area(ui, id, histogram.as_deref(), channel, values)
+        {
+            common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit);
         }
         return;
     }
@@ -1739,6 +1729,18 @@ mod tests {
                 display_scale(&stage, &levels, levels.param(5).unwrap()),
                 None
             );
+            // Levels (Individual Controls): every channel's group.
+            let pro = bae_effects::get("ADBE Pro Levels2").unwrap().def().clone();
+            for channel in 0..5 {
+                let [black, white, gamma, out_black, out_white] = levels_ids(&pro, channel);
+                for id in [black, white, out_black, out_white] {
+                    assert_eq!(
+                        display_scale(&stage, &pro, pro.param(id).unwrap()),
+                        Some(shown)
+                    );
+                }
+                assert_eq!(display_scale(&stage, &pro, pro.param(gamma).unwrap()), None);
+            }
         }
     }
 
