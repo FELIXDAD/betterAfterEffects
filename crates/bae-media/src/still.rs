@@ -1,9 +1,9 @@
 //! Still-image formats: PNG (`png`), JPEG (`zune-jpeg`), WebP (`image`'s
-//! `image-webp`), TIFF (`tiff`) and OpenEXR (`exr`), all pure Rust.
+//! `image-webp`), TIFF (`tiff`), DPX and OpenEXR (`exr`), all pure Rust.
 //!
 //! Opening reads only the header (size, bit depth, color tags, alpha,
 //! timecode); pixels are decoded on each [`MediaSource::decode_cpu`] call into
-//! RGBA ([`PixelFormat::Rgba8`] / [`PixelFormat::Rgba16`] for PNG, JPEG, WebP;
+//! RGBA ([`PixelFormat::Rgba8`] / [`PixelFormat::Rgba16`] for integer samples;
 //! [`PixelFormat::Rgba16Float`] for EXR). Callers cache decoded frames with
 //! [`FrameCache`](crate::FrameCache).
 
@@ -14,7 +14,10 @@ use std::sync::Arc;
 
 use half::f16;
 
+mod dpx;
 mod openexr;
+
+pub use dpx::DpxFormat;
 
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{
@@ -31,6 +34,7 @@ enum StillCodec {
     Jpeg,
     WebP,
     Tiff,
+    Dpx(dpx::Image),
     Exr,
 }
 
@@ -78,6 +82,7 @@ impl MediaSource for StillSource {
             StillCodec::Jpeg => decode_jpeg(path)?,
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
+            StillCodec::Dpx(image) => image.decode(path, video)?,
             StillCodec::Exr => {
                 return openexr::decode(path, video, None).map(|(frame, _)| frame);
             }
@@ -113,7 +118,7 @@ impl MediaSource for StillSource {
     }
 }
 
-type Decoded = (u32, u32, PixelFormat, Vec<u8>);
+pub(crate) type Decoded = (u32, u32, PixelFormat, Vec<u8>);
 
 fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
     File::open(path)
@@ -138,6 +143,8 @@ fn still_video(
         sample_type,
         color: ColorInfo::default(),
         alpha: AlphaMode::Opaque,
+        alpha_unlabeled: false,
+        matte: [0; 3],
         codec: codec.to_owned(),
     }
 }
@@ -249,7 +256,16 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
 }
 
 fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
-    let mut decoder = png::Decoder::new(open_file(path)?);
+    decode_png_from(open_file(path)?, path)
+}
+
+/// Decodes one PNG (a file, or a QuickTime `png ` sample of `path`) to RGBA,
+/// 8 or 16 bit.
+pub(crate) fn decode_png_from(
+    read: impl std::io::BufRead + std::io::Seek,
+    path: &Path,
+) -> Result<Decoded, MediaError> {
+    let mut decoder = png::Decoder::new(read);
     // Palette → RGB, tRNS → alpha, 1/2/4-bit → 8-bit; 16-bit stays 16-bit.
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder
@@ -462,10 +478,11 @@ fn decode_webp(path: &Path) -> Result<Decoded, MediaError> {
 /// of multi-page files.
 ///
 /// Alpha: an extra sample after gray or RGB is alpha. `ExtraSamples` says how:
-/// associated (1) = premultiplied, unassociated (2) = straight. AE's "TIFF
-/// Sequence with Alpha" writes premultiplied pixels tagged *unspecified* (0)
-/// (checked against AE 2026 output), so an explicit 0 reads as premultiplied;
-/// a missing tag (writers that omit it) reads as straight.
+/// associated (1) = premultiplied, unassociated (2) = straight. Tagged
+/// unspecified (0, what AE's "TIFF Sequence with Alpha" writes over
+/// premultiplied pixels) or not tagged, the alpha is unlabeled: straight, as
+/// AE 26 reads it unless File ▸ Import asks (measured 2026-12-15: 0 and a
+/// missing tag open AE's unlabeled-alpha dialog, 1 and 2 do not).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TiffFormat;
 
@@ -478,6 +495,8 @@ struct TiffLayout {
     bits: u8,
     float: bool,
     alpha: AlphaMode,
+    /// The alpha is neither associated nor unassociated.
+    unlabeled: bool,
     /// The alpha sample is tagged "unspecified", which the `tiff` decoder
     /// drops; decoding works on a copy tagged "associated".
     unspecified_alpha: bool,
@@ -527,16 +546,10 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         .find_tag_unsigned_vec::<u16>(Tag::ExtraSamples)
         .map_err(err)?
         .and_then(|v| v.first().copied());
-    let alpha = if samples > color_samples {
-        match extra {
-            // Explicitly unspecified (AE) or associated.
-            Some(0 | 1) => AlphaMode::Premultiplied,
-            // Unassociated, or no tag at all (generic writers that omit it
-            // write straight RGBA).
-            _ => AlphaMode::Straight,
-        }
-    } else {
-        AlphaMode::Opaque
+    let alpha = match extra {
+        _ if samples == color_samples => AlphaMode::Opaque,
+        Some(1) => AlphaMode::Premultiplied,
+        _ => AlphaMode::Straight,
     };
     let icc = decoder.get_tag_u8_vec(Tag::IccProfile).ok();
     Ok(TiffLayout {
@@ -546,6 +559,7 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         bits: bits.min(32) as u8,
         float,
         alpha,
+        unlabeled: samples > color_samples && !matches!(extra, Some(1 | 2)),
         unspecified_alpha: samples > color_samples && extra == Some(0),
         icc,
     })
@@ -643,6 +657,7 @@ impl MediaFormat for TiffFormat {
             "tiff",
         );
         video.alpha = layout.alpha;
+        video.alpha_unlabeled = layout.unlabeled;
         video.color.matrix = MatrixCoefficients::Identity;
         if layout.float {
             video.color.transfer = TransferFunction::Linear;
@@ -821,6 +836,7 @@ pub(crate) fn formats() -> Vec<Arc<dyn MediaFormat>> {
         Arc::new(JpegFormat),
         Arc::new(WebpFormat),
         Arc::new(TiffFormat),
+        Arc::new(DpxFormat),
         Arc::new(ExrFormat),
     ]
 }

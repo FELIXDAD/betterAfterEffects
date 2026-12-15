@@ -42,7 +42,11 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     // ⌘M and ⌥⌘H belong to macOS (Minimize, Hide Others): AE adds Control.
     (
         "motion.composition.render_queue",
-        Some("Ctrl+Cmd+M"),
+        Some(if cfg!(target_os = "macos") {
+            "Ctrl+Cmd+M"
+        } else {
+            "Cmd+M"
+        }),
         "添加到渲染队列",
     ),
     ("motion.layer.new.text", Some("Cmd+Alt+Shift+T"), "文本"),
@@ -78,7 +82,11 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     ("motion.animation.reverse", None, "时间反向关键帧"),
     (
         "motion.animation.hold",
-        Some("Ctrl+Cmd+Alt+H"),
+        Some(if cfg!(target_os = "macos") {
+            "Ctrl+Cmd+Alt+H"
+        } else {
+            "Cmd+Alt+H"
+        }),
         "切换定格关键帧",
     ),
     ("motion.edit.duplicate", Some("Cmd+D"), "重复"),
@@ -111,10 +119,18 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.collaborate.share",
     "shell.file.collaborate.join",
     "shell.file.collaborate.stop",
+    "shell.file.collaborate.offline",
+    "shell.file.collaborate.share_hub",
+    "shell.file.collaborate.join_hub",
     "shell.window.collaborators",
     // Window ▸ Version History, File ▸ Save Version….
     "shell.window.version_history",
     "shell.file.save_version",
+    "shell.file.branches.new",
+    "shell.file.branches.merge",
+    "shell.file.branches.switch_to",
+    "shell.file.branches.rename",
+    "shell.file.branches.delete",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,

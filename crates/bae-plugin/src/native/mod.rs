@@ -1131,6 +1131,17 @@ impl Effect for NativeEffect {
         &self.def
     }
 
+    /// As in AE: the plug-in says its output varies with more than its
+    /// parameters, reads other times, or keeps state.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.info.flags
+            & (BAE_EFFECT_FLAG_NON_PARAM_VARY
+                | BAE_EFFECT_FLAG_WIDE_TIME_INPUT
+                | BAE_EFFECT_FLAG_NON_DETERMINISTIC
+                | BAE_EFFECT_FLAG_STATEFUL)
+            != 0
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         match self.query(params, UNBOUNDED, input) {
             Some(out) if out.flags & BAE_PRERENDER_IDENTITY == 0 => {
