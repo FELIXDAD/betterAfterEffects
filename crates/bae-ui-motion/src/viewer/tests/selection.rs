@@ -98,6 +98,9 @@ fn marquee_selects_the_layers_it_touches() {
     h.select(&[&a]);
     h.drag((10.0, 10.0), (60.0, 60.0), Modifiers::SHIFT);
     assert_eq!(h.session().lock().selected_layers, [a.clone(), b.clone()]);
+    // A Shift-marquee over a selected layer deselects it (AE).
+    h.drag((10.0, 10.0), (60.0, 60.0), Modifiers::SHIFT);
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&a));
     h.drag((600.0, 10.0), (630.0, 20.0), Modifiers::NONE);
     assert!(h.session().lock().selected_layers.is_empty());
 }
@@ -138,6 +141,15 @@ fn pan_behind_moves_the_anchor_or_pans_the_content() {
         [150.0, 70.0, 0.0]
     ));
     assert!(close3(h.v3(&a, "transform:position"), [370.0, 200.0, 0.0]));
+    h.stage.undo(&h.author).unwrap();
+    // Alt/Opt-drag: only the anchor point changes, the layer shifts with it.
+    let r = h.drag((320.0, 180.0), (370.0, 200.0), Modifiers::ALT);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&a, "transform:anchor_point"),
+        [150.0, 70.0, 0.0]
+    ));
+    assert!(close3(h.v3(&a, "transform:position"), [320.0, 180.0, 0.0]));
     h.stage.undo(&h.author).unwrap();
     // Dragging elsewhere on the layer: the content pans behind the anchor.
     let r = h.drag((250.0, 150.0), (300.0, 170.0), Modifiers::NONE);

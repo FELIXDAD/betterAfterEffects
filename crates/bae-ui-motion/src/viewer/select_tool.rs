@@ -941,9 +941,15 @@ pub(super) fn frame(
                     stage,
                     comp,
                     std::slice::from_ref(&layer),
+                    // AE: Alt/Opt-drag moves only the anchor point (the
+                    // layer shifts with it).
                     Kind::Anchor {
                         start: at,
-                        compensate: true,
+                        mode: if ui.input(|i| i.modifiers.alt) {
+                            transform::AnchorDrag::AnchorOnly
+                        } else {
+                            transform::AnchorDrag::Compensate
+                        },
                     },
                 );
                 state.drag = Some(drag.with_snapping(comp, &layer, anchor, options.snap_features));
@@ -975,7 +981,7 @@ pub(super) fn frame(
                     }
                     Tool::PanBehind => Kind::Anchor {
                         start: at,
-                        compensate: false,
+                        mode: transform::AnchorDrag::Pan,
                     },
                     _ => Kind::Move { start: at },
                 };
@@ -1097,18 +1103,24 @@ pub(super) fn frame(
         && let Some(pos) = pointer
     {
         let r = Rect::from_two_pos(m.origin, pos);
+        // AE: a Shift-marquee adds the layers it covers and deselects the
+        // selected ones among them (`base` is empty without Shift).
         let mut sel = m.base.clone();
         let outer = Affine::new(DMat4::IDENTITY);
         for l in &comp.layers {
-            if query::is_locked(stage, &l.path) || sel.contains(&l.path) {
+            if query::is_locked(stage, &l.path) {
                 continue;
             }
             if let Some(q) = render::bounds_quad(l, view, &outer)
                 && quad_overlaps(&q, r)
             {
-                sel.push(l.path.clone());
-                let c = prefs.handle_color(label_color(stage, &l.path));
-                super::outlines::paint_marks(painter, &q, c);
+                if let Some(i) = sel.iter().position(|p| *p == l.path) {
+                    sel.remove(i);
+                } else {
+                    sel.push(l.path.clone());
+                    let c = prefs.handle_color(label_color(stage, &l.path));
+                    super::outlines::paint_marks(painter, &q, c);
+                }
             }
         }
         // Keep the comp's stacking order.
@@ -1484,7 +1496,7 @@ pub(super) fn center_anchors(
             std::slice::from_ref(&l.path),
             Kind::Anchor {
                 start,
-                compensate: true,
+                mode: transform::AnchorDrag::Compensate,
             },
         );
         d.update(c, false, None);
