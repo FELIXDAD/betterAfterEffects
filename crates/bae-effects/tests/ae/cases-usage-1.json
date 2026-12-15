@@ -22,6 +22,8 @@
     {"name": "ls_band_smooth", "input": "ramp", "effect": "CC Light Sweep", "params": {"1": [128, 96], "2": 0, "3": 2, "4": 50, "5": 50, "6": 0}, "bpc": 16, "tolerance": 2, "mean": 0.15},
     {"name": "ls_band_sharp_30", "input": "ramp", "effect": "CC Light Sweep", "params": {"1": [128, 96], "2": 30, "3": 3, "4": 20, "5": 50, "6": 0}, "bpc": 16, "tolerance": 2, "mean": 0.15},
     {"name": "ls_edges_default", "input": "chart", "effect": "CC Light Sweep", "params": {}, "tolerance": 3, "mean": 1.0},
-    {"name": "ls_edges_rect_30", "input": "rectangle", "effect": "CC Light Sweep", "params": {"1": [128, 64], "2": 30, "3": 1, "4": 200, "5": 0, "6": 100, "7": 4}, "bpc": 16, "tolerance": 20, "mean": 0.1}
+    {"name": "ls_edges_rect_30", "input": "rectangle", "effect": "CC Light Sweep", "params": {"1": [128, 64], "2": 30, "3": 1, "4": 200, "5": 0, "6": 100, "7": 4}, "bpc": 16, "tolerance": 20, "mean": 0.1},
+    {"name": "median_r10", "input": "chart", "effect": "ADBE Median", "params": {"1": 10}, "tolerance": 1, "mean": 0.05},
+    {"name": "median_fine_r2", "input": "fine", "effect": "ADBE Median", "params": {"1": 2}, "tolerance": 1, "mean": 0.05}
   ]
 }
