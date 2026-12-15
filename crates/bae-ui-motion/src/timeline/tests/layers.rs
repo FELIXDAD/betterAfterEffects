@@ -1258,3 +1258,60 @@ fn return_renames_the_selected_group() {
     assert_eq!(query::display_name_of(&h.stage, &group), "Box");
     assert_ne!(query::display_name_of(&h.stage, &layer), "Box");
 }
+
+/// AE: in the Timeline Shift-click selects the masks from the one clicked last
+/// to this one; Cmd/Ctrl-click toggles one.
+#[test]
+fn shift_click_selects_a_range_of_masks() {
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    for x in [10.0, 40.0, 70.0] {
+        h.run(
+            "mask.create",
+            json!({"layer": solid, "kind": "rect", "position": [x, 10.0], "size": [20.0, 20.0]}),
+        );
+    }
+    let masks = h.stage.children(&solid.child("masks").unwrap());
+    let ids: Vec<String> = masks.iter().map(|m| format!("{solid}#{m}")).collect();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().reveal.clear();
+    tl.expanded.insert(solid.to_string());
+    tl.expanded.insert(format!("{solid}#masks"));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let name = |tl: &TimelinePanel, id: &str| {
+        tl.last_groups
+            .iter()
+            .find(|(g, ..)| g == id)
+            .map(|(_, _, n)| *n)
+            .expect("drawn")
+    };
+    let at = name(&tl, &ids[0]);
+    h.click(&mut tl, at, Modifiers::NONE);
+    let at = name(&tl, &ids[2]);
+    h.click(&mut tl, at, Modifiers::SHIFT);
+    assert_eq!(h.session().lock().selected_groups, ids);
+    let at = name(&tl, &ids[1]);
+    h.click(&mut tl, at, Modifiers::COMMAND);
+    assert_eq!(
+        h.session().lock().selected_groups,
+        [ids[0].clone(), ids[2].clone()]
+    );
+    // A mask's Lock switch (the layer's lock column): a locked mask is not
+    // selected by a click or a range (AE).
+    let lock = egui::pos2(5.0 + 15.0 * 3.5, name(&tl, &ids[1]).y);
+    let r = h.click(&mut tl, lock, Modifiers::NONE);
+    h.apply(&r);
+    assert!(crate::masks::locked(&h.stage, &masks[1]));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let at = name(&tl, &ids[0]);
+    h.click(&mut tl, at, Modifiers::NONE);
+    let at = name(&tl, &ids[1]);
+    h.click(&mut tl, at, Modifiers::COMMAND);
+    assert_eq!(h.session().lock().selected_groups, [ids[0].clone()]);
+    let at = name(&tl, &ids[2]);
+    h.click(&mut tl, at, Modifiers::SHIFT);
+    assert_eq!(
+        h.session().lock().selected_groups,
+        [ids[0].clone(), ids[2].clone()]
+    );
+}

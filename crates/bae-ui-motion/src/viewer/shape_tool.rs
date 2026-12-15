@@ -383,6 +383,17 @@ pub(crate) fn run(
         }
         Target::Shape(layer) => {
             obj.insert("layer".into(), json!(layer));
+            // AE: above the selected shape or group.
+            let inside = format!("{layer}/{}/", query::CONTENTS);
+            let above = session
+                .lock()
+                .selected_groups
+                .iter()
+                .filter_map(|g| crate::session::group_prim(g))
+                .find(|p| p.as_str().starts_with(&inside));
+            if let Some(above) = above {
+                obj.insert("above".into(), json!(above));
+            }
             add_paint(obj, bezier, options);
             let before = crate::session::shape_groups(stage, layer);
             cx.invoke_with("shape.add", params);
