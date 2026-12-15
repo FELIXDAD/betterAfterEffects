@@ -445,7 +445,9 @@ fn errors_keep_earlier_changes_and_report_the_line() {
     assert_eq!(query::comp_layers(&fx.stage, &comp).len(), 1);
     // setValue on keyframed properties fails like AE.
     let r = fx.script(
-        "var l = app.project.item(app.project.numItems).layer(1);\n\
+        "var kept;\n\
+         for (var i = 1; i <= app.project.numItems; i++) if (app.project.item(i).name === 'Kept') kept = app.project.item(i);\n\
+         var l = kept.layer(1);\n\
          l.opacity.setValueAtTime(0, 10);\n\
          l.opacity.setValue(20);",
         json!({}),
