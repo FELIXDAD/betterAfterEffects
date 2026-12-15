@@ -54,6 +54,16 @@ pub(crate) struct ExprProp {
     pub seed: u32,
 }
 
+impl ExprProp {
+    /// It may read other properties (JavaScript, or a compiled expression
+    /// reading other layers), so it is warmed up before a comp's pass.
+    pub(crate) fn chains(&self) -> bool {
+        self.fast
+            .as_ref()
+            .is_none_or(crate::expr::fast::Fast::reads_others)
+    }
+}
+
 /// Where and when a property is sampled.
 #[derive(Clone, Copy)]
 pub(crate) struct Cx<'a, 'js> {
@@ -308,9 +318,11 @@ pub(crate) struct CompiledComp {
     pub(crate) name: String,
     /// Some property of some layer has an enabled expression.
     pub(crate) has_expressions: bool,
-    /// Some of them need JavaScript (not the Rust fast path), so they are
-    /// warmed up before the pass (see `expr::warm_up`).
+    /// Some of them may read other properties ([`ExprProp::chains`]), so
+    /// they are warmed up before the pass (see `expr::warm_up`).
     pub(crate) has_js_expressions: bool,
+    /// Layer indices by name ([`CompiledComp::layer_named`]).
+    pub(crate) layer_names: std::sync::OnceLock<rustc_hash::FxHashMap<Arc<str>, usize>>,
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixel_aspect: f64,
@@ -703,6 +715,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
             .to_owned(),
         has_expressions,
         has_js_expressions,
+        layer_names: Default::default(),
         path: path.clone(),
         width: int(c::WIDTH, 1920.0).max(0.0) as u32,
         height: int(c::HEIGHT, 1080.0).max(0.0) as u32,
@@ -789,12 +802,12 @@ fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
     deps
 }
 
-/// (some layer has an enabled expression, some of them need JavaScript).
+/// (some layer has an enabled expression, some of them may read others).
 fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
     let any = layers.iter().any(CompiledLayer::has_expressions);
     let js = any
         && layers.iter().any(|l| {
-            l.expr_props().iter().any(|e| e.fast.is_none())
+            l.expr_props().iter().any(|e| e.chains())
                 || l.text_animators
                     .iter()
                     .any(CompiledPrim::has_selector_expressions)
@@ -820,6 +833,8 @@ fn recompile_layers(
     }
     comp.deps = comp_deps(&comp.path, &comp.layers);
     (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
+    // A recompiled layer may have a new name.
+    comp.layer_names = Default::default();
     Some(comp)
 }
 
@@ -1541,6 +1556,23 @@ fn fixed_list(prims: &[CompiledPrim]) -> Option<Arc<[EvaluatedPrim]>> {
 // ---------------------------------------------------------------------------
 
 impl CompiledComp {
+    /// The first layer named `name` (AE's `thisComp.layer(name)`), from an
+    /// index built on the first lookup.
+    pub(crate) fn layer_named(&self, name: &str) -> Option<usize> {
+        self.layer_names
+            .get_or_init(|| {
+                let mut names = rustc_hash::FxHashMap::default();
+                for (i, l) in self.layers.iter().enumerate() {
+                    names.entry(l.name.clone()).or_insert(i);
+                }
+                names
+            })
+            .get(name)
+            .copied()
+    }
+}
+
+impl CompiledComp {
     pub(crate) fn evaluate(
         &self,
         time: Time,
@@ -1561,7 +1593,7 @@ impl CompiledComp {
                 .iter()
                 .enumerate()
                 .flat_map(|(i, l)| l.expr_props().into_iter().map(move |e| (i, e)))
-                .filter(|(_, e)| e.fast.is_none())
+                .filter(|(_, e)| e.chains())
                 .collect();
             let cx_of = |i: usize| Cx {
                 comp: comp_id,

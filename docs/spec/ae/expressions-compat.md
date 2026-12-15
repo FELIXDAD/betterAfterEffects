@@ -25,6 +25,7 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - 读法是 `sourceText.valueAtTime(t)`；`!` 开头的用例不加包装，记录源文本显示的文字和 AE 的表达式错误。
   - 让 AE 崩溃的用例记在 `ae_crash.txt`，以后不再求值。
 - BAE 一侧：`cargo test -p bae-anim --test expr_compat` 逐项比较。加 `BAE_UPDATE_DOCS=1` 会重写本文的表格。
+- 编译路径：常见写法（`var`、`if`/`switch`、图层和效果引用、`wiggle`、`linear`、`random` 等）在 Rust 里编译执行，其余交给 QuickJS。`compiled_expressions_match_javascript` 把每个能编译的用例分别放到数值和向量属性上，用编译路径和 QuickJS 各算一次，结果和报错必须完全一样。编译路径只接受两种 AE 表达式引擎都支持的 ES3 写法，旧版 ExtendScript 工程的结果因此不受影响。
 
 ## 比较规则
 

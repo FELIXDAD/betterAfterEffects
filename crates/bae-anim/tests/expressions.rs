@@ -1742,3 +1742,96 @@ fn project_facts_follow_their_own_edits() {
     ev.invalidate(&e);
     assert_eq!(text(&mut ev, &s), "32|1280");
 }
+
+/// What the Rust path compiles beyond the compat cases (statements, `switch`,
+/// seeded random numbers, shape contents, keys, logic) gives exactly what
+/// JavaScript gives, inside and outside the keys.
+#[test]
+fn compiled_expressions_match_javascript() {
+    let exprs: &[&str] = &[
+        "var a = 3, b; b = a * 2; if (b > 5) { b += 1 } else b = 0; b",
+        "var d = Math.floor(time * 2) % 3; switch (d) { case 0: 10; break; case 1: 20; default: 30 }",
+        "switch ('x') { case 'y': 1; break; default: 2; case 'z': 3 }",
+        "time > 1 && time < 3 ? value * 2 : -value",
+        "(index === 2) + (thisLayer.name == 'Rig') * 10 + !false",
+        "random() * 100 + random(5) + random(2, 4) + random([1, 2], [3, 5])[1]",
+        "seedRandom(7, true); random(10, 20) + gaussRandom(0, 1)",
+        "seedRandom(index); [random(100), random(100)][0]",
+        "seedRandom(3); wiggle(2, 30)",
+        "thisComp.layer('Ref').transform.rotation.wiggle(2, 10)",
+        "noise(time * 3) * 50",
+        "numKeys + key(1).time + key(2).value + key(numKeys).index",
+        "inPoint + outPoint * 2 + startTime + width / 10 + thisComp.pixelAspect",
+        "var g = thisComp.layer('Rig').content('Group 1'), r = g.content('Rect 1'); r.size[0] + r.roundness + g.transform.position[1]",
+        "var c = thisComp.layer('Rig').content(1); c.content('Repeater 1').copies * 10 + c.content(1).size[1] + (c.name == 'Group 1')",
+        "toComp([10, 20])[0] + fromComp([0, 0])[1] + thisComp.layer('Ref').toWorld([1, 1])[0]",
+        "clamp(value, 20, 60) + length([3, 4]) + length(10, 4)",
+        "var v = thisComp.layer('Ref').transform.rotation.valueAtTime(time - 0.5); v / 2",
+    ];
+    let s = stage(|b| {
+        let r = b.layer(MAIN, "Ref", "null");
+        let mut rot = AttrSpec::default();
+        rot.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        rot.keyframes.insert(secs(2.0), Keyframe::linear(90.0));
+        rot.expression = Some(Expression::new("value + 5"));
+        b.spec(&r, "transform:rotation", rot);
+        let l = b.layer(MAIN, "Rig", "shape");
+        let g = format!("{l}/contents/g");
+        b.prim(&format!("{l}/contents"), PrimType::FOLDER)
+            .prim(&g, PrimType::SHAPE_GROUP)
+            .set(&g, "name", "Group 1")
+            .set(&g, "transform:position", Value::Vec2([40.0, 50.0]))
+            .prim(&format!("{g}/contents"), PrimType::FOLDER)
+            .prim(&format!("{g}/contents/r"), PrimType::RECT)
+            .set(&format!("{g}/contents/r"), "name", "Rect 1")
+            .set(
+                &format!("{g}/contents/r"),
+                "size",
+                Value::Vec2([120.0, 80.0]),
+            )
+            .set(&format!("{g}/contents/r"), "roundness", 6.0)
+            .prim(&format!("{g}/contents/rep"), PrimType::SHAPE_OPERATOR)
+            .set(&format!("{g}/contents/rep"), "name", "Repeater 1")
+            .set(
+                &format!("{g}/contents/rep"),
+                "operator",
+                Value::Enum("repeater".into()),
+            )
+            .set(&format!("{g}/contents/rep"), "repeater:copies", 4.0);
+        let mut keyed = AttrSpec::default();
+        keyed.keyframes.insert(secs(1.0), Keyframe::linear(10.0));
+        keyed.keyframes.insert(secs(2.0), Keyframe::linear(70.0));
+        keyed.keyframes.insert(secs(3.0), Keyframe::linear(40.0));
+        b.spec(&l, "transform:rotation", keyed);
+        for (i, src) in exprs.iter().enumerate() {
+            let p = b.layer(MAIN, &format!("p{i}"), "solid");
+            let mut spec = AttrSpec::default();
+            spec.keyframes.insert(secs(1.0), Keyframe::linear(10.0));
+            spec.keyframes.insert(secs(2.0), Keyframe::linear(70.0));
+            spec.expression = Some(Expression::new(*src));
+            b.spec(&p, "transform:rotation", spec);
+        }
+    });
+    for src in exprs {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for t in [0.0, 0.4, 1.0, 1.37, 2.5, 3.9] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert!(fast.errors.is_empty(), "at {t}: {:?}", fast.errors);
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            let (x, y) = (a.transform.rotation.z, b.transform.rotation.z);
+            assert!(
+                (x - y).abs() <= 1e-9 * (1.0 + x.abs()),
+                "{} at {t}: js {x} compiled {y}",
+                a.path
+            );
+        }
+    }
+}

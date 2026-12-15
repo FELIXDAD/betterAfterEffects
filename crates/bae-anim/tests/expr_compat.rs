@@ -655,3 +655,76 @@ fn write_doc(rows: &[(Case, String, String, String, String)]) {
     }
     std::fs::write(&path, out).unwrap();
 }
+
+/// Every case the Rust path compiles gives what JavaScript gives (values and
+/// errors) on a number and a vector property: the compiled path never
+/// changes a result, including where AE's engines differ.
+#[test]
+fn compiled_expressions_match_javascript() {
+    bae_anim::set_effect_params(std::sync::Arc::new(BlurParams));
+    let mut stage = scene();
+    let (mut compiled, mut total) = (0, 0);
+    let mut diffs = Vec::new();
+    for case in cases() {
+        if case.id.starts_with('!') {
+            continue;
+        }
+        total += 1;
+        if !bae_anim::expression_compiles(&case.expr) {
+            continue;
+        }
+        compiled += 1;
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "case", |tx| {
+                for (attr, v) in [
+                    ("transform:rotation", Value::Float(10.0)),
+                    ("transform:position", Value::Vec3([100.0, 200.0, 0.0])),
+                ] {
+                    B(tx).spec(
+                        PROBE,
+                        attr,
+                        AttrSpec {
+                            value: Some(v),
+                            expression: Some(Expression::new(&case.expr)),
+                            ..Default::default()
+                        },
+                    );
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let comp = evaluate_comp(&stage, &p(MAIN), secs(case.time)).unwrap();
+            bae_anim::set_compiled_expressions(true);
+            let probe = comp
+                .layers
+                .iter()
+                .find(|l| l.path.as_str() == PROBE)
+                .unwrap();
+            let mut errors: Vec<String> = comp
+                .errors
+                .iter()
+                .filter(|e| e.prim.as_str() == PROBE && e.attr.starts_with("transform:"))
+                .map(|e| format!("{}: {}", e.attr, e.message))
+                .collect();
+            errors.sort();
+            let t = &probe.transform;
+            (t.rotation.z, t.position.to_array(), errors)
+        };
+        let (js, fast) = (run(false), run(true));
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || a == b;
+        let same = close(js.0, fast.0)
+            && js.1.iter().zip(fast.1).all(|(a, b)| close(*a, b))
+            && js.2 == fast.2;
+        if !same {
+            diffs.push(format!(
+                "{} ({}): js {js:?} | compiled {fast:?}",
+                case.id, case.expr
+            ));
+        }
+    }
+    println!("{compiled} of {total} cases compile");
+    assert!(compiled > 0);
+    assert!(diffs.is_empty(), "{}", diffs.join("\n"));
+}

@@ -13,7 +13,7 @@
 | 界面 | egui + egui_dock，与渲染共用同一个 wgpu 设备 | 体积极小；视口纹理零拷贝；停靠面板适合做 AE 式布局 | Qt（50MB 以上、许可问题）、Tauri/WebView（视口要跨层合成） |
 | 窗口与菜单 | winit；原生菜单栏用 muda | 标准做法，体积小 | — |
 | 协同数据结构 | Loro（Rust 实现的 CRDT） | 支持树、Map、List、版本向量、历史回溯、增量同步、按用户撤销 | Automerge、Yjs (yrs) |
-| 表达式 | QuickJS（rquickjs） | AE 表达式就是 JavaScript；QuickJS 只有约 1MB | V8（几十 MB）、Boa |
+| 表达式 | 常见写法编译成 Rust 执行，其余 QuickJS（rquickjs） | AE 表达式就是 JavaScript；QuickJS 只有约 1MB；AE 预设里约八成表达式（ES3 写法里 86%）走编译路径，每个快 5–10 倍，结果和 QuickJS 逐项一致 | V8（几十 MB）、Boa |
 | 视频编解码 | 系统框架：macOS 用 VideoToolbox / AVFoundation，Windows 用 Media Foundation；FFmpeg 作为可选的按需下载插件 | 硬件加速，且不增加安装包体积 | 内置 FFmpeg（体积和许可） |
 | 图像格式 | image / zune（PNG、JPEG、WebP）、exr、psd | 纯 Rust | OpenImageIO |
 | 音频 | symphonia 解码 + cpal 播放 | 纯 Rust | — |

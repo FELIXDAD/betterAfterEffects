@@ -1,0 +1,184 @@
+//! Expression-heavy comp: how long one frame's expressions take to evaluate
+//! (`cargo bench -p bae-anim --bench expressions`), compiled to Rust and all
+//! in JavaScript (QuickJS). Every layer has six expression properties: three
+//! simple ones (`wiggle`, `loopOut`, `linear`) and a rig's three (a
+//! cross-layer reference, statements with `Math`, another layer's
+//! `valueAtTime`). `BAE_BENCH_LAYERS` (default 100), `BAE_BENCH_FRAMES`
+//! (default 300 = 10 s).
+
+use std::time::{Duration, Instant};
+
+use bae_anim::Evaluator;
+use bae_model::{
+    AttrSpec, AuthorId, Expression, FrameRate, Keyframe, Op, PrimPath, PrimType, Stage, Time, Value,
+};
+
+const MAIN: &str = "/comps/main";
+
+fn p(s: &str) -> PrimPath {
+    PrimPath::new(s).unwrap()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Set {
+    Fast,
+    Js,
+    Mixed,
+}
+
+fn build(layers: usize, set: Set) -> Stage {
+    let mut stage = Stage::new();
+    stage
+        .transact(&AuthorId::new("user:bench").unwrap(), "build", |tx| {
+            let mut prim = |path: &str, t: PrimType| {
+                tx.apply(Op::CreatePrim {
+                    path: p(path),
+                    specifier: Default::default(),
+                    prim_type: Some(t),
+                    index: None,
+                })
+            };
+            prim("/comps", PrimType::FOLDER)?;
+            prim(MAIN, PrimType::COMP)?;
+            prim(&format!("{MAIN}/layers"), PrimType::FOLDER)?;
+            let mut names = vec!["Ctrl".to_owned()];
+            names.extend((1..layers).map(|i| format!("L{i}")));
+            for name in &names {
+                prim(&format!("{MAIN}/layers/{name}"), PrimType::LAYER)?;
+            }
+            let mut set_attr = |path: &str, attr: &str, spec: AttrSpec| {
+                tx.apply(Op::SetAttr {
+                    path: p(path),
+                    attr: attr.into(),
+                    spec: Some(spec),
+                })
+            };
+            set_attr(MAIN, "name", AttrSpec::with_value(Value::String("Main".into())))?;
+            set_attr(MAIN, "width", AttrSpec::with_value(Value::Float(1920.0)))?;
+            set_attr(MAIN, "height", AttrSpec::with_value(Value::Float(1080.0)))?;
+            set_attr(
+                MAIN,
+                "frame_rate",
+                AttrSpec::with_value(Value::FrameRate(FrameRate { num: 30, den: 1 })),
+            )?;
+            set_attr(
+                MAIN,
+                "duration",
+                AttrSpec::with_value(Value::Time(Time::from_seconds(10.0))),
+            )?;
+            let expr = |v: Value, src: &str| AttrSpec {
+                value: Some(v),
+                expression: Some(Expression::new(src)),
+                ..Default::default()
+            };
+            for (i, name) in names.iter().enumerate() {
+                let l = format!("{MAIN}/layers/{name}");
+                set_attr(&l, "kind", AttrSpec::with_value(Value::Enum("null".into())))?;
+                set_attr(&l, "name", AttrSpec::with_value(Value::String(name.clone())))?;
+                let mut rotation = AttrSpec::default();
+                rotation
+                    .keyframes
+                    .insert(Time::ZERO, Keyframe::linear(Value::Float(0.0)));
+                rotation
+                    .keyframes
+                    .insert(Time::from_seconds(1.0), Keyframe::linear(Value::Float(360.0)));
+                if i == 0 {
+                    set_attr(&l, "transform:rotation", rotation)?;
+                    continue;
+                }
+                let previous = &names[i - 1];
+                if set != Set::Js {
+                    set_attr(
+                        &l,
+                        "transform:position",
+                        expr(Value::Vec3([960.0, 540.0, 0.0]), "wiggle(2, 50)"),
+                    )?;
+                    rotation.expression = Some(Expression::new("loopOut(\"cycle\")"));
+                    set_attr(&l, "transform:rotation", rotation)?;
+                    set_attr(
+                        &l,
+                        "transform:opacity",
+                        expr(Value::Float(100.0), "linear(time, 0, 2, 0, 100)"),
+                    )?;
+                }
+                if set != Set::Fast {
+                    set_attr(
+                        &l,
+                        "transform:scale",
+                        expr(
+                            Value::Vec3([100.0, 100.0, 100.0]),
+                            &format!("thisComp.layer(\"{previous}\").transform.scale"),
+                        ),
+                    )?;
+                    set_attr(
+                        &l,
+                        "transform:anchor_point",
+                        expr(
+                            Value::Vec3([0.0, 0.0, 0.0]),
+                            "var t = time * 2 + index;\n[Math.sin(t) * 100, Math.cos(t) * 100, 0]",
+                        ),
+                    )?;
+                    set_attr(
+                        &l,
+                        "transform:orientation",
+                        expr(
+                            Value::Vec3([0.0, 0.0, 0.0]),
+                            "var r = thisComp.layer(\"Ctrl\").transform.rotation.valueAtTime(time - index / 30);\n[0, 0, r]",
+                        ),
+                    )?;
+                }
+            }
+            Ok::<_, bae_model::ModelError>(())
+        })
+        .unwrap();
+    stage
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
+}
+
+fn main() {
+    let env = |k: &str, d: usize| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let layers = env("BAE_BENCH_LAYERS", 100);
+    let frames = env("BAE_BENCH_FRAMES", 300);
+    for (name, set, per_layer) in [
+        ("simple (wiggle, loopOut, linear)", Set::Fast, 3),
+        ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
+        ("mixed", Set::Mixed, 6),
+    ] {
+        let stage = build(layers, set);
+        let comp = p(MAIN);
+        for compiled in [false, true] {
+            bae_anim::set_compiled_expressions(compiled);
+            let mut ev = Evaluator::new();
+            let t = Instant::now();
+            let first = ev.evaluate_comp(&stage, &comp, Time::ZERO).unwrap();
+            assert!(first.errors.is_empty(), "{:?}", first.errors);
+            let first = t.elapsed();
+            let mut times: Vec<f64> = (1..=frames)
+                .map(|f| {
+                    let t = Instant::now();
+                    ev.evaluate_comp(&stage, &comp, Time::from_seconds(f as f64 / 30.0))
+                        .unwrap();
+                    ms(t.elapsed())
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let exprs = (layers - 1) * per_layer;
+            let p50 = times[times.len() / 2];
+            println!(
+                "{name}, {}: {exprs} expressions, first frame {:.1} ms, then p50 {p50:.3} ms p95 {:.3} ms per frame ({:.2} µs per expression)",
+                if compiled { "compiled" } else { "JavaScript" },
+                ms(first),
+                times[times.len() * 95 / 100],
+                p50 * 1e3 / exprs as f64,
+            );
+        }
+    }
+}
