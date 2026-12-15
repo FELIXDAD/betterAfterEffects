@@ -176,6 +176,19 @@
   - SmartFX 插件的 `required_input` 带着要的输出范围做一次 SMART_PRE_RENDER，插件 checkout 自己图层时给的范围就是它要的输入。渲染器只渲那一块，读回、转换、共享内存也都只有那一块。
   - 输出覆盖了整个输入时不问（全帧导出不多一次调用）。非 SmartFX 插件照 AE 拿整个输入。
   - 4K 合成取 960×540 的区域，导出 20 帧（SDK_Noise，release，本机）：8/16/32 bpc 从 213–244/216–227/366–373 ms 降到 77/87–94/105 ms。全帧没有变化。
+- [x] 插件在 GPU 上渲染，第 1 步（2026-12-09；默认关，`BAE_AEX_GPU=1` 打开，在 5090 上量过比 CPU 快才默认打开）：
+  - runner 自己开一个设备：macOS 用 Metal；Windows 用 CUDA，运行时加载显卡驱动自带的 nvcuda.dll，不链接也不打包 CUDA SDK。DirectX 12 还没做。
+  - 提供 PF GPU Device Suite：设备信息（Metal 给 device 和 command queue；CUDA 给 device、primary context 和 stream）、设备内存和主机内存、GPU 世界（只有 PF_PixelFormat_GPU_BGRA128，行字节数 = 宽 × 16）。
+  - 插件声明了 SUPPORTS_GPU_RENDER_F32 时，第一次 32 bpc 渲染前调 GPU_DEVICE_SETUP；插件在返回的 out_flags2 里再声明一次才走 GPU。SMART_PRE_RENDER 告诉插件框架；插件回 GPU_RENDER_POSSIBLE 时，把这一帧的输入、其他帧和输出各拷一份到 GPU 世界（ARGB → BGRA），调 SMART_RENDER_GPU，再读回输出。卸载插件时调 GPU_DEVICE_SETDOWN。
+  - GPU 渲染失败时（设备打不开、SMART_RENDER_GPU 报错）这一帧在 CPU 上重渲，日志里记一行，整帧不失败。
+  - 第 2 步（零拷贝，直接用 BAE 的 wgpu 设备）要先和 K 商量 bae-gpu 的 as_hal。
+  - 5090 的结果（12-09，任务 X）：
+    - scan 里标了 GPU 的只有 AI Relight 和 FMT Thermal Map。Deep Glow 2 用自己的 OpenGL，不走 AE 的 GPU 框架。
+    - Thermal Map：CUDA 比 CPU 快 1.86 倍。
+    - AI Relight：开 GPU 反而慢，只有 CPU 的 0.29 倍（每帧 832 ms）。
+    - 每个 runner 多占约 614 MiB 显存。
+  - 在 GPU 上渲染的插件不再提前渲染，只用一个 runner：每个 runner 会各开一个设备上下文（CUDA 下约 600 MiB），GPU 本来就是忙的。
+  - 本机测试插件（Metal 计算着色器把 B 设成 1）：32 bpc 走 GPU，结果和 CPU 一样；插件的 GPU 渲染报错时退回 CPU，结果相同。
 - [x] 插件查找和渲染合成里的其他图层（2026-12-09；FMT Liquid Glass 取背景就是这样做的，Element 3D 一类插件也用）：
   - BAE 随每帧发送合成的图层表：从上到下，包括 id、入出点、伸缩、调整图层、3D、类型、位置，以及效果的 match name。只有 AE 插件效果会要这张表（`Effect::uses_comp_layers`）。
   - Layer suite 新增 GetCompNumLayers、GetCompLayerByIndex、GetLayerIndex（0 是最上面）和 GetLayerFromLayerID。Effect suite 新增 GetLayerNumEffects 和 GetLayerEffectByIndex。其他图层的边界目前不知道，问到时报“不支持”。

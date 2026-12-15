@@ -497,3 +497,30 @@ fn a_drawn_shape_s_group_box_scales_around_the_group_anchor() {
         [format!("{layer}#{ellipse}")]
     );
 }
+
+/// AE: drawing on a shape layer with one of its groups selected adds the new
+/// shape right above that group.
+#[test]
+fn a_new_shape_goes_above_the_selected_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [100.0, 100.0], "size": [50.0, 50.0]}),
+    );
+    let layer = path(&out["layer"]);
+    let first = path(&out["group"]);
+    h.run(
+        "shape.add",
+        json!({"layer": layer, "kind": "ellipse", "position": [200.0, 100.0], "size": [50.0, 50.0]}),
+    );
+    h.select(&[&layer]);
+    h.session().lock().selected_groups = vec![format!("{layer}#{first}")];
+    let r = h.draw(Tool::Rectangle, (300.0, 200.0), (350.0, 250.0));
+    assert_eq!(one(&r, "shape.add")["above"], json!(first));
+    h.apply(&r);
+    let contents = h.contents(&layer);
+    assert_eq!(contents.len(), 3);
+    assert_eq!(contents[2], first, "the selected group stays last");
+    assert_ne!(contents[1], first);
+}

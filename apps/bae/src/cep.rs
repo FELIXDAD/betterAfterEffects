@@ -16,6 +16,11 @@ use serde_json::json;
 
 use crate::i18n::tr;
 
+/// How long a page's `evalScript` (and its extension's host script) may run,
+/// in seconds. AE sets them no limit, and a system dialog the script shows
+/// (FMT's folder picker) waits for the user: a day stands for none.
+pub const EVAL_TIME_LIMIT: f64 = 86_400.0;
+
 /// The After Effects version BAE answers as (host ranges, `appVersion`).
 pub const HOST_VERSION: &str = "26.2.0";
 

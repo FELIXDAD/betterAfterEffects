@@ -250,6 +250,9 @@ pub(super) struct Display {
     pub colorize: bool,
     /// Stops.
     pub exposure: f32,
+    /// The exposure Reset Exposure set back to 0, which a second click
+    /// restores (AE).
+    pub reset_exposure: f32,
     pub roi_on: bool,
     /// The region, comp pixels.
     pub roi: Option<IRect>,
@@ -272,6 +275,16 @@ impl Display {
             (self.channel, self.colorize) = (0, false);
         } else {
             (self.channel, self.colorize) = (channel, colorize);
+        }
+    }
+
+    /// The Reset Exposure button: 0, then back to the value it reset (AE).
+    pub fn toggle_exposure(&mut self) {
+        if self.exposure != 0.0 {
+            self.reset_exposure = self.exposure;
+            self.exposure = 0.0;
+        } else {
+            self.exposure = self.reset_exposure;
         }
     }
 

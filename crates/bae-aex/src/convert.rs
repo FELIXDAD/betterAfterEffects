@@ -8,11 +8,16 @@ use bae_render::ImageAlpha;
 use half::f16;
 use rayon::prelude::*;
 
-/// Whether BAE can hand a texture of `format` to a plug-in.
+/// Whether BAE can hand a texture of `format` to a plug-in: its working
+/// formats, and the 8-bit RGBA / BGRA its sources (text, 8-bit footage)
+/// come in.
 pub fn supported(format: TextureFormat) -> bool {
     matches!(
         format,
-        TextureFormat::Rgba16Float | TextureFormat::Rgba32Float
+        TextureFormat::Rgba16Float
+            | TextureFormat::Rgba32Float
+            | TextureFormat::Rgba8Unorm
+            | TextureFormat::Bgra8Unorm
     )
 }
 
@@ -22,16 +27,18 @@ fn texel(format: TextureFormat, px: &[u8]) -> [f32; 4] {
         TextureFormat::Rgba16Float => std::array::from_fn(|k| {
             f16::from_bits(u16::from_le_bytes([px[2 * k], px[2 * k + 1]])).to_f32()
         }),
+        TextureFormat::Rgba8Unorm => std::array::from_fn(|k| f32::from(px[k]) / 255.0),
+        TextureFormat::Bgra8Unorm => [2, 1, 0, 3].map(|k| f32::from(px[k]) / 255.0),
         _ => std::array::from_fn(|k| f32::from_le_bytes(px[4 * k..4 * k + 4].try_into().unwrap())),
     }
 }
 
 /// Bytes of one texel of `format`.
 fn texel_bytes(format: TextureFormat) -> usize {
-    if format == TextureFormat::Rgba16Float {
-        8
-    } else {
-        16
+    match format {
+        TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => 4,
+        TextureFormat::Rgba16Float => 8,
+        _ => 16,
     }
 }
 
@@ -138,6 +145,27 @@ pub fn from_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 8-bit RGBA and BGRA sources reach the plug-in as the same ARGB.
+    #[test]
+    fn eight_bit_sources_convert() {
+        for (format, texel) in [
+            (TextureFormat::Rgba8Unorm, [255u8, 128, 0, 255]),
+            (TextureFormat::Bgra8Unorm, [0u8, 128, 255, 255]),
+        ] {
+            let mut frame = [0u8; 4];
+            to_frame(
+                &texel,
+                4,
+                format,
+                ImageAlpha::Premultiplied,
+                [1, 1],
+                Depth::Eight,
+                &mut frame,
+            );
+            assert_eq!(frame, [255, 255, 128, 0], "{format:?}");
+        }
+    }
 
     fn rgba16f(px: [[f32; 4]; 2], pad: usize) -> Vec<u8> {
         let mut row: Vec<u8> = px

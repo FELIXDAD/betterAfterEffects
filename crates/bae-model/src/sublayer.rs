@@ -26,8 +26,7 @@
 use std::collections::BTreeMap;
 
 use loro::{
-    Container, ExportMode, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId,
-    ValueOrContainer, VersionVector,
+    ExportMode, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
 };
 use rustc_hash::FxHashMap;
 use serde::Serialize;
@@ -828,7 +827,25 @@ fn write_spec(meta: &LoroMap, name: &str, spec: &PrimSpec) -> Result<()> {
     if spec.attrs.values().any(|a| !a.is_empty()) {
         let attrs = meta.ensure_mergeable_map(K_ATTRS)?;
         for (name, a) in spec.attrs.iter().filter(|(_, a)| !a.is_empty()) {
-            write_attr(&attrs.ensure_mergeable_map(name)?, a)?;
+            write_new_attr(&attrs.ensure_mergeable_map(name)?, a)?;
+        }
+    }
+    Ok(())
+}
+
+/// [`write_attr`] into a map just made: nothing to delete or clear, and no
+/// keyframe map without keyframes (a third of the operations of an import).
+fn write_new_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
+    if let Some(value) = &a.value {
+        am.insert(K_VALUE, to_json(value))?;
+    }
+    if let Some(expression) = &a.expression {
+        am.insert(K_EXPR, to_json(expression))?;
+    }
+    if !a.keyframes.is_empty() {
+        let keys = am.ensure_mergeable_map(K_KEYS)?;
+        for (t, k) in &a.keyframes {
+            keys.insert(&time_key(*t), to_json(k))?;
         }
     }
     Ok(())
@@ -845,61 +862,58 @@ fn write_attr(am: &LoroMap, a: &AttrSpec) -> Result<()> {
     Ok(())
 }
 
-fn get_str(map: &LoroMap, key: &str) -> Option<String> {
-    match map.get(key)? {
-        ValueOrContainer::Value(LoroValue::String(s)) => Some(s.to_string()),
-        _ => None,
-    }
-}
-
-fn get_map(map: &LoroMap, key: &str) -> Option<LoroMap> {
-    match map.get(key)? {
-        ValueOrContainer::Container(Container::Map(m)) => Some(m),
-        _ => None,
-    }
-}
-
+/// A prim's name and spec from its meta map, read in one go: the deep value
+/// (attribute and keyframe maps resolved) instead of a handler per key, which
+/// made opening a 1000-layer project take 400 ms.
 fn read_spec(meta: &LoroMap) -> (String, PrimSpec) {
-    let name = get_str(meta, K_NAME).unwrap_or_default();
+    let LoroValue::Map(m) = meta.get_deep_value() else {
+        return (String::new(), PrimSpec::default());
+    };
+    let name = str_in(&m, K_NAME).unwrap_or_default().to_owned();
     let mut spec = PrimSpec {
-        specifier: get_str(meta, K_SPEC)
-            .and_then(|s| Specifier::parse(&s))
+        specifier: str_in(&m, K_SPEC)
+            .and_then(Specifier::parse)
             .unwrap_or_default(),
-        prim_type: get_str(meta, K_TYPE).map(|s| PrimType::parse(&s)),
-        references: get_str(meta, K_REFS)
-            .and_then(|s| from_json::<Vec<Reference>>(&s))
+        prim_type: str_in(&m, K_TYPE).map(PrimType::parse),
+        references: str_in(&m, K_REFS)
+            .and_then(from_json::<Vec<Reference>>)
             .unwrap_or_default(),
         ..Default::default()
     };
-    if let Some(attrs) = get_map(meta, K_ATTRS) {
-        let mut list: Vec<(String, AttrSpec)> = Vec::new();
-        attrs.for_each(|name, v| {
-            if let ValueOrContainer::Container(Container::Map(am)) = v {
-                let a = read_attr(&am);
-                if !a.is_empty() {
-                    list.push((name.to_owned(), a));
-                }
-            }
-        });
-        spec.attrs = list.into_iter().collect();
+    if let Some(LoroValue::Map(attrs)) = m.get(K_ATTRS) {
+        spec.attrs = attrs
+            .iter()
+            .filter_map(|(name, v)| match v {
+                LoroValue::Map(am) => Some((name.clone(), read_attr(am))),
+                _ => None,
+            })
+            .filter(|(_, a)| !a.is_empty())
+            .collect();
     }
     (name, spec)
 }
 
-fn read_attr(am: &LoroMap) -> AttrSpec {
+fn str_in<'a>(map: &'a loro::LoroMapValue, key: &str) -> Option<&'a str> {
+    match map.get(key)? {
+        LoroValue::String(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
     let mut a = AttrSpec {
-        value: get_str(am, K_VALUE).and_then(|s| from_json::<Value>(&s)),
-        expression: get_str(am, K_EXPR).and_then(|s| from_json::<Expression>(&s)),
+        value: str_in(am, K_VALUE).and_then(from_json::<Value>),
+        expression: str_in(am, K_EXPR).and_then(from_json::<Expression>),
         keyframes: BTreeMap::new(),
     };
-    if let Some(keys) = get_map(am, K_KEYS) {
-        keys.for_each(|t, v| {
-            if let (Ok(t), ValueOrContainer::Value(LoroValue::String(s))) = (t.parse::<i64>(), v)
-                && let Some(k) = from_json::<Keyframe>(&s)
+    if let Some(LoroValue::Map(keys)) = am.get(K_KEYS) {
+        for (t, v) in keys.iter() {
+            if let (Ok(t), LoroValue::String(s)) = (t.parse::<i64>(), v)
+                && let Some(k) = from_json::<Keyframe>(s)
             {
                 a.keyframes.insert(Time(t), k);
             }
-        });
+        }
     }
     a
 }

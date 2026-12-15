@@ -220,10 +220,13 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
+            // A pseudo effect's definition: likewise (pseudo_effects_* in
+            // the reader's unit tests).
             let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
+                || attr == "definition"
                 || curve
             {
                 continue;
@@ -933,4 +936,68 @@ fn placeholders_and_missing_footage_keep_their_settings() {
             .unwrap()
             .ends_with("/src.png")
     );
+}
+
+/// T4's Dropdown Menu Control (a pseudo effect AE defines from XML): the
+/// project carries its definition, and the reader keeps it on the effect.
+#[test]
+fn pseudo_effects_keep_the_definition_the_project_carries() {
+    fn find<'a>(trees: &'a [PrimTree], name: &str) -> Option<&'a PrimTree> {
+        trees.iter().find_map(|t| {
+            (t.name == name)
+                .then_some(t)
+                .or_else(|| find(&t.children, name))
+        })
+    }
+    let (read, _) = load("t4");
+    let fx = find(&read.prims, "Dropdown_Menu_Control").expect("dropdown read");
+    let mn = value(fx, "match_name").and_then(Value::as_str).unwrap();
+    assert!(aep::is_pseudo(mn), "{mn}");
+    let def = bae_interop_ae::carried_definition(&fx.spec.attrs).expect("definition kept");
+    assert_eq!(def.match_name, mn);
+    let [menu] = def.params.as_slice() else {
+        panic!("{:?}", def.params)
+    };
+    // As AE's Effect Controls show a new Dropdown Menu Control.
+    assert_eq!((menu.id, menu.name.as_str()), (1, "Menu"));
+    assert_eq!(
+        menu.kind,
+        bae_model::effect::ParamKind::Popup {
+            options: vec!["Item 1".into(), "Item 2".into(), "Item 3".into()]
+        }
+    );
+    assert_eq!(menu.default, Some(Value::Int(1)));
+}
+
+/// Mesh Warp's Distortion Mesh becomes BAE's displacement grid.
+/// `mesh_warp.aep.gz`: AE 26.2 saved a chart layer with the default 7 × 7
+/// mesh as .aepx; vertex (row 3, column 3) was moved by (0.06, 0.04) with its
+/// handles and one handle pair of vertex (2, 5) bent, AE opened that and saved
+/// it as .aep (and renders the distortion).
+#[test]
+fn mesh_warp_distortion_reads_as_a_displacement_grid() {
+    fn find(t: &PrimTree) -> Option<&[u8]> {
+        if let Some(Value::Bytes(b)) = value(t, "param:0004") {
+            return Some(b);
+        }
+        t.children.iter().find_map(find)
+    }
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("mesh_warp.aep.gz")),
+        "mesh_warp.aep",
+    )
+    .unwrap();
+    let grid = read.prims.iter().find_map(find).expect("a Distortion Mesh");
+    assert_eq!(grid.len(), 2 + 32 * 32 * 8);
+    let node = |i: usize, j: usize| -> [f32; 2] {
+        let at = 2 + (j * 32 + i) * 8;
+        [0, 4].map(|k| f32::from_le_bytes(grid[at + k..at + k + 4].try_into().unwrap()))
+    };
+    // Node (13, 13) is at uv 13/31 ≈ 0.419, next to the moved vertex (3/7).
+    let [x, y] = node(13, 13);
+    assert!(
+        (x - 0.06).abs() < 0.01 && (y - 0.04).abs() < 0.01,
+        "{x} {y}"
+    );
+    assert_eq!(node(31, 31), [0.0, 0.0]);
 }

@@ -29,6 +29,7 @@ struct Slot {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
     size: [u32; 2],
     token: Arc<()>,
     last_used: u64,
@@ -61,6 +62,9 @@ pub struct TexturePool {
     frame: u64,
     idle_budget: u64,
     created: u64,
+    /// Frames are coming one after another: the last frame's textures count
+    /// as in use ([`Self::set_continuous`]).
+    continuous: bool,
 }
 
 impl std::fmt::Debug for TexturePool {
@@ -87,6 +91,7 @@ impl TexturePool {
             frame: 0,
             idle_budget,
             created: 0,
+            continuous: false,
         }
     }
 
@@ -118,6 +123,22 @@ impl TexturePool {
         self.acquire_texels(device, format, rect, pixel_scale, texels)
     }
 
+    /// Like [`Self::acquire`] for a texture only drawn into by render passes
+    /// (and read, copied): without storage access the GPU may keep it
+    /// compressed (Apple GPUs compress such render targets losslessly), which
+    /// saves most of the memory traffic of mostly empty composites.
+    pub fn acquire_target(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+    ) -> Result<GpuImage, RenderError> {
+        let texels = crate::source::texels_for(rect, pixel_scale);
+        let usage = POOL_USAGE - wgpu::TextureUsages::STORAGE_BINDING;
+        self.acquire_with(device, format, usage, rect, pixel_scale, texels)
+    }
+
     /// Like [`Self::acquire`] with an explicit texel count (buffers whose x and y
     /// scales differ, such as reduced mask rasters; `pixel_scale` is then only
     /// informative).
@@ -129,6 +150,23 @@ impl TexturePool {
         pixel_scale: f64,
         texels: [u32; 2],
     ) -> Result<GpuImage, RenderError> {
+        self.acquire_with(device, format, POOL_USAGE, rect, pixel_scale, texels)
+    }
+
+    fn acquire_with(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        // Mask formats (R16F, RG16F) have no storage access in core WebGPU.
+        let usage = usage
+            & format
+                .guaranteed_format_features(device.features())
+                .allowed_usages;
         let limit = device.limits().max_texture_dimension_2d;
         let [w, h] = texels;
         let (w, h) = (w.max(1), h.max(1));
@@ -144,7 +182,7 @@ impl TexturePool {
         let slot = match self
             .slots
             .iter_mut()
-            .find(|s| s.format == format && s.size == size && s.is_free())
+            .find(|s| s.format == format && s.usage == usage && s.size == size && s.is_free())
         {
             Some(slot) => slot,
             None => {
@@ -159,11 +197,7 @@ impl TexturePool {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    // Mask formats (R16F, RG16F) have no storage access in core WebGPU.
-                    usage: POOL_USAGE
-                        & format
-                            .guaranteed_format_features(device.features())
-                            .allowed_usages,
+                    usage,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -172,6 +206,7 @@ impl TexturePool {
                     texture,
                     view,
                     format,
+                    usage,
                     size,
                     token: Arc::new(()),
                     last_used: frame,
@@ -194,16 +229,39 @@ impl TexturePool {
     }
 
     /// Ends a frame: drops textures idle for too long and idle textures beyond
-    /// the idle budget (least recently used first).
+    /// the budgets ([`Self::set_continuous`]).
     pub fn end_frame(&mut self) {
         self.frame += 1;
+        self.fit();
+    }
+
+    /// While frames come one after another (export, playback, RAM preview)
+    /// the textures the last frame used count as in use, outside every budget:
+    /// the next frame needs the same again, and dropping them would make every
+    /// frame allocate (and clear) its working set anew. Turning it off (the
+    /// renders stop) holds them to the budgets again at once.
+    pub fn set_continuous(&mut self, continuous: bool) {
+        self.continuous = continuous;
+        if !continuous {
+            self.fit();
+        }
+    }
+
+    /// Drops textures idle for too long and idle textures beyond the idle
+    /// budget (least recently used first). The textures the last frame used
+    /// are not held to the idle budget, and while frames are continuous not
+    /// to the GPU budget shared with the frame caches either; every other idle
+    /// texture is counted there and dropped when it does not fit.
+    fn fit(&mut self) {
         let frame = self.frame;
+        let last = frame.checked_sub(1);
         self.slots
             .retain(|s| !s.is_free() || frame - s.last_used <= MAX_IDLE_FRAMES);
+        let spare = |s: &Slot| s.is_free() && Some(s.last_used) != last;
         let mut idle: u64 = self
             .slots
             .iter()
-            .filter(|s| s.is_free())
+            .filter(|s| spare(s))
             .map(|s| s.bytes)
             .sum();
         while idle > self.idle_budget {
@@ -211,15 +269,20 @@ impl TexturePool {
                 .slots
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.is_free())
+                .filter(|(_, s)| spare(s))
                 .min_by_key(|(_, s)| s.last_used)
             else {
                 break;
             };
             idle -= self.slots.swap_remove(i).bytes;
         }
+        let continuous = self.continuous;
         self.slots.retain_mut(|s| {
             if !s.is_free() {
+                return true;
+            }
+            if continuous && Some(s.last_used) == last {
+                s.idle_charge = None;
                 return true;
             }
             if s.idle_charge.is_none() {
@@ -243,6 +306,32 @@ impl TexturePool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The textures a frame used are there for the next frame even beyond the
+    /// idle budget; render targets and storage textures are kept apart.
+    #[test]
+    fn working_set_stays_for_the_next_frame() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let rect = IRect::from_size(1920, 1080);
+        for continuous in [false, true] {
+            let mut pool = TexturePool::new(0);
+            pool.set_continuous(continuous);
+            for frame in 0..3 {
+                let a = pool.acquire_target(device, format, rect, 1.0).unwrap();
+                let b = pool.acquire(device, format, rect, 1.0).unwrap();
+                drop((a, b));
+                pool.end_frame();
+                assert_eq!(pool.stats().created, 2, "frame {frame}");
+            }
+            pool.set_continuous(false);
+            pool.end_frame();
+            assert_eq!(pool.stats().textures, 0, "an unused frame later");
+        }
+    }
 
     #[test]
     fn buckets() {

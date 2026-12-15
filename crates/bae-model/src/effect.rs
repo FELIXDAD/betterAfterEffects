@@ -32,6 +32,17 @@ pub fn param_id(attr: &str) -> Option<u32> {
     attr.strip_prefix("param:")?.parse().ok()
 }
 
+/// Attribute of an effect instance holding a pseudo effect's definition
+/// (an [`EffectDef`] as JSON), from the project or preset that brought it.
+pub const DEFINITION_ATTR: &str = "definition";
+
+/// Whether `match_name` names a pseudo effect: one AE users define in XML
+/// (`Pseudo/…`; Dropdown Menu Controls among them). It draws nothing; its
+/// definition travels with its instances ([`DEFINITION_ATTR`]).
+pub fn is_pseudo(match_name: &str) -> bool {
+    match_name.starts_with("Pseudo/")
+}
+
 /// Parameter kinds (AE `PF_Param_*` superset).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]

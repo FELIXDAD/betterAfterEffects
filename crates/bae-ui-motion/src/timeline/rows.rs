@@ -696,6 +696,44 @@ impl TimelinePanel {
                 );
             }
             RowKind::Group { id, label, open } => {
+                // A mask's Lock switch, in the layer's lock column (AE).
+                let mask = crate::session::group_prim(id)
+                    .filter(|p| p.parent() == layer.child("masks").ok());
+                let mask_locked = mask
+                    .as_ref()
+                    .is_some_and(|m| crate::masks::locked(stage, m));
+                if let Some(m) = &mask
+                    && cols.visible(Column::Av)
+                {
+                    let r = Rect::from_min_size(
+                        pos2(l + cols.x(Column::Av) + SW * 3.0, rect.top()),
+                        vec2(SW, ROW_H),
+                    );
+                    let resp = ui
+                        .interact(r, rid("mask_lock"), Sense::click())
+                        .labeled_toggle(
+                            egui::WidgetType::Checkbox,
+                            &bae_ui::a11y::context(&[&layer_ctx, tr(label), tr("Lock")]),
+                            mask_locked,
+                        );
+                    if mask_locked {
+                        icons::paint(
+                            ui.painter(),
+                            Rect::from_center_size(r.center(), vec2(12.0, 12.0)),
+                            Icon::Lock,
+                            color::ICON,
+                        );
+                    }
+                    if resp.clicked() && !query::is_locked(stage, layer) {
+                        cx.invoke_with(
+                            "attr.set",
+                            json!({"path": m, "attr": "locked", "value": {"type": "bool", "value": !mask_locked}}),
+                        );
+                        if !mask_locked {
+                            session.lock().selected_groups.retain(|g| g != id);
+                        }
+                    }
+                }
                 // AE: a closed group shows where the keyframes inside it are.
                 if !*open && !self.graph_mode {
                     let tree = props::layer_tree(stage, layer);
@@ -825,19 +863,32 @@ impl TimelinePanel {
                     let mut s = session.lock();
                     s.select_effects(bae_motion::effect::effects_of(stage, layer));
                     s.selected_groups.push(id.clone());
-                } else if name.clicked() && query::locked_layer_of(stage, layer).is_none() {
+                } else if name.clicked()
+                    && query::locked_layer_of(stage, layer).is_none()
+                    && !mask_locked
+                {
                     let mods = ui.input(|i| i.modifiers);
                     let mut s = session.lock();
-                    if mods.shift || mods.command {
+                    // AE: Shift-click selects the masks (or shape items) from
+                    // the last one clicked to this one; Cmd/Ctrl toggles.
+                    let range = mods
+                        .shift
+                        .then(|| group_range(stage, layer, s.group_anchor.as_deref()?, id))
+                        .flatten();
+                    if let Some(range) = range {
+                        s.selected_groups = range;
+                    } else if mods.shift || mods.command {
                         if let Some(i) = s.selected_groups.iter().position(|g| g == id) {
                             s.selected_groups.remove(i);
                         } else {
                             s.selected_groups.push(id.clone());
                         }
+                        s.group_anchor = Some(id.clone());
                     } else {
                         s.selected_groups = vec![id.clone()];
                         s.selected_props.clear();
                         s.selected_keys.clear();
+                        s.group_anchor = Some(id.clone());
                     }
                     s.selected_layers = vec![layer.clone()];
                     s.sync_effects_from_groups();
@@ -871,11 +922,14 @@ impl TimelinePanel {
                         color::TEXT,
                     );
                 }
-                // Text: "Animate:" (a new animator); an animator: "Add:" (AE).
+                // Text: "Animate:" (a new animator); an animator, a shape
+                // layer's Contents: "Add:" (AE).
                 let animator = id.strip_suffix("#animator");
-                if (id.ends_with("#text") || animator.is_some()) && !query::is_locked(stage, layer)
+                let contents = *id == format!("{layer}#contents");
+                if (id.ends_with("#text") || animator.is_some() || contents)
+                    && !query::is_locked(stage, layer)
                 {
-                    let title = if animator.is_some() {
+                    let title = if animator.is_some() || contents {
                         "Add:"
                     } else {
                         "Animate:"
@@ -905,6 +959,10 @@ impl TimelinePanel {
                     let animator = animator.and_then(|a| PrimPath::new(a).ok());
                     crate::common::popup_menu(&bresp, &mut |ui| match &animator {
                         Some(a) => menus::animator_add_menu(ui, cx, a),
+                        None if contents => {
+                            let o = crate::tools::shared(cx.resources).lock().options.clone();
+                            crate::tools::toolbar::add_menu_items(ui, cx, &o);
+                        }
                         None => {
                             if let Some(n) = menus::catalog_entry("Animation", "Animate Text")
                                 && let crate::catalog::Node::Submenu(sub) = n
@@ -1864,4 +1922,29 @@ fn paint_layer_type(
         }
         _ => {}
     }
+}
+
+/// The rows from `anchor` to `id` when both are siblings of one layer
+/// (masks, or items of one shape group), in outline order.
+fn group_range(stage: &Stage, layer: &PrimPath, anchor: &str, id: &str) -> Option<Vec<String>> {
+    let (a, b) = (
+        crate::session::group_prim(anchor)?,
+        crate::session::group_prim(id)?,
+    );
+    let parent = b.parent()?;
+    if a.parent().as_ref() != Some(&parent) {
+        return None;
+    }
+    let siblings = stage.children(&parent);
+    let (i, j) = (
+        siblings.iter().position(|p| *p == a)?,
+        siblings.iter().position(|p| *p == b)?,
+    );
+    Some(
+        siblings[i.min(j)..=i.max(j)]
+            .iter()
+            .filter(|p| !crate::masks::locked(stage, p))
+            .map(|p| format!("{layer}#{p}"))
+            .collect(),
+    )
 }

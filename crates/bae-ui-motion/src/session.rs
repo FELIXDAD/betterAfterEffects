@@ -473,6 +473,12 @@ pub enum Pending {
         /// Its groups before the command.
         before: Vec<PrimPath>,
     },
+    /// Select the items a command adds to these containers (a layer's or
+    /// group's contents): their Timeline rows, those not in `before`.
+    NewContent {
+        parents: Vec<PrimPath>,
+        before: Vec<PrimPath>,
+    },
     /// Keep these keys selected although they do not exist yet: the selection
     /// already names where a queued command (a keyframe drag) puts them, and
     /// panels drawn before it runs must not drop them (#551).
@@ -543,6 +549,9 @@ pub struct Session {
     /// The last effect clicked plainly or with Shift (the anchor after a
     /// Cmd-click takes one away, AE 26.2).
     effect_lead: Option<PrimPath>,
+    /// The Timeline group row (mask, shape item) last clicked without Shift:
+    /// where a Shift-click range starts.
+    pub(crate) group_anchor: Option<String>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
     /// An effect's Point parameter whose crosshair button is on in Effect
@@ -1280,6 +1289,20 @@ impl Session {
                 }
                 continue;
             }
+            if let Pending::NewContent { parents, before } = &what {
+                let rows: Vec<String> = parents
+                    .iter()
+                    .flat_map(|p| stage.children(p))
+                    .filter(|c| !before.contains(c))
+                    .filter_map(|c| Some(format!("{}#{c}", query::owning_layer(stage, &c)?)))
+                    .collect();
+                if !rows.is_empty() {
+                    self.selected_groups = rows;
+                } else if age < PENDING_FRAMES {
+                    self.pending.push((what, age + 1));
+                }
+                continue;
+            }
             if let Pending::AddedLayers { comp, before } = &what {
                 let added: Vec<PrimPath> = query::comp_layers(stage, comp)
                     .into_iter()
@@ -1312,6 +1335,7 @@ impl Session {
                 | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
+                | Pending::NewContent { .. }
                 | Pending::Keys(_)
                 | Pending::NewComps { .. } => {
                     unreachable!("handled above")
@@ -1331,6 +1355,7 @@ impl Session {
                     | Pending::AddedLayers { .. }
                     | Pending::NewEffects { .. }
                     | Pending::NewGroup { .. }
+                    | Pending::NewContent { .. }
                     | Pending::Keys(_)
                     | Pending::NewComps { .. } => {}
                 }
@@ -1348,6 +1373,7 @@ impl Session {
                 | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
+                | Pending::NewContent { .. }
                 | Pending::Keys(_)
                 | Pending::NewComps { .. } => None,
             })

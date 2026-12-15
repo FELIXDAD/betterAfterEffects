@@ -101,6 +101,17 @@ pub(super) fn anchor_screen(l: &EvaluatedLayer, view: &View) -> Pos2 {
         .unwrap_or(Pos2::new(f32::MAX, f32::MAX))
 }
 
+/// What a Pan Behind (Anchor Point) drag changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnchorDrag {
+    /// The anchor point; Position compensates so the layer stays.
+    Compensate,
+    /// The anchor point only (Alt/Opt): the layer shifts with it (AE).
+    AnchorOnly,
+    /// Dragging elsewhere on the layer: the content pans behind the anchor.
+    Pan,
+}
+
 /// What a drag does.
 pub(crate) enum Kind {
     Move {
@@ -120,9 +131,7 @@ pub(crate) enum Kind {
     },
     Anchor {
         start: DVec2,
-        /// Dragging the anchor point: Position compensates so the layer stays;
-        /// otherwise the content pans behind the anchor.
-        compensate: bool,
+        mode: AnchorDrag,
     },
     /// A 3D layer's axis arrow: Position along `dir` (comp space, unit).
     Axis {
@@ -338,7 +347,7 @@ impl TransformDrag {
         let anchor = matches!(
             self.kind,
             Kind::Anchor {
-                compensate: true,
+                mode: AnchorDrag::Compensate,
                 ..
             }
         );
@@ -630,19 +639,21 @@ impl TransformDrag {
                     }
                 }
             }
-            Kind::Anchor { compensate, .. } => {
-                let compensate = *compensate;
+            Kind::Anchor { mode, .. } => {
+                let mode = *mode;
                 let d = offset;
                 for e in &mut self.edits {
                     let local = e
                         .world()
                         .inverse()
                         .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-                    if compensate {
-                        e.now.anchor_point = e.start.anchor_point + local;
-                        e.now.position = e.start.position + e.to_parent(d);
-                    } else {
-                        e.now.anchor_point = e.start.anchor_point - local;
+                    match mode {
+                        AnchorDrag::Compensate => {
+                            e.now.anchor_point = e.start.anchor_point + local;
+                            e.now.position = e.start.position + e.to_parent(d);
+                        }
+                        AnchorDrag::AnchorOnly => e.now.anchor_point = e.start.anchor_point + local,
+                        AnchorDrag::Pan => e.now.anchor_point = e.start.anchor_point - local,
                     }
                 }
             }
@@ -765,9 +776,29 @@ impl TransformDrag {
     }
 
     /// The `attr.set_many` edits of the drag.
+    /// How far the masks of `e`'s layer move (layer space) so they stay
+    /// where they are while Pan Behind slides the content under them (AE).
+    pub fn mask_shift(&self, e: &LayerEdit) -> Option<DVec2> {
+        matches!(
+            self.kind,
+            Kind::Anchor {
+                mode: AnchorDrag::Pan,
+                ..
+            }
+        )
+        .then(|| {
+            let d = e.now.anchor_point - e.start.anchor_point;
+            DVec2::new(d.x, d.y)
+        })
+        .filter(|d| *d != DVec2::ZERO)
+    }
+
     pub fn commit(&self, stage: &Stage, time: Time) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         for e in &self.edits {
+            if let Some(d) = self.mask_shift(e) {
+                mask_edits(stage, &e.path, d, &mut out);
+            }
             let t = query::to_key_time(stage, &e.path, time);
             let mut push = |attr: &str, v: Value| {
                 out.push(json!({"path": e.path, "attr": attr, "time": t, "value": v}));
@@ -796,6 +827,40 @@ impl TransformDrag {
             }
         }
         out
+    }
+}
+
+/// The edits that move every mask path of `layer` by `d` (layer space), each
+/// keyframe of an animated one.
+fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_json::Value>) {
+    let Ok(folder) = layer.child("masks") else {
+        return;
+    };
+    for mask in stage.children(&folder) {
+        let Some(spec) = query::attr_spec(stage, &mask, "path") else {
+            continue;
+        };
+        let shifted = |v: &Value| match v {
+            Value::Bezier(b) => {
+                let mut b = b.clone();
+                for p in &mut b.vertices {
+                    *p = [p[0] + d.x, p[1] + d.y];
+                }
+                Some(Value::Bezier(b))
+            }
+            _ => None,
+        };
+        if spec.keyframes.is_empty() {
+            if let Some(v) = spec.value.as_ref().and_then(shifted) {
+                out.push(json!({"path": mask, "attr": "path", "time": Time::ZERO, "value": v}));
+            }
+        } else {
+            for (t, k) in &spec.keyframes {
+                if let Some(v) = shifted(&k.value) {
+                    out.push(json!({"path": mask, "attr": "path", "time": t, "value": v}));
+                }
+            }
+        }
     }
 }
 

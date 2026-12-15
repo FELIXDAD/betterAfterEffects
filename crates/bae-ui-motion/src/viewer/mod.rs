@@ -53,6 +53,7 @@ pub(crate) mod start;
 mod target_drag;
 #[cfg(test)]
 mod tests;
+mod text_convert;
 pub(crate) mod transform;
 mod type_tool;
 pub(crate) mod view3d;
@@ -87,6 +88,10 @@ const ZOOM_STEPS: [f32; 13] = [
 
 /// Zoom to 100 % (/ in the Composition panel).
 pub(crate) const ZOOM_100: &str = "motion.viewer.zoom_100";
+/// Alt/Option+` and Shift+Alt/Option+`: the next or previous mask on the
+/// layer, selected whole (AE).
+pub(crate) const SELECT_NEXT_MASK: &str = "motion.layer.select_next_mask";
+pub(crate) const SELECT_PREVIOUS_MASK: &str = "motion.layer.select_previous_mask";
 /// View ▸ Fit up to 100% (Alt/Option+/).
 pub(crate) const FIT_UP_TO_100: &str = "motion.viewer.fit_up_to_100";
 /// Zoom In / Out and Resize (Alt/Option+. and ,): the zoom steps and a
@@ -288,6 +293,8 @@ pub struct CompositionViewer {
     /// Magnification (1 = 100%: one comp pixel per screen pixel); `None` =
     /// fitted to the panel.
     zoom: Option<f32>,
+    /// The magnification being typed (AE: click the percentage).
+    zoom_edit: Option<String>,
     /// Fitted with AE's Fit (any magnification) rather than Fit up to 100%.
     fit_all: bool,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -523,22 +530,36 @@ impl CompositionViewer {
             return false;
         };
         let selected = session.lock().selected_layers.clone();
-        if !self.select.vertices.is_empty() {
-            let prefs = prefs::ViewerPrefs::current(cx.resources);
-            let paths =
-                select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
-            let Some(p) = paths
-                .iter()
-                .find(|p| self.select.vertices.prim.as_ref() == Some(&p.prim))
-            else {
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let paths =
+            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
+        let masks = select_tool::whole_masks(cx.stage, &session.lock(), &paths);
+        // Selected vertices, else the masks selected whole, move (AE).
+        let moved = if self.select.vertices.is_empty() {
+            masks.first()
+        } else {
+            self.select.vertices.prim.as_ref()
+        };
+        if let Some(prim) = moved {
+            let Some(p) = paths.iter().find(|p| &p.prim == prim) else {
                 return false;
             };
+            let sel = path_edit::VertexSelection {
+                masks: masks.clone(),
+                ..self.select.vertices.clone()
+            };
+            let others = paths
+                .iter()
+                .filter(|p| masks.contains(&p.prim))
+                .cloned()
+                .collect();
             let mut drag = path_edit::PathDrag::new(
                 p.clone(),
                 path_edit::Hit::Vertex { path: 0, index: 0 },
-                &self.select.vertices,
+                &sel,
                 DVec2::ZERO,
-            );
+            )
+            .with_others(others);
             drag.update(d, false);
             self.nudge = Some(Nudge::Vertices(drag, d));
             return true;
@@ -550,7 +571,7 @@ impl CompositionViewer {
         let kind = if crate::tools::shared(cx.resources).lock().current() == Tool::PanBehind {
             transform::Kind::Anchor {
                 start: DVec2::ZERO,
-                compensate: true,
+                mode: transform::AnchorDrag::Compensate,
             }
         } else {
             transform::Kind::Move { start: DVec2::ZERO }
@@ -578,6 +599,36 @@ impl CompositionViewer {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Select All, Deselect All and Alt+` while masks or path points are
+    /// selected act on the paths (AE); false: not handled here.
+    fn select_paths(&mut self, id: &str, cx: &PanelContext<'_>, session: &SharedSession) -> bool {
+        use crate::actions::ids;
+        if ![
+            ids::SELECT_ALL,
+            ids::DESELECT_ALL,
+            SELECT_NEXT_MASK,
+            SELECT_PREVIOUS_MASK,
+        ]
+        .contains(&id)
+        {
+            return false;
+        }
+        let Some(info) = common::active_comp(cx.stage, session) else {
+            return false;
+        };
+        let Some(comp) = self.evaluate(cx, session, &info) else {
+            return false;
+        };
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let sel = &mut self.select.vertices;
+        let paths = select_tool::point_paths(cx.stage, &comp, session, sel, prefs);
+        match id {
+            ids::SELECT_ALL => select_tool::select_all(cx.stage, session, sel, &paths),
+            ids::DESELECT_ALL => select_tool::deselect_paths(cx.stage, session, sel, &paths),
+            _ => select_tool::step_mask(cx.stage, session, sel, &paths, id == SELECT_NEXT_MASK),
         }
     }
 
@@ -710,8 +761,21 @@ fn apply_overrides(comp: &mut EvaluatedComp, drag: Option<&transform::TransformD
         let three_d = layer.switches.three_d;
         let mut t: Transform = layer.transform;
         let mut touched = false;
-        if let Some(e) = drag.and_then(|d| d.edits.iter().find(|e| e.path == layer.path)) {
+        if let Some((d, e)) = drag.and_then(|d| {
+            d.edits
+                .iter()
+                .find(|e| e.path == layer.path)
+                .map(|e| (d, e))
+        }) {
             touched = true;
+            // Pan Behind: the masks stay put while the content slides.
+            if let Some(shift) = d.mask_shift(e) {
+                for m in &mut layer.masks {
+                    for p in &mut m.shape.vertices {
+                        *p = [p[0] + shift.x, p[1] + shift.y];
+                    }
+                }
+            }
             t.position = e.now.position;
             t.anchor_point = e.now.anchor_point;
             t.scale = e.now.scale;
@@ -856,6 +920,9 @@ impl Panel for CompositionViewer {
             return true;
         }
         let session = common::session(cx.resources);
+        if self.select_paths(&action.id, cx, &session) {
+            return true;
+        }
         match action.id.as_str() {
             display::SHOW_CHANNEL => {
                 self.display.shortcut(&action.params);
@@ -1546,27 +1613,33 @@ impl Panel for CompositionViewer {
             Some(Nudge::Layers(d, _)) => Some(d),
             _ => None,
         };
-        apply_overrides(&mut comp, self.select.drag.as_ref().or(nudged));
-        // A shape group being dragged.
-        if let Some(d) = &self.select.group_drag
-            && let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer)
-        {
-            d.preview(l);
+        apply_overrides(
+            &mut comp,
+            self.select
+                .drag
+                .as_ref()
+                .or(nudged)
+                .or(self.type_tool.move_drag()),
+        );
+        // Shape groups being dragged.
+        for d in &self.select.group_drags {
+            if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
+                d.preview(l, self.select.group_copy);
+            }
         }
         // A mask or shape path being edited shows in the picture, not only as
         // its outline (#593).
-        let nudged_path = match &self.nudge {
-            Some(Nudge::Vertices(d, _)) => Some((d.prim().clone(), d.preview().path)),
-            _ => None,
-        };
-        if let Some((prim, path)) = self
-            .select
-            .path_preview()
-            .or(self.pen.path_preview())
-            .or(self.feather.path_preview())
-            .or(nudged_path)
+        let mut previews = self.select.path_previews();
+        if previews.is_empty() {
+            previews.extend(self.pen.path_preview().or(self.feather.path_preview()));
+        }
+        if previews.is_empty()
+            && let Some(Nudge::Vertices(d, _)) = &self.nudge
         {
-            overlay::apply_path_preview(&mut comp, &prim, &path);
+            previews = d.previews();
+        }
+        for (prim, path) in &previews {
+            overlay::apply_path_preview(&mut comp, prim, path);
         }
         // The 3D view: 3D layers are seen through its camera.
         let size = DVec2::new(f64::from(info.width), f64::from(info.height));
@@ -1643,7 +1716,9 @@ impl Panel for CompositionViewer {
             || measure
             || self.display.render() != bae_render::Display::default()
             || self.display.roi().is_some();
-        let image = if wireframe {
+        // AE: Caps Lock stops the viewer refreshing; the last picture stays.
+        let frozen = bae_ui::keylocks::caps_lock(cx.resources);
+        let image = if wireframe || frozen {
             None
         } else if direct {
             self.gpu.as_mut().and_then(|g| {
@@ -1921,9 +1996,9 @@ impl Panel for CompositionViewer {
             // A selected shape group shows its own box and anchor instead.
             let group_shown = self
                 .select
-                .group
-                .as_ref()
-                .is_some_and(|g| g.as_str().starts_with(&format!("{}/", l.path)));
+                .groups
+                .iter()
+                .any(|g| g.as_str().starts_with(&format!("{}/", l.path)));
             // AE 26: no box line, eight solid 8 pt handles with a 1 pt
             // shadow to the lower right; none while points are edited.
             if let Some(q) = render::bounds_quad(l, &view, &outer)
@@ -2022,13 +2097,32 @@ impl Panel for CompositionViewer {
             && !navigating
             && (tool == Tool::Hand || self.space_hold.is_some() || self.panning);
         // Cmd/Ctrl makes the pen tools the Selection tool while held (AE-SHP-044).
-        let command = ui.input(|i| i.modifiers.command);
+        let (command, alt) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
+        // Cmd/Ctrl+Alt/Option makes the Selection tool the Pen over a path:
+        // Add Vertex on a segment, Convert Vertex on a vertex (AE).
+        let over_path = || {
+            let (selected, shown) = {
+                let s = session.lock();
+                (s.selected_layers.clone(), s.view_options.paths)
+            };
+            if !shown {
+                return false;
+            }
+            let paths = overlay::editable_paths(cx.stage, &comp, &selected, Some(self.prefs));
+            resp.hover_pos()
+                .and_then(|pos| overlay::hit(&paths, &view, pos))
+                .is_some()
+        };
         let effective = if navigating {
             camera_tool
         } else if roi_busy || hand {
             Tool::Hand
         } else if tool.is_pen() && command && !self.pen.busy() {
             Tool::Selection
+        } else if tool == Tool::Selection
+            && (self.pen.busy() || command && alt && !self.select.busy() && over_path())
+        {
+            Tool::Pen
         } else {
             tool
         };
@@ -2102,6 +2196,13 @@ impl Panel for CompositionViewer {
         if let Some(d) = &self.shape {
             d.paint(&painter, &view);
         }
+        // AE: the Pen or Add Vertex tool on a motion path adds a Position
+        // keyframe at the frame clicked.
+        self.pen.press_taken = matches!(effective, Tool::Pen | Tool::AddVertex)
+            && self.pen.drawing.is_none()
+            && resp.hovered()
+            && ui.input(|i| i.pointer.primary_pressed())
+            && pointer.is_some_and(|pos| motion_path::add_key(&self.motion_path, cx, pos));
         let pen = pen_tool::frame(
             &mut self.pen,
             ui,
@@ -2126,7 +2227,7 @@ impl Panel for CompositionViewer {
             effective,
             &painter,
         );
-        type_tool::frame(
+        let type_cursor = type_tool::frame(
             &mut self.type_tool,
             ui,
             &resp,
@@ -2275,7 +2376,7 @@ impl Panel for CompositionViewer {
                 dragging: self.panning,
             };
             let shown = pen.as_ref().map_or(effective, |p| p.tool);
-            match select_cursor {
+            match select_cursor.or(type_cursor) {
                 Some(icon) => ui.ctx().set_cursor_icon(icon),
                 None => cursor::show(ui, &painter, pos, cursor::for_tool(shown, hover)),
             }
@@ -2332,7 +2433,28 @@ impl Panel for CompositionViewer {
             let items = item.layer_items(cx.stage, &info.path);
             if !items.is_empty() {
                 crate::drag_feedback::accept(ui.ctx());
-                let at = view.to_comp(p);
+                let mut at = view.to_comp(p);
+                // AE: with Shift the box snaps to the comp's center or edges.
+                if ui.input(|i| i.modifiers.shift)
+                    && let Some(size) = items
+                        .first()
+                        .and_then(|i| crate::project::item_size(cx.stage, i))
+                {
+                    let reach = f64::from(transform::SNAP_DISTANCE / view.scale);
+                    let comp = [f64::from(info.width), f64::from(info.height)];
+                    let half = [size.0 / 2.0, size.1 / 2.0];
+                    for axis in 0..2 {
+                        let v = if axis == 0 { &mut at.x } else { &mut at.y };
+                        let options = [comp[axis] / 2.0, half[axis], comp[axis] - half[axis]];
+                        if let Some(best) = options
+                            .into_iter()
+                            .filter(|o| (o - *v).abs() <= reach)
+                            .min_by(|a, b| (a - *v).abs().total_cmp(&(b - *v).abs()))
+                        {
+                            *v = best;
+                        }
+                    }
+                }
                 let clip = ui.painter_at(area);
                 for size in items
                     .iter()
@@ -2403,6 +2525,7 @@ impl Panel for CompositionViewer {
         }
         self.banner.ui(ui, cx, &session, area);
         crate::tracker::camera::banner(ui, cx, area);
+        caps_lock_bar(ui, cx, area);
         self.other_views(ui, cx, &session, &info, &comp, &pane_rects, &panes, active);
         let camera = comp.camera.and_then(|i| comp.layers.get(i));
         let camera = camera.map(|l| (l.name.clone(), l.path.clone()));
@@ -2503,6 +2626,23 @@ type LastPicture = Option<(
 
 /// `image` (remembered as the last picture of `comp`), or while there is none
 /// yet, the last picture of `comp`.
+/// AE's red bar while Caps Lock keeps the viewer from refreshing.
+fn caps_lock_bar(ui: &Ui, cx: &PanelContext<'_>, area: Rect) {
+    if !bae_ui::keylocks::caps_lock(cx.resources) {
+        return;
+    }
+    let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 20.0), area.max);
+    ui.painter()
+        .rect_filled(bar, 0.0, Color32::from_rgb(0xc8, 0x1e, 0x1e));
+    ui.painter().text(
+        bar.center(),
+        Align2::CENTER_CENTER,
+        tr("Refresh Disabled (release Caps Lock to refresh view)"),
+        theme::body(),
+        Color32::WHITE,
+    );
+}
+
 fn keep_picture(
     last: &mut LastPicture,
     gpu: Option<&GpuPreview>,

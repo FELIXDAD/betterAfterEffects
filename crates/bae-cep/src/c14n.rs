@@ -9,11 +9,25 @@ use roxmltree::{Node, NodeType};
 /// empty elements as start and end tags, special characters escaped.
 pub fn canonical(element: Node<'_, '_>) -> String {
     let mut out = String::new();
-    write(element, &[], &mut out);
+    write(element, &[], false, &mut out);
     out
 }
 
-fn write<'a>(element: Node<'a, '_>, rendered: &[(&'a str, &'a str)], out: &mut String) {
+/// [`canonical`] without the whitespace-only text between elements: what
+/// newer ZXPSignCmd versions digest and sign before they indent the file
+/// (AE's own bundles are signed so, and AE loads them).
+pub fn compact(element: Node<'_, '_>) -> String {
+    let mut out = String::new();
+    write(element, &[], true, &mut out);
+    out
+}
+
+fn write<'a>(
+    element: Node<'a, '_>,
+    rendered: &[(&'a str, &'a str)],
+    compact: bool,
+    out: &mut String,
+) {
     let mut scope: Vec<(&str, &str)> = element
         .namespaces()
         .filter(|ns| ns.name() != Some("xml"))
@@ -53,8 +67,13 @@ fn write<'a>(element: Node<'a, '_>, rendered: &[(&'a str, &'a str)], out: &mut S
     out.push('>');
     for child in element.children() {
         match child.node_type() {
-            NodeType::Element => write(child, &scope, out),
-            NodeType::Text => escape(child.text().unwrap_or_default(), false, out),
+            NodeType::Element => write(child, &scope, compact, out),
+            NodeType::Text => {
+                let text = child.text().unwrap_or_default();
+                if !(compact && text.trim().is_empty()) {
+                    escape(text, false, out);
+                }
+            }
             NodeType::PI => {
                 if let Some(pi) = child.pi() {
                     out.push_str("<?");
