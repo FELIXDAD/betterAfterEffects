@@ -507,6 +507,14 @@ impl Renderer {
         self.slicer = on.then(crate::exec::Slicer::default);
     }
 
+    /// Frames are rendered one after another (export, playback, RAM preview):
+    /// the textures each frame used stay for the next one outside the memory
+    /// budgets. Off (the renders stop) gives back what the budgets do not
+    /// hold at once.
+    pub fn set_continuous(&mut self, on: bool) {
+        self.pool.set_continuous(on);
+    }
+
     pub fn set_layer_times(&mut self, on: bool) {
         self.layer_times = on;
         if on && self.gpu_timer.is_none() {

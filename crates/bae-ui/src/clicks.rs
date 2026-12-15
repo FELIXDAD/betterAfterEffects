@@ -23,6 +23,9 @@ struct Last {
     time: f64,
     pos: Pos2,
     count: u32,
+    /// Clicks in a row on every platform (Windows' `count` starts again
+    /// after a double-click).
+    run: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -39,8 +42,8 @@ struct Counter {
     distance_px: Option<f32>,
     press: [Option<Press>; 5],
     last: [Option<Last>; 5],
-    /// Clicks released in the current pass: (button, count).
-    this_pass: Vec<(PointerButton, u32)>,
+    /// Clicks released in the current pass: (button, count, run).
+    this_pass: Vec<(PointerButton, u32, u32)>,
 }
 
 fn index(button: PointerButton) -> usize {
@@ -113,16 +116,13 @@ impl Counter {
                         continue;
                     }
                     let last = &mut self.last[index(button)];
-                    let count = match *last {
-                        Some(l)
-                            if time - l.time < interval
-                                && within(l.pos - pos, distance)
-                                && !(cfg!(windows) && l.count >= 2) =>
-                        {
-                            l.count + 1
-                        }
+                    let near =
+                        last.filter(|l| time - l.time < interval && within(l.pos - pos, distance));
+                    let count = match near {
+                        Some(l) if !(cfg!(windows) && l.count >= 2) => l.count + 1,
                         _ => 1,
                     };
+                    let run = near.map_or(1, |l| l.run + 1);
                     tracing::debug!(
                         target: "bae::clicks",
                         "{button:?} click {count} at {pos:?}, {:?} ms after the last, {:?} away \
@@ -131,8 +131,13 @@ impl Counter {
                         last.map(|l| l.pos - pos),
                         interval * 1e3
                     );
-                    *last = Some(Last { time, pos, count });
-                    self.this_pass.push((button, count));
+                    *last = Some(Last {
+                        time,
+                        pos,
+                        count,
+                        run,
+                    });
+                    self.this_pass.push((button, count, run));
                 }
                 Event::PointerGone => self.press = [None; 5],
                 _ => {}
@@ -171,8 +176,8 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
         c.this_pass
             .iter()
             .rev()
-            .find(|(b, _)| *b == button)
-            .map(|&(_, n)| n)
+            .find(|(b, ..)| *b == button)
+            .map(|&(_, n, _)| n)
     });
     match counted {
         Some(count) => count == Some(2),
@@ -186,10 +191,14 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
                     .button_clicked(button)
                     .then(|| i.pointer.interact_pos())
                     .flatten()
-                    .map(|pos| Last {
-                        time: i.time,
-                        pos,
-                        count: if double { 2 } else { 1 },
+                    .map(|pos| {
+                        let count = if double { 2 } else { 1 };
+                        Last {
+                            time: i.time,
+                            pos,
+                            count,
+                            run: count,
+                        }
                     });
                 (seed, double)
             });
@@ -198,6 +207,24 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
             double
         }
     }
+}
+
+/// How many clicks in a row (each within the double-click time and distance
+/// of the one before) the click of `button` released in this pass ends, on
+/// every platform; `None` without such a click. Text selects a word, line,
+/// paragraph or all by it.
+pub fn click_run(ctx: &Context, button: PointerButton) -> Option<u32> {
+    let run = ctx.with_plugin::<Counter, _>(|c| {
+        c.this_pass
+            .iter()
+            .rev()
+            .find(|(b, ..)| *b == button)
+            .map(|&(.., r)| r)
+    });
+    if run.is_none() {
+        ctx.add_plugin(Counter::default());
+    }
+    run.flatten()
 }
 
 /// Was `response` double-clicked with the primary button in this pass?
