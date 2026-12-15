@@ -273,13 +273,17 @@ pub(super) fn area(ui: &mut Ui, id: Id, value: Option<&Value>, channel: usize) -
                     let [x0, y0] = d.last;
                     let [x1, y1] = now;
                     let (a, b) = (x0.min(x1), x0.max(x1));
-                    for x in (a.max(0.0) as usize)..=(b.min(255.0) as usize) {
-                        let t = if x1 == x0 {
-                            1.0
-                        } else {
-                            (x as f64 - x0) / (x1 - x0)
-                        };
-                        map[x] = (y0 + (y1 - y0) * t).clamp(0.0, 255.0).round() / 255.0;
+                    // Only the levels the move crossed inside the graph.
+                    if b >= 0.0 && a <= 255.0 {
+                        let (lo, hi) = (a.max(0.0) as usize, b.min(255.0) as usize);
+                        for (x, v) in map.iter_mut().enumerate().take(hi + 1).skip(lo) {
+                            let t = if x1 == x0 {
+                                1.0
+                            } else {
+                                (x as f64 - x0) / (x1 - x0)
+                            };
+                            *v = (y0 + (y1 - y0) * t).clamp(0.0, 255.0).round() / 255.0;
+                        }
                     }
                     d.start = next.clone();
                     d.last = now;
@@ -436,7 +440,7 @@ fn paint_graph(
 
 /// A size or tool button (AE: a dark square, lighter when chosen).
 fn tool_button(
-    ui: &mut Ui,
+    ui: &Ui,
     id: Id,
     rect: Rect,
     on: bool,
@@ -480,7 +484,7 @@ fn size_glyph(painter: &egui::Painter, rect: Rect, size: usize) {
 }
 
 /// AE's gray rounded buttons under the graph.
-fn pill(ui: &mut Ui, rect: Rect, label: &str, enabled: bool) -> bool {
+fn pill(ui: &Ui, rect: Rect, label: &str, enabled: bool) -> bool {
     let response = ui
         .interact(
             rect,

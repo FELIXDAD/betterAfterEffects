@@ -264,7 +264,10 @@ impl CurveSettings {
     /// (RGB, Red, Green, Blue, Alpha); Photoshop's RGB maps have three (Red,
     /// Green, Blue).
     pub fn from_amp(bytes: &[u8]) -> Option<Self> {
-        if bytes.is_empty() || !bytes.len().is_multiple_of(MAP_LEN) || bytes.len() > CHANNELS * MAP_LEN {
+        if bytes.is_empty()
+            || !bytes.len().is_multiple_of(MAP_LEN)
+            || bytes.len() > CHANNELS * MAP_LEN
+        {
             return None;
         }
         let tables = bytes.len() / MAP_LEN;
