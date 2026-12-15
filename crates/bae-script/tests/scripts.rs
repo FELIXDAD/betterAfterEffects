@@ -1077,6 +1077,10 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
         var c = app.project.items.addComp('P', 200, 100, 1, 4, 24);
         var a = c.layers.addSolid([1, 0, 0], 'A', 200, 100, 1);
         var styles = a.property("ADBE Layer Styles");
+        // FMT checks keys and expressions before the preset adds the styles.
+        var opacity = styles.property("dropShadow/enabled").property("dropShadow/opacity");
+        if (opacity.numKeys !== 0 || opacity.expression !== "" || opacity.propertyValueType !== PropertyValueType.OneD)
+            throw Error("unstyled values");
         var before = [styles.enabled, styles.numProperties, styles.property(1).matchName,
                       styles.property("dropShadow/enabled").name, styles.property("dropShadow/enabled").enabled];
         var refused;
@@ -1113,4 +1117,45 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
             "ADBE Layer Styles",
         ]))
     );
+}
+
+/// AE scripts set any `autoKernType`: None turns kerning off, Optical is
+/// kept (laid out as Metrics for now).
+#[test]
+fn auto_kern_types_are_kept() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var p = c.layers.addText("AV").property("ADBE Text Properties").property("ADBE Text Document");
+        var read = [p.value.autoKernType];
+        var kinds = [AutoKernType.NO_AUTO_KERN, AutoKernType.OPTICAL_KERN];
+        for (var i = 0; i < kinds.length; i++) {
+            var d = p.value;
+            d.autoKernType = kinds[i];
+            p.setValue(d);
+            read.push(p.value.autoKernType);
+        }
+        read
+    "#);
+    assert_eq!(out, norm(json!([11413, 11412, 11414])));
+}
+
+/// AE lists selected shape groups among a comp's and layer's
+/// `selectedProperties` (FMT clears the selection through them between
+/// Copy and Paste).
+#[test]
+fn selected_groups_are_selected_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var l = c.layers.addShape();
+        var root = l.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        var b = root.addProperty("ADBE Vector Group");
+        b.selected = true;
+        var before = [c.selectedProperties.length, c.selectedProperties[0].name, l.selectedProperties.length, a.selected, b.selected];
+        for (var i = 0; i < c.selectedProperties.length; i++) c.selectedProperties[i].selected = false;
+        before.concat([c.selectedProperties.length, b.selected])
+    "#);
+    assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
 }
