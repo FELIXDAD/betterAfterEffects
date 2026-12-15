@@ -49,6 +49,8 @@ pub use evaluated::{
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};
+#[doc(hidden)]
+pub use expr::{expression_compiles, set_compiled_expressions};
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};

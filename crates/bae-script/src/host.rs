@@ -1664,6 +1664,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "effects": preset.effects,
                     "properties": preset.properties,
                     "styles": preset.styles,
+                    "contents": preset.contents,
                     "time": time,
                 }),
             )?;
