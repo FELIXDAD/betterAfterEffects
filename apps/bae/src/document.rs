@@ -95,9 +95,20 @@ pub struct Document {
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
 }
 
-/// A shared project's link to its folder.
+/// Where a project is shared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SharedPlace {
+    /// Its `.bae` folder (on a NAS or any share).
+    Folder(PathBuf),
+    /// A project on a hub (`services/bae-hub`): `host:port` and the ID.
+    Hub { address: String, project: String },
+}
+
+/// A shared project's link to its folder or hub.
 pub struct Sharing {
-    pub folder: PathBuf,
+    pub place: SharedPlace,
+    /// What [`Sharing::place`] is connected through (a hub's token too).
+    target: Target,
     /// `None` while working offline (File ▸ Collaborate ▸ Work Offline).
     connection: Option<Connection>,
     client: ClientId,
@@ -119,9 +130,9 @@ impl Sharing {
     }
 }
 
-/// The link to a shared folder; others see `author` online.
+/// The link to a shared folder or hub; others see `author` online.
 fn connect(
-    folder: &Path,
+    target: &Target,
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
@@ -133,7 +144,7 @@ fn connect(
         name: author.as_str().trim_start_matches("user:").to_owned(),
         ..Default::default()
     });
-    Connection::start(Target::Folder(folder.to_owned()), config)
+    Connection::start(target.clone(), config)
 }
 
 /// What one [`Document::pump_sync`] brought.
@@ -799,6 +810,10 @@ impl Document {
         let mut versions = shared.lock();
         let before = versions.history.version();
         let written = std::cell::RefCell::new(Vec::new());
+        // Branch work waits until the workspace is released (it swaps stages).
+        let queued: std::cell::RefCell<Vec<bae_agent::BranchJob>> = Default::default();
+        let queue = |job| queued.borrow_mut().push(job);
+        let line = versions.line.clone();
         let log = self.history.clone();
         let label_next = |label: &str| {
             if let Some(log) = &log {
@@ -819,10 +834,15 @@ impl Document {
                 author: &self.author,
                 label_next: &label_next,
                 selection,
+                line,
+                branches: Some(&queue),
             }),
         });
         let changed = versions.history.version() != before;
         drop(versions);
+        for job in queued.into_inner() {
+            job(self);
+        }
         if changed && let Err(error) = self.save_versions() {
             tracing::warn!("versions an agent changed not saved: {error:#}");
         }
@@ -1243,9 +1263,46 @@ impl Document {
         // sharing still opens shared next time.
         let updates = folder.join("updates");
         fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
-        let connection = connect(&folder, client.clone(), wake.clone(), &self.author);
+        let target = Target::Folder(folder.clone());
+        self.start_sharing(SharedPlace::Folder(folder), target, client, wake);
+        Ok(())
+    }
+
+    /// Share the project as `project` on the hub at `address` (`host:port`,
+    /// over ws://): the hub gets what it does not have, and everyone on that
+    /// project gets the edits as they happen. In a new project this joins
+    /// it. `token`: the hub's, if it asks for one.
+    pub fn share_hub(
+        &mut self,
+        address: &str,
+        project: &str,
+        token: Option<String>,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.stop_sharing();
+        let target = Target::Hub {
+            url: format!("ws://{address}/projects/{project}"),
+            token,
+        };
+        let place = SharedPlace::Hub {
+            address: address.to_owned(),
+            project: project.to_owned(),
+        };
+        self.start_sharing(place, target, client, wake);
+    }
+
+    fn start_sharing(
+        &mut self,
+        place: SharedPlace,
+        target: Target,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        let connection = connect(&target, client.clone(), wake.clone(), &self.author);
         self.sharing = Some(Sharing {
-            folder,
+            place,
+            target,
             connection: Some(connection),
             client,
             wake,
@@ -1253,7 +1310,6 @@ impl Document {
             online: false,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
-        Ok(())
     }
 
     /// The shared folder's link, while the project is shared.
@@ -1295,7 +1351,7 @@ impl Document {
             && sharing.connection.is_none()
         {
             sharing.connection = Some(connect(
-                &sharing.folder,
+                &sharing.target,
                 sharing.client.clone(),
                 sharing.wake.clone(),
                 &author,
@@ -1477,6 +1533,140 @@ impl Document {
             .as_ref()
             .filter(|(.., at)| at.elapsed() <= within)
             .map(|(path, attr, _)| (path.clone(), attr.clone()))
+    }
+}
+
+/// The project's branches for agents (`branch.*` over MCP).
+impl bae_agent::Branches for Document {
+    fn branches(&self) -> serde_json::Value {
+        let v = self.versions.lock();
+        let lines: Vec<serde_json::Value> = std::iter::once(serde_json::json!({
+            "id": "",
+            "name": bae_ui_collab::line_name(&v.history, &Line::Main),
+        }))
+        .chain(v.history.branches().into_iter().map(|b| {
+            serde_json::json!({
+                "id": b.id.as_str(),
+                "name": b.name,
+                "note": b.note,
+                "author": b.author.as_str(),
+                "created_ms": b.created_ms,
+                "from": b.from.branch().map_or("", BranchId::as_str),
+                "from_version": b.from_checkpoint.map(|c| c.0),
+            })
+        }))
+        .collect();
+        let merges: Vec<serde_json::Value> = v
+            .history
+            .merges()
+            .into_iter()
+            .map(|m| {
+                serde_json::json!({
+                    "source": m.source.branch().map_or("", BranchId::as_str),
+                    "target": m.target.branch().map_or("", BranchId::as_str),
+                    "author": m.author.as_str(),
+                    "at_ms": m.at_ms,
+                    "before": m.before.0,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "editing": v.line.branch().map_or("", BranchId::as_str),
+            "lines": lines,
+            "merges": merges,
+        })
+    }
+
+    fn create_branch(
+        &mut self,
+        name: &str,
+        note: &str,
+        from: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        let from = from.map(|id| CheckpointId(id.to_owned()));
+        let line = Document::create_branch(self, name, note, from.as_ref())
+            .map_err(|e| format!("{e:#}"))?;
+        Ok(serde_json::json!({ "branch": line.branch().map(BranchId::as_str), "editing": true }))
+    }
+
+    fn switch_branch(&mut self, line: &str) -> Result<serde_json::Value, String> {
+        let to = crate::collab::line_of(line).map_err(|e| format!("{e:#}"))?;
+        if !self.versions.lock().history.lines().contains(&to) {
+            return Err(format!("no branch {line}; see branch_list"));
+        }
+        self.switch_line(&to).map_err(|e| format!("{e:#}"))?;
+        Ok(serde_json::json!({ "editing": line }))
+    }
+
+    fn merge_branch(
+        &mut self,
+        source: &str,
+        target: Option<&str>,
+        keep: bae_sync::Prefer,
+    ) -> Result<serde_json::Value, String> {
+        let error = |e: anyhow::Error| format!("{e:#}");
+        let source = crate::collab::line_of(source).map_err(error)?;
+        let (target, name) = {
+            let v = self.versions.lock();
+            let target = match target {
+                Some(t) => crate::collab::line_of(t).map_err(error)?,
+                None => source
+                    .branch()
+                    .and_then(|b| v.history.branch(b))
+                    .map(|b| b.from)
+                    .ok_or("give target: the main line did not branch from anything")?,
+            };
+            for line in [&source, &target] {
+                if !v.history.lines().contains(line) {
+                    return Err("no such branch; see branch_list".into());
+                }
+            }
+            (target, bae_ui_collab::line_name(&v.history, &source))
+        };
+        if source == target {
+            return Err("source and target are the same line".into());
+        }
+        let [theirs, ours] = self.line_readers([&source, &target]).map_err(error)?;
+        let (theirs, ours) = (
+            theirs().map_err(|e| e.to_string())?,
+            ours().map_err(|e| e.to_string())?,
+        );
+        let label = format!("{MERGE_LABEL}“{name}”");
+        let prepared = bae_sync::prepare_merge(&theirs, &source, &ours, keep, &self.author, &label)
+            .map_err(|e| e.to_string())?;
+        if prepared.is_empty() {
+            return Ok(serde_json::json!({ "merged": false, "why": "nothing new to merge" }));
+        }
+        let report = prepared.report.clone();
+        self.merge(prepared, &target, &name).map_err(error)?;
+        let conflicts: Vec<serde_json::Value> = report
+            .conflicts
+            .iter()
+            .map(|c| {
+                let (kind, attr) = match &c.kind {
+                    bae_sync::ConflictKind::Value { attr, .. } => ("value", Some(attr.as_str())),
+                    bae_sync::ConflictKind::Moved { .. } => ("moved", None),
+                    bae_sync::ConflictKind::RemovedOnTarget => ("deleted_in_target", None),
+                    bae_sync::ConflictKind::RemovedOnSource => ("deleted_in_source", None),
+                };
+                serde_json::json!({
+                    "path": c.path.as_str(),
+                    "attr": attr,
+                    "kind": kind,
+                    "kept": match c.kept {
+                        bae_sync::Prefer::Source => "source",
+                        bae_sync::Prefer::Target => "target",
+                    },
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "merged": true,
+            "editing": target.branch().map_or("", BranchId::as_str),
+            "changed_prims": report.changes.len(),
+            "conflicts": conflicts,
+            "added_sublayers": report.added_sublayers.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        }))
     }
 }
 
@@ -1965,6 +2155,91 @@ mod tests {
                 Some(Ok(()))
             ));
         }
+    }
+
+    /// One person shares a project to a hub, another joins it there in a
+    /// new project: edits and versions go both ways; a wrong token fails.
+    #[test]
+    fn two_documents_share_a_project_through_a_hub() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "team".into(),
+            token: "team-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let token = || Some("team-token-0123456789".to_owned());
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.create_version("v1", "").unwrap();
+        alice.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        assert!(matches!(
+            alice.sharing().unwrap().place,
+            SharedPlace::Hub { .. }
+        ));
+        let mut bob = Document::new(None);
+        bob.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("bob").unwrap(),
+            wake.clone(),
+        );
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/Comp1") && named(b).len() == 1
+        });
+        create(&mut bob, "/FromBob");
+        sync_until(&mut alice, &mut bob, |a, _| has(a, "/FromBob"));
+
+        let mut carol = Document::new(None);
+        carol.share_hub(
+            &address,
+            "film",
+            Some("wrong".into()),
+            ClientId::new("carol").unwrap(),
+            wake,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            carol.pump_sync();
+            let state = carol
+                .sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .status()
+                .state;
+            if let bae_sync::ConnectionState::Failed { failure, .. } = state {
+                assert_eq!(failure, bae_sync::Failure::BadToken);
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no failure: {state:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        for doc in [&mut alice, &mut bob] {
+            let mut closing = doc.stop_sharing().unwrap();
+            assert!(matches!(
+                closing.wait(std::time::Duration::from_secs(10)),
+                Some(Ok(()))
+            ));
+        }
+        hub.shutdown();
     }
 
     /// Branches are saved with the project and come back when it opens;

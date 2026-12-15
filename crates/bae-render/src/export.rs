@@ -962,6 +962,22 @@ impl ExportFormat {
         }
     }
 
+    /// Whether the output can carry alpha (the output module offers RGB +
+    /// Alpha). MP4 cannot: AE 26's H.264 output is RGB only (measured), and
+    /// AVFoundation puts HEVC with alpha only into QuickTime movies.
+    pub fn carries_alpha(self) -> bool {
+        match self {
+            Self::QuickTimeHevc => bae_media::VideoCodec::Hevc.supports_alpha(),
+            Self::Wav
+            | Self::H264
+            | Self::Hevc
+            | Self::QuickTimeH264
+            | Self::ProRes422
+            | Self::ProRes => false,
+            _ => true,
+        }
+    }
+
     /// The output module writes a QuickTime container.
     pub fn is_quicktime(self) -> bool {
         self.extension() == "mov"
@@ -1548,7 +1564,7 @@ fn encode_settings(
             AlphaMode::Opaque
         }
     };
-    if encode.has_alpha() && !codec.supports_alpha() {
+    if encode.has_alpha() && !format.carries_alpha() {
         // RGB output shows the comp background, like AE.
         encode.alpha = AlphaMode::Opaque;
     }

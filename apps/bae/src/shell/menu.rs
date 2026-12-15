@@ -42,6 +42,10 @@ const RECENT: &str = "bae.recent:";
 const OPEN_RECENT: &str = "Open Recent";
 const RECENT_PRESET: &str = "bae.recent-preset:";
 const RECENT_PRESETS: &str = "Recent Animation Presets";
+/// Prefix of File ▸ Branches ▸ Switch To's items (then their index).
+const LINE: &str = "bae.line:";
+/// The submenu that lists the project's lines.
+const SWITCH_TO: &str = "Switch To";
 
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
@@ -160,6 +164,24 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             collab(COLLAB_ACTIONS[1].1, COLLAB_ACTIONS[1].0, 0, 2),
         ),
         (
+            "shell.file.collaborate.share_hub",
+            collab(
+                "Share Project to Hub...",
+                bae_ui_collab::ids::SHARE_HUB_DIALOG,
+                0,
+                3,
+            ),
+        ),
+        (
+            "shell.file.collaborate.join_hub",
+            collab(
+                "Join Hub Project...",
+                bae_ui_collab::ids::JOIN_HUB_DIALOG,
+                0,
+                4,
+            ),
+        ),
+        (
             "shell.file.collaborate.offline",
             collab(COLLAB_ACTIONS[3].1, COLLAB_ACTIONS[3].0, 1, 3)
                 .enabled_when(sharing)
@@ -194,6 +216,21 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
         (
             "shell.file.branches.merge",
             branch("Merge...", bae_ui_collab::ids::MERGE_DIALOG, 0, 2),
+        ),
+        (
+            "shell.file.branches.switch_to",
+            // Filled with the project's lines (`AppMenu::set_lines`).
+            MenuItemSpec::new(
+                &["File", "Branches", SWITCH_TO],
+                "Main Line",
+                bae_ui_collab::ids::SWITCH,
+            )
+            .params(serde_json::json!({ "line": "" }))
+            .at(vec![
+                MenuPos::new(1, 14),
+                MenuPos::new(0, 3),
+                MenuPos::new(0, 0),
+            ]),
         ),
         (
             "shell.file.branches.rename",
@@ -304,6 +341,8 @@ pub struct AppMenu {
     recent: Option<(Submenu, Vec<std::path::PathBuf>)>,
     /// Animation ▸ Recent Animation Presets and the list generation it shows.
     recent_presets: Option<(Submenu, Option<u64>)>,
+    /// File ▸ Branches ▸ Switch To and the lines it lists.
+    lines: Option<(Submenu, Vec<MenuLine>)>,
     assign_slots: Vec<(String, &'static str, Chord)>,
     /// Action ids modules handle (`bae_ui::menu::handled_actions`).
     actions: HashSet<String>,
@@ -375,6 +414,7 @@ impl AppMenu {
             assign: special.assign,
             recent: special.recent.map(|sub| (sub, Vec::new())),
             recent_presets: special.recent_presets.map(|sub| (sub, None)),
+            lines: special.lines.map(|sub| (sub, Vec::new())),
             assign_slots,
             actions,
             generation: 0,
@@ -431,6 +471,9 @@ impl AppMenu {
                 serde_json::json!({ "index": index.parse::<usize>().ok()? }),
             ));
         }
+        if menu_id.starts_with(LINE) {
+            return line_invocation(&self.lines.as_ref()?.1, menu_id);
+        }
         let id = menu_id.strip_prefix(CONTRIBUTED)?;
         self.contributed.get(id).map(|c| c.spec.invocation())
     }
@@ -479,6 +522,28 @@ impl AppMenu {
             let _ = sub.append(&item);
         }
         sub.set_enabled(!names.is_empty());
+    }
+
+    /// File ▸ Branches ▸ Switch To lists `lines`, the one edited checked.
+    pub fn set_lines(&mut self, lines: Vec<MenuLine>) {
+        let Some((sub, shown)) = &mut self.lines else {
+            return;
+        };
+        if *shown == lines {
+            return;
+        }
+        while sub.remove_at(0).is_some() {}
+        for (i, line) in lines.iter().enumerate() {
+            let item = CheckMenuItem::with_id(
+                format!("{LINE}{i}"),
+                native_text(&line.name),
+                true,
+                line.current,
+                None,
+            );
+            let _ = sub.append(&item);
+        }
+        *shown = lines;
     }
 
     /// The shortcut shown on a contributed item (its native key equivalent).
@@ -753,12 +818,45 @@ fn recent_invocation(paths: &[std::path::PathBuf], menu_id: &str) -> Option<Invo
     crate::shell::open_files_invocation(std::slice::from_ref(paths.get(index)?))
 }
 
+/// Switch to the line File ▸ Branches ▸ Switch To's item `menu_id` stands for.
+fn line_invocation(lines: &[MenuLine], menu_id: &str) -> Option<Invocation> {
+    let line = lines.get(menu_id.strip_prefix(LINE)?.parse::<usize>().ok()?)?;
+    Some(Invocation::with_params(
+        bae_ui_collab::ids::SWITCH,
+        serde_json::json!({ "line": line.id }),
+    ))
+}
+
 /// Submenus the menu bar fills itself.
 #[derive(Default)]
 struct Special {
     assign: Option<Submenu>,
     recent: Option<Submenu>,
     recent_presets: Option<Submenu>,
+    lines: Option<Submenu>,
+}
+
+/// File ▸ Branches ▸ Switch To: the main line, then the branches.
+pub fn menu_lines(v: &bae_ui_collab::Versions) -> Vec<MenuLine> {
+    v.history
+        .lines()
+        .into_iter()
+        .map(|line| MenuLine {
+            id: line.branch().map_or_else(String::new, ToString::to_string),
+            name: bae_ui_collab::line_name(&v.history, &line),
+            current: line == v.line,
+        })
+        .collect()
+}
+
+/// One line in File ▸ Branches ▸ Switch To.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuLine {
+    /// The branch ID (`""`: the main line), as `branch.switch` takes it.
+    pub id: String,
+    pub name: String,
+    /// The line being edited.
+    pub current: bool,
 }
 
 fn append_entries(
@@ -823,6 +921,9 @@ fn append_entries(
                 } else if title == RECENT_PRESETS {
                     // AppMenu::sync_recent_presets fills it.
                     special.recent_presets = Some(sub.clone());
+                } else if title == SWITCH_TO {
+                    // Its items are the project's lines (AppMenu::set_lines).
+                    special.lines = Some(sub.clone());
                 } else {
                     append_entries(&sub, entries, items, special)?;
                 }
@@ -1079,6 +1180,41 @@ mod tests {
 
     /// File ▸ Open Recent's items open their project like File ▸ Open
     /// Project (the same command, so the same unsaved-changes question).
+    #[test]
+    fn switch_to_items_switch_to_their_line() {
+        let mut v = bae_ui_collab::Versions::default();
+        let stage = bae_model::Stage::new();
+        let b = v
+            .history
+            .create_branch(
+                &bae_model::AuthorId::system(),
+                "Client A",
+                "",
+                &bae_sync::Line::Main,
+                None,
+                &bae_sync::ProjectVersion::current(&stage),
+                stage.layer_stack(),
+            )
+            .unwrap();
+        v.line = bae_sync::Line::Branch(b.id.clone());
+        let lines = menu_lines(&v);
+        assert_eq!(
+            lines
+                .iter()
+                .map(|l| (l.name.as_str(), l.current))
+                .collect::<Vec<_>>(),
+            [("Main Line", false), ("Client A", true)]
+        );
+        let inv = line_invocation(&lines, &format!("{LINE}1")).unwrap();
+        assert_eq!(inv.id, bae_ui_collab::ids::SWITCH);
+        assert_eq!(inv.params["line"], b.id.as_str());
+        assert_eq!(
+            line_invocation(&lines, &format!("{LINE}0")).unwrap().params["line"],
+            ""
+        );
+        assert!(line_invocation(&lines, &format!("{LINE}2")).is_none());
+    }
+
     #[test]
     fn open_recent_items_open_their_project() {
         let paths = [
