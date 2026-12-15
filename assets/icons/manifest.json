@@ -41,6 +41,8 @@
     "Send": "spectrum/workflow/Send.svg",
     "Trash": "spectrum/workflow/Delete.svg",
     "Launch": "spectrum/workflow/Launch.svg",
+    "CurveTool": "spectrum/workflow/GraphTrend.svg",
+    "CurvePencil": "spectrum/workflow/Draw.svg",
     "Save": "spectrum/workflow/SaveFloppy.svg",
     "Home": "spectrum/workflow/Home.svg",
     "Selection": "spectrum/workflow/Select.svg",

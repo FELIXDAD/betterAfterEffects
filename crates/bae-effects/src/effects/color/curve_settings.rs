@@ -300,7 +300,20 @@ mod tests {
         p[1] = vec![[0.0, 0.0], [128.0 / 255.0, 64.0 / 255.0], [1.0, 1.0]];
         let value = points.to_value();
         // Only the changed channel is written.
-        assert_eq!(value, Value::FloatList(vec![1.0, 0.0, 0.0, 1.0, 128.0 / 255.0, 64.0 / 255.0, 1.0, 1.0, 1.0]));
+        assert_eq!(
+            value,
+            Value::FloatList(vec![
+                1.0,
+                0.0,
+                0.0,
+                1.0,
+                128.0 / 255.0,
+                64.0 / 255.0,
+                1.0,
+                1.0,
+                1.0
+            ])
+        );
         assert_eq!(CurveSettings::from_value(Some(&value)), points);
         let pencil = points.to_pencil();
         assert_eq!(CurveSettings::from_value(Some(&pencil.to_value())), pencil);
@@ -342,7 +355,10 @@ mod tests {
         let acv = s.to_acv();
         assert_eq!(&acv[..4], &[0, 1, 0, 5]);
         assert_eq!(&acv[4..14], &[0, 2, 0, 0, 0, 0, 0, 255, 0, 255]);
-        assert_eq!(&acv[14..28], &[0, 3, 0, 0, 0, 0, 0, 64, 0, 128, 0, 255, 0, 255]);
+        assert_eq!(
+            &acv[14..28],
+            &[0, 3, 0, 0, 0, 0, 0, 64, 0, 128, 0, 255, 0, 255]
+        );
         assert_eq!(CurveSettings::from_acv(&acv), Some(s));
     }
 
@@ -367,10 +383,10 @@ mod tests {
         let s = CurveSettings::from_amp(&step.repeat(5)).unwrap();
         let once = s.smooth(0, 1).to_amp();
         let ae = [
-            64, 64, 65, 65, 65, 66, 66, 67, 67, 68, 69, 70, 71, 72, 74, 75, 77, 79, 81, 84, 86,
-            89, 92, 95, 99, 102, 106, 110, 114, 118, 122, 126, 130, 134, 138, 142, 146, 150, 154,
-            157, 161, 164, 167, 170, 172, 175, 177, 179, 181, 182, 184, 185, 186, 187, 188, 189,
-            189, 190, 190, 191, 191, 191, 192, 192,
+            64, 64, 65, 65, 65, 66, 66, 67, 67, 68, 69, 70, 71, 72, 74, 75, 77, 79, 81, 84, 86, 89,
+            92, 95, 99, 102, 106, 110, 114, 118, 122, 126, 130, 134, 138, 142, 146, 150, 154, 157,
+            161, 164, 167, 170, 172, 175, 177, 179, 181, 182, 184, 185, 186, 187, 188, 189, 189,
+            190, 190, 191, 191, 191, 192, 192,
         ];
         assert_eq!(&once[96..160], &ae);
         // Only the chosen channel changes.
