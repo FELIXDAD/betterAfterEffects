@@ -140,6 +140,33 @@
 - [x] 插件性能（2026-12-09，领导给的清单，每项一个 PR，附 4K 8/16/32 位前后数据）：
   - iterate suite 和 PF_Iterate_Generic 分行带用全部核心（#922，SDK_Noise 4K：8 位 26.9 → 6.7 ms）。
   - 一帧插件效果的读回和格式转换：BAE 的像素和 AE 的 ARGB 之间的转换按行并行，输入直接转进共享内存，输出直接从共享内存转出，省掉两次整帧拷贝。SDK_Noise 4K 整帧（读回、转换、runner、上传）：8 位 61–65 → 26–28 ms，16 位 73–75 → 28–31 ms，32 位 61–64 → 26–28 ms。转换以前占一帧的三分之二。
+  - 多帧并行（MFR）：声明了 PF_OutFlag2_SUPPORTS_THREADED_RENDERING 的插件，在导出和 RAM 预览时提前算后面几帧，每帧一个 runner，同时算，按帧序取结果。
+    - 调用方通过 `CompFrames::next_times` 给出接下来要渲的时间：导出给出 job 里的后 8 帧，RAM 预览和空闲缓存按帧长往后预测 8 帧。图层（`EffectParams::ahead`）只在被渲染的合成本身、这一帧的时间上看得到，别的时间和嵌套合成里看不到，所以不会连环预读。
+    - 插件效果为这些时间声明“本效果之前的图层”（layer_dependencies）和参数（parameter_sample_times），GPU 先渲出来，再读回、转换，交给空闲的 runner 在线程里算。
+    - 取结果时，参数、输入和图层信息都要和这一帧的对上，覆盖范围也要够，否则丢弃，计数并写调试日志（"N used, M discarded"）。
+    - 预读的帧不知道图层在那一刻的矩阵：插件要问就报错，这个插件从此不再预读。
+    - runner 池的大小 = min(核数/2, 内存GB/8, 4)，在途帧（输入加输出）不超过内存的 1/16。本机（10 核、16 GB）是 2 个。
+    - 4K 导出 20 帧（release，本机，2 个 runner）：每帧 40 ms 的测试插件 8/16/32 bpc 从 1569/1476/1829 ms 降到 828/848/1125 ms；SDK_Noise（每帧约 7 ms）从 782/729/1196 ms 降到 624/761/1123 ms。没有帧被丢弃。预读的帧和单独渲染的同一帧逐像素一致（关键帧动画的 Fill 加 Slow Copy）。
+- [x] FMT 原生插件（2026-12-09）：
+  - 插件参数有 AE 的 match name：`<效果 match name>-<四位参数 id>`（C 的 `%04d`，负数是 `-042`），例如 `com.rimlight.glyph-flow-0006`。脚本按 match name 能找到参数，导出 .aep 也用得上。
+  - AEGP Compute Cache Suite：Swarm Builder 在 GLOBAL_SETUP 里注册缓存类，以前因此载入失败。
+    - 值按插件的 generate_key 对号，没有才调用 compute（在锁外算，算的时候也能用缓存）。
+    - CheckoutCached 没有就报 A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING。
+    - 收据持有值，交回后可以回收。超过 512 MiB 删掉最旧的、没人持有的值。注销类时全部删掉。
+- [x] 插件的图层参数（2026-12-09；Liquid Glass 的背景图层、置换图一类都要）：
+  - 图层参数设成别的图层时，值是那个图层的 id（`ParamValue::Layer`）。BAE 把那个图层（带遮罩和效果，AE 给插件的图层参数一直如此）在这一帧时间的像素随帧发过去（`OtherFrame::param`）。
+  - runner 里拿到这一层的方式：
+    - SmartFX 的 checkout_layer(参数序号) 拿到它；
+    - PF_CHECKOUT_PARAM 拿到带像素的图层定义；
+    - 参数流的值是它的 layer_id。
+  - 设成本图层、或没设且默认是“本图层”时，给效果的输入。
+  - 别的时间的图层参数像素还没有（会报出来）。有这种参数的插件暂不预读（MFR）。
+  - PF Channel Suite：BAE 的图层没有附加通道，数量给 0。SDK 的 Checkout 示例因此能跑。
+- [x] Sapphire（2026-12-09，5090 任务 T 之后）：
+  - `PF_InData.total_time` 以前是 0。Sapphire 按它数总帧数，打出 "global_total_frames is 0" 后崩溃。现在填图层时长。
+  - PF ANSI Suite（和 `utils->ansi` 同一组 C 库函数）。
+  - "AEGP Mask Suite"（PF_MaskSuite）有存根表，调到会报出来。
+  - 发现模式不再给只有 Premiere 才提供的套件（PF Utility、Source Settings、Transition、Background Frame）桩表：AE 不提供，插件拿到会走 Premiere 的路径。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

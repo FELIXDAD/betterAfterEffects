@@ -24,7 +24,7 @@ use crate::host::{When, call, running};
 /// Suites AE always has whose functions the runner does not give yet:
 /// plug-ins get them, and every function says which one was called (its
 /// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 36] = [
+const STUBBED_SUITES: [&[u8]; 37] = [
     b"AEGP Stream Suite\0",
     b"AEGP Keyframe Suite\0",
     b"AEGP Dynamic Stream Suite\0",
@@ -61,6 +61,7 @@ const STUBBED_SUITES: [&[u8]; 36] = [
     b"AEGP Item View Suite\0",
     b"AEGP QueryXform Suite\0",
     b"PF AE App Suite\0",
+    b"AEGP Mask Suite\0",
 ];
 
 /// Where the Layer suite is in [`STUBBED_SUITES`].
@@ -173,6 +174,15 @@ pub fn discover() {
 fn discovering() -> bool {
     DISCOVER.load(Ordering::Relaxed)
 }
+
+/// Suites only Premiere Pro gives AE plug-ins: discover mode gives them no
+/// table, as AE gives none (a plug-in that gets one takes Premiere's path).
+const PREMIERE_ONLY: [&[u8]; 4] = [
+    b"PF Utility Suite\0",
+    b"PF Source Settings Suite\0",
+    b"PF Transition Suite\0",
+    b"PF Background Frame Suite\0",
+];
 
 /// Suites given spare tables, in order.
 static SPARES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
@@ -301,7 +311,7 @@ macro_rules! stub_table {
 
 /// One table per stubbed suite; a table is laid out as a suite of function
 /// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 37 + SPARE_TABLES] = [
     stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
@@ -350,6 +360,7 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 36 + SPARE_TABLES] = [
     stub_table!(45; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(46; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(47; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(48; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
@@ -632,12 +643,18 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
         n if n == ae::kAEGPStreamSuite => (&raw const *STREAM_SUITE).cast(),
+        n if n == ae::kAEGPComputeCacheSuite && v(ae::kAEGPComputeCacheSuiteVersion1) => {
+            (&raw const COMPUTE_CACHE_SUITE).cast()
+        }
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
             (&raw const *COMP_SUITE).cast()
         }
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
-            None if discovering() && crate::suite_table::SUITES.iter().any(|s| s.name == n) => {
+            None if discovering()
+                && !PREMIERE_ONLY.contains(&n)
+                && crate::suite_table::SUITES.iter().any(|s| s.name == n) =>
+            {
                 spare(n)?
             }
             None => return None,
@@ -866,7 +883,11 @@ unsafe extern "C" fn layer_to_world(
                 eprintln!("bae-aex-runner: the layer's transform at another time is not provided");
                 return bad();
             }
-            out.mat = when.layer.to_world;
+            let Some(m) = when.layer.to_world else {
+                eprintln!("bae-aex-runner: the layer's transform is not provided ahead of time");
+                return bad();
+            };
+            out.mat = m;
             ok()
         }
         _ => bad(),
@@ -987,17 +1008,20 @@ fn new_stream(index: Stream) -> ae::AEGP_StreamRefH {
     Box::into_raw(Box::new(index)).cast()
 }
 
-/// The parameter definition a stream reads, with the frame's value.
+/// The parameter definition a stream reads, with the frame's value, and
+/// the id of the layer a layer parameter is set to.
 ///
 /// # Safety
 /// `stream` is from `new_stream` and not disposed; called while the
 /// plug-in runs a command.
-unsafe fn stream_def<'a>(stream: ae::AEGP_StreamRefH) -> Option<(&'a ae::PF_ParamDef, &'a When)> {
+unsafe fn stream_def<'a>(
+    stream: ae::AEGP_StreamRefH,
+) -> Option<(&'a ae::PF_ParamDef, &'a When, Option<u32>)> {
     // SAFETY: as the caller accepts.
     let index = *unsafe { stream.cast::<Stream>().as_ref() }?;
     // SAFETY: as the caller accepts.
     let frame = unsafe { running() }?.frame.as_ref()?;
-    Some((frame.defs.get(index)?, &frame.when))
+    Some((frame.defs.get(index)?, &frame.when, frame.layer_id(index)))
 }
 
 /// AEGP_GetEffectNumParamStreams: the effect's parameters, the input layer
@@ -1082,7 +1106,7 @@ unsafe extern "C" fn stream_type(
 ) -> ae::A_Err {
     // SAFETY: as `stream_def` needs; `ty` is the plug-in's out value.
     match unsafe { (stream_def(stream), ty.as_mut()) } {
-        (Some((def, _)), Some(out)) => {
+        (Some((def, _, _)), Some(out)) => {
             let t = def.param_type;
             let one_d = [
                 ae::PF_Param_SLIDER,
@@ -1116,8 +1140,14 @@ unsafe extern "C" fn stream_type(
 }
 
 /// A parameter's value as a stream's, points in full-resolution layer
-/// pixels; `None` for kinds whose values are not given yet.
-fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal2> {
+/// pixels, a layer parameter's the id of `layer` (or of the effect's own
+/// when it defaults to it, else 0); `None` for kinds whose values are not
+/// given yet.
+fn stream_value(
+    def: &ae::PF_ParamDef,
+    when: &When,
+    layer: Option<u32>,
+) -> Option<ae::AEGP_StreamVal2> {
     let t = def.param_type;
     let fixed = |v: ae::PF_Fixed| f64::from(v) / 65536.0;
     let one = |v: f64| ae::AEGP_StreamVal2 { one_d: v };
@@ -1149,6 +1179,15 @@ fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal
                     y: fixed(u.td.y_value) / when.scale,
                 },
             },
+            x if x == ae::PF_Param_LAYER => ae::AEGP_StreamVal2 {
+                layer_id: match layer {
+                    Some(id) => id as ae::AEGP_LayerIDVal,
+                    None if u.ld.dephault == ae::PF_LayerDefault_MYSELF as ae::A_long => {
+                        when.layer.id as ae::AEGP_LayerIDVal
+                    }
+                    None => 0,
+                },
+            },
             x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
@@ -1171,7 +1210,7 @@ unsafe extern "C" fn new_stream_value(
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
     // SAFETY: as `stream_def` needs; `time` and `value` are the plug-in's.
-    let (Some((def, when)), Some(t), Some(out)) = (
+    let (Some((def, when, layer)), Some(t), Some(out)) = (
         unsafe { stream_def(stream) },
         unsafe { time.as_ref() },
         unsafe { value.as_mut() },
@@ -1182,7 +1221,7 @@ unsafe extern "C" fn new_stream_value(
         eprintln!("bae-aex-runner: a parameter's value at another time is not provided");
         return bad();
     }
-    let Some(val) = stream_value(def, when) else {
+    let Some(val) = stream_value(def, when, layer) else {
         eprintln!(
             "bae-aex-runner: the value of a parameter of type {} is not provided",
             def.param_type
@@ -1242,6 +1281,303 @@ static STREAM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         ],
     )
 });
+
+// ---------------------------------------------------------------- compute cache
+
+/// A compute cache class a plug-in registered: its callbacks and the values
+/// computed so far (oldest first).
+struct CacheClass {
+    name: Vec<u8>,
+    callbacks: ae::AEGP_ComputeCacheCallbacks,
+    values: Vec<CachedValue>,
+}
+
+/// A computed value: its key, the plug-in's value, its size and how many
+/// receipts hold it.
+struct CachedValue {
+    key: [ae::A_long; 4],
+    value: usize,
+    bytes: usize,
+    held: usize,
+}
+
+/// A checked out value.
+struct Receipt {
+    class: Vec<u8>,
+    key: [ae::A_long; 4],
+    value: usize,
+}
+
+/// Bytes of values a runner keeps; beyond it the oldest values nobody
+/// holds are deleted.
+const CACHE_BYTES: usize = 512 << 20;
+
+static COMPUTE_CACHE: Mutex<Vec<CacheClass>> = Mutex::new(Vec::new());
+
+/// A class id's bytes.
+///
+/// # Safety
+/// `class` is null or a NUL-terminated string.
+unsafe fn class_name(class: ae::AEGP_CCComputeClassIdP) -> Option<Vec<u8>> {
+    if class.is_null() {
+        return None;
+    }
+    // SAFETY: as the caller accepts.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(class) }
+            .to_bytes()
+            .to_vec(),
+    )
+}
+
+/// AEGP_ClassRegister.
+unsafe extern "C" fn cache_register(
+    class: ae::AEGP_CCComputeClassIdP,
+    callbacks: *const ae::AEGP_ComputeCacheCallbacks,
+) -> ae::A_Err {
+    // SAFETY: the plug-in passes its class id and callbacks.
+    let (Some(name), Some(callbacks)) =
+        (unsafe { class_name(class) }, unsafe { callbacks.as_ref() })
+    else {
+        return bad();
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if classes.iter().any(|c| c.name == name) {
+        return bad();
+    }
+    classes.push(CacheClass {
+        name,
+        callbacks: *callbacks,
+        values: Vec::new(),
+    });
+    ok()
+}
+
+/// Deletes a computed value with its class's callback.
+fn delete_value(callbacks: &ae::AEGP_ComputeCacheCallbacks, value: usize) {
+    if let Some(delete) = callbacks.delete_compute_value {
+        // SAFETY: the value is one `compute` made and nothing holds it.
+        unsafe { delete(value as ae::AEGP_CCComputeValueRefconP) };
+    }
+}
+
+/// AEGP_ClassUnregister: its values are deleted.
+unsafe extern "C" fn cache_unregister(class: ae::AEGP_CCComputeClassIdP) -> ae::A_Err {
+    // SAFETY: as in `cache_register`.
+    let Some(name) = (unsafe { class_name(class) }) else {
+        return bad();
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(i) = classes.iter().position(|c| c.name == name) else {
+        return bad();
+    };
+    let class = classes.remove(i);
+    drop(classes);
+    for v in class.values {
+        delete_value(&class.callbacks, v.value);
+    }
+    ok()
+}
+
+/// The key the class's `generate_key` makes of `options`.
+fn cache_key(
+    callbacks: &ae::AEGP_ComputeCacheCallbacks,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+) -> Result<[ae::A_long; 4], ae::A_Err> {
+    let generate = callbacks.generate_key.ok_or_else(bad)?;
+    let mut key = ae::AEGP_GUID { bytes: [0; 4] };
+    // SAFETY: the plug-in's callback with its options and our key.
+    match unsafe { generate(options, &mut key) } {
+        0 => Ok(key.bytes),
+        e => Err(e),
+    }
+}
+
+/// A receipt for value `index` of `class`, held once more.
+fn checkout(class: &mut CacheClass, index: usize) -> ae::AEGP_CCCheckoutReceiptP {
+    let v = &mut class.values[index];
+    v.held += 1;
+    Box::into_raw(Box::new(Receipt {
+        class: class.name.clone(),
+        key: v.key,
+        value: v.value,
+    }))
+    .cast()
+}
+
+/// AEGP_ComputeIfNeededAndCheckout: the value for `options`, computed
+/// (outside the lock, so computations may use the cache) when it is not
+/// cached yet.
+unsafe extern "C" fn cache_compute_and_checkout(
+    class: ae::AEGP_CCComputeClassIdP,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+    _wait_for_other_thread: bool,
+    receipt: *mut ae::AEGP_CCCheckoutReceiptP,
+) -> ae::A_Err {
+    // SAFETY: as in `cache_register`; `receipt` is the plug-in's out value.
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
+    else {
+        return bad();
+    };
+    let callbacks = {
+        let classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match classes.iter().find(|c| c.name == name) {
+            Some(c) => c.callbacks,
+            None => return bad(),
+        }
+    };
+    let key = match cache_key(&callbacks, options) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    {
+        let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+            return bad();
+        };
+        if let Some(i) = c.values.iter().position(|v| v.key == key) {
+            *out = checkout(c, i);
+            return ok();
+        }
+    }
+    let Some(compute) = callbacks.compute else {
+        return bad();
+    };
+    let mut value: ae::AEGP_CCComputeValueRefconP = std::ptr::null_mut();
+    // SAFETY: the plug-in's callback with its options and our out value.
+    let err = unsafe { compute(options, &mut value) };
+    if err != 0 {
+        return err;
+    }
+    // SAFETY: the value `compute` just made.
+    let bytes = callbacks
+        .approx_size_value
+        .map_or(0, |size| unsafe { size(value) });
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+        delete_value(&callbacks, value as usize);
+        return bad();
+    };
+    let i = match c.values.iter().position(|v| v.key == key) {
+        // Another thread computed it meanwhile.
+        Some(i) => {
+            delete_value(&callbacks, value as usize);
+            i
+        }
+        None => {
+            c.values.push(CachedValue {
+                key,
+                value: value as usize,
+                bytes,
+                held: 0,
+            });
+            c.values.len() - 1
+        }
+    };
+    *out = checkout(c, i);
+    trim(&mut classes);
+    ok()
+}
+
+/// Deletes the oldest values nobody holds until the cache fits.
+fn trim(classes: &mut [CacheClass]) {
+    let mut total: usize = classes
+        .iter()
+        .flat_map(|c| &c.values)
+        .map(|v| v.bytes)
+        .sum();
+    for c in classes.iter_mut() {
+        while total > CACHE_BYTES {
+            let Some(i) = c.values.iter().position(|v| v.held == 0) else {
+                break;
+            };
+            let v = c.values.remove(i);
+            total -= v.bytes;
+            delete_value(&c.callbacks, v.value);
+        }
+    }
+}
+
+/// AEGP_CheckoutCached: the value for `options` if it is cached.
+unsafe extern "C" fn cache_checkout_cached(
+    class: ae::AEGP_CCComputeClassIdP,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+    receipt: *mut ae::AEGP_CCCheckoutReceiptP,
+) -> ae::A_Err {
+    // SAFETY: as in `cache_compute_and_checkout`.
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
+    else {
+        return bad();
+    };
+    let callbacks = {
+        let classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match classes.iter().find(|c| c.name == name) {
+            Some(c) => c.callbacks,
+            None => return bad(),
+        }
+    };
+    let key = match cache_key(&callbacks, options) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+        return bad();
+    };
+    match c.values.iter().position(|v| v.key == key) {
+        Some(i) => {
+            *out = checkout(c, i);
+            ok()
+        }
+        None => {
+            *out = std::ptr::null_mut();
+            ae::A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING as ae::A_Err
+        }
+    }
+}
+
+/// AEGP_GetReceiptComputeValue.
+unsafe extern "C" fn cache_receipt_value(
+    receipt: ae::AEGP_CCCheckoutReceiptP,
+    value: *mut ae::AEGP_CCComputeValueRefconP,
+) -> ae::A_Err {
+    // SAFETY: receipts are `Receipt`s from `checkout`; `value` the
+    // plug-in's out value.
+    match unsafe { (receipt.cast::<Receipt>().as_ref(), value.as_mut()) } {
+        (Some(r), Some(out)) => {
+            *out = r.value as ae::AEGP_CCComputeValueRefconP;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_CheckinComputeReceipt.
+unsafe extern "C" fn cache_checkin(receipt: ae::AEGP_CCCheckoutReceiptP) -> ae::A_Err {
+    if receipt.is_null() {
+        return bad();
+    }
+    // SAFETY: receipts are boxes from `checkout`, checked in once.
+    let r = unsafe { Box::from_raw(receipt.cast::<Receipt>()) };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = classes
+        .iter_mut()
+        .find(|c| c.name == r.class)
+        .and_then(|c| c.values.iter_mut().find(|v| v.key == r.key))
+    {
+        v.held = v.held.saturating_sub(1);
+    }
+    ok()
+}
+
+static COMPUTE_CACHE_SUITE: ae::AEGP_ComputeCacheSuite1 = ae::AEGP_ComputeCacheSuite1 {
+    AEGP_ClassRegister: Some(cache_register),
+    AEGP_ClassUnregister: Some(cache_unregister),
+    AEGP_ComputeIfNeededAndCheckout: Some(cache_compute_and_checkout),
+    AEGP_CheckoutCached: Some(cache_checkout_cached),
+    AEGP_GetReceiptComputeValue: Some(cache_receipt_value),
+    AEGP_CheckinComputeReceipt: Some(cache_checkin),
+};
 
 // ---------------------------------------------------------------- persistent data
 
@@ -1898,7 +2234,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Av,
                 id: 1,
             },
@@ -1921,6 +2257,82 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// The compute cache: a value is computed once per key, read from the
+    /// cache after that, and deleted when its class goes.
+    #[test]
+    fn compute_cache_computes_once_per_key() {
+        use std::sync::atomic::AtomicUsize;
+        static COMPUTED: AtomicUsize = AtomicUsize::new(0);
+        static DELETED: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn key(
+            options: ae::AEGP_CCComputeOptionsRefconP,
+            out: ae::AEGP_CCComputeKeyP,
+        ) -> ae::A_Err {
+            // SAFETY: the test's options are a u32; `out` a key.
+            unsafe { (*out).bytes[0] = *options.cast::<u32>() as ae::A_long };
+            0
+        }
+        unsafe extern "C" fn compute(
+            options: ae::AEGP_CCComputeOptionsRefconP,
+            out: *mut ae::AEGP_CCComputeValueRefconP,
+        ) -> ae::A_Err {
+            COMPUTED.fetch_add(1, Ordering::Relaxed);
+            // SAFETY: as in `key`.
+            let v = unsafe { *options.cast::<u32>() } * 10;
+            // SAFETY: `out` is the cache's out value.
+            unsafe { *out = Box::into_raw(Box::new(v)).cast() };
+            0
+        }
+        unsafe extern "C" fn delete(value: ae::AEGP_CCComputeValueRefconP) {
+            DELETED.fetch_add(1, Ordering::Relaxed);
+            // SAFETY: values are boxes from `compute`.
+            drop(unsafe { Box::from_raw(value.cast::<u32>()) });
+        }
+        let callbacks = ae::AEGP_ComputeCacheCallbacks {
+            generate_key: Some(key),
+            compute: Some(compute),
+            approx_size_value: None,
+            delete_compute_value: Some(delete),
+        };
+        let class = c"bae.test.cache".as_ptr();
+        let mut options = 7u32;
+        let opts = (&raw mut options).cast();
+        let (mut first, mut second, mut cached) = (
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        let mut value: ae::AEGP_CCComputeValueRefconP = std::ptr::null_mut();
+        // SAFETY: the class id is a C string; the options and receipts live
+        // through the calls.
+        unsafe {
+            assert_eq!(cache_register(class, &callbacks), ok());
+            assert_eq!(
+                cache_compute_and_checkout(class, opts, true, &mut first),
+                ok()
+            );
+            assert_eq!(
+                cache_compute_and_checkout(class, opts, true, &mut second),
+                ok()
+            );
+            assert_eq!(cache_checkout_cached(class, opts, &mut cached), ok());
+            cache_receipt_value(cached, &mut value);
+            assert_eq!(*value.cast::<u32>(), 70);
+            for r in [first, second, cached] {
+                assert_eq!(cache_checkin(r), ok());
+            }
+            let mut other = 8u32;
+            let mut missing = std::ptr::null_mut();
+            assert_eq!(
+                cache_checkout_cached(class, (&raw mut other).cast(), &mut missing),
+                ae::A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING as ae::A_Err
+            );
+            assert_eq!(cache_unregister(class), ok());
+        }
+        assert_eq!(COMPUTED.load(Ordering::Relaxed), 1);
+        assert_eq!(DELETED.load(Ordering::Relaxed), 1);
     }
 
     /// Discover mode: an unprovided function's output is zeroed and the
@@ -1971,7 +2383,7 @@ mod tests {
                 three_d: true,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Text,
                 id: 42,
             },
@@ -2023,7 +2435,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world,
+                to_world: Some(to_world),
                 kind: LayerKind::Av,
                 id: 1,
             },
@@ -2060,7 +2472,7 @@ mod tests {
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
                 comp_background: [0.0, 0.0, 0.0],
-                to_world: IDENTITY,
+                to_world: Some(IDENTITY),
                 kind: LayerKind::Av,
                 id: 1,
             },
@@ -2073,15 +2485,15 @@ mod tests {
             point.param_type = ae::PF_Param_POINT;
             point.u.td.x_value = 10 << 16;
             point.u.td.y_value = 3 << 15;
-            let v = stream_value(&point, &when).unwrap().two_d;
+            let v = stream_value(&point, &when, None).unwrap().two_d;
             assert_eq!((v.x, v.y), (20.0, 3.0));
             let mut slider: ae::PF_ParamDef = std::mem::zeroed();
             slider.param_type = ae::PF_Param_FLOAT_SLIDER;
             slider.u.fs_d.value = 0.25;
-            assert_eq!(stream_value(&slider, &when).unwrap().one_d, 0.25);
+            assert_eq!(stream_value(&slider, &when, None).unwrap().one_d, 0.25);
             let mut group: ae::PF_ParamDef = std::mem::zeroed();
             group.param_type = ae::PF_Param_GROUP_START;
-            assert!(stream_value(&group, &when).is_none());
+            assert!(stream_value(&group, &when, None).is_none());
         }
     }
 

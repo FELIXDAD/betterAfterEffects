@@ -119,8 +119,9 @@ pub struct LayerInfo {
     /// The background colour of its comp (RGB, 0–1).
     pub comp_background: [f64; 3],
     /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
-    /// `A_Matrix4`: row vectors, the translation in the last row.
-    pub to_world: [[f64; 4]; 4],
+    /// `A_Matrix4`: row vectors, the translation in the last row. `None`
+    /// for frames rendered ahead, whose layer is not placed yet.
+    pub to_world: Option<[[f64; 4]; 4]>,
     /// What it holds.
     pub kind: LayerKind,
     /// AE's layer id: the same for the layer in every frame, different for
@@ -172,12 +173,16 @@ impl LayerTime {
     }
 }
 
-/// The effect's layer at another time (a SmartFX checkout at that time),
-/// rows of pixels after the input's in the frame memory.
+/// A layer besides the input, rows of pixels after the input's in the
+/// frame memory: the effect's own layer at another time (a SmartFX checkout
+/// then), or the layer a layer parameter is set to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OtherFrame {
-    /// When, as the plug-in asked.
+    /// When, as the plug-in asked (in the effect's layer time).
     pub at: LayerTime,
+    /// The layer parameter whose layer it is; 0 for the effect's own layer.
+    #[serde(default)]
+    pub param: u32,
     /// Pixels across.
     pub width: u32,
     /// Rows.
