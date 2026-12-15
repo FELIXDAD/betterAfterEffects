@@ -652,8 +652,8 @@ def build_data() -> dict[str, Any]:
                                 "leftLabelEn": "Interactivity",
                                 "rightLabelZh": "质量",
                                 "rightLabelEn": "Quality",
-                                "default": 11,
-                                "range": {"min": 0, "max": 18, "note": "AE 26 离散滑块，默认值 11 对应最低 1/6 分辨率与 3D 渲染质量上限 7"},
+                                "default": 10,
+                                "range": {"min": 0, "max": 15, "note": "AE 26 实测（2026-12-15，macOS）：16 档离散滑块。首选项文件存最低分辨率的分母 n（1…16，默认 6 即 1/6），交互性一端 1/16，质量一端 1/1，超出的值夹到两端；滑块位置 = 16 − n"},
                                 "preferencesKey": {"section": "Realtime Update Preference Section", "key": "Minimum Adaptive Resolution Limit"},
                             },
                             {

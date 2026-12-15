@@ -102,6 +102,7 @@ fn info(module: &Module) -> EffectInfo {
         match_name: d.match_name.as_str().to_owned(),
         caps: module.caps(),
         params: module.params(),
+        idle: bae_aex_runner::has_idle_hooks(),
     }
 }
 
@@ -188,7 +189,7 @@ fn try_cli(path: &Path) -> u8 {
             three_d: false,
             bounds: [0.0, 0.0, 64.0, 64.0],
             comp_background: [0.0, 0.0, 0.0],
-            to_world: IDENTITY,
+            to_world: Some(IDENTITY),
             kind: LayerKind::Av,
             id: 1,
         },
@@ -207,12 +208,14 @@ fn try_cli(path: &Path) -> u8 {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}; loaded in {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}, GPU {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
             caps.float_color,
+            caps.threaded_rendering,
+            caps.gpu_render_f32,
             seconds(loading)
         );
         // What BAE's registration makes of it (as the app would).
@@ -241,7 +244,7 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, depth)
+                .bounds(&instance, &when, &values, input_rect, None, depth, &[])
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -254,6 +257,7 @@ fn try_cli(path: &Path) -> u8 {
                         .zip(other_pixels.iter_mut())
                         .map(|(t, p)| {
                             (
+                                0,
                                 *t,
                                 World {
                                     width: 64,
@@ -285,6 +289,8 @@ fn try_cli(path: &Path) -> u8 {
                                 pixels: &mut pixels,
                             },
                             &mut others,
+                            &mut [],
+                            &[],
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -353,8 +359,18 @@ fn scan_cli() -> u8 {
     }
     for e in &found {
         let d = &e.descriptor;
+        // The enums are u32 on macOS, i32 on Windows.
+        let flags2 = i64::from(d.declared_flags.flags2);
+        let gpu = match (
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 as i64 != 0,
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING as i64 != 0,
+        ) {
+            (true, true) => " | GPU, DirectX",
+            (true, false) => " | GPU",
+            _ => "",
+        };
         println!(
-            "{} | {} | {} | {}#{}",
+            "{} | {} | {} | {}#{}{gpu}",
             d.match_name.as_str(),
             d.name,
             d.category,
@@ -410,6 +426,7 @@ impl State {
                 frame,
                 others,
                 shm,
+                comp,
             } => {
                 if let Some(spec) = shm {
                     match spec.open() {
@@ -436,19 +453,21 @@ impl State {
                         pixels: input,
                     };
                     let mut other_worlds = Vec::with_capacity(others.len());
+                    let mut renders = Vec::new();
                     for o in &others {
                         let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
                         rest = after;
-                        other_worlds.push((
-                            o.at,
-                            World {
-                                width: o.width,
-                                height: o.height,
-                                depth: frame.depth,
-                                origin: o.origin,
-                                pixels,
-                            },
-                        ));
+                        let world = World {
+                            width: o.width,
+                            height: o.height,
+                            depth: frame.depth,
+                            origin: o.origin,
+                            pixels,
+                        };
+                        match o.render {
+                            Some(r) => renders.push((r, world)),
+                            None => other_worlds.push((o.param, o.at, world)),
+                        }
                     }
                     let o = frame.output;
                     let mut output = World {
@@ -471,6 +490,8 @@ impl State {
                                 &values,
                                 &mut input,
                                 &mut other_worlds,
+                                &mut renders,
+                                &comp,
                                 &mut output,
                             )
                             .map_err(|e| e.to_string())
@@ -487,6 +508,7 @@ impl State {
                 at,
                 values,
                 frame,
+                comp,
             } => {
                 let input = Rect {
                     left: frame.origin[0],
@@ -506,13 +528,20 @@ impl State {
                             },
                             &values,
                             input,
+                            // An empty output asks for all it can make.
+                            (frame.output.width() > 0 && frame.output.height() > 0)
+                                .then_some(frame.output),
                             frame.depth,
+                            &comp,
                         )
                         .map_err(|e| e.to_string())
                 }) {
                     Ok(r) => Reply::Bounds(r),
                     Err(e) => Reply::Failed(e),
                 }
+            }
+            Request::Idle { .. } | Request::ScriptDone { .. } => {
+                Reply::Failed("idle time is served by the runner's loop".into())
             }
             Request::Forget { instance } => {
                 if let (Some(module), Some(i)) =
@@ -569,7 +598,29 @@ fn serve() -> u8 {
                 return 1;
             }
         };
-        let reply = state.handle(request);
+        let reply = match request {
+            // Scripts the idle hooks run go to BAE and back meanwhile.
+            Request::Idle { active_comp, stamp } => {
+                let mut script = |source: &str| -> Result<String, String> {
+                    let ask = Reply::Script {
+                        source: source.to_owned(),
+                    };
+                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
+                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
+                    match serde_json::from_slice::<Request>(&bytes) {
+                        Ok(Request::ScriptDone { result, stamp }) => {
+                            bae_aex_runner::set_idle_stamp(stamp);
+                            result
+                        }
+                        Ok(_) => Err("BAE answered a script with another request".into()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                };
+                bae_aex_runner::idle(active_comp, stamp, &mut script);
+                Reply::Done
+            }
+            request => state.handle(request),
+        };
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }

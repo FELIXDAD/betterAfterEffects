@@ -90,8 +90,8 @@ pub struct ImportDefaults {
     pub ntsc_drop_frame: bool,
     /// Duration given to stills (`None`: the length of the composition).
     pub still_duration: Option<bae_model::Time>,
-    /// Labels of stills, moving footage and audio.
-    pub labels: Option<[i64; 3]>,
+    /// Labels of stills, moving footage, audio and 3D models.
+    pub labels: Option<[i64; 4]>,
     /// Report gaps between the first and last sequence frame.
     pub report_missing: bool,
     /// Decode each existing frame in the background to check it is readable.
@@ -125,6 +125,7 @@ impl ImportDefaults {
                 crate::prefs::footage_label(prefs, MediaKind::Still),
                 crate::prefs::footage_label(prefs, MediaKind::Movie),
                 crate::prefs::footage_label(prefs, MediaKind::Audio),
+                prefs.int("labels.label_default_3d_model"),
             ]),
         }
     }
@@ -157,8 +158,8 @@ fn probe_file(
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
-        if let Some([still, _, _]) = defaults.labels {
-            attrs.insert("label".into(), bae_model::Value::Int(still));
+        if let Some([.., model]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(model));
         }
         out.files.push(ImportFile {
             path: path.to_string_lossy().into_owned(),
@@ -240,7 +241,7 @@ fn probe_file(
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
-        if let Some([still, _, _]) = defaults.labels {
+        if let Some([still, ..]) = defaults.labels {
             attrs.insert("label".into(), bae_model::Value::Int(still));
         }
         out.files.push(ImportFile {
@@ -307,7 +308,7 @@ fn probe_file(
             {
                 attrs.insert("duration".into(), bae_model::Value::Time(d));
             }
-            if let Some([still, video, audio]) = defaults.labels {
+            if let Some([still, video, audio, _]) = defaults.labels {
                 let label = match info.kind {
                     MediaKind::Still => still,
                     MediaKind::Audio => audio,
@@ -1037,5 +1038,29 @@ mod tests {
         );
         assert_eq!(sequence_name(&seq("f#.exr", 7, 120)), "f[7-120].exr");
         assert_eq!(sequence_name(&seq("plain.png", 0, 0)), "plain.png");
+    }
+
+    /// Labels ▸ 3D Model: an imported 3D model takes its own default label
+    /// (AE: Cyan), not the stills'.
+    #[test]
+    fn a_3d_model_takes_the_3d_model_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tri.obj");
+        std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        let prefs = bae_prefs::Preferences::default();
+        let probed = probe(&[path], &ImportDefaults::of(&prefs));
+        let label = probed.files[0].attrs.get("label");
+        assert_eq!(
+            label,
+            Some(&bae_model::Value::Int(
+                prefs.int("labels.label_default_3d_model")
+            ))
+        );
+        assert_ne!(
+            label,
+            Some(&bae_model::Value::Int(
+                prefs.int("labels.label_default_still")
+            ))
+        );
     }
 }

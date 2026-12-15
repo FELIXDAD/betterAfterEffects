@@ -75,7 +75,7 @@ const LAYER: LayerInfo = LayerInfo {
     three_d: false,
     bounds: [0.0, 0.0, 64.0, 64.0],
     comp_background: [0.0, 0.0, 0.0],
-    to_world: IDENTITY,
+    to_world: Some(IDENTITY),
     kind: LayerKind::Av,
     id: 1,
 };
@@ -122,6 +122,8 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
                 &[ParamValue::Float(50.0)],
                 &mut world(&mut pixels),
                 &mut [],
+                &mut [],
+                &[],
                 &mut world(&mut out),
             )
             .unwrap();
@@ -155,7 +157,15 @@ fn simplest_renders_in_the_runner_process() {
             linear: false,
         };
         let out = runner
-            .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth), &[])
+            .render(
+                7,
+                AT,
+                &[ParamValue::Float(25.0)],
+                frame,
+                &input(depth),
+                &[],
+                &[],
+            )
             .unwrap();
         assert_eq!(first(depth, out), (opaque / 4, red), "{depth:?}");
     }
@@ -190,6 +200,8 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
                     &[ParamValue::Float(noise)],
                     &mut world(&mut pixels),
                     &mut [],
+                    &mut [],
+                    &[],
                     &mut world(&mut out),
                 )
                 .unwrap_or_else(|e| panic!("{depth:?} {noise}: {e}"));
@@ -247,7 +259,15 @@ fn every_sample_renders_with_its_defaults() {
         for depth in depths {
             // The layer at the other times the effect asks for, as BAE
             // would render them first: here the input again.
-            let times = match module.bounds(&instance, &WHEN, &values, Rect::sized(4, 2), depth) {
+            let times = match module.bounds(
+                &instance,
+                &WHEN,
+                &values,
+                Rect::sized(4, 2),
+                None,
+                depth,
+                &[],
+            ) {
                 Ok(pre) => pre.times,
                 Err(e) => {
                     failed.push(format!("{} {depth:?}: {e}", path.display()));
@@ -267,7 +287,7 @@ fn every_sample_renders_with_its_defaults() {
             let mut other_worlds: Vec<_> = times
                 .iter()
                 .zip(others.iter_mut())
-                .map(|(t, p)| (*t, world(p)))
+                .map(|(t, p)| (0, *t, world(p)))
                 .collect();
             if let Err(e) = module.render(
                 &mut instance,
@@ -275,6 +295,8 @@ fn every_sample_renders_with_its_defaults() {
                 &values,
                 &mut world(&mut pixels),
                 &mut other_worlds,
+                &mut [],
+                &[],
                 &mut world(&mut out),
             ) {
                 failed.push(format!("{} {depth:?}: {e}", path.display()));
@@ -297,7 +319,15 @@ fn resizer_output_reaches_past_its_input() {
     let values = vec![ParamValue::None; module.params().len()];
     let input_rect = Rect::sized(4, 2);
     let bounds = module
-        .bounds(&instance, &WHEN, &values, input_rect, Depth::Eight)
+        .bounds(
+            &instance,
+            &WHEN,
+            &values,
+            input_rect,
+            None,
+            Depth::Eight,
+            &[],
+        )
         .unwrap()
         .bounds;
     assert!(
@@ -319,6 +349,8 @@ fn resizer_output_reaches_past_its_input() {
                 pixels: &mut pixels,
             },
             &mut [],
+            &mut [],
+            &[],
             &mut World {
                 width: bounds.width(),
                 height: bounds.height(),
@@ -376,6 +408,8 @@ fn arbitrary_data_reaches_the_plugin() {
                 &[ParamValue::Arbitrary(flat)],
                 &mut world(&mut pixels),
                 &mut [],
+                &mut [],
+                &[],
                 &mut world(&mut out),
             )
             .unwrap();
@@ -405,7 +439,15 @@ fn smartfx_effects_get_their_layer_at_other_times() {
         ..WHEN
     };
     let pre = module
-        .bounds(&instance, &now, &values, Rect::sized(4, 2), Depth::Eight)
+        .bounds(
+            &instance,
+            &now,
+            &values,
+            Rect::sized(4, 2),
+            None,
+            Depth::Eight,
+            &[],
+        )
         .unwrap();
     assert_eq!(pre.times, [LayerTime { time: 9, scale: 30 }]);
     fn world(pixels: &mut [u8]) -> World<'_> {
@@ -426,7 +468,9 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             &now,
             &values,
             &mut world(&mut pixels),
-            &mut [(pre.times[0], world(&mut before))],
+            &mut [(0, pre.times[0], world(&mut before))],
+            &mut [],
+            &[],
             &mut world(&mut out),
         )
         .unwrap();
@@ -437,6 +481,8 @@ fn smartfx_effects_get_their_layer_at_other_times() {
         &values,
         &mut world(&mut pixels),
         &mut [],
+        &mut [],
+        &[],
         &mut world(&mut out),
     );
     assert!(
@@ -445,5 +491,94 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             .is_err_and(|e| e.to_string().contains("not rendered")),
         "{missing:?}"
     );
+    module.forget(instance);
+}
+
+/// The SDK's Checkout draws its layer parameter's layer in its top half and
+/// its input below: set to another layer, it gets that layer's pixels;
+/// left at "this layer", its own.
+#[test]
+fn layer_parameters_check_out_the_layer_they_are_set_to() {
+    let Some(plugin) = sample("Checkout") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let mut instance = module.instance().unwrap();
+    fn world(pixels: &mut [u8]) -> World<'_> {
+        World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        }
+    }
+    let red = [255u8, 255, 0, 0].repeat(8);
+    let mut layer = [255u8, 0, 255, 0].repeat(8);
+    for (values, mut others, top) in [
+        (
+            vec![ParamValue::Int(0), ParamValue::Layer(2)],
+            vec![(2, LayerTime { time: 0, scale: 30 }, world(&mut layer))],
+            [255, 0, 255, 0],
+        ),
+        (
+            vec![ParamValue::Int(0), ParamValue::None],
+            Vec::new(),
+            [255, 255, 0, 0],
+        ),
+    ] {
+        let mut pixels = red.clone();
+        let mut out = vec![0; pixels.len()];
+        module
+            .render(
+                &mut instance,
+                &WHEN,
+                &values,
+                &mut world(&mut pixels),
+                &mut others,
+                &mut [],
+                &[],
+                &mut world(&mut out),
+            )
+            .unwrap();
+        assert_eq!(&out[..4], &top, "{values:?}");
+        assert_eq!(&out[16..20], &[255, 255, 0, 0], "the input below");
+    }
+    module.forget(instance);
+}
+
+/// Asked for part of its output, a SmartFX plug-in (SDK_Noise checks out
+/// what it is asked for) says it needs only that part of its input.
+#[test]
+fn smartfx_effects_say_what_input_an_output_needs() {
+    let Some(plugin) = sample("SDKNoise") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let instance = module.instance().unwrap();
+    let values = vec![ParamValue::None; module.params().len()];
+    let input = Rect::sized(64, 64);
+    let asked = Rect {
+        left: 8,
+        top: 16,
+        right: 24,
+        bottom: 32,
+    };
+    let whole = module
+        .bounds(&instance, &WHEN, &values, input, None, Depth::Eight, &[])
+        .unwrap();
+    assert_eq!(whole.input, Some(input));
+    let part = module
+        .bounds(
+            &instance,
+            &WHEN,
+            &values,
+            input,
+            Some(asked),
+            Depth::Eight,
+            &[],
+        )
+        .unwrap();
+    assert_eq!(part.input, Some(asked));
     module.forget(instance);
 }

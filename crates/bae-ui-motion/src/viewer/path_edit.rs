@@ -15,14 +15,19 @@ use super::overlay::{self, EditablePath};
 use crate::render::View;
 use crate::session::SharedSession;
 
-/// Selected vertices of one path.
+/// Selected vertices of one path, and the masks selected whole.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct VertexSelection {
     pub prim: Option<PrimPath>,
     pub indices: Vec<usize>,
+    /// Masks selected as a whole: their Timeline rows (AE selects only whole
+    /// masks there), read from the session every frame. All their vertices
+    /// show selected and move together.
+    pub masks: Vec<PrimPath>,
 }
 
 impl VertexSelection {
+    /// Deselect the vertices (the whole masks are the session's).
     pub fn clear(&mut self) {
         self.prim = None;
         self.indices.clear();
@@ -33,7 +38,18 @@ impl VertexSelection {
     }
 
     fn has(&self, prim: &PrimPath, i: usize) -> bool {
-        self.prim.as_ref() == Some(prim) && self.indices.contains(&i)
+        self.masks.contains(prim) || self.prim.as_ref() == Some(prim) && self.indices.contains(&i)
+    }
+
+    /// The selected vertices of `p`.
+    fn of(&self, p: &EditablePath) -> Vec<usize> {
+        if self.masks.contains(&p.prim) {
+            (0..p.path.vertices.len()).collect()
+        } else if self.prim.as_ref() == Some(&p.prim) {
+            self.indices.clone()
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -60,10 +76,7 @@ pub(super) fn hit(
     pos: Pos2,
 ) -> Option<Hit> {
     for (pi, p) in paths.iter().enumerate() {
-        if sel.prim.as_ref() != Some(&p.prim) {
-            continue;
-        }
-        for &i in &sel.indices {
+        for i in sel.of(p) {
             if i >= p.path.vertices.len() {
                 continue;
             }
@@ -116,27 +129,83 @@ pub(super) struct PathDrag {
     now: BezierPath,
     what: Hit,
     indices: Vec<usize>,
+    /// Other masks selected whole: they move with the dragged vertices.
+    others: Vec<(EditablePath, BezierPath)>,
     start: DVec2,
+    /// Guide and grid lines the grabbed vertex snaps to (`(vertical, at)`,
+    /// comp pixels) and how near it must come.
+    lines: Vec<(bool, f64)>,
+    line_snap: f64,
 }
 
 impl PathDrag {
     pub fn new(path: EditablePath, what: Hit, sel: &VertexSelection, start: DVec2) -> Self {
         PathDrag {
             now: path.path.clone(),
+            indices: sel.of(&path),
             path,
             what,
-            indices: sel.indices.clone(),
+            others: Vec::new(),
             start,
+            lines: Vec::new(),
+            line_snap: 0.0,
         }
     }
 
-    fn local_vector(&self, d: DVec2) -> [f64; 2] {
-        let v = self
+    /// Move these masks (selected whole) along with a vertex drag.
+    pub fn with_others(mut self, others: Vec<EditablePath>) -> Self {
+        self.others = others
+            .into_iter()
+            .filter(|p| p.prim != self.path.prim)
+            .map(|p| {
+                let now = p.path.clone();
+                (p, now)
+            })
+            .collect();
+        self
+    }
+
+    /// Snap the grabbed vertex to these guide and grid lines (AE: Snap to
+    /// Guides / Grid apply to mask and shape vertices too).
+    pub fn with_lines(mut self, lines: Vec<(bool, f64)>, distance: f64) -> Self {
+        self.lines = lines;
+        self.line_snap = distance;
+        self
+    }
+
+    /// `d` moved so the grabbed vertex lands on a line within reach, each axis
+    /// on its own.
+    fn snapped(&self, mut d: DVec2) -> DVec2 {
+        let Hit::Vertex { index, .. } = self.what else {
+            return d;
+        };
+        let Some(v) = self.path.path.vertices.get(index) else {
+            return d;
+        };
+        let at = self
             .path
             .to_comp
-            .inverse()
-            .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-        [v.x, v.y]
+            .transform_point3(DVec3::new(v[0], v[1], 0.0));
+        let to = DVec2::new(at.x, at.y) + d;
+        for (vertical, value) in [(true, to.x), (false, to.y)] {
+            if let Some((_, line)) = self
+                .lines
+                .iter()
+                .filter(|(vv, l)| *vv == vertical && (value - l).abs() <= self.line_snap)
+                .min_by(|a, b| (value - a.1).abs().total_cmp(&(value - b.1).abs()))
+            {
+                if vertical {
+                    d.x += line - value;
+                } else {
+                    d.y += line - value;
+                }
+            }
+        }
+        d
+    }
+
+    fn local_vector(&self, d: DVec2) -> [f64; 2] {
+        local_vector(&self.path, d)
     }
 
     /// Follow the pointer (comp space).
@@ -153,9 +222,17 @@ impl PathDrag {
                         d.x = 0.0;
                     }
                 }
+                let d = self.snapped(d);
                 let l = self.local_vector(d);
                 for &i in &self.indices {
                     if let Some(v) = self.now.vertices.get_mut(i) {
+                        *v = [v[0] + l[0], v[1] + l[1]];
+                    }
+                }
+                for (p, now) in &mut self.others {
+                    let l = local_vector(p, d);
+                    *now = p.path.clone();
+                    for v in &mut now.vertices {
                         *v = [v[0] + l[0], v[1] + l[1]];
                     }
                 }
@@ -201,8 +278,29 @@ impl PathDrag {
         self.now != self.path.path
     }
 
+    /// One undo step, for every mask moved.
     pub fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, info: &CompInfo) {
-        set_vertices(cx, session, info, &self.path.prim, &self.now);
+        if self.others.is_empty() {
+            set_vertices(cx, session, info, &self.path.prim, &self.now);
+            return;
+        }
+        let group = bae_model::UndoGroup::new();
+        for (prim, path) in self.previews() {
+            let mut params = vertices_params(cx, session, info, &prim, &path);
+            params[bae_model::UNDO_GROUP] = json!(group);
+            cx.invoke_with("path.set_vertices", params);
+        }
+    }
+
+    /// Every path being moved and its value now.
+    pub fn previews(&self) -> Vec<(PrimPath, BezierPath)> {
+        std::iter::once((self.path.prim.clone(), self.now.clone()))
+            .chain(
+                self.others
+                    .iter()
+                    .map(|(p, now)| (p.prim.clone(), now.clone())),
+            )
+            .collect()
     }
 
     /// The path being edited, for drawing.
@@ -236,6 +334,29 @@ pub(super) fn edit_only_current_mask(cx: &PanelContext<'_>, prim: &PrimPath) -> 
             .bool("composition.preserve_constant_vertex_feather_count")
 }
 
+/// `d` (comp space) in `p`'s layer space.
+fn local_vector(p: &EditablePath, d: DVec2) -> [f64; 2] {
+    let v = p
+        .to_comp
+        .inverse()
+        .transform_vector3(DVec3::new(d.x, d.y, 0.0));
+    [v.x, v.y]
+}
+
+fn vertices_params(
+    cx: &PanelContext<'_>,
+    session: &SharedSession,
+    info: &CompInfo,
+    prim: &PrimPath,
+    path: &BezierPath,
+) -> serde_json::Value {
+    let time = session.lock().time(&info.path);
+    let mut params = serde_json::to_value(path).unwrap();
+    params["path"] = json!(prim);
+    params["time"] = json!(query::to_key_time(cx.stage, prim, time));
+    params
+}
+
 pub(super) fn set_vertices_with_edit(
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
@@ -244,10 +365,7 @@ pub(super) fn set_vertices_with_edit(
     path: &BezierPath,
     edit: Option<bae_motion::path::MaskTopologyEdit>,
 ) {
-    let time = session.lock().time(&info.path);
-    let mut params = serde_json::to_value(path).unwrap();
-    params["path"] = json!(prim);
-    params["time"] = json!(query::to_key_time(cx.stage, prim, time));
+    let mut params = vertices_params(cx, session, info, prim, path);
     if let Some(edit) = edit
         && crate::prefs::current(cx.resources)
             .bool("composition.preserve_constant_vertex_feather_count")

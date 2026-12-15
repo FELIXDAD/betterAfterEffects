@@ -36,8 +36,9 @@ macro_rules! missing {
 }
 
 mod aegp;
+mod gpu;
 pub mod host;
 #[rustfmt::skip]
 mod suite_table;
 
-pub use aegp::{discover, discovered};
+pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp};

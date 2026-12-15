@@ -18,6 +18,7 @@
 
 pub(crate) mod builtin_scripts;
 #[cfg(any(target_os = "macos", windows))]
+mod caps_lock;
 mod cep_views;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows))]
@@ -251,6 +252,17 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// Preferences ▸ Project ▸ Version History on the open project's
+/// automatic snapshots.
+fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
+    use bae_prefs::keys;
+    document.versions().lock().apply_prefs(
+        prefs.bool(keys::AUTO_SNAPSHOTS),
+        prefs.int(keys::AUTO_SNAPSHOT_MINUTES).max(1) as u64,
+        prefs.str(keys::KEEP_SNAPSHOTS) == "all",
+    );
+}
+
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
@@ -383,6 +395,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
+    // The Version History panel reads the open project's versions.
+    app.insert_resource(document.versions().clone());
+    apply_version_prefs(&document, &prefs.current());
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -472,6 +487,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             &prefs,
         ));
     }
+    app.insert_resource(bae_ui::keylocks::KeyLocks::default());
     let project_file = app
         .resource::<bae_ui::files::ProjectFile>()
         .expect("script project location");
@@ -861,11 +877,11 @@ impl Shell {
                 .resource::<bae_ui_motion::script_services::Desktop>()
             {
                 desktop.use_file_picker(&picker);
-                // `app.quit()`: Quit as from the menu, unsaved changes asked about.
+                // Scripts' `app.quit()`, `project.close()` and a session's menu
+                // commands: run after the script, as from the menu.
                 let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_quit(move || {
-                    let quit = Invocation::new(bae_ui::action::ids::QUIT);
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(quit));
+                desktop.use_actions(move |inv| {
+                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
                 });
             }
             self.app.insert_resource(picker);
@@ -980,6 +996,7 @@ impl Shell {
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if crate::collab::is_command(id) => self.run_collab(&inv),
+            id if crate::collab::is_version_command(id) => self.run_version(&inv),
             id if files::is_file_command(id) => {
                 self.run_file_command(&inv);
             }
@@ -1016,6 +1033,10 @@ impl Shell {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::ReadOnly => self.set_notice(
+                    tr("This version is read-only. Return to the current version to edit.")
+                        .to_owned(),
+                ),
                 Outcome::Failed(error) => {
                     tracing::warn!("command `{}` failed: {error}", inv.id);
                     self.set_notice(ui::failure_notice(&error));
@@ -1078,6 +1099,26 @@ impl Shell {
         }
         self.publish_sync();
         outcome
+    }
+
+    /// Window ▸ Version History and File ▸ Save Version… (the panel's and
+    /// the dialogs' invocations); a new named version of a project on disk
+    /// is saved with it.
+    fn run_version(&mut self, inv: &Invocation) {
+        match crate::collab::run_version(&mut self.document, inv) {
+            Ok(crate::collab::VersionDone::Save) => {
+                self.run_file_command(&Invocation::new(bae_ui::action::ids::SAVE));
+            }
+            Ok(crate::collab::VersionDone::Changed) => self.set_notice(String::new()),
+            Ok(crate::collab::VersionDone::Nothing) => {}
+            Err(error) => {
+                tracing::warn!("{}: {error:#}", inv.id);
+                self.set_notice(crate::collab::version_error(&error));
+            }
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
     }
 
     /// File ▸ Collaborate and the status popup's buttons.
@@ -1262,6 +1303,7 @@ impl Shell {
             mac_panels::system_shortcuts(standard);
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
@@ -1340,7 +1382,10 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
-        self.request_redraw();
+        // At most one frame per AGENT_REDRAW while calls keep coming: a redraw
+        // per call made every call wait for the display's refresh (vsync,
+        // 16.7 ms at 60 Hz) before the next one ran.
+        self.schedule_repaint(AGENT_REDRAW);
     }
 
     /// The UI language changed (Preferences > Appearance > Language, also while
@@ -1721,6 +1766,50 @@ impl Shell {
                 }))
             })
             .clone()
+    }
+
+    /// Idle time for AE plug-ins that asked for it (AEGP idle hooks), with
+    /// the active comp and the project's revision; the scripts they run
+    /// (AEGP_ExecuteScript) run in ExtendScript's main engine, as in AE.
+    /// A plug-in busy rendering gets it on a later tick.
+    #[cfg(any(target_os = "macos", windows))]
+    fn run_aex_idle(&mut self) {
+        let active = self
+            .app
+            .resource::<bae_ui_motion::SharedSession>()
+            .and_then(|s| s.lock().active_comp.clone());
+        let stamp = self.document.stage().revision();
+        let mut changed = false;
+        bae_aex::effect::idle(active.as_ref(), stamp, &mut |plugin, source| {
+            let inv = Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({ "session": "main", "source": source, "name": plugin }),
+            );
+            let (outcome, output) = self.document.run_with_output(&inv);
+            changed |= matches!(outcome, Outcome::Changed);
+            let stamp = self.document.stage().revision();
+            let report = match serde_json::from_value::<bae_script::ScriptReport>(output) {
+                Ok(report) => report,
+                Err(e) => return (Err(e.to_string()), stamp),
+            };
+            for alert in &report.alerts {
+                self.workspace.alert(PendingAlert::new(Alert::ok(
+                    AlertKind::Warning,
+                    alert.as_str(),
+                )));
+            }
+            let result = match report.error {
+                Some(error) => Err(error),
+                None => Ok(bae_cep::bridge::eval_result(Ok(&report.result))),
+            };
+            (result, stamp)
+        });
+        if changed {
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
     }
 
     /// What CEP pages asked: `evalScript` runs in ExtendScript, events go to
@@ -2122,6 +2211,9 @@ impl Shell {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
+            locks.set_caps_lock(caps_lock::on());
+        }
         self.show_plugin_notices();
         self.show_gpu_memory_notice();
         let Some(view) = self.view.as_mut() else {
@@ -2581,6 +2673,9 @@ fn double_click_distance() -> Option<f32> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 /// Files opened from outside (Finder, Explorer, a later launch): the first
 /// project opens, else every file is imported.
+/// How often the window redraws while agents' tool calls run.
+const AGENT_REDRAW: Duration = Duration::from_millis(33);
+
 pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
@@ -2940,6 +3035,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         {
             self.sync_cep();
             self.run_cep_messages();
+            self.run_aex_idle();
         }
         self.run_pending(event_loop);
         self.finish_read();
@@ -2951,6 +3047,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        let snapshot_at = self.document.tick_versions(Instant::now());
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
@@ -2990,6 +3087,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = autosave_at {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if let Some(at) = snapshot_at {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // A shared project's link is pumped at least once a second, also
@@ -3041,5 +3141,6 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.save_window_state();
         // Drop GPU objects while the window still exists.
         self.view = None;
+        crate::session::end();
     }
 }

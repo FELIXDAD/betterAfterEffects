@@ -118,10 +118,39 @@
   // `keep` accepts, in selection order.
   function selectedProperties(keep) {
     var out = [];
+    var groups = H("context").selectedGroups;
+    var layers = [];
+    groups.forEach(function (g) {
+      var layer = layerOf(g);
+      if (layer && keep(layer) && layers.indexOf(layer) < 0) layers.push(layer);
+    });
+    layers.forEach(function (layer) { out = out.concat(groupsAt(mkLayer(layer), groups)); });
     selectedProps().forEach(function (pa) {
       var layer = layerOf(pa[0]);
       if (layer && keep(layer)) out.push(propertyAt(mkLayer(layer), pa[0], pa[1]));
     });
+    return out;
+  }
+  // Groups of `layer`'s property tree that hold layer contents.
+  var CONTAINERS = ["ADBE Root Vectors Group", "ADBE Mask Parade", "ADBE Effect Parade",
+    "ADBE Text Properties", "ADBE Text Animators", "ADBE Text Selectors"];
+  // The selected layer contents (shape items, masks, effects, animators,
+  // selectors) of `layer` at `paths`, as its property tree holds them;
+  // only the groups on the way to them are opened.
+  function groupsAt(layer, paths) {
+    var out = [];
+    var toward = function (path) {
+      return paths.some(function (p) { return p === path || p.indexOf(path + "/") === 0; });
+    };
+    var visit = function (list) {
+      list.forEach(function (c) {
+        if (!(c instanceof PropertyGroup)) return;
+        if (c._path !== undefined && paths.indexOf(c._path) >= 0) out.push(c);
+        var open = c._path !== undefined ? toward(c._path) : CONTAINERS.indexOf(c._m) >= 0;
+        if (open) visit(c._children());
+      });
+    };
+    visit(layer._groups());
     return out;
   }
   var hide = function (obj, key, value) {
@@ -689,6 +718,14 @@
     get parentProperty() { return this._parent; },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.INDEXED_GROUP; },
+    // Shape items, masks, effects, text animators and selectors (AE selects
+    // them in the Timeline; Copy and Paste work on them).
+    get selected() {
+      return this._path !== undefined && H("context").selectedGroups.indexOf(this._path) >= 0;
+    },
+    set selected(v) {
+      if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
+    },
     get numProperties() { return this._children().length; },
     property: function (which) {
       var list = this._children();
@@ -879,6 +916,8 @@
         return shapeItem(folder, aeItem(folder, made.items[0]), vg);
       },
     });
+    // Selected, Paste puts the copied items inside it (AE).
+    hide(vg, "_path", folder);
     return vg;
   }
   function shapeItem(folder, it, parent) {
@@ -1055,6 +1094,49 @@
     return tg;
   };
 
+  // Layer ▸ Layer Styles as AE's "ADBE Layer Styles" group: Blending Options
+  // and every style, each on or off (`enabled`); AE scripts cannot add one.
+  var styleTable = null;
+  function layerStylesGroup(layer) {
+    if (!styleTable) styleTable = H("layerStyleTable");
+    var state = function () { return H("layerStyles", { layer: layer._p }); };
+    var field = function (f, parent) {
+      var p = new Property(layer._p + "/layer_styles", f.attr, f.name, f.matchName, parent);
+      Object.defineProperties(p, {
+        value: { get: function () { return H("layerStyleField", { layer: layer._p, attr: f.attr }); } },
+        setValue: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
+      });
+      return p;
+    };
+    var ls = group("Layer Styles", "ADBE Layer Styles", layer, function () {
+      var blending = styleTable.blending;
+      var options = group("Blending Options", "ADBE Blend Options Group", ls, function () {
+        var advanced = group("Advanced Blending", "ADBE Adv Blend Group", options, function () {
+          return blending.advanced.map(function (f) { return field(f, advanced); });
+        }, namedGroup);
+        return blending.top.map(function (f) { return field(f, options); }).concat([advanced]);
+      }, namedGroup);
+      return [options].concat(styleTable.styles.map(function (st) {
+        var sg = group(st.name, st.token + "/enabled", ls, function () {
+          return st.fields.map(function (f) { return field(f, sg); });
+        }, {
+          get propertyType() { return g.PropertyType.NAMED_GROUP; },
+          get enabled() { var now = state(); return now.enabled && now.on[st.token]; },
+          set enabled(v) { H("setLayerStyles", { layer: layer._p, style: st.token, on: !!v }); },
+        });
+        return sg;
+      }));
+    }, {
+      get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return state().enabled; },
+      set enabled(v) { H("setLayerStyles", { layer: layer._p, enabled: !!v }); },
+      addProperty: function (name) {
+        throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
+      },
+    });
+    return ls;
+  }
+
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
@@ -1080,6 +1162,7 @@
     get name() { return (reads().layerRows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
+    get layerStyle() { return layerStylesGroup(this); },
     get autoOrient() { return AUTO_ORIENT[this._i().autoOrient || "off"]; },
     set autoOrient(v) {
       for (var mode in AUTO_ORIENT) {
@@ -1142,7 +1225,9 @@
       var kind = this._i().kind, out = [];
       if (kind === "text") out.push(this.text);
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
-      out.push(this.mask, this.effect, this.transform, this.marker);
+      out.push(this.mask, this.effect, this.transform);
+      if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      out.push(this.marker);
       return out;
     },
     get numProperties() { return this._groups().length; },
@@ -1172,7 +1257,10 @@
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
     get Masks() { return masksGroup(this); },
-    applyPreset: function () { unsupported("Layer.applyPreset"); },
+    applyPreset: function (file) {
+      if (!file) throw new Error("Layer.applyPreset: a preset File is required");
+      H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
+    },
     copyToComp: function (comp) { H("copyLayersToComp", { layers: [this._p], comp: comp._p, keepNames: true }); },
     // A layer moved or deleted later in the script (the completion value of
     // a precompose script) is reported by path, with a null name.
@@ -1287,6 +1375,14 @@
     get linearizeWorkingSpace() { return H("projectSettings").linearizeWorkingSpace; },
     set linearizeWorkingSpace(v) { H("setProjectSettings", { linearizeWorkingSpace: !!v }); },
     importFile: function () { unsupported("Project.importFile"); },
+    // AE: the project closes after the script (an empty untitled one stays);
+    // CloseOptions say what happens to unsaved changes.
+    close: function (options) {
+      var changes = { 1212: "discard", 1213: "ask", 1214: "save" }[options];
+      if (!changes) throw new Error("After Effects error: Unable to call \u201cclose\u201d because of parameter 1. The enum is of the incorrect type.");
+      H("application", { op: "closeProject", args: { changes: changes } });
+      return true;
+    },
     save: function () { unsupported("Project.save"); },
   };
   Object.setPrototypeOf(project, Project.prototype);
@@ -1353,6 +1449,7 @@
   g.ParagraphJustification = Object.freeze({ MULTIPLE_JUSTIFICATIONS: 7412, LEFT_JUSTIFY: 7413, RIGHT_JUSTIFY: 7414, CENTER_JUSTIFY: 7415, FULL_JUSTIFY_LASTLINE_LEFT: 7416, FULL_JUSTIFY_LASTLINE_RIGHT: 7417, FULL_JUSTIFY_LASTLINE_CENTER: 7418, FULL_JUSTIFY_LASTLINE_FULL: 7419 });
   // Measured in AE 26.2.
   g.ParagraphDirection = Object.freeze({ DIRECTION_LEFT_TO_RIGHT: 10212, DIRECTION_RIGHT_TO_LEFT: 10213 });
+  g.AutoKernType = Object.freeze({ NO_AUTO_KERN: 11412, METRIC_KERN: 11413, OPTICAL_KERN: 11414 });
   g.LineJoinType = Object.freeze({ LINE_JOIN_MITER: 11812, LINE_JOIN_ROUND: 11813, LINE_JOIN_BEVEL: 11814 });
   g.BaselineDirection = Object.freeze({ BASELINE_WITH_STREAM: 11612, BASELINE_VERTICAL_ROTATED: 11613, BASELINE_VERTICAL_CROSS_STREAM: 11614 });
   g.FontBaselineOption = Object.freeze({ FONT_NORMAL_BASELINE: 11212, FONT_FAUXED_SUPERSCRIPT: 11213, FONT_FAUXED_SUBSCRIPT: 11214 });

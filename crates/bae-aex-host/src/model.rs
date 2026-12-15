@@ -292,8 +292,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         def: EffectParamDef {
             id: p.disk_id.0,
             name: p.name.as_str().to_owned(),
-            // The param match name is derived from the effect match name by
-            // the importer (15); the definition does not need it.
+            // Set by `effect_def`, which knows the effect's match name.
             match_name: None,
             kind,
             default,
@@ -301,6 +300,13 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         },
         gaps,
     }
+}
+
+/// A parameter's match name as AE gives it to scripts: the effect's, `-`
+/// and the parameter's id in four digits (C's `%04d`, so `-042` for -42),
+/// e.g. `com.rimlight.glyph-flow-0006`.
+pub fn param_match_name(effect: &str, id: u32) -> String {
+    format!("{effect}-{:04}", id as i32)
 }
 
 /// `major.minor.bug[-stage].build` as a semver-like string for `PluginRef`.
@@ -334,8 +340,9 @@ pub fn effect_def(
     let mut defs = Vec::with_capacity(params.len());
     let mut gaps = Vec::new();
     for p in params {
-        let m = param_def(p);
+        let mut m = param_def(p);
         gaps.extend(m.gaps.into_iter().map(|g| (p.disk_id, g)));
+        m.def.match_name = Some(param_match_name(desc.match_name.as_str(), p.disk_id.0));
         defs.push(m.def);
     }
     let req = caps.requirements();
@@ -579,5 +586,15 @@ mod tests {
             build: 7,
         };
         assert_eq!(version_string(v), "2.1.0-beta+7");
+    }
+
+    #[test]
+    fn parameters_have_ae_match_names() {
+        assert_eq!(
+            param_match_name("com.rimlight.glyph-flow", 6),
+            "com.rimlight.glyph-flow-0006"
+        );
+        assert_eq!(param_match_name("FMT Fluid", 215), "FMT Fluid-0215");
+        assert_eq!(param_match_name("PEDG2", (-42i32) as u32), "PEDG2--042");
     }
 }

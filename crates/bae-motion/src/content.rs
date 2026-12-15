@@ -113,6 +113,10 @@ pub struct DuplicateContent;
 #[derive(Deserialize, JsonSchema)]
 pub struct DuplicateContentParams {
     pub prims: Vec<PrimPath>,
+    /// Value edits for the copies, given on the originals (AE: Alt-dragging
+    /// shape groups' boxes leaves them and transforms their copies).
+    #[serde(default)]
+    pub edits: Vec<crate::keys::ValueEdit>,
 }
 
 impl Command for DuplicateContent {
@@ -137,7 +141,20 @@ impl Command for DuplicateContent {
             let index = slot(tx.stage(), &parent, Some(path));
             let display = query::display_name_of(tx.stage(), path);
             let tree = composed_tree(tx.stage(), path);
-            prims.push(insert(tx, &parent, tree, &display, index)?);
+            let copy = insert(tx, &parent, tree, &display, index)?;
+            for e in p.edits.iter().filter(|e| &e.path == path) {
+                crate::keys::SetAt.run(
+                    tx,
+                    crate::keys::SetAtParams {
+                        auto_key: false,
+                        path: copy.clone(),
+                        attr: e.attr.clone(),
+                        time: e.time,
+                        value: e.value.clone(),
+                    },
+                )?;
+            }
+            prims.push(copy);
         }
         Ok(ContentOutput { prims })
     }
@@ -468,4 +485,34 @@ impl Command for UngroupShapes {
         }
         Ok(ContentOutput { prims: out })
     }
+}
+
+/// Where `copied` (a content prim of some layer) goes on `layer`: the same
+/// container relative to its layer (`contents`, `masks`, `effects` …, or a
+/// nested group's contents when `layer` has it), else the top one (`None`:
+/// `layer` cannot take it, e.g. shape contents on a solid).
+pub fn content_container(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    copied: &PrimPath,
+) -> Option<PrimPath> {
+    let s = copied.as_str();
+    // `/comps/<comp>/layers/<layer>/<rest…>/<name>`
+    let after = s.find("/layers/")? + "/layers/".len();
+    let rest = &s[after..];
+    let rel = &rest[rest.find('/')? + 1..];
+    let rel = rel.rsplit_once('/').map(|(dir, _)| dir)?;
+    let nested = PrimPath::new(&format!("{layer}/{rel}")).ok()?;
+    if stage.has_prim(&nested) {
+        return Some(nested);
+    }
+    let folder = rel.split('/').next()?;
+    let top = PrimPath::new(&format!("{layer}/{folder}")).ok()?;
+    // Masks, effects and text animators make the folder on the first paste.
+    let creatable = match folder {
+        "masks" | "effects" => true,
+        "animators" => crate::query::layer_kind(stage, layer).as_deref() == Some("text"),
+        _ => false,
+    };
+    (stage.has_prim(&top) || creatable).then_some(top)
 }

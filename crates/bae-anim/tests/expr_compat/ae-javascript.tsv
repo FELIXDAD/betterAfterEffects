@@ -120,7 +120,7 @@ color.hexToRgb.alpha	[1,0.501961,0,0.501961]
 color.hexToRgb.short	[0,0.058824,0.501961,1]	
 color.hexToRgb.bad	ERR: Bad argument	
 color.hexToRgb.partial	ERR: Bad argument	
-color.hexToRgb.empty	[0.129412,0.356863,0.031373,1]	
+color.hexToRgb.empty	[0.243137,0.356863,0.470588,1]	
 color.hexToRgb.number	ERR: Bad argument	
 color.hslToRgb.negative	[1,0,0,1]	
 color.hslToRgb.over	[0,1,1,1]	
@@ -135,7 +135,7 @@ math.round.half	0
 math.atan2	0.785398	
 math.max.empty	-Infinity	
 math.min.array	NaN	
-comp.numLayers	8	
+comp.numLayers	9	
 comp.width	1920	
 comp.height	1080	
 comp.duration	10	
@@ -404,6 +404,72 @@ project.linearBlending	false
 text.sourceText	<function>	
 text.sourceText.value	"Hello World"	
 text.sourceText.length	11	
+text.animator.group	<function>	
+text.animator.name	"A1"	
+text.animator.byIndex	"A2"	
+text.animator.propertyIndex	2	
+text.animator.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.animator.outOfRange	ERR: index out of range	
+text.animator.none	ERR: index out of range	
+text.animator.property	<function>	
+text.animator.anchorPoint	[1,2]	
+text.animator.position	[10,20]	
+text.animator.scale	[120,80]	
+text.animator.skew	10	
+text.animator.skewAxis	45	
+text.animator.rotation	30	
+text.animator.zRotation	30	
+text.animator.opacity	50	
+text.animator.fillColor	[0,1,0,1]	
+text.animator.fillHue	90	
+text.animator.strokeWidth	3	
+text.animator.tracking	undefined	
+text.animator.trackingAmount	5	
+text.animator.lineAnchor	50	
+text.animator.lineSpacing	[4,5]	
+text.animator.characterOffset	2	
+text.animator.blur	[6,7]	
+text.animator.strokeColor	undefined	
+text.animator.position.valueAtTime	[10,20]	
+text.animator.position.index	20	
+text.animator.arithmetic	31	
+text.animator.absent	undefined	
+text.animator.a2opacity	25	
+text.animator.callName	<function>	
+text.animator.callMatch	[10,20]	
+text.selector.group	<function>	
+text.selector.name	"R1"	
+text.selector.byIndex	"W1"	
+text.selector.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.selector.start	10	
+text.selector.end	80	
+text.selector.offset	5	
+text.selector.startValueAtTime	10	
+text.selector.advanced	<function>	
+text.selector.advanced.units	1	
+text.selector.advanced.basedOn	3	
+text.selector.advanced.mode	2	
+text.selector.advanced.amount	70	
+text.selector.advanced.shape	2	
+text.selector.advanced.smoothness	undefined	
+text.selector.advanced.easeHigh	20	
+text.selector.advanced.easeLow	30	
+text.selector.advanced.randomizeOrder	1	
+text.selector.advanced.randomSeed	7	
+text.wiggly.mode	1	
+text.wiggly.maxAmount	60	
+text.wiggly.minAmount	-40	
+text.wiggly.basedOn	1	
+text.wiggly.wigglesSecond	3	
+text.wiggly.wigglesPerSecond	undefined	
+text.wiggly.correlation	25	
+text.wiggly.temporalPhase	15	
+text.wiggly.spatialPhase	35	
+text.wiggly.lockDimensions	1	
+text.wiggly.randomSeed	9	
+text.expressionSelector.amount	[100,100,100]	
+text.expressionSelector.basedOn	1	
+text.selector.callStart	10	
 text.sourceText.string	"Hello World!"	
 text.value	"x!"	
 text.style.font	"ArialMT"	

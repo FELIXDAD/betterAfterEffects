@@ -405,6 +405,8 @@ struct Shared {
     changed: Condvar,
     /// Project versions restored for evaluation (tests count them).
     restored: std::sync::atomic::AtomicU64,
+    /// Each rendered frame's render time, GPU included.
+    cost: crate::frame_cost::FrameCost,
 }
 
 pub(super) struct PlaybackPreview {
@@ -419,6 +421,11 @@ pub(super) struct PlaybackPreview {
 }
 
 impl PlaybackPreview {
+    /// The render times of its frames.
+    pub(super) fn cost(&self) -> &crate::frame_cost::FrameCost {
+        &self.shared.cost
+    }
+
     pub(super) fn new(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         Self {
             shared: Arc::default(),
@@ -1291,13 +1298,17 @@ fn render_worker(
     disk: Option<Arc<DiskFrames>>,
     spares: Arc<Mutex<Spares>>,
 ) {
-    use std::sync::mpsc::TryRecvError;
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+    /// No frame for this long: the renders stopped.
+    const RENDERS_STOPPED: Duration = Duration::from_millis(250);
     // One renderer for the whole playback (its pipelines, texture pool and
     // remembered vector images survive edits); sources and effects are
     // registered again when their registries changed.
     let mut engine = RenderEngine::new(gpu.clone(), 0);
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
+    // Frames follow one another while jobs are queued (see the idle branch).
+    engine.renderer.set_continuous(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     // Packing one mapped 4K picture can take more than a refresh. Pack two
     // different frames concurrently. A rendezvous plus the producer bounds
@@ -1332,9 +1343,20 @@ fn render_worker(
                         spares.lock().unwrap().add(target, charge);
                     }
                 }
-                match rx.recv() {
+                // Playback waits for its clock between frames: the textures
+                // kept for the next frame go back to the memory budgets only
+                // once no frame came for a while.
+                match rx.recv_timeout(RENDERS_STOPPED) {
                     Ok(job) => job,
-                    Err(_) => return,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {
+                        engine.renderer.set_continuous(false);
+                        let Ok(job) = rx.recv() else {
+                            return;
+                        };
+                        engine.renderer.set_continuous(true);
+                        job
+                    }
                 }
             }
         };
@@ -1420,6 +1442,11 @@ fn render_worker(
         }
         let started = Instant::now();
         let spare = spares.lock().unwrap().take();
+        // Playback and idle caching go forward frame by frame.
+        let step = job.rc.frame_rate.frame_duration();
+        engine.ahead = (1..=8)
+            .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k))
+            .collect();
         let result = engine
             .render(
                 &job.stage,
@@ -1489,6 +1516,7 @@ fn render_worker(
                 let cost = Arc::new(std::sync::OnceLock::new());
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
+                    let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
@@ -1523,9 +1551,11 @@ fn render_worker(
                     gpu.queue().on_submitted_work_done(move || {
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
-                        let _ = cost.set(now - started.max(*last));
+                        let took = now - started.max(*last);
+                        let _ = cost.set(took);
                         *last = now;
                         drop(last);
+                        report.record(resolution, took);
                         if let Some(publish_frame) = on_complete {
                             publish_frame();
                         }

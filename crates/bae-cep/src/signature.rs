@@ -1,20 +1,23 @@
 //! A bundle's signature, `META-INF/signatures.xml` (Adobe's ZXPSignCmd): an
-//! XML signature (RSA, by the certificate it carries) over a manifest of the
-//! bundle's files and their digests. As in AE, a signed bundle loads only
-//! when the signature is the certificate's and the files are the ones
-//! signed (none changed, added or removed), unless PlayerDebugMode is on.
-//! Like CEP, any certificate that made the signature will do (ZXPSignCmd's
-//! self-signed ones too). [`check`] reads every file (tens of milliseconds a
-//! bundle, more from a cold disk): run it off the UI thread.
+//! XML signature (RSA-SHA1, by the certificate it carries) over a manifest
+//! of the bundle's files and their digests. As in AE 26.2 (measured), a
+//! signed bundle loads only when the signature is the certificate's, the
+//! files are the ones signed (none changed, added or removed) and the
+//! certificate is valid today, or its XAdES timestamp (ZXPSignCmd `-tsa`)
+//! shows the signature was made while it was; unless PlayerDebugMode is on.
+//! Like CEP, any certificate will do whoever issued it (ZXPSignCmd's
+//! self-signed ones too), and RSA-SHA256 signatures are refused.
+//! [`check`] reads every file (tens of milliseconds a bundle, more from a
+//! cold disk): run it off the UI thread.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use roxmltree::Node;
 use sha1::Sha1;
-use sha2::{Digest as _, Sha256};
+use sha2::{Digest as _, Sha256, Sha384, Sha512};
 
-use crate::c14n::canonical;
+use crate::c14n::{canonical, compact};
 use crate::rsa::{self, Hash};
 
 /// Where the signature is.
@@ -25,7 +28,14 @@ const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 const SHA1: &str = "http://www.w3.org/2000/09/xmldsig#sha1";
 const SHA256: &str = "http://www.w3.org/2001/04/xmlenc#sha256";
 const RSA_SHA1: &str = "http://www.w3.org/2000/09/xmldsig#rsa-sha1";
-const RSA_SHA256: &str = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+/// The name newer ZXPSignCmd signatures (AE's own bundles) give RSA-SHA1.
+const RSA_SHA1_CORE: &str = "http://www.w3.org/TR/xmldsig-core#rsa-sha1";
+
+/// Digest algorithms of a timestamp's message imprint (DER OIDs).
+const SHA1_OID: &[u8] = &[0x2b, 0x0e, 0x03, 0x02, 0x1a];
+const SHA256_OID: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01];
+const SHA384_OID: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02];
+const SHA512_OID: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03];
 
 /// What a bundle's signature says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,10 +52,69 @@ pub fn check(folder: &Path) -> Signature {
     let Ok(text) = std::fs::read_to_string(folder.join(SIGNATURES)) else {
         return Signature::Missing;
     };
-    match verify(folder, &text) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    match verify(folder, &text, now) {
         Ok(()) => Signature::Matches,
         Err(why) => Signature::Broken(why),
     }
+}
+
+/// `secs` (since 1970, UTC) as `YYYY-MM-DD`.
+fn date(secs: i64) -> String {
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// When the signature's XAdES timestamp says it was made: the time of its
+/// RFC 3161 token, when the token stamps this signature (its message
+/// imprint is the digest of the canonical SignatureValue).
+fn timestamp(signature: Node<'_, '_>) -> Option<i64> {
+    use rsa::der;
+    let value = child(signature, "SignatureValue")?;
+    let token = signature
+        .descendants()
+        .find(|n| n.tag_name().name() == "EncapsulatedTimeStamp")?;
+    let cms = base64_of(Some(token))?;
+    // ContentInfo { contentType, [0] SignedData { version, digestAlgorithms,
+    // encapContentInfo { eContentType, [0] OCTET STRING TSTInfo } … } }.
+    let (_, info, _) = der(&cms)?;
+    let (_, explicit, _) = der(der(info)?.2)?;
+    let (_, signed_data, _) = der(explicit)?;
+    let rest = der(der(signed_data)?.2)?.2;
+    let (_, encapsulated, _) = der(rest)?;
+    let (_, content, _) = der(der(encapsulated)?.2)?;
+    let (_, tst_info, _) = der(content)?;
+    // TSTInfo { version, policy, messageImprint { algorithm, hashed },
+    // serialNumber, genTime … }.
+    let (_, tst_info, _) = der(tst_info)?;
+    let rest = der(der(tst_info)?.2)?.2;
+    let (_, imprint, rest) = der(rest)?;
+    let (_, algorithm, hashed) = der(imprint)?;
+    let (_, oid, _) = der(algorithm)?;
+    let (_, hashed, _) = der(hashed)?;
+    let stamped = canonical(value);
+    let digest = match oid {
+        SHA1_OID => Sha1::digest(stamped.as_bytes()).to_vec(),
+        SHA256_OID => Sha256::digest(stamped.as_bytes()).to_vec(),
+        SHA384_OID => Sha384::digest(stamped.as_bytes()).to_vec(),
+        SHA512_OID => Sha512::digest(stamped.as_bytes()).to_vec(),
+        _ => return None,
+    };
+    if digest != hashed {
+        return None;
+    }
+    let (tag, time, _) = der(der(rest)?.2)?;
+    rsa::time(tag, time)
 }
 
 fn hash(bytes: &[u8], hash: Hash) -> Vec<u8> {
@@ -77,7 +146,9 @@ fn digest_of(reference: Node<'_, '_>, name: &str) -> Result<(Hash, Vec<u8>), Str
     Ok((hash, value))
 }
 
-fn verify(folder: &Path, text: &str) -> Result<(), String> {
+/// Checks `text` (the signature of the bundle in `folder`) at `now`
+/// (seconds since 1970, UTC).
+fn verify(folder: &Path, text: &str, now: i64) -> Result<(), String> {
     let doc = roxmltree::Document::parse(text).map_err(|e| e.to_string())?;
     let signature = doc
         .descendants()
@@ -114,7 +185,8 @@ fn verify(folder: &Path, text: &str) -> Result<(), String> {
             .find(|n| n.attribute("Id") == Some(id))
             .ok_or(format!("{uri} is missing"))?;
         let (method, digest) = digest_of(reference, uri)?;
-        if hash(canonical(target).as_bytes(), method) != digest {
+        let matches = |form: String| hash(form.as_bytes(), method) == digest;
+        if !matches(canonical(target)) && !matches(compact(target)) {
             return Err(format!("{uri} changed"));
         }
         if target.has_tag_name((DSIG, "Manifest")) {
@@ -125,20 +197,31 @@ fn verify(folder: &Path, text: &str) -> Result<(), String> {
 
     // Signed by a certificate it carries.
     let algorithm = child(signed_info, "SignatureMethod").and_then(|n| n.attribute("Algorithm"));
+    // AE 26.2 refuses RSA-SHA256 signatures (measured).
     let method = match algorithm {
-        Some(RSA_SHA1) => Hash::Sha1,
-        Some(RSA_SHA256) => Hash::Sha256,
+        Some(RSA_SHA1 | RSA_SHA1_CORE) => Hash::Sha1,
         other => return Err(format!("signature method {other:?} is not supported")),
     };
     let value = base64_of(child(signature, "SignatureValue")).ok_or("no signature value")?;
-    let signed = hash(canonical(signed_info).as_bytes(), method);
-    let signed_by_a_certificate = signature
+    let signed = [canonical(signed_info), compact(signed_info)].map(|f| hash(f.as_bytes(), method));
+    let signer = signature
         .descendants()
         .filter(|n| n.has_tag_name((DSIG, "X509Certificate")))
         .filter_map(|n| base64_of(Some(n)))
-        .any(|certificate| rsa::verify(&certificate, &value, method, &signed));
-    if !signed_by_a_certificate {
-        return Err("the signature is not its certificate's".into());
+        .find(|certificate| {
+            signed
+                .iter()
+                .any(|digest| rsa::verify(certificate, &value, method, digest))
+        })
+        .ok_or("the signature is not its certificate's")?;
+    let (from, until) = rsa::validity(&signer).ok_or("its certificate cannot be read")?;
+    let valid = |t: i64| (from..=until).contains(&t);
+    if !valid(now) && !timestamp(signature).is_some_and(valid) {
+        return Err(if now < from {
+            format!("its certificate is not valid before {}", date(from))
+        } else {
+            format!("its certificate expired on {}", date(until))
+        });
     }
 
     // The files.
@@ -220,6 +303,13 @@ fn percent_decode(uri: &str) -> String {
 /// ([`rsa::test_signer`]): for tests that need a signed bundle.
 #[cfg(any(test, feature = "test-signing"))]
 pub fn sign(folder: &Path) -> std::io::Result<()> {
+    sign_as(folder, RSA_SHA1, Hash::Sha1)
+}
+
+/// [`sign`] with the signature method `method` (its URI), signing a digest
+/// made with `digest`.
+#[cfg(any(test, feature = "test-signing"))]
+fn sign_as(folder: &Path, method: &str, digest: Hash) -> std::io::Result<()> {
     use rsa::test_signer::{CERTIFICATE, MODULUS, PRIVATE_EXPONENT, bytes};
     let canonical_in_signature = |xml: &str, name: &str| {
         let text = format!(r#"<Signature xmlns="{DSIG}">{xml}</Signature>"#);
@@ -253,21 +343,19 @@ pub fn sign(folder: &Path) -> std::io::Result<()> {
     let manifest = format!(r#"<Manifest Id="PackageContents">{references}</Manifest>"#);
     let manifest_digest = Sha256::digest(canonical_in_signature(&manifest, "Manifest").as_bytes());
     let signed_info = format!(
-        r##"<SignedInfo><CanonicalizationMethod Algorithm="{C14N}"/><SignatureMethod Algorithm="{RSA_SHA256}"/><Reference Type="{DSIG}Manifest" URI="#PackageContents"><Transforms><Transform Algorithm="{C14N}"/></Transforms><DigestMethod Algorithm="{SHA256}"/><DigestValue>{}</DigestValue></Reference></SignedInfo>"##,
+        r##"<SignedInfo><CanonicalizationMethod Algorithm="{C14N}"/><SignatureMethod Algorithm="{method}"/><Reference Type="{DSIG}Manifest" URI="#PackageContents"><Transforms><Transform Algorithm="{C14N}"/></Transforms><DigestMethod Algorithm="{SHA256}"/><DigestValue>{}</DigestValue></Reference></SignedInfo>"##,
         crate::fs::base64_encode(&manifest_digest)
     );
-    let signed = Sha256::digest(canonical_in_signature(&signed_info, "SignedInfo").as_bytes());
-    let value = rsa::sign(
-        &bytes(MODULUS),
-        &bytes(PRIVATE_EXPONENT),
-        Hash::Sha256,
-        &signed,
+    let signed = hash(
+        canonical_in_signature(&signed_info, "SignedInfo").as_bytes(),
+        digest,
     );
+    let value = rsa::sign(&bytes(MODULUS), &bytes(PRIVATE_EXPONENT), digest, &signed);
     std::fs::create_dir_all(folder.join("META-INF"))?;
     std::fs::write(
         folder.join(SIGNATURES),
         format!(
-            r#"<signatures><Signature xmlns="{DSIG}" Id="PackageSignature">{signed_info}<SignatureValue>{}</SignatureValue><KeyInfo><X509Data><X509Certificate>{CERTIFICATE}</X509Certificate></X509Data></KeyInfo><Object>{manifest}</Object></Signature></signatures>"#,
+            r#"<signatures><Signature xmlns="{DSIG}" Id="PackageSignature">{signed_info}<SignatureValue Id="PackageSignatureValue">{}</SignatureValue><KeyInfo><X509Data><X509Certificate>{CERTIFICATE}</X509Certificate></X509Data></KeyInfo><Object>{manifest}</Object></Signature></signatures>"#,
             crate::fs::base64_encode(&value)
         ),
     )
@@ -276,6 +364,140 @@ pub fn sign(folder: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A DER element.
+    fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        match content.len() {
+            n if n < 0x80 => out.push(n as u8),
+            n if n < 0x100 => out.extend([0x81, n as u8]),
+            n => out.extend([0x82, (n >> 8) as u8, n as u8]),
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    /// An RFC 3161 token (unsigned: BAE does not check the authority's
+    /// signature) stamping `imprint` (SHA-256) at `time` (GeneralizedTime).
+    fn token(imprint: &[u8], time: &str) -> String {
+        let algorithm = [tlv(0x06, SHA256_OID), tlv(0x05, &[])].concat();
+        let tst_info = tlv(
+            0x30,
+            &[
+                tlv(0x02, &[1]),
+                tlv(0x06, &[0x2a, 0x03]),
+                tlv(0x30, &[tlv(0x30, &algorithm), tlv(0x04, imprint)].concat()),
+                tlv(0x02, &[7]),
+                tlv(0x18, time.as_bytes()),
+            ]
+            .concat(),
+        );
+        let encapsulated = tlv(
+            0x30,
+            &[
+                tlv(
+                    0x06,
+                    &[
+                        0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x04,
+                    ],
+                ),
+                tlv(0xa0, &tlv(0x04, &tst_info)),
+            ]
+            .concat(),
+        );
+        let signed_data = tlv(
+            0x30,
+            &[
+                tlv(0x02, &[3]),
+                tlv(0x31, &[]),
+                encapsulated,
+                tlv(0x31, &[]),
+            ]
+            .concat(),
+        );
+        let info = tlv(
+            0x30,
+            &[
+                tlv(
+                    0x06,
+                    &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02],
+                ),
+                tlv(0xa0, &signed_data),
+            ]
+            .concat(),
+        );
+        crate::fs::base64_encode(&info)
+    }
+
+    /// The signature of `dir` with a XAdES timestamp (as ZXPSignCmd -tsa
+    /// adds it, outside what is signed).
+    fn with_timestamp(dir: &Path, token: &str) -> String {
+        let signed = std::fs::read_to_string(dir.join(SIGNATURES)).unwrap();
+        signed.replace(
+            "</Signature>",
+            &format!(
+                r#"<Object xmlns:xades="http://uri.etsi.org/01903/v1.1.1#"><xades:QualifyingProperties><xades:UnsignedProperties><xades:UnsignedSignatureProperties><xades:SignatureTimeStamp><xades:HashDataInfo uri="SignatureValue"><Transforms><Transform Algorithm="{C14N}"/></Transforms><xades:EncapsulatedTimeStamp>{token}</xades:EncapsulatedTimeStamp></xades:HashDataInfo></xades:SignatureTimeStamp></xades:UnsignedSignatureProperties></xades:UnsignedProperties></xades:QualifyingProperties></Object></Signature>"#
+            ),
+        )
+    }
+
+    /// As AE 26.2 (measured with PlayerDebugMode off): a certificate that
+    /// is not valid today fails unless a timestamp of this signature falls
+    /// within its validity; RSA-SHA1 under either name, not RSA-SHA256.
+    #[test]
+    fn certificates_are_valid_or_the_signature_timestamped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+        sign(dir).unwrap();
+        let signed = std::fs::read_to_string(dir.join(SIGNATURES)).unwrap();
+        // The test signer's certificate: 2026-12-08 12:50:16 to 2126-11-14.
+        let (from, until) = (1_796_734_216, 4_950_334_216);
+        assert_eq!(verify(dir, &signed, from), Ok(()));
+        assert_eq!(
+            verify(dir, &signed, from - 1),
+            Err("its certificate is not valid before 2026-12-08".into())
+        );
+        assert_eq!(
+            verify(dir, &signed, until + 1),
+            Err("its certificate expired on 2126-11-14".into())
+        );
+
+        // Timestamped while the certificate was valid: still loads.
+        let doc = roxmltree::Document::parse(&signed).unwrap();
+        let value = doc
+            .descendants()
+            .find(|n| n.has_tag_name((DSIG, "SignatureValue")))
+            .unwrap();
+        let imprint = Sha256::digest(canonical(value).as_bytes());
+        let stamped = with_timestamp(dir, &token(&imprint, "20270101000000.5Z"));
+        assert_eq!(verify(dir, &stamped, until + 1), Ok(()));
+        // Stamped before the certificate, or another signature's stamp.
+        let early = with_timestamp(dir, &token(&imprint, "20260101000000Z"));
+        assert!(verify(dir, &early, until + 1).is_err());
+        let other = with_timestamp(dir, &token(&Sha256::digest(b"x"), "20270101000000Z"));
+        assert!(verify(dir, &other, until + 1).is_err());
+
+        sign_as(dir, RSA_SHA1_CORE, Hash::Sha1).unwrap();
+        assert_eq!(check(dir), Signature::Matches);
+        // Newer ZXPSignCmd versions sign before they indent the file (AE's
+        // own bundles): the whitespace between elements is not signed.
+        let compact = std::fs::read_to_string(dir.join(SIGNATURES)).unwrap();
+        std::fs::write(dir.join(SIGNATURES), compact.replace("><", ">\n  <")).unwrap();
+        assert_eq!(check(dir), Signature::Matches);
+        sign_as(
+            dir,
+            "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+            Hash::Sha256,
+        )
+        .unwrap();
+        assert_eq!(
+            check(dir),
+            Signature::Broken(
+                "signature method Some(\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\") is not supported".into()
+            )
+        );
+    }
 
     #[test]
     fn signatures_match_their_certificate_and_the_files() {

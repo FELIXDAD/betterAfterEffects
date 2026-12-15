@@ -119,8 +119,9 @@ pub struct LayerInfo {
     /// The background colour of its comp (RGB, 0–1).
     pub comp_background: [f64; 3],
     /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
-    /// `A_Matrix4`: row vectors, the translation in the last row.
-    pub to_world: [[f64; 4]; 4],
+    /// `A_Matrix4`: row vectors, the translation in the last row. `None`
+    /// for frames rendered ahead, whose layer is not placed yet.
+    pub to_world: Option<[[f64; 4]; 4]>,
     /// What it holds.
     pub kind: LayerKind,
     /// AE's layer id: the same for the layer in every frame, different for
@@ -172,12 +173,20 @@ impl LayerTime {
     }
 }
 
-/// The effect's layer at another time (a SmartFX checkout at that time),
-/// rows of pixels after the input's in the frame memory.
+/// A layer besides the input, rows of pixels after the input's in the
+/// frame memory: the effect's own layer at another time (a SmartFX checkout
+/// then), or the layer a layer parameter is set to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OtherFrame {
-    /// When, as the plug-in asked.
+    /// When, as the plug-in asked (in the effect's layer time).
     pub at: LayerTime,
+    /// The layer parameter whose layer it is; 0 for the effect's own layer.
+    #[serde(default)]
+    pub param: u32,
+    /// A layer render the plug-in asked for (AEGP_RenderAndCheckoutLayerFrame);
+    /// `param` and `at` do not apply then.
+    #[serde(default)]
+    pub render: Option<LayerRender>,
     /// Pixels across.
     pub width: u32,
     /// Rows.
@@ -193,6 +202,46 @@ impl OtherFrame {
     }
 }
 
+/// A layer of the effect's comp as AEGP's layer queries see it: the comp's
+/// layers are sent top first, the effect's own among them. Unlike
+/// [`LayerInfo`], its bounds are not known.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompLayer {
+    /// AE's layer id.
+    pub id: u32,
+    /// Comp time of the layer's time 0.
+    pub start: f64,
+    /// In point.
+    pub in_point: f64,
+    /// Out point.
+    pub out_point: f64,
+    /// Comp seconds per layer second.
+    pub stretch: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Its pixels to comp pixels, as [`LayerInfo::to_world`].
+    pub to_world: Option<[[f64; 4]; 4]>,
+    /// Its effects in stack order (their AE match names).
+    pub effects: Vec<String>,
+}
+
+/// A layer rendered for a plug-in through AEGP's layer render options: the
+/// layer with its masks and its first `effects` effects, at a comp time.
+/// An adjustment layer short of its effects is what is below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerRender {
+    /// The layer's id.
+    pub layer: u32,
+    /// How many of its effects apply.
+    pub effects: u32,
+    /// Comp time.
+    pub time: LayerTime,
+}
+
 /// What SMART_PRE_RENDER says about a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PreRendered {
@@ -200,6 +249,13 @@ pub struct PreRendered {
     pub bounds: Rect,
     /// The other times of its own layer the plug-in asks for.
     pub times: Vec<LayerTime>,
+    /// What of its input (its layer at the frame's time) the plug-in checks
+    /// out for the asked output; `None` when it checks none out.
+    #[serde(default)]
+    pub input: Option<Rect>,
+    /// The layer renders it asks for (AEGP_RenderAndCheckoutLayerFrame).
+    #[serde(default)]
+    pub renders: Vec<LayerRender>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -250,7 +306,14 @@ pub struct EffectInfo {
     pub caps: EffectCaps,
     /// Its parameters (the input layer left out).
     pub params: Vec<ParamDescriptor>,
+    /// The plug-in asked for idle time (AEGP_RegisterIdleHook).
+    #[serde(default)]
+    pub idle: bool,
 }
+
+/// What a script a plug-in ran gave: its result as text or its error, and
+/// the project's timestamp after it.
+pub type ScriptOutcome = (Result<String, String>, u64);
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -282,6 +345,9 @@ pub enum Request {
         others: Vec<OtherFrame>,
         /// Shared memory to map first (the first frame, or after growing).
         shm: Option<ShmSpec>,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
     },
     /// What SMART_PRE_RENDER says for the whole input `frame` at this time
     /// (`frame.output` is ignored).
@@ -294,6 +360,26 @@ pub enum Request {
         values: Vec<ParamValue>,
         /// The input.
         frame: Frame,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
+    },
+    /// Idle time: the plug-in's idle hooks run, with what AE would say is
+    /// the active item and the project's timestamp.
+    Idle {
+        /// The active comp's id, if a comp is active.
+        active_comp: Option<u32>,
+        /// Changes whenever the project changes.
+        stamp: u64,
+    },
+    /// What the script a plug-in asked to run (a [`Reply::Script`]) gave: its
+    /// result as text, or its error.
+    ScriptDone {
+        /// The result, or the error.
+        result: Result<String, String>,
+        /// The project's timestamp after it (it changes when the script
+        /// changed the project).
+        stamp: u64,
     },
     /// An instance is no longer used.
     Forget {
@@ -317,6 +403,12 @@ pub enum Reply {
     Done,
     /// The plug-in or the runner failed.
     Failed(String),
+    /// While a command runs: run this ExtendScript (AEGP_ExecuteScript) and
+    /// answer [`Request::ScriptDone`].
+    Script {
+        /// The script.
+        source: String,
+    },
 }
 
 /// Why a call did not complete.
@@ -431,6 +523,11 @@ impl Runner {
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
+        self.receive(timeout)
+    }
+
+    /// The runner's next message.
+    fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
         let reply = match self.replies.recv_timeout(timeout) {
             Ok(Ok(bytes)) => serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
@@ -483,12 +580,14 @@ impl Runner {
         at: FrameTime,
         values: &[ParamValue],
         frame: Frame,
+        comp: &[CompLayer],
     ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
             at,
             values: values.to_vec(),
             frame,
+            comp: comp.to_vec(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
@@ -499,6 +598,7 @@ impl Runner {
     /// Renders `input` (`frame.input_len()` bytes) and the layer at
     /// `others` times for `instance`; the output is in the returned slice
     /// until the next call.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         instance: u64,
@@ -507,6 +607,7 @@ impl Runner {
         frame: Frame,
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
+        comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
         self.render_with(
             instance,
@@ -515,11 +616,13 @@ impl Runner {
             frame,
             |m| m.copy_from_slice(input),
             others,
+            comp,
         )
     }
 
     /// [`Self::render`], with `input` writing the input frame straight into
     /// the frame memory.
+    #[allow(clippy::too_many_arguments)]
     pub fn render_with(
         &mut self,
         instance: u64,
@@ -528,6 +631,7 @@ impl Runner {
         frame: Frame,
         input: impl FnOnce(&mut [u8]),
         others: &[(OtherFrame, &[u8])],
+        comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
         let input_len = frame.input_len();
         let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
@@ -556,6 +660,7 @@ impl Runner {
             frame,
             others: others.iter().map(|(o, _)| *o).collect(),
             shm: (!self.mapped).then(|| shm.spec()),
+            comp: comp.to_vec(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Rendered => {
@@ -563,6 +668,33 @@ impl Runner {
                 Ok(&self.shm.as_ref().unwrap().map[len..len + out_len])
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Idle time for the plug-in's idle hooks; `script` runs the scripts
+    /// they ask for, giving the result as text or the error, and the
+    /// project's timestamp after it. The timestamp after the hooks.
+    pub fn idle(
+        &mut self,
+        active_comp: Option<u32>,
+        stamp: u64,
+        script: &mut dyn FnMut(&str) -> ScriptOutcome,
+    ) -> Result<u64, RunnerError> {
+        let mut stamp = stamp;
+        let mut reply = self.exchange(&Request::Idle { active_comp, stamp }, RENDER_TIMEOUT)?;
+        loop {
+            match reply {
+                Reply::Done => return Ok(stamp),
+                Reply::Script { source } => {
+                    let result;
+                    (result, stamp) = script(&source);
+                    reply =
+                        self.exchange(&Request::ScriptDone { result, stamp }, RENDER_TIMEOUT)?;
+                }
+                other => {
+                    return Err(RunnerError::Failed(format!("unexpected reply {other:?}")));
+                }
+            }
         }
     }
 
