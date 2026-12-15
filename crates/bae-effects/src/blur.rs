@@ -33,6 +33,10 @@ const SOURCE: &str = include_str!("shaders/blur.wgsl");
 const BATCH_SOURCE: &str = include_str!("shaders/blur_batch.wgsl");
 /// blur.wgsl's parameters (read as `batch[inst]` by the batched kernels).
 const UNIFORM: &str = "@group(0) @binding(0) var<uniform> u: Params;";
+/// blur.wgsl's source (read as `srcs[slot]` by the batched kernels).
+const SOURCE_TEXTURE: &str = "@group(0) @binding(1) var src: texture_2d<f32>;";
+/// Source textures of one batched dispatch (`srcs` in blur_batch.wgsl).
+const SOURCES: usize = 64;
 const PARAMS_SIZE: u32 = 96 + 25 * 16;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;
@@ -179,14 +183,21 @@ fn kernel(
     };
     // A batched entry reads its instances' parameters from storage buffers.
     let batched = entry.ends_with("_batch");
-    let params = if batched {
-        vec![(3, Binding::ReadBuffer), (4, Binding::ReadBuffer)]
+    let bindings = if batched {
+        vec![
+            (1, Binding::Textures(SOURCES as u32)),
+            (2, Binding::Storage(format)),
+            (3, Binding::ReadBuffer),
+            (4, Binding::ReadBuffer),
+        ]
     } else {
-        vec![(0, Binding::Uniform(PARAMS_SIZE))]
+        vec![
+            (0, Binding::Uniform(PARAMS_SIZE)),
+            (1, Binding::Texture),
+            (2, Binding::Storage(format)),
+        ]
     };
     rt.kernel(&key, || {
-        let mut bindings = params;
-        bindings.extend([(1, Binding::Texture), (2, Binding::Storage(format))]);
         let wgsl = if batched {
             batch_source()
         } else {
@@ -202,13 +213,17 @@ fn kernel(
     })
 }
 
-/// blur.wgsl reading its parameters as `batch[inst]` (blur_batch.wgsl)
-/// instead of the uniform `u`, with the batched entry points.
+/// blur.wgsl reading its parameters as `batch[inst]` and its source as
+/// `srcs[slot]` (blur_batch.wgsl) instead of the uniform `u` and `src`, with
+/// the batched entry points.
 fn batch_source() -> String {
     let source = SOURCE
         .replace(UNIFORM, "")
+        .replace(SOURCE_TEXTURE, "")
+        .replace("textureLoad(src,", "textureLoad(srcs[slot],")
         .replace("CACHE_END", "LINE");
     let mut out = String::with_capacity(source.len() * 2 + BATCH_SOURCE.len());
+    out.push_str("enable wgpu_binding_array;\n");
     let mut prev = ' ';
     let mut chars = source.chars().peekable();
     while let Some(c) = chars.next() {
@@ -845,13 +860,20 @@ impl Step {
 /// Records several plans of one frame together (Gaussian Blur instances the
 /// executor batches). Every plan is a chain, a step reading the step before's
 /// image, so the `r`-th steps of all plans write their images side by side in
-/// one texture, and from the second step on the plans running the same kernel
-/// share one dispatch: their parameters in a storage buffer, each workgroup
-/// finding its instance. The first steps read each plan's own input.
+/// one texture, and the plans running the same kernel share one dispatch:
+/// their parameters in a storage buffer, their sources in a texture binding
+/// array, each workgroup finding its instance. Without binding arrays on the
+/// device every plan is recorded alone.
 pub fn encode_batch(
     target: &mut dyn EffectTarget,
     jobs: &[(&Plan, &GpuImage)],
 ) -> Result<Vec<GpuImage>, RenderError> {
+    if !target.gpu().device().features().contains(gpu::BINDING_ARRAYS) {
+        return jobs
+            .iter()
+            .map(|(plan, input)| plan.encode(target, input))
+            .collect();
+    }
     let rt = gpu::runtime(target.gpu());
     let format = target.format();
     let mut current: Vec<GpuImage> = jobs.iter().map(|(_, input)| (*input).clone()).collect();
@@ -875,54 +897,57 @@ pub fn encode_batch(
             })
             .collect();
         let outputs = target.allocate_many(&regions)?;
-        // Instances sharing a kernel, a source texture and a destination texture.
-        let mut sets: Vec<Vec<usize>> = Vec::new();
+        let step = |n: usize| &jobs[active[n]].0.steps[r];
+        // Instances running one kernel into one texture, at most SOURCES
+        // source textures each.
+        let mut sets: Vec<(Vec<usize>, Vec<&wgpu::Texture>)> = Vec::new();
         for n in 0..active.len() {
-            let step = |n: usize| &jobs[active[n]].0.steps[r];
-            let same = |m: usize| {
-                step(m).entry == step(n).entry
-                    && current[active[m]].texture == current[active[n]].texture
-                    && outputs[m].texture == outputs[n].texture
+            let source = &current[active[n]].texture;
+            let fits = |(members, sources): &(Vec<usize>, Vec<&wgpu::Texture>)| {
+                step(members[0]).entry == step(n).entry
+                    && outputs[members[0]].texture == outputs[n].texture
+                    && (sources.len() < SOURCES || sources.contains(&source))
             };
-            match sets.iter_mut().find(|set| same(set[0])) {
-                Some(set) => set.push(n),
-                None => sets.push(vec![n]),
+            match sets.iter_mut().find(|set| fits(set)) {
+                Some((members, sources)) => {
+                    members.push(n);
+                    if !sources.contains(&source) {
+                        sources.push(source);
+                    }
+                }
+                None => sets.push((vec![n], vec![source])),
             }
         }
         let mut dispatches = Vec::with_capacity(sets.len());
-        for set in &sets {
-            let step = |n: usize| &jobs[active[n]].0.steps[r];
-            let (src, dst) = (&current[active[set[0]]], &outputs[set[0]]);
-            if let [n] = set[..] {
-                let k = kernel(&rt, format, step(n).entry)?;
-                let offset = gpu::push_uniform(&rt, &step(n).params(src, dst));
-                let group = rt.bind_group(
-                    &k,
-                    &[
-                        Resource::Uniform,
-                        Resource::View(&src.view),
-                        Resource::View(&dst.view),
-                    ],
-                );
-                dispatches.push((k, group, vec![offset], step(n).groups()));
-                continue;
-            }
-            let entry = match step(set[0]).entry {
+        for (members, sources) in &sets {
+            let entry = match step(members[0]).entry {
                 "conv_line" => "conv_line_batch",
                 "downsample" => "downsample_batch",
                 "upsample" => "upsample_batch",
                 _ => "box_line_batch",
             };
             let k = kernel(&rt, format, entry)?;
+            let mut views: Vec<&wgpu::TextureView> = Vec::with_capacity(SOURCES);
             let mut params = Vec::new();
             let mut table = Vec::new();
             let mut first = 0u32;
-            for &n in set {
-                params.extend(step(n).params(&current[active[n]], &outputs[n]).bytes);
+            for &n in members {
+                let src = &current[active[n]];
+                let slot = sources.iter().position(|t| *t == &src.texture).unwrap();
+                if slot == views.len() {
+                    views.push(&src.view);
+                }
+                params.extend(step(n).params(src, &outputs[n]).bytes);
                 let [x, y, _] = step(n).groups();
-                table.extend([first, x, y, 0].iter().flat_map(|v| v.to_le_bytes()));
+                table.extend(
+                    [first, x, y, slot as u32]
+                        .iter()
+                        .flat_map(|v| v.to_le_bytes()),
+                );
                 first += x * y;
             }
+            // Unused slots repeat the first source.
+            views.resize(SOURCES, views[0]);
             let buffer = |contents: &[u8]| {
                 target
                     .gpu()
@@ -937,31 +962,26 @@ pub fn encode_batch(
             let group = rt.bind_group(
                 &k,
                 &[
+                    Resource::Views(&views),
+                    Resource::View(&outputs[members[0]].view),
                     Resource::Buffer(&params),
                     Resource::Buffer(&table),
-                    Resource::View(&src.view),
-                    Resource::View(&dst.view),
                 ],
             );
             // Workgroups in rows of at most 65535.
-            dispatches.push((
-                k,
-                group,
-                vec![],
-                [first.min(65535), first.div_ceil(65535), 1],
-            ));
+            dispatches.push((k, group, [first.min(65535), first.div_ceil(65535), 1]));
         }
         let encoder = target.encoder();
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("bae.effects.blur batch"),
             timestamp_writes: None,
         });
-        for (k, group, offsets, groups) in &dispatches {
+        for (k, group, groups) in &dispatches {
             if groups.contains(&0) {
                 continue;
             }
             pass.set_pipeline(&k.pipeline);
-            pass.set_bind_group(0, group, offsets);
+            pass.set_bind_group(0, group, &[]);
             pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
         }
         drop(pass);
@@ -978,17 +998,18 @@ fn rect4(r: IRect) -> [i32; 4] {
 
 /// Prewarms the blur kernels for `format`.
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    for entry in [
-        "conv_line",
-        "downsample",
-        "upsample",
-        "box_line",
-        "conv_line_batch",
-        "downsample_batch",
-        "upsample_batch",
-        "box_line_batch",
-    ] {
+    for entry in ["conv_line", "downsample", "upsample", "box_line"] {
         kernel(rt, format, entry)?;
+    }
+    if rt.device.features().contains(gpu::BINDING_ARRAYS) {
+        for entry in [
+            "conv_line_batch",
+            "downsample_batch",
+            "upsample_batch",
+            "box_line_batch",
+        ] {
+            kernel(rt, format, entry)?;
+        }
     }
     Ok(())
 }

@@ -27,6 +27,7 @@ use crate::context::{GpuContext, backend_name, device_type_name};
 /// | `INDIRECT_FIRST_INSTANCE` | GPU-driven layer batching |
 /// | `DEPTH32FLOAT_STENCIL8` | 3D layers with stencil masks |
 /// | `PIPELINE_CACHE` | faster startup (Vulkan) |
+/// | `TEXTURE_BINDING_ARRAY`, `SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING` | one dispatch for many effect instances reading different images (batched blurs) |
 pub fn optional_features() -> wgpu::Features {
     wgpu::Features::TIMESTAMP_QUERY
         | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
@@ -49,6 +50,8 @@ pub fn optional_features() -> wgpu::Features {
         | wgpu::Features::INDIRECT_FIRST_INSTANCE
         | wgpu::Features::DEPTH32FLOAT_STENCIL8
         | wgpu::Features::PIPELINE_CACHE
+        | wgpu::Features::TEXTURE_BINDING_ARRAY
+        | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING
 }
 
 /// Texture formats whose support matters to BAE, reported by `bae gpu-info`.

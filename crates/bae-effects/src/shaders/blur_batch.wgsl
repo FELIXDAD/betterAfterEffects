@@ -1,17 +1,20 @@
-// Batched blur kernels: one dispatch for many instances whose images share
-// the source and destination textures. Appended to blur.wgsl with its
-// uniform `u` removed and every `u.` read as `batch[inst].`, so the single
-// kernels keep their uniform parameters.
+// Batched blur kernels: one dispatch for many instances writing into one
+// destination texture. Appended to blur.wgsl with its uniform `u` and its
+// texture `src` removed, every `u.` read as `batch[inst].` and every source
+// load from `srcs[slot]`, so the single kernels keep their own bindings.
 //
+// `srcs`: the dispatch's source textures (unused slots repeat the first);
 // `batch`: each instance's parameters; `table`: its (first workgroup,
-// workgroups along x, workgroups along y), in order.
+// workgroups along x, workgroups along y, source slot), in order.
+@group(0) @binding(1) var srcs: binding_array<texture_2d<f32>, 64>;
 @group(0) @binding(3) var<storage, read> batch: array<Params>;
 @group(0) @binding(4) var<storage, read> table: array<vec4<u32>>;
 
-// This workgroup's instance.
+// This workgroup's instance and its source.
 var<private> inst: u32;
+var<private> slot: u32;
 
-// Finds this workgroup's instance (sets `inst`): its workgroup id there,
+// Finds this workgroup's instance (sets `inst` and `slot`): its workgroup id there,
 // z = 1 past the last instance.
 fn batch_enter(wg: vec3<u32>) -> vec3<u32> {
     let linear = wg.y * 65535u + wg.x;
@@ -31,6 +34,7 @@ fn batch_enter(wg: vec3<u32>) -> vec3<u32> {
         return vec3<u32>(0u, 0u, 1u);
     }
     inst = lo;
+    slot = e.w;
     return vec3<u32>(local % e.y, local / e.y, 0u);
 }
 

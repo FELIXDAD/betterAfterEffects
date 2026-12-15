@@ -27,6 +27,9 @@ pub(crate) enum Binding {
     Uniform(u32),
     /// A sampled float texture (read with `textureLoad`, never filtered).
     Texture,
+    /// `binding_array<texture_2d<f32>, N>` of such textures (needs
+    /// [`BINDING_ARRAYS`]).
+    Textures(u32),
     /// Read-only structured data used by a compute kernel.
     ReadBuffer,
     /// An unfiltered 3D lookup texture.
@@ -91,8 +94,14 @@ pub(crate) enum Resource<'a> {
     /// Ring uniform (the dynamic offset is passed at dispatch).
     Uniform,
     View(&'a wgpu::TextureView),
+    /// The views of a [`Binding::Textures`].
+    Views(&'a [&'a wgpu::TextureView]),
     Buffer(&'a wgpu::Buffer),
 }
+
+/// Device features for [`Binding::Textures`] indexed per workgroup.
+pub(crate) const BINDING_ARRAYS: wgpu::Features = wgpu::Features::TEXTURE_BINDING_ARRAY
+    .union(wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING);
 
 /// Uniform ring: one buffer, slots handed out round-robin and written with
 /// `queue.write_buffer` (ordered before the next submission).
@@ -325,7 +334,7 @@ impl Runtime {
                         view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
-                    Binding::Texture | Binding::Texture3d => wgpu::BindingType::Texture {
+                    Binding::Texture | Binding::Texture3d | Binding::Textures(_) => wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },
                         view_dimension: if matches!(kind, Binding::Texture3d) {
                             wgpu::TextureViewDimension::D3
@@ -347,7 +356,10 @@ impl Runtime {
                         view_dimension: wgpu::TextureViewDimension::D2,
                     },
                 },
-                count: None,
+                count: match kind {
+                    Binding::Textures(n) => std::num::NonZeroU32::new(n),
+                    _ => None,
+                },
             })
             .collect();
         let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -399,6 +411,7 @@ impl Runtime {
                     (Binding::Uniform(size), _) => self.uniform_binding(u64::from(size)),
                     (_, Resource::Buffer(b)) => b.as_entire_binding(),
                     (_, Resource::View(v)) => wgpu::BindingResource::TextureView(v),
+                    (_, Resource::Views(v)) => wgpu::BindingResource::TextureViewArray(v),
                     (_, Resource::Uniform) => wgpu::BindingResource::TextureView(&self.placeholder),
                 },
             })
