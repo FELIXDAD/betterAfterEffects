@@ -62,6 +62,8 @@ enum Stmt {
     /// The cases' tests (`None`: `default`) and statements.
     Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     Break,
+    /// `throw`: JavaScript throws it (the evaluation falls back there).
+    Throw,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -141,6 +143,8 @@ enum Fun {
     Noise,
     /// `String(x)`.
     Str,
+    /// `String.fromCharCode`.
+    FromCharCode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -195,6 +199,9 @@ enum Member {
     Property,
     Advanced,
     PropertyIndex,
+    /// `sourceRectAtTime`'s `top` and `left`.
+    Top,
+    Left,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -212,6 +219,7 @@ enum Method {
     Str(StrFn),
     Animator,
     Selector,
+    SourceRect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -225,6 +233,22 @@ enum StrFn {
     IndexOf,
     ToUpperCase,
     ToLowerCase,
+    Trim,
+    LastIndexOf,
+    /// A string pattern's first match (a regular expression or a `$`
+    /// pattern runs in JavaScript).
+    Replace,
+    Split,
+    /// An array's `join`.
+    Join,
+    Includes,
+    StartsWith,
+    EndsWith,
+    PadStart,
+    PadEnd,
+    Repeat,
+    CharCodeAt,
+    Concat,
 }
 
 fn str_fn(name: &str) -> Option<StrFn> {
@@ -238,6 +262,19 @@ fn str_fn(name: &str) -> Option<StrFn> {
         "indexOf" => StrFn::IndexOf,
         "toUpperCase" => StrFn::ToUpperCase,
         "toLowerCase" => StrFn::ToLowerCase,
+        "trim" => StrFn::Trim,
+        "lastIndexOf" => StrFn::LastIndexOf,
+        "replace" => StrFn::Replace,
+        "split" => StrFn::Split,
+        "join" => StrFn::Join,
+        "includes" => StrFn::Includes,
+        "startsWith" => StrFn::StartsWith,
+        "endsWith" => StrFn::EndsWith,
+        "padStart" => StrFn::PadStart,
+        "padEnd" => StrFn::PadEnd,
+        "repeat" => StrFn::Repeat,
+        "charCodeAt" => StrFn::CharCodeAt,
+        "concat" => StrFn::Concat,
         _ => return None,
     })
 }
@@ -538,6 +575,10 @@ pub(crate) enum V {
     /// A text animator, its `property` group.
     Animator(usize, usize, Arc<TextItem>),
     AnimatorProps(usize, usize, Arc<TextItem>),
+    /// `sourceRectAtTime`'s object: left, top, width, height.
+    Rect([f64; 4]),
+    /// An array of strings (`split`): indexed, its `length`, `join`.
+    Strings(Arc<[Arc<str>]>),
     /// A text selector, a Range Selector's `advanced` group.
     Selector(usize, usize, Arc<TextItem>),
     Advanced(usize, usize, Arc<TextItem>),
@@ -625,6 +666,8 @@ pub(crate) trait Env {
     ) -> Option<ShapeItem>;
     /// `__h.xform`: point `p` through conversion `kind` at comp time `t`.
     fn xform(&self, comp: usize, layer: usize, t: f64, kind: u8, p: &[f64]) -> Option<Nums>;
+    /// `sourceRectAtTime`: left, top, width, height.
+    fn source_rect(&self, comp: usize, layer: usize, t: f64, extents: bool) -> Option<[f64; 4]>;
 }
 
 impl Fast {
@@ -793,10 +836,27 @@ fn lex(src: &str) -> Option<Vec<Token>> {
                 match ch {
                     '\\' => {
                         let (_, e) = chars.next()?;
+                        let mut hex = |n: usize| {
+                            let mut code = 0;
+                            for _ in 0..n {
+                                code = code * 16 + chars.next()?.1.to_digit(16)?;
+                            }
+                            char::from_u32(code)
+                        };
                         s.push(match e {
                             'n' => '\n',
                             't' => '\t',
                             'r' => '\r',
+                            'b' => '\u{8}',
+                            'f' => '\u{c}',
+                            'v' => '\u{b}',
+                            'x' => hex(2)?,
+                            'u' => hex(4)?,
+                            '0' if !src[i + 1 + k + 2..]
+                                .starts_with(|d: char| d.is_ascii_digit()) =>
+                            {
+                                '\0'
+                            }
                             '\\' | '\'' | '"' => e,
                             _ => return None,
                         });
@@ -836,6 +896,10 @@ enum S {
     Block(Vec<S>),
     Switch(E, Vec<(Option<E>, Vec<S>)>),
     Break,
+    /// `try { … } catch (e) { … }`: the block runs here; whatever would throw
+    /// falls back to JavaScript, which runs the handler.
+    Try(Vec<S>, Vec<S>),
+    Throw,
 }
 
 #[derive(Clone, Debug)]
@@ -1008,6 +1072,42 @@ impl Parser<'_> {
                 Vec::new()
             };
             return Some(S::If(cond, then, other));
+        }
+        if self.keyword("try") {
+            self.i += 1;
+            self.expect("{")?;
+            let body = self.block()?;
+            // `finally` runs in JavaScript.
+            if !self.keyword("catch") {
+                return None;
+            }
+            self.i += 1;
+            if self.eat("(") {
+                let Some(Tok::Ident(w)) = self.peek() else {
+                    return None;
+                };
+                if is_keyword(w) {
+                    return None;
+                }
+                self.i += 1;
+                self.expect(")")?;
+            }
+            self.expect("{")?;
+            let handler = self.block()?;
+            if self.keyword("finally") {
+                return None;
+            }
+            return Some(S::Try(body, handler));
+        }
+        if self.keyword("throw") {
+            self.i += 1;
+            // A line break after `throw` is a syntax error: JavaScript reports it.
+            if self.t.get(self.i).is_none_or(|t| t.nl) {
+                return None;
+            }
+            self.expr()?;
+            self.end()?;
+            return Some(S::Throw);
         }
         if let Some(Tok::Ident(w)) = self.peek()
             && is_keyword(w)
@@ -1331,7 +1431,9 @@ impl Resolver {
                     body.iter().for_each(|s| self.declare(s));
                 }
             }
-            S::Break => {}
+            // The handler's `var`s are the function's too.
+            S::Try(body, handler) => body.iter().chain(handler).for_each(|s| self.declare(s)),
+            S::Break | S::Throw => {}
         }
     }
 
@@ -1434,6 +1536,8 @@ impl Resolver {
             S::Expr(e) => Stmt::Expr(self.expr(e)?),
             S::If(c, a, b) => Stmt::If(self.expr(c)?, self.stmts(a)?, self.stmts(b)?),
             S::Block(b) => Stmt::Block(self.scoped(b)?),
+            S::Try(body, _) => Stmt::Block(self.scoped(body)?),
+            S::Throw => Stmt::Throw,
             S::Switch(d, cases) => Stmt::Switch(
                 self.expr(d)?,
                 cases
@@ -1515,6 +1619,9 @@ impl Resolver {
                         } else if name == "content" {
                             self.reads_others = true;
                             Expr::Method(Box::new(Expr::ThisLayer), Method::Content, args)
+                        } else if name == "sourceRectAtTime" {
+                            self.reads_others = true;
+                            Expr::Method(Box::new(Expr::ThisLayer), Method::SourceRect, args)
                         } else if let Some((_, k)) = XFORMS.iter().find(|(n, _)| *n == name) {
                             self.reads_others = true;
                             Expr::Method(Box::new(Expr::ThisLayer), Method::Xform(*k), args)
@@ -1527,6 +1634,13 @@ impl Resolver {
                     {
                         Expr::Call(Fun::Math(math_fn(&name)?), args)
                     }
+                    E::Member(obj, name)
+                        if name == "fromCharCode"
+                            && matches!(&*obj, E::Ident(o) if o == "String")
+                            && !self.local("String") =>
+                    {
+                        Expr::Call(Fun::FromCharCode, args)
+                    }
                     E::Member(obj, name) => {
                         let method = match name.as_str() {
                             "effect" => Method::Effect,
@@ -1537,6 +1651,7 @@ impl Resolver {
                             "wiggle" => Method::Wiggle,
                             "animator" => Method::Animator,
                             "selector" => Method::Selector,
+                            "sourceRectAtTime" => Method::SourceRect,
                             n => match str_fn(n) {
                                 Some(f) => Method::Str(f),
                                 None => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
@@ -1622,6 +1737,8 @@ fn member(name: &str) -> Option<Member> {
         "property" => Member::Property,
         "advanced" => Member::Advanced,
         "propertyIndex" => Member::PropertyIndex,
+        "top" => Member::Top,
+        "left" => Member::Left,
         _ => Member::Named(named(name)?),
     })
 }
@@ -1748,6 +1865,7 @@ impl Run<'_> {
                     }
                 }
                 Stmt::Break => return Some(true),
+                Stmt::Throw => return None,
             }
         }
         Some(false)
@@ -1962,7 +2080,17 @@ impl Run<'_> {
             Expr::TextIndex => V::N(env.selector()?.0),
             Expr::TextTotal => V::N(env.selector()?.1),
             Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
-            Expr::Arr(items) => V::A(self.nums(items)?),
+            // An array keeps its booleans as booleans in JavaScript (they
+            // print as `true`), which a number array cannot.
+            Expr::Arr(items) => V::A(
+                items
+                    .iter()
+                    .map(|a| match self.eval(a).and_then(|v| self.val(v))? {
+                        V::N(n) => Some(n),
+                        _ => None,
+                    })
+                    .collect::<Option<_>>()?,
+            ),
             Expr::Neg(a) => {
                 let v = self.eval(a)?;
                 match self.operand(v)? {
@@ -2006,14 +2134,18 @@ impl Run<'_> {
             Expr::Index(a, i) => {
                 let a = self.eval(a)?;
                 let i = self.eval(i)?;
-                let (V::A(a), V::N(i)) = (self.val(a)?, i) else {
+                let (a, V::N(i)) = (self.val(a)?, i) else {
                     return None;
                 };
                 // Out of range: `undefined`, which JS reports.
                 if i < 0.0 || i.fract() != 0.0 {
                     return None;
                 }
-                V::N(*a.get(i as usize)?)
+                match a {
+                    V::A(a) => V::N(*a.get(i as usize)?),
+                    V::Strings(a) => V::S(a.get(i as usize)?.clone()),
+                    _ => return None,
+                }
             }
             Expr::Member(obj, m) => {
                 let obj = self.eval(obj)?;
@@ -2050,6 +2182,21 @@ impl Run<'_> {
                         let item =
                             env.content(c, l, Some(&parent.path), self.which(args)?.as_ref())?;
                         V::Shape(c, l, Arc::new(item))
+                    }
+                    (Method::SourceRect, V::Layer(c, l)) => {
+                        // Measured each time (text and shapes may change).
+                        self.unsteady();
+                        let mut vals = self.operands(args)?.into_iter();
+                        let t = match vals.next() {
+                            Some(V::N(t)) => t,
+                            None | Some(V::Undef) => env.now(),
+                            Some(_) => return None,
+                        };
+                        let extents = vals.next().is_some_and(|v| truthy(&v));
+                        if vals.next().is_some() {
+                            return None;
+                        }
+                        V::Rect(env.source_rect(c, l, t, extents)?)
                     }
                     (Method::Xform(kind), V::Layer(c, l)) => {
                         self.unsteady();
@@ -2211,6 +2358,14 @@ impl Run<'_> {
                     let x = self.eval(x)?;
                     V::S(Arc::from(js_string(&self.val(x)?)?))
                 }
+                Fun::FromCharCode => {
+                    let units = self
+                        .nums(args)?
+                        .iter()
+                        .map(|&x| to_uint32(x) as u16)
+                        .collect::<Vec<_>>();
+                    V::S(from_units(&units)?)
+                }
                 Fun::Noise => {
                     let [x] = &args[..] else {
                         return None;
@@ -2251,6 +2406,10 @@ impl Run<'_> {
     fn member(&self, obj: V, m: Member) -> Option<V> {
         let env = self.env;
         Some(match (obj, m) {
+            (V::Rect(r), Member::Left) => V::N(r[0]),
+            (V::Rect(r), Member::Top) => V::N(r[1]),
+            (V::Rect(r), Member::Width) => V::N(r[2]),
+            (V::Rect(r), Member::Height) => V::N(r[3]),
             (V::Layer(c, l) | V::Transform(c, l), Member::Named(name)) => V::Prop(PropRef {
                 comp: c,
                 layer: l,
@@ -2332,10 +2491,11 @@ impl Run<'_> {
                 prim: None,
                 attr: Attr::Static("text:source"),
             }),
-            (v @ (V::S(_) | V::A(_) | V::Prop(_) | V::Own), Member::Length) => {
+            (v @ (V::S(_) | V::A(_) | V::Strings(_) | V::Prop(_) | V::Own), Member::Length) => {
                 match self.val(v)? {
                     V::S(s) => V::N(s.encode_utf16().count() as f64),
                     V::A(a) => V::N(a.len() as f64),
+                    V::Strings(a) => V::N(a.len() as f64),
                     // A property's `length` is 1 unless its value is a vector.
                     V::N(_) | V::B(_) => V::N(1.0),
                     _ => return None,
@@ -2669,6 +2829,34 @@ fn from_units(u: &[u16]) -> Option<Arc<str>> {
     String::from_utf16(u).ok().map(Arc::from)
 }
 
+/// JavaScript's white space and line terminators (`trim`): not quite
+/// Unicode's (U+FEFF is one, U+0085 is not).
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\u{b}'
+            | '\u{c}'
+            | ' '
+            | '\u{a0}'
+            | '\u{feff}'
+            | '\n'
+            | '\r'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
+}
+
+/// JavaScript's `ToUint32`.
+fn to_uint32(x: f64) -> u32 {
+    if x.is_finite() {
+        x.trunc().rem_euclid(4_294_967_296.0) as u32
+    } else {
+        0
+    }
+}
+
 /// JavaScript's `ToIntegerOrInfinity` of an argument (`undefined` is 0).
 fn int_arg(args: &[V], i: usize, default: f64) -> Option<f64> {
     match args.get(i) {
@@ -2678,6 +2866,10 @@ fn int_arg(args: &[V], i: usize, default: f64) -> Option<f64> {
         Some(_) => None,
     }
 }
+
+/// The longest string `padStart`/`repeat` build here (in UTF-16 units or
+/// bytes).
+const BUILT_MAX: f64 = (1 << 24) as f64;
 
 /// A number's or string's method.
 fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
@@ -2723,6 +2915,152 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             let n = int_arg(args, 1, f64::INFINITY)?.max(0.0);
             let b = (a as f64 + n).min(u.len() as f64) as usize;
             V::S(from_units(&u[a..b.max(a)])?)
+        }
+        (StrFn::Trim, V::S(s)) if args.is_empty() => V::S(Arc::from(s.trim_matches(js_space))),
+        (StrFn::LastIndexOf, V::S(s)) => {
+            let V::S(needle) = args.first()? else {
+                return None;
+            };
+            // From the end unless a number says where (NaN: the end too).
+            let from = match args.get(1) {
+                None | Some(V::Undef) => f64::INFINITY,
+                Some(V::N(x)) if x.is_nan() => f64::INFINITY,
+                Some(V::N(x)) => x.trunc(),
+                Some(_) => return None,
+            };
+            let (u, n) = (units(&s), units(needle));
+            let start = from.max(0.0).min(u.len() as f64) as usize;
+            let found = (0..=start.min(u.len().saturating_sub(n.len())))
+                .rev()
+                .find(|&i| i + n.len() <= u.len() && u[i..i + n.len()] == n[..]);
+            V::N(found.map_or(-1.0, |i| i as f64))
+        }
+        (StrFn::Replace, V::S(s)) => {
+            let [V::S(pattern), V::S(with)] = args else {
+                return None;
+            };
+            if with.contains('$') {
+                return None;
+            }
+            let (u, p) = (units(&s), units(pattern));
+            match (0..=u.len().saturating_sub(p.len())).find(|&i| u[i..].starts_with(&p)) {
+                Some(i) => {
+                    let mut out = u[..i].to_vec();
+                    out.extend(with.encode_utf16());
+                    out.extend_from_slice(&u[i + p.len()..]);
+                    V::S(from_units(&out)?)
+                }
+                _ => V::S(s),
+            }
+        }
+        (StrFn::Split, V::S(s)) => {
+            let limit = match args.get(1) {
+                None | Some(V::Undef) => usize::MAX,
+                Some(V::N(x)) => to_uint32(*x) as usize,
+                Some(_) => return None,
+            };
+            let u = units(&s);
+            let parts: Vec<Arc<str>> = match args.first() {
+                None | Some(V::Undef) => vec![s.clone()],
+                Some(V::S(sep)) if sep.is_empty() => u
+                    .iter()
+                    .map(|c| from_units(std::slice::from_ref(c)))
+                    .collect::<Option<_>>()?,
+                Some(V::S(sep)) => {
+                    let sep = units(sep);
+                    let (mut out, mut start, mut i) = (Vec::new(), 0, 0);
+                    while i + sep.len() <= u.len() {
+                        if u[i..].starts_with(&sep) {
+                            out.push(from_units(&u[start..i])?);
+                            i += sep.len();
+                            start = i;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    out.push(from_units(&u[start..])?);
+                    out
+                }
+                Some(_) => return None,
+            };
+            V::Strings(parts.into_iter().take(limit).collect())
+        }
+        (StrFn::Join, v @ (V::Strings(_) | V::A(_))) => {
+            let sep: Arc<str> = match args.first() {
+                None | Some(V::Undef) => Arc::from(","),
+                Some(V::S(sep)) => sep.clone(),
+                Some(_) => return None,
+            };
+            let items: Vec<String> = match v {
+                V::Strings(a) => a.iter().map(|s| s.to_string()).collect(),
+                V::A(a) => a.iter().map(|x| number_to_string(*x)).collect(),
+                _ => return None,
+            };
+            V::S(Arc::from(items.join(&sep)))
+        }
+        (StrFn::Includes | StrFn::StartsWith | StrFn::EndsWith, V::S(s)) => {
+            let V::S(needle) = args.first()? else {
+                return None;
+            };
+            let (u, n) = (units(&s), units(needle));
+            V::B(match f {
+                StrFn::Includes => {
+                    let from = clamp(int_arg(args, 1, 0.0)?, u.len());
+                    (from..=u.len()).any(|i| u[i..].starts_with(&n))
+                }
+                StrFn::StartsWith => u[clamp(int_arg(args, 1, 0.0)?, u.len())..].starts_with(&n),
+                _ => u[..clamp(int_arg(args, 1, u.len() as f64)?, u.len())].ends_with(&n),
+            })
+        }
+        (StrFn::PadStart | StrFn::PadEnd, V::S(s)) => {
+            let u = units(&s);
+            let target = int_arg(args, 0, 0.0)?;
+            let fill = match args.get(1) {
+                None | Some(V::Undef) => vec![u16::from(b' ')],
+                Some(V::S(fill)) => units(fill),
+                Some(_) => return None,
+            };
+            if target <= u.len() as f64 || fill.is_empty() {
+                return Some(V::S(s));
+            }
+            // Past this JavaScript's string limit decides.
+            if target > BUILT_MAX {
+                return None;
+            }
+            let pad: Vec<u16> = fill
+                .into_iter()
+                .cycle()
+                .take(target as usize - u.len())
+                .collect();
+            V::S(from_units(&if f == StrFn::PadStart {
+                [pad, u].concat()
+            } else {
+                [u, pad].concat()
+            })?)
+        }
+        (StrFn::Repeat, V::S(s)) => {
+            let n = int_arg(args, 0, 0.0)?;
+            // A negative or infinite count is JavaScript's RangeError.
+            if n < 0.0 || s.len() as f64 * n > BUILT_MAX || n.is_infinite() {
+                return None;
+            }
+            V::S(Arc::from(s.repeat(n as usize)))
+        }
+        (StrFn::CharCodeAt, V::S(s)) => {
+            let u = units(&s);
+            let i = int_arg(args, 0, 0.0)?;
+            V::N(if i < 0.0 || i >= u.len() as f64 {
+                f64::NAN
+            } else {
+                f64::from(u[i as usize])
+            })
+        }
+        (StrFn::Concat, V::S(s)) => {
+            let mut out = s.to_string();
+            for a in args {
+                out.push_str(&js_string(a)?);
+            }
+            V::S(Arc::from(out))
         }
         (StrFn::IndexOf, V::S(s)) => {
             let V::S(needle) = args.first()? else {
