@@ -26,7 +26,12 @@ pub(super) struct Banner {
     closed: Option<Vec<AttrError>>,
 }
 
-/// AE's sentence for an error: property, layer and comp, then the message.
+/// AE's line for an error: property, layer and comp, the message and how AE
+/// words the consequence. AE 26 keeps evaluating the expression (the frame
+/// gets the value without it) yet says it was disabled: a name that does not
+/// resolve reads "Expression disabled. Error at line … <message>. A property
+/// expression referencing it was disabled.", any other error "Error at line …
+/// Error: <message>, an expression was disabled as a result of an error.".
 pub(crate) fn describe(stage: &Stage, e: &AttrError) -> String {
     let layer = query::owning_layer(stage, &e.prim);
     let comp = layer.as_ref().and_then(|l| query::owning_comp(stage, l));
@@ -44,14 +49,21 @@ pub(crate) fn describe(stage: &Stage, e: &AttrError) -> String {
         p.map(|p| query::display_name_of(stage, p))
             .unwrap_or_default()
     };
-    // AE 26: "Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’."
-    let head = match e.line {
-        Some(line) => tr(
+    let body = e.message.strip_prefix("Error: ").unwrap_or(&e.message);
+    let reference = REFERENCES.iter().any(|t| arguments(t, body).is_some());
+    let head = match (e.line, reference) {
+        (Some(line), false) => tr(
             "Error at line {line} in property \u{2018}{prop}\u{2019} of layer {index} (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp}\u{2019}.",
         )
         .replace("{line}", &line.to_string()),
-        None => tr("Error in property '{prop}' of layer {index} ('{layer}') in comp '{comp}'.")
-            .to_owned(),
+        (Some(line), true) => tr(
+            "Expression disabled. Error at line {line} in property \u{2018}{prop}\u{2019} of layer {index} (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp}\u{2019}.",
+        )
+        .replace("{line}", &line.to_string()),
+        (None, _) => {
+            tr("Error in property '{prop}' of layer {index} ('{layer}') in comp '{comp}'.")
+                .to_owned()
+        }
     };
     let head = head
         .replace(
@@ -61,18 +73,34 @@ pub(crate) fn describe(stage: &Stage, e: &AttrError) -> String {
         .replace("{index}", &index.to_string())
         .replace("{layer}", &name(layer.as_ref()))
         .replace("{comp}", &name(comp.as_ref()));
-    format!("{head}\n{}", message(&e.message))
+    if reference {
+        format!(
+            "{head} {}{}",
+            message(body),
+            tr(". A property expression referencing it was disabled.")
+        )
+    } else {
+        format!(
+            "{head} {}{}",
+            message(&e.message),
+            tr(", an expression was disabled as a result of an error.")
+        )
+    }
 }
 
 /// AE's expression error messages, `{a}` `{b}` `{c}` standing for the names and
 /// numbers in them. The evaluation writes them in English; AE shows them in
-/// its UI language (the translations are in `zh.rs`).
-pub(crate) const MESSAGES: &[&str] = &[
+/// its UI language (the translations are in `zh.rs`). These are the names that
+/// do not resolve; [`MESSAGES`] has the rest.
+pub(crate) const REFERENCES: &[&str] = &[
     "layer named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped",
     "comp named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
     "effect named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
     "mask named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
     "property or method named \u{2018}{a}\u{2019} in Class \u{2018}{b}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
+];
+
+pub(crate) const MESSAGES: &[&str] = &[
     "layer index {a} out of range",
     "effect() index out of range",
     "index out of range",
@@ -104,8 +132,9 @@ pub(crate) const MESSAGES: &[&str] = &[
 /// An evaluation message in the UI language ("Error: " stays, as in AE).
 pub(crate) fn message(text: &str) -> String {
     let (prefix, body) = text.split_at(if text.starts_with("Error: ") { 7 } else { 0 });
-    MESSAGES
+    REFERENCES
         .iter()
+        .chain(MESSAGES)
         .find_map(|template| {
             let args = arguments(template, body)?;
             let translated = args
@@ -158,11 +187,9 @@ impl Banner {
         self.closed = None;
         self.index = self.index.min(errors.len() - 1);
         let text = describe(cx.stage, &errors[self.index]);
-        let lines = if self.expanded {
-            1 + text.lines().count()
-        } else {
-            1
-        };
+        // Collapsed AE shows the count only; expanded, the error on one line
+        // cut at the panel's edge.
+        let lines = if self.expanded { 2 } else { 1 };
         let rect = Rect::from_min_max(
             pos2(area.left(), area.bottom() - ROW * lines as f32),
             area.max,
@@ -202,11 +229,11 @@ impl Banner {
             if self.expanded {
                 format!("{count}\n{text}")
             } else {
-                format!("{count}  {}", text.replace('\n', "  "))
+                count.clone()
             },
             theme::body(),
             INK,
-            (right - x).max(0.0),
+            f32::INFINITY,
         );
         let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(right, rect.bottom()));
         ui.painter()
@@ -230,11 +257,11 @@ impl Banner {
 
 #[cfg(test)]
 mod tests {
-    use super::{MESSAGES, arguments};
+    use super::{MESSAGES, REFERENCES, arguments};
 
     #[test]
     fn ae_messages_have_chinese_with_the_same_arguments() {
-        for en in MESSAGES {
+        for en in REFERENCES.iter().chain(MESSAGES) {
             let (_, zh) = crate::viewer::ZH.iter().find(|(k, _)| k == en).unwrap();
             for key in ["{a}", "{b}", "{c}"] {
                 assert_eq!(en.contains(key), zh.contains(key), "{en}");
@@ -242,11 +269,11 @@ mod tests {
         }
         assert_eq!(
             arguments(
-                MESSAGES[17],
+                MESSAGES[12],
                 "\"Cycle\" is not a legal value for argument 1 to loopOut"
             ),
             Some(vec![("{a}", "\"Cycle\""), ("{b}", "1"), ("{c}", "loopOut")])
         );
-        assert_eq!(arguments(MESSAGES[17], "Bad argument"), None);
+        assert_eq!(arguments(MESSAGES[12], "Bad argument"), None);
     }
 }

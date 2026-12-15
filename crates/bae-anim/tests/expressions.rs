@@ -455,7 +455,8 @@ fn seed_random_restarts_the_property_stream() {
 
 #[test]
 fn random_pads_vector_ranges_and_consumes_one_draw_per_component() {
-    let src = "seedRandom(0,true);var v=random([1],[1,8]);seedRandom(0,true);random();var y=random(8); (v[0]===1 && v[1]===y) ? 1 : 0";
+    // AE: each component is max − u × (max − min).
+    let src = "seedRandom(0,true);var v=random([1],[1,8]);seedRandom(0,true);random();var y=random(8); (v[0]===1 && v[1]===8-y) ? 1 : 0";
     assert_eq!(rotation_expression(src, 0.0), 1.0);
 }
 
@@ -466,9 +467,10 @@ fn uniform_draws_follow_the_measured_ae26_recurrence() {
 }
 
 #[test]
-fn gauss_random_has_the_documented_tails() {
+fn gauss_random_has_ae_s_tails() {
+    // AE 26: about 5% outside 0–1 (its documentation says 10%).
     let src = "var tails=0; for(var i=0;i<2048;i++){var v=gaussRandom([4],[4,1]); if(v[0]!==4) throw Error('range'); if(v[1]<0 || v[1]>1) tails++;} tails/2048";
-    assert!((0.07..0.14).contains(&rotation_expression(src, 0.0)));
+    assert!((0.03..0.07).contains(&rotation_expression(src, 0.0)));
 }
 
 #[test]

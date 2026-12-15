@@ -11,6 +11,7 @@
 //!   calling back into JavaScript.
 
 pub(crate) mod fast;
+mod noise;
 mod path;
 pub(crate) mod rewrite;
 
@@ -1338,7 +1339,6 @@ fn split_line(message: String) -> (String, Option<u32>) {
         return (message, None);
     };
     match line.parse() {
-        // AE's arithmetic errors have no name.
         Ok(n) if name.is_empty() => (text.to_owned(), Some(n)),
         Ok(n) if !name.contains(' ') => (format!("{name}: {text}"), Some(n)),
         _ => (message, None),
@@ -1357,7 +1357,8 @@ fn describe(e: CaughtError<'_>) -> String {
                     .collect();
                 digits.parse::<usize>().ok()
             });
-            let name = if ex.get::<_, bool>("__ae").unwrap_or(false) {
+            // An error of AE's array operators shows without its name.
+            let name = if ex.get::<_, bool>("__bare").unwrap_or(false) {
                 String::new()
             } else {
                 ex.get::<_, String>("name")
@@ -1369,12 +1370,11 @@ fn describe(e: CaughtError<'_>) -> String {
                 None => format!("{name}: {msg}"),
             }
         }
-        CaughtError::Value(v) => format!(
-            "Error: {}",
-            v.as_string()
-                .and_then(|s| s.to_string().ok())
-                .unwrap_or_else(|| format!("{v:?}"))
-        ),
+        // AE 26 shows `throw "plain"` as "plain".
+        CaughtError::Value(v) => v
+            .as_string()
+            .and_then(|s| s.to_string().ok())
+            .unwrap_or_else(|| format!("{v:?}")),
         CaughtError::Error(e) => e.to_string(),
     }
 }
@@ -2611,6 +2611,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 Ok(Some(o))
             },
         )?,
+    )?;
+
+    h.set(
+        "noise",
+        Function::new(ctx.clone(), |v: Vec<f64>| noise::noise(&v))?,
     )?;
 
     h.set(

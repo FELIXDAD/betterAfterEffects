@@ -4040,11 +4040,15 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
     assert!(
         text.starts_with(&format!(
             "Error at line 1 in property \u{2018}Rotation\u{2019} of layer {index} \
-             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}.\n"
+             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}. "
         )),
         "{text}"
     );
     assert!(text.contains("nope"), "{text}");
+    assert!(
+        text.ends_with(", an expression was disabled as a result of an error."),
+        "{text}"
+    );
     // The timeline draws the row with its warning (no invocations).
     h.session()
         .lock()
