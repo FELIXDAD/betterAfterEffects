@@ -43,6 +43,11 @@ pub struct HistoryLog {
 struct Inner {
     entries: VecDeque<HistoryEntry>,
     next_label: Option<String>,
+    /// The undo group of the next event and whether it takes the group back
+    /// ([`HistoryLog::group_next`], [`HistoryLog::revert_next`]).
+    next_group: Option<(u64, bool)>,
+    /// The undo group of the newest entry.
+    last_group: Option<u64>,
     seq: u64,
 }
 
@@ -71,12 +76,48 @@ impl HistoryLog {
         self.lock().next_label = Some(label.into());
     }
 
+    /// The next event is a step of undo group `group` (a dialog's live
+    /// preview): it replaces the newest entry when that is of the same group,
+    /// so the dialog shows as one entry however often it applied.
+    pub fn group_next(&self, group: u64) {
+        self.lock().next_group = Some((group, false));
+    }
+
+    /// The next event takes back undo group `group` (a cancelled preview): it
+    /// removes the group's entry instead of adding an Undo.
+    pub fn revert_next(&self, group: u64) {
+        self.lock().next_group = Some((group, true));
+    }
+
     /// Record a stage event (call from `Stage::subscribe`). Empty events and layer
     /// stack changes without changes are skipped.
     pub fn record(&self, event: &StageEvent) {
         let mut inner = self.lock();
         let label = inner.next_label.take();
+        let group = inner.next_group.take();
         if event.is_empty() {
+            return;
+        }
+        let same = group.is_some_and(|(g, _)| inner.last_group == Some(g));
+        if same {
+            inner.seq += 1;
+            let seq = inner.seq;
+            match group {
+                Some((_, true)) => {
+                    inner.entries.pop_back();
+                    inner.last_group = None;
+                }
+                _ => {
+                    if let Some(last) = inner.entries.back_mut() {
+                        last.seq = seq;
+                        last.changes = event.changes.len();
+                        last.time = SystemTime::now();
+                        if let Some(label) = label {
+                            last.label = label;
+                        }
+                    }
+                }
+            }
             return;
         }
         let label = label.unwrap_or_else(|| describe(event));
@@ -90,6 +131,7 @@ impl HistoryLog {
             time: SystemTime::now(),
         };
         inner.entries.push_back(entry);
+        inner.last_group = group.filter(|(_, revert)| !revert).map(|(g, _)| g);
         while inner.entries.len() > Self::CAPACITY {
             inner.entries.pop_front();
         }
@@ -119,6 +161,8 @@ impl HistoryLog {
         let mut inner = self.lock();
         inner.entries.clear();
         inner.next_label = None;
+        inner.next_group = None;
+        inner.last_group = None;
         inner.seq += 1;
     }
 }
@@ -307,5 +351,38 @@ mod tests {
         assert!(log.last_seq() > seq);
         stage.undo(&agent);
         assert_ne!(log.entries()[0].label, "dangling");
+    }
+
+    /// A dialog's live preview is one entry however often it applied, and
+    /// none once cancelled.
+    #[test]
+    fn a_preview_group_is_one_entry() {
+        let log = std::sync::Arc::new(HistoryLog::new());
+        let mut stage = Stage::new();
+        {
+            let log = log.clone();
+            stage.subscribe(move |e| log.record(e));
+        }
+        let registry = CommandRegistry::with_builtins();
+        let me = AuthorId::new("user:me").unwrap();
+        let group = bae_model::UndoGroup::new();
+        let id = serde_json::to_value(group).unwrap().as_u64().unwrap();
+        let mut create = |path: &str| {
+            log.label_next("Camera Settings");
+            log.group_next(id);
+            let mut params = serde_json::json!({ "path": path, "prim_type": "Comp" });
+            params[bae_model::UNDO_GROUP] = serde_json::json!(group);
+            registry
+                .execute(&mut stage, &me, "prim.create", params)
+                .unwrap();
+        };
+        create("/A");
+        create("/B");
+        assert_eq!(log.len(), 1);
+        assert_eq!(log.entries()[0].label, "Camera Settings");
+        log.revert_next(id);
+        stage.revert_group(&me, group).unwrap();
+        assert!(log.is_empty(), "{:?}", log.entries());
+        assert!(!stage.can_redo(&me));
     }
 }

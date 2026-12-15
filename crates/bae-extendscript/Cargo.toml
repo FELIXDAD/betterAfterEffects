@@ -10,6 +10,15 @@ publish.workspace = true
 
 # No GPU, window or platform UI dependencies: scripts also run headless.
 [dependencies]
+# libregexp (regular expressions), already linked for expressions.
+rquickjs-sys.workspace = true
+
+# The local time zone (Date).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Time"] }
 
 [lints]
 workspace = true

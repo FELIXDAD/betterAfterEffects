@@ -29,12 +29,6 @@ pub enum AuditOutcome {
     },
 }
 
-impl AuditOutcome {
-    pub fn is_ok(&self) -> bool {
-        matches!(self, AuditOutcome::Ok)
-    }
-}
-
 /// One tool call.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AuditEntry {
@@ -151,11 +145,6 @@ impl AuditLog {
         }
         inner.entries.push_back(entry.clone());
         entry
-    }
-
-    /// Entries in order, oldest first.
-    pub fn entries(&self) -> Vec<AuditEntry> {
-        self.inner.lock().entries.iter().cloned().collect()
     }
 
     /// Entries with `seq > after` (for incremental polling by the UI).

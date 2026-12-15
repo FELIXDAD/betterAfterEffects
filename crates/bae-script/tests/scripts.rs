@@ -116,8 +116,9 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
         0
     "#);
     let out = fx.ok(r#"
-        var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -244,6 +245,190 @@ fn keyframes_and_values() {
     assert_eq!(keys, vec![SEC, 2 * SEC]);
 }
 
+/// AE's keyframe options (continuous, auto-Bezier, roving, spatial tangents,
+/// labels), value types, interpolation validity and separated dimensions.
+#[test]
+fn keyframe_options_value_types_and_separated_dimensions() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var comp = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = comp.layers.addSolid([1, 1, 1], "S", 100, 100, 1);
+        var p = s.position, o = s.opacity, kit = KeyframeInterpolationType;
+        p.setValueAtTime(0, [0, 0]); p.setValueAtTime(1, [100, 50]); p.setValueAtTime(2, [10, 10]);
+        o.setValueAtTime(0, 0); o.setValueAtTime(1, 100);
+        p.setTemporalContinuousAtKey(2, true);
+        p.setSpatialAutoBezierAtKey(2, true);
+        p.setRovingAtKey(2, true);
+        p.setSpatialTangentsAtKey(1, [1, 2], [3, 4]);
+        p.setLabelAtKey(1, 5);
+        var separated = p.dimensionsSeparated;
+        p.dimensionsSeparated = true;
+        [p.keyTemporalContinuous(2), p.keySpatialAutoBezier(2), p.keyRoving(2),
+         p.keyTemporalAutoBezier(2), p.keyInSpatialTangent(1).slice(0, 2),
+         p.keyOutSpatialTangent(1).slice(0, 2), p.keyLabel(1),
+         p.isSpatial, o.isSpatial,
+         o.propertyValueType === PropertyValueType.OneD,
+         o.isInterpolationTypeValid(kit.BEZIER), o.isInterpolationTypeValid(kit.HOLD),
+         separated, s.position.dimensionsSeparated]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true,
+            true,
+            true,
+            false,
+            [1, 2],
+            [3, 4],
+            5,
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true
+        ]))
+    );
+}
+
+/// AE's property trees for shape contents and text animators, added and
+/// edited through `addProperty`, with AE's values (menu numbers); items and
+/// layers are the same objects each time.
+#[test]
+fn shape_contents_text_animators_and_object_identity() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var grp = root.addProperty("ADBE Vector Group");
+        var contents = grp.property("ADBE Vectors Group");
+        var rect = contents.addProperty("ADBE Vector Shape - Rect");
+        rect.property("ADBE Vector Rect Size").setValue([200, 100]);
+        var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+        fill.property("ADBE Vector Fill Color").setValue([0, 1, 0, 1]);
+        var trim = contents.addProperty("ADBE Vector Filter - Trim");
+        trim.property("ADBE Vector Trim End").setValue(50);
+        trim.property("ADBE Vector Trim Type").setValue(2);
+        var t = c.layers.addText("Hello");
+        var anims = t.property("ADBE Text Properties").property("ADBE Text Animators");
+        var an = anims.addProperty("ADBE Text Animator");
+        var none = an.property("ADBE Text Selectors").numProperties;
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var op = an.property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+        op.setValue(0);
+        sel.property("ADBE Text Percent End").setValue(50);
+        [root.numProperties, contents.numProperties, rect.property("Size").value,
+         fill.property("Color").value, trim.property("End").value, trim.property("ADBE Vector Trim Type").value,
+         grp.property("ADBE Vector Transform Group").property("ADBE Vector Position").value,
+         anims.numProperties, none, an.property("ADBE Text Selectors").numProperties,
+         an.property("ADBE Text Animator Properties").numProperties, op.value,
+         sel.property("ADBE Text Percent End").value,
+         c.layer(1) === c.layer(1), c.layer(1).containingComp === c, app.project.item(1) === c]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            1,
+            3,
+            [200, 100],
+            [0, 1, 0, 1],
+            50,
+            2,
+            [0, 0],
+            1,
+            0,
+            1,
+            1,
+            0,
+            50,
+            true,
+            true,
+            true
+        ]))
+    );
+}
+
+/// CompItem.duplicate, moving items with `parentFolder`, `layer.stretch`,
+/// sourcePointToComp / compPointToSource, `app.effects` and AE's text enums.
+#[test]
+fn duplicate_move_stretch_points_and_effects() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Main 1", 400, 300, 1, 5, 25);
+        var n = c.layers.addNull();
+        n.position.setValue([100, 50]);
+        var copy = c.duplicate();
+        var f = app.project.items.addFolder("Kept");
+        copy.parentFolder = f;
+        n.stretch = 200;
+        [copy.name, copy.numLayers, copy.parentFolder === f, n.stretch,
+         n.sourcePointToComp([0, 0]), n.compPointToSource([100, 50]),
+         ParagraphDirection.DIRECTION_RIGHT_TO_LEFT, app.effects.length, app.effects[0].matchName]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "Main 2",
+            1,
+            true,
+            200,
+            [100, 50],
+            [0, 0],
+            10213,
+            1,
+            "ADBE Gaussian Blur 2"
+        ]))
+    );
+}
+
+/// `setPropertyParameters` stores a Dropdown Menu Control's own items on the
+/// effect (`menu_items`, a JSON list), as AE keeps them per instance.
+/// AE's Dropdown Menu Control, registered on `fx`.
+fn register_dropdown(fx: &Fx) {
+    let dropdown = EffectDef {
+        match_name: "ADBE Dropdown Control".into(),
+        name: "Dropdown Menu Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Menu".into(),
+            match_name: None,
+            kind: bae_model::ParamKind::Popup {
+                options: vec!["Item 1".into(), "Item 2".into()],
+            },
+            default: Some(Value::Int(1)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Dropdown%20Control", dropdown)
+        .unwrap();
+}
+
+#[test]
+fn dropdown_menu_items_are_set_per_effect() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
+    fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
+    let view = fx.stage.prim(&effect).unwrap();
+    assert_eq!(
+        query::static_value(&view, "menu_items"),
+        Some(Value::String(r#"["Fast","Slow","(-","Off"]"#.into()))
+    );
+}
+
 #[test]
 fn errors_keep_earlier_changes_and_report_the_line() {
     let mut fx = Fx::new();
@@ -288,7 +473,7 @@ fn active_comp_selection_alerts_and_commands() {
         for (var i = 0; i < sel.length; i++) sel[i].name = "Picked " + (i + 1);
         $.writeln("renamed " + sel.length);
         alert("done");
-        bae.commands.invoke("comp.set_settings", { comp: comp.id, width: 1280 });
+        bae.commands.invoke("comp.set_settings", { comp: comp.primPath, width: 1280 });
         var classes = [app instanceof Application, app.project instanceof Project,
             comp instanceof AVItem, comp.layers[2] instanceof ShapeLayer,
             app.project.renderQueue instanceof RenderQueue];
@@ -363,13 +548,13 @@ fn playheads_sample_expressions_and_expose_property_and_blend_enums() {
 fn logs_and_alerts_share_entry_and_utf8_byte_limits() {
     let mut fx = Fx::new();
     let r = fx.script(
-        "for (let i=0;i<200;i++){alert('x');console.log('y')}",
+        "for (var i=0;i<200;i++){alert('x');console.log('y')}",
         json!({}),
     );
     assert_eq!(r.error, None);
     assert_eq!((r.alerts.len(), r.log.len()), (128, 128));
     let r = fx.script(
-        "console.log('x'); alert('é'.repeat(40000)); console.log('z')",
+        "console.log('x'); alert(new Array(40001).join('é')); console.log('z')",
         json!({}),
     );
     assert_eq!(r.error, None);
@@ -548,8 +733,9 @@ fn effect_loops_read_each_snapshot_once() {
         var s = c.layers.addSolid([1, 0, 0], "S", 64, 64, 1);
         s.property("Effects").addProperty("Gaussian Blur");
         s.property("Effects").addProperty("Gaussian Blur");
-        var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -620,9 +806,356 @@ fn sessions_keep_their_globals_between_runs() {
     let r = fx.script("nosuch()", json!({ "session": "main" }));
     assert!(r.error.is_some());
     assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(5)));
+    // The caller sets the run's time limit (CEP's evalScript: none to speak
+    // of); a run past it stops.
+    let started = std::time::Instant::now();
+    let r = fx.script(
+        "var t = Date.now(); while (Date.now() - t < 5000) {} 1",
+        json!({ "session": "limited", "time_limit": 0.2 }),
+    );
+    assert!(
+        r.error.is_some() && started.elapsed().as_secs_f64() < 4.0,
+        "{:?}",
+        r.error
+    );
     assert_eq!(
         bae_script::target_engine("#target aftereffects\n#targetengine \"myPanel\";\nfoo()"),
         Some("myPanel".to_owned())
     );
     assert_eq!(bae_script::target_engine("foo()"), None);
+}
+
+/// This thread's CPU time (µs): timings that other load on the machine
+/// does not change much.
+#[cfg(target_os = "macos")]
+fn cpu_us() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    // SAFETY: reads a clock; 16 is CLOCK_THREAD_CPUTIME_ID.
+    unsafe { clock_gettime_nsec_np(16) / 1000 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cpu_us() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
+/// Engine timings for the PR (thread CPU time on macOS): run with
+/// `--ignored --nocapture`, once per `BAE_SCRIPT_ENGINE` (quickjs,
+/// extendscript), in release.
+#[test]
+#[ignore = "benchmark: run in release, compare engines"]
+fn engine_speed() {
+    let engine = std::env::var("BAE_SCRIPT_ENGINE").unwrap_or_else(|_| "extendscript".into());
+    for (name, source) in [
+        ("empty script (engine + host code start)", "1"),
+        (
+            "fib(24)",
+            "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } fib(24)",
+        ),
+        (
+            "string building 100k",
+            "var s = ''; for (var i = 0; i < 100000; i++) s += 'x'; s.length",
+        ),
+        (
+            "comp with 100 nulls, positions set",
+            "var c = app.project.items.addComp('B', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull().position.setValue([i, i]); c.numLayers",
+        ),
+        (
+            "read 100 layer names 10x",
+            "var c = app.project.items.addComp('R', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull(); var n = 0; for (var k = 0; k < 10; k++) for (var j = 1; j <= c.numLayers; j++) n += c.layer(j).name.length; n",
+        ),
+    ] {
+        let best = (0..7)
+            .map(|_| {
+                let mut fx = Fx::new();
+                let t = cpu_us();
+                let r = fx.script(source, json!({}));
+                assert_eq!(r.error, None, "{name}");
+                cpu_us() - t
+            })
+            .min()
+            .unwrap();
+        println!("{engine}: {name}: {best} µs");
+    }
+}
+
+#[test]
+fn moved_items_track_mattes_selectors_indices_and_project_settings() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var folder = app.project.items.addFolder("Res");
+        var c = app.project.items.addComp("FMT·CRT · 像素切换", 200, 100, 1, 2, 25);
+        var tile = app.project.items.addComp("FMT·CRT · 像素单元", 20, 38, 1, 2, 25);
+        var held = c.layers.add(tile);
+        c.parentFolder = folder;
+        held.name = "像素类型";
+        var a = c.layers.addSolid([1, 0, 0], "A", 200, 100, 1);
+        var b = c.layers.addSolid([0, 1, 0], "B", 200, 100, 1);
+        var before = [a.trackMatteType, a.hasTrackMatte, b.isTrackMatte];
+        a.trackMatteType = TrackMatteType.LUMA;
+        var bad;
+        try { a.trackMatteType = 1; } catch (e) { bad = e.message; }
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var g1 = root.addProperty("ADBE Vector Group");
+        var g2 = root.addProperty("ADBE Vector Group");
+        var indices = [g1.propertyIndex, g2.propertyIndex,
+            g2.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Group").propertyIndex];
+        g2.moveTo(1);
+        var t = c.layers.addText("Hello World");
+        var an = t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var hidden;
+        try { sel.property("ADBE Text Index End").setValue(3); } catch (e) { hidden = e.message; }
+        var pct = sel.property("ADBE Text Index End").value;
+        sel.property("ADBE Text Range Advanced").property("ADBE Text Range Units").setValue(2);
+        sel.property("ADBE Text Index End").setValue(3);
+        var ex = an.property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
+        ex.property("ADBE Text Expressible Amount").expression = "textIndex * 10";
+        tile.layers.addNull();
+        tile.layer(1).copyToComp(c);
+        var p = app.project;
+        var depth;
+        try { p.bitsPerChannel = 12; } catch (e) { depth = e.message; }
+        p.bitsPerChannel = 32;
+        p.linearBlending = 1;
+        p.workingSpace = "Bogus";
+        var bogus = p.workingSpace;
+        p.workingSpace = "sRGB IEC61966-2.1";
+        p.linearizeWorkingSpace = true;
+        [held.name, c.layer(held.index) === held, before,
+         [a.trackMatteType, a.hasTrackMatte, a.trackMatteLayer === b, b.isTrackMatte, b.enabled], bad,
+         indices, root.property(1).propertyIndex, root.property(1) === g2 || root.property(1).name === g2.name,
+         hidden, pct, sel.property("ADBE Text Index End").value,
+         ex.numProperties, ex.property("ADBE Text Expressible Amount").expression,
+         BaselineDirection.BASELINE_VERTICAL_ROTATED, t.text.sourceText.value.baselineDirection,
+         c.layer(1).name,
+         depth, [p.bitsPerChannel, p.linearBlending, bogus, p.workingSpace, p.linearizeWorkingSpace]]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "像素类型",
+            true,
+            [5012, false, false],
+            [5015, true, true, true, false],
+            "After Effects error: Unable to set \u{201c}trackMatteType\u{201d}. The enum is of the incorrect type.",
+            [1, 2, 1],
+            1,
+            true,
+            "After Effects error: Can not \u{201c}set value\u{201d} with this property, because the property or a parent property is hidden.",
+            0,
+            3,
+            2,
+            "textIndex * 10",
+            11613,
+            11612,
+            "Null 1",
+            "After Effects error: Unable to set \u{201c}bitsPerChannel\u{201d}. Value is 12. It can only be 8, 16 or 32.",
+            [32, true, "None", "sRGB IEC61966-2.1", true],
+        ]))
+    );
+}
+
+#[test]
+fn renamed_effects_ids_dropdowns_3d_selector_amount_orient_and_line_join() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var s = c.layers.addSolid([1, 0, 0], "S", 200, 100, 1);
+        var slider = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+        slider.name = "Speed";
+        var dd = s.property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        var ids = [typeof c.id, app.project.itemByID(c.id) === c, app.project.layerByID(s.id) === s, c.id !== s.id];
+        var before = c.id;
+        c.parentFolder = app.project.items.addFolder("F");
+        var bad;
+        try { app.project.itemByID(String(c.id)); } catch (e) { bad = e.message.indexOf("is not an unsigned integer") > 0; }
+        var t = c.layers.addText("Hi");
+        var sel = t.property("ADBE Text Properties").property("ADBE Text Animators")
+            .addProperty("ADBE Text Animator").property("ADBE Text Selectors")
+            .addProperty("ADBE Text Expressible Selector");
+        var amt = sel.property("ADBE Text Expressible Amount");
+        var initial = amt.value;
+        amt.setValueAtTime(0, [0, 0, 0]);
+        var doc = t.property("ADBE Text Properties").property("ADBE Text Document");
+        var d = doc.value;
+        d.lineJoinType = LineJoinType.LINE_JOIN_ROUND;
+        doc.setValue(d);
+        var orient = [s.autoOrient];
+        s.autoOrient = AutoOrientType.ALONG_PATH;
+        orient.push(s.autoOrient);
+        [s.effect("Speed").matchName, s.property("ADBE Effect Parade").property("Speed") === null,
+         dd.property(1).isDropdownEffect, slider.property(1).isDropdownEffect,
+         ids, c.id === before, bad, amt.propertyValueType, initial, amt.valueAtTime(0, true),
+         amt.expression !== "", doc.value.lineJoinType, orient]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "ADBE Gaussian Blur 2",
+            false,
+            true,
+            false,
+            ["number", true, true, true],
+            true,
+            true,
+            6414,
+            [100, 100, 100],
+            [0, 0, 0],
+            true,
+            11813,
+            [4212, 4213],
+        ]))
+    );
+}
+
+/// `Layer.applyPreset(File)` as AE: the preset goes onto the selected layers
+/// of the layer's comp (not the layer itself), or onto a new solid when none
+/// is selected; effects and layer properties, keys from the playhead.
+#[test]
+fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
+    let dir = std::env::temp_dir().join(format!("bae-script-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Soft.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "effects": [{"match_name": "ADBE Gaussian Blur 2", "values": {"param:0001": Value::Float(7.0)}}],
+        "properties": [{"attr": "transform:rotation", "value": Value::Float(30.0)}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 640, 360, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 640, 360, 1);
+        var b = c.layers.addSolid([0, 1, 0], 'B', 640, 360, 1);
+        a.selected = true;
+        b.applyPreset(new File({path:?}));
+        var first = [a.property("Effects").numProperties, b.property("Effects").numProperties,
+                     a.effect("Gaussian Blur")("Blurriness").value, a.rotation.value];
+        a.selected = false;
+        b.applyPreset(new File({path:?}));
+        var made = c.layer(1);
+        first.concat([c.numLayers, made.property("Effects").numProperties, made.rotation.value])
+    "#,
+        path = file.to_string_lossy()
+    ));
+    assert_eq!(out, norm(json!([1, 0, 7.0, 30.0, 3, 1, 30.0])));
+    let missing = fx.script(
+        "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
+        json!({}),
+    );
+    assert!(missing.error.is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// AE's Layer Styles group as FMT drives it: a preset turns Drop Shadow on
+/// (scripts cannot add a style), then each value and switch is set.
+#[test]
+fn layer_styles_come_from_presets_and_switch_on_and_off() {
+    let dir = std::env::temp_dir().join(format!("bae-script-styles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Shadow.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "styles": [{"style": "dropShadow", "values": {"param:0103": Value::Float(25.0)}}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 200, 100, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 200, 100, 1);
+        var styles = a.property("ADBE Layer Styles");
+        // FMT checks keys and expressions before the preset adds the styles.
+        var opacity = styles.property("dropShadow/enabled").property("dropShadow/opacity");
+        if (opacity.numKeys !== 0 || opacity.expression !== "" || opacity.propertyValueType !== PropertyValueType.OneD)
+            throw Error("unstyled values");
+        var before = [styles.enabled, styles.numProperties, styles.property(1).matchName,
+                      styles.property("dropShadow/enabled").name, styles.property("dropShadow/enabled").enabled];
+        var refused;
+        try {{ styles.addProperty("dropShadow/enabled"); }} catch (e) {{ refused = e.message.indexOf("neither an INDEXED_GROUP") > 0; }}
+        a.selected = true;
+        a.applyPreset(new File({path:?}));
+        var shadow = styles.property("dropShadow/enabled");
+        var applied = [styles.enabled, shadow.enabled, shadow.property("dropShadow/opacity").value,
+                       shadow.property("dropShadow/useGlobalAngle").value];
+        shadow.property("dropShadow/distance").setValue(40);
+        shadow.property("dropShadow/useGlobalAngle").setValue(1);
+        var glow = styles.property("outerGlow/enabled");
+        glow.property("outerGlow/opacity").setValue(60);
+        var set = [shadow.property("dropShadow/distance").value, shadow.property("dropShadow/useGlobalAngle").value,
+                   glow.enabled, glow.property("outerGlow/opacity").value];
+        shadow.enabled = false;
+        var off = [shadow.enabled, styles.enabled];
+        shadow.enabled = true;
+        styles.enabled = false;
+        [before, refused, applied, set, off, [styles.enabled, shadow.enabled], a.layerStyle.matchName]
+    "#,
+        path = file.to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(
+        out,
+        norm(json!([
+            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            true,
+            [true, true, 25, 0],
+            [40, 1, false, 60],
+            [false, true],
+            [false, false],
+            "ADBE Layer Styles",
+        ]))
+    );
+}
+
+/// AE scripts set any `autoKernType`: None turns kerning off, Optical is
+/// kept (laid out as Metrics for now).
+#[test]
+fn auto_kern_types_are_kept() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var p = c.layers.addText("AV").property("ADBE Text Properties").property("ADBE Text Document");
+        var read = [p.value.autoKernType];
+        var kinds = [AutoKernType.NO_AUTO_KERN, AutoKernType.OPTICAL_KERN];
+        for (var i = 0; i < kinds.length; i++) {
+            var d = p.value;
+            d.autoKernType = kinds[i];
+            p.setValue(d);
+            read.push(p.value.autoKernType);
+        }
+        read
+    "#);
+    assert_eq!(out, norm(json!([11413, 11412, 11414])));
+}
+
+/// AE lists selected shape groups among a comp's and layer's
+/// `selectedProperties` (FMT clears the selection through them between
+/// Copy and Paste).
+#[test]
+fn selected_groups_are_selected_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var l = c.layers.addShape();
+        var root = l.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        var b = root.addProperty("ADBE Vector Group");
+        b.selected = true;
+        var before = [c.selectedProperties.length, c.selectedProperties[0].name, l.selectedProperties.length, a.selected, b.selected];
+        for (var i = 0; i < c.selectedProperties.length; i++) c.selectedProperties[i].selected = false;
+        before.concat([c.selectedProperties.length, b.selected])
+    "#);
+    assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
 }

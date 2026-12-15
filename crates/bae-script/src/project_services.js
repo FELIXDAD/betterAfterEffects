@@ -1,7 +1,10 @@
 // ExtendScript file and project services supplied by the application.
 (function (g) {
   "use strict";
-  function host(op, args) { return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}}))); }
+  function host(op, args) {
+    if (typeof __hostValue === "function") return __hostValue("application", {op:op,args:args || {}});
+    return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}})));
+  }
   function desktop(op, args) {
     if (typeof __uiWait !== "function") throw new Error(op + " requires the application window");
     var result = JSON.parse(__uiWait(JSON.stringify({type:"application", op:op, args:args || {}})));
@@ -116,7 +119,7 @@
     mode = String(mode || "r").toLowerCase();
     if (mode === "e") mode = "a";
     if (!/^[rwa]$/.test(mode)) throw new Error("unknown file mode");
-    var value = host("open",{path:this.fsName,mode:mode});
+    var value = host("open",{path:this.fsName,mode:mode,encoding:String(this.encoding)});
     if (value === null) {this.error = "File or folder does not exist"; return false;}
     this.error = "";
     this._mode = mode;
@@ -146,7 +149,7 @@
   Object.defineProperty(File.prototype,"eof",{get:function () {return this._mode !== "r" || this._pos >= this._text.length;}});
   File.prototype.write = function () {
     if (this._mode !== "w" && this._mode !== "a") throw new Error("file is not open for writing");
-    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,"")});
+    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,""),encoding:String(this.encoding)});
   };
   File.prototype.writeln = function () {
     return this.write(Array.prototype.join.call(arguments,""),this.lineFeed === "Windows" ? "\r\n" : this.lineFeed === "Macintosh" ? "\r" : "\n");
@@ -204,7 +207,19 @@
     saveToDisk:function() {}
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
-  g.app.executeCommand = function (id) { desktop("menu",{id:Number(id)}); };
+  // Edit's Copy, Cut, Paste and Duplicate run in this run's transaction (the
+  // script reads the result at once); other commands in the app.
+  g.app.executeCommand = function (id) {
+    var args = {id:Number(id)};
+    var done = typeof __hostValue === "function" ? __hostValue("scriptCommand", args)
+      : JSON.parse(__host("scriptCommand", JSON.stringify(args)));
+    if (!done) desktop("menu", args);
+  };
+  g.CompItem.prototype.saveFrameToPng = function (time, file) {
+    host("saveFrameToPng", {comp:this._p, time:Number(time), path:file.fsName || String(file)});
+  };
+  // As the Quit command: the app asks about unsaved changes (AE 26.2 too).
+  g.app.quit = function () { host("quit"); };
   function row(id) {
     var data=host("queueItems").find(function (r) {return r.id === id;});
     if (!data) throw Error("render queue item was removed");return data;
@@ -235,8 +250,8 @@
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {
-      return new Proxy({add:function (comp) {return queueItem(host("queueAdd",{comp:comp.id}));},
-        get length() {return queue.numItems;}},{get:function (t,k) {return typeof k === "string" && /^[0-9]+$/.test(k) ? queue.item(Number(k)) : t[k];}});
+      return __lib.indexed({add:function (comp) {return queueItem(host("queueAdd",{comp:comp._p}));},
+        get length() {return queue.numItems;}},function (i) {return queue.item(i);});
     }
   };
   Object.setPrototypeOf(queue, RenderQueue.prototype);

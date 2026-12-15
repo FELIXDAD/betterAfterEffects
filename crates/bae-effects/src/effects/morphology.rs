@@ -142,11 +142,45 @@ struct Setup {
     bias: f32,
 }
 
+/// Simple Choker's blur σ (layer pixels), remap gain, threshold and the
+/// spread threshold's offset at Choke Matte values (AE 26.2: hard edge, alpha
+/// ramp and soft-disc renders at 16 bpc; the blur fits a Gaussian within 0.3
+/// of 255). Linear in between; the last segment extends to 100.
+const CHOKER: [[f64; 5]; 15] = [
+    [0.0, 0.0, 1.0, 0.5, 0.0],
+    [0.25, 0.512, 1.0, 0.5, 0.0],
+    [0.5, 0.684, 1.138, 0.5601, 0.0013],
+    [1.0, 0.891, 1.992, 0.7481, 0.0018],
+    [1.5, 1.007, 2.656, 0.8108, 0.0019],
+    [2.0, 1.067, 3.188, 0.8422, 0.0019],
+    [3.0, 1.412, 3.985, 0.8736, 0.0035],
+    [4.5, 1.786, 5.930, 0.8717, 0.0055],
+    [5.0, 1.925, 6.538, 0.8718, 0.0055],
+    [7.0, 2.728, 9.445, 0.8718, 0.0055],
+    [10.0, 3.392, 13.418, 0.8718, 0.0055],
+    [15.0, 4.732, 19.610, 0.8718, 0.0055],
+    [20.0, 6.053, 28.159, 0.8718, 0.0055],
+    [30.0, 8.611, 41.1, 0.8718, 0.0055],
+    [50.0, 14.46, 69.0, 0.8718, 0.0055],
+];
+
+/// [σ, gain, threshold, spread offset] at Choke Matte `amount` (0..100).
+fn choker_curve(amount: f64) -> [f64; 4] {
+    let i = CHOKER
+        .iter()
+        .rposition(|r| r[0] <= amount)
+        .unwrap_or(0)
+        .min(CHOKER.len() - 2);
+    let (a, b) = (CHOKER[i], CHOKER[i + 1]);
+    let t = (amount - a[0]) / (b[0] - a[0]);
+    std::array::from_fn(|k| a[k + 1] + (b[k + 1] - a[k + 1]) * t)
+}
+
 impl Morphology {
     fn radius(&self, params: &EffectParams<'_>) -> i32 {
         let value = Params::new(&self.def, params).f(2);
         if self.choker {
-            (3.0 * Self::choker_sigma(value, params.scale)).ceil() as i32
+            (3.5 * Self::choker_sigma(value, params.scale)).ceil() as i32
         } else {
             (value.clamp(0.0, 32_000.0) * params.scale)
                 .round()
@@ -155,7 +189,7 @@ impl Morphology {
     }
 
     fn choker_sigma(value: f64, scale: f64) -> f64 {
-        0.836 * value.abs().min(100.0).sqrt() * scale
+        choker_curve(value.abs().min(100.0))[0] * scale
     }
 
     fn setup(&self, params: &EffectParams<'_>) -> Setup {
@@ -163,17 +197,16 @@ impl Morphology {
         let r = self.radius(params);
         let mut steps = Vec::new();
         if self.choker {
-            // AE 26's soft-disc results fit a Gaussian on alpha followed by a
-            // clipped linear remap. Gain and offset are fitted at 1 and 4.5.
+            // A Gaussian on alpha, then a clipped linear remap around a
+            // threshold (spreading mirrors it); see `choker_curve`.
             let choke = p.f(2).clamp(-100.0, 100.0);
-            let amount = choke.abs();
-            let excess = (amount - 1.0).max(0.0);
-            let (gain, bias) = if choke >= 0.0 {
-                let gain = 1.0 + amount + 0.125 * excess;
-                (gain, 1.0 - gain + 0.075 * excess)
+            let [_, gain, threshold, spread_offset] = choker_curve(choke.abs());
+            let threshold = if choke >= 0.0 {
+                threshold
             } else {
-                (1.0 + amount + 0.11 * excess, -0.063 * excess)
+                1.0 - threshold - spread_offset
             };
+            let (gain, bias) = (gain, 0.5 - gain * threshold);
             if r > 0 {
                 steps.push(Step {
                     x: r,

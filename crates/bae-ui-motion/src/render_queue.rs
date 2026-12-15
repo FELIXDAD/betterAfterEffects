@@ -727,6 +727,14 @@ pub struct RenderQueue {
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<[u32; 4]>,
     render_threads: Option<usize>,
+    /// Export ▸ Play Sound When Render Finishes, when the batch started.
+    sound_when_done: bool,
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes, when the
+    /// batch started.
+    hardware_prores: bool,
+    /// Preferences ▸ Output ▸ Segment Video-Only Movies At (bytes), when the
+    /// batch started.
+    movie_segment_bytes: Option<u64>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1111,6 +1119,8 @@ impl RenderQueue {
                 Time::from_seconds(seconds) + item.rate.frame_to_time(i64::from(frames))
             }),
             render_threads: self.render_threads,
+            hardware_prores: self.hardware_prores,
+            movie_segment_bytes: self.movie_segment_bytes,
             start: item.start,
             end: item.end,
             resolution: item.resolution,
@@ -1263,6 +1273,8 @@ pub(crate) struct Job {
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<Time>,
     render_threads: Option<usize>,
+    hardware_prores: bool,
+    movie_segment_bytes: Option<u64>,
     start: i64,
     end: i64,
     resolution: QueueResolution,
@@ -1418,6 +1430,7 @@ pub(crate) fn render_job(
             .resolution
             .resolve(crate::viewer::comp_resolution(stage, &job.comp)),
         purpose: RenderPurpose::Final,
+        depth: crate::project::render_depth(stage),
         ..RenderRequest::default()
     };
     let destinations = job
@@ -1425,7 +1438,10 @@ pub(crate) fn render_job(
         .iter()
         .map(|o| {
             let path = output_path(Path::new(&o.output), o.format, &info.name)?;
-            let settings = export_settings(o, path.clone(), job.render_threads, job.audio_block);
+            let mut settings =
+                export_settings(o, path.clone(), job.render_threads, job.audio_block);
+            settings.hardware_prores = job.hardware_prores;
+            settings.segment_bytes = job.movie_segment_bytes;
             settings.validate(job.rate, &request)?;
             Ok((path, settings))
         })
@@ -1564,6 +1580,17 @@ pub fn start(
         queue.sequence_files_per_folder = prefs
             .bool("export.segment_sequences_enabled")
             .then(|| prefs.int("export.segment_sequences_files").clamp(1, 99999) as usize);
+        queue.sound_when_done = prefs.bool("export.play_sound_when_render_finishes");
+        queue.hardware_prores = prefs.bool("export.enable_prores_hardware_encoding");
+        queue.movie_segment_bytes =
+            prefs
+                .bool("export.segment_video_only_movies_enabled")
+                .then(|| {
+                    (prefs
+                        .int("export.segment_video_only_movies_mb")
+                        .clamp(1, 999_999) as u64)
+                        << 20
+                });
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
@@ -1690,9 +1717,13 @@ pub(crate) fn run_worker(
         q.set_status(job.id, status);
     }
     let mut q = queue.lock();
+    let finished = succeeded && completed == count;
     report(RenderEvent::Finished {
-        succeeded: succeeded && completed == count,
+        succeeded: finished,
     });
+    if finished && q.sound_when_done {
+        bae_platform::alert_sound();
+    }
     q.running = false;
     q.batch.clear();
     if let Some(ctx) = &q.repaint {
@@ -3231,6 +3262,19 @@ mod tests {
         assert!(crate::project::ZH.contains(&("Rename This...", "重命名此项...")));
     }
 
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes reaches the
+    /// jobs of the batch (and from them the encoder settings).
+    #[test]
+    fn the_prores_hardware_preference_reaches_the_job() {
+        for on in [true, false] {
+            let mut q = RenderQueue::default();
+            q.add(&comp_info("/comps/a", "A"), Path::new("/renders"));
+            q.hardware_prores = on;
+            assert!(q.begin());
+            assert_eq!(q.take_next(&|_| Some(30)).unwrap().hardware_prores, on);
+        }
+    }
+
     #[test]
     fn unchecked_items_are_not_rendered() {
         let mut q = RenderQueue::default();
@@ -4549,6 +4593,35 @@ mod tests {
 
     fn gpu() -> Option<Arc<GpuContext>> {
         bae_gpu::testing::shared_context()
+    }
+
+    /// Export ▸ Play Sound When Render Finishes: the system's alert sound
+    /// once every item of the batch has rendered, none when it is off.
+    #[test]
+    fn a_finished_render_plays_the_alert_sound() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        for sound in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let queue = SharedRenderQueue::default();
+            {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                item.outputs[0].output = dir.path().join("f_####.png").to_string_lossy().into();
+                (item.start, item.end) = (0, 1);
+                q.sound_when_done = sound;
+                assert!(q.begin());
+            }
+            bae_platform::take_launches();
+            let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+            run_worker(&queue, &snapshot, gpu.clone(), &[], None, true, None);
+            let played = bae_platform::take_launches().contains(&bae_platform::Launch::Sound);
+            assert_eq!(played, sound);
+        }
     }
 
     /// The worker renders every queued item in order (PNG and TIFF), with

@@ -50,7 +50,7 @@ fn evaluate(p:vec2f)->vec4f {
                 which=2u;
             }
         }
-        // Interlaced Upper L Lower R: even lines left, odd lines right.
+        // Interlace Upper L Lower R: even lines left, odd lines right.
         case 3u: {
             let line=u32(floor((p.y-lo.y)/max(u.scale,1e-3)));
             if line%2u!=0u { which=2u; }

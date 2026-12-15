@@ -37,6 +37,8 @@ impl Suite {
 const ORIGINAL: &str = include_str!("../cases.json");
 const CONTROLS_CHANNEL: &str = include_str!("../cases-controls-channel.json");
 const KEYING_MATTE: &str = include_str!("../cases-keying-matte.json");
+// Effects used most in real projects (docs/effects/ae-accuracy.md), batch 1.
+const USAGE_1: &str = include_str!("../cases-usage-1.json");
 
 pub const ALL: &[Suite] = &[
     blur_sharpen::SUITE,

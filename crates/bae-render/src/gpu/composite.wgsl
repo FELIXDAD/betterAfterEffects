@@ -5,7 +5,9 @@
 //
 // Normal, Add (float) and Screen use fixed-function blending (the shader returns
 // the premultiplied source). Every other case reads the backdrop from a copy of
-// the target (`t_dst`) and the pipeline replaces the pixel.
+// the target (`t_dst`) and the pipeline replaces the pixel. With Blend Colors
+// Using 1.0 Gamma every blend reads the backdrop: source and backdrop colour
+// are raised to the gamma, blended, and the result raised to its inverse.
 //
 // 3D layers (FLAG_PROJECTIVE) use full homographies: the vertex stage emits
 // homogeneous clip positions (w = camera depth, clipped at the near plane) and
@@ -41,7 +43,7 @@ struct Draw {
     mode: vec4<u32>,
     // Input texel -> mask texture uv: u * xy + zw.
     mask_uv: vec4<f32>,
-    // Mask value a + b * sample (x, y).
+    // Mask value a + b * sample (x, y); z: the blend gamma (0: off).
     mask_val: vec4<f32>,
     // The mask's region in its atlas page (uv min, max).
     mask_clip: vec4<f32>,
@@ -419,6 +421,46 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     return out;
 }
 
+// AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
+// rotated, anisotropic, off the pixel grid): every source texel under a box
+// `widths` texels wide along the source axes, centred on the pixel, weighted
+// by the area of it the box covers; texels outside the content `rect` count
+// as transparent, so the result carries the layer's edge coverage (one texel
+// wide, the box is bilinear interpolation with a transparent border). Two
+// neighbouring texels are read with one bilinear lookup at the point that
+// weights them as the box does: 3 × 3 lookups at 25 %. A `straight` source's
+// colour is the average over the part inside (it is premultiplied after).
+fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, straight: bool) -> vec4<f32> {
+    let w = max(widths, vec2<f32>(1.0));
+    let a = max(u - 0.5 * w, rect.xy);
+    let b = min(u + 0.5 * w, rect.zw);
+    if any(b <= a) {
+        return vec4<f32>(0.0);
+    }
+    let first = floor(a);
+    let count = vec2<i32>(ceil(b) - first);
+    var acc = vec4<f32>(0.0);
+    for (var gy = 0; gy < count.y; gy += 2) {
+        let y = first.y + f32(gy);
+        let wy0 = min(b.y, y + 1.0) - max(a.y, y);
+        let wy1 = select(0.0, min(b.y, y + 2.0) - (y + 1.0), gy + 1 < count.y);
+        let py = y + 0.5 + wy1 / (wy0 + wy1);
+        for (var gx = 0; gx < count.x; gx += 2) {
+            let x = first.x + f32(gx);
+            let wx0 = min(b.x, x + 1.0) - max(a.x, x);
+            let wx1 = select(0.0, min(b.x, x + 2.0) - (x + 1.0), gx + 1 < count.x);
+            let px = x + 0.5 + wx1 / (wx0 + wx1);
+            acc += textureSampleLevel(t_src, s_linear, vec2<f32>(px, py) * inv_size, 0.0) * ((wx0 + wx1) * (wy0 + wy1));
+        }
+    }
+    let area = w.x * w.y;
+    if straight {
+        let inside = (b.x - a.x) * (b.y - a.y);
+        return vec4<f32>(acc.rgb / inside, acc.a / area);
+    }
+    return acc / area;
+}
+
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
 // sample); `k_affine` are the edge scales of an affine placement; `lit` turns
 // on lighting (a constant at each call site, so plain draws compile without).
@@ -468,31 +510,26 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         src = vec4<f32>(1.0);
         light = src.rgb;
     } else if (flags & FLAG_TEXTURE) != 0u {
-        // Minified layers average a grid of bilinear samples over the pixel's
-        // footprint in the source (a box prefilter, like AE's downsampling);
-        // others take one sample.
+        // Minified layers average the source over the pixel's footprint as
+        // AE does (`area_sample`); others take one sample.
         // Lookups stay half a texel inside the content, so texels beyond it
         // (pooled textures are larger) never bleed in: edges come from the
         // coverage ramp alone, alike on all four sides.
         let lo = d.rect.xy + 0.5;
         let hi = max(d.rect.zw - 0.5, lo);
-        let n = u32(clamp(ceil(max(length(du_dx), length(du_dy))), 1.0, 4.0));
+        // Source texels per target pixel along each source axis.
+        let widths = 1.0 / kxy;
+        let minified = any(widths > vec2<f32>(1.0));
         if (flags & FLAG_DRAFT) != 0u {
             src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
-        } else if n == 1u && (flags & FLAG_BICUBIC) != 0u {
+        } else if !minified && (flags & FLAG_BICUBIC) != 0u {
             src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
-        } else if n == 1u {
+        } else if !minified {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {
-            var acc = vec4<f32>(0.0);
-            for (var j = 0u; j < n; j++) {
-                for (var i = 0u; i < n; i++) {
-                    let o = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
-                    let us = clamp(u + o.x * du_dx + o.y * du_dy, lo, hi);
-                    acc += textureSampleLevel(t_src, s_linear, us * d.src.xy, 0.0);
-                }
-            }
-            src = acc / f32(n * n);
+            src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u);
+            // The box already weighs the layer's edge.
+            k = 1.0;
         }
         light = src.rgb;
         if (flags & FLAG_STRAIGHT) != 0u {
@@ -626,9 +663,37 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
     if (flags & FLAG_DST) == 0u {
         return src;
     }
+    var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
+    // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
+    // blend below (it is inlined: a second call would double the shader).
+    let gamma = d.mask_val.z;
+    var lit = light;
+    if gamma != 0.0 {
+        src = regamma(src, gamma);
+        backdrop = regamma(backdrop, gamma);
+        lit = regamma(vec4<f32>(light, 1.0), gamma).rgb;
+    }
+    let out = blend_px(d, p, src, backdrop, lit, k);
+    if gamma == 0.0 {
+        return out;
+    }
+    return regamma(out, 1.0 / gamma);
+}
 
+// Premultiplied colour with its straight colour raised to `e` (signed).
+fn regamma(c: vec4<f32>, e: f32) -> vec4<f32> {
+    if c.a <= 0.0 {
+        return c;
+    }
+    let s = c.rgb / c.a;
+    return vec4<f32>(sign(s) * pow(abs(s), vec3<f32>(e)) * c.a, c.a);
+}
+
+// `src` (premultiplied, coverage `k` applied) blended over the backdrop `b`.
+fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    let flags = d.mode.y;
+    var src = src_in;
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
-    let b = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     let mode = d.mode.x;
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
         var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));

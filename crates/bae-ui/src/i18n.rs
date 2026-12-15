@@ -25,14 +25,6 @@ impl Lang {
             Lang::En
         }
     }
-
-    /// Name of the language in that language, for a language picker.
-    pub fn native_name(self) -> &'static str {
-        match self {
-            Lang::En => "English",
-            Lang::Zh => "简体中文",
-        }
-    }
 }
 
 static LANG: AtomicU8 = AtomicU8::new(0);

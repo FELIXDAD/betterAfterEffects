@@ -38,8 +38,10 @@ pub(super) fn graph(
     value: Option<&Value>,
     label: &str,
 ) -> Edit {
-    let width = ui.available_width().clamp(24., 320.);
-    let (_, rect) = ui.allocate_space(vec2(width, 70.));
+    // AE 26: a 180 × 120 box under the value column.
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.), Sense::hover());
+    let left = row.left() + super::lumetri_ui::AREA_INSET;
+    let rect = egui::Rect::from_min_size(pos2(left, row.top() + 4.), vec2(180., 120.));
     let response = ui.interact(rect, id, Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, label)
         .on_hover_text(tr("Click to add a point. Drag to adjust. Shift-drag vertically. Ctrl/Cmd-click to remove."));
@@ -83,7 +85,14 @@ pub(super) fn graph(
         samples
     });
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 2., color::PANEL);
+    painter.rect_filled(rect, 0., egui::Color32::BLACK);
+    background(&painter, plot, curve);
+    for i in 1..4 {
+        let t = i as f32 / 4.;
+        let grid = Stroke::new(1., egui::Color32::from_gray(48));
+        painter.vline(plot.left() + t * plot.width(), plot.y_range(), grid);
+        painter.hline(plot.x_range(), plot.top() + t * plot.height(), grid);
+    }
     painter.hline(
         plot.x_range(),
         plot.center().y,
@@ -95,9 +104,12 @@ pub(super) fn graph(
             screen([k as f64 / 255., samples[k]])
         })
         .collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.5, color::ACCENT)));
+    painter.add(egui::Shape::line(
+        line,
+        Stroke::new(1.5, egui::Color32::WHITE),
+    ));
     for &point in &points {
-        painter.circle_filled(screen(point), 3., color::ICON);
+        painter.circle_filled(screen(point), 3., egui::Color32::WHITE);
     }
 
     let nearest = |at: Pos2| {
@@ -170,6 +182,51 @@ pub(super) fn graph(
         };
     }
     Edit::None
+}
+
+/// The axis behind a curve, dimmed: the hue spectrum for the hue curves, a
+/// gray-to-color ramp for saturation, black to white for luma.
+fn background(painter: &egui::Painter, plot: egui::Rect, curve: LumetriCurve) {
+    use egui::epaint::{Mesh, Vertex, WHITE_UV};
+    let mut mesh = Mesh::default();
+    let steps = 48;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let [r, g, b] = match curve.id() {
+            110 => [t; 3],
+            112 => [0.5 - 0.5 * t, 0.5 + 0.3 * t, 0.5 + 0.3 * t],
+            _ => {
+                let h = t * 6.;
+                let x = 1. - (h % 2. - 1.).abs();
+                match h as u32 {
+                    0 => [1., x, 0.],
+                    1 => [x, 1., 0.],
+                    2 => [0., 1., x],
+                    3 => [0., x, 1.],
+                    4 => [x, 0., 1.],
+                    _ => [1., 0., x],
+                }
+            }
+        };
+        let color = egui::Color32::from_rgb((r * 255.) as u8, (g * 255.) as u8, (b * 255.) as u8)
+            .gamma_multiply(0.35);
+        let x = plot.left() + t * plot.width();
+        mesh.vertices.push(Vertex {
+            pos: pos2(x, plot.top()),
+            uv: WHITE_UV,
+            color,
+        });
+        mesh.vertices.push(Vertex {
+            pos: pos2(x, plot.bottom()),
+            uv: WHITE_UV,
+            color,
+        });
+    }
+    for i in 0..steps as u32 {
+        mesh.add_triangle(i * 2, i * 2 + 1, i * 2 + 2);
+        mesh.add_triangle(i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 #[cfg(test)]

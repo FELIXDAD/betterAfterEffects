@@ -250,13 +250,6 @@ impl PrimSpec {
             ..Default::default()
         }
     }
-
-    pub fn over() -> Self {
-        PrimSpec {
-            specifier: Specifier::Over,
-            ..Default::default()
-        }
-    }
 }
 
 /// A prim spec with its descendants, used to restore deleted subtrees (undo) and to

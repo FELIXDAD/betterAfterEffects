@@ -57,12 +57,15 @@ use bae_plugin::declarative::DeclarativeEffect;
 use bae_plugin::manifest::{ParamType, ShaderStyle};
 use bae_render::{Effect, EffectLibrary, EffectParams, GpuImage, IRect, RenderError};
 
-pub use catalog::{EffectInfo, Form, category_zh};
+pub use blur::Shape as BlurShape;
+pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
+pub use effects::color::hue_saturation::ChannelRange as HueSaturationRanges;
 pub use effects::color::lumetri::{
-    LumetriCurve, LumetriLut, lumetri_key_edits, prepare_lumetri_lut,
+    LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
+    lumetri_rgb_with, prepare_lumetri_lut,
 };
 pub use module::EffectsModule;
 pub use target::{EffectTarget, IMAGE_USAGE, Standalone, TargetEffect};
@@ -301,11 +304,6 @@ pub fn builtins() -> &'static [Builtin] {
 /// The built-in effect with document identity `match_name`.
 pub fn get(match_name: &str) -> Option<&'static Builtin> {
     builtins().iter().find(|b| b.info.match_name == match_name)
-}
-
-/// Catalog entries of every built-in effect.
-pub fn catalog() -> impl Iterator<Item = &'static EffectInfo> {
-    builtins().iter().map(|b| &b.info)
 }
 
 /// Registers every built-in effect: definitions into `defs` (UI, agents, AE

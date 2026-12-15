@@ -63,12 +63,6 @@ impl Workspace {
             user: None,
         }
     }
-
-    /// Save the named versions next to the project. `Ok(false)` when they cannot
-    /// be persisted (unsaved project or a `.baez` file): they live in memory only.
-    pub fn save_history(&self) -> Result<bool, SyncError> {
-        save_history(&self.project, &self.history)
-    }
 }
 
 /// What one tool call works on: the project, its commands and named versions,

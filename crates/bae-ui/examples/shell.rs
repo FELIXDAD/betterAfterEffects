@@ -136,10 +136,10 @@ impl Demo {
         for (name, i) in rows {
             ui.horizontal(|ui| {
                 if self.animated[i] {
-                    widgets::keyframe_nav(ui, true, i == 1, false);
+                    widgets::keyframe_nav_for(ui, true, i == 1, false, "");
                 } else {
                     ui.add_space(8.0);
-                    widgets::stopwatch(ui, &mut self.animated[i]);
+                    widgets::stopwatch_for(ui, &mut self.animated[i], "");
                     ui.add_space(8.0);
                 }
                 ui.add_sized(vec2(90.0, 18.0), egui::Label::new(tr(name)));

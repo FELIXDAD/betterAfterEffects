@@ -207,12 +207,17 @@ pub enum AlphaOutput {
 pub struct FrameRequest {
     /// Frame index, 0-based from the source's first frame (see [`crate::time`]).
     pub index: i64,
-    /// Use the first EXR part's root RGBA channels as the footage image.
-    pub exr_root_rgba: bool,
     /// Alpha of the delivered frame.
     pub alpha_output: AlphaOutput,
     /// Overrides the source's alpha tag (AE "Interpret Footage → Alpha").
     pub alpha_override: Option<AlphaMode>,
+    /// AE "Interpret Footage → Invert Alpha": alpha becomes 1 − alpha (of
+    /// the straight colours) in GPU frames.
+    pub invert_alpha: bool,
+    /// AE "Interpret Footage → Premultiplied – Matted With Color": the colour
+    /// a premultiplied source was matted over (16-bit straight RGB), taken
+    /// out in GPU frames; `None`: black.
+    pub matte: Option<[u16; 3]>,
     /// Reduced-resolution preview: 1 = full size (0 counts as 1), 2 = half,
     /// 4 = quarter. GPU frames come out `ceil(size / downscale)`, each texel
     /// the mean of the pixels it covers; CPU frames stay full size. Check the
@@ -227,15 +232,10 @@ impl FrameRequest {
             index,
             alpha_output: AlphaOutput::Premultiplied,
             alpha_override: None,
-            exr_root_rgba: false,
+            invert_alpha: false,
+            matte: None,
             downscale: 1,
         }
-    }
-
-    /// Same request with an alpha interpretation override.
-    pub fn with_alpha_override(mut self, alpha: AlphaMode) -> Self {
-        self.alpha_override = Some(alpha);
-        self
     }
 
     /// Same request delivering straight alpha.

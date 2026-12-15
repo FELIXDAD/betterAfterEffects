@@ -166,12 +166,14 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 - 脚本可以读任何文件（`File.open("r")`、`read`、`readln`、`Folder.getFiles()`、`exists`、`length`、`modified`）。文本按 UTF-8 读，单次读取上限为 16 MiB。
 - 写文件、建文件夹、删除、改名、复制、`system.callSystem()` 和联网要先在「首选项 ▸ 脚本和表达式」里勾选“允许脚本写入文件和访问网络”，默认不勾选。没勾选时 `open("w")` 仍返回 `true`，第一次写入抛出 AE 的错误“权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）”；脚本没有捕获时弹出“在行 N 无法执行脚本。权限被拒绝……”。`app.preferences.getPrefAsLong("Main Pref Section v2", "Pref_SCRIPTING_FILE_NETWORK_SECURITY")` 读到的就是这个选项，脚本改不了它。
+- BAE 第一次启动（还没有自己的首选项文件）时，「应用程序脚本」这一组的四个选项沿用这台电脑上最新版 AE 的设置（读 AE 的 `Adobe After Effects <版本> Prefs.txt`），AE 里允许脚本写文件，BAE 里也就允许了。之后两边各改各的。
 - 从菜单、ScriptUI 面板、MCP 的 `script.run` 和 `bae --headless` 运行的脚本都看同一个选项。保存工程（`app.project.save(file)`）和渲染输出不受它限制，AE 也不限制。
 - 路径的写法同 AE：`fsName` 是系统路径；`fullName` 用 `~` 表示主目录；`absoluteURI`、`toString()`、`name`、`path` 是 URI 编码（空格写成 `%20`）。相对路径从 `Folder.current` 算起，`Folder.current` 默认是应用所在的文件夹，可以赋值。`Folder.desktop`、`myDocuments`、`userData`、`temp`、`trash`、`appData`、`commonFiles`、`system`、`startup`、`appPackage` 指向的位置和 AE 26 相同。
 
 ## 和 AE 的差别
 
-- `item.id`、`layer.id` 是工程里的路径字符串（例如 `/comps/Comp_1`），不是数字；`app.project.itemByID()` 接受它。
+- `item.id`、`layer.id` 和 AE 一样是整数，改名、移动后不变；`app.project.itemByID()`、`app.project.layerByID()` 收这个数。工程里的路径（例如 `/comps/Comp_1`，`bae.commands.invoke` 的参数用它）是 BAE 扩展的 `item.primPath`、`layer.primPath`。
+- 文字的 `autoKernType` 三个值都能读写，`NO_AUTO_KERN` 会关掉字距调整；`OPTICAL_KERN`（视觉字距）会保存下来，但目前排版时按 `METRIC_KERN`（字体自带的字距对）处理。
 - ScriptUI 支持窗口、面板、分组、按钮、静态和可编辑文本、复选框、单选按钮、下拉框、列表、滑块和进度条。布局使用 `orientation`、`alignChildren`、`margins` 和 `spacing`；控件可绑定 `onClick` 和 `onChange`。
 - ExtendScript 的预处理行（`#target aftereffects`、`#include`、`#targetengine`）会被忽略；可以使用现代 JavaScript 语法（`let`、箭头函数、模板字符串……）。
 - 脚本等待用户输入或应用操作时会结束当前事务；恢复执行后的修改并入同一个撤销步骤（见“撤销、错误和提示”）。

@@ -13,7 +13,8 @@ use crate::{
 use bae_gpu::wgpu;
 use bae_render::{GpuImage, IRect, RenderError};
 
-const WEIGHTS: usize = 19; // The Gaussian planner keeps level sigma below six texels.
+// The planner keeps level σ below six texels; AE's kernel reaches 7σ.
+const WEIGHTS: usize = 43;
 const BYTES: u32 = (272 + WEIGHTS * 16) as u32;
 const SOURCE: &str = include_str!("channels.wgsl");
 
@@ -131,8 +132,10 @@ pub(super) fn render(
     let mut vsize = [1; 2];
     for (c, &factor) in factors.iter().enumerate() {
         let xy = axes.map(|axis| if axis { factor } else { 1 });
-        let s = blur::level_sigma(sigma[c], factor);
-        let r = blur::radius(s);
+        // Gaussian Blur's kernel (AE 26), per channel.
+        let shape = blur::Shape::AeGaussianBlur;
+        let s = shape.level_sigma(sigma[c], factor);
+        let r = shape.radius(s);
         let tile = |start: i32, end: i32, f: i32, shift: f64| {
             let k = native / f64::from(f);
             let offset = shift / f64::from(f);
@@ -160,7 +163,7 @@ pub(super) fn render(
         largest_radius = largest_radius.max(r);
         let [w, h] = rect.size();
         vsize = [vsize[0].max(w), vsize[1].max(h)];
-        for (row, w) in weights.iter_mut().zip(blur::gaussian_weights(s, r)) {
+        for (row, w) in weights.iter_mut().zip(shape.weights(s, r)) {
             row[c] = w;
         }
     }

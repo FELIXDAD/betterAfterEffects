@@ -47,10 +47,10 @@ fn color_link() -> Builtin {
             "Max RGB",
             "Min RGB",
             "(-",
-            "Alpha Average",
-            "Alpha Median",
-            "Alpha Max",
-            "Alpha Min",
+            "Average Alpha",
+            "Median Alpha",
+            "Max Alpha",
+            "Min Alpha",
         ],
     );
     b = b.slider(

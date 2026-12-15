@@ -218,6 +218,11 @@ pub struct AddShapeParams {
     /// Stroke of the new group; omitted = no Stroke.
     #[serde(default)]
     pub stroke: Option<StrokeParams>,
+    /// Shape layer: put the new group above this item of its contents (the
+    /// top-level group holding it); omitted = at the top (AE adds a new shape
+    /// above the selected shape or group).
+    #[serde(default)]
+    pub above: Option<PrimPath>,
     /// Translated base names of the group's items.
     #[serde(default)]
     pub names: Option<ShapeNames>,
@@ -325,13 +330,27 @@ impl Command for AddShape {
         let (group_en, path_en) = english_names(p.geometry.kind, p.bezier);
         let local = crate::names::localized;
         let group_base = names.group.as_deref().unwrap_or(local(group_en));
-        let group_name = query::next_numbered_name(tx.stage(), &contents, group_base);
+        let group_name = crate::names::next_numbered(tx, &contents, group_base);
         let group = child(
             &contents,
             &query::unique_child_name(tx.stage(), &contents, &group_name),
         )?;
-        // New shapes go on top (AE adds them above the existing contents).
-        create(tx, &group, PrimType::SHAPE_GROUP, Some(0))?;
+        // New shapes go on top, or above the selected shape or group (AE).
+        let index = p
+            .above
+            .as_ref()
+            .and_then(|a| {
+                let mut top = a.clone();
+                while top.parent().as_ref() != Some(&contents) {
+                    top = top.parent()?;
+                }
+                tx.stage()
+                    .children(&contents)
+                    .iter()
+                    .position(|c| *c == top)
+            })
+            .unwrap_or(0);
+        create(tx, &group, PrimType::SHAPE_GROUP, Some(index))?;
         set(tx, &group, "name", Value::String(group_name))?;
         if p.geometry.kind != ShapeKind::Path {
             let [x, y] = group_position;
@@ -462,11 +481,6 @@ const ADD_ITEMS: &[(&str, &str, &str, Option<&str>)] = &[
     ("zig_zag", "Zig Zag", "ShapeOperator", Some("zig_zag")),
 ];
 
-/// The ids [`AddShapeItem`] takes, in AE's Add menu order.
-pub fn add_item_ids() -> impl Iterator<Item = &'static str> {
-    ADD_ITEMS.iter().map(|(id, ..)| *id)
-}
-
 pub struct AddShapeItem;
 
 #[derive(Deserialize, JsonSchema)]
@@ -548,7 +562,7 @@ impl Command for AddShapeItem {
                 create(tx, &folder, PrimType::FOLDER, None)?;
             }
             let base = crate::names::localized(base_en);
-            let name = query::next_numbered_name(tx.stage(), &folder, base);
+            let name = crate::names::next_numbered(tx, &folder, base);
             let path = child(
                 &folder,
                 &query::unique_child_name(tx.stage(), &folder, &name),
@@ -805,8 +819,7 @@ impl Command for ConvertToPath {
                 .ok_or_else(|| fail("a shape needs a parent"))?;
             let index = tx.stage().children(&parent).iter().position(|c| c == item);
             crate::layer::delete_prims(tx, std::slice::from_ref(item), bae_model::Time::ZERO)?;
-            let name =
-                query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Path"));
+            let name = crate::names::next_numbered(tx, &parent, crate::names::localized("Path"));
             let path = child(
                 &parent,
                 &query::unique_child_name(tx.stage(), &parent, &name),

@@ -94,6 +94,150 @@ fn run_with(h: &mut Ui, params: serde_json::Value) {
     assert!(dialogs.open.is_none(), "{:?}", dialogs.open);
 }
 
+/// `valueAtTime(t, false)` runs the expression, and the pixels its
+/// `sampleImage` reads are drawn by the app's renderer (as FMT's anchor
+/// buttons measure a layer's visible bounds).
+#[test]
+fn value_at_time_runs_expressions_with_sampled_pixels() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_gpu(&gpu);
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'thisComp.layer("Red").sampleImage([50, 50], [2, 2]).map(function (v) { return Math.round(v * 100) / 100; }).join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "1,0,0,1") throw Error("sampled " + got);
+        "#,
+    );
+}
+
+/// `saveFrameToPng` writes the frame; a sample area reaching far past the
+/// layer (FMT measures bounds with ±30000 px) reads the layer's pixels only;
+/// `app.quit()` runs the app's Quit.
+#[test]
+fn scripts_save_frames_sample_past_the_layer_and_quit() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = quit.clone();
+    desktop.use_actions(move |inv| {
+        if inv.id == bae_ui::action::ids::QUIT {
+            asked.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    let png = dir.path().join("frame.png");
+    run(
+        &mut h,
+        &format!(
+            r#"
+        var c = app.project.items.addComp("S", 100, 100, 1, 2, 25);
+        c.layers.addSolid([1, 0, 0], "Red", 100, 100, 1);
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        doc.expression = 'var v = thisComp.layer("Red").sampleImage([50, 50], [30000, 30000]); v[3] > 0 && v[3] < 0.001 ? "far" : v.join(",")';
+        var got = doc.valueAtTime(0, false).text;
+        if (got !== "far") throw Error("sampled " + got);
+        c.saveFrameToPng(0, new File({}));
+        app.quit();
+        "#,
+            serde_json::to_string(&png).unwrap()
+        ),
+    );
+    let (w, hgt, pixels) = bae_render::png_out::read_rgba8(&png).unwrap();
+    assert_eq!((w, hgt), (100, 100));
+    assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+    assert!(quit.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// FMT's shape merge: `executeCommand` Copy and Paste of selected shape
+/// groups inside the run (the result read at once); a shape layer's pixels
+/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` then `app.quit()`
+/// run in that order after the script.
+#[test]
+fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .clone();
+    desktop.use_gpu(&gpu);
+    let posted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = posted.clone();
+    desktop.use_actions(move |inv| log.lock().unwrap().push((inv.id, inv.params)));
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("S", 200, 200, 1, 2, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Rect");
+        a.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+        var b = root.addProperty("ADBE Vector Group");
+        a.selected = true;
+        app.executeCommand(app.findMenuCommandId("Copy"));
+        a.selected = false;
+        b.selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (root.numProperties !== 3) throw Error("groups after Paste: " + root.numProperties);
+        // Shape contents paste above the selected group (AE).
+        if (root.property(2).property("ADBE Vectors Group").numProperties !== 2) throw Error("pasted group is empty");
+        // Selected, a group's Contents takes the pasted items inside it.
+        b.selected = false;
+        b.property("ADBE Vectors Group").selected = true;
+        app.executeCommand(app.findMenuCommandId("Paste"));
+        if (b.property("ADBE Vectors Group").numProperties !== 1) throw Error("not pasted inside the Contents");
+        var doc = c.layers.addText("x").property("ADBE Text Properties").property("ADBE Text Document");
+        // AE samples a shape layer in a comp-sized image, its origin at the centre.
+        doc.expression = 'var l = thisComp.layer(2); l.sampleImage([100, 100], [5, 5])[3] > 0.9 && l.sampleImage([0, 0], [5, 5])[3] === 0 ? "shape" : "none"';
+        var got = doc.valueAtTime(0, false);
+        if (got.text !== "shape") throw Error("sampled " + got.text);
+        if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);
+        app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+        app.quit();
+        "#,
+    );
+    assert_eq!(
+        *posted.lock().unwrap(),
+        vec![
+            (
+                bae_ui::action::ids::CLOSE_PROJECT.to_owned(),
+                json!({"changes": "discard"})
+            ),
+            (
+                bae_ui::action::ids::QUIT.to_owned(),
+                serde_json::Value::Null
+            ),
+        ]
+    );
+}
+
 #[test]
 fn jsx_folder_settings_and_render_queue_use_application_state() {
     let dir = tempfile::tempdir().unwrap();
@@ -277,5 +421,216 @@ fn jsx_include_and_eval_file_run_other_scripts() {
             "interactive": true,
             "file": dir.path().join("main.jsx"),
         }),
+    );
+}
+
+/// As in AE, a docked panel that never calls `layout.layout()` shows its
+/// controls at their bounds and leaves out those without; a number given as
+/// a control's text shows as text; an iconbutton draws
+/// the PNG embedded in the script, its mouseover listener runs under the
+/// pointer and its click runs the callback.
+#[test]
+fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
+    let mut icon = Vec::new();
+    let mut png = png::Encoder::new(&mut icon, 4, 4);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    let mut png = png.write_header().unwrap();
+    png.write_image_data(&[255, 0, 0, 255].repeat(16)).unwrap();
+    png.finish().unwrap();
+    let icon: String = icon.iter().map(|b| format!("\\x{b:02x}")).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let folder = dirs.data.join("Scripts/ScriptUI Panels");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Bounds.jsx"),
+        format!(
+            r#"(function (panel) {{
+    var top = panel.add("statictext", [10, 10, 200, 30], "Top label");
+    panel.add("statictext", [10, 40, 200, 60], "Lower label");
+    panel.add("statictext", undefined, "Without bounds");
+    panel.add("edittext", [60, 70, 120, 90], 4217);
+    var b = panel.add("iconbutton", [10, 70, 42, 102], "{icon}", {{style: "toolbutton"}});
+    b.addEventListener("mouseover", function () {{ top.text = "Hovered"; }});
+    b.onClick = function () {{ app.project.items.addComp("From icon", 320, 180, 1, 1, 24); }};
+}})(this);"#
+        ),
+    )
+    .unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let app = crate::assemble_modules(builder).build();
+    let mut h = gui_with(Gui::with_app(app));
+    let id = h
+        .state()
+        .menu_items()
+        .into_iter()
+        .find(|i| i.title == "Bounds.jsx")
+        .unwrap()
+        .id;
+    assert!(h.state_mut().menu(&id));
+    let wait_for = |h: &mut Ui, text: &str| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while find_texts(h, |t| t == text).is_empty() {
+            assert!(std::time::Instant::now() < until, "{text} never shown");
+            settle(h);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        find_texts(h, |t| t == text)[0]
+    };
+    let top = wait_for(&mut h, "Top label");
+    let lower = wait_for(&mut h, "Lower label");
+    assert_eq!((lower.min.x, lower.min.y - top.min.y), (top.min.x, 30.0));
+    assert!(find_texts(&h, |t| t == "Without bounds").is_empty());
+    // A number as the text shows as text, as in AE.
+    wait_for(&mut h, "4217");
+    // The 4×4 icon, centered in the 32×32 button.
+    let center = top.min + egui::vec2(16.0, 76.0);
+    let textured = |shape: &egui::Shape| match shape {
+        egui::Shape::Mesh(m) => {
+            m.texture_id != egui::TextureId::default() && m.calc_bounds().contains(center)
+        }
+        _ => false,
+    };
+    fn any(shape: &egui::Shape, f: &dyn Fn(&egui::Shape) -> bool) -> bool {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().any(|s| any(s, f)),
+            s => f(s),
+        }
+    }
+    assert!(
+        h.output().shapes.iter().any(|c| any(&c.shape, &textured)),
+        "no icon at {center:?}"
+    );
+    send(&mut h, egui::Event::PointerMoved(center));
+    wait_for(&mut h, "Hovered");
+    click_at(&mut h, center);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !query::comps(h.state().stage())
+        .iter()
+        .any(|p| query::display_name_of(h.state().stage(), p) == "From icon")
+    {
+        assert!(
+            std::time::Instant::now() < until,
+            "the icon's click made no comp"
+        );
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// AE's selection API reads the Timeline: `selectedProperties` of the comp
+/// and of a layer, `prop.selected`, `selectedKeys`, `keySelected`;
+/// `setSelectedAtKey` and `layer.selected` change the Timeline's selection;
+/// `sourceRectAtTime` measures a layer; `openInViewer` opens a comp in a
+/// viewer.
+#[test]
+fn scripts_read_the_timeline_selection_and_measure_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("Picked", 400, 300, 1, 5, 25);
+        var s = c.layers.addSolid([1, 0, 0], "Red", 120, 80, 1);
+        s.opacity.setValueAtTime(0, 100);
+        s.opacity.setValueAtTime(1, 50);
+        s.opacity.setValueAtTime(2, 0);
+        app.project.items.addComp("Other", 100, 100, 1, 5, 25);
+    "#,
+    );
+    let named = |h: &Ui, name: &str| {
+        let stage = h.state().stage();
+        query::comps(stage)
+            .into_iter()
+            .find(|p| query::display_name_of(stage, p) == name)
+            .unwrap()
+    };
+    let comp = named(&h, "Picked");
+    let layer = query::comp_layers(h.state().stage(), &comp)[0].clone();
+    {
+        let session = h.state().session();
+        let mut s = session.lock();
+        s.open_comp(&comp);
+        s.selected_props = vec![(layer.clone(), "transform:opacity".into())];
+        s.selected_keys = vec![bae_motion::keys::KeyRef::new(
+            layer.clone(),
+            "transform:opacity",
+            bae_model::Time::from_seconds(1.0),
+        )];
+    }
+    run(
+        &mut h,
+        r#"
+        var c = app.project.activeItem, l = c.layer(1), o = l.opacity;
+        var picked = c.selectedProperties;
+        if (picked.length !== 1 || picked[0].name !== "Opacity" || l.selectedProperties.length !== 1)
+            throw Error("selectedProperties " + picked.length);
+        if (!o.selected || String(o.selectedKeys) !== "2" || !o.keySelected(2) || o.keySelected(1))
+            throw Error("selectedKeys " + o.selectedKeys);
+        o.setSelectedAtKey(3, true);
+        o.setSelectedAtKey(2, false);
+        if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
+        l.selected = true;
+        var r = l.sourceRectAtTime(0, false);
+        if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
+    "#,
+    );
+    // The Timeline shows what the script selected, for the next run (a CEP
+    // panel's next evalScript).
+    {
+        let session = h.state().session();
+        let s = session.lock();
+        assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(
+            s.selected_keys,
+            vec![bae_motion::keys::KeyRef::new(
+                layer.clone(),
+                "transform:opacity",
+                bae_model::Time::from_seconds(2.0),
+            )]
+        );
+    }
+    run(
+        &mut h,
+        r#"
+        if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        var viewer = null;
+        for (var i = 1; i <= app.project.numItems; i++)
+            if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();
+        if (app.project.activeItem.name !== "Other") throw Error("openInViewer");
+        if (!(viewer instanceof Viewer) || app.activeViewer.type !== ViewerType.VIEWER_COMPOSITION) throw Error("viewer");
+    "#,
+    );
+    let other = named(&h, "Other");
+    assert_eq!(h.state().session().lock().active_comp, Some(other));
+}
+
+/// A script session (a CEP page's `evalScript`) shows the system's folder
+/// and file dialogs, as in AE; ScriptUI windows stay unavailable there.
+#[test]
+fn sessions_show_the_system_file_dialogs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop_with(dir.path(), false);
+    let mut run_in_session = |source: &str| {
+        let inv = Invocation::with_params(
+            bae_script::RUN_SCRIPT,
+            json!({ "session": "main", "source": source }),
+        );
+        h.state_mut().doc.run_with_output(&inv).1
+    };
+    let picked = run_in_session("Folder.selectDialog('Asset library').fsName");
+    assert_eq!(picked["error"], serde_json::Value::Null, "{picked}");
+    assert_eq!(picked["result"], json!(dir.path().to_string_lossy()));
+    // The picker opens no file: File.openDialog answers null, as when cancelled.
+    let opened = run_in_session("File.openDialog('Open') === null");
+    assert_eq!(opened["result"], json!(true), "{opened}");
+    let window = run_in_session("new Window('dialog', 'x').show()");
+    assert!(
+        window["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("not available in this script session")),
+        "{window}"
     );
 }

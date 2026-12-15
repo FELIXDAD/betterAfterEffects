@@ -320,6 +320,15 @@ pub(crate) fn execute(
             src.source.prefetch(&src.request);
         }
     }
+    // Work the sources share (vector rasters drawn in one pass), before the
+    // first of them renders.
+    let mut batches = crate::source::FrameBatches::new(gpu.clone());
+    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+        if let NodeKind::Source(src) = &node.kind {
+            src.source.batch(&mut batches, &src.request);
+        }
+    }
+    batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
@@ -334,6 +343,7 @@ pub(crate) fn execute(
         next_sample: 0,
         next_lighting: 0,
         depth: graph.depth,
+        blend_gamma: graph.blend_gamma.unwrap_or(0.0),
         format,
         blendable,
         draw_calls: 0,
@@ -347,15 +357,17 @@ pub(crate) fn execute(
     ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
 
     let mut incomplete = false;
-    let mut node_times = Vec::with_capacity(if timed { graph.nodes.len() } else { 0 });
-    for (index, node) in graph.nodes.iter().enumerate() {
+    let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
+    let order = schedule(graph);
+    for (position, &index) in order.iter().enumerate() {
+        let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
-            t.write(&mut encoder, index);
+            t.write(&mut encoder, position);
         }
         if !needed[index] {
             if let Some(started) = started {
-                node_times.push(started.elapsed());
+                node_times[index] = started.elapsed();
             }
             continue;
         }
@@ -390,7 +402,7 @@ pub(crate) fn execute(
             }
             (NodeKind::Composite(c), None) => {
                 let px = node_pixels(node);
-                let target = pool.acquire(device, format, px, node.pixel_scale)?;
+                let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
                 let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
                 let scratch = if scratch_needed {
                     Some(pool.acquire(device, format, px, node.pixel_scale)?)
@@ -419,7 +431,8 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Fill(fill), None) => {
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 ctx.fill(&mut encoder, node, fill.color, &fill.rect, &target)?;
                 target
             }
@@ -478,12 +491,15 @@ pub(crate) fn execute(
                 });
                 params.previous_frame = previous.as_ref();
                 params.scene = fx.scene.as_deref();
+                params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
                 params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
                 if let Some(samples) = &fx.samples {
                     params.parameter_samples = &samples.parameter_samples;
                     params.tracks = &samples.tracks;
                     params.mask_paths = &samples.paths;
                     params.history = &samples.history;
+                    params.history_worlds = &samples.history_worlds;
+                    params.ahead = &samples.ahead;
                 }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
@@ -797,7 +813,7 @@ pub(crate) fn execute(
             slicer.ran(waiting.elapsed());
         }
         if let Some(started) = started {
-            node_times.push(started.elapsed());
+            node_times[index] = started.elapsed();
         }
         // Free inputs whose last consumer this was.
         node.kind.for_each_input(|id| {
@@ -813,7 +829,8 @@ pub(crate) fn execute(
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
         t.write(&mut encoder, graph.nodes.len());
-        t.finish(&mut encoder, graph.nodes.len() + 1, &graph.owners);
+        let owners: Vec<_> = order.iter().map(|&i| graph.owners[i].clone()).collect();
+        t.finish(&mut encoder, graph.nodes.len() + 1, &owners);
     }
     let image = outputs[graph.output.index()]
         .take()
@@ -870,6 +887,63 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The order the nodes execute in: by dependency depth (one more than the
+/// deepest node a node reads), then by kind, so independent passes of one kind
+/// follow one another (the fills of every layer, the effects of many layers,
+/// the composites of many precomps) and the GPU does not wait for one to
+/// finish before starting the next, as it must for a pass that reads the one
+/// before. Inputs always come first: graphs are built inputs first.
+fn schedule(graph: &RenderGraph) -> Vec<usize> {
+    let mut level = vec![0u32; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let mut deepest = None;
+        each_dependency(&node.kind, |id| {
+            deepest = deepest.max(Some(level[id.index()]));
+        });
+        level[index] = deepest.map_or(0, |l| l + 1);
+    }
+    let rank = |kind: &NodeKind| match kind {
+        NodeKind::Mask(_) => 0,
+        NodeKind::Fill(_) => 1,
+        NodeKind::Source(_) => 2,
+        NodeKind::Mix(_) => 3,
+        NodeKind::Effect(_) => 4,
+        NodeKind::DepthBlur(_) => 5,
+        NodeKind::ShadowMap(_) => 6,
+        NodeKind::Mesh(_) => 7,
+        NodeKind::Sky(_) => 8,
+        NodeKind::Composite(_) => 9,
+    };
+    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
+    order.sort_by_key(|&i| {
+        let node = &graph.nodes[i];
+        let effect = match &node.kind {
+            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
+            _ => "",
+        };
+        (level[i], rank(&node.kind), effect, i)
+    });
+    order
+}
+
+/// The nodes `kind` reads: its inputs, and the shadow maps and shadow-casting
+/// layer images its lit layers read.
+fn each_dependency(kind: &NodeKind, mut f: impl FnMut(NodeId)) {
+    kind.for_each_input(&mut f);
+    if let NodeKind::Composite(c) = kind {
+        for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
+            if let Some(map) = lighting.shadow_map {
+                f(map);
+            }
+            for caster in lighting.casters.iter() {
+                if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                    f(id);
+                }
+            }
+        }
+    }
+}
+
 fn needed_nodes(
     graph: &RenderGraph,
     mesh: &parking_lot::Mutex<Option<mesh::MeshPipelines>>,
@@ -936,6 +1010,9 @@ struct ExecCtx<'a> {
     next_sample: u32,
     next_lighting: u32,
     depth: crate::request::BitDepth,
+    /// [`crate::RenderGraph::blend_gamma`], 0 when off: every blend reads the
+    /// backdrop.
+    blend_gamma: f32,
     format: wgpu::TextureFormat,
     blendable: bool,
     draw_calls: usize,
@@ -966,8 +1043,12 @@ struct Planned {
 
 impl ExecCtx<'_> {
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
-        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable)
-            == BlendKind::Replace
+        self.blend_kind(c, op) == BlendKind::Replace
+    }
+
+    fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
+        let blendable = self.blendable && self.blend_gamma == 0.0;
+        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable)
     }
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
@@ -1000,8 +1081,7 @@ impl ExecCtx<'_> {
         let mut lighting: Vec<[f32; 4]> = Vec::new();
         let mut drawn_any = false;
         for op in &c.ops {
-            let mut kind =
-                BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable);
+            let mut kind = self.blend_kind(c, op);
             let mut backdrop = kind == BlendKind::Replace;
             if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
                 // These modes reduce to Normal on a transparent backdrop, and
@@ -1051,6 +1131,7 @@ impl ExecCtx<'_> {
             data.mode[0] = op.blend.index();
             data.mode[1] = fl;
             data.mode[3] = op.dissolve_seed;
+            data.mask_val[2] = self.blend_gamma;
             data.target[3] = match self.depth {
                 crate::request::BitDepth::Bpc8 => 255.0,
                 crate::request::BitDepth::Bpc16 => 32768.0,

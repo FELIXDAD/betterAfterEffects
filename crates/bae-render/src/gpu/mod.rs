@@ -159,7 +159,8 @@ pub(crate) struct DrawData {
     pub mode: [u32; 4],
     /// Input texel `u` → mask texture uv: `u · xy + zw`.
     pub mask_uv: [f32; 4],
-    /// Mask value `a + b · sample` (x, y).
+    /// Mask value `a + b · sample` (x, y); z: the blend gamma of Blend Colors
+    /// Using 1.0 Gamma (0: blend the stored values).
     pub mask_val: [f32; 4],
     /// The mask's region in its atlas page (uv min x, y, max x, y).
     pub mask_clip: [f32; 4],
@@ -454,6 +455,7 @@ pub(crate) struct Shared {
     pub mix: Arc<Mutex<Option<crate::exec::adjust::MixPipelines>>>,
     pub dof: Arc<Mutex<Option<crate::exec::dof::DofPipelines>>>,
     pub display_color: Arc<crate::display_color::DisplayColorPipelines>,
+    pub input_color: Arc<crate::color_pass::ColorPasses>,
     pub mesh: Arc<Mutex<Option<crate::exec::mesh::MeshPipelines>>>,
     pub shadow_map: Arc<Mutex<Option<crate::exec::shadowmap::ShadowMapPipeline>>>,
 }
@@ -481,6 +483,7 @@ impl Shared {
             mix: Arc::new(Mutex::new(None)),
             dof: Arc::new(Mutex::new(None)),
             display_color: Default::default(),
+            input_color: Default::default(),
             mesh: Arc::new(Mutex::new(None)),
             shadow_map: Arc::new(Mutex::new(None)),
         });
@@ -611,6 +614,11 @@ impl Shared {
         for t in crate::display_color::common_transforms() {
             self.display_color
                 .warm(&self.device, &self.base.output_layout, &t);
+        }
+        // Footage into linearized working spaces.
+        let formats: Vec<_> = formats.iter().map(|&(f, _)| f).collect();
+        for t in crate::color_pass::common_transforms() {
+            self.input_color.warm(&self.device, &t, &formats);
         }
     }
 }

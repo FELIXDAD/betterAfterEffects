@@ -1,0 +1,490 @@
+# AE 自带效果与 AE 的一致性清单
+
+目标：AE 自带的效果全部由 BAE 自己实现，输出和 AE 26.2 逐像素一致，速度比 AE 快。本清单列出 AE 26.2（macOS）效果菜单里的全部 299 个效果，对照 BAE 的效果注册表。
+
+## 怎么统计的
+
+- AE 的列表：在 AE 26.2 里用脚本读 `app.effects`，去掉没有类别的条目（那些是动画预设）和隐藏的 `_Obsolete` 类别。
+- BAE 的列表：`bae_effects::catalog()`。
+- 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（818 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
+- Cryptomatte、EXtractoR 用另一套对照：样例 EXR，在 AE 工程里用脚本改写选择记录，AE 和 BAE（打开同一个 .aep 后渲染）各出 16 位图，见文末。
+
+## 现状
+
+| 状态 | 个数 |
+|---|---:|
+| 有对照，一致（最大差 ≤ 2） | 57 |
+| 有对照，有偏差 | 53 |
+| 有实现，没对照过 | 179 |
+| BAE 没有 | 10 |
+
+## 修复顺序
+
+按 5090 上 NAS 真实工程的效果用量排（65 个工程，21257 个效果实例；括号里是用到它的工程数）。第三方插件（PEDG、PEDG2、mochaProAE、BSKLQRLHT、rg.vfx.shadow）走插件路线，不在本清单。
+
+| # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
+|---:|---|---|---:|---|---|
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
+| 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
+| 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
+| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9。线性化工程里 AE 的数值和不线性化时一样（它自己的线性光步骤照样做），BAE 原来在线性化时跳过，差 79，已改。32 bpc 下 AE 的线性光求和在黑处截住，BAE 原来在硬边旁出负值（−0.22），差 56→8 | 重复边缘像素时的边缘亮带；32 bpc 下 AE 对均匀白色模糊后是 1.017–1.022（不是 1） |
+| 5 | Noise | `ADBE Noise2` | 432 (16) | 统计上一致：均匀分布、标准差、随幅度缩放、彩色各通道独立、逐帧变化，彩图和半透明图上逐通道均值和标准差差 < 0.0005。逐像素不同：AE 的随机数生成方式未知（不是 MSVC rand，也不是常见着色器哈希）。“裁剪结果值”在 32 bpc 也截到 1（BAE 原来不截，超白输入加杂色后到 1.49），关掉时 32 bpc 不回绕，两边一致 | — |
+| 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
+| 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 一致：7 组改写曲线记录的 AE 工程（S 曲线、单通道、3/5/6 点含非单调、反相），16 bpc 最大差 0.41/255。AE 按控制点重算曲线，不用记录里的 256 级查找表 | — |
+| 8 | Keylight (1.2) | `Keylight 906` | 258 (6) | 已对照 13 组：屏幕平衡方向原来反了（BAE 平衡 0 用蓝，AE 用红），屏幕增益在 AE 里是平方作用；改后平衡 20/80 最大差 74→6，增益 80 从 44→16。默认设置最大差 6 | 其余通道很亮时 AE 的屏幕遮罩有拐点（另一通道超过约 0.9×主通道后按斜率 1 下降），G=1 时封顶约 0.92；预模糊（147）、柔化、收缩、去溢色偏差 |
+| 9 | 伪效果（`Pseudo/…`） | — | 240 (16) | 导入保留参数 | 只有参数，没有像素 |
+| 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
+| 11 | Lumetri Color | `ADBE Lumetri` | — | 最大差 65 | 曲线、色轮的计算；参数格式和 K 做的效果控件曲线编辑器一致 |
+| 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
+| 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
+| 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
+| 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
+| 17 | Fill | `ADBE Fill` | 118 (22) | 9 组：只有单向羽化最大差 3，其余一致 | — |
+| 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
+| 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 新版是每通道的色调曲线，和图像无关；先亮度后对比度；亮度每遍最多 100（150 = 先 100 再 50），负亮度是正亮度曲线的反函数。不是自然样条，改用 AE 实测曲线（亮度 0–100、对比度 −50–100，每 10 一条，中间插值）：78 组设置都在 0.8/255 内，原来的两组 5/8 → 1。旧版本来一致 | — |
+| 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 主通道原来就一致。但 AE 把主和红、黄、绿、青、蓝、洋红六个范围各自的色相/饱和度/亮度都存在“通道范围”数据里（45 个整数：主的三个值，每个范围四个范围点和三个值），色相、饱和度、亮度三个参数只显示通道控制选中的那一份，不能做动画；.aep 里这三条流是默认值。BAE 原来只认那三条流，导入后设置全丢；选范围时还是把整个结果按权重混合，差 84。现在照 AE 实测：范围按输入色相（AE 用 0–359 的刻度）在内两点之间权重 1、衰减段线性；色相偏移相加（主 + Σ 权重 × 范围色相）；范围亮度在颜色自己的色度里移动（正值向最大通道，负值向最小通道）；饱和度是主增益（s ≤ 0 为 1 + s，否则 1/(1 − s)）乘 1 + Σ 权重 ×（范围增益 − 1），只缩放一次，8/16 bpc 受 0–1 限制，32 bpc 不限（原来 32 bpc 饱和度 +60 差 107）。效果控件里换通道时显示该范围的值，和 AE 一样。rgb-cube 32768 色 24 组、多个范围叠加的 11 组都在 2–3 以内 | — |
+| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 结构是 alpha 的高斯模糊加上围绕阈值的截断线性映射（扩展是镜像）。原来只在 1 和 4.5 两个值上拟合，其他值差到 255。改用 AE 实测的 σ、增益、阈值表（0.25–50，中间插值）：柔边 0.25–15 最大差 1；硬边 5–15，陡的阈值把模糊的细微差放大了；原来 7/10/20 是 131/168/255。30 起仍偏大，50 时右边差 1–2 像素，AE 大值可能降采样了。8 bpc 原来的两组 5/6 不变 | 30 以上先放 |
+| 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 内部一致；4 组最大差 7 都在四边形抗锯齿的边上：AE 的边比按角点算出的精确边低约 0.03 像素（覆盖率差 7/255），应是 AE 自己的边缘采样方式。平均差 0.04–0.24 | 不追 |
+| 23 | Matte Choker | `ADBE Matte Choker` | 24 (6) | 内部一致：6 组里差大于 10 的像素全在离图层边 3 像素以内。边上 AE 的 alpha 比 BAE（只在图层内的样本上重新归一）高，例如右下角缺口 71 对 25；试过边缘重复、外面透明、镜像，都更差。平均差 0.17–0.9 | 图层边的处理方式待查 |
+| 24 | Audio Spectrum | `ADBE AudSpect` | 16 (16) | .aep 导入原来不标“有音频”，频谱是空的，WAV 还画成彩条：现在按素材的采样率（只有带声音的才有）和尺寸标出音频、视频，纯音频文件成为音频图层，路径参数读成图层的蒙版。分析：AE 把声音线性重采样到 44.1 kHz，取帧时间后半个持续时间起的一段（偏移再往后移），Hamming 窗，在“起始频率 + i × (结束 − 起始) / 频段数”处求值，正弦振幅 A 读作 0.54A × 最大高度；BAE 原来居中取窗、Hann 窗、取频段范围里最大的 FFT 格，一个音亮 2–3 个频段、高度约两倍。现在用 chirp-z 变换在这些频率上精确求值（默认每帧两次 4096 点 FFT）。绘制：点和蒙版顶点在像素中心；描边、柔和度、内外颜色（细于 4 像素的规则）、A&B 数字线为一段、模拟线 A&B 偶数频段在 A 侧锯齿、混合重叠按频段 0 在上叠加、色相在 HSV 里转（对称、动态以最响的频段为起点）、极坐标（以起点或蒙版第一个顶点为中心，两侧上下镜像，辐条从 0.25 像素渐粗）、闭合蒙版上频段按 i/n 分布，都照 AE 实测。默认样例最大差 162 → 1.1（第二帧 2.2）；约 50 组设置最大差都在 8 以内，只有极坐标数字模式中心 3 像素里重叠的渐细辐条差 30。持续时间平均：AE 对稳定或起音的声音几乎什么都不画（≤ 2%），模型没找出，BAE 先忽略这个选项 | 持续时间平均；极坐标中心 |
+| 25 | Bulge | `ADBE Bulge` | 16 (16) | 17 组一致 | — |
+| 26 | Radial Wipe | `ADBE Radial Wipe` | 16 (16) | 羽化边是到最近射线距离的高斯坡，σ 随羽化不成正比（实测 1→0.81、8→3.54、64→26.5 像素；BAE 原来 0.378×羽化）。改成实测表后羽化 1–16 的平均差 0.41–0.75 → 0.05–0.56，带羽化的样例 0.65 → 0.21。最大差 40–60 都在中心几像素：两条射线都在模糊范围里，AE 是真正的二维模糊 | 中心先放 |
+| 27 | CC Light Sweep | `CC Light Sweep` | 16 (16) | 光带：到经过中心的直线的距离 d，t = 1 − d/(2×宽度)，线性 t、平滑 smoothstep(t)、锐利 t²（a75713595）。边缘光：光从 u 来（方向 0 时朝上），分 x、y 两个轴各算再相加（角上两边相加）；沿轴的边、外法线 m，照亮深度 T(1 + m·u)，强度 (T(1 + m·u) − d)/(T(1.0625 − 0.0625 m·u))，面向光两倍深，背光不亮；软边按 alpha 落差加权。chart 3 组最大差 2–6，矩形边 13–19，方向 45° 的 chart 48，软 alpha 的三组 36–66（原来 250） | 软边和斜方向还有偏差 |
+| 28 | Invert | `ADBE Invert` | 6 (6) | 11 组一致 | — |
+| 29 | Mesh Warp | `ADBE MESH WARP` | 6 (6) | .aep 里的扭曲网格原来没读，导入后不变形（和 AE 差 228）。AE 存的是 Bezier 面片网格：每个顶点加上、右、下、左四个手柄端点，归一化坐标。现在每格按 Coons 面片在 BAE 最密的 32×32 位移网格上采样：改了两个顶点的测试工程最大差 85、平均差 0.18（差在网格内的硬边上）。脚本改不了网格，测试工程是改 .aepx 做的 | AE 面片的细分和重采样 |
+| 30 | Median (Legacy) | `ADBE Median` | 6 (6) | 对照 8 组。差全在图层边：AE 只取窗口里在图层内的像素取中值（偶数个取上中值），BAE 原来重复边缘像素，半径 10 差 225。改后 8 组全部一致（最大差 0–1） | — |
+| 31 | Fast Box Blur | `ADBE Box Blur2` | 4 (2) | 差全在图层边。“重复边缘像素”在迭代 1 次时 AE 只平均图层内的像素（不是重复边缘），2 次以上才是重复边缘。按这个改后 1 次迭代的样例 7 → 1，其余 4 组 1–5 不变 | — |
+
+**32 bpc 检查（12-09，AE 26.2）**：输入先过曝光 +1 变成超白（峰值 1.33），再看效果有没有被截到 1。曲线（默认）、投影、CC Line Sweep 都保留超白，峰值和 AE 一样。发光、高斯、杂色的差别见上面各行，已改。缩小到 60% 的图层中心有 0.09 的差（超白下放大），投影和扫光两组一样，是图层重采样的问题，不在效果里。
+
+Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
+
+之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 文档里写着近似的 CC PS Classic、CC Rain、CC Snow → 其余有偏差和没对照过的效果。
+
+BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；其余 7 个按常用程度依次补上：Camera-Shake Deblur、PS Arbitrary Map、Reshape、Smear、Inner/Outer Key、HDR Compander、HDR Highlight Compression。
+
+## 清单
+
+### 3D Channel
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| 3D Channel Extract | `ADBE AUX CHANNEL EXTRACT` | Rust | 有实现，没对照 |
+| Cryptomatte | `Cryptomatte` | Rust | 已对照 22 组（脚本改写的 AE 工程，16 bpc），最大差 0.25/255（一致） |
+| Depth Matte | `ADBE DEPTH MATTE` | Rust | 有实现，没对照 |
+| Depth of Field | `ADBE DEPTH FIELD` | Rust | 有实现，没对照 |
+| EXtractoR | `EXtractoR` | Rust | 已对照 8 组（脚本改写的 AE 工程，16 bpc），最大差 0.27/255（一致） |
+| Fog 3D | `ADBE FOG_3D` | Rust | 有实现，没对照 |
+| ID Matte | `ADBE ID MATTE` | Rust | 有实现，没对照 |
+| IDentifier | `IDentifier` | Rust | 有实现，没对照 |
+
+### Audio
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Backwards | `ADBE Aud Reverse` | Rust | 有实现，没对照 |
+| Bass & Treble | `ADBE Aud BT` | Rust | 有实现，没对照 |
+| Compressor | `ADBE Aud Compressor` | Rust | 有实现，没对照 |
+| Delay | `ADBE Aud Delay` | Rust | 有实现，没对照 |
+| Distortion | `ADBE Aud Distortion` | Rust | 有实现，没对照 |
+| Flange & Chorus | `ADBE Aud_Flange` | Rust | 有实现，没对照 |
+| Gate | `ADBE Aud Gate` | Rust | 有实现，没对照 |
+| High-Low Pass | `ADBE Aud HiLo` | Rust | 有实现，没对照 |
+| Modulator | `ADBE Aud Modulator` | Rust | 有实现，没对照 |
+| Parametric EQ | `ADBE Param EQ` | Rust | 有实现，没对照 |
+| Reverb | `ADBE Aud Reverb` | Rust | 有实现，没对照 |
+| Stereo Mixer | `ADBE Aud Stereo Mixer` | Rust | 有实现，没对照 |
+| Tone | `ADBE Aud Tone` | Rust | 有实现，没对照 |
+
+### Blur & Sharpen
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Bilateral Blur | `ADBE Bilateral` | Rust | 有实现，没对照 |
+| CC Cross Blur | `CS CrossBlur` | Rust | 有实现，没对照 |
+| CC Radial Blur | `CC Radial Blur` | Rust | 有实现，没对照 |
+| CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 有实现，没对照 |
+| CC Vector Blur | `CC Vector Blur` | Rust | 有实现，没对照 |
+| Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
+| Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
+| Channel Blur | `ADBE Channel Blur` | Rust | 有实现，没对照 |
+| Compound Blur | `ADBE Compound Blur` | Rust | 有对照 6 组，最大差 20 / 平均差 4.78（有偏差） |
+| Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
+| Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
+| Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |
+| Radial Blur | `ADBE Radial Blur` | Rust | 有对照 4 组。旋转：AE 的“低”和“高”一样，每像素弧长一个样本，超过 20 个时只取 20 个、位置按像素抖动（AE 26.2 脉冲响应实测）。BAE 原来“低”的样本减半，短弧最大差 83→40，长弧 40→30（抖动只能统计上一致）。剩下 40 在穿过中心的细线旁，“高”也有。缩放“低”在模糊长度约 5 像素以上和“高”不同，规律还没弄清，最大差 11 |
+| Sharpen | `ADBE Sharpen` | 声明式（计算） | 有对照 5 组，最大差 1 / 平均差 0.07（一致） |
+| Smart Blur | `ADBE Smart Blur` | Rust | 有实现，没对照 |
+| Unsharp Mask | `ADBE Unsharp Mask2` | Rust | 有对照 5 组，最大差 9 / 平均差 0.36（有偏差） |
+
+### Boris FX Mocha
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Mocha AE | `mochaAECC` | — | 没有 |
+
+### Channel
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Arithmetic | `ADBE Arithmetic` | Rust | 有实现，没对照 |
+| Blend | `ADBE Blend` | Rust | 有实现，没对照 |
+| CC Composite | `CS Composite` | Rust | 有实现，没对照 |
+| Calculations | `ADBE Calculations` | Rust | 有实现，没对照 |
+| Channel Combiner | `ADBE Channel Combiner` | Rust | 有实现，没对照 |
+| Compound Arithmetic | `ADBE Compound Arithmetic` | Rust | 有实现，没对照 |
+| Invert | `ADBE Invert` | 声明式（逐像素） | 有对照 11 组，最大差 2 / 平均差 0.85（一致） |
+| Minimax | `ADBE Minimax` | Rust | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
+| Remove Color Matting | `ADBE Remove Color Matting` | 声明式（逐像素） | 有实现，没对照 |
+| Set Channels | `ADBE Set Channels` | Rust | 有实现，没对照 |
+| Set Matte | `ADBE Set Matte3` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |
+| Shift Channels | `ADBE Shift Channels` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
+| Solid Composite | `ADBE Solid Composite` | 声明式（逐像素） | 有实现，没对照 |
+
+### Cinema 4D
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Cineware | `CINEMA 4D Effect` | — | 没有 |
+
+### Color Correction
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Auto Color | `ADBE AutoColor` | Rust | 有对照 33 组，最大差 59 / 平均差 31.68（有偏差） |
+| Auto Contrast | `ADBE AutoContrast` | Rust | 有对照 9 组，最大差 27 / 平均差 18.63（有偏差） |
+| Auto Levels | `ADBE AutoLevels` | Rust | 有对照 10 组，最大差 41 / 平均差 26.21（有偏差） |
+| Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
+| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
+| Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
+| CC Color Neutralizer | `CS Color Neutralizer` | 声明式（逐像素） | 有实现，没对照 |
+| CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 有实现，没对照 |
+| CC Kernel | `CS Kernel` | 声明式（计算） | 有实现，没对照 |
+| CC Toner | `CC Toner` | 声明式（逐像素） | 有实现，没对照 |
+| Change Color | `ADBE Change Color` | 声明式（逐像素） | 有对照 12 组，最大差 255 / 平均差 0.97（有偏差） |
+| Change to Color | `ADBE Change To Color` | 声明式（逐像素） | 有对照 15 组，最大差 255 / 平均差 1.01（有偏差） |
+| Channel Mixer | `ADBE CHANNEL MIXER` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.12（一致） |
+| Color Balance | `ADBE Color Balance 2` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
+| Color Balance (HLS) | `ADBE Color Balance (HLS)` | 声明式（逐像素） | 有对照 7 组，最大差 2 / 平均差 0.21（一致） |
+| Color Link | `ADBE Color Link` | Rust | 有实现，没对照 |
+| Color Stabilizer | `ADBE Deflicker` | Rust | 有实现，没对照 |
+| Colorama | `APC Colorama` | Rust | 有对照 21 组，最大差 7 / 平均差 2.08（有偏差） |
+| Curves | `ADBE CurvesCustom` | Rust | 有对照 10 组（含 7 组改写曲线的工程），最大差 2 / 平均差 0.08（一致） |
+| Equalize | `ADBE Equalize` | Rust | 有对照 9 组，最大差 8 / 平均差 1.80（有偏差） |
+| Exposure | `ADBE Exposure2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
+| Gamma/Pedestal/Gain | `ADBE Gamma/Pedestal/Gain2` | 声明式（逐像素） | 有对照 8 组，最大差 9 / 平均差 0.16（有偏差） |
+| Hue/Saturation | `ADBE HUE SATURATION` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
+| Leave Color | `ADBE Leave Color` | 声明式（逐像素） | 有对照 8 组，最大差 5 / 平均差 0.88（有偏差） |
+| Levels | `ADBE Easy Levels2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
+| Levels (Individual Controls) | `ADBE Pro Levels2` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Lumetri Color | `ADBE Lumetri` | Rust | 有对照 39 组，最大差 65 / 平均差 4.08（有偏差） |
+| OCIO CDL Transform | `ADBE OCIO CDL Transform` | Rust | 有实现，没对照 |
+| OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 有实现，没对照 |
+| OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 有实现，没对照 |
+| OCIO File Transform | `ADBE OCIO FILE Transform` | Rust | 有实现，没对照 |
+| OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 有实现，没对照 |
+| PS Arbitrary Map | `ADBE PS Arbitrary Map` | — | 没有 |
+| Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
+| Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |
+| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 14 组，最大差 80 / 平均差 38.90（有偏差） |
+| Tint | `ADBE Tint` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.97（一致） |
+| Tritone | `ADBE Tritone` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Vibrance | `ADBE Vibrance` | 声明式（逐像素） | 有对照 2 组，最大差 8 / 平均差 1.07（有偏差） |
+| Video Limiter | `ADBE DigitalVideoLimiter` | 声明式（逐像素） | 有实现，没对照 |
+
+### Distort
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Bezier Warp | `ADBE BEZMESH` | Rust | 有实现，没对照 |
+| Bulge | `ADBE Bulge` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致） |
+| CC Bend It | `CC Bend It` | Rust | 有实现，没对照 |
+| CC Bender | `CC Bender` | Rust | 有实现，没对照 |
+| CC Blobbylize | `CC Blobbylize` | Rust | 有实现，没对照 |
+| CC Flo Motion | `CC Flo Motion` | Rust | 有实现，没对照 |
+| CC Griddler | `CC Griddler` | Rust | 有实现，没对照 |
+| CC Lens | `CC Lens` | Rust | 有实现，没对照 |
+| CC Page Turn | `CC Page Turn` | Rust | 有实现，没对照 |
+| CC Power Pin | `CC Power Pin` | Rust | 有实现，没对照 |
+| CC Ripple Pulse | `CC Ripple Pulse` | Rust | 有实现，没对照 |
+| CC Slant | `CC Slant` | Rust | 有实现，没对照 |
+| CC Smear | `CC Smear` | Rust | 有实现，没对照 |
+| CC Split | `CC Split` | Rust | 有实现，没对照 |
+| CC Split 2 | `CC Split 2` | Rust | 有实现，没对照 |
+| CC Tiler | `CC Tiler` | Rust | 有实现，没对照 |
+| Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
+| Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
+| Displacement Map | `ADBE Displacement Map` | Rust | 有对照 6 组，最大差 0 / 平均差 0.00（一致） |
+| Liquify | `ADBE LIQUIFY` | Rust | 有实现，没对照 |
+| Magnify | `ADBE Magnify` | Rust | 有实现，没对照 |
+| Mesh Warp | `ADBE MESH WARP` | Rust | 有实现，没对照 |
+| Mirror | `ADBE Mirror` | Rust | 有对照 5 组，最大差 2 / 平均差 0.06（一致） |
+| Offset | `ADBE Offset` | Rust | 有对照 4 组，最大差 2 / 平均差 0.05（一致） |
+| Optics Compensation | `ADBE Optics Compensation` | Rust | 有对照 23 组，最大差 2 / 平均差 0.15（一致） |
+| Polar Coordinates | `ADBE Polar Coordinates` | Rust | 有对照 12 组，最大差 2 / 平均差 0.07（一致） |
+| Reshape | `ADBE RESHAPE` | — | 没有 |
+| Ripple | `ADBE Ripple` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致） |
+| Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
+| Smear | `ADBE SCHMEAR` | — | 没有 |
+| Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致） |
+| Transform | `ADBE Geometry2` | Rust | 有对照 8 组，最大差 4 / 平均差 0.25（有偏差） |
+| Turbulent Displace | `ADBE Turbulent Displace` | Rust | 有对照 12 组，最大差 255 / 平均差 109.05（有偏差） |
+| Twirl | `ADBE Twirl` | Rust | 有对照 8 组，最大差 3 / 平均差 0.50（有偏差） |
+| Warp | `ADBE WRPMESH` | Rust | 有实现，没对照 |
+| Warp Stabilizer | `ADBE SubspaceStabilizer` | Rust | 有实现，没对照 |
+| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 26 组，最大差 255 / 平均差 84.28（有偏差） |
+
+### Expression Controls
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| 3D Point Control | `ADBE Point3D Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Angle Control | `ADBE Angle Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Checkbox Control | `ADBE Checkbox Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Color Control | `ADBE Color Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Dropdown Menu Control | `ADBE Dropdown Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Layer Control | `ADBE Layer Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Point Control | `ADBE Point Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+| Slider Control | `ADBE Slider Control` | Rust | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
+
+### Generate
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| 4-Color Gradient | `ADBE 4ColorGradient` | 声明式（逐像素） | 有对照 4 组，最大差 2 / 平均差 1.05（一致） |
+| Advanced Lightning | `ADBE Lightning 2` | 声明式（逐像素） | 有实现，没对照 |
+| Audio Spectrum | `ADBE AudSpect` | Rust | 有实现，没对照 |
+| Audio Waveform | `ADBE AudWave` | Rust | 有实现，没对照 |
+| Beam | `ADBE Laser` | 声明式（逐像素） | 有实现，没对照 |
+| CC Glue Gun | `CC Glue Gun` | Rust | 有实现，没对照 |
+| CC Light Burst 2.5 | `CC Light Burst 2.5` | Rust | 有实现，没对照 |
+| CC Light Rays | `CC Light Rays` | Rust | 有实现，没对照 |
+| CC Light Sweep | `CC Light Sweep` | 声明式（计算） | 有实现，没对照 |
+| CC Threads | `CS Threads` | 声明式（逐像素） | 有实现，没对照 |
+| Cell Pattern | `ADBE Cell Pattern` | 声明式（计算） | 有对照 17 组，最大差 255 / 平均差 144.63（有偏差） |
+| Checkerboard | `ADBE Checkerboard` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.38（一致） |
+| Circle | `ADBE Circle` | 声明式（逐像素） | 有对照 9 组，最大差 2 / 平均差 0.18（一致） |
+| Ellipse | `ADBE ELLIPSE` | 声明式（逐像素） | 有对照 5 组，最大差 58 / 平均差 0.75（有偏差） |
+| Eyedropper Fill | `ADBE Eyedropper Fill` | Rust | 有实现，没对照 |
+| Fill | `ADBE Fill` | Rust | 有对照 9 组，最大差 4 / 平均差 0.50（有偏差） |
+| Fractal | `ADBE Fractal` | 声明式（逐像素） | 有实现，没对照 |
+| Gradient Ramp | `ADBE Ramp` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.06（一致） |
+| Grid | `ADBE Grid` | 声明式（逐像素） | 有对照 2 组，最大差 5 / 平均差 0.31（有偏差） |
+| Lens Flare | `ADBE Lens Flare` | 声明式（逐像素） | 有实现，没对照 |
+| Paint Bucket | `ADBE Paint Bucket` | Rust | 有实现，没对照 |
+| Radio Waves | `APC Radio Waves` | Rust | 有实现，没对照 |
+| Scribble | `ADBE Scribble Fill` | Rust | 有对照 4 组，最大差 255 / 平均差 7.00（有偏差） |
+| Stroke | `ADBE Stroke` | Rust | 有对照 10 组，最大差 13 / 平均差 0.14（有偏差） |
+| Vegas | `APC Vegas` | Rust | 有对照 6 组，最大差 225 / 平均差 1.50（有偏差） |
+| Write-on | `ADBE Write-on` | Rust | 有对照 7 组，最大差 4 / 平均差 0.04（有偏差） |
+
+### Immersive Video
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| VR Blur | `Mettle SkyBox Blur` | 声明式（计算） | 有实现，没对照 |
+| VR Chromatic Aberrations | `Mettle SkyBox Chromatic Aberrat` | 声明式（计算） | 有实现，没对照 |
+| VR Color Gradients | `Mettle SkyBox Color Gradients` | 声明式（计算） | 有实现，没对照 |
+| VR Converter | `Mettle SkyBox Converter` | 声明式（计算） | 有实现，没对照 |
+| VR De-Noise | `Mettle SkyBox Denoise` | 声明式（计算） | 有实现，没对照 |
+| VR Digital Glitch | `Mettle SkyBox Digital Glitch` | 声明式（计算） | 有实现，没对照 |
+| VR Fractal Noise | `Mettle SkyBox Fractal Noise` | 声明式（计算） | 有实现，没对照 |
+| VR Glow | `Mettle SkyBox Glow` | 声明式（计算） | 有实现，没对照 |
+| VR Plane to Sphere | `Mettle SkyBox Project 2D` | 声明式（计算） | 有实现，没对照 |
+| VR Rotate Sphere | `Mettle SkyBox Rotate Sphere` | 声明式（计算） | 有实现，没对照 |
+| VR Sharpen | `Mettle SkyBox Sharpen` | 声明式（计算） | 有实现，没对照 |
+| VR Sphere To Plane | `Mettle SkyBox Viewer` | 声明式（计算） | 有实现，没对照 |
+
+### Keying
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Advanced Spill Suppressor | `ADBE Spill2` | 声明式（逐像素） | 有对照 5 组，最大差 45 / 平均差 4.74（有偏差） |
+| CC Simple Wire Removal | `CC Simple Wire Removal` | Rust | 有实现，没对照 |
+| Color Difference Key | `ADBE Color Difference Key` | 声明式（计算） | 有对照 12 组，最大差 18 / 平均差 1.38（有偏差） |
+| Color Range | `ADBE Color Range` | 声明式（逐像素） | 有对照 6 组，最大差 23 / 平均差 1.32（有偏差） |
+| Difference Matte | `ADBE Difference Matte2` | Rust | 有实现，没对照 |
+| Extract | `ADBE Extract` | 声明式（逐像素） | 有实现，没对照 |
+| Inner/Outer Key | `ADBE ATG Extract` | — | 没有 |
+| Key Cleaner | `ADBE KeyCleaner` | Rust | 有实现，没对照 |
+| Keylight (1.2) | `Keylight 906` | Rust | 有实现，没对照 |
+| Linear Color Key | `ADBE Linear Color Key2` | 声明式（逐像素） | 有对照 10 组，最大差 6 / 平均差 0.35（有偏差） |
+| Unmult | `ADBE Unmult` | 声明式（逐像素） | 有实现，没对照 |
+
+### Matte
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Matte Choker | `ADBE Matte Choker` | Rust | 有对照 6 组，最大差 47 / 平均差 0.96（有偏差） |
+| Refine Hard Matte | `ADBE RefineRBMatte` | Rust | 有实现，没对照 |
+| Refine Soft Matte | `ADBE RefineMatte2` | Rust | 有实现，没对照 |
+| Simple Choker | `ADBE Simple Choker` | Rust | 有对照 5 组，最大差 6 / 平均差 0.06（8 bpc 两组 5/6，16 bpc 柔边 1–4） |
+
+### Noise & Grain
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Add Grain | `VISINF Grain Implant` | 声明式（计算） | 有对照 16 组，最大差 152 / 平均差 28.95（有偏差） |
+| Dust & Scratches | `ADBE Dust & Scratches` | 声明式（计算） | 有对照 6 组，最大差 2 / 平均差 0.07（一致） |
+| Fractal Noise | `ADBE Fractal Noise` | 声明式（逐像素） | 有对照 12 组，最大差 255 / 平均差 61.76（有偏差） |
+| Match Grain | `VISINF Grain Duplication` | Rust | 有实现，没对照 |
+| Median | `ADBE PS Median` | 声明式（计算） | 有对照 7 组，最大差 2 / 平均差 0.11（一致） |
+| Median (Legacy) | `ADBE Median` | 声明式（计算） | 有实现，没对照 |
+| Noise | `ADBE Noise2` | 声明式（逐像素） | 有对照 2 组，最大差 65 / 平均差 31.24（有偏差） |
+| Noise Alpha | `ADBE Noise Alpha2` | 声明式（逐像素） | 有实现，没对照 |
+| Noise HLS | `ADBE Noise HLS2` | 声明式（逐像素） | 有实现，没对照 |
+| Noise HLS Auto | `ADBE Noise HLS Auto2` | 声明式（逐像素） | 有实现，没对照 |
+| Remove Grain | `VISINF Grain Removal` | Rust | 有实现，没对照 |
+| Turbulent Noise | `ADBE AIF Perlin Noise 3D` | 声明式（逐像素） | 有实现，没对照 |
+
+### Obsolete
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Basic 3D | `ADBE Basic 3D` | Rust | 有实现，没对照 |
+| Basic Text | `ADBE Basic Text2` | Rust | 有实现，没对照 |
+| Color Key | `ADBE Color Key` | Rust | 有实现，没对照 |
+| Gaussian Blur (Legacy) | `ADBE Gaussian Blur` | Rust | 有对照 1 组，最大差 5 / 平均差 1.53（有偏差） |
+| Lightning | `ADBE Lightning` | Rust | 有实现，没对照 |
+| Luma Key | `ADBE Luma Key` | Rust | 有实现，没对照 |
+| Path Text | `ADBE Path Text` | Rust | 有实现，没对照 |
+| Reduce Interlace Flicker | `ADBE Reduce Interlace Flicker` | Rust | 有实现，没对照 |
+| Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有实现，没对照 |
+| mocha shape | `ISL MochaShapeImporter` | — | 没有 |
+
+### Perspective
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| 3D Camera Tracker | `ADBE 3D Tracker` | Rust | 有实现，没对照 |
+| 3D Glasses | `ADBE 3D Glasses2` | Rust | 有实现，没对照 |
+| Bevel Alpha | `ADBE Bevel Alpha` | 声明式（计算） | 有对照 2 组，最大差 3 / 平均差 0.12（有偏差） |
+| Bevel Edges | `ADBE Bevel Edges` | 声明式（逐像素） | 有实现，没对照 |
+| CC Cylinder | `CC Cylinder` | Rust | 有实现，没对照 |
+| CC Environment | `CC Environment` | Rust | 有实现，没对照 |
+| CC Sphere | `CC Sphere` | Rust | 有实现，没对照 |
+| CC Spotlight | `CC Spotlight` | Rust | 有实现，没对照 |
+| Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 12 组，最大差 1 / 平均差 0.12（一致） |
+| Radial Shadow | `ADBE Radial Shadow` | Rust | 有对照 12 组，最大差 10 / 平均差 1.09（有偏差） |
+
+### Simulation
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| CC Ball Action | `CC Ball Action` | Rust | 有实现，没对照 |
+| CC Bubbles | `CC Bubbles` | Rust | 有实现，没对照 |
+| CC Drizzle | `CC Drizzle` | Rust | 有实现，没对照 |
+| CC Hair | `CC Hair` | Rust | 有实现，没对照 |
+| CC Mr. Mercury | `CC Mr. Mercury` | Rust | 有实现，没对照 |
+| CC Particle Systems II | `CC Particle Systems II` | Rust | 有实现，没对照 |
+| CC Particle World | `CC Particle World` | Rust | 有实现，没对照 |
+| CC Pixel Polly | `CC Pixel Polly` | Rust | 有实现，没对照 |
+| CC Rainfall | `CSRainfall` | Rust | 有实现，没对照 |
+| CC Scatterize | `CC Scatterize` | Rust | 有实现，没对照 |
+| CC Snowfall | `CSSnowfall` | Rust | 有实现，没对照 |
+| CC Star Burst | `CC Star Burst` | Rust | 有实现，没对照 |
+| Card Dance | `APC CardDanceCam` | Rust | 有实现，没对照 |
+| Caustics | `APC Caustics` | Rust | 有实现，没对照 |
+| Foam | `APC Foam` | Rust | 有实现，没对照 |
+| Particle Playground | `ADBE Playgnd` | Rust | 有实现，没对照 |
+| Shatter | `APC Shatter` | Rust | 有实现，没对照 |
+| Wave World | `APC Wave World` | Rust | 有实现，没对照 |
+
+### Stylize
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Brush Strokes | `ADBE Brush Strokes` | 声明式（计算） | 有实现，没对照 |
+| CC Block Load | `CS BlockLoad` | Rust | 有实现，没对照 |
+| CC Burn Film | `CC Burn Film` | 声明式（逐像素） | 有实现，没对照 |
+| CC Glass | `CC Glass` | Rust | 有实现，没对照 |
+| CC HexTile | `CS HexTile` | Rust | 有实现，没对照 |
+| CC Kaleida | `CC Kaleida` | Rust | 有实现，没对照 |
+| CC Mr. Smoothie | `CC Mr. Smoothie` | Rust | 有实现，没对照 |
+| CC Plastic | `CC Plastic` | Rust | 有实现，没对照 |
+| CC RepeTile | `CC RepeTile` | Rust | 有实现，没对照 |
+| CC Threshold | `CC Threshold` | 声明式（逐像素） | 有实现，没对照 |
+| CC Threshold RGB | `CC Threshold RGB` | 声明式（逐像素） | 有实现，没对照 |
+| CC Vignette | `CS Vignette` | Rust | 有实现，没对照 |
+| Cartoon | `ADBE Cartoonify` | Rust | 有对照 10 组，最大差 255 / 平均差 4.04（有偏差） |
+| Color Emboss | `ADBE Color Emboss` | Rust | 有对照 5 组，最大差 2 / 平均差 0.39（一致） |
+| Emboss | `ADBE Emboss` | Rust | 有对照 6 组，最大差 2 / 平均差 0.91（一致） |
+| Find Edges | `ADBE Find Edges` | 声明式（计算） | 有对照 6 组，最大差 1 / 平均差 0.09（一致） |
+| Glow | `ADBE Glo2` | Rust | 有对照 17 组，最大差 5 / 平均差 0.57（有偏差）。32 bpc 下 AE 的颜色辉光提取不封顶（白色过 60% 阈值是 3.69 倍，橙点红通道到 4.7），BAE 原来封顶在 1，差 182；已改，32 bpc 两组最大差 14 / 6（8/16 bpc 的模糊形状差被放大 3.69 倍）。基于 Alpha 的辉光 AE 仍封顶 |
+| Mosaic | `ADBE Mosaic` | Rust | 有对照 7 组，最大差 2 / 平均差 0.50（一致） |
+| Motion Tile | `ADBE Tile` | Rust | 有对照 15 组，最大差 2 / 平均差 0.56（一致） |
+| Posterize | `ADBE Posterize` | 声明式（逐像素） | 有对照 7 组，最大差 1 / 平均差 0.06（一致） |
+| Roughen Edges | `ADBE Roughen Edges` | Rust | 有对照 14 组，最大差 255 / 平均差 18.05（有偏差） |
+| Scatter | `ADBE Scatter` | 声明式（计算） | 有实现，没对照 |
+| Strobe Light | `ADBE Strobe` | 声明式（逐像素） | 有对照 21 组，最大差 2 / 平均差 1.15（一致） |
+| Texturize | `ADBE Texturize` | Rust | 有对照 5 组，最大差 0 / 平均差 0.00（一致） |
+| Threshold | `ADBE Threshold2` | 声明式（逐像素） | 有对照 8 组，最大差 2 / 平均差 0.05（一致） |
+
+### Text
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Numbers | `ADBE Numbers2` | Rust | 有实现，没对照 |
+| Timecode | `ADBE Timecode` | Rust | 有实现，没对照 |
+
+### Time
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| CC Force Motion Blur | `CC Force Motion Blur` | Rust | 有实现，没对照 |
+| CC Wide Time | `CC Wide Time` | Rust | 有实现，没对照 |
+| Echo | `ADBE Echo` | Rust | 有对照 12 组，最大差 2 / 平均差 1.15（一致） |
+| Pixel Motion Blur | `ADBE OFMotionBlur` | Rust | 有实现，没对照 |
+| Posterize Time | `ADBE Posterize Time` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |
+| Time Difference | `ADBE Difference` | Rust | 有实现，没对照 |
+| Time Displacement | `ADBE Time Displacement` | Rust | 有对照 10 组，最大差 2 / 平均差 0.50（一致） |
+| Timewarp | `ADBE Timewarp` | Rust | 有实现，没对照 |
+
+### Transition
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Block Dissolve | `ADBE Block Dissolve` | 声明式（逐像素） | 有对照 1 组，最大差 255 / 平均差 98.69（有偏差） |
+| CC Glass Wipe | `CC Glass Wipe` | Rust | 有实现，没对照 |
+| CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 有实现，没对照 |
+| CC Image Wipe | `CC Image Wipe` | Rust | 有实现，没对照 |
+| CC Jaws | `CC Jaws` | 声明式（逐像素） | 有实现，没对照 |
+| CC Light Wipe | `CC Light Wipe` | 声明式（逐像素） | 有实现，没对照 |
+| CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
+| CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 有实现，没对照 |
+| CC Scale Wipe | `CC Scale Wipe` | 声明式（计算） | 有实现，没对照 |
+| CC Twister | `CC Twister` | Rust | 有实现，没对照 |
+| CC WarpoMatic | `CC WarpoMatic` | Rust | 有实现，没对照 |
+| Card Wipe | `APC CardWipeCam` | Rust | 有实现，没对照 |
+| Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
+| Iris Wipe | `ADBE IRIS_WIPE` | 声明式（逐像素） | 有实现，没对照 |
+| Linear Wipe | `ADBE Linear Wipe` | 声明式（逐像素） | 有对照 2 组，最大差 56 / 平均差 1.37（有偏差） |
+| Radial Wipe | `ADBE Radial Wipe` | 声明式（逐像素） | 有对照 2 组，最大差 53 / 平均差 0.70（有偏差） |
+| Venetian Blinds | `ADBE Venetian Blinds` | 声明式（逐像素） | 有对照 2 组，最大差 82 / 平均差 2.39（有偏差） |
+
+### Utility
+
+| 效果 | matchName | BAE 实现 | 状态 |
+|---|---|---|---|
+| Apply Color LUT | `ADBE Apply Color LUT2` | Rust | 有对照 3 组，最大差 2 / 平均差 0.17（一致） |
+| CC Overbrights | `CC Overbrights` | 声明式（逐像素） | 有实现，没对照 |
+| Cineon Converter | `ADBE Cineon Converter2` | Rust | 有实现，没对照 |
+| Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
+| Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
+| HDR Compander | `ADBE Compander` | — | 没有 |
+| HDR Highlight Compression | `ADBE HDR ToneMap` | — | 没有 |
+
+## Cryptomatte 对照
+
+AE 把 Cryptomatte 的选择以对象名存进工程（Nuke 的列表格式，只有清单里没有的 ID 才写成 `<hex>`）。BAE 原来只认 `<hex>`，名字选择导入后整条设置被丢掉，输出为空；95fb49800 修好。
+
+- 样例：Psyop/Cryptomatte 仓库的 bunny（对象、材质）、cornellBox（名字带 `[ ] ? *`，通道名为 R/G/B/A）、testGrid（一万多个对象、半透明）。
+- 覆盖：名字、`<hex>`、多个对象、记录里没有清单、带特殊字符的名字，四种输出（Colors、Matted Colors、Matted RGBA、Matte Only）和 Selection Mode。
+- 结果：22 组全部一致，最大差 0.25/255（16 位量化），平均差约 5e-5。AE 把 `*` 和 `?` 当普通字符，不当通配符。
+- 注意：AE 32 bpc 工程里 `saveFrameToPng` 输出的 Cryptomatte 颜色和 Matte Only 只有正确值的十分之一，渲染队列的结果是对的。所以 32 bpc 的参考图不能用 `saveFrameToPng`，这里用 16 bpc 工程。
+- 多层 EXR 的图层画面：AE 只用第一个 part 里不带前缀的 R/G/B/A。Blender 的多层 EXR 只有 `ViewLayer.Combined.*`，在 AE 里是不透明黑，Combined 要用 EXtractoR 取。BAE 原来直接导入 EXR 时会自动挑 Combined，导致 Matted RGBA 和 AE 不同；0a0148949 改成和 AE 一样。
+
+## EXtractoR 对照
+
+自造的多通道 EXR（半精度和单精度通道、根 RGBA 和带前缀的层），在 AE 工程里用脚本改写 EXtractoR 的通道记录。覆盖：把不同通道接到 R/G/B/A、黑白点、UnMult、通道不存在、接到 Alpha。8 组全部一致，最大差 0.27/255。

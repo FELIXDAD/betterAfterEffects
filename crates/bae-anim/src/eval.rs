@@ -52,6 +52,51 @@ pub(crate) struct ExprProp {
     pub fast: Option<crate::expr::fast::Fast>,
     /// Random seed state after `prim` and `attr` (see `expr::seed_prefix`).
     pub seed: u32,
+    /// Its value at every time, once an evaluation found it reads nothing
+    /// changing with time.
+    pub settled: Settled,
+}
+
+/// [`ExprProp::settled`], for the comp's [`CompiledComp::epoch`] it was
+/// found in (a comp compiled again has another), behind its own lock:
+/// threads evaluating different properties never wait for each other.
+#[derive(Debug, Default)]
+pub(crate) struct Settled(std::sync::RwLock<Option<(u64, Value)>>);
+
+impl Clone for Settled {
+    fn clone(&self) -> Self {
+        Settled::default()
+    }
+}
+
+impl Settled {
+    pub(crate) fn get(&self, epoch: u64) -> Option<Value> {
+        match &*self.0.read().unwrap() {
+            Some((e, v)) if *e == epoch => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set(&self, epoch: u64, value: Value) {
+        *self.0.write().unwrap() = Some((epoch, value));
+    }
+}
+
+/// [`CompiledComp::epoch`]s, never repeated.
+static EPOCHS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_epoch() -> u64 {
+    EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl ExprProp {
+    /// It may read other properties (JavaScript, or a compiled expression
+    /// reading other layers), so it is warmed up before a comp's pass.
+    pub(crate) fn chains(&self) -> bool {
+        self.fast
+            .as_ref()
+            .is_none_or(crate::expr::fast::Fast::reads_others)
+    }
 }
 
 /// Where and when a property is sampled.
@@ -115,6 +160,7 @@ impl Prop {
                     clamp: schema::clamp_range(prim_type, attr),
                     fast: crate::expr::fast::Fast::compile(&e.source),
                     seed: crate::expr::seed_prefix(prim.as_str(), attr),
+                    settled: Settled::default(),
                 })))
             }
             _ => base,
@@ -179,6 +225,15 @@ impl Prop {
 
 fn default_of(prim_type: Option<&PrimType>, attr: &str) -> Option<Value> {
     schema::default_value(prim_type?, attr)
+}
+
+/// An Expression Selector's Amount as its three components (one number in
+/// projects from before the 3D Amount).
+fn amount3(v: &Value) -> Option<[f64; 3]> {
+    match v {
+        Value::Vec3(a) => Some(*a),
+        v => v.as_f64().map(|a| [a; 3]),
+    }
 }
 
 pub(crate) fn num(v: &Value) -> f64 {
@@ -299,9 +354,14 @@ pub(crate) struct CompiledComp {
     pub(crate) name: String,
     /// Some property of some layer has an enabled expression.
     pub(crate) has_expressions: bool,
-    /// Some of them need JavaScript (not the Rust fast path), so they are
-    /// warmed up before the pass (see `expr::warm_up`).
+    /// Some of them may read other properties ([`ExprProp::chains`]), so
+    /// they are warmed up before the pass (see `expr::warm_up`).
     pub(crate) has_js_expressions: bool,
+    /// Layer indices by name ([`CompiledComp::layer_named`]).
+    pub(crate) layer_names: std::sync::OnceLock<rustc_hash::FxHashMap<Arc<str>, usize>>,
+    /// Its compilation: settled expression values of another are not its
+    /// own ([`ExprProp::settled`]).
+    pub(crate) epoch: u64,
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) pixel_aspect: f64,
@@ -694,6 +754,8 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
             .to_owned(),
         has_expressions,
         has_js_expressions,
+        layer_names: Default::default(),
+        epoch: next_epoch(),
         path: path.clone(),
         width: int(c::WIDTH, 1920.0).max(0.0) as u32,
         height: int(c::HEIGHT, 1080.0).max(0.0) as u32,
@@ -780,12 +842,12 @@ fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
     deps
 }
 
-/// (some layer has an enabled expression, some of them need JavaScript).
+/// (some layer has an enabled expression, some of them may read others).
 fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
     let any = layers.iter().any(CompiledLayer::has_expressions);
     let js = any
         && layers.iter().any(|l| {
-            l.expr_props().iter().any(|e| e.fast.is_none())
+            l.chains()
                 || l.text_animators
                     .iter()
                     .any(CompiledPrim::has_selector_expressions)
@@ -811,6 +873,9 @@ fn recompile_layers(
     }
     comp.deps = comp_deps(&comp.path, &comp.layers);
     (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
+    // A recompiled layer may have a new name, and settled values may read it.
+    comp.layer_names = Default::default();
+    comp.epoch = next_epoch();
     Some(comp)
 }
 
@@ -1355,9 +1420,10 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
     {
         // Animator properties are optional: only authored ones affect the text.
         // Animatable schema attributes without an opinion still get their default, so
-        // consumers see a complete set.
+        // consumers see a complete set; a selector has all of its properties (AE:
+        // expressions read its menus and seed too).
         for d in bae_model::schema::attr_defs(t) {
-            if d.animatable && !names.contains(&d.name) {
+            if (d.animatable || *t == PrimType::TEXT_SELECTOR) && !names.contains(&d.name) {
                 names.push(d.name);
             }
         }
@@ -1417,9 +1483,18 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
                 Some("wiggly") => live = true,
                 Some("expression") => {
                     live = true;
-                    if let Some(i) = s.attrs.iter().position(|(n, _)| n == "amount")
-                        && let (_, Prop::Expr(e)) = s.attrs.remove(i)
+                    // `amount` carries it in projects from before the 3D Amount.
+                    let expression = |s: &CompiledPrim, attr: &str| {
+                        s.attrs
+                            .iter()
+                            .position(|(n, p)| n == attr && matches!(p, Prop::Expr(_)))
+                    };
+                    if let Some(i) =
+                        expression(s, "expression_amount").or_else(|| expression(s, "amount"))
+                        && let (name, Prop::Expr(e)) = s.attrs.remove(i)
                     {
+                        // Other expressions read the value without the expression (AE).
+                        s.attrs.insert(i, (name, e.base.clone()));
                         s.selector_expr = Some(e);
                     }
                 }
@@ -1484,8 +1559,11 @@ fn finish_selectors(
                                     count,
                                     v.map(|x| x * 100.0),
                                 ),
-                                (Some(e), None) => e.base.sample(cx).as_f64().map(|a| [a; 3]),
-                                (None, _) => s.f64("amount").map(|a| [a; 3]),
+                                (Some(e), None) => amount3(&e.base.sample(cx)),
+                                (None, _) => s
+                                    .get("expression_amount")
+                                    .and_then(amount3)
+                                    .or_else(|| s.f64("amount").map(|a| [a; 3])),
                             }
                             .unwrap_or([100.0; 3]);
                             values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));
@@ -1522,6 +1600,23 @@ fn fixed_list(prims: &[CompiledPrim]) -> Option<Arc<[EvaluatedPrim]>> {
 // ---------------------------------------------------------------------------
 
 impl CompiledComp {
+    /// The first layer named `name` (AE's `thisComp.layer(name)`), from an
+    /// index built on the first lookup.
+    pub(crate) fn layer_named(&self, name: &str) -> Option<usize> {
+        self.layer_names
+            .get_or_init(|| {
+                let mut names = rustc_hash::FxHashMap::default();
+                for (i, l) in self.layers.iter().enumerate() {
+                    names.entry(l.name.clone()).or_insert(i);
+                }
+                names
+            })
+            .get(name)
+            .copied()
+    }
+}
+
+impl CompiledComp {
     pub(crate) fn evaluate(
         &self,
         time: Time,
@@ -1537,13 +1632,14 @@ impl CompiledComp {
         // Expressions: memoise them first so long chains stay shallow (see
         // warm_up). Fast-path ones read only their own property: no chains.
         if js.is_some() && self.has_js_expressions {
-            let props: Vec<(usize, &ExprProp)> = self
-                .layers
-                .iter()
-                .enumerate()
-                .flat_map(|(i, l)| l.expr_props().into_iter().map(move |e| (i, e)))
-                .filter(|(_, e)| e.fast.is_none())
-                .collect();
+            let mut props: Vec<(usize, &ExprProp)> = Vec::new();
+            for (i, l) in self.layers.iter().enumerate() {
+                l.for_each_expr(|e| {
+                    if e.chains() {
+                        props.push((i, e));
+                    }
+                });
+            }
             let cx_of = |i: usize| Cx {
                 comp: comp_id,
                 layer: i,
@@ -2884,14 +2980,28 @@ impl CompiledLayer {
     }
 
     /// Every property of this layer (and the prims below it) that has an expression.
-    pub(crate) fn expr_props(&self) -> Vec<&ExprProp> {
-        let mut all: Vec<&Prop> = Vec::new();
+    /// Some expression of the layer may read other properties
+    /// ([`ExprProp::chains`]).
+    fn chains(&self) -> bool {
+        let mut chains = false;
+        self.for_each_expr(|e| chains |= e.chains());
+        chains
+    }
+
+    /// Calls `f` with every property expression of the layer, without
+    /// collecting them (each frame visits them all).
+    pub(crate) fn for_each_expr<'a>(&'a self, mut f: impl FnMut(&'a ExprProp)) {
+        let mut visit = |p: &'a Prop| {
+            if let Prop::Expr(e) = p {
+                f(e);
+            }
+        };
         let t = &self.transform;
         match &t.position {
-            Position::Combined(p) => all.push(p),
-            Position::Separate(xyz) => all.extend(xyz.iter()),
+            Position::Combined(p) => visit(p),
+            Position::Separate(xyz) => xyz.iter().for_each(&mut visit),
         }
-        all.extend([
+        for p in [
             &t.anchor,
             &t.scale,
             &t.orientation,
@@ -2900,33 +3010,38 @@ impl CompiledLayer {
             &t.rotation,
             &t.opacity,
             &t.point_of_interest,
-        ]);
-        all.extend(self.time_remap.iter());
-        all.extend(self.text.iter());
+        ] {
+            visit(p);
+        }
+        self.time_remap.iter().for_each(&mut visit);
+        self.text.iter().for_each(&mut visit);
         for m in &self.masks {
-            all.extend([&m.shape, &m.feather, &m.opacity, &m.expansion]);
+            for p in [&m.shape, &m.feather, &m.opacity, &m.expansion] {
+                visit(p);
+            }
         }
         for e in self.effects.iter().chain(&self.layer_styles) {
-            all.extend(e.params.iter().map(|(_, p)| p));
+            e.params.iter().for_each(|(_, p)| visit(p));
         }
-        fn walk<'a>(p: &'a CompiledPrim, out: &mut Vec<&'a Prop>) {
-            out.extend(p.attrs.iter().map(|(_, v)| v));
+        fn walk<'a>(p: &'a CompiledPrim, visit: &mut impl FnMut(&'a Prop)) {
+            p.attrs.iter().for_each(|(_, v)| visit(v));
             for c in &p.children {
-                walk(c, out);
+                walk(c, visit);
             }
         }
         for c in self.contents.iter().chain(&self.text_animators) {
-            walk(c, &mut all);
+            walk(c, &mut visit);
         }
         if let Some(c) = &self.camera {
-            all.extend(c.props());
+            c.props().into_iter().for_each(&mut visit);
         }
-        all.extend(self.options.iter().map(|(_, p)| p));
+        self.options.iter().for_each(|(_, p)| visit(p));
         if let Some(t) = &self.text_path {
-            all.extend([&t.first_margin, &t.last_margin]);
+            visit(&t.first_margin);
+            visit(&t.last_margin);
         }
         if let Some(l) = &self.light {
-            all.extend([
+            for p in [
                 &l.intensity,
                 &l.color,
                 &l.cone_angle,
@@ -2937,14 +3052,10 @@ impl CompiledLayer {
                 &l.shadow_diffusion,
                 &l.background_opacity,
                 &l.background_blur,
-            ]);
+            ] {
+                visit(p);
+            }
         }
-        all.into_iter()
-            .filter_map(|p| match p {
-                Prop::Expr(e) => Some(&**e),
-                _ => None,
-            })
-            .collect()
     }
 
     fn has_expressions(&self) -> bool {

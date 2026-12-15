@@ -81,6 +81,8 @@ fn moving_an_item_into_a_folder_keeps_its_layers() {
 fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
     let mut h = H::new();
     let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    let other = h.solid([40.0, 40.0], [600.0, 40.0]);
+    h.session().lock().selected_layers = vec![other];
     crate::drag_feedback::install(&h.ctx);
     h.frame(Vec::new(), Modifiers::NONE);
     let (on, off) = (h.screen(320.0, 180.0), h.screen(40.0, 300.0));
@@ -91,8 +93,15 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
     );
     h.move_to(off, Modifiers::NONE, Vec::new());
     assert!(!crate::drag_feedback::accepted(&h.ctx), "no layer there");
+    assert_eq!(h.session().lock().info.drop_target, None);
     h.move_to(on, Modifiers::NONE, Vec::new());
     assert!(crate::drag_feedback::accepted(&h.ctx), "the layer takes it");
+    // AE: the Info panel names the layer under the pointer.
+    assert_eq!(h.session().lock().info.drop_target, Some(solid.clone()));
+    assert_eq!(
+        crate::ae_panels::info::message_lines(&h.stage, &h.session().lock()),
+        [bae_motion::query::display_name_of(&h.stage, &solid)]
+    );
     let r = h.pointer_button(on, false, Modifiers::NONE);
     let apply = r
         .invocations
@@ -100,4 +109,48 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
         .find(|i| i.id == "effect.apply")
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([solid]));
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(
+        h.session().lock().info.drop_target,
+        None,
+        "the drop ended it"
+    );
+    // AE: the layer it was dropped on becomes the selected one, and Effect
+    // Controls comes to the front.
+    assert_eq!(h.session().lock().selected_layers, vec![solid]);
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
+}
+
+/// AE: with Shift an item dropped into the viewer snaps to the comp's center
+/// (or edges); without it lands where it is dropped.
+#[test]
+fn shift_drop_snaps_to_the_comp_center() {
+    let mut h = H::new();
+    let other = path(
+        &h.run(
+            "comp.create",
+            json!({"width": 320, "height": 180, "name": "Other"}),
+        )["path"],
+    );
+    crate::drag_feedback::install(&h.ctx);
+    let info = query::comp_info(&h.stage, &h.comp).unwrap();
+    let center = [f64::from(info.width) / 2.0, f64::from(info.height) / 2.0];
+    let at = h.screen(center[0] + 6.0, center[1] + 4.0);
+    let drop = |h: &mut H, m: Modifiers| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(vec![other.clone()]));
+        h.move_to(at, m, Vec::new());
+        let r = h.pointer_button(at, false, m);
+        r.invocations
+            .iter()
+            .find(|i| i.params["source"] == json!(other))
+            .map(|i| i.params["position"].clone())
+            .expect("a layer")
+    };
+    assert_eq!(drop(&mut h, Modifiers::SHIFT), json!(center));
+    assert_eq!(
+        drop(&mut h, Modifiers::NONE),
+        json!([center[0] + 6.0, center[1] + 4.0])
+    );
 }

@@ -106,11 +106,6 @@ impl AssetEntry {
     pub fn is_used(&self) -> bool {
         !self.users.is_empty()
     }
-
-    /// Whether the asset is backed by files (footage, sequences, plugin kinds).
-    pub fn has_file(&self) -> bool {
-        self.file.is_some()
-    }
 }
 
 /// A font used by text layers.

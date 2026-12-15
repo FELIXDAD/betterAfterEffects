@@ -37,7 +37,10 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
-pub use command::{Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand};
+pub use command::{
+    Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand, UNDO_GROUP,
+    take_undo_group,
+};
 pub use compose::{Opinion, PrimView};
 pub use effect::{
     EffectDef, EffectParamDef, EffectRegistry, EffectStatus, ParamFlags, ParamKind, PluginRef,
@@ -57,11 +60,11 @@ pub use stage::{
 };
 pub use sublayer::Sublayer;
 pub use text::{
-    BaselineDirection, BaselineOption, FillAndStroke, LineOrientation, ParagraphStyle, StyleRun,
-    TextDocument, TextJoin, TextStyle,
+    AutoKern, BaselineDirection, BaselineOption, FillAndStroke, LineOrientation, ParagraphStyle,
+    StyleRun, TextDocument, TextJoin, TextStyle,
 };
 pub use time::{FrameRate, Time, TimeRange};
-pub use value::{BezierPath, FeatherPoint, Value, ValueType};
+pub use value::{BezierPath, FeatherPoint, Value, ValueType, base64_bytes};
 
 /// Re-exported for `bae-sync` (version vectors, export modes).
 pub use loro;

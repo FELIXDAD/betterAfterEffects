@@ -515,3 +515,71 @@ fn reduced_resolution_output_stays_in_layer_space() {
         );
     }
 }
+
+/// Transform's motion blur as measured in AE 26.2.1: 16 samples at
+/// open + duration·k/16, its own shutter opening at the frame.
+#[test]
+fn transform_blurs_over_its_own_shutter() {
+    use bae_gpu::wgpu::TextureFormat::Rgba16Float;
+    use bae_render::effect::ParameterSample;
+    let Some(gpu) = context() else { return };
+    let fx = builtin("ADBE Geometry2");
+    let r = IRect::from_size(64, 1);
+    let input = Pixels::new(r, |x, _| if x == 10 { [1.; 4] } else { [0.; 4] });
+    let inst = instance(
+        "ADBE Geometry2",
+        vec![
+            (1, Value::Vec2([32., 0.5])),
+            (2, Value::Vec2([32., 0.5])),
+            (9, Value::Bool(false)),
+            (10, Value::Float(180.)),
+        ],
+    );
+    let p = EffectParams::new(&inst);
+    let times = fx.effect().parameter_times(&p);
+    let frame = p.time_step.as_seconds();
+    assert_eq!(times.len(), 16);
+    assert!((times[15].as_seconds() - frame / 2.).abs() < 1e-9);
+    // 30 px per frame: 15 px over the half-frame shutter.
+    let samples: Vec<_> = times
+        .iter()
+        .map(|&time| ParameterSample {
+            time,
+            values: vec![(2, Value::Vec2([32. + 30. * time.as_seconds() / frame, 0.5]))],
+        })
+        .collect();
+    let p = EffectParams {
+        parameter_samples: &samples,
+        ..p
+    };
+    let bounds = fx.effect().output_bounds(&p, r);
+    assert_eq!((bounds.x0, bounds.x1), (0, 79));
+    let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba16Float);
+    let image = input.upload(&gpu, Rgba16Float);
+    let out = fx.render(&mut target, &p, &image, bounds).unwrap();
+    target.finish().unwrap();
+    let out = Pixels::download(&gpu, &out);
+    let a = |x| out.get(x, 0)[3];
+    assert_eq!((a(9), a(26)), (0., 0.));
+    // Samples 15/16 px apart, the first 15/16 px in: AE's 1, 17, 17, … (/256).
+    let row: Vec<_> = (10..26).map(|x| (a(x) * 256.).round()).collect();
+    assert_eq!(row[0], 1.);
+    assert!(row[1..].iter().all(|&v| v == 17.), "{row:?}");
+}
+
+#[test]
+fn transform_uses_the_comp_shutter_only_on_a_blurred_layer() {
+    let fx = builtin("ADBE Geometry2").effect();
+    let inst = instance("ADBE Geometry2", vec![]);
+    let p = EffectParams::new(&inst);
+    assert!(fx.parameter_times(&p).is_empty());
+    let p = EffectParams {
+        motion_blur: true,
+        ..p
+    };
+    // Comp 180° at −90°: a quarter frame either side.
+    let times = fx.parameter_times(&p);
+    let frame = p.time_step.as_seconds();
+    assert!((times[0].as_seconds() + frame / 4. - frame / 32.).abs() < 1e-9);
+    assert!((times[15].as_seconds() - frame / 4.).abs() < 1e-9);
+}

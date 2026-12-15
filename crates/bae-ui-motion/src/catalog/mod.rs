@@ -85,6 +85,9 @@ pub const SAME_IN_CHINESE: &[&str] = &[
     // AE's bundled script panels (file names; Windows only).
     "Create Nulls From Paths.jsx",
     "VR Comp Editor.jsx",
+    // Their panel tabs: the script names without the extension.
+    "Create Nulls From Paths",
+    "VR Comp Editor",
     "Adobe Dynamic Link",
     "Maxon Cinema 4D Exporter...",
     "Shift+F10",

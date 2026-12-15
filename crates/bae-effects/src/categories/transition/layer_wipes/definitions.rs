@@ -31,7 +31,7 @@ pub(crate) fn card_wipe() -> Builtin {
         "Rows & Columns",
         "行数和列数",
         1,
-        &["Independent", "Columns Follow Rows"],
+        &["Independent", "Columns Follows Rows"],
     );
     b = b.slider(
         10,
@@ -177,46 +177,46 @@ pub(crate) fn card_wipe() -> Builtin {
         "变换顺序",
         1,
         &[
-            "Rotation XYZ, Position",
-            "Rotation XZY, Position",
-            "Rotation YXZ, Position",
-            "Rotation YZX, Position",
-            "Rotation ZXY, Position",
-            "Rotation ZYX, Position",
-            "Position, Rotation XYZ",
-            "Position, Rotation XZY",
-            "Position, Rotation YXZ",
-            "Position, Rotation YZX",
-            "Position, Rotation ZXY",
-            "Position, Rotation ZYX",
+            "Rotate XYZ, Position",
+            "Rotate XZY, Position",
+            "Rotate YXZ, Position",
+            "Rotate YZX, Position",
+            "Rotate ZXY, Position",
+            "Rotate ZYX, Position",
+            "Position, Rotate XYZ",
+            "Position, Rotate XZY",
+            "Position, Rotate YXZ",
+            "Position, Rotate YZX",
+            "Position, Rotate ZXY",
+            "Position, Rotate ZYX",
         ],
     );
     b.push(47, "", "", ParamKind::GroupEnd, None);
     b.push(100, "Corner Pins", "边角定位", ParamKind::GroupStart, None);
     b.push(
         44,
-        "Upper Left",
+        "Upper Left  Corner",
         "左上角",
         ParamKind::Point,
         Some(Value::Vec2([0.0, 0.0])),
     );
     b.push(
         46,
-        "Upper Right",
+        "Upper Right Corner",
         "右上角",
         ParamKind::Point,
         Some(Value::Vec2([640.0, 0.0])),
     );
     b.push(
         48,
-        "Lower Left",
+        "Lower Left  Corner",
         "左下角",
         ParamKind::Point,
         Some(Value::Vec2([0.0, 360.0])),
     );
     b.push(
         50,
-        "Lower Right",
+        "Lower Right Corner",
         "右下角",
         ParamKind::Point,
         Some(Value::Vec2([640.0, 360.0])),
@@ -239,7 +239,7 @@ pub(crate) fn card_wipe() -> Builtin {
         "Light Type",
         "灯光类型",
         2,
-        &["Point Source", "Distant Source", "Comp Lights First"],
+        &["Point Source", "Distant Source", "First Comp Light"],
     );
     b = b.slider(
         56,
@@ -395,7 +395,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         86,
-        "X Rotation Jitter Amount",
+        "X Rot Jitter Amount",
         "X 旋转抖动量",
         0.0,
         [0.0, 360.0],
@@ -405,7 +405,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         88,
-        "X Rotation Jitter Speed",
+        "X Rot Jitter Speed",
         "X 旋转抖动速度",
         1.0,
         [0.0, 1000.0],
@@ -415,7 +415,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         90,
-        "Y Rotation Jitter Amount",
+        "Y Rot Jitter Amount",
         "Y 旋转抖动量",
         0.0,
         [0.0, 360.0],
@@ -425,7 +425,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         92,
-        "Y Rotation Jitter Speed",
+        "Y Rot Jitter Speed",
         "Y 旋转抖动速度",
         1.0,
         [0.0, 1000.0],
@@ -435,7 +435,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         94,
-        "Z Rotation Jitter Amount",
+        "Z Rot Jitter Amount",
         "Z 旋转抖动量",
         0.0,
         [0.0, 360.0],
@@ -445,7 +445,7 @@ pub(crate) fn card_wipe() -> Builtin {
     );
     b = b.slider(
         96,
-        "Z Rotation Jitter Speed",
+        "Z Rot Jitter Speed",
         "Z 旋转抖动速度",
         1.0,
         [0.0, 1000.0],

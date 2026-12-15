@@ -44,6 +44,11 @@ impl Builder<'_, '_> {
             layer_start_time: layer.start_time,
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
+            layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
+            comp_background: comp.background,
             scale: 1. / scale,
             layer_bounds: comp.rect().round_out(),
             frame_rate: comp.frame_rate,
@@ -52,6 +57,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         let params = frame.params(styles);
         let needed = effect.input_roi(&params, canvas);
@@ -144,7 +150,7 @@ impl Builder<'_, '_> {
         let mut instance = styles.clone();
         instance.params.extend([
             (OPACITY, Value::Float(layer.opacity.into())),
-            (MODE, Value::Int(layer.blend_mode.effective() as i64)),
+            (MODE, Value::Int(layer.blend_mode as i64)),
             (PRESERVE_ALPHA, Value::Bool(layer.preserve_transparency)),
             (MATTE, Value::Int(matte.map_or(0, |m| m.mode as i64))),
             (
@@ -167,6 +173,7 @@ impl Builder<'_, '_> {
                 effect,
                 instance,
                 scene: None,
+                comp_layers: None,
                 frame,
                 input,
                 layers,

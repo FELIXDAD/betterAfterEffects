@@ -221,7 +221,7 @@ impl BezierPath {
     }
 }
 
-mod base64_bytes {
+pub mod base64_bytes {
     //! Minimal standard base64 (RFC 4648, padded) so `Bytes` values stay readable in JSON
     //! without another dependency.
     use serde::{Deserialize, Deserializer, Serializer};

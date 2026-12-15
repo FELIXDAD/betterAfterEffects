@@ -110,6 +110,35 @@ pub fn to_exponential(n: f64, digits: usize) -> String {
     es_exponent(&format!("{n:.digits$e}"))
 }
 
+/// ES `ToString(Number)` with the shortest digits that read back the same
+/// number (ES 9.8.1), for JSON: data the host gets must not lose digits.
+pub fn shortest_to_string(n: f64) -> String {
+    if !n.is_finite() || n == 0.0 {
+        return number_to_string(n);
+    }
+    if n < 0.0 {
+        return format!("-{}", shortest_to_string(-n));
+    }
+    let text = format!("{n:e}");
+    let (mantissa, exponent) = text.split_once('e').expect("exponent form");
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    let point = exponent.parse::<i32>().expect("exponent") + 1;
+    if k <= point && point <= 21 {
+        format!("{digits}{}", "0".repeat((point - k) as usize))
+    } else if 0 < point && point <= 21 {
+        let (a, b) = digits.split_at(point as usize);
+        format!("{a}.{b}")
+    } else if -6 < point && point <= 0 {
+        format!("0.{}{digits}", "0".repeat((-point) as usize))
+    } else {
+        let sign = if point - 1 < 0 { '-' } else { '+' };
+        let (first, rest) = digits.split_at(1);
+        let dot = if rest.is_empty() { "" } else { "." };
+        format!("{first}{dot}{rest}e{sign}{}", (point - 1).abs())
+    }
+}
+
 fn is_js_space(u: u16) -> bool {
     matches!(
         u,

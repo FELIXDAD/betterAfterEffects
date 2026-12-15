@@ -360,6 +360,49 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
 
 // The hue axis wraps at red. A local extremum has a horizontal tangent;
 // adjacent monotone intervals share their harmonic-mean secant slope.
+/// Points of `channel` (0 master, 1 red, 2 green, 3 blue) in an RGB Curve
+/// value (parameter 39), sorted by x.
+pub fn lumetri_rgb_points(value: Option<&Value>, channel: usize) -> Vec<[f64; 2]> {
+    let Some(Value::FloatList(values)) = value else {
+        return Vec::new();
+    };
+    let mut points: Vec<_> = values
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|p| p[0] == channel as f64 && p[1].is_finite() && p[2].is_finite())
+        .map(|p| [p[1], p[2]])
+        .collect();
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    points
+}
+
+/// `value` with the points of `channel` replaced.
+pub fn lumetri_rgb_with(value: Option<&Value>, channel: usize, points: &[[f64; 2]]) -> Value {
+    let mut out: Vec<f64> = match value {
+        Some(Value::FloatList(values)) => values
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|p| p[0] != channel as f64)
+            .flatten()
+            .copied()
+            .collect(),
+        _ => Vec::new(),
+    };
+    out.extend(points.iter().flat_map(|&[x, y]| [channel as f64, x, y]));
+    Value::FloatList(out)
+}
+
+/// The graded RGB Curve of `points` at 256 inputs (the identity without
+/// points).
+pub fn lumetri_rgb_samples(points: &[[f64; 2]]) -> [f64; 256] {
+    if points.is_empty() {
+        return std::array::from_fn(|k| k as f64 / 255.);
+    }
+    curve_samples(&mut points.to_vec(), false)
+}
+
 fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
     if points.is_empty() {
         return [0.; 256];

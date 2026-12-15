@@ -791,15 +791,6 @@ impl Dock {
         self.id = id;
     }
 
-    pub fn with_id(mut self, id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id = Id::new(id);
-        self
-    }
-
-    pub fn focused_frame(&self) -> Option<FrameId> {
-        self.focused
-    }
-
     /// The active panel of the focused frame, used to route shortcuts.
     pub fn focused_panel(&self) -> Option<&PanelId> {
         self.frame(self.focused?)?.active_panel()
@@ -876,6 +867,27 @@ impl Dock {
     /// Bring a panel to front, or add it to the focused frame if it is closed.
     pub fn open(&mut self, panel: PanelId) {
         self.open_near(panel, &[]);
+    }
+
+    /// Open `panel` in a floating window whose content is `size` points, the
+    /// first time; a panel that is open or was before goes there
+    /// ([`Self::open_near`]). AE opens an extension's panel so, at the size
+    /// its manifest gives.
+    pub fn open_floating(&mut self, panel: PanelId, size: Vec2) {
+        if self.frame_of(&panel).is_some() || self.closed.contains_key(&panel) {
+            self.open_near(panel, &[]);
+            return;
+        }
+        self.next_id += 1;
+        let mut frame = Frame::new(&[]);
+        frame.id = FrameId(self.next_id);
+        frame.tabs = vec![panel];
+        self.focused = Some(frame.id);
+        self.layout.floating.push(FloatingFrame {
+            frame,
+            pos: None,
+            size: [size.x, size.y + metrics::TAB_BAR_H],
+        });
     }
 
     /// Open (or bring to front) `panel`. A closed panel goes back where it was
@@ -3006,6 +3018,20 @@ mod tests {
 
     /// Zoom In and Resize: a floating panel's window grows by what the panel
     /// asks and keeps that size; a docked panel's frame is left alone.
+    #[test]
+    fn panels_can_open_floating_the_first_time() {
+        let mut dock = Dock::new(ae_default());
+        dock.open_floating("cep.a".into(), vec2(300.0, 200.0));
+        let float = &dock.layout.floating[0];
+        assert_eq!(float.frame.tabs, [PanelId::from("cep.a")]);
+        assert_eq!(float.size, [300.0, 200.0 + metrics::TAB_BAR_H]);
+        assert_eq!(dock.focused_panel(), Some(&"cep.a".into()));
+        // Open already (docked or floating): it stays where it is.
+        dock.open_floating("cep.a".into(), vec2(10.0, 10.0));
+        dock.open_floating("timeline".into(), vec2(10.0, 10.0));
+        assert_eq!(dock.layout.floating.len(), 1);
+    }
+
     #[test]
     fn floating_windows_grow_for_their_panel() {
         let ctx = egui::Context::default();

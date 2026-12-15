@@ -311,7 +311,7 @@ impl Command for AddTextSelector {
                 tx,
                 bae_model::commands::SetExpressionParams {
                     path: path.clone(),
-                    attr: "amount".into(),
+                    attr: "expression_amount".into(),
                     source: Some(EXPRESSION_SELECTOR_DEFAULT.into()),
                     enabled: true,
                 },

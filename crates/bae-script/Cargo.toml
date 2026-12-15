@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 bae-anim.workspace = true
 bae-extendscript.workspace = true
+bae-interop-ae.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true

@@ -101,6 +101,17 @@ pub(super) fn anchor_screen(l: &EvaluatedLayer, view: &View) -> Pos2 {
         .unwrap_or(Pos2::new(f32::MAX, f32::MAX))
 }
 
+/// What a Pan Behind (Anchor Point) drag changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnchorDrag {
+    /// The anchor point; Position compensates so the layer stays.
+    Compensate,
+    /// The anchor point only (Alt/Opt): the layer shifts with it (AE).
+    AnchorOnly,
+    /// Dragging elsewhere on the layer: the content pans behind the anchor.
+    Pan,
+}
+
 /// What a drag does.
 pub(crate) enum Kind {
     Move {
@@ -120,9 +131,7 @@ pub(crate) enum Kind {
     },
     Anchor {
         start: DVec2,
-        /// Dragging the anchor point: Position compensates so the layer stays;
-        /// otherwise the content pans behind the anchor.
-        compensate: bool,
+        mode: AnchorDrag,
     },
     /// A 3D layer's axis arrow: Position along `dir` (comp space, unit).
     Axis {
@@ -133,6 +142,8 @@ pub(crate) enum Kind {
         size: DVec2,
         /// Where along the axis the drag started.
         start: f64,
+        /// The press (comp pixels): Shift moves 10 times as far from it.
+        press: DVec2,
     },
     /// A 3D layer's plane square: Position in the plane through `origin`
     /// across `normal`, by where the pointer meets it.
@@ -280,6 +291,9 @@ pub(crate) struct TransformDrag {
     line_snap: f64,
     /// 3D layers move in this plane (Move).
     plane: Option<ViewPlane>,
+    /// A move from the 3D gizmo's knob: Shift moves ten times as far
+    /// instead of locking an axis (AE 26.2).
+    pub knob: bool,
 }
 
 impl TransformDrag {
@@ -300,6 +314,7 @@ impl TransformDrag {
             lines: Vec::new(),
             line_snap: 0.0,
             plane: None,
+            knob: false,
         }
     }
 
@@ -332,7 +347,7 @@ impl TransformDrag {
         let anchor = matches!(
             self.kind,
             Kind::Anchor {
-                compensate: true,
+                mode: AnchorDrag::Compensate,
                 ..
             }
         );
@@ -377,7 +392,7 @@ impl TransformDrag {
         // (moves), then snapped.
         let offset = match self.kind {
             Kind::Move { start } | Kind::Anchor { start, .. } => {
-                let lock = shift && matches!(self.kind, Kind::Move { .. });
+                let lock = shift && !self.knob && matches!(self.kind, Kind::Move { .. });
                 let axis = |mut d: DVec2| {
                     if lock {
                         // AE 26: |dx| ≥ |dy| locks horizontally (R1).
@@ -389,7 +404,8 @@ impl TransformDrag {
                     }
                     d
                 };
-                let mut d = axis(p - start);
+                let fast = if shift && self.knob { 10.0 } else { 1.0 };
+                let mut d = axis((p - start) * fast);
                 if let Some(t) = self.snap_target(d, snap) {
                     d = axis(t - self.snapping.as_ref().expect("snapping").feature);
                     self.guide = Some(t);
@@ -439,9 +455,16 @@ impl TransformDrag {
                 camera,
                 size,
                 start,
+                press,
                 ..
             } => {
-                let Some(t) = super::gizmo3d::along(camera, *size, p, *origin, *dir) else {
+                // AE 26.2: Shift moves ten times as fast.
+                let q = if shift {
+                    *press + (p - *press) * 10.0
+                } else {
+                    p
+                };
+                let Some(t) = super::gizmo3d::along(camera, *size, q, *origin, *dir) else {
                     return;
                 };
                 let w = *dir * (t - *start);
@@ -481,6 +504,8 @@ impl TransformDrag {
                     return;
                 }
                 let ratio = t / *start;
+                // AE 26.2: Shift scales all three axes alike.
+                let scale = if shift { [true; 3] } else { *scale };
                 for e in &mut self.edits {
                     for i in (0..3).filter(|&i| scale[i]) {
                         e.now.scale[i] = e.start.scale[i] * ratio;
@@ -614,19 +639,21 @@ impl TransformDrag {
                     }
                 }
             }
-            Kind::Anchor { compensate, .. } => {
-                let compensate = *compensate;
+            Kind::Anchor { mode, .. } => {
+                let mode = *mode;
                 let d = offset;
                 for e in &mut self.edits {
                     let local = e
                         .world()
                         .inverse()
                         .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-                    if compensate {
-                        e.now.anchor_point = e.start.anchor_point + local;
-                        e.now.position = e.start.position + e.to_parent(d);
-                    } else {
-                        e.now.anchor_point = e.start.anchor_point - local;
+                    match mode {
+                        AnchorDrag::Compensate => {
+                            e.now.anchor_point = e.start.anchor_point + local;
+                            e.now.position = e.start.position + e.to_parent(d);
+                        }
+                        AnchorDrag::AnchorOnly => e.now.anchor_point = e.start.anchor_point + local,
+                        AnchorDrag::Pan => e.now.anchor_point = e.start.anchor_point - local,
                     }
                 }
             }
@@ -678,6 +705,49 @@ impl TransformDrag {
         }
     }
 
+    /// An arrow or plane drag: the part, where the gizmo's origin started and
+    /// is now (comp space), and the grabbed layer's new position.
+    pub fn moved(&self) -> Option<(Part, DVec3, DVec3, DVec3)> {
+        let origin = match self.kind {
+            Kind::Axis { origin, .. } | Kind::PlaneMove { origin, .. } => origin,
+            _ => return None,
+        };
+        let e = self.edits.first()?;
+        let world = e
+            .parent
+            .transform_vector3(e.now.position - e.start.position);
+        Some((self.part()?, origin, origin + world, e.now.position))
+    }
+
+    /// A knob drag: how far the grabbed layer moved (comp space) and its new
+    /// position.
+    pub fn knob_moved(&self) -> Option<(DVec3, DVec3)> {
+        if !self.knob {
+            return None;
+        }
+        let e = self.edits.first()?;
+        let world = e
+            .parent
+            .transform_vector3(e.now.position - e.start.position);
+        Some((world, e.now.position))
+    }
+
+    /// A gizmo scale: the part, the factor and the grabbed layer's new Scale.
+    pub fn scaled(&self) -> Option<(Part, f64, DVec3)> {
+        let axis = match self.kind {
+            Kind::AxisScale { scale, .. } => scale.iter().position(|&s| s)?,
+            Kind::UniformScale { .. } => 0,
+            _ => return None,
+        };
+        let e = self.edits.first()?;
+        let factor = if e.start.scale[axis].abs() > 1e-9 {
+            e.now.scale[axis] / e.start.scale[axis]
+        } else {
+            1.0
+        };
+        Some((self.part()?, factor, e.now.scale))
+    }
+
     /// A ring drag: its axis, the pointer at the start and now (screen), and
     /// the degrees turned.
     pub fn turn(&self, view: &View) -> Option<(usize, [Pos2; 2], f64)> {
@@ -706,9 +776,29 @@ impl TransformDrag {
     }
 
     /// The `attr.set_many` edits of the drag.
+    /// How far the masks of `e`'s layer move (layer space) so they stay
+    /// where they are while Pan Behind slides the content under them (AE).
+    pub fn mask_shift(&self, e: &LayerEdit) -> Option<DVec2> {
+        matches!(
+            self.kind,
+            Kind::Anchor {
+                mode: AnchorDrag::Pan,
+                ..
+            }
+        )
+        .then(|| {
+            let d = e.now.anchor_point - e.start.anchor_point;
+            DVec2::new(d.x, d.y)
+        })
+        .filter(|d| *d != DVec2::ZERO)
+    }
+
     pub fn commit(&self, stage: &Stage, time: Time) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         for e in &self.edits {
+            if let Some(d) = self.mask_shift(e) {
+                mask_edits(stage, &e.path, d, &mut out);
+            }
             let t = query::to_key_time(stage, &e.path, time);
             let mut push = |attr: &str, v: Value| {
                 out.push(json!({"path": e.path, "attr": attr, "time": t, "value": v}));
@@ -737,6 +827,40 @@ impl TransformDrag {
             }
         }
         out
+    }
+}
+
+/// The edits that move every mask path of `layer` by `d` (layer space), each
+/// keyframe of an animated one.
+fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_json::Value>) {
+    let Ok(folder) = layer.child("masks") else {
+        return;
+    };
+    for mask in stage.children(&folder) {
+        let Some(spec) = query::attr_spec(stage, &mask, "path") else {
+            continue;
+        };
+        let shifted = |v: &Value| match v {
+            Value::Bezier(b) => {
+                let mut b = b.clone();
+                for p in &mut b.vertices {
+                    *p = [p[0] + d.x, p[1] + d.y];
+                }
+                Some(Value::Bezier(b))
+            }
+            _ => None,
+        };
+        if spec.keyframes.is_empty() {
+            if let Some(v) = spec.value.as_ref().and_then(shifted) {
+                out.push(json!({"path": mask, "attr": "path", "time": Time::ZERO, "value": v}));
+            }
+        } else {
+            for (t, k) in &spec.keyframes {
+                if let Some(v) = shifted(&k.value) {
+                    out.push(json!({"path": mask, "attr": "path", "time": t, "value": v}));
+                }
+            }
+        }
     }
 }
 

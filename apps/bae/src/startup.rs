@@ -67,6 +67,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         build: env!("BAE_BUILD_SHA").to_owned(),
         ..CrashConfig::new(dirs.crash_reports.clone())
     });
+    if !is_subcommand {
+        crate::session::begin(&dirs);
+    }
     if !is_subcommand && let Some(report) = crash::take_previous_crash(&dirs.crash_reports) {
         tracing::warn!("the previous session crashed; report: {}", report.display());
         app.insert_resource(crate::emergency::PreviousCrash {
@@ -75,11 +78,17 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     }
     if !is_subcommand {
         bae_ui_motion::register_preset_index(&mut app, dirs.data.join("Presets"));
+        bae_ui_motion::register_recent_presets(&mut app, dirs.state_file("recent-presets.json"));
     }
     let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
     } else {
-        bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
+        let (store, status) = bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME));
+        // First launch: the scripting preferences come from After Effects.
+        if status == bae_platform::settings::LoadStatus::Missing {
+            crate::ae_prefs::import_scripting(&store);
+        }
+        store
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
@@ -105,7 +114,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     // logged.
     if !global.safe_mode {
         bae_plugin::load_installed(&app);
-        bae_aex::load_installed(&app, is_subcommand);
+        bae_aex::load_installed(&mut app, is_subcommand);
     }
     let packages = app
         .resource::<bae_plugin::PluginRuntime>()

@@ -7,7 +7,7 @@
 //! invocation a shortcut binding carries, so a menu item and its shortcut are one
 //! action, and the menu shows the shortcut the active keymap binds to it.
 //!
-//! [`build_menus`] turns the registry into a sorted tree: top-level menus in AE
+//! [`build_menus_localized`] turns the registry into a sorted tree: top-level menus in AE
 //! order ([`MENU_ORDER`]), items by `(group, order, registration)`, a separator
 //! between groups. An item can give its position at every level of its path
 //! ([`MenuItemSpec::at`]): the AE menus (`bae-ui-motion`'s catalog) place each
@@ -400,16 +400,7 @@ pub enum MenuEntry {
     },
 }
 
-impl MenuEntry {
-    /// English title (empty for a separator).
-    pub fn title(&self) -> &str {
-        match self {
-            MenuEntry::Item { spec, .. } => &spec.title,
-            MenuEntry::Submenu { title, .. } => title,
-            MenuEntry::Separator => "",
-        }
-    }
-}
+impl MenuEntry {}
 
 /// The contributed menus, ready to render.
 #[derive(Clone, Debug, Default)]
@@ -555,14 +546,9 @@ pub fn handled_actions(
     out
 }
 
-/// Resolve the registered items into menus (see the module docs); sorted levels
-/// follow the English titles.
-pub fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, active_workspace: &str) -> MenuTree {
-    build_menus_localized(items, active_workspace, &|t| t.to_owned())
-}
-
-/// [`build_menus`] with the entries AE sorts by name ([`MenuPos::sorted`]) in the
-/// order of their titles as `localize` shows them (the shell passes `tr`).
+/// Resolve the registered items into menus (see the module docs), with the
+/// entries AE sorts by name ([`MenuPos::sorted`]) in the order of their titles
+/// as `localize` shows them (the shell passes `tr`).
 pub fn build_menus_localized(
     items: &RegistrySnapshot<MenuItemSpec>,
     active_workspace: &str,
@@ -622,6 +608,11 @@ mod tests {
     use super::*;
     use bae_app::{Owner, Registry};
     use serde_json::json;
+
+    /// Menus with English titles.
+    fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, workspace: &str) -> MenuTree {
+        build_menus_localized(items, workspace, &|t| t.to_owned())
+    }
 
     fn reg(items: Vec<(&str, MenuItemSpec)>) -> Registry<MenuItemSpec> {
         let r = Registry::new();

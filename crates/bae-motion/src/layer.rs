@@ -268,8 +268,8 @@ impl Command for CreateLayer {
                     .take(64)
                     .collect(),
                 (_, Some(src), _) => query::display_name_of(tx.stage(), src),
-                _ => query::next_numbered_name(
-                    tx.stage(),
+                _ => crate::names::next_numbered(
+                    tx,
                     &folder,
                     crate::names::localized(default_base_name(kind)),
                 ),
@@ -531,8 +531,8 @@ impl Command for CreateMesh {
         };
         let name = match p.name.filter(|n| !n.trim().is_empty()) {
             Some(n) => n,
-            None => query::next_numbered_name(
-                tx.stage(),
+            None => crate::names::next_numbered(
+                tx,
                 &query::layers_folder(&p.comp),
                 crate::names::localized(base),
             ),
@@ -733,7 +733,7 @@ impl Command for ReorderLayers {
 // ---------------------------------------------------------------------------
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
+pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
     let (base, _) = match name.rsplit_once(' ') {
         Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
         _ => (name, ""),
@@ -747,6 +747,22 @@ fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
         .map(|i| format!("{base} {i}"))
         .find(|n| !taken.contains(n))
         .expect("unbounded")
+}
+
+/// The name of a duplicated or pasted copy of a layer named `name` whose
+/// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
+/// after its source keeps the name; any other gets the next number.
+fn copy_name(stage: &Stage, folder: &PrimPath, name: &str, source: Option<&PrimPath>) -> String {
+    if source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name) {
+        return name.to_owned();
+    }
+    duplicate_name(stage, folder, name)
+}
+
+fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
+    stage
+        .prim(layer)
+        .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
 }
 
 /// Duplicate `layer` directly above itself; returns the new path.
@@ -763,7 +779,7 @@ pub(crate) fn duplicate_layer_at(
     let stage = tx.stage();
     let folder = layer.parent().ok_or(ModelError::RootNotEditable)?;
     let name = query::display_name_of(stage, layer);
-    let new_name = duplicate_name(stage, &folder, &name);
+    let new_name = copy_name(stage, &folder, &name, source_of(stage, layer).as_ref());
     let new_path = child(
         &folder,
         &query::unique_child_name(stage, &folder, &new_name),
@@ -792,15 +808,11 @@ pub struct CopiedLayer {
     pub tree: bae_model::PrimTree,
 }
 
-/// The clipboard form of `layers` (top first), for [`PasteLayers`].
+/// The clipboard form of `layers` for [`PasteLayers`], in the given order:
+/// AE pastes layers in the order they were selected, the first on top.
 pub fn copy_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<CopiedLayer> {
-    let mut v: Vec<PrimPath> = layers.to_vec();
-    // Top first, as in the comp.
-    if let Some(folder) = v.first().and_then(PrimPath::parent) {
-        let order = stage.children(&folder);
-        v.sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
-    }
-    v.iter()
+    layers
+        .iter()
         .map(|l| CopiedLayer {
             path: l.clone(),
             tree: composed_tree(stage, l),
@@ -858,9 +870,19 @@ impl Command for PasteLayers {
                     _ => None,
                 })
                 .unwrap_or_else(|| c.path.name().to_owned());
-            let mut new_name = duplicate_name(stage, &folder, &name);
-            // Names already given in this paste count as taken.
-            while names.iter().any(|(_, n)| *n == new_name) {
+            let source = c
+                .tree
+                .spec
+                .attrs
+                .get("source")
+                .and_then(|a| a.value.as_ref())
+                .and_then(Value::as_prim_ref);
+            let kept = source
+                .is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
+            let mut new_name = copy_name(stage, &folder, &name, source);
+            // Names already given in this paste count as taken (not a name
+            // kept from the source, which AE repeats).
+            while !kept && names.iter().any(|(_, n)| *n == new_name) {
                 new_name = format!("{new_name} 2");
             }
             let mut leaf = query::unique_child_name(stage, &folder, &new_name);
@@ -1676,6 +1698,38 @@ impl Command for SetLayerAttr {
             set(tx, l, &p.attr, p.value.clone())?;
             if enable_master && let Some(comp) = query::owning_comp(tx.stage(), l) {
                 set(tx, &comp, &p.attr, Value::Bool(true))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct SoloOnly;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SoloOnlyParams {
+    pub layer: PrimPath,
+}
+
+impl Command for SoloOnly {
+    type Params = SoloOnlyParams;
+    type Output = ();
+    const ID: &'static str = "layer.solo_only";
+    const TITLE: &'static str = "Change Layers";
+    const DESCRIPTION: &'static str = "Solo a layer and unsolo every other layer of its composition (AE: Alt/Opt-click the Solo switch).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        tx.stage().require_prim(&p.layer)?;
+        let comp = query::owning_comp(tx.stage(), &p.layer)
+            .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+        for l in query::comp_layers(tx.stage(), &comp) {
+            let solo = l == p.layer;
+            let was = tx
+                .stage()
+                .prim(&l)
+                .and_then(|v| query::static_value(&v, "solo"));
+            if was.and_then(|v| v.as_bool()).unwrap_or(false) != solo {
+                set(tx, &l, "solo", Value::Bool(solo))?;
             }
         }
         Ok(())

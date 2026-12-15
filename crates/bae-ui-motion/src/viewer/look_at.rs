@@ -226,6 +226,7 @@ pub(crate) fn enabled(resources: &bae_app::Resources, all: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bae_motion::camera::lens;
 
     const SIZE: DVec2 = DVec2::new(640.0, 360.0);
 
@@ -240,7 +241,7 @@ mod tests {
 
     #[test]
     fn a_comp_sized_layer_puts_the_default_camera_back() {
-        let zoom = bae_render::camera::default_zoom(640);
+        let zoom = lens::zoom(50.0, lens::FILM_SIZE, 640.0);
         let pts = corners(0.0, 0.0, 640.0, 360.0, 0.0);
         let (eye, target) = fit_perspective(&pts, &DMat4::IDENTITY, zoom, SIZE, zoom).expect("fit");
         assert!(target.distance(DVec3::new(320.0, 180.0, 0.0)) < 1e-9);
@@ -252,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_small_layer_off_centre_fills_the_frame() {
-        let zoom = bae_render::camera::default_zoom(640);
+        let zoom = lens::zoom(50.0, lens::FILM_SIZE, 640.0);
         // 64 × 36 at (100, 50): a tenth of the comp, so a tenth of the distance.
         let pts = corners(100.0, 50.0, 164.0, 86.0, 0.0);
         let (eye, target) = fit_perspective(&pts, &DMat4::IDENTITY, zoom, SIZE, zoom).expect("fit");

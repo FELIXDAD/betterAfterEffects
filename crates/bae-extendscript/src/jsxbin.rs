@@ -58,6 +58,8 @@ pub fn read(source: &str) -> Result<ast::Script, String> {
         Ok(ast::Script {
             body: lower_root(&root),
             directives: Vec::new(),
+            source: None,
+            host: false,
         })
     })
 }
@@ -976,6 +978,11 @@ fn expr(node: &Node) -> ast::Expr {
             target: boxed(expr(target)),
         },
         Node::Member(object, n) => match object {
+            // `a[0]` can come as a member named "0": an element, as `a["0"]`.
+            Some(object) if crate::heap::array_index(&ast::js_str(n)).is_some() => E::Index(
+                boxed(expr(object)),
+                Box::new(E::Lit(ast::Lit::String(ast::js_str(n)))),
+            ),
             Some(object) => E::Member(boxed(expr(object)), name(n)),
             None => E::Name(name(n)),
         },
@@ -1019,6 +1026,7 @@ fn function(body: &LineInfo, sig: &Signature, root: bool) -> Arc<ast::Function> 
         params: params.iter().map(|(n, _)| name(n)).collect(),
         body: function_body(body, sig, root),
         line: body.line,
+        text: None,
     })
 }
 

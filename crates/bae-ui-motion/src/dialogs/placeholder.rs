@@ -135,9 +135,12 @@ impl NewPlaceholder {
                 let note = tr("is {time}  Base {base}")
                     .replace(
                         "{time}",
-                        &fields::format_timecode(self.frames, self.fps, false),
+                        &bae_ui::widgets::TimeFormat::timecode(self.fps).format(self.frames),
                     )
-                    .replace("{base}", &fields::timecode_base(self.fps).to_string());
+                    .replace(
+                        "{base}",
+                        &bae_ui::widgets::timecode_base(self.fps).to_string(),
+                    );
                 ui.label(egui::RichText::new(note).color(color::TEXT_DIM));
             });
         });

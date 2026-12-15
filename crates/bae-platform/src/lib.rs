@@ -36,8 +36,6 @@ pub use single_instance::SingleInstance;
 pub const APP_NAME: &str = "BAE";
 /// Executable / CLI name.
 pub const BINARY_NAME: &str = "bae";
-/// Reverse-DNS application identifier (macOS bundle id, Windows AppUserModelID).
-pub const APP_ID: &str = "io.github.felixdad.bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -47,6 +45,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum Launch {
     Open(std::path::PathBuf),
     Reveal(std::path::PathBuf),
+    /// The system's alert sound ([`alert_sound`]).
+    Sound,
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
@@ -139,6 +139,31 @@ pub fn reveal(path: &std::path::Path) {
         .spawn();
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
+    }
+}
+
+/// Plays the system's alert sound (Export ▸ Play Sound When Render
+/// Finishes).
+pub fn alert_sound() {
+    if recorded(Launch::Sound) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "AppKit", kind = "framework")]
+        unsafe extern "C" {
+            fn NSBeep();
+        }
+        // SAFETY: AppKit's NSBeep takes no arguments and may be called from
+        // any thread.
+        unsafe { NSBeep() };
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+        // SAFETY: MessageBeep only queues the sound.
+        unsafe { MessageBeep(MB_OK) };
     }
 }
 

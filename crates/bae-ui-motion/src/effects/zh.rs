@@ -54,6 +54,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Built-in Effects", "内置效果"),
     // Effect commands (bae-motion `effect.*`).
     ("Apply Effect", "应用效果"),
+    ("Remove All Effects", "移除全部效果"),
+    // AE 26.2 EGG/LStr/0085.
+    ("Missing: ", "缺失: "),
+    (
+        "This effect works in 8 bits per channel",
+        "此效果仅支持每通道 8 位",
+    ),
+    (
+        "Apply Recently Used Animation Preset",
+        "应用最近使用的动画预设",
+    ),
     ("Paint Stroke", "绘画描边"),
     ("Add Puppet Pin", "添加操控点"),
     ("Remove Selected Puppet Parameters", "移除所选操控参数"),

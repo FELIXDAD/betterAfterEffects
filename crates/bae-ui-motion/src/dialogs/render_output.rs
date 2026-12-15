@@ -434,7 +434,9 @@ impl CustomSpan {
     /// The comp frame a typed timecode names (`None` when it does not parse).
     fn frame(info: &CompInfo, text: &str) -> Option<i64> {
         let start = info.frame_rate.time_to_frame(info.display_start);
-        fields::parse_timecode(text.trim(), info.frame_rate.as_f64(), false).map(|f| f - start)
+        bae_ui::widgets::TimeFormat::timecode(info.frame_rate.as_f64())
+            .parse(text.trim())
+            .map(|f| f - start)
     }
 
     /// The span typed: Start and End, or Start and Duration when only the
@@ -450,7 +452,7 @@ impl CustomSpan {
     fn ui(&mut self, ctx: &egui::Context, info: &CompInfo) -> Option<Option<(i64, i64)>> {
         let id = Id::new("bae-ui-motion.custom-time-span");
         let fps = info.frame_rate.as_f64();
-        let base = fields::timecode_base(fps);
+        let base = bae_ui::widgets::timecode_base(fps);
         let shown = dialog::window(ctx, id, tr("Custom Time Span"), |ui| {
             ui.set_width(326.0);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
@@ -480,7 +482,7 @@ impl CustomSpan {
                         }
                         dialog::at_x(ui, 86.0);
                         let frames = if i == 2 {
-                            fields::parse_timecode(text.trim(), fps, false)
+                            bae_ui::widgets::TimeFormat::timecode(fps).parse(text.trim())
                         } else {
                             Self::frame(info, text)
                         };
@@ -504,7 +506,7 @@ impl CustomSpan {
                 Some(2) => {
                     if let (Some(s), Some(d)) = (
                         Self::frame(info, &self.start),
-                        fields::parse_timecode(self.duration.trim(), fps, false),
+                        bae_ui::widgets::TimeFormat::timecode(fps).parse(self.duration.trim()),
                     ) {
                         self.end = shown(info, s + d.max(1) - 1);
                     }

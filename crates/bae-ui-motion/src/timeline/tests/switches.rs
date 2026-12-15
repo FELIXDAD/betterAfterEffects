@@ -63,6 +63,12 @@ fn hide_shy_layers_switch_hides_shy_layers_from_the_timeline() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert_eq!(tl.last_modes.len(), 1);
     assert_eq!(tl.last_modes[0].0, other);
+    // Select All leaves the hidden shy layer out.
+    h.action(&mut tl, Invocation::new(crate::actions::ids::SELECT_ALL));
+    assert_eq!(
+        h.session().lock().selected_layers,
+        std::slice::from_ref(&other)
+    );
     h.undo();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert_eq!(drawn(&tl), 2);
@@ -658,4 +664,98 @@ fn layer_frame_blending_menu_sets_the_selected_footage() {
         Some(Value::Enum("frame_mix".into())),
         "one step"
     );
+}
+
+#[test]
+fn alt_click_solo_solos_only_that_layer_in_one_step() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let c = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    h.run(
+        "layer.set_attr",
+        json!({"layers": [a, b], "attr": "solo", "value": Value::Bool(true)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": c, "attr": "locked", "value": Value::Bool(true)}),
+    );
+    let mut tl = h.bars();
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == c)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let solo = |h: &H| {
+        [&a, &b, &c].map(|l| {
+            query::static_value(&h.stage.prim(l).unwrap(), "solo").and_then(|v| v.as_bool())
+                == Some(true)
+        })
+    };
+    let r = h.click(&mut tl, pos2(5.0 + 15.0 * 2.5, y), Modifiers::ALT);
+    h.apply(&r);
+    assert_eq!(solo(&h), [false, false, true], "locked layers solo too");
+    h.undo();
+    assert_eq!(solo(&h), [true, true, false]);
+}
+
+/// AE's Constrain Proportions chain beside Scale: on by default (Scale
+/// scales proportionally); a click turns it off (one undo step), then X
+/// changes alone; Alt/Opt-click turns it on with Y = X (a 2D layer's Z
+/// stays); on a 3D layer Z follows too.
+#[test]
+fn scale_chain_toggles_and_alt_click_matches_dimensions() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let mut tl = h.bars();
+    h.session().lock().reveal.insert(
+        layer.clone(),
+        crate::session::Reveal::Attrs(vec!["transform:scale".into()]),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let chain = |tl: &TimelinePanel| {
+        tl.last_chains
+            .iter()
+            .find(|(p, a, _)| *p == layer && a == "transform:scale")
+            .map(|(.., r)| r.center())
+            .expect("Scale's chain")
+    };
+    let on = |h: &H| query::constrained(&h.stage, &layer, "transform:scale");
+    let scale = |h: &H| query::static_value(&h.stage.prim(&layer).unwrap(), "transform:scale");
+    assert!(on(&h), "AE's default");
+    let at = chain(&tl);
+    let r = h.click(&mut tl, at, Modifiers::NONE);
+    h.apply(&r);
+    assert!(!on(&h));
+    assert_eq!(h.stage.undo_label(&h.author), Some("Constrain Proportions"));
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "transform:scale", "value": Value::Vec3([50.0, 80.0, 100.0])}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let r = h.click(&mut tl, at, Modifiers::ALT);
+    h.apply(&r);
+    assert!(on(&h));
+    assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 100.0])));
+    h.undo();
+    assert!(!on(&h));
+    assert_eq!(
+        scale(&h),
+        Some(Value::Vec3([50.0, 80.0, 100.0])),
+        "one undo step"
+    );
+    // 3D: Z follows.
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let at = chain(&tl);
+    let r = h.click(&mut tl, at, Modifiers::ALT);
+    h.apply(&r);
+    assert_eq!(scale(&h), Some(Value::Vec3([50.0, 50.0, 50.0])));
 }

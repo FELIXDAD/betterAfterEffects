@@ -36,12 +36,15 @@ struct Params {
     scale: f32,
     // An output texel is the mean of downscale × downscale source pixels.
     downscale: u32,
-    _pad0: u32,
+    // Invert Alpha: 0 no, 1 of straight output, 2 of premultiplied output.
+    invert: u32,
     // Size of the picture in the source texture (which may be larger).
     width: u32,
     height: u32,
     _pad1: u32,
     _pad2: u32,
+    // A premultiplied source's matte colour (taken out when a > 0).
+    matte: vec4<f32>,
 };
 
 @group(0) @binding(0) var src_float: texture_2d<f32>;
@@ -51,11 +54,22 @@ struct Params {
 
 fn finish(texel: vec4<f32>) -> vec4<f32> {
     var c = texel * params.scale;
+    if (params.matte.a > 0.0) {
+        c = vec4<f32>(max(c.rgb - params.matte.rgb * (1.0 - c.a), vec3<f32>(0.0)), c.a);
+    }
     switch params.alpha_op {
         case 1u: { c = vec4<f32>(c.rgb * c.a, c.a); }
         case 2u: { if (c.a > 0.0) { c = vec4<f32>(c.rgb / c.a, c.a); } }
         case 3u: { c.a = 1.0; }
         default: {}
+    }
+    if (params.invert == 1u) {
+        c.a = 1.0 - c.a;
+    } else if (params.invert == 2u) {
+        var s = vec3<f32>(0.0);
+        if (c.a > 0.0) { s = c.rgb / c.a; }
+        let a = 1.0 - c.a;
+        c = vec4<f32>(s * a, a);
     }
     return c;
 }
@@ -175,6 +189,43 @@ enum AlphaOp {
     ForceOpaque = 3,
 }
 
+/// What the conversion pass does to alpha.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AlphaPass {
+    op: AlphaOp,
+    /// Interpret Footage ▸ Invert Alpha: the shader's `invert`.
+    invert: u32,
+    /// The matte colour taken out of a premultiplied source (alpha 1), or
+    /// none (all 0).
+    matte: [f32; 4],
+}
+
+impl AlphaPass {
+    /// For `request` of a source with `source` alpha; with the alpha tag of
+    /// the result.
+    fn new(request: &FrameRequest, source: AlphaMode) -> (Self, AlphaMode) {
+        let (op, output) = alpha_plan(source, request.alpha_output);
+        let invert = match (request.invert_alpha, output) {
+            (true, AlphaMode::Premultiplied) => 2,
+            (true, AlphaMode::Straight) => 1,
+            _ => 0,
+        };
+        let matte = match (request.matte, source) {
+            (Some(rgb), AlphaMode::Premultiplied) => {
+                let [r, g, b] = rgb.map(|v| f32::from(v) / 65535.0);
+                [r, g, b, 1.0]
+            }
+            _ => [0.0; 4],
+        };
+        (Self { op, invert, matte }, output)
+    }
+
+    /// Nothing to do: a frame already in the working format is copied.
+    fn is_identity(&self) -> bool {
+        self.op == AlphaOp::Keep && self.invert == 0 && self.matte[3] == 0.0
+    }
+}
+
 /// What the conversion does to alpha, and the alpha tag of the result.
 fn alpha_plan(source: AlphaMode, output: AlphaOutput) -> (AlphaOp, AlphaMode) {
     match (source, output) {
@@ -198,10 +249,11 @@ struct Params {
     alpha_op: u32,
     scale: f32,
     downscale: u32,
-    _pad0: u32,
+    invert: u32,
     width: u32,
     height: u32,
     _pad1: [u32; 2],
+    matte: [f32; 4],
 }
 
 #[repr(C)]
@@ -264,86 +316,6 @@ pub struct MediaGpu {
     /// 4:2:0 conversion for unorm and uint planes, created on first use (on
     /// a decoder thread).
     yuv_pipelines: [std::sync::OnceLock<YuvPipeline>; 2],
-    /// Export conversion pipelines, created on first use per output format.
-    export_pipelines: parking_lot::Mutex<
-        std::collections::HashMap<PixelFormat, (wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
-    >,
-}
-
-const EXPORT_SHADER: &str = r"
-struct Params {
-    // 0 keep, 1 premultiply, 2 unpremultiply, 3 force opaque,
-    // 4 premultiply then force opaque (straight → RGB over black)
-    op: u32,
-    _p0: u32,
-    _p1: u32,
-    _p2: u32,
-};
-
-@group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var dst: texture_storage_2d<FORMAT, write>;
-@group(0) @binding(2) var<uniform> params: Params;
-
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = textureDimensions(dst);
-    if (id.x >= size.x || id.y >= size.y) { return; }
-    var c = textureLoad(src, id.xy, 0);
-    switch params.op {
-        case 1u: { c = vec4<f32>(c.rgb * c.a, c.a); }
-        case 2u: { if (c.a > 0.0) { c = vec4<f32>(c.rgb / c.a, c.a); } }
-        case 3u: { c.a = 1.0; }
-        case 4u: { c = vec4<f32>(c.rgb * c.a, 1.0); }
-        default: {}
-    }
-    textureStore(dst, id.xy, STORE);
-}
-";
-
-/// Storage format, store expression and texture format of an export target.
-fn export_target(format: PixelFormat) -> (&'static str, &'static str, wgpu::TextureFormat) {
-    match format {
-        PixelFormat::Rgba8 => ("rgba8unorm", "c", wgpu::TextureFormat::Rgba8Unorm),
-        // Swizzled into an RGBA8 texture: the bytes come out B G R A, no
-        // BGRA storage feature needed.
-        PixelFormat::Bgra8 => ("rgba8unorm", "c.bgra", wgpu::TextureFormat::Rgba8Unorm),
-        PixelFormat::Rgba16 => (
-            "rgba16uint",
-            "vec4<u32>(round(clamp(c, vec4<f32>(0.0), vec4<f32>(1.0)) * 65535.0))",
-            wgpu::TextureFormat::Rgba16Uint,
-        ),
-        PixelFormat::Rgba16Float => ("rgba16float", "c", wgpu::TextureFormat::Rgba16Float),
-        PixelFormat::Rgba32Float => ("rgba32float", "c", wgpu::TextureFormat::Rgba32Float),
-    }
-}
-
-/// The alpha operation turning `from` into `to` for export.
-fn export_alpha_op(from: AlphaMode, to: AlphaMode) -> u32 {
-    let from_opaque = matches!(from, AlphaMode::Opaque | AlphaMode::Ignore);
-    match to {
-        AlphaMode::Opaque | AlphaMode::Ignore if from == AlphaMode::Straight => 4,
-        AlphaMode::Opaque | AlphaMode::Ignore => 3,
-        _ if from_opaque => 3,
-        AlphaMode::Straight if from == AlphaMode::Premultiplied => 2,
-        AlphaMode::Premultiplied if from == AlphaMode::Straight => 1,
-        _ => 0,
-    }
-}
-
-/// A frame converted for an encoder on the GPU, ready to be read back
-/// ([`FrameReadback::submit_export`](crate::FrameReadback::submit_export)).
-#[derive(Clone, Debug)]
-pub struct ExportTexture {
-    /// The converted texture (`COPY_SRC`).
-    pub texture: wgpu::Texture,
-    /// Memory layout of the texture's bytes.
-    pub format: PixelFormat,
-    /// Alpha of the converted pixels.
-    pub alpha: AlphaMode,
-    /// Color tags (unchanged).
-    pub color: ColorInfo,
-    /// Pixel aspect (unchanged).
-    pub pixel_aspect: PixelAspect,
 }
 
 /// Description of a texture to convert with [`MediaGpu::convert_texture`].
@@ -446,7 +418,6 @@ impl MediaGpu {
             float_pipeline,
             uint_pipeline,
             yuv_pipelines: [std::sync::OnceLock::new(), std::sync::OnceLock::new()],
-            export_pipelines: parking_lot::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -526,156 +497,6 @@ impl MediaGpu {
         })
     }
 
-    fn export_pipeline(
-        &self,
-        format: PixelFormat,
-    ) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
-        let mut pipelines = self.export_pipelines.lock();
-        if let Some(entry) = pipelines.get(&format) {
-            return entry.clone();
-        }
-        let (storage, store, texture_format) = export_target(format);
-        let device = self.ctx.device();
-        let source = EXPORT_SHADER
-            .replace("FORMAT", storage)
-            .replace("STORE", store);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bae.media.export"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bae.media.export"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: texture_format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bae.media.export"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("bae.media.export"),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        });
-        pipelines.insert(format, (layout.clone(), pipeline.clone()));
-        (layout, pipeline)
-    }
-
-    /// Converts a frame on the GPU into the layout and alpha an encoder wants
-    /// ([`Encoder::input_format`](crate::Encoder::input_format)), so readback
-    /// moves only the final bytes and the CPU does no per-pixel work.
-    /// `AlphaMode::Opaque` keeps color premultiplied over black and sets alpha
-    /// to 1 (AE's "RGB" output).
-    pub fn convert_for_export(
-        &self,
-        frame: &GpuFrame,
-        format: PixelFormat,
-        alpha: AlphaMode,
-    ) -> ExportTexture {
-        let (layout, pipeline) = self.export_pipeline(format);
-        let (_, _, texture_format) = export_target(format);
-        let device = self.ctx.device();
-        let size = wgpu::Extent3d {
-            width: frame.width(),
-            height: frame.height(),
-            depth_or_array_layers: 1,
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bae.media.export"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: texture_format,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let params: [u32; 4] = [export_alpha_op(frame.alpha, alpha), 0, 0, 0];
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("bae.media.export.params"),
-            contents: bytemuck::cast_slice(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let src = frame.view();
-        let dst = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bae.media.export"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&src),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&dst),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("bae.media.export"),
-        });
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("bae.media.export"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
-            pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
-        }
-        self.ctx.queue().submit([encoder.finish()]);
-        ExportTexture {
-            texture,
-            format,
-            alpha: if alpha == AlphaMode::Ignore {
-                AlphaMode::Opaque
-            } else {
-                alpha
-            },
-            color: frame.color.clone(),
-            pixel_aspect: frame.pixel_aspect,
-        }
-    }
-
     /// The shared GPU context.
     pub fn context(&self) -> &Arc<GpuContext> {
         &self.ctx
@@ -725,7 +546,7 @@ impl MediaGpu {
             )));
         }
         let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
-        let (op, alpha) = alpha_plan(source_alpha, request.alpha_output);
+        let (pass, alpha) = AlphaPass::new(request, source_alpha);
         let d = downscale_of(request);
         let out = self.create_frame_texture(frame.width.div_ceil(d), frame.height.div_ceil(d))?;
         let gpu_frame = GpuFrame {
@@ -736,7 +557,7 @@ impl MediaGpu {
             pixel_aspect: frame.pixel_aspect,
         };
         let full = transfer::TextureRegion::full(&gpu_frame.texture);
-        if frame.format == PixelFormat::Rgba16Float && op == AlphaOp::Keep && d == 1 {
+        if frame.format == PixelFormat::Rgba16Float && pass.is_identity() && d == 1 {
             // Already in the working format: one copy, no pass.
             transfer::upload_texture(&self.ctx, &gpu_frame.texture, full, &frame.data)?;
             return Ok(gpu_frame);
@@ -777,7 +598,7 @@ impl MediaGpu {
                 upload_format,
                 picture,
                 &gpu_frame.texture,
-                op,
+                pass,
             )?;
             self.ctx.queue().submit([encoder.finish()]);
             Ok(gpu_frame)
@@ -793,7 +614,7 @@ impl MediaGpu {
     ) -> Result<GpuFrame, MediaError> {
         let _timed = timing::Timed::new(Stage::Convert);
         let source_alpha = request.alpha_override.unwrap_or(source.alpha);
-        let (op, alpha) = alpha_plan(source_alpha, request.alpha_output);
+        let (pass, alpha) = AlphaPass::new(request, source_alpha);
         let d = downscale_of(request);
         let texture =
             self.create_frame_texture(source.width.div_ceil(d), source.height.div_ceil(d))?;
@@ -810,7 +631,7 @@ impl MediaGpu {
             source.format,
             picture,
             &texture,
-            op,
+            pass,
         )?;
         self.ctx.queue().submit([encoder.finish()]);
         Ok(GpuFrame {
@@ -1022,7 +843,7 @@ impl MediaGpu {
         src_format: wgpu::TextureFormat,
         picture: (u32, u32, u32),
         dst: &wgpu::Texture,
-        op: AlphaOp,
+        pass: AlphaPass,
     ) -> Result<(), MediaError> {
         let (layout, pipeline, src_binding, scale) = match src_format.sample_type(None, None) {
             Some(wgpu::TextureSampleType::Float { .. }) => {
@@ -1041,13 +862,14 @@ impl MediaGpu {
         };
         let (width, height, downscale) = picture;
         let params = Params {
-            alpha_op: op as u32,
+            alpha_op: pass.op as u32,
             scale,
             downscale,
-            _pad0: 0,
+            invert: pass.invert,
             width,
             height,
             _pad1: [0; 2],
+            matte: pass.matte,
         };
         let device = self.ctx.device();
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1241,14 +1063,87 @@ mod tests {
         );
     }
 
+    /// Interpret Footage ▸ Invert Alpha: alpha becomes 1 − alpha of the
+    /// straight colours, premultiplied again (and as is for straight output).
     #[test]
-    fn export_alpha_ops() {
-        use AlphaMode as M;
-        assert_eq!(export_alpha_op(M::Premultiplied, M::Opaque), 3);
-        assert_eq!(export_alpha_op(M::Straight, M::Opaque), 4);
-        assert_eq!(export_alpha_op(M::Premultiplied, M::Straight), 2);
-        assert_eq!(export_alpha_op(M::Straight, M::Premultiplied), 1);
-        assert_eq!(export_alpha_op(M::Premultiplied, M::Premultiplied), 0);
-        assert_eq!(export_alpha_op(M::Opaque, M::Straight), 3);
+    fn inverted_alpha_keeps_the_straight_colours() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        // Straight red at a quarter alpha.
+        let frame = CpuFrame {
+            width: 1,
+            height: 1,
+            format: PixelFormat::Rgba8,
+            data: vec![255, 0, 0, 64],
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let invert = FrameRequest {
+            invert_alpha: true,
+            ..FrameRequest::new(0)
+        };
+        let back = |request: &FrameRequest| {
+            let px = gpu
+                .read_back(&gpu.upload(&frame, request).unwrap())
+                .unwrap()
+                .pixel_f32(0, 0);
+            px.map(|v| (v * 1000.0).round() / 1000.0)
+        };
+        let a = 1.0 - 64.0 / 255.0;
+        let [r, g, _, alpha] = back(&invert);
+        assert!(
+            (alpha - a).abs() < 0.002 && (r - a).abs() < 0.002 && g == 0.0,
+            "{r} {alpha}"
+        );
+        let [r, _, _, alpha] = back(&invert.straight());
+        assert!(
+            (alpha - a).abs() < 0.002 && (r - 1.0).abs() < 0.002,
+            "{r} {alpha}"
+        );
+    }
+
+    /// Interpret Footage ▸ Premultiplied – Matted With Color: half-covered
+    /// red premultiplied over white comes out as red premultiplied over
+    /// black; the matte is not taken out of straight footage.
+    #[test]
+    fn a_premultiplied_matte_colour_is_taken_out() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        // Red at half alpha over white: (1, 0.5, 0.5, 0.5).
+        let frame = CpuFrame {
+            width: 1,
+            height: 1,
+            format: PixelFormat::Rgba8,
+            data: vec![255, 128, 128, 128],
+            alpha: AlphaMode::Premultiplied,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let white = FrameRequest {
+            matte: Some([65535; 3]),
+            ..FrameRequest::new(0)
+        };
+        let back = |frame: &CpuFrame| {
+            gpu.read_back(&gpu.upload(frame, &white).unwrap())
+                .unwrap()
+                .pixel_f32(0, 0)
+        };
+        let [r, g, b, a] = back(&frame);
+        assert!(
+            (r - 0.5).abs() < 0.01 && g < 0.01 && b < 0.01,
+            "{r} {g} {b}"
+        );
+        assert!((a - 0.5).abs() < 0.01, "{a}");
+        let straight = CpuFrame {
+            alpha: AlphaMode::Straight,
+            ..frame
+        };
+        let [_, g, ..] = back(&straight);
+        assert!(g > 0.2, "{g}");
     }
 }

@@ -1,7 +1,7 @@
 //! Gaussian Blur and Fast Box Blur on the GPU vs exact CPU references
-//! (AE-FX-300, AE-FX-302): separable kernels cut at 3σ (Gaussian Blur in linear
-//! light), transparent or clamped (Repeat Edge Pixels) addressing, output
-//! bounds.
+//! (AE-FX-300, AE-FX-302): separable kernels (Gaussian Blur: AE's measured
+//! shape, in linear light), transparent or clamped (Repeat Edge Pixels)
+//! addressing, output bounds.
 
 mod common;
 
@@ -24,8 +24,8 @@ fn regamma(c: [f32; 4], g: f64) -> [f32; 4] {
     [f(c[0]), f(c[1]), f(c[2]), c[3]]
 }
 
-/// Exact separable Gaussian, taps |x| ≤ 3σ, weights normalised, filtering the
-/// straight colour raised to `gamma` (1 = as is).
+/// Exact separable AE Gaussian Blur kernel (taps to 7σ, weights normalised),
+/// filtering the straight colour raised to `gamma` (1 = as is).
 fn gauss_reference(
     input: &Pixels,
     sigma: [f64; 2],
@@ -34,15 +34,13 @@ fn gauss_reference(
     gamma: f64,
 ) -> Pixels {
     let kernel = |s: f64| -> Vec<f64> {
-        if s <= 0.0 {
-            return vec![1.0];
-        }
-        let r = (3.0 * s + 1e-9).floor() as i32;
-        let w: Vec<f64> = (-r..=r)
-            .map(|k| (-(k * k) as f64 / (2.0 * s * s)).exp())
-            .collect();
-        let sum: f64 = w.iter().sum();
-        w.into_iter().map(|x| x / sum).collect()
+        let shape = bae_effects::BlurShape::AeGaussianBlur;
+        let half = shape.weights(s, shape.radius(s));
+        half.iter()
+            .rev()
+            .chain(&half[1..])
+            .map(|&w| f64::from(w))
+            .collect()
     };
     let (kx, ky) = (kernel(sigma[0]), kernel(sigma[1]));
     let (rx, ry) = ((kx.len() / 2) as i32, (ky.len() / 2) as i32);
@@ -80,7 +78,14 @@ fn gauss_reference(
                 acc[k] += w * f64::from(c[k]);
             }
         }
-        regamma(acc.map(|v| v as f32), 1.0 / gamma)
+        // In linear light the sum stops at black (AE 26.2, 32 bpc).
+        let mut c = acc.map(|v| v as f32);
+        if gamma != 1.0 {
+            for v in &mut c[..3] {
+                *v = v.max(0.0);
+            }
+        }
+        regamma(c, 1.0 / gamma)
     })
 }
 
@@ -171,8 +176,7 @@ fn gaussian_direct() {
 fn gaussian_pyramid() {
     // σ ≥ 6: downsample / blur / upsample. Values up to 3.0 (HDR spots); the
     // bound is relative to that range. Linear light (2.4) magnifies the
-    // pyramid's small linear error in dark tones when converting back
-    // (≈ 4/255 at worst next to an HDR spot, < 1/255 on 0..1 edges).
+    // pyramid's small linear error in dark tones when converting back.
     gauss_case(20.0, 1, false, 1.0, 0.016);
     gauss_case(25.0, 1, true, 1.0, 0.016);
     gauss_case(30.0, 1, false, 1.0, 0.016);
@@ -230,6 +234,8 @@ fn box_reference(input: &Pixels, r: [f64; 2], iterations: u32, repeat: bool, out
             input.rect.y1 + reach[1],
         )
     };
+    // One iteration with Repeat Edge Pixels averages only the samples inside.
+    let inside = repeat && iterations == 1;
     for _ in 0..iterations {
         for (axis, &ra) in r.iter().enumerate() {
             if ra <= 0.0 {
@@ -237,32 +243,38 @@ fn box_reference(input: &Pixels, r: [f64; 2], iterations: u32, repeat: bool, out
             }
             let ri = ra.floor() as i32;
             let frac = ra - f64::from(ri);
-            let norm = 1.0 / (f64::from(2 * ri + 1) + 2.0 * frac);
             let src = cur.clone();
-            let fetch = |x: i32, y: i32| {
-                if repeat {
-                    src.get_clamped(x, y)
-                } else {
-                    src.get(x, y)
-                }
-            };
             cur = Pixels::new(canvas, |x, y| {
                 let mut acc = [0.0f64; 4];
+                let mut weight = 0.0;
                 for k in -(ri + 1)..=(ri + 1) {
                     let w = if k.abs() <= ri { 1.0 } else { frac };
                     if w == 0.0 {
                         continue;
                     }
-                    let c = if axis == 0 {
-                        fetch(x + k, y)
+                    let (sx, sy) = if axis == 0 { (x + k, y) } else { (x, y + k) };
+                    let c = if inside {
+                        let r = src.rect;
+                        if sx < r.x0 || sy < r.y0 || sx >= r.x1 || sy >= r.y1 {
+                            continue;
+                        }
+                        src.get(sx, sy)
+                    } else if repeat {
+                        src.get_clamped(sx, sy)
                     } else {
-                        fetch(x, y + k)
+                        src.get(sx, sy)
                     };
+                    weight += w;
                     for ch in 0..4 {
                         acc[ch] += w * f64::from(c[ch]);
                     }
                 }
-                acc.map(|v| (v * norm) as f32)
+                let norm = if inside {
+                    weight
+                } else {
+                    f64::from(2 * ri + 1) + 2.0 * frac
+                };
+                acc.map(|v| (v / norm) as f32)
             });
         }
     }

@@ -14,7 +14,7 @@
 mod expression_preview;
 
 use bae_prefs::schema::{self, Item, Kind, PAGES, Pref, Style};
-use bae_prefs::{Preferences, parse_color, parse_timecode};
+use bae_prefs::{Preferences, parse_timecode};
 use egui::{Color32, Key, RichText, Ui, vec2};
 use serde_json::Value;
 
@@ -1223,12 +1223,6 @@ pub fn label_name(p: &Preferences, i: usize) -> String {
     } else {
         name.to_owned()
     }
-}
-
-/// `#rrggbb` → color (black when invalid).
-pub fn color32(hex: &str) -> Color32 {
-    let [r, g, b] = parse_color(hex).unwrap_or_default();
-    Color32::from_rgb(r, g, b)
 }
 
 #[cfg(test)]

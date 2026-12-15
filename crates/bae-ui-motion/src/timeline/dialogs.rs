@@ -502,7 +502,8 @@ impl SequenceDialog {
 
     fn command(&self) -> (&'static str, serde_json::Value) {
         let overlap = if self.overlap {
-            super::markers::parse_timecode(&self.info, &self.duration)
+            bae_ui::widgets::TimeFormat::timecode(self.info.frame_rate.as_f64())
+                .parse(&self.duration)
                 .map_or(Time::ZERO, |f| self.info.frame_rate.frame_to_time(f.max(0)))
         } else {
             Time::ZERO

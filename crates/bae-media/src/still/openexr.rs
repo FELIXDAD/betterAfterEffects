@@ -1,4 +1,4 @@
-//! Read beauty and auxiliary channels from the flat parts that contain them.
+//! Read the root RGBA and auxiliary channels from the flat parts that contain them.
 use super::*;
 use bae_gpu::{
     channels::{Channel, ChannelInfo, ChannelKind, ChannelPlanes, FootageChannels},
@@ -14,48 +14,16 @@ use std::collections::BTreeSet;
 
 type DecodedExr = (CpuFrame, Option<Arc<FootageChannels>>);
 
-/// Select RGB from an unqualified, dotted-pass or multipart image. Both the
-/// header probe and the pixel reader must select exactly the same pass.
-pub(super) fn beauty_group<'a>(
-    part: Option<&exr::prelude::Text>,
-    names: impl Iterator<Item = &'a exr::prelude::Text>,
-) -> Option<(u8, [Option<usize>; 4])> {
-    let names: Vec<_> = names.map(|n| n.to_string().to_ascii_lowercase()).collect();
-    let part = part
-        .map(ToString::to_string)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    names
-        .iter()
-        .filter_map(|name| {
-            let (prefix, component) = name.rsplit_once('.').unwrap_or(("", name));
-            if component != "r" {
-                return None;
-            }
-            let ids = ["r", "g", "b", "a"].map(|c| {
-                let key = if prefix.is_empty() {
-                    c.to_owned()
-                } else {
-                    format!("{prefix}.{c}")
-                };
-                names.iter().position(|n| n == &key)
-            });
-            if ids[..3].contains(&None) {
-                return None;
-            }
-            let group = format!("{part}.{prefix}");
-            let rank = if group.contains("crypto") {
-                3
-            } else if group.split('.').any(|p| matches!(p, "beauty" | "combined")) {
-                0
-            } else if prefix.is_empty() {
-                1
-            } else {
-                2
-            };
-            Some((rank, ids))
-        })
-        .min_by_key(|g| g.0)
+/// AE shows the unqualified R, G, B and A of the first flat part. Named passes
+/// such as Blender's `ViewLayer.Combined` are only reachable through EXtractoR,
+/// so a file without root channels is black. The header probe and the pixel
+/// reader both use this.
+pub(super) fn root_rgba(headers: &[Header]) -> Option<(usize, [Option<usize>; 4])> {
+    let (part, h) = headers.iter().enumerate().find(|(_, h)| !h.deep)?;
+    Some((
+        part,
+        ["R", "G", "B", "A"].map(|name| h.channels.list.iter().position(|ch| ch.name.eq(name))),
+    ))
 }
 
 type Source = (usize, usize);
@@ -134,7 +102,6 @@ pub(super) fn decode(
     path: &Path,
     video: &VideoInfo,
     gpu: Option<&crate::MediaGpu>,
-    root_rgba: bool,
 ) -> Result<DecodedExr, MediaError> {
     let meta = exr::meta::MetaData::read_from_file(path, false)
         .map_err(|e| MediaError::decode(path, e))?;
@@ -147,28 +114,7 @@ pub(super) fn decode(
             .and_then(|n| n.checked_mul(4))
             .ok_or_else(|| MediaError::decode(path, "display window too large"))?
     ];
-    let beauty = if root_rgba {
-        let h = &headers[0];
-        Some((
-            0,
-            0,
-            ["R", "G", "B", "A"].map(|name| h.channels.list.iter().position(|ch| ch.name.eq(name))),
-        ))
-    } else {
-        headers
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| !h.deep)
-            .filter_map(|(i, h)| {
-                beauty_group(
-                    h.own_attributes.layer_name.as_ref(),
-                    h.channels.list.iter().map(|c| &c.name),
-                )
-                .map(|(rank, ids)| (rank, i, ids))
-            })
-            .min_by_key(|g| g.0)
-    };
-    if let Some((_, part, ids)) = beauty {
+    if let Some((part, ids)) = root_rgba(headers) {
         let sources: Vec<_> = ids.iter().flatten().map(|&idx| (part, idx)).collect();
         let planes = read_planes(path, &sources, size)?;
         if ids[3].is_none() {

@@ -12,12 +12,31 @@ use serde_json::Value as Json;
 
 use crate::host::{self, RunState};
 
-const PRELUDE: &str = concat!(
+/// The AE object model (host code, shared with the native engine).
+pub(crate) const HOST_JS: &str = concat!(
     include_str!("prelude.js"),
     "\n",
     include_str!("scriptui.js"),
     "\n",
     include_str!("project_services.js")
+);
+
+/// The host code as a QuickJS module: `__lib.indexed` (the native
+/// engine's 1-based collections) as a Proxy, and the exports plugins
+/// import from "bae".
+const PRELUDE: &str = concat!(
+    "var __lib = { indexed: function (base, at) { return new Proxy(base, { get: function (t, k) {",
+    " return typeof k === 'string' && /^[0-9]+$/.test(k) ? at(Number(k)) : t[k]; } }); } };\n",
+    include_str!("prelude.js"),
+    "\n",
+    include_str!("scriptui.js"),
+    "\n",
+    include_str!("project_services.js"),
+    "\nexport const {\n",
+    "  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
+    "  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup, MaskPropertyGroup,\n",
+    "  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,\n",
+    "} = globalThis;\n"
 );
 
 /// File name of the user's script in QuickJS stack traces (to find the line).
@@ -35,10 +54,10 @@ thread_local! {
 }
 
 /// Clears [`CURRENT`] when the run ends, also on panic.
-struct Current;
+pub(crate) struct Current;
 
 impl Current {
-    fn set(state: &mut RunState<'_, '_, '_>) -> Current {
+    pub(crate) fn set(state: &mut RunState<'_, '_, '_>) -> Current {
         CURRENT.with(|c| c.set(std::ptr::from_mut(state).cast()));
         Current
     }
@@ -50,7 +69,7 @@ impl Drop for Current {
     }
 }
 
-fn with_state<T>(f: impl FnOnce(&mut RunState<'_, '_, '_>) -> T) -> Option<T> {
+pub(crate) fn with_state<T>(f: impl FnOnce(&mut RunState<'_, '_, '_>) -> T) -> Option<T> {
     let ptr = CURRENT.with(Cell::get);
     if ptr.is_null() {
         return None;
@@ -297,6 +316,9 @@ pub(crate) fn interactive_file(
 ) -> Result<Json, String> {
     use crate::interactive::Request;
     use std::sync::{Arc, Mutex};
+    if crate::native::enabled() {
+        return crate::native::interactive(source, endpoint, limit);
+    }
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(MEMORY_LIMIT);
     rt.set_max_stack_size(JS_STACK);
@@ -326,7 +348,7 @@ pub(crate) fn interactive_file(
             let dock = matches!(&source, crate::panel_program::InteractiveSource::Panel(_));
             let result = match source {
                 crate::panel_program::InteractiveSource::Panel(program) => program.eval(&ctx)?,
-                crate::panel_program::InteractiveSource::Text(source) => {
+                crate::panel_program::InteractiveSource::Text(source, _) => {
                     Program::File(&source).eval(&ctx, host)?
                 }
             };
@@ -388,6 +410,9 @@ pub(crate) fn session(
 ) {
     use crate::interactive::Request;
     use std::sync::{Arc, Mutex};
+    if crate::native::enabled() {
+        return crate::native::session(code, requests, limit);
+    }
     let fail = |e: String| {
         let _ = requests.send(Request::Done(Err(e)));
     };
@@ -410,15 +435,42 @@ pub(crate) fn session(
         let generation = std::rc::Rc::new(Cell::new(0_u64));
         let setup = || -> rquickjs::Result<&'static HostCode> {
             host_bridge(&ctx, requests.clone(), generation.clone())?;
+            // A session (a CEP page's `evalScript`) has no ScriptUI windows,
+            // but the system's file and folder dialogs open, as in AE: the
+            // thread waiting for the session shows them (`desktopDialog`).
+            let dialogs = requests.clone();
             ctx.globals().set(
                 "__uiWait",
                 Function::new(
                     ctx.clone(),
-                    |ctx: Ctx<'_>, _tree: String| -> rquickjs::Result<String> {
-                        throw(
-                            &ctx,
-                            "ScriptUI windows are not available in this script session",
-                        )
+                    move |ctx: Ctx<'_>, tree: String| -> rquickjs::Result<String> {
+                        let tree: Json = serde_json::from_str(&tree).map_err(|e| {
+                            rquickjs::Exception::throw_message(&ctx, &e.to_string())
+                        })?;
+                        if tree["type"] != "application" {
+                            return throw(
+                                &ctx,
+                                "ScriptUI windows are not available in this script session",
+                            );
+                        }
+                        let (reply, receive) = std::sync::mpsc::sync_channel(0);
+                        let args = serde_json::json!({ "op": tree["op"], "args": tree["args"] });
+                        if dialogs
+                            .send(crate::interactive::Request::Host(
+                                "desktopDialog".into(),
+                                args,
+                                reply,
+                            ))
+                            .is_err()
+                        {
+                            return throw(&ctx, "script closed");
+                        }
+                        let answer = match receive.recv() {
+                            Ok((Ok(value), _)) => serde_json::json!({ "value": value }),
+                            Ok((Err(error), _)) => serde_json::json!({ "error": error }),
+                            Err(_) => return throw(&ctx, "script closed"),
+                        };
+                        Ok(answer.to_string())
                     },
                 )?,
             )?;
@@ -459,6 +511,11 @@ pub(crate) fn execute(
 ) -> Result<Json, String> {
     if !CURRENT.with(Cell::get).is_null() {
         return Err("a script cannot run another script".into());
+    }
+    if let Program::File(source) = program
+        && crate::native::enabled()
+    {
+        return crate::native::execute(state, source);
     }
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(match &program {

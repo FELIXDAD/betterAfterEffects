@@ -129,23 +129,57 @@ pub(super) fn bottom_bar(
     // menu button, the resolution, groups of buttons with dividers, the time
     // in a field; the 3D controls at the right only in a comp with 3D layers.
     let shown = format!("{} %", percent(v.zoom.unwrap_or(mag)).trim_end_matches('%'));
-    let (zr, resp) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::click());
+    let (zr, _) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::hover());
     // Screen readers hear a fitted view as "(47.2%)", a chosen one "50%".
     let spoken = match v.zoom {
         None => format!("({})", percent(mag)),
         Some(z) => percent(z),
     };
-    let resp = resp
+    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
+    // AE: a click on the percentage lets you type any magnification.
+    let text = Rect::from_min_max(
+        pos2(zr.left() + 19.0, zr.top()),
+        pos2(chev.left() - 2.0, zr.bottom()),
+    );
+    if let Some(buf) = &mut v.zoom_edit {
+        let id = ui.id().with("zoom_edit");
+        if let Some(done) = common::rename_field(ui, text, buf, id) {
+            if let Some(z) =
+                done.and_then(|s| s.trim().trim_end_matches('%').trim().parse::<f32>().ok())
+                && z > 0.0
+            {
+                v.zoom = Some((z / 100.0).clamp(
+                    MAGNIFICATIONS[0].0,
+                    MAGNIFICATIONS[MAGNIFICATIONS.len() - 1].0,
+                ));
+                v.pan = Vec2::ZERO;
+            }
+            v.zoom_edit = None;
+        }
+    } else {
+        let tresp = ui
+            .interact(text, ui.id().with("zoom_text"), Sense::click())
+            .labeled_value(egui::WidgetType::TextEdit, tr("Magnification"), &spoken);
+        if tresp.clicked() {
+            v.zoom_edit = Some(
+                percent(v.zoom.unwrap_or(mag))
+                    .trim_end_matches('%')
+                    .to_owned(),
+            );
+            ui.data_mut(|d| d.remove::<bool>(ui.id().with("zoom_edit")));
+        }
+        ui.painter().text(
+            pos2(zr.left() + 21.0, zr.center().y),
+            Align2::LEFT_CENTER,
+            &shown,
+            theme::body(),
+            color::ACCENT,
+        );
+    }
+    let resp = ui
+        .interact(chev, ui.id().with("zoom_menu"), Sense::click())
         .labeled_value(egui::WidgetType::ComboBox, &spoken, &spoken)
         .on_hover_text(tr("Magnification percentage popup"));
-    ui.painter().text(
-        pos2(zr.left() + 21.0, zr.center().y),
-        Align2::LEFT_CENTER,
-        &shown,
-        theme::body(),
-        color::ACCENT,
-    );
-    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
     bae_ui::widgets::field_frame(ui.painter(), chev, resp.hovered(), true);
     icons::paint(
         ui.painter(),
@@ -366,7 +400,7 @@ pub(super) fn bottom_bar(
             });
         }
     }
-    // Exposure: the button resets it.
+    // Exposure: the button resets it, and a second click brings it back.
     if room(ui, 80.0) {
         let d = &mut v.display;
         if icons::button(ui, Icon::Exposure, 20.0, d.exposure != 0.0)
@@ -374,7 +408,7 @@ pub(super) fn bottom_bar(
             .on_hover_text(tr("Reset Exposure"))
             .clicked()
         {
-            d.exposure = 0.0;
+            d.toggle_exposure();
         }
         // AE: blue hot text, signed ("+0.0").
         let display = |x: f64| format!("{x:+.1}");

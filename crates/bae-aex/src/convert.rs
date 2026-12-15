@@ -6,25 +6,44 @@ use bae_aex_host::ipc::Depth;
 use bae_gpu::wgpu::TextureFormat;
 use bae_render::ImageAlpha;
 use half::f16;
+use rayon::prelude::*;
 
-/// Whether BAE can hand a texture of `format` to a plug-in.
+/// Whether BAE can hand a texture of `format` to a plug-in: its working
+/// formats, and the 8-bit RGBA / BGRA its sources (text, 8-bit footage)
+/// come in.
 pub fn supported(format: TextureFormat) -> bool {
     matches!(
         format,
-        TextureFormat::Rgba16Float | TextureFormat::Rgba32Float
+        TextureFormat::Rgba16Float
+            | TextureFormat::Rgba32Float
+            | TextureFormat::Rgba8Unorm
+            | TextureFormat::Bgra8Unorm
     )
 }
 
-fn load(format: TextureFormat, bytes: &[u8], i: usize) -> f32 {
+/// One texel of a readback row as RGBA.
+fn texel(format: TextureFormat, px: &[u8]) -> [f32; 4] {
     match format {
-        TextureFormat::Rgba16Float => {
-            f16::from_bits(u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]])).to_f32()
-        }
-        _ => f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()),
+        TextureFormat::Rgba16Float => std::array::from_fn(|k| {
+            f16::from_bits(u16::from_le_bytes([px[2 * k], px[2 * k + 1]])).to_f32()
+        }),
+        TextureFormat::Rgba8Unorm => std::array::from_fn(|k| f32::from(px[k]) / 255.0),
+        TextureFormat::Bgra8Unorm => [2, 1, 0, 3].map(|k| f32::from(px[k]) / 255.0),
+        _ => std::array::from_fn(|k| f32::from_le_bytes(px[4 * k..4 * k + 4].try_into().unwrap())),
     }
 }
 
-/// `w × h` pixels of readback `rows` (`stride` bytes apart) as an AE frame.
+/// Bytes of one texel of `format`.
+fn texel_bytes(format: TextureFormat) -> usize {
+    match format {
+        TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => 4,
+        TextureFormat::Rgba16Float => 8,
+        _ => 16,
+    }
+}
+
+/// `w × h` pixels of readback `rows` (`stride` bytes apart) as the AE
+/// frame `out`.
 pub fn to_frame(
     rows: &[u8],
     stride: usize,
@@ -32,41 +51,52 @@ pub fn to_frame(
     alpha: ImageAlpha,
     [w, h]: [u32; 2],
     depth: Depth,
-    out: &mut Vec<u8>,
+    out: &mut [u8],
 ) {
-    out.clear();
-    out.reserve(w as usize * h as usize * depth.pixel_bytes());
-    for y in 0..h as usize {
-        let row = &rows[y * stride..];
-        for x in 0..w as usize {
-            let c = |k| load(format, row, 4 * x + k);
-            let a = match alpha {
-                ImageAlpha::Opaque => 1.0,
-                _ => c(3).clamp(0.0, 1.0),
-            };
-            // AE's worlds are premultiplied; straight colour is multiplied in.
-            let m = if alpha == ImageAlpha::Straight {
-                a
-            } else {
-                1.0
-            };
-            let argb = [a, c(0) * m, c(1) * m, c(2) * m];
+    let row_bytes = w as usize * depth.pixel_bytes();
+    assert_eq!(
+        out.len(),
+        row_bytes * h as usize,
+        "an AE frame of {w} × {h}"
+    );
+    let src_bytes = w as usize * texel_bytes(format);
+    out.par_chunks_mut(row_bytes.max(1))
+        .enumerate()
+        .for_each(|(y, dst)| {
+            let src = &rows[y * stride..][..src_bytes];
+            let argb = src.chunks_exact(texel_bytes(format)).map(|px| {
+                let c = texel(format, px);
+                let a = match alpha {
+                    ImageAlpha::Opaque => 1.0,
+                    _ => c[3].clamp(0.0, 1.0),
+                };
+                // AE's worlds are premultiplied; straight colour is multiplied in.
+                let m = if alpha == ImageAlpha::Straight {
+                    a
+                } else {
+                    1.0
+                };
+                [a, c[0] * m, c[1] * m, c[2] * m]
+            });
             match depth {
-                Depth::Eight => out.extend(argb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)),
+                Depth::Eight => {
+                    for (d, v) in dst.as_chunks_mut::<4>().0.iter_mut().zip(argb) {
+                        *d = v.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                    }
+                }
                 Depth::Sixteen => {
-                    for v in argb {
-                        let v = (v.clamp(0.0, 1.0) * 32768.0).round() as u16;
-                        out.extend(v.to_ne_bytes());
+                    for (d, v) in dst.as_chunks_mut::<8>().0.iter_mut().zip(argb) {
+                        let v = v.map(|c| (c.clamp(0.0, 1.0) * 32768.0).round() as u16);
+                        *d = std::array::from_fn(|i| v[i / 2].to_ne_bytes()[i % 2]);
                     }
                 }
                 Depth::Float => {
-                    for v in argb {
-                        out.extend(v.to_ne_bytes());
+                    for (d, v) in dst.as_chunks_mut::<16>().0.iter_mut().zip(argb) {
+                        *d = std::array::from_fn(|i| v[i / 4].to_ne_bytes()[i % 4]);
                     }
                 }
             }
-        }
-    }
+        });
 }
 
 /// An AE frame (`w × h`) as tightly packed rows of `format`.
@@ -77,40 +107,65 @@ pub fn from_frame(
     format: TextureFormat,
     out: &mut Vec<u8>,
 ) {
-    let n = w as usize * h as usize;
+    let row_bytes = w as usize * texel_bytes(format);
     out.clear();
-    out.reserve(
-        n * 4
-            * if format == TextureFormat::Rgba16Float {
-                2
+    out.resize(row_bytes * h as usize, 0);
+    let src_bytes = w as usize * depth.pixel_bytes();
+    out.par_chunks_mut(row_bytes.max(1))
+        .enumerate()
+        .for_each(|(y, dst)| {
+            let src = &frame[y * src_bytes..][..src_bytes];
+            let argb = src.chunks_exact(depth.pixel_bytes()).map(|px| -> [f32; 4] {
+                match depth {
+                    Depth::Eight => std::array::from_fn(|k| f32::from(px[k]) / 255.0),
+                    Depth::Sixteen => std::array::from_fn(|k| {
+                        f32::from(u16::from_ne_bytes([px[2 * k], px[2 * k + 1]]).min(32768))
+                            / 32768.0
+                    }),
+                    Depth::Float => std::array::from_fn(|k| {
+                        f32::from_ne_bytes(px[4 * k..4 * k + 4].try_into().unwrap())
+                    }),
+                }
+            });
+            let rgba = argb.map(|v| [v[1], v[2], v[3], v[0]]);
+            if format == TextureFormat::Rgba16Float {
+                for (d, v) in dst.as_chunks_mut::<8>().0.iter_mut().zip(rgba) {
+                    let v = v.map(|c| f16::from_f32(c).to_bits().to_le_bytes());
+                    *d = std::array::from_fn(|i| v[i / 2][i % 2]);
+                }
             } else {
-                4
-            },
-    );
-    for i in 0..n {
-        let argb: [f32; 4] = match depth {
-            Depth::Eight => std::array::from_fn(|k| f32::from(frame[4 * i + k]) / 255.0),
-            Depth::Sixteen => std::array::from_fn(|k| {
-                let at = 8 * i + 2 * k;
-                f32::from(u16::from_ne_bytes([frame[at], frame[at + 1]]).min(32768)) / 32768.0
-            }),
-            Depth::Float => std::array::from_fn(|k| {
-                let at = 16 * i + 4 * k;
-                f32::from_ne_bytes(frame[at..at + 4].try_into().unwrap())
-            }),
-        };
-        for v in [argb[1], argb[2], argb[3], argb[0]] {
-            match format {
-                TextureFormat::Rgba16Float => out.extend(f16::from_f32(v).to_bits().to_le_bytes()),
-                _ => out.extend(v.to_le_bytes()),
+                for (d, v) in dst.as_chunks_mut::<16>().0.iter_mut().zip(rgba) {
+                    let v = v.map(f32::to_le_bytes);
+                    *d = std::array::from_fn(|i| v[i / 4][i % 4]);
+                }
             }
-        }
-    }
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 8-bit RGBA and BGRA sources reach the plug-in as the same ARGB.
+    #[test]
+    fn eight_bit_sources_convert() {
+        for (format, texel) in [
+            (TextureFormat::Rgba8Unorm, [255u8, 128, 0, 255]),
+            (TextureFormat::Bgra8Unorm, [0u8, 128, 255, 255]),
+        ] {
+            let mut frame = [0u8; 4];
+            to_frame(
+                &texel,
+                4,
+                format,
+                ImageAlpha::Premultiplied,
+                [1, 1],
+                Depth::Eight,
+                &mut frame,
+            );
+            assert_eq!(frame, [255, 255, 128, 0], "{format:?}");
+        }
+    }
 
     fn rgba16f(px: [[f32; 4]; 2], pad: usize) -> Vec<u8> {
         let mut row: Vec<u8> = px
@@ -127,7 +182,7 @@ mod tests {
         let px = [[0.5, 0.25, 0.0, 0.5], [1.0, 1.0, 1.0, 1.0]];
         let rows = rgba16f(px, 8);
         for depth in [Depth::Eight, Depth::Sixteen, Depth::Float] {
-            let mut frame = Vec::new();
+            let mut frame = vec![0; 2 * depth.pixel_bytes()];
             to_frame(
                 &rows,
                 rows.len(),
@@ -157,7 +212,7 @@ mod tests {
     #[test]
     fn float_frames_keep_brighter_than_white() {
         let rows = rgba16f([[2.0, 0.5, 0.0, 1.0], [0.0; 4]], 0);
-        let mut frame = Vec::new();
+        let mut frame = vec![0; 32];
         to_frame(
             &rows,
             rows.len(),
@@ -173,7 +228,7 @@ mod tests {
     #[test]
     fn straight_input_is_premultiplied_for_ae() {
         let rows = rgba16f([[1.0, 0.5, 0.0, 0.5], [0.0; 4]], 0);
-        let mut frame = Vec::new();
+        let mut frame = vec![0; 8];
         to_frame(
             &rows,
             rows.len(),

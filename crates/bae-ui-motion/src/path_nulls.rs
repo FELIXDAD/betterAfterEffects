@@ -16,7 +16,11 @@ use serde_json::json;
 use crate::session::Session;
 
 const COMMAND: &str = "plugin.org.bae.path-nulls.bind";
-const TITLE: &str = "Create Nulls From Paths.jsx";
+/// The tab names the script without its extension (AE 26.2); the Window menu
+/// item keeps it (catalog).
+const TITLE: &str = "Create Nulls From Paths";
+/// The script's alerts are titled with its file name.
+const SCRIPT: &str = "Create Nulls From Paths.jsx";
 
 /// The menu actions and the plugin mode each runs.
 pub(crate) const ACTIONS: &[(&str, &str)] = &[
@@ -30,6 +34,8 @@ pub(crate) const ACTIONS: &[(&str, &str)] = &[
 
 pub(crate) fn register(app: &mut AppBuilder) {
     bae_ui::i18n::register(&[
+        // AE's Chinese UI keeps script names.
+        (TITLE, TITLE),
         ("Points Follow Nulls", "点跟随空对象"),
         ("Nulls Follow Points", "空对象跟随点"),
         ("Trace Path", "追踪路径"),
@@ -81,7 +87,7 @@ pub(crate) fn run(cx: &mut PanelContext<'_>, mode: &str) {
     if paths.is_empty() {
         crate::dialogs::alert(
             cx,
-            TITLE,
+            SCRIPT,
             tr("Select a mask path or a Bezier shape path.").to_owned(),
         );
     } else {

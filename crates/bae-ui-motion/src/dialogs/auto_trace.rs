@@ -20,8 +20,8 @@ use bae_vector::trace::{TraceChannel, TraceOptions};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
+use bae_ui::widgets::menu_dropdown;
 
 pub(crate) const ACTION: &str = "motion.layer.auto_trace";
 
@@ -241,7 +241,7 @@ impl AutoTraceDialog {
                     .iter()
                     .map(|(_, n)| Some(tr(n).to_owned()))
                     .collect();
-                if let Some(i) = menu_field(
+                if let Some(i) = menu_dropdown(
                     ui,
                     id.with("channel"),
                     tr(CHANNELS[self.channel].1),

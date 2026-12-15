@@ -650,15 +650,12 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
 
 /// The project's color depth in bits per channel (Project Settings).
 pub(crate) fn project_depth(stage: &bae_model::Stage) -> String {
-    PrimPath::new("/project")
-        .ok()
-        .and_then(|p| stage.prim(&p))
-        .and_then(|v| query::static_value(&v, "bit_depth"))
-        .and_then(|v| match v {
-            bae_model::Value::Enum(s) | bae_model::Value::String(s) => Some(s),
-            _ => None,
-        })
-        .unwrap_or_else(|| "8".into())
+    bae_motion::project_settings::bit_depth(stage).to_string()
+}
+
+/// What the project's frames render at (its color depth).
+pub(crate) fn render_depth(stage: &bae_model::Stage) -> bae_render::BitDepth {
+    bae_render::BitDepth::of_bits(bae_motion::project_settings::bit_depth(stage))
 }
 
 #[cfg(test)]

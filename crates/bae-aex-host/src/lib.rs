@@ -91,6 +91,16 @@ pub mod suites;
 pub mod time;
 pub mod ui;
 
+/// Plug-ins render on the GPU when this is `1` (until that is measured
+/// faster than the CPU).
+pub const GPU_ENV: &str = "BAE_AEX_GPU";
+
+/// Whether plug-ins render on the GPU ([`GPU_ENV`]).
+pub fn gpu_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os(GPU_ENV).is_some_and(|v| v == "1"))
+}
+
 /// Version of the translation-layer design this crate implements. Bumped
 /// whenever a reservation request to 02/04/19 changes shape.
 pub const DESIGN_REVISION: u32 = 1;

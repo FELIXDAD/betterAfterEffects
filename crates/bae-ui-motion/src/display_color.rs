@@ -16,7 +16,7 @@ use bae_color::{
     Chromaticities, ColorContext, ColorSpace, ColorTransform, DisplayTarget, TransferFunction,
     WorkingSpace, builtin, primaries,
 };
-use bae_model::{PrimPath, Stage, Value};
+use bae_model::Stage;
 
 /// View ▸ Simulate Output: how the composition would look in an output
 /// format (AE's presets; the Kodak film prints need Adobe's film profiles
@@ -93,38 +93,12 @@ impl SimulateOutput {
     }
 }
 
-/// AE's working space names (Project Settings) → colour spaces.
-pub(crate) fn working_space(name: &str) -> Option<ColorSpace> {
-    Some(match name {
-        "sRGB IEC61966-2.1" => builtin::SRGB,
-        "HDTV (Rec. 709)" => builtin::REC709,
-        "Adobe RGB (1998)" => builtin::ADOBE_RGB,
-        "image P3" => builtin::DISPLAY_P3,
-        "ProPhoto RGB" => ColorSpace::custom_rgb(
-            "prophoto",
-            "ProPhoto RGB",
-            Chromaticities {
-                red: [0.7347, 0.2653],
-                green: [0.1596, 0.8404],
-                blue: [0.0366, 0.0001],
-                white: primaries::white::D50,
-            },
-            TransferFunction::Gamma(1.8),
-        ),
-        n if n.starts_with("ACEScg") => builtin::ACESCG,
-        other => return builtin::by_id(other),
-    })
-}
-
 /// Buffer values → display for a project with `working` settings.
 fn transform(
-    name: &str,
-    linearize: bool,
-    gamma_1: bool,
+    working: WorkingSpace,
     managed: bool,
     simulate: SimulateOutput,
 ) -> Option<ColorTransform> {
-    let working = WorkingSpace::from_project_attrs(name, linearize, gamma_1, working_space).ok()?;
     if !working.is_managed() || !managed {
         return None;
     }
@@ -157,29 +131,13 @@ fn cell() -> &'static Mutex<Current> {
 /// viewer's choices changed; returns it with its key (part of the playback
 /// cache key: cached frames are display-converted).
 pub(crate) fn update(stage: &Stage, managed: bool, simulate: SimulateOutput) -> Current {
-    let project = PrimPath::new(bae_motion::project_settings::PROJECT)
-        .ok()
-        .and_then(|p| stage.prim(&p));
-    let get = |attr: &str| {
-        project
-            .as_ref()
-            .and_then(|v| bae_motion::query::static_value(v, attr))
-    };
-    let name = match get("working_space") {
-        Some(Value::String(s) | Value::Enum(s)) => s,
-        _ => String::new(),
-    };
-    let flag = |attr: &str| matches!(get(attr), Some(Value::Bool(true)));
-    let (linearize, gamma_1) = (flag("linearize"), flag("blend_colors_using_gamma_1"));
+    let working = bae_render::project_working_space(stage);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&name, linearize, gamma_1, managed, simulate).hash(&mut h);
+    (&working, managed, simulate).hash(&mut h);
     let key = h.finish().max(1);
     let mut current = cell().lock().unwrap();
     if current.0 != key {
-        *current = (
-            key,
-            transform(&name, linearize, gamma_1, managed, simulate).map(Arc::new),
-        );
+        *current = (key, transform(working, managed, simulate).map(Arc::new));
     }
     current.clone()
 }
@@ -193,34 +151,27 @@ pub(crate) fn current() -> Current {
 mod tests {
     use super::*;
 
+    fn ws(name: &str, linearize: bool) -> WorkingSpace {
+        WorkingSpace::from_ae_project(name, linearize, false)
+    }
+
     #[test]
     fn unmanaged_or_off_shows_the_numbers() {
-        assert!(transform("", false, false, true, SimulateOutput::None).is_none());
-        assert!(transform("HDTV (Rec. 709)", false, false, false, SimulateOutput::None).is_none());
+        assert!(transform(ws("", false), true, SimulateOutput::None).is_none());
+        assert!(transform(ws("HDTV (Rec. 709)", false), false, SimulateOutput::None).is_none());
         // sRGB on an sRGB display: nothing to do.
-        assert!(
-            transform(
-                "sRGB IEC61966-2.1",
-                false,
-                false,
-                true,
-                SimulateOutput::None
-            )
-            .is_none()
-        );
+        assert!(transform(ws("sRGB IEC61966-2.1", false), true, SimulateOutput::None).is_none());
     }
 
     #[test]
     fn managed_projects_convert_to_the_display() {
         // Linearized sRGB: linear 0.5 is shown encoded (≈ 0.735).
-        let t = transform("sRGB IEC61966-2.1", true, false, true, SimulateOutput::None).unwrap();
+        let t = transform(ws("sRGB IEC61966-2.1", true), true, SimulateOutput::None).unwrap();
         let v = t.apply([0.5; 3]);
         assert!((v[0] - 0.7354).abs() < 1e-3, "{v:?}");
         // Legacy Macintosh RGB shows sRGB numbers as gamma 1.8: lighter.
         let mac = transform(
-            "sRGB IEC61966-2.1",
-            false,
-            false,
+            ws("sRGB IEC61966-2.1", false),
             true,
             SimulateOutput::LegacyMac,
         )
@@ -235,7 +186,7 @@ mod tests {
             "ProPhoto RGB",
             "ACEScg ACES Working Space AMPAS S-2014-004",
         ] {
-            assert!(working_space(name).is_some(), "{name}");
+            assert!(bae_color::ae_working_space(name).is_some(), "{name}");
         }
     }
 }

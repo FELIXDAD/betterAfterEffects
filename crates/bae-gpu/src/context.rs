@@ -517,7 +517,17 @@ impl GpuContext {
         {
             let counter = uncaptured_errors.clone();
             let panic = desc.panic_on_uncaptured_error;
+            let lost = Arc::downgrade(&lost);
             device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+                // Work still in flight on a lost device fails; the app
+                // recreates the device, so these are no bugs.
+                if lost
+                    .upgrade()
+                    .is_some_and(|l| l.lost.load(Ordering::Acquire))
+                {
+                    tracing::debug!("on the lost device: {error}");
+                    return;
+                }
                 counter.fetch_add(1, Ordering::Relaxed);
                 if matches!(error, wgpu::Error::OutOfMemory { .. }) {
                     // Not a bug: caches give memory back and BAE goes on
@@ -629,6 +639,16 @@ impl GpuContext {
     /// `true` once the device was lost or destroyed.
     pub fn is_lost(&self) -> bool {
         self.lost.lost.load(Ordering::Acquire)
+    }
+
+    /// Loses the device as a driver reset does (the loss reported first,
+    /// then the device gone), so tests can check that the app recovers.
+    pub fn simulate_device_loss(&self) {
+        self.lost.notify(DeviceLostInfo {
+            destroyed: false,
+            message: "simulated device loss".to_owned(),
+        });
+        self.device.destroy();
     }
 
     /// Why the device was lost, if it was.

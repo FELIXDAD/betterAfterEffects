@@ -10,9 +10,9 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
 use crate::session::{Pending, SharedSession};
+use bae_ui::widgets::menu_dropdown;
 
 /// Sequence Layers ▸ Transition, in AE's menu order.
 const TRANSITIONS: [(&str, &str); 3] = [
@@ -153,7 +153,7 @@ impl CompFromSelection {
                 dialog::row(ui, LW, tr("Use Dimensions From:"), |ui| {
                     let items: Vec<Option<String>> =
                         self.names.iter().map(|n| Some(n.clone())).collect();
-                    if let Some(i) = menu_field(
+                    if let Some(i) = menu_dropdown(
                         ui,
                         id.with("dims"),
                         &self.names[self.dims],
@@ -202,7 +202,7 @@ impl CompFromSelection {
                                 .iter()
                                 .map(|(n, _)| Some(tr(n).to_owned()))
                                 .collect();
-                            if let Some(i) = menu_field(
+                            if let Some(i) = menu_dropdown(
                                 ui,
                                 id.with("transition"),
                                 tr(TRANSITIONS[self.transition].0),

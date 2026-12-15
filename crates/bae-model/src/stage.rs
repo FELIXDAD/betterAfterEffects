@@ -1,5 +1,6 @@
 //! The stage: sublayers composed by strength, transactions, undo and events.
 
+use std::any::{Any, TypeId};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -51,7 +52,9 @@ struct UndoEntry {
 /// into its author's last step when that step is of the same group and nothing
 /// else was done since. A script that waits for a dialog, a file picker or a
 /// render between its parts is one run in several transactions, undone in one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// It travels in a command's parameters as a number ([`crate::UNDO_GROUP`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct UndoGroup(u64);
 
 impl UndoGroup {
@@ -425,7 +428,6 @@ impl Stage {
         let target = self.edit_target.clone();
         let mut tx = Transaction {
             stage: self,
-            author: author.clone(),
             target,
             inverse: Vec::new(),
             changes: Vec::new(),
@@ -435,6 +437,7 @@ impl Stage {
             allow_locked: false,
             undo_group: None,
             undo_label: None,
+            memo: FxHashMap::default(),
         };
         match f(&mut tx) {
             Ok(r) => {
@@ -581,6 +584,20 @@ impl Stage {
         self.replay(author, false)
     }
 
+    /// Takes back `author`'s last step when it is of `group` (the live
+    /// preview of a dialog that was cancelled): undone like [`Stage::undo`],
+    /// but leaving nothing to redo. `None` when the last step is another one.
+    pub fn revert_group(&mut self, author: &AuthorId, group: UndoGroup) -> Option<StageEvent> {
+        if self.undo.get(author)?.last()?.group != Some(group) {
+            return None;
+        }
+        let event = self.replay(author, true);
+        if let Some(redo) = self.redo.get_mut(author) {
+            redo.pop();
+        }
+        event
+    }
+
     pub fn can_undo(&self, author: &AuthorId) -> bool {
         self.undo.get(author).is_some_and(|s| !s.is_empty())
     }
@@ -673,7 +690,6 @@ impl Stage {
 /// An open, undoable step. Created by [`Stage::transact`].
 pub struct Transaction<'s> {
     stage: &'s mut Stage,
-    author: AuthorId,
     target: SublayerId,
     inverse: Vec<Edit>,
     changes: Vec<Change>,
@@ -687,16 +703,14 @@ pub struct Transaction<'s> {
     undo_group: Option<UndoGroup>,
     /// [`Transaction::set_undo_label`].
     undo_label: Option<String>,
+    /// [`Transaction::memo`].
+    memo: FxHashMap<TypeId, Box<dyn Any>>,
 }
 
 impl Transaction<'_> {
     /// Read access to the stage, including this transaction's edits so far.
     pub fn stage(&self) -> &Stage {
         self.stage
-    }
-
-    pub fn author(&self) -> &AuthorId {
-        &self.author
     }
 
     /// Make this transaction part of `group`: when it commits right after
@@ -712,16 +726,25 @@ impl Transaction<'_> {
         self.undo_label = Some(label.into());
     }
 
+    /// This transaction's changes so far, oldest first.
+    pub fn changes(&self) -> &[Change] {
+        &self.changes
+    }
+
+    /// A value commands keep for later commands of this transaction, one per
+    /// type: an index they bring up to date from [`Transaction::changes`].
+    /// Layer stack edits change composition without changes and drop them all.
+    pub fn memo<T: Default + 'static>(&mut self) -> &mut T {
+        self.memo
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::<T>::default())
+            .downcast_mut()
+            .expect("stored by its type")
+    }
+
     /// Sublayer that [`Transaction::apply`] writes to.
     pub fn target(&self) -> &SublayerId {
         &self.target
-    }
-
-    /// Write subsequent [`Transaction::apply`] calls to another sublayer.
-    pub fn set_target(&mut self, id: &SublayerId) -> Result<()> {
-        self.stage.check_in_stack(id)?;
-        self.target = id.clone();
-        Ok(())
     }
 
     /// Apply an op to the target sublayer.
@@ -884,12 +907,14 @@ impl Transaction<'_> {
     /// any sublayer); the stack change is emitted as a separate event.
     pub fn create_sublayer(&mut self, id: SublayerId, index: usize) -> Result<()> {
         self.check_write(&id)?;
+        self.memo.clear();
         self.stage.create_sublayer(id, index).map(|_| ())
     }
 
     /// Change the stage's edit target (session state, not undoable).
     pub fn set_edit_target(&mut self, id: &SublayerId) -> Result<()> {
         self.check_write(id)?;
+        self.memo.clear();
         self.stage.set_edit_target(id)?;
         self.target = id.clone();
         Ok(())

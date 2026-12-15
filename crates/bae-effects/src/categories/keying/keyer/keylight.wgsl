@@ -1,7 +1,10 @@
-// Screen difference on the dominant axis. Normalize against the sampled
-// backing colour so a lit screen reaches zero alpha at the default gain.
+// Screen difference on the dominant axis: the dominant channel minus a mix of
+// the other two in RGB order, Screen Balance weighting the second (AE 26.2:
+// balance 0 compares a green screen with red only, 100 with blue only).
+// Normalized against the sampled backing colour so a lit screen reaches zero
+// alpha at the default gain.
 fn excess(rgb:vec3f, key:vec3f, balance:f32) -> f32 {
-    var v=rgb.gbr;
+    var v=rgb.grb;
     if key.r>=max(key.g,key.b) {v=rgb.rgb;}
     else if key.b>=key.g {v=rgb.brg;}
     return v.x-mix(v.y,v.z,balance);
@@ -14,7 +17,9 @@ fn raw_matte(source:vec3f)->f32 {
     let bias=select(u.values[8].rgb,u.values[7].rgb,enabled(9u));
     let weights=max(bias,vec3f(0.001));
     let rgb=source * dot(weights,vec3f(1./3.))/weights;
-    return saturate(1.-excess(rgb,key,balance)*value(5)*0.01/denom);
+    // Screen Gain acts squared (AE 26.2: 50 % keys a quarter as much).
+    let gain=value(5)*0.01;
+    return saturate(1.-excess(rgb,key,balance)*gain*gain/denom);
 }
 fn clipped(a:f32)->f32 {
     return saturate((a-value(12)*0.01)/max((value(13)-value(12))*0.01,1e-6));

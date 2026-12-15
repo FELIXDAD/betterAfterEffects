@@ -134,10 +134,10 @@ fn color_profile_converter() -> Builtin {
     b = b.checkbox(6, "Use Black Point Compensation", "使用黑场补偿", true);
     b = b.popup(
         7,
-        "Scene-referred Profile Compensation",
+        "Scene-ref. Profile Compensation",
         "场景参考配置文件补偿",
         1,
-        &["Use Project Settings", "On", "Off"],
+        &["Use Project Setting", "On", "Off"],
     );
     let (def, labels) = b.build();
     let mut effect = rust_builtin(

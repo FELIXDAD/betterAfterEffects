@@ -195,3 +195,36 @@ fn smartfx_effects_grow_the_layer() {
         at(bounds.x0, bounds.y0)
     );
 }
+
+/// An AE plug-in's arbitrary data is a bytes parameter in BAE (the
+/// plug-in's flattened form, as `.aep` files keep it): ColorGrid's default
+/// colours are its default value, and other bytes are what it draws.
+#[test]
+fn arbitrary_data_parameters_hold_the_plugins_flattened_data() {
+    let Some(installed) = Installed::new("ColorGrid") else {
+        return;
+    };
+    let (effect, def) = installed.effect("ADBE ColorGrid");
+    let grid = &def.params[0];
+    let Some(Value::Bytes(default)) = &grid.default else {
+        panic!("{:?}", grid.default);
+    };
+    let floats = |v: [f32; 4]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    // The first box, ARGB: orange.
+    assert_eq!(&default[..16], floats([1.0, 1.0, 0.5, 0.0]));
+    let mut blue = default.clone();
+    blue[..16].copy_from_slice(&floats([1.0, 0.0, 0.0, 1.0]));
+    let gpu = &installed.gpu;
+    let layer = IRect::new(0, 0, 30, 30);
+    let input = testing::upload(gpu, layer, 1.0, &[[0.5, 0.5, 0.5, 1.0]; 900]).unwrap();
+    let instance = instance("ADBE ColorGrid", vec![(grid.id, Value::Bytes(blue))]);
+    let params = EffectParams::new(&instance);
+    let out = testing::render_effect(gpu, &*effect, &params, &input, layer).unwrap();
+    let [r, g, b, _] = testing::read_pixels(gpu, &out).unwrap()[0];
+    // Half the input, half the box's blue (8 bits).
+    assert!(
+        (r - 64.0 / 255.0).abs() < 2e-2 && (g - 64.0 / 255.0).abs() < 2e-2 && b > 0.7,
+        "{:?}",
+        [r, g, b]
+    );
+}

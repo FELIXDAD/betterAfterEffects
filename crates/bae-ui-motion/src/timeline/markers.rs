@@ -522,32 +522,16 @@ fn time_field(ui: &mut Ui, info: &CompInfo, t: &mut Time, label: &str) {
                 .custom_formatter(move |v, _| {
                     common::timecode(&fmt_info, Time(v as i64 * fmt_info.frame_duration().0))
                 })
-                .custom_parser(move |s| parse_timecode(&parse_info, s).map(|f| f as f64)),
+                .custom_parser(move |s| {
+                    bae_ui::widgets::TimeFormat::timecode(parse_info.frame_rate.as_f64())
+                        .parse(s)
+                        .map(|f| f as f64)
+                }),
         )
         .labeled(egui::WidgetType::DragValue, tr(label));
     if resp.changed() {
         *t = Time(frames * frame);
     }
-}
-
-/// `h:mm:ss:ff` / `h;mm;ss;ff` (any number of fields, from the right) or a plain
-/// frame count → frames.
-pub(crate) fn parse_timecode(info: &CompInfo, s: &str) -> Option<i64> {
-    let fps = info.frame_rate.as_f64().round().max(1.0) as i64;
-    let parts: Vec<&str> = s.trim().split([':', ';', '.']).collect();
-    if parts.len() == 1 {
-        return parts[0].trim().parse::<i64>().ok();
-    }
-    let nums: Vec<i64> = parts
-        .iter()
-        .map(|p| p.trim().parse::<i64>().ok())
-        .collect::<Option<Vec<_>>>()?;
-    let mut it = nums.iter().rev();
-    let f = *it.next()?;
-    let sec = *it.next().unwrap_or(&0);
-    let min = *it.next().unwrap_or(&0);
-    let hour = *it.next().unwrap_or(&0);
-    Some(((hour * 60 + min) * 60 + sec) * fps + f)
 }
 
 pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::Preferences) {

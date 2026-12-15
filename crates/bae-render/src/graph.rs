@@ -95,6 +95,10 @@ impl NodeId {
 pub struct RenderGraph {
     /// Project depth for blend functions with depth-specific arithmetic.
     pub depth: crate::request::BitDepth,
+    /// Blend Colors Using 1.0 Gamma on encoded buffers: layers blend in linear
+    /// light, straight colour raised to this power and the result back
+    /// ([`bae_color::WorkingSpace::blend_gamma`]).
+    pub blend_gamma: Option<f32>,
     /// Nodes in execution order (inputs before their consumers).
     pub nodes: Vec<Node>,
     /// The node producing the requested frame.
@@ -536,6 +540,8 @@ pub struct EffectNode {
     pub instance: RenderEffect,
     /// Composition scene when requested.
     pub scene: Option<Box<crate::effect::EffectScene>>,
+    /// The comp's layers when requested ([`Effect::uses_comp_layers`]).
+    pub comp_layers: Option<Arc<[crate::effect::SceneLayer]>>,
     /// Frame context for [`EffectParams`] (time, scale, bounds, rate, shutter …).
     pub frame: EffectFrame,
     /// Input node.
@@ -553,6 +559,8 @@ pub(crate) struct EffectSamples {
     pub tracks: Vec<(u32, Arc<crate::effect::ScalarTrack>)>,
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
+    pub history_worlds: Vec<DMat4>,
+    pub ahead: Vec<Time>,
 }
 
 /// The frame context of an effect call, stored per effect node (everything in
@@ -567,6 +575,16 @@ pub struct EffectFrame {
     pub layer_start_time: Time,
     /// Comp time when the layer first becomes active.
     pub layer_in: Time,
+    /// Comp time after the layer's last active frame (its out point).
+    pub layer_out: Time,
+    /// The layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The layer is 3D.
+    pub layer_3d: bool,
+    /// What the layer holds.
+    pub layer_kind: crate::effect::LayerKind,
+    /// The comp's background colour.
+    pub comp_background: [f32; 4],
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -585,6 +603,55 @@ pub struct EffectFrame {
     pub float: bool,
     /// Shutter angle and phase (degrees).
     pub shutter: [f64; 2],
+    /// The layer is motion blurred: its switch and the comp's are on.
+    pub motion_blur: bool,
+}
+
+/// `layer`'s pixels to comp pixels: its 3D matrix, or its 2D transform.
+fn layer_world(layer: &RenderLayer) -> DMat4 {
+    layer.matrix_3d.unwrap_or_else(|| {
+        let m = layer.transform;
+        DMat4::from_cols(
+            m.matrix2.x_axis.extend(0.).extend(0.),
+            m.matrix2.y_axis.extend(0.).extend(0.),
+            glam::DVec4::Z,
+            m.translation.extend(0.).extend(1.),
+        )
+    })
+}
+
+/// `comp`'s layers as effects that look them up see them, top first.
+fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
+    comp.layers
+        .iter()
+        .map(|l| crate::effect::SceneLayer {
+            path: l.path.clone(),
+            start_time: l.start_time,
+            in_point: l.in_point,
+            out_point: l.out_point,
+            time_scale: l.time_scale,
+            adjustment: l.adjustment,
+            three_d: l.matrix_3d.is_some(),
+            kind: crate::effect::LayerKind::of(&l.content),
+            world: layer_world(l),
+            effects: l
+                .effects
+                .iter()
+                .map(|e| (e.path.clone(), e.effect.clone()))
+                .collect(),
+        })
+        .collect()
+}
+
+fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
+    for l in layers {
+        l.path.hash(h);
+        (l.start_time, l.in_point, l.out_point).hash(h);
+        l.time_scale.to_bits().hash(h);
+        (l.adjustment, l.three_d, l.kind).hash(h);
+        l.world.to_cols_array().map(f64::to_bits).hash(h);
+        l.effects.hash(h);
+    }
 }
 
 impl EffectFrame {
@@ -600,6 +667,11 @@ impl EffectFrame {
             time: self.time,
             comp_time: self.comp_time,
             layer_in: self.layer_in,
+            layer_out: self.layer_out,
+            layer_adjustment: self.layer_adjustment,
+            layer_3d: self.layer_3d,
+            layer_kind: self.layer_kind,
+            comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
             scale: self.scale,
             layer_bounds: self.layer_bounds,
@@ -610,6 +682,7 @@ impl EffectFrame {
             float: self.float,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
+            motion_blur: self.motion_blur,
             ..EffectParams::new(instance)
         }
     }
@@ -695,6 +768,13 @@ pub trait CompFrames {
     /// `comp` evaluated at comp time `time` (`None`: not available).
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError>;
 
+    /// Times of the rendered comp that come next, in order (export, RAM
+    /// preview): effects of its layers may start on them now
+    /// ([`EffectParams::ahead`]).
+    fn next_times(&self) -> &[Time] {
+        &[]
+    }
+
     /// Evaluated parameters of one effect at a comp time.
     fn effect_at(
         &mut self,
@@ -746,7 +826,12 @@ pub fn build_with(
         Some(roi) => units(&roi.to_rect(), scale).intersect(&domain),
         None => domain,
     };
-    let mut builder = Builder::new(request, sources, effects, frames);
+    let mut builder = Builder::new(comp, request, sources, effects, frames);
+    builder.ahead = builder
+        .frames
+        .as_ref()
+        .map(|f| (comp.path.clone(), comp.time, f.next_times().to_vec()))
+        .filter(|(_, _, next)| !next.is_empty());
     let output = builder.composite(comp, rect, scale, 0, false)?;
     Ok(builder.finish(request, output))
 }
@@ -766,12 +851,18 @@ pub fn build_layer_image(
     region: IRect,
 ) -> Result<Option<RenderGraph>, RenderError> {
     let scale = f64::from(request.resolution.factor());
-    let mut builder = Builder::new(request, sources, effects, frames);
+    let mut builder = Builder::new(comp, request, sources, effects, frames);
     let Some(layer) = builder.layer_input(comp, dep, scale, 0)? else {
         return Ok(None);
     };
     let node = &builder.nodes[layer.index()];
     let content = node.rect.to_rect();
+    // Outside the layer's pixels samples are transparent (AE): only the part
+    // of the region over them is drawn, however large the sampled area.
+    let region = region.intersect(&node.rect);
+    if region.is_empty() {
+        return Ok(None);
+    }
     let mut h = FxHasher::default();
     (
         "layer image",
@@ -898,7 +989,9 @@ pub fn units(rect: &Rect, pixel_scale: f64) -> IRect {
 struct Builder<'a, 'f> {
     sources: &'a mut dyn SourceResolver,
     effects: &'a EffectLibrary,
+    /// Linearize Working Space: buffers hold linear light.
     linear: bool,
+    blend_gamma: Option<f32>,
     purpose: crate::request::RenderPurpose,
     clamp: bool,
     nodes: Vec<Node>,
@@ -917,6 +1010,12 @@ struct Builder<'a, 'f> {
     /// The top-level layer being planned (owner of the nodes pushed now).
     owner: Option<PrimPath>,
     owners: Vec<Option<PrimPath>>,
+    /// Effect controls sampled at other times, by instance and times: the
+    /// bounds pass and the effect node ask for the same samples.
+    sampled: FxHashMap<(PrimPath, Vec<Time>), Vec<crate::effect::ParameterSample>>,
+    /// The rendered comp at its time, and its times rendered next
+    /// ([`CompFrames::next_times`]).
+    ahead: Option<(PrimPath, Time, Vec<Time>)>,
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how
@@ -938,6 +1037,7 @@ enum Content {
 
 impl<'a, 'f> Builder<'a, 'f> {
     fn new(
+        comp: &RenderComp,
         request: &RenderRequest,
         sources: &'a mut dyn SourceResolver,
         effects: &'a EffectLibrary,
@@ -946,7 +1046,8 @@ impl<'a, 'f> Builder<'a, 'f> {
         Self {
             sources,
             effects,
-            linear: request.color.blend == crate::request::BlendSpace::Linear,
+            linear: comp.working_space.blend_space() == bae_color::BlendSpace::LinearBuffers,
+            blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             clamp: request.depth.clamps(),
             nodes: Vec::new(),
@@ -956,16 +1057,19 @@ impl<'a, 'f> Builder<'a, 'f> {
             native_motion_blur: true,
             frames,
             resolving: Vec::new(),
+            sampled: FxHashMap::default(),
             time_dependent: false,
             incomplete: false,
             owner: None,
             owners: Vec::new(),
+            ahead: None,
         }
     }
 
     fn finish(self, request: &RenderRequest, output: NodeId) -> RenderGraph {
         RenderGraph {
             depth: request.depth,
+            blend_gamma: self.blend_gamma,
             nodes: self.nodes,
             output,
             warnings: self.warnings,
@@ -2193,6 +2297,11 @@ impl Builder<'_, '_> {
             layer_start_time: layer.start_time,
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
+            layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
+            comp_background: comp.background,
             scale: 1.0 / scale,
             // The implicit Transform anchor/position is the composition centre
             // on continuous vectors, even when only a small ink ROI is needed.
@@ -2208,6 +2317,7 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         // Masks only remove pixels: where they can leave any bounds the layer.
         let masks = MaskStack::new(&layer.masks);
@@ -2221,7 +2331,17 @@ impl Builder<'_, '_> {
         let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
-            let params = frame.params(instance);
+            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(instance)
+            };
+            // Transform's motion blur reaches wherever its shutter samples go.
+            let samples = self.parameter_samples(&**effect, instance, &frame, &params);
+            let params = EffectParams {
+                parameter_samples: &samples,
+                ..params
+            };
             let prev = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
             bounds_chain.push(effect.output_bounds(&params, prev));
         }
@@ -2321,7 +2441,11 @@ impl Builder<'_, '_> {
         }
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
-            let params = frame.params(instance);
+            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(instance)
+            };
             if effect.full_surface() {
                 roi = bounds_chain[i + 1];
                 rois[i + 1] = roi;
@@ -2930,7 +3054,7 @@ impl Builder<'_, '_> {
         if effects.is_empty() || canvas.is_empty() || layer.opacity <= 0.0 {
             return Ok(below);
         }
-        if layer.blend_mode.effective() != BlendMode::Normal {
+        if layer.blend_mode != BlendMode::Normal {
             self.warn(format!(
                 "{}: adjustment layers blend in Normal mode for now (`{}`)",
                 layer.path, layer.blend_mode
@@ -2963,6 +3087,11 @@ impl Builder<'_, '_> {
             layer_start_time: layer.start_time,
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
+            layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
+            comp_background: comp.background,
             scale: 1.0 / scale,
             layer_bounds: comp_px.round_out(),
             frame_rate: comp.frame_rate,
@@ -2971,11 +3100,16 @@ impl Builder<'_, '_> {
             purpose: self.purpose,
             float: !self.clamp,
             shutter: comp.shutter,
+            motion_blur: !layer.motion_samples.is_empty(),
         };
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
         for i in (0..effects.len()).rev() {
-            let params = frame.params(&effects[i].1);
+            let table = effects[i].0.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(&effects[i].1)
+            };
             if effects[i].0.full_surface() {
                 rois[i + 1] = domain;
             }
@@ -3114,19 +3248,28 @@ impl Builder<'_, '_> {
         }
         rect.hash(&mut h);
         frame.layer_bounds.hash(&mut h);
-        let params = frame.params(&instance);
+        // Only the rendered comp's own effects at its time see the times
+        // that come next (not those of other times or nested comps).
+        let ahead = match &self.ahead {
+            Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
+            _ => Vec::new(),
+        };
+        let params = EffectParams {
+            ahead: &ahead,
+            ..frame.params(&instance)
+        };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
+        let comp_layers = effect.uses_comp_layers().then(|| scene_layers(comp));
+        if let Some(table) = &comp_layers {
+            hash_scene_layers(table, &mut h);
+        }
+        let params = EffectParams {
+            comp_layers: comp_layers.as_deref().unwrap_or(&[]),
+            ..params
+        };
         let scene = effect.uses_scene(&params).then(|| {
-            let world = layer.matrix_3d.unwrap_or_else(|| {
-                let m = layer.transform;
-                DMat4::from_cols(
-                    m.matrix2.x_axis.extend(0.).extend(0.),
-                    m.matrix2.y_axis.extend(0.).extend(0.),
-                    glam::DVec4::Z,
-                    m.translation.extend(0.).extend(1.),
-                )
-            });
+            let world = layer_world(layer);
             let projection = comp
                 .view_camera()
                 .plane_homography(&world, DVec2::new(comp.width.into(), comp.height.into()));
@@ -3193,16 +3336,12 @@ impl Builder<'_, '_> {
                 tracks: &tracks,
                 ..params
             };
-            if frames.animated_controls(&instance.path, effect.parameter_ids()) {
-                let times = effect.parameter_times(&params);
-                parameter_samples =
-                    frames.parameters_at(&instance, effect.parameter_ids(), &frame, &times);
-                for sample in &parameter_samples {
-                    sample.time.hash(&mut h);
-                    for (id, value) in &sample.values {
-                        id.hash(&mut h);
-                        crate::input::hash_value(value, &mut h);
-                    }
+            parameter_samples = self.parameter_samples(&*effect, &instance, &frame, &params);
+            for sample in &parameter_samples {
+                sample.time.hash(&mut h);
+                for (id, value) in &sample.values {
+                    id.hash(&mut h);
+                    crate::input::hash_value(value, &mut h);
                 }
             }
             self.time_dependent |= !parameter_samples.is_empty() || !tracks.is_empty();
@@ -3213,7 +3352,11 @@ impl Builder<'_, '_> {
             ..params
         };
         let mut layers = Vec::new();
-        for dep in effect.layer_dependencies(&params) {
+        let with_scene = EffectParams {
+            scene: scene.as_deref(),
+            ..params
+        };
+        for dep in effect.layer_dependencies(&with_scene) {
             if let Some(node) = self.layer_input(comp, &dep, scale, depth)? {
                 dep.hash(&mut h);
                 self.nodes[node.index()].key.hash(&mut h);
@@ -3242,40 +3385,67 @@ impl Builder<'_, '_> {
             mask.hash_into(&mut h);
         }
         let mut history = Vec::new();
+        // With a scene, where the layer is at each time too (from the same
+        // evaluation of the comp).
+        let mut history_worlds = Vec::new();
         for time in effect.parameter_sample_times(&params) {
-            let sample = if time == comp.time {
-                Some(instance.clone())
+            let (sample, world) = if time == comp.time {
+                (Some(instance.clone()), scene.as_ref().map(|s| s.world))
             } else {
                 self.time_dependent = true;
                 match self.frames.as_mut() {
-                    Some(frames) => {
-                        frames.effect_at(&comp.path, &layer.path, &instance.path, time)?
+                    Some(frames) if scene.is_some() => {
+                        let at = frames.comp_at(&comp.path, time)?;
+                        let then = at
+                            .as_ref()
+                            .and_then(|c| c.layers.iter().find(|l| l.path == layer.path));
+                        (
+                            then.and_then(|l| {
+                                l.effects
+                                    .iter()
+                                    .find(|fx| fx.path == instance.path)
+                                    .cloned()
+                            }),
+                            then.map(layer_world),
+                        )
                     }
-                    None => None,
+                    Some(frames) => (
+                        frames.effect_at(&comp.path, &layer.path, &instance.path, time)?,
+                        None,
+                    ),
+                    None => (None, None),
                 }
             };
             if let Some(sample) = sample {
                 time.hash(&mut h);
                 sample.hash_into(&mut h);
                 history.push((time, sample));
+                if let Some(world) = world {
+                    world.to_cols_array().map(f64::to_bits).hash(&mut h);
+                    history_worlds.push(world);
+                }
             }
         }
         let samples = (!paths.is_empty()
             || !history.is_empty()
             || !parameter_samples.is_empty()
-            || !tracks.is_empty())
+            || !tracks.is_empty()
+            || !ahead.is_empty())
         .then(|| {
             Box::new(EffectSamples {
                 paths,
                 history,
+                history_worlds,
                 parameter_samples,
                 tracks,
+                ahead,
             })
         });
         Ok(self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 feedback,
                 scene,
+                comp_layers,
                 layer: layer.path.clone(),
                 effect,
                 instance,
@@ -3441,6 +3611,11 @@ impl Builder<'_, '_> {
                 layer_start_time: layer.start_time,
                 layer_time_scale: layer.time_scale,
                 layer_in: layer.in_point,
+                layer_out: layer.out_point,
+                layer_adjustment: layer.adjustment,
+                layer_3d: layer.matrix_3d.is_some(),
+                layer_kind: crate::effect::LayerKind::of(&layer.content),
+                comp_background: comp.background,
                 scale: 1.0 / scale,
                 layer_bounds: content_rect.round_out(),
                 frame_rate: comp.frame_rate,
@@ -3449,11 +3624,17 @@ impl Builder<'_, '_> {
                 purpose: self.purpose,
                 float: !self.clamp,
                 shutter: comp.shutter,
+                motion_blur: !layer.motion_samples.is_empty(),
             };
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             for (effect, instance) in effects {
-                rect = effect.output_bounds(&frame.params(&instance), rect);
+                let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+                let params = EffectParams {
+                    comp_layers: table.as_deref().unwrap_or(&[]),
+                    ..frame.params(&instance)
+                };
+                rect = effect.output_bounds(&params, rect);
                 let next = self.effect_node(
                     comp, layer, effect, instance, frame, node, rect, scale, depth,
                 );
@@ -3620,6 +3801,34 @@ impl Builder<'_, '_> {
         })
     }
 
+    /// An effect's own animated controls at the times it asks for
+    /// ([`Effect::parameter_times`]).
+    fn parameter_samples(
+        &mut self,
+        effect: &dyn Effect,
+        instance: &RenderEffect,
+        frame: &EffectFrame,
+        params: &EffectParams<'_>,
+    ) -> Vec<crate::effect::ParameterSample> {
+        let Some(frames) = self.frames.as_mut() else {
+            return Vec::new();
+        };
+        if !frames.animated_controls(&instance.path, effect.parameter_ids()) {
+            return Vec::new();
+        }
+        let times = effect.parameter_times(params);
+        if times.is_empty() {
+            return Vec::new();
+        }
+        let key = (instance.path.clone(), times);
+        if let Some(samples) = self.sampled.get(&key) {
+            return samples.clone();
+        }
+        let samples = frames.parameters_at(instance, effect.parameter_ids(), frame, &key.1);
+        self.sampled.insert(key, samples.clone());
+        samples
+    }
+
     fn plan_effects(&mut self, layer: &RenderLayer) -> Vec<(Arc<dyn Effect>, RenderEffect)> {
         self.plan_effect_prefix(layer, layer.effects.len())
     }
@@ -3641,6 +3850,8 @@ impl Builder<'_, '_> {
                         .unwrap_or_else(|| (effect.clone(), instance.clone())),
                 ),
                 Some(_) => {}
+                // AE draws nothing for a pseudo effect (controls defined in XML).
+                None if bae_model::effect::is_pseudo(&instance.effect) => {}
                 None => self.warn(format!(
                     "{}: effect `{}` is not available, skipped",
                     layer.path, instance.effect

@@ -6,6 +6,7 @@
 //! at their values, greyed.
 
 use bae_model::{PrimPath, Stage, Value};
+use bae_motion::project_settings::WORKING_SPACES as SPACES;
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
@@ -23,16 +24,6 @@ const DEPTHS: [(&str, &str); 3] = [
     ("8", "8 bits per channel"),
     ("16", "16 bits per channel"),
     ("32", "32 bits per channel (float)"),
-];
-
-const SPACES: [&str; 7] = [
-    "",
-    "sRGB IEC61966-2.1",
-    "HDTV (Rec. 709)",
-    "Adobe RGB (1998)",
-    "image P3",
-    "ProPhoto RGB",
-    "ACEScg ACES Working Space AMPAS S-2014-004",
 ];
 
 const ENGINES: [(&str, &str); 2] = [

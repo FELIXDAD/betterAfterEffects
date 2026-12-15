@@ -93,7 +93,12 @@ impl Facts {
             layers: comp && !selected.is_empty(),
             keys: comp && !s.selected_keys.is_empty(),
             items: !s.selected_items.is_empty(),
-            clip: s.clipboard.is_some() || !s.layer_clipboard.is_empty(),
+            // Keyframes, layers, layer contents (effects, masks, shapes) or
+            // expressions: Edit ▸ Paste is enabled (and so is its Cmd+V).
+            clip: s.clipboard.is_some()
+                || !s.layer_clipboard.is_empty()
+                || !s.content_clipboard.is_empty()
+                || !s.expression_clipboard.is_empty(),
             switches,
             quality,
         }
@@ -585,6 +590,9 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             !crate::text_outlines::selected_texts(cx.stage, &s.selected_layers).is_empty()
         }),
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
+        actions::ids::SAVE_PRESET => spec.enabled_when(|cx| {
+            !crate::presets::effects_to_save(&common::session(cx.resources)).is_empty()
+        }),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {
             let attr = spec_param(item.params, "switch").unwrap_or_default();

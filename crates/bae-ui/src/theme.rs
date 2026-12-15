@@ -74,8 +74,6 @@ pub mod color {
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);
     pub const KEYFRAME: Color32 = rgb(0xb1, 0xb1, 0xb1);
-    pub const MOTION_PATH: Color32 = rgb(0x6c, 0x7d, 0xda);
-    pub const HANDLE: Color32 = rgb(0x6c, 0x7d, 0xda);
 }
 
 /// AE's default label colors (Edit > Preferences > Labels), as shown on screen.
@@ -203,11 +201,6 @@ pub(crate) fn set_gradients(enabled: bool) {
 /// preference only reaches buttons.
 pub(crate) fn bar_fill(painter: &egui::Painter, rect: egui::Rect, base: Color32) {
     painter.rect_filled(rect, 0.0, base);
-}
-
-/// Preferences > Appearance > Use Gradients.
-pub fn gradients() -> bool {
-    GRADIENTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static APPEARANCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -347,7 +340,6 @@ pub mod metrics {
     pub const TAB_BAR_H: f32 = 28.0;
     /// Header of a collapsed panel in a stacked frame.
     pub const STACK_HEADER_H: f32 = 24.0;
-    pub const ROW_H: f32 = 17.0;
     /// Inner margin of panels laid out as forms (Render Queue, …), the
     /// inset of the Preview and Timeline controls.
     pub const PANEL_PADDING: f32 = 8.0;

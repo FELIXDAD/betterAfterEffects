@@ -204,13 +204,6 @@ impl MockEvaluator {
         }
     }
 
-    /// Uses `assets` to find footage files (e.g. [`AssetFiles::for_project`]).
-    #[must_use]
-    pub fn with_assets(mut self, assets: AssetFiles) -> Self {
-        self.assets = assets;
-        self
-    }
-
     /// Preview or final (guide layers render only in a top-level preview).
     #[must_use]
     pub fn with_purpose(mut self, purpose: RenderPurpose) -> Self {
@@ -288,6 +281,7 @@ impl<'a> MockPass<'a> {
             camera: None,
             lights: Vec::new(),
             motion_blur: None,
+            working_space: crate::input::project_working_space(stage),
         };
 
         let layer_paths = layer_paths(stage, path);
@@ -317,6 +311,7 @@ impl<'a> MockPass<'a> {
             out.start_time = start;
             out.time_scale = if stretch == 0.0 { 1.0 } else { stretch / 100.0 };
             out.in_point = in_point;
+            out.out_point = out_point;
             out.active = in_point <= time && time < out_point && solo_ok && guide_ok;
             out.visible = boolean(layer, "enabled", local).unwrap_or(true);
             out.adjustment =
@@ -476,9 +471,9 @@ impl<'a> MockPass<'a> {
                 };
                 Ok(LayerContent::Footage(FootageRef {
                     name: crate::input::item_name(&src),
+                    color: crate::input::FootageColor::of(self.stage, &source),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
-                    exr_root_rgba: bae_model::asset::exr_root_rgba(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),

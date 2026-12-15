@@ -13,6 +13,17 @@ use egui::{Id, Ui};
 use super::fields;
 use crate::session::SharedSession;
 
+/// The comp frame `text` names (a timecode, frames, `2.`, or an offset from
+/// `current` such as `+10`), if it parses.
+pub(crate) fn target(info: &CompInfo, current: i64, text: &str) -> Option<i64> {
+    let fps = info.frame_rate.as_f64();
+    let start = info.frame_rate.time_to_frame(info.display_start);
+    let t = text.trim();
+    let relative = t.starts_with('+') || t.starts_with('-');
+    let n = bae_ui::widgets::TimeFormat::timecode(fps).parse(t)?;
+    Some(if relative { current + n } else { n - start })
+}
+
 /// The open Go to Time dialog.
 #[derive(Clone, Debug)]
 pub struct GoToTime {
@@ -37,18 +48,8 @@ impl GoToTime {
         })
     }
 
-    /// The comp frame the text names, if it parses.
     fn target(&self, info: &CompInfo) -> Option<i64> {
-        let fps = info.frame_rate.as_f64();
-        let start = info.frame_rate.time_to_frame(info.display_start);
-        let t = self.text.trim();
-        let relative = t.starts_with('+') || t.starts_with('-');
-        let n = fields::parse_timecode(t, fps, false)?;
-        Some(if relative {
-            self.current + n
-        } else {
-            n - start
-        })
+        target(info, self.current, &self.text)
     }
 
     /// Draw the dialog; returns whether it stays open.
@@ -93,7 +94,7 @@ impl GoToTime {
                 tr("Time Input"),
                 &mut self.focused,
             );
-            let base = super::fields::timecode_base(info.frame_rate.as_f64());
+            let base = bae_ui::widgets::timecode_base(info.frame_rate.as_f64());
             let is = target.map_or_else(String::new, |f| shown(info, f));
             ui.label(
                 tr("is {time}  Base {base}")

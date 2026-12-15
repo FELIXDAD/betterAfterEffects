@@ -62,11 +62,13 @@ impl Pending {
         })
     }
 
+    /// The frame in RAM, or `None` when the system has no memory left for it
+    /// (the frame is still shown; caching stops instead of failing).
     pub(super) fn finish(
         self,
         gpu: &GpuContext,
         slot: &Slot,
-    ) -> Result<(RamFrame, Buffers), GpuError> {
+    ) -> Result<(Option<RamFrame>, Buffers), GpuError> {
         let mut buffers = Buffers::default();
         let finish = |pending: transfer::PendingReadback,
                       texture: &wgpu::Texture,
@@ -77,43 +79,49 @@ impl Pending {
                 width * transfer::bytes_per_pixel(format).expect("validated by readback");
             let data = mapped.with_rows(|rows, stride| {
                 let len = bytes_per_row as usize;
-                if stride == len {
-                    return rows[..len * height as usize].to_vec();
-                }
-                let mut data = Vec::with_capacity(len * height as usize);
-                for row in rows.chunks_exact(stride).take(height as usize) {
+                let mut data = Vec::new();
+                data.try_reserve_exact(len * height as usize).ok()?;
+                for row in rows.chunks(stride).take(height as usize) {
                     data.extend_from_slice(&row[..len]);
                 }
-                data
+                Some(data)
             })?;
             let buffer = mapped.into_buffer();
             *spare = bae_render::cache::RetainedGpuBytes::claim(buffer.size())
                 .map(|charge| (buffer, charge));
-            Ok::<_, GpuError>(ImageData {
+            Ok::<_, GpuError>(data.map(|data| ImageData {
                 width,
                 height,
                 format,
                 bytes_per_row,
                 data,
-            })
+            }))
         };
-        let pixels = Arc::new(finish(self.display, &slot.texture, &mut buffers.display)?);
+        let pixels = finish(self.display, &slot.texture, &mut buffers.display)?;
         let working = self
             .working
             .zip(slot.source.as_ref())
             .map(|(copy, s)| {
                 finish(copy, &s.texture, &mut buffers.working)
-                    .map(|data| (data, s.alpha, s.pixel_scale, s.rect))
+                    .map(|data| data.map(|data| (data, s.alpha, s.pixel_scale, s.rect)))
             })
             .transpose()?;
+        let frame = match (pixels, working) {
+            (Some(pixels), Some(Some(working))) => Some((pixels, Some(working))),
+            (Some(pixels), None) => Some((pixels, None)),
+            _ => None,
+        };
+        if frame.is_none() {
+            tracing::warn!("RAM preview: no memory left for another frame");
+        }
         Ok((
-            RamFrame {
-                pixels,
+            frame.map(|(pixels, working)| RamFrame {
+                pixels: Arc::new(pixels),
                 rect: slot.rect,
                 errors: slot.errors.clone(),
                 channels: slot.channels.clone(),
                 working,
-            },
+            }),
             buffers,
         ))
     }

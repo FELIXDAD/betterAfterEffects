@@ -4,7 +4,12 @@
 //! nothing. The app sets the language at startup ([`set_chinese`]); anything
 //! else (tests, tools without a locale) gets English.
 
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use bae_model::{Change, PrimPath, Stage, Transaction};
+
+use crate::query;
 
 static CHINESE: AtomicBool = AtomicBool::new(false);
 
@@ -126,5 +131,100 @@ mod tests {
             &ZH[..3].iter().map(|(e, _)| *e).collect::<Vec<_>>(),
             &["comps", "assets", "solids"]
         );
+    }
+}
+
+/// [`query::next_numbered_name`] in a transaction. The siblings' numbers stay
+/// in the transaction ([`Transaction::memo`]) and are brought up to date from
+/// its changes, so a script naming n new layers does O(n) work, not O(n²).
+pub(crate) fn next_numbered(tx: &mut Transaction<'_>, parent: &PrimPath, base: &str) -> String {
+    let key = (parent.clone(), base.to_owned());
+    let mut numbers = match tx.memo::<NumberedNames>().0.remove(&key) {
+        Some(mut numbers) => {
+            numbers.update(tx.stage(), &tx.changes()[numbers.seen..], parent, base);
+            numbers
+        }
+        None => Numbers::scan(tx.stage(), parent, base),
+    };
+    numbers.seen = tx.changes().len();
+    let next = numbers.count.last_key_value().map_or(0, |(n, _)| *n) + 1;
+    tx.memo::<NumberedNames>().0.insert(key, numbers);
+    format!("{base} {next}")
+}
+
+/// [`Numbers`] per parent and base name.
+#[derive(Default)]
+struct NumberedNames(HashMap<(PrimPath, String), Numbers>);
+
+/// The children of a prim named `"<base> n"`, as of `seen` changes of the
+/// transaction.
+struct Numbers {
+    seen: usize,
+    of: HashMap<PrimPath, u32>,
+    /// How many children have each number.
+    count: BTreeMap<u32, usize>,
+}
+
+impl Numbers {
+    fn scan(stage: &Stage, parent: &PrimPath, base: &str) -> Self {
+        let mut numbers = Numbers {
+            seen: 0,
+            of: HashMap::new(),
+            count: BTreeMap::new(),
+        };
+        for child in stage.children(parent) {
+            numbers.refresh(stage, child, base);
+        }
+        numbers
+    }
+
+    fn update(&mut self, stage: &Stage, changes: &[Change], parent: &PrimPath, base: &str) {
+        for change in changes {
+            let (a, b) = match change {
+                Change::PrimMoved { from, to } => (from, Some(to)),
+                Change::AttrChanged { attr, .. } if attr != "name" => continue,
+                c => (c.path(), None),
+            };
+            // The parent itself or one of its ancestors: its children may
+            // all have changed.
+            if a.is_prefix_of(parent) || b.is_some_and(|b| b.is_prefix_of(parent)) {
+                *self = Self::scan(stage, parent, base);
+                return;
+            }
+            for path in std::iter::once(a).chain(b) {
+                if is_child(path, parent) {
+                    self.refresh(stage, path.clone(), base);
+                }
+            }
+        }
+    }
+
+    fn refresh(&mut self, stage: &Stage, child: PrimPath, base: &str) {
+        let number = stage
+            .has_prim(&child)
+            .then(|| query::name_number(&query::display_name_of(stage, &child), base))
+            .flatten();
+        let old = match number {
+            Some(n) => self.of.insert(child, n),
+            None => self.of.remove(&child),
+        };
+        if let Some(n) = old {
+            let left = self.count.get_mut(&n).expect("counted");
+            *left -= 1;
+            if *left == 0 {
+                self.count.remove(&n);
+            }
+        }
+        if let Some(n) = number {
+            *self.count.entry(n).or_default() += 1;
+        }
+    }
+}
+
+fn is_child(path: &PrimPath, parent: &PrimPath) -> bool {
+    match path.as_str().rfind('/') {
+        Some(0) => parent.is_root(),
+        Some(i) => path.as_str()[..i] == *parent.as_str(),
+        None => false,
     }
 }

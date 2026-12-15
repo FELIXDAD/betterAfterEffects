@@ -50,18 +50,6 @@ impl EffectInfo {
             .find(|(i, _)| *i == id)
             .map(|(_, n)| n.as_str())
     }
-
-    /// True if `query` (case-insensitive) matches a name or keyword.
-    pub fn matches(&self, query: &str) -> bool {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return true;
-        }
-        self.name.to_lowercase().contains(&q)
-            || self.name_zh.contains(&q)
-            || self.match_name.to_lowercase().contains(&q)
-            || self.keywords.iter().any(|k| k.to_lowercase().contains(&q))
-    }
 }
 
 /// Chinese name of an AE effect category (Adobe's official translations).
@@ -263,6 +251,8 @@ impl DefBuilder {
         stage.match_name = None;
         stage.flags.cannot_animate = true;
         stage.flags.cannot_time_vary = true;
+        // AE 26 shows it beside the layer menu, not as a row of its own.
+        stage.flags.hidden = true;
         self
     }
 
@@ -271,8 +261,24 @@ impl DefBuilder {
     }
 }
 
-pub(crate) const fn layer_stage_id(layer_id: u32) -> u32 {
+/// The id of the source menu (Source, Masks, Effects & Masks) of layer
+/// parameter `layer_id`.
+pub const fn layer_stage_id(layer_id: u32) -> u32 {
     0x10000 + layer_id
+}
+
+/// The text beside a checkbox (English, Chinese) where AE's differs from the
+/// parameter's name, which the Timeline and expressions use: Channel Blur's
+/// "Edge Behavior" box reads "Repeat Edge Pixels".
+pub fn box_label(match_name: &str, param_id: u32) -> Option<(&'static str, &'static str)> {
+    Some(match (match_name, param_id) {
+        ("ADBE Channel Blur", 5) | ("ADBE Camera Lens Blur", 21) => {
+            ("Repeat Edge Pixels", "重复边缘像素")
+        }
+        ("ADBE Lightning", 25) => ("Rerun At Each Frame", "在每一帧处重新运行"),
+        ("ADBE Remove Color Matting", 2) => ("Clip HDR Results", "剪切 HDR 结果"),
+        _ => return None,
+    })
 }
 
 /// Chinese popup labels for Rust effects in the controls and channel group,

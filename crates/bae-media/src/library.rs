@@ -337,9 +337,7 @@ impl std::fmt::Debug for MediaLibrary {
 }
 
 impl MediaLibrary {
-    /// A library opening files with `formats` and caching frames in `cache`
-    /// (usually the app's `Arc<FrameCache>` resource from
-    /// [`MediaModule`](crate::MediaModule)).
+    /// A library opening files with `formats` and caching frames in `cache`.
     pub fn new(formats: MediaFormats, cache: Arc<FrameCache>) -> Self {
         crate::memory::watch();
         MediaLibrary {

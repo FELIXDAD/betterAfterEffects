@@ -96,25 +96,3 @@ pub fn layer_comp(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .is_some_and(|s| s.is_a(&PrimType::COMP))
         .then(|| source.clone())
 }
-
-/// The layer's overridden properties: each published property of its comp
-/// that the layer has an `essential:` opinion for.
-pub fn overrides(stage: &Stage, layer: &PrimPath) -> Vec<Property> {
-    let Some(view) = stage.prim(layer) else {
-        return Vec::new();
-    };
-    if !view
-        .attr_names()
-        .iter()
-        .any(|a| a.starts_with(OVERRIDE_PREFIX))
-    {
-        return Vec::new();
-    }
-    let Some(comp) = layer_comp(stage, layer) else {
-        return Vec::new();
-    };
-    properties(stage, &comp)
-        .into_iter()
-        .filter(|p| view.attr(&p.override_attr()).is_some())
-        .collect()
-}

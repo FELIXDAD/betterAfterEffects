@@ -30,6 +30,7 @@ mod audio_stop;
 mod builtin_scripts;
 mod camera_preferences;
 mod camera_tracker;
+mod cep;
 mod classic_effects;
 mod comp_navigation;
 #[cfg(target_os = "macos")]
@@ -85,6 +86,7 @@ mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;
+mod version_history;
 mod viewer_clicks;
 mod vision;
 mod window_workspaces;
@@ -121,7 +123,8 @@ pub(crate) fn build_app() -> App {
         .add_module(bae_motion::MotionModule)
         .add_module(bae_plugin::PluginModule)
         .add_module(crate::shell::ShellModule)
-        .add_module(bae_ui_motion::MotionUiModule);
+        .add_module(bae_ui_motion::MotionUiModule)
+        .add_module(bae_ui_collab::CollabUiModule);
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_vector::SHAPE_PROVIDER,
         Arc::new(bae_vector::render::ShapeProvider::new()),
@@ -232,14 +235,23 @@ impl Gui {
 
     fn with_app(mut app: App) -> Self {
         let mut doc = Document::new(app.resource::<Arc<bae_ui::history::HistoryLog>>().cloned());
+        // As the shell: the Version History panel reads the versions.
+        app.insert_resource(doc.versions().clone());
         doc.add_module_commands(&app);
         // Preferences in memory (as the shell's store, never written). Applied
         // after a change only: the stress tests keep the model's deep undo stack
         // (the app starts with Levels of Undo, AE's 99 at most).
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
+        // The machine's RAM sets the default reserve, as in the shell: with the
+        // 16 GB machine's 6 GB on a 7 GB CI runner, previews had no RAM once
+        // the test process held 0.75 GB (no frame was ever cached).
+        prefs.update_capacity(bae_platform::memory::total_bytes(), None);
         app.insert_resource(prefs.clone());
         if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
             desktop.use_preferences(&prefs);
+            if let Some(picker) = app.resource::<bae_ui::files::SharedFilePicker>() {
+                desktop.use_file_picker(picker);
+            }
         }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
@@ -401,6 +413,17 @@ impl Gui {
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
             id if crate::collab::is_command(id) => {}
+            // As `Shell::run_version`.
+            id if crate::collab::is_version_command(id) => {
+                let outcome = match crate::collab::run_version(&mut self.doc, &inv) {
+                    Ok(done) => format!("{done:?}"),
+                    Err(error) => {
+                        self.status.notice = crate::collab::version_error(&error);
+                        format!("failed: {error}")
+                    }
+                };
+                self.outcomes.push((inv.id.clone(), outcome));
+            }
             // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());
@@ -421,6 +444,7 @@ impl Gui {
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
                     Outcome::Unknown => "unknown".to_owned(),
+                    Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
                         format!("failed: {error}")

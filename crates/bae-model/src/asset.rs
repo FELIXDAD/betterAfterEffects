@@ -34,13 +34,6 @@ pub mod attrs {
     pub const TRIM_START: &str = "file:trim_start";
 }
 
-/// EXR footage imported from AE uses the first part's unqualified RGBA channels.
-pub const EXR_ROOT_RGBA: &str = "exr:root_rgba";
-
-pub fn exr_root_rgba(prim: &crate::PrimView<'_>) -> bool {
-    matches!(prim.value(EXR_ROOT_RGBA), Some(crate::Value::Bool(true)))
-}
-
 /// Incremented by Replace Footage, including a reload of the same path.
 pub const FILE_REVISION: &str = "file:revision";
 pub fn file_revision(prim: &crate::PrimView<'_>) -> i64 {

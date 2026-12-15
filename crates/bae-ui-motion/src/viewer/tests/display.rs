@@ -27,6 +27,17 @@ fn show_channel_toggles_and_a_drag_draws_the_region_of_interest() {
 
 #[test]
 fn a_new_composition_viewer_can_present_previews_from_disk() {
+    previews_from_disk(true);
+}
+
+/// With no RAM to spare (a small machine, other programs' memory) frames
+/// still go to the disk cache, as in AE.
+#[test]
+fn previews_reach_the_disk_cache_without_ram_to_spare() {
+    previews_from_disk(false);
+}
+
+fn previews_from_disk(ram: bool) {
     use bae_gpu::{WarmUp, testing::shared_context, viewport::ViewportTextureRegistry};
     use std::{
         sync::Arc,
@@ -49,6 +60,9 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
         dir.path().to_string_lossy().as_ref(),
     );
     p.set(bae_prefs::keys::DISK_LIMIT_GB, 1);
+    if !ram {
+        p.set(bae_prefs::keys::RAM_RESERVED_GB, 1024);
+    }
     let prefs = Arc::new(bae_prefs::PrefsStore::new(p));
     let cache = crate::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
     cache.run(&gpu).unwrap();
@@ -221,4 +235,44 @@ fn exposure_shows_and_resets_from_the_bar() {
     h.pointer_button(reset, true, Modifiers::NONE);
     h.pointer_button(reset, false, Modifiers::NONE);
     assert_eq!(h.viewer.display.exposure, 0.0);
+}
+
+/// AE: Reset Exposure sets it to 0; clicked again it returns to the value it
+/// reset.
+#[test]
+fn reset_exposure_toggles_back_to_the_last_value() {
+    let mut h = H::new();
+    let d = &mut h.viewer.display;
+    d.exposure = 1.5;
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 0.0);
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 1.5);
+}
+
+/// AE: with Caps Lock on the viewer stops refreshing and says so in a red bar.
+#[test]
+fn caps_lock_freezes_the_viewer_with_a_red_bar() {
+    let mut h = H::new();
+    let locks = bae_ui::keylocks::KeyLocks::default();
+    h.resources.insert(locks.clone());
+    let bar_shown = |h: &H| {
+        fn has(shape: &egui::Shape, text: &str) -> bool {
+            match shape {
+                egui::Shape::Text(t) => t.galley.text() == text,
+                egui::Shape::Vec(v) => v.iter().any(|s| has(s, text)),
+                _ => false,
+            }
+        }
+        let text = bae_ui::tr("Refresh Disabled (release Caps Lock to refresh view)");
+        h.shapes.iter().any(|s| has(&s.shape, text))
+    };
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
+    locks.set_caps_lock(true);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(bar_shown(&h));
+    locks.set_caps_lock(false);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
 }

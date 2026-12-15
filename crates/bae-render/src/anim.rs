@@ -156,12 +156,6 @@ impl AnimEvaluator {
         }
     }
 
-    /// An evaluator for an open project: footage is found like `bae_package`
-    /// does, including assets embedded in the `.baez` it was opened from.
-    pub fn for_project(project: &bae_model::Project) -> Result<Self, RenderError> {
-        Ok(Self::new(None).with_assets(AssetFiles::for_project(project)?))
-    }
-
     /// Uses `assets` to find footage files.
     #[must_use]
     pub fn with_assets(mut self, assets: AssetFiles) -> Self {
@@ -229,7 +223,6 @@ impl AnimEvaluator {
         FootageRef {
             name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
-            exr_root_rgba: view.as_ref().is_some_and(bae_model::asset::exr_root_rgba),
             psd_layer: None,
             file,
             size: (size[0] > 0 && size[1] > 0).then_some(size),
@@ -247,6 +240,7 @@ impl AnimEvaluator {
             }),
             blend: None,
             proxy_of: Some(item.clone()),
+            color: crate::input::FootageColor::of(stage, &proxy),
             asset: proxy,
         }
     }
@@ -365,6 +359,7 @@ impl AnimEvaluator {
             camera: active_camera(ec),
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
+            working_space: crate::input::project_working_space(stage),
         };
         // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
         // draw its 3D layers unlit, without shadows or depth of field; renders
@@ -590,6 +585,7 @@ impl AnimEvaluator {
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;
         out.in_point = l.timing.in_point.min(l.timing.out_point);
+        out.out_point = l.timing.out_point;
         out.active = l.active && guide_ok;
         out.visible = l.visible;
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
@@ -707,8 +703,13 @@ impl AnimEvaluator {
         )
         .clamp(0.0, 30000.0)
             * 0.001;
+        // The waveform is centred on the frame; AE's spectrum reads the
+        // `duration` that starts half a duration after it.
         let start = ec.time
-            + Time::from_seconds(n(if spectrum { 11 } else { 8 }, 0.0) * 0.001 - duration * 0.5);
+            + Time::from_seconds(
+                n(if spectrum { 11 } else { 8 }, 0.0) * 0.001
+                    + if spectrum { 0.5 } else { -0.5 } * duration,
+            );
         let points = n(
             if spectrum { 8 } else { 5 },
             if spectrum { 64.0 } else { 120.0 },
@@ -771,9 +772,8 @@ impl AnimEvaluator {
             }
         };
         let envelope = if spectrum {
-            let average = fx.param(22).and_then(Value::as_bool).unwrap_or(false);
             self.spectrum_plans
-                .spectrum(&pcm, points, n(6, 20.0), n(7, 2000.0), average)
+                .spectrum(&pcm, points, n(6, 20.0), n(7, 2000.0))
         } else {
             visual_audio::waveform(&pcm, points)
         };
@@ -929,9 +929,6 @@ impl AnimEvaluator {
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
-                    exr_root_rgba: stage
-                        .prim(asset)
-                        .is_some_and(|v| bae_model::asset::exr_root_rgba(&v)),
                     psd_layer: stage
                         .prim(asset)
                         .and_then(|v| bae_model::psd::LayerImage::from_asset(&v)),
@@ -964,6 +961,7 @@ impl AnimEvaluator {
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
                     proxy_of: None,
+                    color: crate::input::FootageColor::of(stage, asset),
                 }),
                 // Illustrator / PDF footage: vectors drawn by its provider.
                 "vector" => {

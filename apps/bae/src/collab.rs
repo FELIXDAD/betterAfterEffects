@@ -34,10 +34,16 @@ pub mod ids {
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
+    /// File ▸ Collaborate ▸ Work Offline (a toggle): the link closes until
+    /// it is chosen again; then what merged meanwhile is summarized.
+    pub const OFFLINE: &str = "collab.offline";
 }
 
 pub fn is_command(id: &str) -> bool {
-    matches!(id, ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY)
+    matches!(
+        id,
+        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE
+    )
 }
 
 /// A folder that has been shared: the logs of the people editing it
@@ -65,6 +71,77 @@ pub fn client_id(state: Option<&Path>) -> ClientId {
         tracing::warn!("{}: {error}", file.display());
     }
     id
+}
+
+/// Invocations of the version history run on the document
+/// ([`run_version`]).
+pub fn is_version_command(id: &str) -> bool {
+    use bae_ui_collab::ids;
+    matches!(
+        id,
+        ids::CREATE | ids::RENAME | ids::DELETE | ids::VIEW | ids::RETURN | ids::RESTORE
+    )
+}
+
+/// What [`run_version`] leaves to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum VersionDone {
+    Nothing,
+    /// The project changed (a restore).
+    Changed,
+    /// A new named version of a project on disk, not shared: save the
+    /// project with it (a shared folder has it already).
+    Save,
+}
+
+/// Window ▸ Version History and File ▸ Save Version… on the document.
+pub fn run_version(
+    doc: &mut crate::document::Document,
+    inv: &Invocation,
+) -> anyhow::Result<VersionDone> {
+    use bae_ui_collab::ids;
+    let text = |key: &str| inv.params.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let id = bae_sync::CheckpointId(text("id").to_owned());
+    Ok(match inv.id.as_str() {
+        ids::CREATE => {
+            doc.create_version(text("name"), text("note"))?;
+            if doc.sharing().is_none() && doc.location().is_some() {
+                VersionDone::Save
+            } else {
+                VersionDone::Nothing
+            }
+        }
+        ids::RENAME => {
+            doc.rename_version(&id, text("name"), text("note"))?;
+            VersionDone::Nothing
+        }
+        ids::DELETE => {
+            doc.delete_version(&id)?;
+            VersionDone::Nothing
+        }
+        ids::VIEW => {
+            let name = doc
+                .versions()
+                .lock()
+                .history
+                .checkpoint(&id)
+                .map(|c| bae_ui_collab::shown_name(&c))
+                .unwrap_or_default();
+            doc.view_version(&id, &name)?;
+            VersionDone::Nothing
+        }
+        ids::RETURN => {
+            doc.return_to_current();
+            VersionDone::Nothing
+        }
+        ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        _ => VersionDone::Nothing,
+    })
+}
+
+/// A failed version change, for the notice.
+pub fn version_error(error: &anyhow::Error) -> String {
+    tr("The version could not be changed: {reason}").replace("{reason}", &format!("{error:#}"))
 }
 
 /// This installation's color for the others: one of the label colors,
@@ -156,7 +233,8 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
 #[derive(Clone, Debug)]
 pub struct SyncView {
     pub folder: PathBuf,
-    pub status: ConnectionStatus,
+    /// `None`: working offline.
+    pub status: Option<ConnectionStatus>,
     /// The link's last skipped problem (the engine's text).
     pub last_error: Option<String>,
     /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
@@ -178,6 +256,15 @@ impl SharedSync {
 
     pub fn is_sharing(&self) -> bool {
         self.0.lock().unwrap().is_some()
+    }
+
+    /// Shared, and working offline.
+    pub fn is_offline(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|v| v.status.is_none())
     }
 }
 
@@ -202,7 +289,8 @@ pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
         ),
         ConnectionState::Online { .. } => (tr("Shared").to_owned(), GREEN),
         ConnectionState::Offline { retry_in, .. } => (
-            tr("Offline, retrying in {n} s").replace("{n}", &retry_in.as_secs().max(1).to_string()),
+            tr("Shared folder not responding, retrying in {n} s")
+                .replace("{n}", &retry_in.as_secs().max(1).to_string()),
             RED,
         ),
         ConnectionState::Failed { failure, .. } => (failure_text(*failure).to_owned(), RED),
@@ -225,7 +313,7 @@ pub fn failure_text(failure: Failure) -> &'static str {
 
 /// The engine's own text of what went wrong, for Details.
 fn details(view: &SyncView) -> Option<String> {
-    match &view.status.state {
+    match &view.status.as_ref()?.state {
         ConnectionState::Offline { error, .. } => Some(error.clone()),
         ConnectionState::Failed { reason, .. } => Some(reason.clone()),
         _ => view.last_error.clone(),
@@ -239,7 +327,10 @@ pub struct Badge;
 impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, dot) = status_line(&view.status);
+        let (text, dot) = match &view.status {
+            Some(status) => status_line(status),
+            None => (tr("Working Offline").to_owned(), AMBER),
+        };
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -278,12 +369,23 @@ impl ToolbarBadge for Badge {
                     });
             }
             ui.separator();
-            let retry = matches!(
-                view.status.state,
-                ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
-            );
+            let retry = view.status.as_ref().is_some_and(|s| {
+                matches!(
+                    s.state,
+                    ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
+                )
+            });
             if retry && ui.button(tr("Retry")).clicked() {
                 out = Some(Invocation::new(ids::RETRY));
+                ui.close();
+            }
+            let offline = if view.status.is_some() {
+                tr("Work Offline")
+            } else {
+                tr("Work Online")
+            };
+            if ui.button(offline).clicked() {
+                out = Some(Invocation::new(ids::OFFLINE));
                 ui.close();
             }
             if ui.button(tr("Stop Sharing")).clicked() {
@@ -298,6 +400,7 @@ impl ToolbarBadge for Badge {
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
+    // Window ▸ Collaborators (the panel is the motion workspace's).
     ("Collaborators", "协作者"),
     ("Share Project to Folder...", "共享项目到文件夹..."),
     ("Join Shared Project...", "加入共享项目..."),
@@ -308,7 +411,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Syncing…", "正在同步…"),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
     ("Shared", "已共享"),
-    ("Offline, retrying in {n} s", "离线，{n} 秒后重试"),
+    (
+        "Shared folder not responding, retrying in {n} s",
+        "共享文件夹无响应，{n} 秒后重试",
+    ),
     (
         "Another BAE on this computer is already connected to this project.",
         "这台电脑上的另一个 BAE 已经连接了此项目。",
@@ -330,7 +436,24 @@ pub const ZH: &[(&str, &str)] = &[
         "部分图层的修改没有写入共享文件夹：请用新版本的 BAE 打开。",
     ),
     ("Details", "详细信息"),
+    // The version history (Document, shell).
+    ("{name} (Read Only)", "{name}（只读）"),
+    (
+        "This version is read-only. Return to the current version to edit.",
+        "此版本是只读的。返回当前版本后才能编辑。",
+    ),
+    (
+        "The version could not be changed: {reason}",
+        "无法更改版本：{reason}",
+    ),
+    ("Restore “{name}”", "恢复“{name}”"),
+    ("Restore Automatic Snapshot", "恢复自动快照"),
+    ("Restore Version", "恢复版本"),
+    (" ({n} more)", "（另有 {n} 项）"),
     ("Retry", "重试"),
+    ("Work Offline", "离线工作"),
+    ("Work Online", "联机工作"),
+    ("Working Offline", "正在离线工作"),
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",

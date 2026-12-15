@@ -5,7 +5,7 @@
 //! project data; nothing here is saved in the project or synchronized. Project data
 //! changes only through commands ([`bae_ui::PanelContext::invoke_with`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,16 @@ pub enum Reveal {
     Attrs(Vec<String>),
     /// Exactly these properties (Reveal Expression Errors).
     Props(Vec<(PrimPath, String)>),
+}
+
+/// Digits typed on the numeric keypad in quick succession pick layer 1–999
+/// (AE); Shift toggles it in the selection held when typing began.
+#[derive(Clone, Debug)]
+pub(crate) struct LayerNumber {
+    pub at: Instant,
+    pub number: usize,
+    pub toggle: bool,
+    pub before: Vec<PrimPath>,
 }
 
 /// Window > Motion Sketch, armed by Start Capture.
@@ -49,6 +59,27 @@ pub fn group_prim(id: &str) -> Option<PrimPath> {
     (rest.starts_with('/') && !rest.contains('#'))
         .then(|| PrimPath::new(rest).ok())
         .flatten()
+}
+
+/// The Timeline's id of a layer content group (shape item, mask, effect,
+/// text animator or selector): [`group_prim`]'s inverse.
+pub fn group_id(prim: &PrimPath) -> Option<String> {
+    let parent = prim.parent()?;
+    if parent.name() == "animators" {
+        return Some(format!("{prim}#animator"));
+    }
+    if parent.parent().is_some_and(|p| p.name() == "animators") {
+        return Some(format!("{prim}#selector"));
+    }
+    let layer = prim
+        .ancestors()
+        .find(|a| a.parent().is_some_and(|p| p.name() == "layers"))?;
+    Some(format!("{layer}#{prim}"))
+}
+
+/// A property's key in [`Session::hidden_rows`].
+pub(crate) fn hidden_prop_key(path: &PrimPath, attr: &str) -> String {
+    format!("{path}\u{1f}{attr}")
 }
 
 /// The top-level shape groups of the shape layer `layer`.
@@ -387,8 +418,8 @@ pub struct KeyPreview {
     pub committed: Option<(u64, Instant)>,
 }
 
-/// Copied keyframes, or values of properties without keyframes, of one
-/// layer's properties (AE copies from one layer at a time).
+/// Copied keyframes (of one or more layers), or values of one layer's
+/// properties without keyframes.
 #[derive(Clone, Debug)]
 pub struct KeyClipboard {
     pub props: Vec<CopiedProp>,
@@ -400,12 +431,18 @@ pub struct KeyClipboard {
 /// One property's part of a [`KeyClipboard`].
 #[derive(Clone, Debug)]
 pub struct CopiedProp {
+    /// Which copied layer it is from, in selection order: Paste puts the
+    /// first copied layer's keys on the first selected layer, and so on (AE).
+    pub layer: usize,
     /// The property's prim relative to its layer (`""`: the layer itself,
     /// `effects/Blur`).
     pub rel: String,
     pub attr: String,
     /// Offsets from the earliest keyframe copied from any of the properties.
     pub keys: Vec<bae_motion::CopiedKey>,
+    /// Its expression, when the property itself was selected (AE copies
+    /// everything a selected property has).
+    pub expression: Option<bae_model::Expression>,
 }
 
 /// Something a command is about to create, selected once it exists.
@@ -452,6 +489,12 @@ pub enum Pending {
         /// Its groups before the command.
         before: Vec<PrimPath>,
     },
+    /// Select the items a command adds to these containers (a layer's or
+    /// group's contents): their Timeline rows, those not in `before`.
+    NewContent {
+        parents: Vec<PrimPath>,
+        before: Vec<PrimPath>,
+    },
     /// Keep these keys selected although they do not exist yet: the selection
     /// already names where a queued command (a keyframe drag) puts them, and
     /// panels drawn before it runs must not drop them (#551).
@@ -492,6 +535,10 @@ pub struct Session {
     pub selected_keys: Vec<KeyRef>,
     /// Properties selected in the timeline outline (`path`, `attr`).
     pub selected_props: Vec<(PrimPath, String)>,
+    /// Per layer: outline rows hidden with Alt/Opt+Shift-click (group ids,
+    /// [`hidden_prop_key`] for properties) until the layer is twirled or a
+    /// reveal key is pressed.
+    pub(crate) hidden_rows: HashMap<PrimPath, HashSet<String>>,
     /// The Essential Graphics panel's primary comp (none chosen: the active
     /// comp).
     pub essential_comp: Option<PrimPath>,
@@ -513,8 +560,22 @@ pub struct Session {
     /// Effects selected in Effect Controls: the viewer draws their point
     /// controls (AE).
     pub selected_effects: Vec<PrimPath>,
+    /// Where Shift-click ranges start (the last plain click on an effect).
+    effect_anchor: Option<PrimPath>,
+    /// The last effect clicked plainly or with Shift (the anchor after a
+    /// Cmd-click takes one away, AE 26.2).
+    effect_lead: Option<PrimPath>,
+    /// The Timeline group row (mask, shape item) last clicked without Shift:
+    /// where a Shift-click range starts.
+    pub(crate) group_anchor: Option<String>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
+    /// An effect's Point parameter whose crosshair button is on in Effect
+    /// Controls: the next click in the Composition panel places it (AE).
+    pub(crate) point_pick: Option<(PrimPath, u32)>,
+    /// The open Effect Controls panels by panel id and the layer each is
+    /// locked to (`None`: it follows the selection).
+    pub(crate) controls_views: std::collections::BTreeMap<String, Option<PrimPath>>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
@@ -607,6 +668,9 @@ pub struct Session {
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
     pub scrub: Option<Scrub>,
+    /// The layer whose Timeline row (or one of its property rows) the pointer
+    /// is on: AE marks its corners in the viewer.
+    pub timeline_hover: Option<PrimPath>,
     /// A keyframe drag in progress (Graph Editor, layer bars): the dragged
     /// properties as the release will leave them, evaluated live like a value
     /// drag (#593).
@@ -636,6 +700,11 @@ pub struct Session {
     pub(crate) last_m: Option<Instant>,
     /// When E was last pressed (EE: the expressions).
     pub(crate) last_e: Option<Instant>,
+    pub(crate) last_f: Option<Instant>,
+    /// When S was last pressed (SS: only the selected properties).
+    pub(crate) last_s: Option<Instant>,
+    /// A layer number being typed on the numeric keypad.
+    pub(crate) layer_number: Option<LayerNumber>,
     /// Motion Sketch armed (Start Capture): the next drag in the Composition
     /// panel records this layer's position.
     pub motion_sketch: Option<SketchArm>,
@@ -923,6 +992,42 @@ impl Session {
         self.selected_effects = effects;
     }
 
+    /// A click on an effect in Effect Controls or the Timeline, as AE 26.2
+    /// selects (docs/reference/ae/interaction/effects-selection-clipboard.md):
+    /// a plain click selects only it (one already in a multiple selection
+    /// keeps it, to drag them), Cmd toggles it, Shift selects the range from
+    /// the anchor among its layer's effects instead of the selection.
+    pub(crate) fn click_effect(&mut self, stage: &Stage, effect: &PrimPath, mods: egui::Modifiers) {
+        let order = bae_motion::effect::layer_of_effect(effect)
+            .map(|l| bae_motion::effect::effects_of(stage, &l))
+            .unwrap_or_default();
+        let mut picked = self.selected_effects.clone();
+        if mods.command {
+            if let Some(i) = picked.iter().position(|e| e == effect) {
+                picked.remove(i);
+                self.effect_anchor = self.effect_lead.clone();
+            } else {
+                picked.push(effect.clone());
+            }
+        } else if mods.shift
+            && let Some(from) = self
+                .effect_anchor
+                .as_ref()
+                .and_then(|a| order.iter().position(|e| e == a))
+            && let Some(to) = order.iter().position(|e| e == effect)
+        {
+            picked = order[from.min(to)..=from.max(to)].to_vec();
+            self.effect_lead = Some(effect.clone());
+        } else {
+            if !(picked.len() > 1 && picked.contains(effect)) {
+                picked = vec![effect.clone()];
+            }
+            self.effect_anchor = Some(effect.clone());
+            self.effect_lead = Some(effect.clone());
+        }
+        self.select_effects(picked);
+    }
+
     /// Effect Controls highlights the effects among the selected Timeline
     /// group rows (AE keeps both panels on one selection).
     pub(crate) fn sync_effects_from_groups(&mut self) {
@@ -1181,7 +1286,9 @@ impl Session {
                     .filter(|e| !before.contains(e))
                     .collect();
                 if !added.is_empty() {
-                    self.selected_effects = added;
+                    // Their Timeline rows too: Clear, Copy and Duplicate act on
+                    // them (not on the layer).
+                    self.select_effects(added);
                 } else if age < PENDING_FRAMES {
                     self.pending.push((what, age + 1));
                 }
@@ -1195,6 +1302,20 @@ impl Session {
                     Some(g) => self.selected_groups = vec![format!("{layer}#{g}")],
                     None if age < PENDING_FRAMES => self.pending.push((what, age + 1)),
                     None => {}
+                }
+                continue;
+            }
+            if let Pending::NewContent { parents, before } = &what {
+                let rows: Vec<String> = parents
+                    .iter()
+                    .flat_map(|p| stage.children(p))
+                    .filter(|c| !before.contains(c))
+                    .filter_map(|c| Some(format!("{}#{c}", query::owning_layer(stage, &c)?)))
+                    .collect();
+                if !rows.is_empty() {
+                    self.selected_groups = rows;
+                } else if age < PENDING_FRAMES {
+                    self.pending.push((what, age + 1));
                 }
                 continue;
             }
@@ -1230,6 +1351,7 @@ impl Session {
                 | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
+                | Pending::NewContent { .. }
                 | Pending::Keys(_)
                 | Pending::NewComps { .. } => {
                     unreachable!("handled above")
@@ -1249,6 +1371,7 @@ impl Session {
                     | Pending::AddedLayers { .. }
                     | Pending::NewEffects { .. }
                     | Pending::NewGroup { .. }
+                    | Pending::NewContent { .. }
                     | Pending::Keys(_)
                     | Pending::NewComps { .. } => {}
                 }
@@ -1266,6 +1389,7 @@ impl Session {
                 | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
+                | Pending::NewContent { .. }
                 | Pending::Keys(_)
                 | Pending::NewComps { .. } => None,
             })

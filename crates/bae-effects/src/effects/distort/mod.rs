@@ -5,7 +5,7 @@ pub(crate) mod warps;
 
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
 use bae_gpu::wgpu;
-use bae_model::{EffectDef, Value};
+use bae_model::{EffectDef, Time, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 pub(crate) use catalog::entries as builtins;
 pub use catalog::options_zh;
@@ -73,7 +73,56 @@ fn square_to_quad([a, b, c, d]: [DVec2; 4]) -> DMat3 {
     )
 }
 
+/// Transform's motion blur, measured in AE 26.2.1: it blurs over its own Shutter
+/// Angle whenever that is above zero, or over the comp's when Use Composition's
+/// Shutter Angle is on and the layer is motion blurred (both switches). The
+/// shutter opens at the frame, or at the comp's phase while the layer is
+/// blurred, and always takes 16 samples at open + duration·k/16, k = 1…16,
+/// whatever the comp's sample settings. Layer times.
+fn shutter_times(v: Params<'_>) -> Vec<Time> {
+    let p = v.p;
+    let angle = match (v.b(9), p.motion_blur) {
+        (false, _) => v.f(10),
+        (true, true) => p.shutter_angle,
+        (true, false) => 0.,
+    };
+    if angle <= 0. {
+        return Vec::new();
+    }
+    let phase = if p.motion_blur { p.shutter_phase } else { 0. };
+    let step = p.time_step.as_seconds() / p.layer_time_scale;
+    (1..=BLUR_SAMPLES)
+        .map(|k| {
+            let offset = phase + angle * k as f64 / BLUR_SAMPLES as f64;
+            p.time + Time::from_seconds(step * offset / 360.)
+        })
+        .collect()
+}
+
+const BLUR_SAMPLES: usize = 16;
+
 impl Distortion {
+    /// Transform's placements over the shutter, when they differ: the
+    /// parameters at each sample time and their matrix.
+    fn blur<'a>(&self, p: Params<'a>, origin: DVec2, size: DVec2) -> Vec<(Params<'a>, DMat3)> {
+        if self.kind != Kind::Transform || p.p.parameter_samples.is_empty() {
+            return Vec::new();
+        }
+        let samples: Vec<_> = shutter_times(p)
+            .into_iter()
+            .map(|t| {
+                let v = p.at_time(t);
+                (v, self.matrix(v, origin, size))
+            })
+            .collect();
+        let look = |v: &Params<'_>| [v.f(8), v.f(3), v.f(4), v.f(11)];
+        let first = samples.first().map(|(v, m)| (look(v), *m));
+        if samples.iter().all(|(v, m)| Some((look(v), *m)) == first) {
+            return Vec::new();
+        }
+        samples
+    }
+
     fn matrix(&self, p: Params<'_>, origin: DVec2, size: DVec2) -> DMat3 {
         let pt = |id| point(p, id, origin, size);
         if matches!(self.kind, Kind::CornerPin | Kind::PowerPin) {
@@ -120,6 +169,18 @@ impl Effect for Distortion {
         self.kind == Kind::Transform
     }
 
+    fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
+        if self.kind != Kind::Transform {
+            return Vec::new();
+        }
+        shutter_times(Params::new(&self.def, p))
+    }
+
+    fn parameter_ids(&self) -> &'static [u32] {
+        // Transform's placement and opacity; the other kinds sample nothing.
+        &[1, 2, 3, 4, 5, 6, 7, 8, 11]
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
@@ -128,19 +189,29 @@ impl Effect for Distortion {
         let (origin, size) = layer(p, input);
         match self.kind {
             Kind::CornerPin | Kind::PowerPin | Kind::Transform => {
-                let m = self.matrix(p, origin, size);
-                if m.determinant() == 0. {
-                    return IRect::EMPTY;
-                }
                 let mut lo = DVec2::splat(f64::INFINITY);
                 let mut hi = -lo;
-                for x in [input.x0, input.x1] {
-                    for y in [input.y0, input.y1] {
-                        let q = m * DVec3::new(x as f64, y as f64, 1.);
-                        let xy = q.truncate() / q.z;
-                        lo = lo.min(xy);
-                        hi = hi.max(xy);
+                let blur = self.blur(p, origin, size);
+                let matrices = if blur.is_empty() {
+                    vec![self.matrix(p, origin, size)]
+                } else {
+                    blur.into_iter().map(|(_, m)| m).collect()
+                };
+                for m in matrices {
+                    if m.determinant() == 0. {
+                        continue;
                     }
+                    for x in [input.x0, input.x1] {
+                        for y in [input.y0, input.y1] {
+                            let q = m * DVec3::new(x as f64, y as f64, 1.);
+                            let xy = q.truncate() / q.z;
+                            lo = lo.min(xy);
+                            hi = hi.max(xy);
+                        }
+                    }
+                }
+                if !lo.is_finite() {
+                    return IRect::EMPTY;
                 }
                 IRect::new(
                     lo.x.floor() as i32,
@@ -203,7 +274,7 @@ impl Effect for Distortion {
     }
 }
 
-const UNIFORM_SIZE: usize = 352;
+const UNIFORM_SIZE: usize = 368 + 64 * BLUR_SAMPLES;
 // Indexed by Kind. Each entry compiles only the sampling functions it uses.
 const COLORS: [&str; 13] = [
     "transform_color",
@@ -332,6 +403,24 @@ impl Distortion {
                 for (i, c) in col.into_iter().enumerate() {
                     w.f32(304 + 16 * j + 4 * i, c as f32);
                 }
+            }
+        }
+        let blur = self.blur(p, origin, size);
+        w.u32(352, blur.len() as u32);
+        for (k, (v, m)) in blur.into_iter().enumerate() {
+            let at = 368 + 64 * k;
+            let inv = if m.determinant() == 0. {
+                DMat3::ZERO
+            } else {
+                m.inverse()
+            };
+            for (j, col) in inv.to_cols_array_2d().into_iter().enumerate() {
+                for (i, c) in col.into_iter().enumerate() {
+                    w.f32(at + 16 * j + 4 * i, c as f32);
+                }
+            }
+            for (i, f) in [v.f(8), v.f(3), v.f(4), v.f(11)].into_iter().enumerate() {
+                w.f32(at + 48 + 4 * i, f as f32);
             }
         }
         let offset = gpu::push_uniform(&rt, &w);

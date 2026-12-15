@@ -273,6 +273,11 @@ mod tests {
             comp_time: t(10.),
             layer_start_time: Time::ZERO,
             layer_in: Time::ZERO,
+            layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
+            layer_kind: crate::effect::LayerKind::Av,
+            comp_background: [0.0, 0.0, 0.0, 1.0],
             layer_time_scale: 1.,
             scale: 1.,
             layer_bounds: crate::IRect::from_size(64, 64),
@@ -282,6 +287,7 @@ mod tests {
             purpose: crate::RenderPurpose::Preview,
             float: false,
             shutter: [0.; 2],
+            motion_blur: false,
         };
         let mut scene = crate::fixture::SceneBuilder::new();
         let comp = scene.comp("Main", 64, 64, fps, t(12.)).unwrap();

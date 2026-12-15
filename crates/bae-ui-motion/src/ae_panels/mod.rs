@@ -59,6 +59,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Position:", "位置:"),
     ("\u{394}:", "\u{25b3}:"),
     ("Duration: {d}", "持续时间: {d}"),
+    // $$$/AE/EGG/LStr/1945, 0631.
+    ("Duration between keyframes:", "关键帧之间的持续时间:"),
+    ("Position Delta (with Anchor Point):", "位置增量（带锚点）:"),
     ("In: {in}, Out: {out}", "入: {in}，出: {out}"),
     // Edit ▸ Copy Expression Only, Paste ($$$/AE/EGG/LStr/2272, 2273, 2438, 2439).
     ("Copied {n} Expression", "已复制 {n} 个表达式"),

@@ -106,6 +106,7 @@ pub mod path;
 pub mod photoshop;
 pub mod point_nulls;
 pub mod precompose;
+pub mod preset;
 pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
@@ -140,8 +141,8 @@ pub use comp::{
     SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
-    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
-    copy_content,
+    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, ReorderContent,
+    UngroupShapes, copy_content,
 };
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
@@ -151,15 +152,16 @@ pub use import::{
 };
 pub use interpret::InterpretFootage;
 pub use keys::{
-    CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit, KeyRef,
-    KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys, SetAnimated, SetAt,
-    SetInterpolation, SetMany, ValueEdit, apply_key_edits, set_default_spatial_linear,
+    Constrain, CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit,
+    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys,
+    SetAnimated, SetAt, SetInterpolation, SetMany, ValueEdit, apply_key_edits,
+    set_default_spatial_linear,
 };
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
     LayerOutput, LayersOutput, PasteLayers, ReorderLayers, SequenceLayers, SequenceTransition,
-    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SplitLayers, TrimLayers,
-    copy_layers,
+    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SoloOnly, SplitLayers,
+    TrimLayers, copy_layers,
 };
 pub use markers::{
     AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
@@ -170,10 +172,13 @@ pub use orient::AutoOrient;
 pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
-pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind, add_item_ids};
+pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
-pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};
+pub use text::{
+    ConvertTextKind, ConvertTextOrientation, CreateText, SetText, SetTextBox, SetTextStyle,
+    TextStyleChange,
+};
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
@@ -184,6 +189,7 @@ pub use time::{
 pub fn register_commands(r: &mut CommandRegistry) {
     let results = [
         r.register(CreateComp),
+        r.register(comp::DuplicateItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),
         r.register(essential::AddComment),
@@ -248,10 +254,12 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(DeleteItems),
         r.register(SetParent),
         r.register(SetLayerAttr),
+        r.register(SoloOnly),
         r.register(layer_styles::EditStyles),
         r.register(SetAnimated),
         r.register(SetAt),
         r.register(SetMany),
+        r.register(Constrain),
         r.register(EaseKeys),
         r.register(SetInterpolation),
         r.register(MoveKeys),
@@ -285,9 +293,12 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetProjectSettings),
         r.register(project_settings::SetMetadata),
         r.register(SetText),
+        r.register(SetTextBox),
+        r.register(ConvertTextKind),
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
+        r.register(ReorderContent),
         r.register(PasteContent),
         r.register(DeleteContent),
         r.register(GroupShapes),

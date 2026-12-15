@@ -14,6 +14,7 @@ fn search_field_filters_layers_and_properties() {
     );
     let mut tl = h.bars();
     h.session().lock().reveal.clear();
+    h.session().lock().selected_layers.clear();
     let rows = |h: &H, tl: &mut TimelinePanel| {
         let s = h.session();
         let s = s.lock();
@@ -40,6 +41,12 @@ fn search_field_filters_layers_and_properties() {
     // Nothing matches: no rows; cleared: all layers again.
     tl.search = "zzz".into();
     assert!(rows(&h, &mut tl).is_empty());
+    // With layers selected only they are searched; the others stay (AE).
+    h.session().lock().selected_layers = vec![b.clone()];
+    assert_eq!(rows(&h, &mut tl), [a.as_str()]);
+    tl.search = "BACK".into();
+    assert_eq!(rows(&h, &mut tl), ["Backdrop", a.as_str()]);
+    h.session().lock().selected_layers.clear();
     tl.search.clear();
     assert_eq!(rows(&h, &mut tl).len(), 2);
     // Edit ▸ Find is the timeline's.

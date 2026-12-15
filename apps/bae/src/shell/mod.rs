@@ -17,6 +17,9 @@
 //! See `docs/spec/app-shell.md`.
 
 pub(crate) mod builtin_scripts;
+#[cfg(any(target_os = "macos", windows))]
+mod caps_lock;
+mod cep_views;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows))]
 mod font_changes;
@@ -75,6 +78,7 @@ use bae_ui::action::ids;
 use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 
 /// The alert after a failed GPU allocation.
+pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
@@ -110,6 +114,7 @@ impl AppModule for ShellModule {
 
     fn finish(&self, app: &mut AppBuilder) {
         builtin_scripts::register(app);
+        crate::cep::install(app);
         #[cfg(target_os = "macos")]
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.macos.notifications",
@@ -201,6 +206,8 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
+    /// An action from another thread (a script's `app.quit()`).
+    Invoke(Invocation),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -245,6 +252,17 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// Preferences ▸ Project ▸ Version History on the open project's
+/// automatic snapshots.
+fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
+    use bae_prefs::keys;
+    document.versions().lock().apply_prefs(
+        prefs.bool(keys::AUTO_SNAPSHOTS),
+        prefs.int(keys::AUTO_SNAPSHOT_MINUTES).max(1) as u64,
+        prefs.str(keys::KEEP_SNAPSHOTS) == "all",
+    );
+}
+
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
@@ -377,6 +395,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
+    // The Version History panel reads the open project's versions.
+    app.insert_resource(document.versions().clone());
+    apply_version_prefs(&document, &prefs.current());
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -466,6 +487,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             &prefs,
         ));
     }
+    app.insert_resource(bae_ui::keylocks::KeyLocks::default());
     let project_file = app
         .resource::<bae_ui::files::ProjectFile>()
         .expect("script project location");
@@ -526,11 +548,23 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         reading: None,
         closings: Vec::new(),
         join_read: false,
+        merging: None,
         presence_sent: None,
         presence_due: None,
         collab_client: None,
+        #[cfg(any(target_os = "macos", windows))]
+        cep: Default::default(),
+        #[cfg(any(target_os = "macos", windows))]
+        cep_synced: 0,
+        #[cfg(any(target_os = "macos", windows))]
+        cep_host: None,
+        #[cfg(any(target_os = "macos", windows))]
+        cep_sessions: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
+    if let Some(discovery) = shell.app.resource::<Arc<crate::cep::Discovery>>() {
+        discovery.log();
+    }
     if global.smoke_test.is_none() {
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
@@ -598,6 +632,8 @@ struct Shell {
     closings: Vec<bae_sync::Closing>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// The offline merge being summarized on a worker.
+    merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
     /// The presence last sent to the shared folder and when; a playhead
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
@@ -652,6 +688,18 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// The project Open Project is reading.
     reading: Option<project_read::ProjectRead>,
+    /// The WebViews of open CEP panels (`crate::cep`).
+    #[cfg(any(target_os = "macos", windows))]
+    cep: cep_views::CepViews,
+    /// The UI pass the CEP pages were last placed after (`ui_passes`).
+    #[cfg(any(target_os = "macos", windows))]
+    cep_synced: u64,
+    /// Answers CEP pages' synchronous calls (made with the first page).
+    #[cfg(any(target_os = "macos", windows))]
+    cep_host: Option<Arc<crate::cep::HostCalls>>,
+    /// The ExtendScript session of each open CEP panel's extension.
+    #[cfg(any(target_os = "macos", windows))]
+    cep_sessions: std::collections::HashMap<bae_ui::PanelId, String>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -742,6 +790,12 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        if let Some(desktop) = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+        {
+            desktop.use_gpu(&gpu);
+        }
         #[cfg(windows)]
         crate::view_state::prepare_project_effects(&self.app, &self.document);
         if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
@@ -817,10 +871,23 @@ impl Shell {
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
         if self.smoke.is_none() {
-            self.app
-                .insert_resource(bae_ui::files::SharedFilePicker::new(
-                    dialogs::NativePicker::new(Some(window.clone())),
-                ));
+            let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
+                window.clone(),
+            )));
+            // Scripts' system dialogs in a session (a CEP page's `evalScript`).
+            if let Some(desktop) = self
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                desktop.use_file_picker(&picker);
+                // Scripts' `app.quit()`, `project.close()` and a session's menu
+                // commands: run after the script, as from the menu.
+                let proxy = std::sync::Mutex::new(self.proxy.clone());
+                desktop.use_actions(move |inv| {
+                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
+                });
+            }
+            self.app.insert_resource(picker);
         }
 
         // Placeholder composition until the renderer (workstream 04) publishes one.
@@ -932,6 +999,7 @@ impl Shell {
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if crate::collab::is_command(id) => self.run_collab(&inv),
+            id if crate::collab::is_version_command(id) => self.run_version(&inv),
             id if files::is_file_command(id) => {
                 self.run_file_command(&inv);
             }
@@ -968,6 +1036,10 @@ impl Shell {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::ReadOnly => self.set_notice(
+                    tr("This version is read-only. Return to the current version to edit.")
+                        .to_owned(),
+                ),
                 Outcome::Failed(error) => {
                     tracing::warn!("command `{}` failed: {error}", inv.id);
                     self.set_notice(ui::failure_notice(&error));
@@ -1032,6 +1104,26 @@ impl Shell {
         outcome
     }
 
+    /// Window ▸ Version History and File ▸ Save Version… (the panel's and
+    /// the dialogs' invocations); a new named version of a project on disk
+    /// is saved with it.
+    fn run_version(&mut self, inv: &Invocation) {
+        match crate::collab::run_version(&mut self.document, inv) {
+            Ok(crate::collab::VersionDone::Save) => {
+                self.run_file_command(&Invocation::new(bae_ui::action::ids::SAVE));
+            }
+            Ok(crate::collab::VersionDone::Changed) => self.set_notice(String::new()),
+            Ok(crate::collab::VersionDone::Nothing) => {}
+            Err(error) => {
+                tracing::warn!("{}: {error:#}", inv.id);
+                self.set_notice(crate::collab::version_error(&error));
+            }
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
+    }
+
     /// File ▸ Collaborate and the status popup's buttons.
     fn run_collab(&mut self, inv: &Invocation) {
         match inv.id.as_str() {
@@ -1059,9 +1151,19 @@ impl Shell {
                 self.publish_collaborators();
             }
             crate::collab::ids::RETRY => {
-                if let Some(sharing) = self.document.sharing_mut() {
-                    sharing.connection.retry();
+                if let Some(connection) =
+                    self.document.sharing_mut().and_then(|s| s.connection_mut())
+                {
+                    connection.retry();
                 }
+            }
+            crate::collab::ids::OFFLINE => {
+                if self.document.is_offline() {
+                    self.document.work_online();
+                } else {
+                    self.closings.extend(self.document.work_offline());
+                }
+                self.publish_collaborators();
             }
             _ => {}
         }
@@ -1096,9 +1198,25 @@ impl Shell {
     /// or the link's state changed.
     fn pump_sync(&mut self) {
         self.publish_presence();
-        let Some(outcome) = self.document.pump_sync() else {
+        self.show_merge();
+        let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        // Someone else's edit met one of ours: the newest says so.
+        if let Some(edit) = pumped.notices.last() {
+            let mut text =
+                bae_ui_collab::notice_text(self.document.stage(), edit, self.document.author());
+            if pumped.notices.len() > 1 {
+                text.push_str(
+                    &tr(" ({n} more)").replace("{n}", &(pumped.notices.len() - 1).to_string()),
+                );
+            }
+            self.set_notice(text);
+        }
+        if let Some(merge) = pumped.merge {
+            self.summarize_merge(merge);
+        }
+        let outcome = pumped.outcome;
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
         }
@@ -1113,6 +1231,34 @@ impl Shell {
             self.request_redraw();
         }
         self.publish_sync();
+    }
+
+    /// Back online after being offline: what merged is summarized on a
+    /// worker (it reads old versions of the project), then shown.
+    fn summarize_merge(&mut self, merge: bae_sync::DetachedMerge) {
+        let (send, receive) = std::sync::mpsc::channel();
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(merge.summarize());
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        });
+        self.merging = Some(receive);
+    }
+
+    /// The offline merge's summary, once the worker has it.
+    fn show_merge(&mut self) {
+        let Some(result) = self.merging.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.merging = None;
+        match result {
+            Ok(summary) if !summary.is_empty() => {
+                bae_ui_collab::show_merge_summary(self.app.resources(), summary);
+                self.request_redraw();
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("offline merge summary: {error}"),
+        }
     }
 
     /// Tell the others what this user selected, has open and edits, when it
@@ -1161,8 +1307,8 @@ impl Shell {
                 return;
             }
         }
-        if let Some(sharing) = self.document.sharing_mut() {
-            sharing.connection.set_presence(presence.clone());
+        if let Some(connection) = self.document.sharing_mut().and_then(|s| s.connection_mut()) {
+            connection.set_presence(presence.clone());
         }
         self.presence_sent = Some((presence, now));
         self.presence_due = None;
@@ -1176,7 +1322,8 @@ impl Shell {
         let peers = self
             .document
             .sharing()
-            .map(|s| s.connection.presence())
+            .and_then(|s| s.connection())
+            .map(bae_sync::Connection::presence)
             .unwrap_or_default();
         collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
     }
@@ -1187,19 +1334,20 @@ impl Shell {
             return;
         };
         shared.set(self.document.sharing().map(|s| {
-            let notes = s.connection.link_notes();
+            let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
                 folder: s.folder.clone(),
-                status: s.connection.status(),
-                last_error: notes.last_error.clone(),
+                status: s.connection().map(bae_sync::Connection::status),
+                last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
                 // Only logs of a newer format: the popup's text asks for a
                 // newer BAE (a log being rewritten or too large is listed
                 // for other reasons).
-                not_written: notes
-                    .not_written
-                    .iter()
-                    .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
-                    .count(),
+                not_written: notes.map_or(0, |n| {
+                    n.not_written
+                        .iter()
+                        .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                        .count()
+                }),
             }
         }));
     }
@@ -1221,6 +1369,7 @@ impl Shell {
             mac_panels::system_shortcuts(standard);
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
@@ -1299,7 +1448,10 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
-        self.request_redraw();
+        // At most one frame per AGENT_REDRAW while calls keep coming: a redraw
+        // per call made every call wait for the display's refresh (vsync,
+        // 16.7 ms at 60 Hz) before the next one ran.
+        self.schedule_repaint(AGENT_REDRAW);
     }
 
     /// The UI language changed (Preferences > Appearance > Language, also while
@@ -1314,10 +1466,22 @@ impl Shell {
         if lang == self.menu_lang && generation == self.menu_registry_generation {
             return;
         }
+        let language_changed = self.menu_lang != lang;
         self.menu_lang = lang;
         bae_motion::names::set_chinese(lang == bae_ui::Lang::Zh);
         if self.menu.is_some() {
             self.build_menu();
+        }
+        // CEP pages: the host environment (its UI locale) changed, with
+        // AE's theme event.
+        #[cfg(any(target_os = "macos", windows))]
+        if language_changed
+            && let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>()
+        {
+            let extensions = extensions.clone();
+            let environment = crate::cep::PageInfo::new(extensions, self.cep_host()).environment();
+            self.cep
+                .broadcast(|id| bae_cep::bridge::set_environment(&environment, id));
         }
         self.request_redraw();
     }
@@ -1583,6 +1747,328 @@ impl Shell {
         }
     }
 
+    /// After the frames drawn since the last call: the CEP panels' pages
+    /// over their areas.
+    #[cfg(any(target_os = "macos", windows))]
+    fn sync_cep(&mut self) {
+        // Nothing drawn since the last sync: the pages stay as they are (with
+        // no placements they would all be hidden).
+        if self.ui_passes == self.cep_synced {
+            return;
+        }
+        self.cep_synced = self.ui_passes;
+        let (Some(frame), Some(extensions)) = (
+            self.app.resource::<Arc<crate::cep::Frame>>().cloned(),
+            self.app.resource::<Arc<crate::cep::Extensions>>().cloned(),
+        ) else {
+            return;
+        };
+        let drawn = frame.take();
+        if drawn.placements.is_empty() && self.cep.is_idle() {
+            return;
+        }
+        // The modal dialog's page stays while it is open.
+        let mut open = self.workspace.open_panels();
+        open.extend(frame.modal_panel());
+        let proxy = self.proxy.clone();
+        let wake: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
+            let _ = proxy.send_event(UserEvent::Repaint {
+                delay: Duration::ZERO,
+            });
+        });
+        let host = self.cep_host();
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        let pages = crate::cep::PageInfo::new(extensions, host);
+        let closed = self.cep.sync(
+            &view.window,
+            view.egui_ctx.zoom_factor(),
+            drawn.placements,
+            &open,
+            &pages,
+            &wake,
+        );
+        self.cep.flyouts(drawn.menus, drawn.chosen);
+        if self.cep.waiting() {
+            view.egui_ctx
+                .request_repaint_after(Duration::from_millis(100));
+        }
+        // A closed panel's own engine (`#targetengine`) goes once no open
+        // panel uses it; AE's shared "main" stays.
+        for panel in closed {
+            frame.forget(&panel);
+            if let Some(session) = self.cep_sessions.remove(&panel)
+                && session != "main"
+                && !self.cep_sessions.values().any(|s| *s == session)
+                && let Some(sessions) = self.app.resource::<bae_script::ScriptSessions>()
+            {
+                sessions.close(&session);
+            }
+        }
+    }
+
+    /// Between the CEP panels and the shell (`crate::cep::install` made it).
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_frame(&self) -> Arc<crate::cep::Frame> {
+        self.app
+            .resource::<Arc<crate::cep::Frame>>()
+            .cloned()
+            .expect("CEP panels installed")
+    }
+
+    /// The handler of CEP pages' synchronous calls, made once.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
+        let proxy = self.proxy.clone();
+        self.cep_host
+            .get_or_insert_with(|| {
+                let proxy = std::sync::Mutex::new(proxy);
+                Arc::new(crate::cep::HostCalls::new(move || {
+                    let proxy = proxy.lock().unwrap();
+                    let _ = proxy.send_event(UserEvent::Repaint {
+                        delay: Duration::ZERO,
+                    });
+                }))
+            })
+            .clone()
+    }
+
+    /// Idle time for AE plug-ins that asked for it (AEGP idle hooks), with
+    /// the active comp and the project's revision; the scripts they run
+    /// (AEGP_ExecuteScript) run in ExtendScript's main engine, as in AE.
+    /// A plug-in busy rendering gets it on a later tick.
+    #[cfg(any(target_os = "macos", windows))]
+    fn run_aex_idle(&mut self) {
+        let active = self
+            .app
+            .resource::<bae_ui_motion::SharedSession>()
+            .and_then(|s| s.lock().active_comp.clone());
+        let stamp = self.document.stage().revision();
+        let mut changed = false;
+        bae_aex::effect::idle(active.as_ref(), stamp, &mut |plugin, source| {
+            let inv = Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({ "session": "main", "source": source, "name": plugin }),
+            );
+            let (outcome, output) = self.document.run_with_output(&inv);
+            changed |= matches!(outcome, Outcome::Changed);
+            let stamp = self.document.stage().revision();
+            let report = match serde_json::from_value::<bae_script::ScriptReport>(output) {
+                Ok(report) => report,
+                Err(e) => return (Err(e.to_string()), stamp),
+            };
+            for alert in &report.alerts {
+                self.workspace.alert(PendingAlert::new(Alert::ok(
+                    AlertKind::Warning,
+                    alert.as_str(),
+                )));
+            }
+            let result = match report.error {
+                Some(error) => Err(error),
+                None => Ok(bae_cep::bridge::eval_result(Ok(&report.result))),
+            };
+            (result, stamp)
+        });
+        if changed {
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
+    }
+
+    /// What CEP pages asked: `evalScript` runs in ExtendScript, events go to
+    /// every page, panels open and close; programs' output reaches its page.
+    #[cfg(any(target_os = "macos", windows))]
+    fn run_cep_messages(&mut self) {
+        use bae_cep::bridge::{self, Message};
+        use bae_cep::menu;
+        let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>().cloned() else {
+            return;
+        };
+        if let Some(host) = &self.cep_host {
+            for (panel, script) in host.take_outbox() {
+                self.cep.run(&panel, &script);
+            }
+        }
+        for (panel, loaded, message) in self.cep.take() {
+            match message {
+                Message::Eval { id, script } => {
+                    let result = self.cep_eval(&panel, &loaded, &script);
+                    if id != 0 {
+                        self.cep.run(&panel, &bridge::reply(id, &result));
+                    }
+                }
+                Message::Event { event } => {
+                    let script = bridge::dispatch(&event);
+                    self.cep.broadcast(|_| script.clone());
+                    // Extensions without a window that start on it.
+                    for loaded in &extensions.0 {
+                        if loaded.is_background() && loaded.starts_on(&event.kind) {
+                            self.cep.start(loaded.clone());
+                        }
+                    }
+                }
+                Message::Open { extension, .. } => match extensions.by_id(&extension) {
+                    Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
+                    Some(loaded) => self.pending.push(Invocation::with_params(
+                        crate::cep::open_action(&loaded.extension),
+                        crate::cep::open_params(&loaded.key, &loaded.extension),
+                    )),
+                    None => {}
+                },
+                Message::Close => {
+                    if self.cep_frame().modal_panel().as_ref() == Some(&panel) {
+                        self.cep_frame().close_modal();
+                    } else if !self.cep.stop(&panel) {
+                        self.pending.push(Invocation::with_params(
+                            ids::OPEN_PANEL,
+                            serde_json::json!({ "id": panel.as_str(), "toggle": true }),
+                        ));
+                    }
+                }
+                Message::Title { title } => self.cep_frame().set_title(&panel, title),
+                Message::TextFocus { on } => self.cep.set_text_focus(&panel, on),
+                Message::PageError { message } => {
+                    tracing::warn!("CEP panel {}: {message}", loaded.extension.id)
+                }
+                Message::Key(press) => {
+                    if let Some(events) = crate::cep::page_key_events(&press)
+                        && let Some(view) = self.view.as_mut()
+                    {
+                        view.egui_state.egui_input_mut().events.extend(events);
+                        view.window.request_redraw();
+                    }
+                }
+                Message::Resize { width, height } => self
+                    .cep_frame()
+                    .resize(&panel, [width as f32, height as f32]),
+                Message::Flyout { xml } => match menu::parse_xml(&xml) {
+                    Ok(items) => self.cep_frame().set_flyout(&panel, items),
+                    Err(error) => {
+                        tracing::info!("CEP panel {}: flyout menu: {error}", loaded.extension.id)
+                    }
+                },
+                Message::FlyoutItem {
+                    label,
+                    enabled,
+                    checked,
+                } => self
+                    .cep_frame()
+                    .update_flyout(&panel, &label, enabled, checked),
+                Message::ContextMenu { menu, json } => {
+                    let items = if json {
+                        menu::parse_json(&menu).map_err(|e| e.to_string())
+                    } else {
+                        menu::parse_xml(&menu).map_err(|e| e.to_string())
+                    };
+                    match items {
+                        Ok(items) => self.cep.set_context_menu(&panel, items),
+                        Err(error) => tracing::info!(
+                            "CEP panel {}: context menu: {error}",
+                            loaded.extension.id
+                        ),
+                    }
+                }
+                Message::ContextItem {
+                    id,
+                    enabled,
+                    checked,
+                } => self.cep.update_context_menu(&panel, &id, enabled, checked),
+                Message::ShowContextMenu => {
+                    if let Some(view) = &self.view {
+                        self.cep.show_context_menu(&view.window, &panel);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs `code` from `loaded`'s page in ExtendScript on the open project
+    /// (one undo step, like a script run) and gives the callback's string.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_eval(
+        &mut self,
+        panel: &bae_ui::PanelId,
+        loaded: &crate::cep::Loaded,
+        code: &str,
+    ) -> String {
+        let session = self.cep_session(panel, loaded);
+        let inv = Invocation::with_params(
+            bae_script::RUN_SCRIPT,
+            serde_json::json!({
+                "session": session,
+                "source": code,
+                "name": loaded.extension.id,
+                "file": loaded.extension.script_path,
+                "time_limit": crate::cep::EVAL_TIME_LIMIT,
+            }),
+        );
+        let (outcome, output) = self.document.run_with_output(&inv);
+        if matches!(outcome, Outcome::Changed) {
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
+        let report = serde_json::from_value::<bae_script::ScriptReport>(output).ok();
+        for alert in report.iter().flat_map(|r| &r.alerts) {
+            self.workspace.alert(PendingAlert::new(Alert::ok(
+                AlertKind::Warning,
+                alert.as_str(),
+            )));
+        }
+        match report {
+            Some(report) if report.error.is_none() => {
+                bae_cep::bridge::eval_result(Ok(&report.result))
+            }
+            report => {
+                if let Some(error) = report.and_then(|r| r.error) {
+                    tracing::info!("CEP panel {}: {error}", loaded.extension.id);
+                }
+                bae_cep::bridge::eval_result(Err(()))
+            }
+        }
+    }
+
+    /// The ExtendScript session of `panel`'s extension, its host script
+    /// (`ScriptPath`) run in it the first time, as AE does when it loads an
+    /// extension. Extensions share AE's "main" engine unless the host script
+    /// asks for its own with `#targetengine`.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_session(&mut self, panel: &bae_ui::PanelId, loaded: &crate::cep::Loaded) -> String {
+        if let Some(session) = self.cep_sessions.get(panel) {
+            return session.clone();
+        }
+        let path = loaded.extension.script_path.as_ref();
+        let session = path
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|source| bae_script::target_engine(&source))
+            .unwrap_or_else(|| "main".to_owned());
+        if let Some(path) = path {
+            let inv = Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({
+                    "session": session,
+                    "source": format!("$.evalFile({});", serde_json::json!(path)),
+                    "name": loaded.extension.id,
+                    "file": path,
+                    "time_limit": crate::cep::EVAL_TIME_LIMIT,
+                }),
+            );
+            let (_, output) = self.document.run_with_output(&inv);
+            if let Some(error) = serde_json::from_value::<bae_script::ScriptReport>(output)
+                .ok()
+                .and_then(|r| r.error)
+            {
+                tracing::warn!("CEP panel {}: host script: {error}", loaded.extension.id);
+            }
+        }
+        self.cep_sessions.insert(panel.clone(), session.clone());
+        session
+    }
+
     /// Open Project, the unsaved changes dealt with: read the project on a
     /// worker (the progress window shows meanwhile), [`Shell::finish_read`]
     /// opens it.
@@ -1778,12 +2264,22 @@ impl Shell {
                 }
                 view.window.request_redraw();
                 self.view = Some(view);
+                // Said once per run; later losses recover silently.
+                if self.recoveries == 1 {
+                    self.workspace.alert(PendingAlert::new(Alert::ok(
+                        AlertKind::Warning,
+                        tr(GPU_LOST_NOTICE),
+                    )));
+                }
             }
             Err(error) => self.fail(event_loop, &error),
         }
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
+            locks.set_caps_lock(caps_lock::on());
+        }
         self.show_plugin_notices();
         self.show_gpu_memory_notice();
         let Some(view) = self.view.as_mut() else {
@@ -1893,7 +2389,13 @@ impl Shell {
                 workspace.active_workspace(),
             )
             .with_open_panels(&open);
-            menu.sync(workspace.keymap(), &cx, view.egui_ctx.text_edit_focused());
+            #[cfg(target_os = "macos")]
+            let text_focus =
+                view.egui_ctx.text_edit_focused() || self.cep.page_takes_edit_keys(&view.window);
+            #[cfg(not(target_os = "macos"))]
+            let text_focus = view.egui_ctx.text_edit_focused();
+            menu.sync(workspace.keymap(), &cx, text_focus);
+            menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
@@ -2008,7 +2510,7 @@ impl Shell {
                         smoke.offscreen += 1;
                     }
                     presented = true;
-                } else {
+                } else if !device_lost {
                     view.renderer
                         .apply_textures(&view.gpu, ui_output.textures_delta);
                 }
@@ -2064,7 +2566,17 @@ impl Shell {
         if presented && let Some(smoke) = &mut self.smoke {
             smoke.rendered += 1;
             smoke.last_progress = Instant::now();
-            if smoke.rendered >= smoke.target {
+            // `BAE_SMOKE_LOSE_GPU=<frame>`: the device is lost after that
+            // frame, and the run passes only if the app recovers.
+            if std::env::var("BAE_SMOKE_LOSE_GPU")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                == Some(smoke.rendered)
+            {
+                view.gpu.simulate_device_loss();
+            }
+            // Once: a frame may still arrive while the loop exits.
+            if smoke.rendered == smoke.target {
                 let elapsed = smoke.started.elapsed();
                 let summary = format!(
                     "smoke test passed: {} frames in {:.1} ms ({} offscreen) on {}",
@@ -2227,6 +2739,9 @@ fn double_click_distance() -> Option<f32> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 /// Files opened from outside (Finder, Explorer, a later launch): the first
 /// project opens, else every file is imported.
+/// How often the window redraws while agents' tool calls run.
+const AGENT_REDRAW: Duration = Duration::from_millis(33);
+
 pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
@@ -2457,6 +2972,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::Menu(event, keys) => {
                 let id = event.id.as_ref();
+                #[cfg(any(target_os = "macos", windows))]
+                if let Some(index) = id.strip_prefix(cep_views::CONTEXT_MENU) {
+                    self.cep.context_menu_chosen(index);
+                    return;
+                }
                 // The key equivalent fired on a chord with more modifiers than
                 // its own (⌃⌥8 on the ⌃8 item): the UI's keymap gets that press.
                 let chord = self.menu.as_ref().and_then(|m| m.contributed_chord(id));
@@ -2476,6 +2996,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .workspace
                     .accepts_native_menu(self.app.resources(), &inv)
                 {
+                    return;
+                }
+                // A CEP page with the keyboard gets them (macOS: the menu
+                // takes their keys first).
+                #[cfg(target_os = "macos")]
+                if menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
+                    && self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| self.cep.page_takes_edit_keys(&v.window))
+                {
+                    cep_views::page_edit(&inv.id);
                     return;
                 }
                 // Undo / Redo, Cut / Copy / Paste and Select All (their native
@@ -2512,6 +3044,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Queued behind the edits the last frame produced (about_to_wait
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);
+            }
+            UserEvent::Invoke(inv) => {
+                self.pending.push(inv);
+                self.request_redraw();
             }
             UserEvent::DeviceLost => self.recover_device(event_loop),
             #[cfg(target_os = "macos")]
@@ -2561,6 +3097,12 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.pump_sync();
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.sync_cep();
+            self.run_cep_messages();
+            self.run_aex_idle();
+        }
         self.run_pending(event_loop);
         self.finish_read();
         self.sync_prefs();
@@ -2571,6 +3113,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        let snapshot_at = self.document.tick_versions(Instant::now());
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
@@ -2610,6 +3153,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = autosave_at {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if let Some(at) = snapshot_at {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // A shared project's link is pumped at least once a second, also
@@ -2661,5 +3207,6 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.save_window_state();
         // Drop GPU objects while the window still exists.
         self.view = None;
+        crate::session::end();
     }
 }

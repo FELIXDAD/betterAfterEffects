@@ -14,8 +14,6 @@
 //! * [`MediaGpu`] (one per `GpuContext`) uploads CPU frames and converts
 //!   decoder textures to the working format with a compute pass.
 //! * [`FrameCache`] is an LRU of decoded GPU frames bounded by memory.
-//! * [`MediaModule`] registers the built-in formats into the app's
-//!   `Registry<dyn MediaFormat>`, where plugins add theirs.
 //!
 //! Time is `bae-model`'s [`Time`] (integer flicks) and [`FrameRate`]; frame
 //! indices are 0-based from the source's first frame.
@@ -61,7 +59,6 @@ pub mod media_foundation;
 pub mod memory;
 mod meta;
 pub mod mix;
-mod module;
 pub mod mov_animation;
 mod mp4;
 pub mod pcm;
@@ -81,7 +78,7 @@ use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
-pub use gpu::{ExportTexture, MediaGpu, SourceTexture, YuvTextures};
+pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
 pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation};
 pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
@@ -89,7 +86,6 @@ pub use meta::{
     MatrixCoefficients, MediaInfo, MediaKind, PixelAspect, SampleType, SequenceInfo,
     TransferFunction, VideoInfo,
 };
-pub use module::{DEFAULT_CACHE_BUDGET, MediaModule};
 pub use sequence::{ImageSequence, ImageSequenceSource, detect_sequence};
 pub use source::{MediaError, MediaFormat, MediaFormats, MediaSource, OpenOptions, SequenceMode};
 pub use time::{FrameRate, Time, Timecode};
@@ -97,9 +93,8 @@ pub use time::{FrameRate, Time, Timecode};
 pub use audio::{AudioBuffer, AudioSource, FileAudio, MemoryAudio, Waveform};
 pub use audio_fx::eq_band_response_db;
 pub use export::{
-    CancelToken, EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, ExrCompression,
-    FrameProducer, FrameReadback, MediaEncoders, PngCompression, ProResProfile, ProducedFrame,
-    RenderJob, RenderJobId, RenderProgress, RenderQueue, RenderStatus, TiffCompression, VideoCodec,
+    EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, ExrCompression,
+    MediaEncoders, PngCompression, ProResProfile, TiffCompression, VideoCodec,
 };
 pub use trim::{TimeRange, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 pub use yuv::YuvLayout;

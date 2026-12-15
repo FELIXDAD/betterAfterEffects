@@ -18,7 +18,7 @@ struct Params {
     halo: i32,
     horizontal_radius: i32,
     source_shift: vec2f,
-    weights: array<vec4f,19>,
+    weights: array<vec4f,43>,
 }
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var a: texture_2d<f32>;

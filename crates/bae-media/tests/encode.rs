@@ -6,11 +6,10 @@
 
 mod common;
 
-use bae_media::export::{RenderJob, render};
 use bae_media::{
-    AlphaMode, CancelToken, ColorInfo, ColorPrimaries, CpuFrame, EncodeSettings, FrameRate,
-    FrameRequest, MediaEncoders, MediaError, MediaFormats, MediaSource, OpenOptions, PixelAspect,
-    PixelFormat, ProResProfile, ProducedFrame, TransferFunction, VideoCodec,
+    AlphaMode, ColorInfo, ColorPrimaries, CpuFrame, EncodeSettings, FrameRate, FrameRequest,
+    MediaEncoders, MediaFormats, MediaSource, OpenOptions, PixelAspect, PixelFormat, ProResProfile,
+    TransferFunction, VideoCodec,
 };
 use common::movie::{ALPHA, code_pixel, frame_of};
 
@@ -38,19 +37,13 @@ fn coded_frame(n: u32, alpha: AlphaMode) -> CpuFrame {
 
 fn encode(settings: EncodeSettings, frames: u32, input_alpha: AlphaMode) -> Box<dyn MediaSource> {
     let path = settings.path.clone();
-    let output = render(
-        &RenderJob {
-            name: "test".into(),
-            frames: 0..i64::from(frames),
-            settings,
-        },
-        &mut |n: i64| Ok(ProducedFrame::Cpu(coded_frame(n as u32, input_alpha))),
-        None,
-        &MediaEncoders::builtin(),
-        &CancelToken::new(),
-        &mut |_| {},
-    )
-    .unwrap();
+    let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+    for n in 0..frames {
+        encoder
+            .push_frame_owned(coded_frame(n, input_alpha))
+            .unwrap();
+    }
+    let output = encoder.finish().unwrap();
     assert_eq!(output.files, std::slice::from_ref(&path));
     assert_eq!(output.frames, u64::from(frames));
     MediaFormats::builtin()
@@ -174,6 +167,69 @@ fn prores_422_hq_with_pixel_aspect() {
     check_frames(source.as_mut(), 10);
 }
 
+/// Preferences ▸ Export ▸ Enable Hardware Accelerated Encoding for ProRes:
+/// the media engine (or software where there is none) writes the same
+/// frames.
+#[test]
+fn hardware_prores_writes_the_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = EncodeSettings::new(
+        dir.path().join("engine.mov"),
+        VideoCodec::ProRes(ProResProfile::Hq),
+        W,
+        H,
+        FrameRate::FPS_24,
+    );
+    settings.hardware_prores = true;
+    let mut source = encode(settings, 10, AlphaMode::Opaque);
+    assert_eq!(source.info().video.clone().unwrap().codec, "prores422hq");
+    check_frames(source.as_mut(), 10);
+}
+
+/// Software and hardware ProRes 422 HQ at 1080p (`--ignored --nocapture`).
+#[test]
+#[ignore = "ProRes encoding benchmark"]
+fn prores_hardware_bench() {
+    let (w, h, frames) = (1920u32, 1080u32, 120u32);
+    // The renderer's read-back in the encoder's own format: no conversion.
+    let frame = CpuFrame {
+        width: w,
+        height: h,
+        format: PixelFormat::Rgba16Float,
+        data: (0..w * h * 8).map(|i| (i % 251) as u8 & 0x3b).collect(),
+        alpha: AlphaMode::Opaque,
+        color: ColorInfo::srgb(),
+        pixel_aspect: PixelAspect::SQUARE,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for hardware in [false, true, false, true] {
+        let mut settings = EncodeSettings::new(
+            dir.path().join(format!("bench_{hardware}.mov")),
+            VideoCodec::ProRes(ProResProfile::Hq),
+            w,
+            h,
+            FrameRate::FPS_30,
+        );
+        settings.hardware_prores = hardware;
+        let started = std::time::Instant::now();
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        assert_eq!(
+            encoder.input_format().map(|f| f.0),
+            Some(PixelFormat::Rgba16Float)
+        );
+        for _ in 0..frames {
+            encoder.push_frame(&frame).unwrap();
+        }
+        encoder.finish().unwrap();
+        let took = started.elapsed().as_secs_f64();
+        println!(
+            "ProRes 422 HQ 1080p, hardware {hardware}: {frames} frames {:.0} ms ({:.0} fps)",
+            took * 1000.0,
+            f64::from(frames) / took
+        );
+    }
+}
+
 #[test]
 fn prores_4444_keeps_straight_alpha() {
     let dir = tempfile::tempdir().unwrap();
@@ -216,29 +272,17 @@ fn hevc_with_premultiplied_alpha() {
 }
 
 #[test]
-fn cancel_deletes_the_movie_and_bad_settings_fail_early() {
+fn abort_deletes_the_movie_and_bad_settings_fail_early() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial.mov");
     let settings = EncodeSettings::new(&path, VideoCodec::H264, W, H, FrameRate::FPS_24);
-    let cancel = CancelToken::new();
-    let token = cancel.clone();
-    let result = render(
-        &RenderJob {
-            name: "c".into(),
-            frames: 0..20,
-            settings,
-        },
-        &mut |n: i64| Ok(ProducedFrame::Cpu(coded_frame(n as u32, AlphaMode::Opaque))),
-        None,
-        &MediaEncoders::builtin(),
-        &cancel,
-        &mut |p| {
-            if p.done == 4 {
-                token.cancel();
-            }
-        },
-    );
-    assert!(matches!(result, Err(MediaError::Canceled)));
+    let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+    for n in 0..4 {
+        encoder
+            .push_frame_owned(coded_frame(n, AlphaMode::Opaque))
+            .unwrap();
+    }
+    encoder.abort();
     assert!(!path.exists());
 
     // ProRes cannot go into MP4; H.264 cannot carry alpha.
@@ -260,78 +304,4 @@ fn cancel_deletes_the_movie_and_bad_settings_fail_early() {
     )
     .with_alpha(AlphaMode::Straight);
     assert!(encoders.create(&h264_alpha).is_err());
-}
-
-/// 4K export throughput from GPU frames (render loop → readback → convert →
-/// encode): `cargo test -p bae-media --release --test encode -- --ignored --nocapture`.
-#[test]
-#[ignore = "benchmark: encodes 4K movies"]
-fn export_throughput_4k() {
-    use std::time::Instant;
-
-    let Some(ctx) = common::gpu() else { return };
-    let media = bae_media::MediaGpu::new(ctx);
-    let dir = tempfile::tempdir().unwrap();
-    let (w, h) = (3840_u32, 2160_u32);
-    // One premultiplied half-float frame with partial alpha, uploaded once.
-    let mut data = Vec::with_capacity((w * h * 8) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let a = 0.25 + 0.75 * (x as f32 / w as f32);
-            for v in [0.8 * a, (y as f32 / h as f32) * a, 0.3 * a, a] {
-                data.extend_from_slice(&half::f16::from_f32(v).to_ne_bytes());
-            }
-        }
-    }
-    let cpu = CpuFrame {
-        width: w,
-        height: h,
-        format: PixelFormat::Rgba16Float,
-        data,
-        alpha: AlphaMode::Premultiplied,
-        color: ColorInfo::srgb(),
-        pixel_aspect: PixelAspect::SQUARE,
-    };
-    let frame = media.upload(&cpu, &FrameRequest::new(0)).unwrap();
-    let frames = 30;
-    for (name, codec, alpha) in [
-        ("H.264", VideoCodec::H264, AlphaMode::Opaque),
-        (
-            "ProRes 422 HQ",
-            VideoCodec::ProRes(ProResProfile::Hq),
-            AlphaMode::Opaque,
-        ),
-        (
-            "ProRes 4444 + alpha",
-            VideoCodec::ProRes(ProResProfile::P4444),
-            AlphaMode::Straight,
-        ),
-        (
-            "EXR half + alpha",
-            VideoCodec::Exr(bae_media::ExrCompression::Zip),
-            AlphaMode::Premultiplied,
-        ),
-    ] {
-        let path = match codec {
-            VideoCodec::Exr(_) => dir.path().join("exr/f_####.exr"),
-            _ => dir.path().join("bench.mov"),
-        };
-        let settings = EncodeSettings::new(path, codec, w, h, FrameRate::FPS_30).with_alpha(alpha);
-        let start = Instant::now();
-        render(
-            &RenderJob {
-                name: name.into(),
-                frames: 0..frames,
-                settings,
-            },
-            &mut |_| Ok(ProducedFrame::Gpu(frame.clone())),
-            Some(&media),
-            &MediaEncoders::builtin(),
-            &CancelToken::new(),
-            &mut |_| {},
-        )
-        .unwrap();
-        let fps = frames as f64 / start.elapsed().as_secs_f64();
-        eprintln!("4K export {name}: {fps:.1} fps");
-    }
 }

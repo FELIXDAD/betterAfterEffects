@@ -86,9 +86,6 @@ pub fn segments(layers: &[RenderLayer]) -> Vec<Segment> {
 pub struct Homography(pub DMat3);
 
 impl Homography {
-    /// The identity map.
-    pub const IDENTITY: Homography = Homography(DMat3::IDENTITY);
-
     /// An affine map as a homography.
     pub fn from_affine(a: &DAffine2) -> Self {
         Homography(DMat3::from_cols(

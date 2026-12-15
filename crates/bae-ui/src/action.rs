@@ -157,6 +157,10 @@ pub mod ids {
     pub const UNDO: &str = "edit.undo";
     /// Redo the local author's last undone step (`Stage::redo`).
     pub const REDO: &str = "edit.redo";
+    /// Take back a cancelled dialog's live preview: the local author's last
+    /// step when it is of the group in `{"undo_group": n}`
+    /// (`Stage::revert_group`; commands join it with that parameter).
+    pub const REVERT_PREVIEW: &str = "edit.revert_preview";
     /// Quit the application.
     pub const QUIT: &str = "app.quit";
     /// Show the About window.

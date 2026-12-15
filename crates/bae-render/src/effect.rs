@@ -45,6 +45,32 @@ impl<'a> EffectValues<'a> {
     }
 }
 
+/// A layer of the comp an effect's layer is in, as AE's layer queries see
+/// it ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLayer {
+    /// The `Layer` prim.
+    pub path: PrimPath,
+    /// Comp time of its time 0.
+    pub start_time: Time,
+    /// Its in point (comp time).
+    pub in_point: Time,
+    /// After its last frame (comp time).
+    pub out_point: Time,
+    /// Comp-time seconds per layer-time second.
+    pub time_scale: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Layer pixels to comp pixels at the frame's time.
+    pub world: glam::DMat4,
+    /// Its effects in stack order: the prim and the effect ID.
+    pub effects: Vec<(PrimPath, String)>,
+}
+
 /// Composition projection and lighting for effects with an internal 3D scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectScene {
@@ -196,6 +222,35 @@ pub struct ParameterSample {
     pub values: Vec<(u32, Value)>,
 }
 
+/// What a layer holds, as AE's layer object types tell plug-ins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model or mesh.
+    Model,
+}
+
+impl LayerKind {
+    /// The kind of a layer with `content`.
+    pub fn of(content: &crate::input::LayerContent) -> Self {
+        use crate::input::LayerContent;
+        match content {
+            LayerContent::Custom(c) if c.provider == crate::anim::TEXT_PROVIDER => LayerKind::Text,
+            LayerContent::Custom(c) if c.provider == crate::anim::SHAPE_PROVIDER => {
+                LayerKind::Shape
+            }
+            LayerContent::Model(_) | LayerContent::Mesh(_) => LayerKind::Model,
+            _ => LayerKind::Av,
+        }
+    }
+}
+
 /// Evaluated parameters of one effect instance plus the frame context an
 /// effect needs (the equivalents of AE's `PF_InData`), with typed accessors.
 #[derive(Clone, Copy, Debug)]
@@ -218,10 +273,31 @@ pub struct EffectParams<'a> {
     pub comp_time: Time,
     /// Comp time at the first visible frame of the effect's layer.
     pub layer_in: Time,
+    /// Comp time after its last visible frame (the layer's out point).
+    pub layer_out: Time,
+    /// The effect's layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The effect's layer is 3D.
+    pub layer_3d: bool,
+    /// What the effect's layer holds.
+    pub layer_kind: LayerKind,
+    /// The background colour of the comp the layer is in (straight RGBA).
+    pub comp_background: [f32; 4],
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
+    /// The layers of the comp the effect's layer is in, top first; empty
+    /// unless [`Effect::uses_comp_layers`].
+    pub comp_layers: &'a [SceneLayer],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
+    /// The layer's placement (its pixels to comp pixels) at each
+    /// [`Self::history`] time, for an effect with a scene
+    /// ([`Effect::uses_scene`]); empty otherwise.
+    pub history_worlds: &'a [glam::DMat4],
+    /// Comp times rendered next, in order (export, RAM preview), when the
+    /// effect is in the rendered comp at its time: an effect may start on
+    /// them now ([`crate::graph::CompFrames::next_times`]).
+    pub ahead: &'a [Time],
     /// Comp-time seconds per layer-time second (AE time stretch).
     pub layer_time_scale: f64,
     /// Resolution scale (0.5 at half resolution): pixel-sized parameters such as a
@@ -251,6 +327,9 @@ pub struct EffectParams<'a> {
     pub shutter_angle: f64,
     /// Comp shutter phase in degrees (AE default −90).
     pub shutter_phase: f64,
+    /// The layer is motion blurred: its Motion Blur switch and the comp's
+    /// Enable Motion Blur are both on.
+    pub motion_blur: bool,
     /// Stable per effect instance (hash of the effect prim path): seeds random
     /// generators so noise does not change between frames or renders.
     pub seed: u64,
@@ -274,8 +353,16 @@ impl<'a> EffectParams<'a> {
             time: Time::ZERO,
             comp_time: Time::ZERO,
             layer_in: Time::ZERO,
+            layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
+            layer_kind: LayerKind::Av,
+            comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
+            comp_layers: &[],
             history: &[],
+            history_worlds: &[],
+            ahead: &[],
             layer_time_scale: 1.0,
             scale: 1.0,
             layer_bounds: IRect::EMPTY,
@@ -287,6 +374,7 @@ impl<'a> EffectParams<'a> {
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
+            motion_blur: false,
             seed: h.finish(),
         }
     }
@@ -457,6 +545,12 @@ pub trait Effect: Send + Sync {
 
     /// Requests the composition camera and first light for its internal scene.
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        false
+    }
+
+    /// Reads the comp's layer list ([`EffectParams::comp_layers`]): AE
+    /// plug-ins that look other layers up through AEGP.
+    fn uses_comp_layers(&self) -> bool {
         false
     }
 

@@ -228,9 +228,7 @@ impl OpenOptions {
     }
 }
 
-/// A media file type: probing and opening. Built-in formats and plugins (e.g.
-/// the optional FFmpeg plugin) implement it and register into
-/// `bae_app::Registry<dyn MediaFormat>` (see [`MediaModule`](crate::MediaModule)).
+/// A media file type: probing and opening.
 pub trait MediaFormat: Send + Sync {
     /// Stable id, e.g. `"png"`, `"avfoundation"`.
     fn id(&self) -> &str;
@@ -303,11 +301,6 @@ impl MediaFormats {
         // Stable: equal priorities keep registration order.
         formats.sort_by_key(|format| std::cmp::Reverse(format.priority()));
         MediaFormats { formats }
-    }
-
-    /// A snapshot of the app's format registry (built-ins plus plugins).
-    pub fn from_registry(registry: &bae_app::Registry<dyn MediaFormat>) -> Self {
-        Self::from_formats(registry.snapshot().iter().map(|entry| entry.item().clone()))
     }
 
     /// The formats, highest priority first.

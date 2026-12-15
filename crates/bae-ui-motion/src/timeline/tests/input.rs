@@ -217,7 +217,7 @@ fn marquees_select_layers_from_the_empty_outline_and_keys_in_the_graph() {
         sel(&h),
         sorted(vec![first.clone(), second.clone(), third.clone()])
     );
-    // Keys in the time graph: replace, Shift adds, Cmd/Ctrl toggles.
+    // Keys in the time graph: replace; Shift and Cmd/Ctrl toggle.
     h.session().lock().selected_layers = vec![first.clone()];
     h.session()
         .lock()
@@ -246,4 +246,9 @@ fn marquees_select_layers_from_the_empty_outline_and_keys_in_the_graph() {
     let r = h.drag(&mut tl, a, b, cmd());
     h.apply(&r);
     assert_eq!(keys_sel(&h), vec![keys[1].clone()]);
+    // AE: a Shift-marquee over selected keys deselects them.
+    let (a, b) = around(&tl, &keys[1]);
+    let r = h.drag(&mut tl, a, b, shift);
+    h.apply(&r);
+    assert!(keys_sel(&h).is_empty());
 }

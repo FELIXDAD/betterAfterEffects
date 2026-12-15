@@ -32,6 +32,7 @@ mod engine;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod native;
 mod panel_program;
 mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};
@@ -134,6 +135,12 @@ pub enum ProjectAccess {
 pub struct ScriptSelection {
     pub comp: Option<PrimPath>,
     pub layers: Vec<PrimPath>,
+    /// Layer contents selected in the Timeline (shape items, masks, effects,
+    /// text animators and selectors).
+    pub groups: Vec<PrimPath>,
+    /// Properties selected in the Timeline (`path`, `attr`).
+    pub props: Vec<(PrimPath, String)>,
+    pub keys: Vec<bae_motion::keys::KeyRef>,
     pub time: Time,
 }
 
@@ -142,6 +149,26 @@ pub trait ScriptView: std::fmt::Debug + Send + Sync {
     fn selection(&self) -> ScriptSelection;
     fn time(&self, comp: &PrimPath) -> Time;
     fn set_time(&self, comp: &bae_motion::query::CompInfo, time: Time);
+    /// `comp.openInViewer()`: makes `comp` the active comp, in the viewer
+    /// and the Timeline.
+    fn open_comp(&self, comp: &PrimPath);
+    /// A script changed the selection (`layer.selected`, `prop.selected`,
+    /// `setSelectedAtKey`): the Timeline shows it, as in AE, and the next
+    /// run (a CEP panel's next evalScript) reads it.
+    fn set_selection(&self, selection: ScriptSelection);
+    /// The app's clipboard of layers and layer contents (Edit ▸ Copy):
+    /// `app.executeCommand` copies and pastes through it, as the menu does.
+    fn clipboard(&self) -> ScriptClipboard;
+    fn set_clipboard(&self, clipboard: ScriptClipboard);
+}
+
+/// What Edit ▸ Copy put on the app's clipboard, as scripts paste it.
+#[derive(Clone, Debug, Default)]
+pub enum ScriptClipboard {
+    #[default]
+    Empty,
+    Content(Vec<bae_motion::CopiedContent>),
+    Layers(Vec<bae_motion::CopiedLayer>),
 }
 
 /// Desktop services available to user-run JSX files, including the live queue
@@ -153,6 +180,18 @@ pub trait ScriptApplication: Send + Sync {
         operation: &str,
         args: &serde_json::Value,
     ) -> Result<serde_json::Value, String>;
+
+    /// Draws the layers whose pixels `sampleImage` asked for while a script
+    /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
+    /// and stores them in `samples`: the app's renderer serves them as it
+    /// does for the viewer and the render queue.
+    fn render_samples(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        samples: &Arc<bae_anim::ImageSamples>,
+    ) -> Result<(), String>;
 }
 
 /// An exported function of an installed ES module.
@@ -201,6 +240,12 @@ fn new_state<'a, 'e, 't>(
         access,
         application: None,
         selected: env.selected_layers.clone(),
+        selected_props: Vec::new(),
+        selected_groups: Vec::new(),
+        selected_keys: Vec::new(),
+        selection_changed: false,
+        effect_defs: None,
+        opened: None,
         generation: 0,
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
@@ -316,6 +361,9 @@ pub struct RunScriptParams {
     /// Composition time in seconds. Defaults to its playhead, or zero without a view.
     #[serde(default)]
     pub time: Option<f64>,
+    /// How long the run may take, in seconds (default [`TIME_LIMIT`]).
+    #[serde(default)]
+    pub time_limit: Option<f64>,
 }
 
 /// `script.run`: runs a script as one undo step. The report (log, alerts, the
@@ -384,6 +432,7 @@ impl bae_model::Command for RunScript {
             .map(|v| v.selection())
             .unwrap_or_default();
         let comp = p.active_comp.or(selection.comp.clone());
+        let same_comp = comp == selection.comp;
         let time = if let Some(t) = p.time {
             Time::from_seconds(t)
         } else if comp == selection.comp {
@@ -406,11 +455,17 @@ impl bae_model::Command for RunScript {
             active_comp: comp,
             time,
             view: self.view.as_deref(),
-            time_limit: None,
+            time_limit: p.time_limit.map(std::time::Duration::from_secs_f64),
         };
         let name = p.name.unwrap_or_else(|| "script".to_owned());
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
+        if same_comp {
+            state.selected_props = selection.props;
+            state.selected_groups = selection.groups;
+            state.selected_keys = selection.keys;
+        }
         state.application = self.application.as_deref();
+        state.effect_defs = Some(self.defs.clone());
         state.file = p.file;
         let result = if let Some(session) = &p.session {
             self.sessions.run(&mut state, session, p.source)
@@ -430,6 +485,18 @@ impl bae_model::Command for RunScript {
         match result {
             Ok(v) => state.report.result = v,
             Err(e) => state.report.error = Some(e),
+        }
+        if state.selection_changed
+            && let Some(view) = &self.view
+        {
+            view.set_selection(ScriptSelection {
+                comp: state.opened.clone().or(env.active_comp.clone()),
+                layers: state.selected,
+                props: state.selected_props,
+                groups: state.selected_groups,
+                keys: state.selected_keys,
+                time: env.time,
+            });
         }
         let report = state.report;
         self.console.put(report.clone());

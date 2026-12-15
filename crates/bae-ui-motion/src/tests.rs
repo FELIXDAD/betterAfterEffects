@@ -46,6 +46,11 @@ impl Harness {
     }
 
     fn exec(&mut self, inv: &Invocation) {
+        if inv.id == bae_ui::action::ids::REVERT_PREVIEW {
+            let group = bae_model::take_undo_group(&mut inv.params.clone());
+            self.stage.revert_group(&self.author, group.unwrap());
+            return;
+        }
         let params = if inv.params.is_null() {
             json!({})
         } else {
@@ -491,6 +496,48 @@ fn shortcuts_turn_selection_into_commands() {
         ),
     );
     assert!(!session.lock().reveal.contains_key(&shape));
+    // U, then Shift+T: Opacity joins the animated properties; again leaves.
+    h.run(
+        "attr.set_animated",
+        json!({"path": shape, "attr": "transform:scale", "animated": true, "time": 0}),
+    );
+    let reveal = |h: &mut Harness, tl: &mut TimelinePanel, what: &str, add: bool| {
+        h.action(
+            tl,
+            Invocation::with_params(
+                crate::actions::ids::REVEAL,
+                json!({"what": what, "add": add}),
+            ),
+        );
+    };
+    let shown = |session: &SharedSession| -> Vec<String> {
+        match session.lock().reveal.get(&shape) {
+            Some(crate::session::Reveal::Props(list)) => {
+                list.iter().map(|(_, a)| a.clone()).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    reveal(&mut h, &mut tl, "animation", false);
+    assert_eq!(
+        session.lock().reveal.get(&shape),
+        Some(&crate::session::Reveal::Animated)
+    );
+    let animated = ["transform:position", "transform:scale"]
+        .map(String::from)
+        .to_vec();
+    reveal(&mut h, &mut tl, "transform:opacity", true);
+    assert_eq!(
+        shown(&session),
+        [&animated[..], &["transform:opacity".to_owned()]].concat()
+    );
+    reveal(&mut h, &mut tl, "transform:opacity", true);
+    assert_eq!(shown(&session), animated);
+    // SS: only the selected properties.
+    session.lock().selected_props = vec![(shape.clone(), "transform:rotation".to_owned())];
+    reveal(&mut h, &mut tl, "transform:scale", false);
+    reveal(&mut h, &mut tl, "transform:scale", false);
+    assert_eq!(shown(&session), ["transform:rotation"]);
 }
 
 #[test]
@@ -896,8 +943,11 @@ fn motion_menu_tree() -> bae_ui::MenuTree {
     b.add_module(bae_ui::UiModule)
         .add_module(crate::MotionUiModule);
     let mut app = b.build();
-    let tree =
-        bae_ui::menu::build_menus(&app.registry::<bae_ui::MenuItemSpec>().snapshot(), "motion");
+    let tree = bae_ui::menu::build_menus_localized(
+        &app.registry::<bae_ui::MenuItemSpec>().snapshot(),
+        "motion",
+        &|t| t.to_owned(),
+    );
     assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
     tree
 }
@@ -2388,6 +2438,8 @@ fn camera_and_light_settings_dialogs() {
         };
         assert!(!l.is_new());
         assert_eq!(l.values.intensity, 80.0);
+        // Without Preview: OK runs the change.
+        l.preview = false;
         l.values.intensity = 120.0;
     }
     let r = h.answer_dialog(egui::Key::Enter);
@@ -2413,12 +2465,75 @@ fn camera_and_light_settings_dialogs() {
             panic!("Camera Settings is not open");
         };
         assert!(!c.is_new());
+        // Without Preview: OK runs the change (camera_settings_preview_live).
+        c.preview = false;
         c.values.zoom = 1000.0;
     }
     let r = h.answer_dialog(egui::Key::Enter);
     assert_eq!(r.invocations[0].id, "camera.set_settings");
     h.apply(r);
     assert_eq!(value(&h, &cam, "camera:zoom"), Some(Value::Float(1000.0)));
+}
+
+/// Camera Settings with Preview (on when it opens, AE): the project shows a
+/// changed value at once; Cancel takes it back with nothing to redo; OK keeps
+/// what the preview applied as the dialog's one undo step.
+#[test]
+fn camera_settings_preview_live() {
+    use crate::dialogs::Dialog;
+    let mut h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    let r = h.new_comp_requests(&mut viewer);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let comp = h.session().lock().active_comp.clone().expect("opened");
+    let new = Invocation::with_params(crate::actions::ids::NEW_LAYER, json!({"kind": "camera"}));
+    h.action(&mut viewer, new);
+    let r = h.answer_dialog(egui::Key::Enter);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let cam = query::comp_layers(&h.stage, &comp)[0].clone();
+    let zoom = |h: &Harness| query::static_value(&h.stage.prim(&cam).unwrap(), "camera:zoom");
+    let before = zoom(&h);
+    let undo_label = h.stage.undo_label(&h.author).map(str::to_owned);
+    let settings = || Invocation::new(crate::actions::ids::LAYER_SETTINGS);
+    let set_zoom = |h: &Harness, z: f64| {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(Dialog::CameraSettings(c)) = d.open.as_mut() else {
+            panic!("Camera Settings is not open");
+        };
+        assert!(c.preview, "Preview is on");
+        c.values.zoom = z;
+    };
+    h.session().lock().selected_layers = vec![cam.clone()];
+    h.action(&mut viewer, settings());
+    set_zoom(&h, 1000.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert_eq!(zoom(&h), Some(Value::Float(1000.0)), "previewed");
+    set_zoom(&h, 1200.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert_eq!(zoom(&h), Some(Value::Float(1200.0)));
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(zoom(&h), before, "Cancel takes the preview back");
+    assert!(!h.stage.can_redo(&h.author));
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo_label);
+    // OK after a preview: nothing more to run; one step to undo.
+    h.action(&mut viewer, settings());
+    set_zoom(&h, 900.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    set_zoom(&h, 950.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert_eq!(zoom(&h), Some(Value::Float(950.0)));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(zoom(&h), before, "one undo step");
 }
 
 #[test]
@@ -3590,7 +3705,8 @@ fn layer_copy_cut_and_paste() {
     assert_eq!(layers.len(), 3);
     let pasted = layers[0].clone();
     assert_eq!(layers[1], shape);
-    assert_eq!(query::display_name_of(&h.stage, &pasted), "Solid 2");
+    // AE 26.2: still named after its solid, the copy keeps "Solid 1".
+    assert_eq!(query::display_name_of(&h.stage, &pasted), "Solid 1");
     assert_eq!(h.session().lock().selected_layers, vec![pasted.clone()]);
     h.stage.undo(&h.author).unwrap();
     assert_eq!(
@@ -3697,6 +3813,22 @@ fn keyframes_of_several_properties_copy_and_paste_as_ae() {
     run(&mut h, &mut tl, ids::PASTE);
     assert_eq!(times(&h, &solid, "transform:opacity"), [3.0, 4.0]);
     assert_eq!(times(&h, &solid_fx, "param:0001"), [3.5]);
+    let mut selected: Vec<(String, f64)> = session
+        .lock()
+        .selected_keys
+        .iter()
+        .map(|k| (k.attr.clone(), k.time.as_seconds()))
+        .collect();
+    selected.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        selected,
+        [
+            ("param:0001".to_owned(), 3.5),
+            ("transform:opacity".to_owned(), 3.0),
+            ("transform:opacity".to_owned(), 4.0)
+        ],
+        "the pasted keyframes are selected"
+    );
     h.stage.undo(&h.author).unwrap();
     assert!(
         times(&h, &solid, "transform:opacity").is_empty(),
@@ -3834,6 +3966,7 @@ fn gpu_preview_keeps_blurred_solids_in_their_box() {
                 _ => bae_render::Resolution::Quarter,
             },
             purpose: bae_render::RenderPurpose::Preview,
+            depth: crate::project::render_depth(&h.stage),
             ..bae_render::RenderRequest::full()
         };
         let frame = preview.renderer().render_frame(&rc, &request).unwrap();
@@ -4155,6 +4288,26 @@ fn transform_value_dialogs_set_every_selected_layer() {
     // Orientation is for 3D layers only.
     h.action(&mut viewer, open("orientation"));
     assert!(!h.dialogs().is_open());
+    // Preview (on): the layers show a typed value at once; Cancel takes it
+    // back with nothing to redo.
+    h.apply(r);
+    let opacity =
+        |h: &Harness| query::static_value(&h.stage.prim(&solid).unwrap(), "transform:opacity");
+    let before = opacity(&h);
+    h.action(&mut viewer, open("opacity"));
+    let first = h.dialog_frame(Vec::new());
+    assert!(
+        first.invocations.is_empty(),
+        "the opening values show nothing new"
+    );
+    h.dialog_frame(vec![egui::Event::Text("40".into())]);
+    let r = h.dialog_frame(vec![key(egui::Key::Tab)]);
+    h.apply(r);
+    assert_eq!(opacity(&h), Some(Value::Float(40.0)), "previewed");
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(opacity(&h), before, "Cancel takes the preview back");
+    assert!(!h.stage.can_redo(&h.author));
 }
 
 /// Layer ▸ Mask: New Mask fills the layer, Mask Feather… and Inverted change
@@ -4447,6 +4600,99 @@ fn shift_continues_the_last_stroke_and_command_sizes_the_brush() {
     assert!(r.is_empty(), "{r:?}");
     let d = tools.lock().options.paint.diameter;
     assert!((d - 60.0).abs() < 1.0, "{d}");
+}
+
+/// AE: Ctrl/Cmd+Shift-drag paints with the Eraser in Last Stroke Only
+/// mode; Alt/Option makes the Brush an eyedropper (no stroke); with the
+/// Clone Stamp, Alt/Option+Shift-drag moves the clone source.
+#[test]
+fn paint_tool_modifiers_erase_sample_and_move_the_clone_source() {
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let tools = h
+        .resources
+        .get::<crate::tools::SharedTools>()
+        .unwrap()
+        .clone();
+    tools.lock().set(crate::tools::Tool::Brush);
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    let mut panel = crate::layer_panel::LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
+        let mut r = PanelRequests::default();
+        for (i, p) in [from, from, to, to].into_iter().enumerate() {
+            let mut evs = Vec::new();
+            pointer(
+                &mut evs,
+                p,
+                match i {
+                    1 => Some(true),
+                    3 => Some(false),
+                    _ => None,
+                },
+            );
+            r.invocations
+                .extend(h.frame_mods("layer", panel, evs, m).invocations);
+        }
+        r
+    };
+    let both = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    let r = drag(&mut h, &mut panel, at(10.0, 10.0), at(60.0, 10.0), both);
+    let stroke = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "paint.add_stroke")
+        .unwrap_or_else(|| panic!("{:?}", r.invocations));
+    assert_eq!(stroke.params["tool"], "eraser");
+    assert_eq!(stroke.params["erase"], "last_stroke");
+    // Alt/Option-click: the eyedropper, nothing painted.
+    let r = drag(
+        &mut h,
+        &mut panel,
+        at(30.0, 30.0),
+        at(30.0, 30.0),
+        egui::Modifiers::ALT,
+    );
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    // Clone Stamp: Alt/Option+Shift-drag 40 points right moves the source.
+    tools.lock().set(crate::tools::Tool::CloneStamp);
+    tools.lock().options.paint.clone_offset = [5.0, 5.0];
+    let alt_shift = egui::Modifiers::ALT | egui::Modifiers::SHIFT;
+    let r = drag(
+        &mut h,
+        &mut panel,
+        at(100.0, 50.0),
+        at(140.0, 50.0),
+        alt_shift,
+    );
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let o = tools.lock().options.paint.clone_offset;
+    assert!(
+        (o[0] + 35.0).abs() < 1.0 && (o[1] - 5.0).abs() < 1.0,
+        "{o:?}"
+    );
+}
+
+/// AE: Alt/Option-click on a Clone Preset button pastes the selected
+/// preset's settings into it; the selection stays.
+#[test]
+fn alt_click_on_a_clone_preset_pastes_the_selected_one() {
+    let mut p = crate::tools::PaintOptions {
+        clone_offset: [10.0, 20.0],
+        ..Default::default()
+    };
+    p.copy_clone_preset_to(3);
+    assert_eq!(p.clone_preset, 0);
+    p.clone_offset = [1.0, 1.0];
+    p.choose_clone_preset(3);
+    assert_eq!(p.clone_offset, [10.0, 20.0]);
 }
 
 /// The Paint panel's Clone presets recall their Clone Options.
@@ -6483,4 +6729,106 @@ fn r_reveals_every_rotation_of_3d_layers_and_cameras() {
         shown(&h, &camera, "transform:anchor_point"),
         ["transform:point_of_interest"]
     );
+}
+
+/// AE 26.2: keyframes copied from several layers paste onto the selected
+/// layers pairwise, both in selection order; the earliest key lands at the
+/// current time and the others keep their offsets.
+#[test]
+fn keyframes_of_several_layers_paste_pairwise() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, a, b) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let solid = |h: &mut Harness| {
+        PrimPath::new(
+            h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (t1, t2) = (solid(&mut h), solid(&mut h));
+    let pos = |v: f64| json!({"type": "vec3", "value": [v, v, 0.0]});
+    let mut keys = Vec::new();
+    for (layer, times) in [(&a, [1.0, 2.0]), (&b, [1.5, 2.5])] {
+        for t in times {
+            let time = Time::from_seconds(t);
+            h.run(
+                "attr.set_animated",
+                json!({"path": layer, "attr": "transform:position", "animated": true, "time": time}),
+            );
+            h.run(
+                "attr.set_at",
+                json!({"path": layer, "attr": "transform:position", "time": time, "value": pos(t * 100.0)}),
+            );
+            keys.push(bae_motion::KeyRef::new(
+                layer.clone(),
+                "transform:position",
+                time,
+            ));
+        }
+    }
+    let times = |h: &Harness, l: &PrimPath| -> Vec<f64> {
+        query::attr_spec(&h.stage, l, "transform:position")
+            .map(|s| s.keyframes.keys().map(|t| t.as_seconds()).collect())
+            .unwrap_or_default()
+    };
+    let mut tl = TimelinePanel::default();
+    let session = h.session();
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![a.clone(), b.clone()];
+        s.selected_keys = keys;
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::COPY));
+    h.apply(r);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![t2.clone(), t1.clone()];
+        s.selected_keys.clear();
+        s.set_time(&info, Time::from_seconds(5.0));
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(r);
+    assert_eq!(times(&h, &t2), [5.0, 6.0], "the first copied layer's keys");
+    assert_eq!(times(&h, &t1), [5.5, 6.5]);
+    // One target: only the first copied layer's keys.
+    let t3 = solid(&mut h);
+    session.lock().selected_layers = vec![t3.clone()];
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(r);
+    assert_eq!(times(&h, &t3), [5.0, 6.0]);
+}
+
+/// AE: Shift-click the Preview panel's Next / Previous Frame steps 10 frames.
+#[test]
+fn shift_click_on_the_preview_frame_buttons_steps_ten_frames() {
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let mut preview = crate::PreviewPanel::default();
+    h.frame("preview", &mut preview, Vec::new());
+    let click = |h: &Harness, preview: &mut crate::PreviewPanel, at: Pos2, mods| {
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: mods,
+        };
+        h.frame_mods("preview", preview, vec![Event::PointerMoved(at)], mods);
+        h.frame_mods("preview", preview, vec![button(true)], mods);
+        h.frame_mods("preview", preview, vec![button(false)], mods);
+    };
+    let frame = |h: &Harness| {
+        info.frame_rate
+            .time_to_frame(h.session().lock().time(&comp))
+    };
+    let (prev, next) = (Pos2::new(52.0 + 24.0, 9.0), Pos2::new(52.0 + 72.0, 9.0));
+    click(&h, &mut preview, next, egui::Modifiers::SHIFT);
+    assert_eq!(frame(&h), 10);
+    click(&h, &mut preview, next, egui::Modifiers::NONE);
+    assert_eq!(frame(&h), 11);
+    click(&h, &mut preview, prev, egui::Modifiers::SHIFT);
+    assert_eq!(frame(&h), 1);
 }

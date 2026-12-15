@@ -5,7 +5,9 @@
 // texel (0, 0) sits at its `*_origin`.
 //
 // Addressing (`clamp_mode`): 0 = transparent outside `src_rect` (AE default),
-// 1 = clamp to `src_rect` (AE "Repeat Edge Pixels").
+// 1 = clamp to `src_rect` (AE "Repeat Edge Pixels"), 2 = the average of the
+// samples inside `src_rect` only (Fast Box Blur's "Repeat Edge Pixels"; box
+// passes only).
 //
 // Linear light (`load_gamma`, `store_gamma`; 1 = off): the first step raises
 // the straight colour of what it reads to `load_gamma`, the last step writes
@@ -35,8 +37,8 @@ struct Params {
     store_gamma: f32,
     // conv_line: normalised weights by offset, symmetric and zero padded:
     // weights[WPAD + d] for d in -WPAD..=WPAD (0 where |d| > radius).
-    // `weights` is read as a flat f32 table of 60 entries.
-    weights: array<vec4<f32>, 15>,
+    // `weights` is read as a flat f32 table of 100 entries.
+    weights: array<vec4<f32>, 25>,
 }
 
 // Premultiplied colour with its straight colour raised to `g` (sign kept).
@@ -63,8 +65,39 @@ fn load_src(p: vec2<i32>) -> vec4<f32> {
     return texel(q - u.src_origin);
 }
 
+// Along-axis coordinate of `p` and the source's extent on that axis.
+fn along(p: vec2<i32>) -> vec3<i32> {
+    if (u.axis == 0u) {
+        return vec3<i32>(p.x, u.src_rect.x, u.src_rect.z);
+    }
+    return vec3<i32>(p.y, u.src_rect.y, u.src_rect.w);
+}
+
+// `clamp_mode` 2: the weight of the conv_line taps of output `p` that fall
+// inside the source (1 away from its edges).
+fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
+    let a = along(p);
+    if (a.x - r >= a.y && a.x + r < a.z) {
+        return 1.0;
+    }
+    // Outputs past the source's end (never stored) keep a non-zero weight.
+    var w = 1e-6;
+    for (var d = -r; d <= r; d = d + 1) {
+        if (a.x + d >= a.y && a.x + d < a.z) {
+            w = w + line_weights[WPAD + d];
+        }
+    }
+    return w;
+}
+
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
-    textureStore(dst, p - u.dst_origin, regamma(c, u.store_gamma));
+    // In linear light AE stops the kernel's negative lobe at black (ringing
+    // next to hard edges stays 0 in 32 bpc, AE 26.2).
+    var v = c;
+    if (u.store_gamma != 1.0) {
+        v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
+    }
+    textureStore(dst, p - u.dst_origin, regamma(v, u.store_gamma));
 }
 
 fn axis_step() -> vec2<i32> {
@@ -83,12 +116,12 @@ fn axis_step() -> vec2<i32> {
 const OUT: i32 = 4;
 const TA: i32 = 128; // 32 invocations × OUT
 const TC: i32 = 4;
-const MAX_TAPS: i32 = 24;
-const LINE: i32 = 176; // TA + 2 * MAX_TAPS
-const WPAD: i32 = 28;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
+const MAX_TAPS: i32 = 44;
+const LINE: i32 = 216; // TA + 2 * MAX_TAPS
+const WPAD: i32 = 48;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
 
-var<workgroup> line_cache: array<vec4<f32>, 704>; // TC * LINE
-var<workgroup> line_weights: array<f32, 60>;      // 2 * WPAD + 1, rounded up
+var<workgroup> line_cache: array<vec4<f32>, 864>; // TC * LINE
+var<workgroup> line_weights: array<f32, 100>;     // 2 * WPAD + 1, rounded up
 
 @compute @workgroup_size(32, 4, 1)
 fn conv_line(
@@ -116,7 +149,7 @@ fn conv_line(
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
     let li = lc * 32 + la;
-    if (li < 60) {
+    if (li < 100) {
         line_weights[li] = u.weights[li / 4][li % 4];
     }
     workgroupBarrier();
@@ -140,6 +173,12 @@ fn conv_line(
     let end = u.dst_rect.zw;
     if (any(p >= end)) {
         return;
+    }
+    if (u.clamp_mode == 2u) {
+        acc0 = acc0 / inside_weight(p, r);
+        acc1 = acc1 / inside_weight(p + step, r);
+        acc2 = acc2 / inside_weight(p + step * 2, r);
+        acc3 = acc3 / inside_weight(p + step * 3, r);
     }
     store_dst(p, acc0);
     if (any(p + step >= end)) {
@@ -274,7 +313,15 @@ fn box_line(@builtin(global_invocation_id) id: vec3<u32>) {
         if (u.frac > 0.0) {
             v = v + (load_src(p - step * (r + 1)) + load_src(p + step * (r + 1))) * u.frac;
         }
-        store_dst(p, v * norm);
+        if (u.clamp_mode == 2u) {
+            // Only the window's samples inside the source count.
+            let e = along(p);
+            let n = f32(max(0, min(e.x + r, e.z - 1) - max(e.x - r, e.y) + 1));
+            let ends = f32(e.x - r - 1 >= e.y) + f32(e.x + r + 1 < e.z);
+            store_dst(p, v / max(n + ends * u.frac, 1e-6));
+        } else {
+            store_dst(p, v * norm);
+        }
         sum = sum + load_src(p + step * (r + 1)) - load_src(p - step * r);
         p = p + step;
     }

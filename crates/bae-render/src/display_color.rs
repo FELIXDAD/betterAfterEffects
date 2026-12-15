@@ -51,18 +51,8 @@ fn source(snippet: &GpuSnippet) -> String {
         "\n@group(1) @binding(0) var<uniform> dc_params: {};\n",
         snippet.params_type()
     ));
-    let mut names = Vec::new();
-    for (i, t) in snippet.textures.iter().enumerate() {
-        let ty = match t.dimension {
-            LutDimension::D2 => "texture_2d<f32>",
-            LutDimension::D3 => "texture_3d<f32>",
-        };
-        s.push_str(&format!(
-            "@group(1) @binding({}) var dc_lut{i}: {ty};\n",
-            i + 1
-        ));
-        names.push(format!("dc_lut{i}"));
-    }
+    let (luts, names) = lut_declarations(snippet, 1, 1);
+    s.push_str(&luts);
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     s.push_str(&format!(
         "fn display_color(c: vec4<f32>) -> vec4<f32> {{ return {}; }}\n",
@@ -86,21 +76,7 @@ fn compile(
         },
         count: None,
     }];
-    for (i, t) in snippet.textures.iter().enumerate() {
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: i as u32 + 1,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: match t.dimension {
-                    LutDimension::D2 => wgpu::TextureViewDimension::D2,
-                    LutDimension::D3 => wgpu::TextureViewDimension::D3,
-                },
-                multisampled: false,
-            },
-            count: None,
-        });
-    }
+    entries.extend(lut_layout_entries(snippet, 1));
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("bae-render.display-color"),
         entries: &entries,
@@ -182,44 +158,7 @@ impl DisplayColorPipelines {
             contents: &snippet.params_bytes(),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let views: Vec<wgpu::TextureView> = snippet
-            .textures
-            .iter()
-            .map(|t| {
-                let (dimension, view_dimension) = match t.dimension {
-                    LutDimension::D2 => {
-                        (wgpu::TextureDimension::D2, wgpu::TextureViewDimension::D2)
-                    }
-                    LutDimension::D3 => {
-                        (wgpu::TextureDimension::D3, wgpu::TextureViewDimension::D3)
-                    }
-                };
-                device
-                    .create_texture_with_data(
-                        queue,
-                        &wgpu::TextureDescriptor {
-                            label: Some("bae-render.display-color.lut"),
-                            size: wgpu::Extent3d {
-                                width: t.width,
-                                height: t.height,
-                                depth_or_array_layers: t.depth,
-                            },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension,
-                            format: wgpu::TextureFormat::Rgba32Float,
-                            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                            view_formats: &[],
-                        },
-                        wgpu::util::TextureDataOrder::LayerMajor,
-                        &t.bytes(),
-                    )
-                    .create_view(&wgpu::TextureViewDescriptor {
-                        dimension: Some(view_dimension),
-                        ..Default::default()
-                    })
-            })
-            .collect();
+        let views = lut_views(device, queue, &snippet);
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
             resource: uniform.as_entire_binding(),
@@ -240,6 +179,98 @@ impl DisplayColorPipelines {
             group,
         })
     }
+}
+
+/// The LUT textures of `snippet`, uploaded (bound after its uniform, in
+/// order).
+pub(crate) fn lut_views(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    snippet: &GpuSnippet,
+) -> Vec<wgpu::TextureView> {
+    snippet
+        .textures
+        .iter()
+        .map(|t| {
+            let (dimension, view_dimension) = match t.dimension {
+                LutDimension::D2 => (wgpu::TextureDimension::D2, wgpu::TextureViewDimension::D2),
+                LutDimension::D3 => (wgpu::TextureDimension::D3, wgpu::TextureViewDimension::D3),
+            };
+            device
+                .create_texture_with_data(
+                    queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some("bae-render.color-lut"),
+                        size: wgpu::Extent3d {
+                            width: t.width,
+                            height: t.height,
+                            depth_or_array_layers: t.depth,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension,
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    &t.bytes(),
+                )
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(view_dimension),
+                    ..Default::default()
+                })
+        })
+        .collect()
+}
+
+/// The LUT bindings of `snippet` from `first` on (fragment stage).
+pub(crate) fn lut_layout_entries(
+    snippet: &GpuSnippet,
+    first: u32,
+) -> Vec<wgpu::BindGroupLayoutEntry> {
+    snippet
+        .textures
+        .iter()
+        .enumerate()
+        .map(|(i, t)| wgpu::BindGroupLayoutEntry {
+            binding: first + i as u32,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: match t.dimension {
+                    LutDimension::D2 => wgpu::TextureViewDimension::D2,
+                    LutDimension::D3 => wgpu::TextureViewDimension::D3,
+                },
+                multisampled: false,
+            },
+            count: None,
+        })
+        .collect()
+}
+
+/// WGSL declarations of `snippet`'s LUTs (`{prefix}_lut{i}`) from binding
+/// `first` on in `group`, and their names.
+pub(crate) fn lut_declarations(
+    snippet: &GpuSnippet,
+    group: u32,
+    first: u32,
+) -> (String, Vec<String>) {
+    let mut s = String::new();
+    let mut names = Vec::new();
+    for (i, t) in snippet.textures.iter().enumerate() {
+        let ty = match t.dimension {
+            LutDimension::D2 => "texture_2d<f32>",
+            LutDimension::D3 => "texture_3d<f32>",
+        };
+        let name = format!("{}_lut{i}", snippet.prefix);
+        s.push_str(&format!(
+            "@group({group}) @binding({}) var {name}: {ty};\n",
+            first + i as u32
+        ));
+        names.push(name);
+    }
+    (s, names)
 }
 
 /// The display transforms the warm-up compiles: the working spaces of the

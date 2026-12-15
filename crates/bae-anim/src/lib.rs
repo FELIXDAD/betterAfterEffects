@@ -36,7 +36,7 @@ pub mod time;
 mod transform;
 
 pub use bae_model::{Stage, Time, Value};
-pub use bounds::{SourceBounds, SourceRect, set_source_bounds};
+pub use bounds::{SourceBounds, SourceRect, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
 pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;
@@ -49,6 +49,8 @@ pub use evaluated::{
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};
+#[doc(hidden)]
+pub use expr::{expression_compiles, set_compiled_expressions};
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};

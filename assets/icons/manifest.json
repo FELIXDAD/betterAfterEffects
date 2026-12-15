@@ -159,6 +159,7 @@
     "LineCapProjecting": "bae/LineCapProjecting.svg",
     "LineJoinMiter": "bae/LineJoinMiter.svg",
     "LineJoinRound": "bae/LineJoinRound.svg",
-    "LineJoinBevel": "bae/LineJoinBevel.svg"
+    "LineJoinBevel": "bae/LineJoinBevel.svg",
+    "EffectPoint": "spectrum/workflow/Crosshairs.svg"
   }
 }

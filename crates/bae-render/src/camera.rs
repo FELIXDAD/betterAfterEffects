@@ -29,23 +29,6 @@ use glam::{DMat3, DMat4, DVec2, DVec3, DVec4};
 /// lens). AE's near plane is undocumented; it is very close (AE-CMP-402).
 pub const NEAR: f64 = 1.0;
 
-/// Film width of AE's lens presets (35 mm film, measured horizontally).
-pub const PRESET_FILM_SIZE: f64 = 36.0;
-
-/// AE's lens presets (Camera Settings > Preset): name and focal length in mm on
-/// 36 mm film. The default preset (and the default comp camera) is `50mm`.
-pub const PRESETS: [(&str, f64); 9] = [
-    ("15mm", 15.0),
-    ("20mm", 20.0),
-    ("24mm", 24.0),
-    ("28mm", 28.0),
-    ("35mm", 35.0),
-    ("50mm", 50.0),
-    ("80mm", 80.0),
-    ("135mm", 135.0),
-    ("200mm", 200.0),
-];
-
 /// A camera at one time: placement and lens.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -284,56 +267,6 @@ impl Camera {
     }
 }
 
-/// The default camera zoom of a comp `width` pixels wide: `W · 50 / 36`
-/// (e.g. 2666.67 for 1920, AE-CMP-403).
-pub fn default_zoom(width: u32) -> f64 {
-    zoom_from_focal_length(50.0, PRESET_FILM_SIZE, f64::from(width))
-}
-
-/// How the film size is measured (Camera Settings > Measure Film Size).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FilmMeasure {
-    /// Across the comp width (AE's default).
-    #[default]
-    Horizontal,
-    /// Across the comp height.
-    Vertical,
-    /// Across the comp diagonal.
-    Diagonal,
-}
-
-impl FilmMeasure {
-    /// The comp dimension in pixels the film size spans (AE-CMP-418).
-    pub fn dimension(self, width: f64, height: f64) -> f64 {
-        match self {
-            FilmMeasure::Horizontal => width,
-            FilmMeasure::Vertical => height,
-            FilmMeasure::Diagonal => width.hypot(height),
-        }
-    }
-}
-
-/// Zoom in pixels of a lens: `focal_length · dim / film_size` (focal length and
-/// film size in the same unit, `dim` from [`FilmMeasure::dimension`]).
-pub fn zoom_from_focal_length(focal_length: f64, film_size: f64, dim: f64) -> f64 {
-    focal_length * dim / film_size
-}
-
-/// Focal length (in the film size's unit) of a zoom in pixels.
-pub fn focal_length_from_zoom(zoom: f64, film_size: f64, dim: f64) -> f64 {
-    zoom * film_size / dim
-}
-
-/// Angle of view in degrees across `dim` pixels: `2·atan(dim / (2·zoom))`.
-pub fn angle_of_view(zoom: f64, dim: f64) -> f64 {
-    2.0 * (dim / (2.0 * zoom)).atan().to_degrees()
-}
-
-/// Zoom in pixels for an angle of view in degrees across `dim` pixels.
-pub fn zoom_from_angle_of_view(degrees: f64, dim: f64) -> f64 {
-    dim / (2.0 * (degrees.to_radians() / 2.0).tan())
-}
-
 /// The aim rotation of a two-node camera or light (AE-ANI-022): turns local +z
 /// towards `direction` without roll (yaw about y, then pitch about x), so the
 /// camera's up stays towards −y. Identity for a zero direction; straight up or
@@ -411,38 +344,6 @@ mod tests {
         // Round trip.
         let q = cam.unproject(p, 2.0 * cam.zoom, SIZE);
         assert!((q - DVec3::new(1960.0, 540.0, cam.zoom)).length() < 1e-9);
-    }
-
-    #[test]
-    fn lens_presets_match_ae() {
-        // AE-CMP-418 preset table at 1920×1080 (zoom, horizontal / vertical /
-        // diagonal angle of view).
-        let rows = [
-            (15.0, 800.00, 100.39, 68.04, 108.02),
-            (50.0, 2666.67, 39.60, 22.90, 44.89),
-            (200.0, 10666.67, 10.29, 5.80, 11.79),
-        ];
-        for (focal, zoom, h, v, d) in rows {
-            let z = zoom_from_focal_length(focal, PRESET_FILM_SIZE, 1920.0);
-            close(z, zoom, 0.005);
-            close(angle_of_view(z, 1920.0), h, 0.005);
-            close(angle_of_view(z, 1080.0), v, 0.005);
-            close(
-                angle_of_view(z, FilmMeasure::Diagonal.dimension(1920.0, 1080.0)),
-                d,
-                0.005,
-            );
-            close(
-                zoom_from_angle_of_view(angle_of_view(z, 1920.0), 1920.0),
-                z,
-                1e-6,
-            );
-            close(
-                focal_length_from_zoom(z, PRESET_FILM_SIZE, 1920.0),
-                focal,
-                1e-9,
-            );
-        }
     }
 
     #[test]

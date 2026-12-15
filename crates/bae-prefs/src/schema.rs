@@ -428,11 +428,6 @@ pub fn find(key: &str) -> Option<&'static Pref> {
     all().iter().copied().find(|p| p.key == key)
 }
 
-/// The page with `id`.
-pub fn page(id: &str) -> Option<&'static Page> {
-    PAGES.iter().find(|p| p.id == id)
-}
-
 #[cfg(test)]
 mod unsupported_tests {
     use super::*;

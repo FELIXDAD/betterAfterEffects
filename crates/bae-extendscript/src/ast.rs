@@ -24,6 +24,10 @@ pub type Name = Arc<str>;
 pub struct Script {
     pub body: Vec<Stmt>,
     pub directives: Vec<Directive>,
+    /// The `.jsx` text (its functions' `toString`); none for JSXBIN.
+    pub source: Option<Arc<str>>,
+    /// BAE's own host code: its lookups also reach the host library.
+    pub host: bool,
 }
 
 /// A preprocessor directive: `#name argument` or `//@name argument`.
@@ -45,6 +49,8 @@ pub struct Function {
     pub body: Vec<Stmt>,
     /// The line of the `function` keyword.
     pub line: u32,
+    /// Where the function's text is in the script's `source` (bytes).
+    pub text: Option<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -175,6 +181,12 @@ pub enum Expr {
     Array(Vec<Option<Expr>>),
     /// Keys are property names as strings (numbers in their canonical form).
     Object(Vec<(JsStr, Expr)>),
+    /// A getter or setter as an object literal's property value (only in
+    /// BAE's own host code: AE has no such syntax).
+    Accessor {
+        setter: bool,
+        function: Arc<Function>,
+    },
     RegExp {
         pattern: JsStr,
         flags: String,

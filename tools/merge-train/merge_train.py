@@ -357,6 +357,11 @@ def send(leader_or_addr, subject, body, msg_type="status", priority=None, on=Non
     if not mutate("send %s%s: %s" % (addr, " on " + on if on else "", subject)):
         return
     rc, out, err = sh(cmd, check=False)
+    if rc != 0 and msg_type != "status" and "sender_not_assignee" in (err or out):
+        # Orca only lets a Dispatch's own worker send escalations; the train is not one,
+        # so the pause notice went nowhere for a day (12-14). Resend it as status.
+        cmd[cmd.index("--type") + 1] = "status"
+        rc, out, err = sh(cmd, check=False)
     if rc != 0:
         log("orca send to %s failed: %s" % (addr, (err or out).strip()[:300]), "orca")
 
@@ -1012,6 +1017,25 @@ def rerun_dev_cancelled(st, sha, latest):
         log("dev %s: %s was cancelled; reran job %d" % (sha[:7], name, r["id"]))
 
 
+def newest_finished_full(sha, red, latest):
+    """The newest dev commit after `red` whose full checks all finished green, or None.
+
+    Busy days push to dev faster than a full run takes, so the newest commit's run is
+    often cancelled by the next push; a pause would then never lift. Walk back from
+    `sha` to the first commit whose full checks all completed (not cancelled): green
+    lifts the pause, red keeps it."""
+    full = CFG["checks"]["full"]
+    commits = [sha] + git("rev-list", "--max-count=30", "%s..%s~1" % (red, sha)).split()
+    for i, c in enumerate(commits):
+        runs = latest if i == 0 else check_runs(c)
+        done = [runs[n] for n in full if n in runs and runs[n]["status"] == "completed"
+                and runs[n]["conclusion"] != "cancelled"]
+        if len(done) < len(full):
+            continue
+        return c if all(r["conclusion"] == "success" for r in done) else None
+    return None
+
+
 def auto_resume_if_green(st, sha, latest):
     """Lift a pause the train put on itself for a red dev commit once the newest dev
     commit's full checks are all green. Manual pauses are left alone."""
@@ -1019,10 +1043,10 @@ def auto_resume_if_green(st, sha, latest):
     if not red:
         return False
     full = CFG["checks"]["full"]
-    if not all(n in latest and latest[n]["status"] == "completed"
-               and latest[n]["conclusion"] == "success" for n in full):
+    green = newest_finished_full(sha, red, latest)
+    if not green:
         return False
-    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (sha[:7], red[:7])
+    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (green[:7], red[:7])
     log(line)
     if not mutate("auto-resume the queue and notify %s" % LEADERS.get("pause_notify")):
         return True
@@ -1364,7 +1388,14 @@ def build_board(st, old_body):
     L = [BOARD_MARKER, "# %s" % CFG["board"]["title"], "",
          "更新于 %s（每 10 分钟自动改写，数据来自 GitHub 和 orca）· %s `%s` CI %s"
          % (dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"), CFG["base"], dev_sha, dev_icon),
-         "", "只改下面“交接快照”一节；其他部分会被脚本覆盖。", ""]
+         ""]
+
+    # the leader's plain-language summary comes first; the generated detail is folded
+    snap = "\n（领导每一轮在这里写：各部分做到哪了、谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
+    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
+        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
+    L += ["## 进度总览", "", HANDOFF_START + snap + HANDOFF_END, "",
+          "<details><summary>技术明细（合并队列、各 Agent、PR，脚本每 10 分钟自动改写）</summary>", ""]
 
     # merge queue
     L += ["## 合并队列", ""]
@@ -1431,11 +1462,7 @@ def build_board(st, old_body):
                 p["number"], cell(p["title"], 50), p["headRefName"], "Draft" if p["isDraft"] else "Ready",
                 ci_summary(p), blocked_reason(p)))
 
-    # handoff snapshot, preserved verbatim
-    snap = "\n（领导每一轮在这里写：谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
-    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
-        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
-    L += ["", "## 交接快照", "", HANDOFF_START + snap + HANDOFF_END, ""]
+    L += ["", "</details>", ""]
     return "\n".join(L)
 
 

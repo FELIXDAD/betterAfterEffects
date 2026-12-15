@@ -79,7 +79,8 @@ fn flatten(m: &DMat4) -> DAffine2 {
 /// The orbiting two-node camera at time `t` (seconds).
 fn camera(t: f64) -> Camera {
     // The 1080p dolly; at 4K only the lens zooms in (the same framing).
-    let base = bae_render::camera::default_zoom(1920);
+    // AE's default 50 mm lens on 36 mm film.
+    let base = 1920.0 * 50.0 / 36.0;
     let zoom = base * f64::from(size().0) / 1920.0;
     let a = t * 1.5;
     let poi = DVec3::new(960.0, 540.0, 600.0);

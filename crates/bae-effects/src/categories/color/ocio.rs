@@ -269,7 +269,7 @@ pub(crate) fn entries() -> Vec<Builtin> {
                     2
                 };
                 b = b
-                    .checkbox(inv, "Invert Transform", "逆向变换", false)
+                    .checkbox(inv, "Inverse transform", "逆向变换", false)
                     .checkbox(inv + 1, " ", " ", false);
                 inv + 2
             }
@@ -284,17 +284,17 @@ pub(crate) fn entries() -> Vec<Builtin> {
                         b = b
                             .popup(2, "Look", "Look", 1, &looks)
                             .popup(3, "Output Color Space", "输出色彩空间：", 1, &spaces)
-                            .checkbox(4, "Invert Transform", "逆向变换", false)
+                            .checkbox(4, "Inverse transform", "逆向变换", false)
                     }
                     _ => {
                         b = b
                             .popup(2, "Display Device", "显示设备", 1, &displays)
                             .popup(3, "View Transform", "视图变换", 1, &views)
-                            .checkbox(4, "Invert Transform", "逆向变换", false)
+                            .checkbox(4, "Inverse transform", "逆向变换", false)
                     }
                 }
                 let reset = if op == Operation::Space { 3 } else { 5 };
-                b = b.checkbox(reset, "Reset Controls", "重置控制", false);
+                b = b.checkbox(reset, "Reset Control", "重置控制", false);
                 reset + 1
             }
         };

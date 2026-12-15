@@ -46,7 +46,11 @@ impl<'a> Params<'a> {
         origin: [f64; 2],
         size: [f64; 2],
     ) -> Option<[f64; 2]> {
-        let authored = self.p.point(param.id);
+        let authored = match self.sampled.iter().find(|(id, _)| *id == param.id) {
+            Some((_, Value::Vec2(xy))) => Some(*xy),
+            Some((_, Value::Vec3([x, y, _]))) => Some([*x, *y]),
+            _ => self.p.point(param.id),
+        };
         let space = param.flags.point_default_space();
         if let Some(xy) = authored {
             return Some(xy.map(|v| v * self.p.scale));

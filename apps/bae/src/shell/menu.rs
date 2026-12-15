@@ -40,6 +40,8 @@ const CONTRIBUTED: &str = "bae.menu:";
 const RECENT: &str = "bae.recent:";
 /// The File submenu that lists the recent projects.
 const OPEN_RECENT: &str = "Open Recent";
+const RECENT_PRESET: &str = "bae.recent-preset:";
+const RECENT_PRESETS: &str = "Recent Animation Presets";
 
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
@@ -112,10 +114,11 @@ pub fn key_press_for_ui(
 /// after AE's panels in Window) and the Agent workspace (sorted among AE's
 /// workspaces in Window ▸ Workspace).
 /// File ▸ Collaborate: action ids and English titles (the shell runs them).
-pub const COLLAB_ACTIONS: [(&str, &str); 3] = [
+pub const COLLAB_ACTIONS: [(&str, &str); 4] = [
     (crate::collab::ids::SHARE, "Share Project to Folder..."),
     (crate::collab::ids::JOIN, "Join Shared Project..."),
     (crate::collab::ids::STOP, "Stop Sharing"),
+    (crate::collab::ids::OFFLINE, "Work Offline"),
 ];
 
 pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
@@ -147,10 +150,33 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             collab(COLLAB_ACTIONS[1].1, COLLAB_ACTIONS[1].0, 0, 2),
         ),
         (
+            "shell.file.collaborate.offline",
+            collab(COLLAB_ACTIONS[3].1, COLLAB_ACTIONS[3].0, 1, 3)
+                .enabled_when(sharing)
+                .checked_when(|cx| {
+                    cx.resources
+                        .get::<crate::collab::SharedSync>()
+                        .is_some_and(|s| s.is_offline())
+                }),
+        ),
+        (
             "shell.file.collaborate.stop",
-            collab(COLLAB_ACTIONS[2].1, COLLAB_ACTIONS[2].0, 1, 3).enabled_when(sharing),
+            collab(COLLAB_ACTIONS[2].1, COLLAB_ACTIONS[2].0, 1, 4).enabled_when(sharing),
         ),
         ("shell.window.history", panel("history", "History", 1)),
+        (
+            "shell.window.version_history",
+            panel("version_history", "Version History", 5),
+        ),
+        (
+            "shell.file.save_version",
+            MenuItemSpec::new(
+                &["File"],
+                "Save Version...",
+                bae_ui_collab::ids::SAVE_VERSION,
+            )
+            .at(vec![MenuPos::new(1, 13)]),
+        ),
         (
             "shell.window.collaborators",
             panel("collaborators", "Collaborators", 4),
@@ -238,6 +264,8 @@ pub struct AppMenu {
     assign: Option<Submenu>,
     /// File ▸ Open Recent and the projects it lists.
     recent: Option<(Submenu, Vec<std::path::PathBuf>)>,
+    /// Animation ▸ Recent Animation Presets and the list generation it shows.
+    recent_presets: Option<(Submenu, Option<u64>)>,
     assign_slots: Vec<(String, &'static str, Chord)>,
     /// Action ids modules handle (`bae_ui::menu::handled_actions`).
     actions: HashSet<String>,
@@ -308,6 +336,7 @@ impl AppMenu {
             reset,
             assign: special.assign,
             recent: special.recent.map(|sub| (sub, Vec::new())),
+            recent_presets: special.recent_presets.map(|sub| (sub, None)),
             assign_slots,
             actions,
             generation: 0,
@@ -358,6 +387,12 @@ impl AppMenu {
         if menu_id.starts_with(RECENT) {
             return recent_invocation(&self.recent.as_ref()?.1, menu_id);
         }
+        if let Some(index) = menu_id.strip_prefix(RECENT_PRESET) {
+            return Some(Invocation::with_params(
+                bae_ui_motion::effects::LAST_PRESET,
+                serde_json::json!({ "index": index.parse::<usize>().ok()? }),
+            ));
+        }
         let id = menu_id.strip_prefix(CONTRIBUTED)?;
         self.contributed.get(id).map(|c| c.spec.invocation())
     }
@@ -382,6 +417,30 @@ impl AppMenu {
         }
         sub.set_enabled(!paths.is_empty());
         *shown = paths;
+    }
+
+    /// Animation ▸ Recent Animation Presets lists the presets applied last
+    /// (newest first, greyed when none), refilled when the list changed.
+    pub fn sync_recent_presets(&mut self, resources: &bae_app::Resources) {
+        let (Some(recent), Some((sub, shown))) = (
+            resources.get::<Arc<bae_ui_motion::RecentPresets>>(),
+            &mut self.recent_presets,
+        ) else {
+            return;
+        };
+        let generation = recent.generation();
+        if *shown == Some(generation) {
+            return;
+        }
+        *shown = Some(generation);
+        while sub.remove_at(0).is_some() {}
+        let names = recent.names();
+        for (i, name) in names.iter().enumerate() {
+            let item =
+                MenuItem::with_id(format!("{RECENT_PRESET}{i}"), native_text(name), true, None);
+            let _ = sub.append(&item);
+        }
+        sub.set_enabled(!names.is_empty());
     }
 
     /// The shortcut shown on a contributed item (its native key equivalent).
@@ -661,6 +720,7 @@ fn recent_invocation(paths: &[std::path::PathBuf], menu_id: &str) -> Option<Invo
 struct Special {
     assign: Option<Submenu>,
     recent: Option<Submenu>,
+    recent_presets: Option<Submenu>,
 }
 
 fn append_entries(
@@ -722,6 +782,9 @@ fn append_entries(
                 if title == OPEN_RECENT {
                     // Its items are the recent projects (AppMenu::set_recent).
                     special.recent = Some(sub.clone());
+                } else if title == RECENT_PRESETS {
+                    // AppMenu::sync_recent_presets fills it.
+                    special.recent_presets = Some(sub.clone());
                 } else {
                     append_entries(&sub, entries, items, special)?;
                 }
@@ -923,7 +986,11 @@ mod tests {
     /// The menu bar the app's modules register, as `AppMenu::new` gets it.
     fn app_menu_tree() -> MenuTree {
         let mut app = crate::app_builder().build();
-        let tree = bae_ui::menu::build_menus(&app.registry::<MenuItemSpec>().snapshot(), "motion");
+        let tree = bae_ui::menu::build_menus_localized(
+            &app.registry::<MenuItemSpec>().snapshot(),
+            "motion",
+            &|t| t.to_owned(),
+        );
         assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
         tree
     }
@@ -1032,13 +1099,14 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 5..],
+            window[window.len() - 6..],
             [
                 "---",
                 "History",
                 "Agent Activity",
                 "Proposals",
-                "Collaborators"
+                "Collaborators",
+                "Version History"
             ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {

@@ -125,15 +125,7 @@ pub enum Node {
     Effects,
 }
 
-impl Node {
-    /// The item, if this is one.
-    pub fn item(&self) -> Option<&Item> {
-        match self {
-            Node::Item(it) => Some(it),
-            _ => None,
-        }
-    }
-}
+impl Node {}
 
 /// One AE default-shortcut command (`shortcuts.json`).
 #[derive(Clone, Copy, Debug)]

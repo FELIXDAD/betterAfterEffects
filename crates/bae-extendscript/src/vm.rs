@@ -13,9 +13,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use crate::ast::{BinaryOp, UnaryOp};
+use crate::compile::PropCache;
 use crate::compile::{Code, Op, Reg, Slot};
 use crate::heap::*;
 use crate::number::{number_to_string, string_to_number};
+use crate::regexp::{Captures, Failed, Flags, Regex, Regexps};
 
 /// A native function: `this`, the arguments, whether called with `new`.
 pub type NativeFn = fn(&mut Vm, &NativeCall) -> Result<Value, Value>;
@@ -86,6 +88,19 @@ pub struct Realm {
     pub boolean_proto: Obj,
     pub error_protos: [Obj; 9],
     pub eval: Obj,
+    pub regexp_proto: Obj,
+    pub regexp_ctor: Obj,
+    pub date_proto: Obj,
+    /// `Object.prototype.toSource` (classes with their own write
+    /// themselves in `uneval`).
+    pub object_to_source: Obj,
+    /// `$`, whose `fileName`, `line`, `stack` … are read as they are now.
+    pub dollar: Obj,
+    pub unit_value_ctor: Obj,
+    pub unit_value_proto: Obj,
+    /// `Function.prototype.call`: a call through it to a script function
+    /// runs that function directly.
+    pub function_call: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -100,14 +115,53 @@ pub struct Names {
     pub file_name: Atom,
     pub to_string: Atom,
     pub value_of: Atom,
+    pub to_json: Atom,
     pub arguments: Atom,
     pub number: Atom,
+    pub last_index: Atom,
+    pub proto: Atom,
+    pub count: Atom,
+    pub class: Atom,
+    pub arity: Atom,
+    pub reflect: Atom,
+    /// The operator method names, as [`OPERATORS`].
+    pub operators: [Atom; OPERATORS.len()],
+}
+
+/// Operators a class can define as methods (`V.prototype["+"]`).
+pub const OPERATORS: [&str; 16] = [
+    "+", "-", "*", "/", "%", "^", "<<", ">>", ">>>", "&", "|", "==", "===", "<", "<=", "~",
+];
+
+/// A call's arguments: values, or registers of the caller.
+#[derive(Clone, Copy)]
+enum Args<'a> {
+    Values(&'a [Value]),
+    Stack { start: usize, len: usize },
+}
+
+impl Args<'_> {
+    fn len(self) -> usize {
+        match self {
+            Args::Values(v) => v.len(),
+            Args::Stack { len, .. } => len,
+        }
+    }
+
+    /// Argument `i` (undefined past the end).
+    fn get(self, stack: &[Value], i: usize) -> Value {
+        match self {
+            Args::Values(v) => v.get(i).cloned().unwrap_or(Value::Undefined),
+            Args::Stack { start, len } if i < len => stack[start + i].clone(),
+            Args::Stack { .. } => Value::Undefined,
+        }
+    }
 }
 
 struct Frame {
     code: Rc<Code>,
-    pc: usize,
-    base: usize,
+    pc: u32,
+    base: u32,
     this: Value,
     scope: Option<Obj>,
     callee: Option<Obj>,
@@ -116,9 +170,24 @@ struct Frame {
     variables: Obj,
     construct: bool,
     /// Where the caller wants the result (absolute register).
-    dst: Option<usize>,
+    dst: Option<u32>,
     /// Returning from this frame returns to Rust.
     entry: bool,
+}
+
+/// A property read in the interpreter loop.
+enum Read {
+    Value(Value),
+    /// A script getter, called in the loop.
+    Call(Obj),
+}
+
+/// What a property lookup found.
+enum Lookup {
+    Value(Value),
+    /// An accessor: its getter (undefined when it has none).
+    Getter(Value),
+    Missing,
 }
 
 /// How deep native functions may call back into scripts.
@@ -131,11 +200,46 @@ pub struct Vm {
     pub atoms: Atoms,
     pub realm: Realm,
     pub names: Names,
+    /// Registers of the frames, up to `top`. Slots above it are dead (never
+    /// read before a frame writes them); they keep their length so calls do
+    /// not resize the vector.
     stack: Vec<Value>,
+    top: usize,
+    /// Argument vectors of finished native calls, reused.
+    arg_pool: Vec<Vec<Value>>,
     frames: Vec<Frame>,
     /// The top frame's program counter (`Frame::pc` holds it for the
     /// frames below).
     pc: usize,
+    /// libregexp's runtime, made at the first regular expression.
+    regexps: Option<Regexps>,
+    /// The last successful match (`RegExp.$1`, `RegExp.lastMatch` …).
+    pub last_match: Option<(Str, Captures)>,
+    /// `$.locale` (`localize` picks texts by it).
+    pub locale: String,
+    /// Watched properties whose handler is running.
+    watching: Vec<(Obj, Key)>,
+    /// Some object has an accessor property (host code made one): writes
+    /// look for setters.
+    accessors: bool,
+    /// What only host code sees ([`crate::builtins::HostLib`]).
+    pub host_lib: crate::builtins::HostLib,
+    /// The embedder's state, for its host functions.
+    pub host: Option<Box<dyn std::any::Any>>,
+    /// What `$.write` and `$.writeln` wrote (the host shows and empties
+    /// it).
+    pub output: String,
+    /// `$.engineName` (`#targetengine`).
+    pub engine_name: String,
+    /// `$.os`.
+    pub os: String,
+    /// `$.setenv` values (this engine's; the process environment is
+    /// never changed).
+    pub env: std::collections::HashMap<String, String>,
+    /// When `$.hiresTimer` was last read.
+    pub timer: Instant,
+    /// `$.includePath` directories (`#includepath`).
+    pub include_path: Vec<std::path::PathBuf>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -145,6 +249,16 @@ pub struct Vm {
     pub file: Rc<str>,
     /// The line of the last throw (for values that are not errors).
     pub throw_line: u32,
+}
+
+/// Source text or JSXBIN (`eval("@JSXBIN@…")` runs it, as in AE) as a
+/// syntax tree.
+fn read_source(text: &str) -> Result<crate::ast::Script, String> {
+    if crate::jsxbin::is_jsxbin(text) {
+        crate::jsxbin::read(text)
+    } else {
+        crate::parser::parse(text).map_err(|e| e.message)
+    }
 }
 
 pub(crate) fn str_value(s: &str) -> Value {
@@ -165,8 +279,16 @@ impl Vm {
             file_name: atoms.intern_str("fileName"),
             to_string: atoms.intern_str("toString"),
             value_of: atoms.intern_str("valueOf"),
+            to_json: atoms.intern_str("toJSON"),
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
+            last_index: atoms.intern_str("lastIndex"),
+            proto: atoms.intern_str("__proto__"),
+            count: atoms.intern_str("__count__"),
+            class: atoms.intern_str("__class__"),
+            arity: atoms.intern_str("arity"),
+            reflect: atoms.intern_str("reflect"),
+            operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
         let object_proto = heap.alloc(Object::new(None, Class::Object, Kind::Ordinary));
@@ -184,6 +306,8 @@ impl Vm {
         let number_proto = proto(Class::Number, Kind::Number(0.0));
         let boolean_proto = proto(Class::Boolean, Kind::Boolean(false));
         let global = proto(Class::Global, Kind::Ordinary);
+        let regexp_proto = proto(Class::Object, Kind::Ordinary);
+        let date_proto = proto(Class::Date, Kind::Date(f64::NAN));
         let base_error = proto(Class::Error, Kind::Ordinary);
         let mut error_protos = [base_error; 9];
         for p in error_protos.iter_mut().skip(1) {
@@ -199,6 +323,14 @@ impl Vm {
             boolean_proto,
             error_protos,
             eval: global,
+            regexp_proto,
+            regexp_ctor: global,
+            date_proto,
+            object_to_source: global,
+            function_call: global,
+            dollar: global,
+            unit_value_ctor: global,
+            unit_value_proto: global,
         };
         let mut vm = Vm {
             heap,
@@ -206,12 +338,31 @@ impl Vm {
             realm,
             names,
             stack: Vec::new(),
+            top: 0,
+            arg_pool: Vec::new(),
             frames: Vec::new(),
             reentry: 0,
             interrupt: Arc::new(AtomicBool::new(false)),
             deadline: None,
             ticks: 0,
             pc: 0,
+            regexps: None,
+            last_match: None,
+            locale: "en_US".into(),
+            watching: Vec::new(),
+            accessors: false,
+            host_lib: Default::default(),
+            host: None,
+            output: String::new(),
+            engine_name: "main".into(),
+            os: if cfg!(windows) {
+                "Windows/64".into()
+            } else {
+                "Macintosh OS/64".into()
+            },
+            env: std::collections::HashMap::new(),
+            timer: Instant::now(),
+            include_path: Vec::new(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -347,11 +498,38 @@ impl Vm {
         }
     }
 
-    /// The line the innermost script frame is at.
+    /// `$.stack`: the calls from the script down, one per line: the script
+    /// as `[file]`, functions as `name()`.
+    pub fn stack_text(&self) -> String {
+        let mut out = String::new();
+        for f in &self.frames {
+            if f.code.is_script {
+                out.push_str(&format!("[{}]\n", self.file));
+            } else {
+                let name = f
+                    .code
+                    .name
+                    .map_or_else(|| "anonymous".into(), |a| self.atoms.name(a).to_rust());
+                out.push_str(&format!("{name}()\n"));
+            }
+        }
+        out
+    }
+
+    /// The line the innermost script frame is at. Frames of BAE's host
+    /// code are passed over: an error it throws is at the script's line, as
+    /// in AE.
     pub fn current_line(&self) -> u32 {
+        let top = self.frames.len().saturating_sub(1);
         self.frames
-            .last()
-            .map_or(0, |f| f.code.line_at(self.pc.saturating_sub(1)))
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, f)| !f.code.host)
+            .map_or(0, |(i, f)| {
+                let pc = if i == top { self.pc } else { f.pc as usize };
+                f.code.line_at(pc.saturating_sub(1))
+            })
     }
 
     // ------------------------------------------------------------ conversions
@@ -364,14 +542,30 @@ impl Vm {
             Value::Number(_) => "number",
             Value::String(_) => "string",
             Value::Object(o) => match self.heap.get(*o).kind {
-                Kind::Closure { .. } | Kind::Native { .. } => "function",
+                Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_) => "function",
                 _ => "object",
             },
         }
     }
 
     pub fn is_callable(&self, v: &Value) -> bool {
-        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. }))
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_)))
+    }
+
+    /// What `JSON.stringify` writes in place of the object `v`: the result
+    /// of its `toJSON` method; `None` when it has none.
+    pub fn to_json_value(&mut self, v: &Value) -> Result<Option<Value>, Value> {
+        let Value::Object(o) = v else {
+            return Ok(None);
+        };
+        if self.is_callable(v) {
+            return Ok(None);
+        }
+        let f = self.get(*o, Key::Atom(self.names.to_json))?;
+        if !self.is_callable(&f) {
+            return Ok(None);
+        }
+        self.call(&f, v.clone(), Vec::new()).map(Some)
     }
 
     pub fn to_boolean(&self, v: &Value) -> bool {
@@ -382,6 +576,11 @@ impl Vm {
             Value::String(s) => !s.units.is_empty(),
             Value::Object(_) => true,
         }
+    }
+
+    /// Dates convert with the string hint where no hint is given (`+`, `==`).
+    fn is_date(&self, v: &Value) -> bool {
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Date(_)))
     }
 
     /// ToPrimitive; `string_hint` prefers toString (else valueOf first).
@@ -501,14 +700,292 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        if let Key::Index(i) = key
+            && let Kind::Indexed(at) = &self.heap.get(o).kind
+        {
+            let at = at.clone();
+            return self.call(&at, Value::Undefined, vec![Value::Number(f64::from(i))]);
+        }
+        if let Key::Atom(a) = key {
+            if o == self.realm.regexp_ctor
+                && let Some(v) = crate::builtins::regexp_static(self, a)
+            {
+                return Ok(v);
+            }
+            if o == self.realm.dollar
+                && let Some(v) = crate::builtins::dollar_property(self, a)
+            {
+                return Ok(v);
+            }
+        }
+        match self.lookup(o, key) {
+            Lookup::Value(v) => Ok(v),
+            Lookup::Getter(Value::Undefined) => Ok(Value::Undefined),
+            Lookup::Getter(f) => self.call(&f, Value::Object(o), Vec::new()),
+            Lookup::Missing => self.extra_property(o, key),
+        }
+    }
+
+    /// `v.key` for the interpreter loop, through its inline cache: the
+    /// value, or a script getter to call in the loop.
+    fn read_prop(
+        &mut self,
+        cache: &std::cell::Cell<crate::compile::PropCache>,
+        v: &Value,
+        key: Key,
+    ) -> Result<Read, Value> {
+        let Value::Object(obj) = *v else {
+            return self.get_value(v, key).map(Read::Value);
+        };
+        if obj == self.realm.regexp_ctor || obj == self.realm.dollar {
+            return self.get(obj, key).map(Read::Value);
+        }
+        Ok(match self.lookup_cached(cache, obj, key) {
+            Lookup::Getter(Value::Object(f))
+                if matches!(self.heap.get(f).kind, Kind::Closure { .. }) =>
+            {
+                Read::Call(f)
+            }
+            Lookup::Getter(Value::Undefined) => Read::Value(Value::Undefined),
+            Lookup::Getter(f) => Read::Value(self.call(&f, v.clone(), Vec::new())?),
+            Lookup::Value(r) => Read::Value(r),
+            Lookup::Missing => Read::Value(self.extra_property(obj, key)?),
+        })
+    }
+
+    /// [`Vm::lookup`] of an inherited property found where the cache says,
+    /// while no prototype changed shape and the object has no own one.
+    fn lookup_cached(
+        &self,
+        cache: &std::cell::Cell<crate::compile::PropCache>,
+        obj: Obj,
+        key: Key,
+    ) -> Lookup {
+        let c = cache.get();
+        let object = self.heap.get(obj);
+        let ordinary = !matches!(
+            object.kind,
+            Kind::Array { .. } | Kind::String(_) | Kind::Arguments { .. }
+        );
+        if ordinary {
+            if c.proto == PropCache::OWN {
+                if let Some(p) = object.props.at_ref(c.slot as usize, key) {
+                    return self.found(p);
+                }
+            } else if object.proto.map(|p| p.0) == Some(c.proto)
+                && c.epoch == crate::heap::shape_epoch()
+                && object.props.get(key).is_none()
+                && let Some(p) = self
+                    .heap
+                    .get(Obj(c.holder))
+                    .props
+                    .at_ref(c.slot as usize, key)
+            {
+                return self.found(p);
+            }
+        }
+        let (found, holder) = self.lookup_at(obj, key);
+        if ordinary && let Some((h, slot)) = holder {
+            cache.set(match object.proto {
+                _ if h == obj => PropCache {
+                    epoch: 0,
+                    proto: PropCache::OWN,
+                    holder: 0,
+                    slot: slot as u32,
+                },
+                Some(proto) => PropCache {
+                    epoch: crate::heap::shape_epoch(),
+                    proto: proto.0,
+                    holder: h.0,
+                    slot: slot as u32,
+                },
+                None => unreachable!("an inherited property has a prototype"),
+            });
+        }
+        found
+    }
+
+    /// What a property found holds.
+    fn found(&self, p: &Prop) -> Lookup {
+        if p.flags & ACCESSOR == 0 {
+            return Lookup::Value(p.value.clone());
+        }
+        let Value::Object(pair) = &p.value else {
+            unreachable!()
+        };
+        let Kind::Accessor { get, .. } = &self.heap.get(*pair).kind else {
+            unreachable!()
+        };
+        Lookup::Getter(get.clone())
+    }
+
+    /// What `o[key]` names along the prototype chain, looked up once per
+    /// object.
+    fn lookup(&self, o: Obj, key: Key) -> Lookup {
+        self.lookup_at(o, key).0
+    }
+
+    /// [`Vm::lookup`], with the ordinary object and slot that hold it.
+    fn lookup_at(&self, o: Obj, key: Key) -> (Lookup, Option<(Obj, usize)>) {
         let mut cur = Some(o);
         while let Some(c) = cur {
-            if let Some(v) = self.get_own(c, key) {
-                return Ok(v);
+            let object = self.heap.get(c);
+            let exotic = matches!(
+                object.kind,
+                Kind::Array { .. } | Kind::String(_) | Kind::Arguments { .. }
+            );
+            if exotic {
+                if let Some(v) = self.get_own(c, key) {
+                    if object.has_accessors
+                        && let Some((getter, _)) = self.accessor(c, key)
+                    {
+                        return (Lookup::Getter(getter), None);
+                    }
+                    return (Lookup::Value(v), None);
+                }
+            } else if let Some(i) = object.props.find(key) {
+                let p = object.props.at_ref(i, key).expect("found");
+                return (self.found(p), Some((c, i)));
+            }
+            cur = object.proto;
+        }
+        (Lookup::Missing, None)
+    }
+
+    /// The getter and setter of an [`ACCESSOR`] property of `o`.
+    pub fn own_accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        self.accessor(o, key)
+    }
+
+    fn accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        let p = self.heap.get(o).props.get(key)?;
+        if p.flags & ACCESSOR == 0 {
+            return None;
+        }
+        let Value::Object(pair) = &p.value else {
+            unreachable!()
+        };
+        let Kind::Accessor { get, set } = &self.heap.get(*pair).kind else {
+            unreachable!()
+        };
+        Some((get.clone(), set.clone()))
+    }
+
+    /// Makes `o[key]` an accessor (keeping the other half when it already
+    /// is one and that half is not given).
+    pub fn define_accessor(
+        &mut self,
+        o: Obj,
+        key: Key,
+        get: Option<Value>,
+        set: Option<Value>,
+        flags: u8,
+    ) {
+        let (old_get, old_set) = self
+            .accessor(o, key)
+            .unwrap_or((Value::Undefined, Value::Undefined));
+        let pair = self.heap.alloc(Object::new(
+            None,
+            Class::Object,
+            Kind::Accessor {
+                get: get.unwrap_or(old_get),
+                set: set.unwrap_or(old_set),
+            },
+        ));
+        let object = self.heap.get_mut(o);
+        object.has_accessors = true;
+        object.props.remove(key);
+        object.props.set(key, Value::Object(pair), flags | ACCESSOR);
+        self.accessors = true;
+    }
+
+    /// The setter of an accessor `key` on `o` or its prototypes.
+    fn setter(&self, o: Obj, key: Key) -> Option<Value> {
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let object = self.heap.get(c);
+            if object.has_accessors
+                && let Some((_, set)) = self.accessor(c, key)
+            {
+                return Some(set);
+            }
+            if object.props.get(key).is_some() {
+                return None;
+            }
+            cur = object.proto;
+        }
+        None
+    }
+
+    /// The host library's member `name` of `v` or its prototypes.
+    fn hidden_member(&self, v: &Value, name: Atom) -> Value {
+        let mut cur = match v {
+            Value::Object(o) => Some(*o),
+            Value::String(_) => Some(self.realm.string_proto),
+            Value::Number(_) => Some(self.realm.number_proto),
+            Value::Bool(_) => Some(self.realm.boolean_proto),
+            _ => None,
+        };
+        while let Some(c) = cur {
+            if let Some(m) = self.host_lib.members.get(&(c, name)) {
+                return m.clone();
             }
             cur = self.heap.get(c).proto;
         }
-        Ok(Value::Undefined)
+        Value::Undefined
+    }
+
+    /// The Mozilla properties every object has (`__proto__`, `__count__`,
+    /// `__class__`, `reflect`, a function's `arity`), read when nothing
+    /// along the prototype chain has the name.
+    fn extra_property(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        let Key::Atom(a) = key else {
+            return Ok(Value::Undefined);
+        };
+        let names = &self.names;
+        Ok(if a == names.proto {
+            match self.heap.get(o).proto {
+                Some(p) => Value::Object(p),
+                None => Value::Null,
+            }
+        } else if a == names.count {
+            let own = self.enumerable_own_keys(o).len();
+            Value::Number(own as f64)
+        } else if a == names.class {
+            str_value(self.heap.get(o).class.name())
+        } else if a == names.arity && self.is_callable(&Value::Object(o)) {
+            let length = Key::Atom(self.names.length);
+            return self.get(o, length);
+        } else if a == names.reflect {
+            return crate::builtins::reflection(self, o);
+        } else {
+            Value::Undefined
+        })
+    }
+
+    /// The enumerable own keys of `o`.
+    pub fn enumerable_own_keys(&self, o: Obj) -> Vec<Value> {
+        let object = self.heap.get(o);
+        let mut out = Vec::new();
+        match &object.kind {
+            Kind::Array { elems, .. } => {
+                for (i, e) in elems.iter().enumerate() {
+                    if !matches!(e, Value::Hole) {
+                        out.push(self.key_value(Key::Index(i as u32)));
+                    }
+                }
+            }
+            Kind::String(s) => {
+                out.extend((0..s.units.len()).map(|i| self.key_value(Key::Index(i as u32))));
+            }
+            _ => {}
+        }
+        for (k, p) in object.props.iter() {
+            if p.flags & DONT_ENUM == 0 {
+                out.push(self.key_value(k));
+            }
+        }
+        out
     }
 
     /// An own property (array elements, string characters and `length`
@@ -596,6 +1073,57 @@ impl Vm {
 
     /// `o[key] = v`.
     pub fn put(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
+        if key == Key::Atom(self.names.proto) {
+            return self.set_proto(o, v);
+        }
+        if self.accessors
+            && let Some(set) = self.setter(o, key)
+        {
+            if !matches!(set, Value::Undefined) {
+                self.call(&set, Value::Object(o), vec![v])?;
+            }
+            return Ok(());
+        }
+        if let Some(watchers) = &self.heap.get(o).watchers
+            && let Some((_, handler)) = watchers.iter().find(|(k, _)| *k == key)
+            && !self.watching.contains(&(o, key))
+        {
+            // The handler's result is what gets stored; assignments it
+            // makes to the same property are not watched again.
+            let handler = handler.clone();
+            let old = self.get(o, key)?;
+            let id = self.key_value(key);
+            self.watching.push((o, key));
+            let r = self.call(&handler, Value::Object(o), vec![id, old, v]);
+            self.watching.pop();
+            return self.put_plain(o, key, r?);
+        }
+        self.put_plain(o, key, v)
+    }
+
+    /// `o.__proto__ = v` (an object or null; never a cycle).
+    fn set_proto(&mut self, o: Obj, v: Value) -> Result<(), Value> {
+        let proto = match v {
+            Value::Object(p) => Some(p),
+            Value::Null => None,
+            _ => return Ok(()),
+        };
+        let mut cur = proto;
+        while let Some(c) = cur {
+            if c == o {
+                return self.throw(ErrorKind::Type, "cyclic __proto__ value");
+            }
+            cur = self.heap.get(c).proto;
+        }
+        if let Some(p) = proto {
+            self.heap.get_mut(p).props.watched = true;
+        }
+        crate::heap::new_shape_epoch();
+        self.heap.get_mut(o).proto = proto;
+        Ok(())
+    }
+
+    fn put_plain(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         let length = self.names.length;
         let object = self.heap.get_mut(o);
         match (&mut object.kind, key) {
@@ -798,8 +1326,8 @@ impl Vm {
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             return Ok(Value::Number(x + y));
         }
-        let pa = self.to_primitive(a, false)?;
-        let pb = self.to_primitive(b, false)?;
+        let pa = self.to_primitive(a, self.is_date(a))?;
+        let pb = self.to_primitive(b, self.is_date(b))?;
         if matches!(pa, Value::String(_)) || matches!(pb, Value::String(_)) {
             let sa = self.to_str(&pa)?;
             let sb = self.to_str(&pb)?;
@@ -839,11 +1367,11 @@ impl Vm {
                 self.loose_equals(a, &n)?
             }
             (Object(_), Number(_) | String(_)) => {
-                let p = self.to_primitive(a, false)?;
+                let p = self.to_primitive(a, self.is_date(a))?;
                 self.loose_equals(&p, b)?
             }
             (Number(_) | String(_), Object(_)) => {
-                let p = self.to_primitive(b, false)?;
+                let p = self.to_primitive(b, self.is_date(b))?;
                 self.loose_equals(a, &p)?
             }
             _ => self.strict_equals(a, b),
@@ -885,8 +1413,59 @@ impl Vm {
         Ok(false)
     }
 
+    /// An operator method of either operand (ExtendScript's operator
+    /// overloading): the left one's with `(right, false)`, else the right
+    /// one's with `(left, true)`; `>` and `>=` swap into `<` and `<=`, `!=`
+    /// and `!==` negate `==` and `===`.
+    fn overloaded(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Option<Value>, Value> {
+        use BinaryOp::*;
+        let (i, a, b, negate) = match op {
+            Add => (0, a, b, false),
+            Sub => (1, a, b, false),
+            Mul => (2, a, b, false),
+            Div => (3, a, b, false),
+            Mod => (4, a, b, false),
+            BitXor => (5, a, b, false),
+            Shl => (6, a, b, false),
+            Shr => (7, a, b, false),
+            UShr => (8, a, b, false),
+            BitAnd => (9, a, b, false),
+            BitOr => (10, a, b, false),
+            Eq => (11, a, b, false),
+            Ne => (11, a, b, true),
+            StrictEq => (12, a, b, false),
+            StrictNe => (12, a, b, true),
+            Lt => (13, a, b, false),
+            Gt => (13, b, a, false),
+            Le => (14, a, b, false),
+            Ge => (14, b, a, false),
+            _ => return Ok(None),
+        };
+        let name = Key::Atom(self.names.operators[i]);
+        for (object, other, reversed) in [(a, b, false), (b, a, true)] {
+            if let Value::Object(o) = object {
+                let f = self.get(*o, name)?;
+                if self.is_callable(&f) {
+                    let args = vec![other.clone(), Value::Bool(reversed)];
+                    let r = self.call(&f, object.clone(), args)?;
+                    return Ok(Some(if negate {
+                        Value::Bool(!self.to_boolean(&r))
+                    } else {
+                        r
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn binary(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Value, Value> {
         use BinaryOp::*;
+        if (matches!(a, Value::Object(_)) || matches!(b, Value::Object(_)))
+            && let Some(r) = self.overloaded(op, a, b)?
+        {
+            return Ok(r);
+        }
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             let (x, y) = (*x, *y);
             let n = match op {
@@ -958,6 +1537,14 @@ impl Vm {
     }
 
     fn unary(&mut self, op: UnaryOp, v: &Value) -> Result<Value, Value> {
+        // Operator methods: unary `-` and `~` are called without arguments.
+        if let (Value::Object(o), UnaryOp::Neg | UnaryOp::BitNot) = (v, op) {
+            let i = if op == UnaryOp::Neg { 1 } else { 15 };
+            let f = self.get(*o, Key::Atom(self.names.operators[i]))?;
+            if self.is_callable(&f) {
+                return self.call(&f, v.clone(), Vec::new());
+            }
+        }
         Ok(match op {
             UnaryOp::Neg => Value::Number(-self.to_number(v)?),
             UnaryOp::Plus => Value::Number(self.to_number(v)?),
@@ -1060,7 +1647,7 @@ impl Vm {
             code,
             None,
             Value::Object(global),
-            &[],
+            Args::Values(&[]),
             None,
             global,
             false,
@@ -1089,13 +1676,22 @@ impl Vm {
                     },
                 )
             }
+            Kind::RegExp(_) => crate::builtins::regexp_exec(
+                self,
+                &NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct: false,
+                    callee: o,
+                },
+            ),
             Kind::Closure { .. } => {
                 if self.reentry >= MAX_REENTRY {
                     return self.throw(ErrorKind::Internal, "Stack overrun");
                 }
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, this, &args, false, None, true)
+                    .enter_closure(o, this, Args::Values(&args), false, None, true)
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1133,7 +1729,14 @@ impl Vm {
                 let this = self.new_instance(o)?;
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, Value::Object(this), &args, true, None, true)
+                    .enter_closure(
+                        o,
+                        Value::Object(this),
+                        Args::Values(&args),
+                        true,
+                        None,
+                        true,
+                    )
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1158,7 +1761,7 @@ impl Vm {
         &mut self,
         f: Obj,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         construct: bool,
         dst: Option<usize>,
         entry: bool,
@@ -1173,6 +1776,9 @@ impl Vm {
             Value::Object(_) => this,
             other => Value::Object(self.to_object(&other)?),
         };
+        if code.plain && !entry {
+            return self.enter_plain(code, env, f, this, args, construct, dst);
+        }
         let global = self.realm.global;
         self.enter(
             code,
@@ -1187,13 +1793,65 @@ impl Vm {
         )
     }
 
+    /// [`Vm::enter`] for [`Code::plain`] code: its registers filled, nothing
+    /// else to make.
+    #[allow(clippy::too_many_arguments)]
+    fn enter_plain(
+        &mut self,
+        code: Rc<Code>,
+        env: Option<Obj>,
+        callee: Obj,
+        this: Value,
+        args: Args<'_>,
+        construct: bool,
+        dst: Option<usize>,
+    ) -> Result<(), Value> {
+        if self.frames.len() >= MAX_FRAMES {
+            return self.throw(ErrorKind::Internal, "Stack overrun");
+        }
+        let at = self.top;
+        self.frame_registers(&code);
+        for &(r, n) in &code.consts {
+            self.stack[at + r as usize] = Value::Number(n);
+        }
+        for (i, slot) in code.params.iter().take(args.len()).enumerate() {
+            if let Slot::Reg(r) = *slot
+                && r != u16::MAX
+            {
+                let v = args.get(&self.stack, i);
+                self.stack[at + r as usize] = v;
+            }
+        }
+        if let Some(Slot::Reg(r)) = code.callee {
+            self.stack[at + r as usize] = Value::Object(callee);
+        }
+        if let Some(top) = self.frames.last_mut() {
+            top.pc = self.pc as u32;
+        }
+        self.pc = 0;
+        let variables = self.realm.global;
+        self.frames.push(Frame {
+            code,
+            pc: 0,
+            base: at as u32,
+            this,
+            scope: env,
+            callee: Some(callee),
+            variables,
+            construct,
+            dst: dst.map(|d| d as u32),
+            entry: false,
+        });
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn enter(
         &mut self,
         code: Rc<Code>,
         env: Option<Obj>,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         callee: Option<Obj>,
         variables: Obj,
         construct: bool,
@@ -1203,9 +1861,8 @@ impl Vm {
         if self.frames.len() >= MAX_FRAMES {
             return self.throw(ErrorKind::Internal, "Stack overrun");
         }
-        let base = self.stack.len();
-        self.stack
-            .resize(base + code.registers as usize, Value::Undefined);
+        let base = self.top;
+        self.push_registers(code.registers as usize);
         for &(r, n) in &code.consts {
             self.stack[base + r as usize] = Value::Number(n);
         }
@@ -1259,24 +1916,26 @@ impl Vm {
         let frame = Frame {
             code: code.clone(),
             pc: 0,
-            base,
+            base: base as u32,
             this,
             scope,
             callee,
             variables,
             construct,
-            dst,
+            dst: dst.map(|d| d as u32),
             entry,
         };
         if let Some(top) = self.frames.last_mut() {
-            top.pc = self.pc;
+            top.pc = self.pc as u32;
         }
         self.pc = 0;
         self.frames.push(frame);
         for (i, slot) in code.params.iter().enumerate() {
-            let v = args.get(i).cloned().unwrap_or(Value::Undefined);
-            if *slot != Slot::Reg(u16::MAX) {
-                self.store(*slot, v)?;
+            let v = args.get(&self.stack, i);
+            match *slot {
+                Slot::Reg(u16::MAX) => {}
+                Slot::Reg(r) => self.stack[base + r as usize] = v,
+                slot => self.store(slot, v)?,
             }
         }
         if let (Some(slot), Some(callee)) = (code.callee, callee) {
@@ -1302,9 +1961,10 @@ impl Vm {
                 },
             ));
             let (l, c) = (self.names.length, self.names.callee);
+            let values: Vec<Value> = (0..args.len()).map(|i| args.get(&self.stack, i)).collect();
             let object = self.heap.get_mut(a);
-            for (i, v) in args.iter().enumerate() {
-                object.props.set(Key::Index(i as u32), v.clone(), DONT_ENUM);
+            for (i, v) in values.into_iter().enumerate() {
+                object.props.set(Key::Index(i as u32), v, DONT_ENUM);
             }
             object
                 .props
@@ -1323,7 +1983,12 @@ impl Vm {
 
     /// Function `index` of `code`, closing over `scope`.
     fn closure(&mut self, code: &Code, index: u32, scope: Option<Obj>) -> Obj {
-        let fcode = code.functions[index as usize].clone();
+        self.function_object(code.functions[index as usize].clone(), scope)
+    }
+
+    /// A function object running `fcode` in `scope`.
+    pub fn function_object(&mut self, fcode: Rc<Code>, scope: Option<Obj>) -> Obj {
+        let host = fcode.host;
         let params = fcode.param_count;
         let name = fcode
             .name
@@ -1348,20 +2013,23 @@ impl Vm {
             .get_mut(prototype)
             .props
             .set(Key::Atom(ctor), Value::Object(f), DONT_ENUM);
+        // ES3 functions keep their name and length; host code (written
+        // for ES2015, as QuickJS runs it) may delete them.
+        let fixed = if host {
+            READ_ONLY | DONT_ENUM
+        } else {
+            READ_ONLY | DONT_ENUM | DONT_DELETE
+        };
         let object = self.heap.get_mut(f);
         object
             .props
             .set(Key::Atom(proto), Value::Object(prototype), DONT_DELETE);
-        object.props.set(
-            Key::Atom(len),
-            Value::Number(f64::from(params)),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
-        object.props.set(
-            Key::Atom(n),
-            name.unwrap_or_else(|| str_value("")),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
+        object
+            .props
+            .set(Key::Atom(len), Value::Number(f64::from(params)), fixed);
+        object
+            .props
+            .set(Key::Atom(n), name.unwrap_or_else(|| str_value("")), fixed);
         f
     }
 
@@ -1370,7 +2038,7 @@ impl Vm {
         let frame = self.frames.last().expect("frame");
         match slot {
             Slot::Reg(r) => {
-                let i = frame.base + r as usize;
+                let i = frame.base as usize + r as usize;
                 self.stack[i] = v;
             }
             Slot::Env { depth, index } => {
@@ -1420,9 +2088,17 @@ impl Vm {
             self.realm.number_proto,
             self.realm.boolean_proto,
             self.realm.eval,
+            self.realm.regexp_proto,
+            self.realm.regexp_ctor,
+            self.realm.date_proto,
+            self.realm.object_to_source,
+            self.realm.dollar,
+            self.realm.unit_value_ctor,
+            self.realm.unit_value_proto,
         ];
+        roots.extend(self.host_lib.values().filter_map(Value::as_object));
         roots.extend(self.realm.error_protos);
-        for v in &self.stack {
+        for v in &self.stack[..self.top] {
             if let Value::Object(o) = v {
                 roots.push(*o);
             }
@@ -1468,7 +2144,7 @@ impl Vm {
                 .find(|h| h.ranges.iter().any(|(s, e)| *s <= pc && pc < *e))
                 .cloned();
             if let Some(h) = handler {
-                let base = frame.base;
+                let base = frame.base as usize;
                 self.pc = h.target as usize;
                 let scope = self.stack[base + h.scope as usize].as_object();
                 self.frames.last_mut().unwrap().scope = scope;
@@ -1476,7 +2152,7 @@ impl Vm {
                 return Ok(None);
             }
             let frame = self.frames.pop().expect("frame");
-            self.stack.truncate(frame.base);
+            self.top = frame.base as usize;
             self.resume_caller();
             if frame.entry {
                 return Err(exception);
@@ -1497,6 +2173,25 @@ impl Vm {
             return Ok(props.at(i, key).unwrap().value.clone());
         }
         self.get_name(None, a, missing_ok)
+    }
+
+    /// The global `a`'s string to change in place: when it is a writable
+    /// string property nothing else holds.
+    fn global_string_mut(&mut self, cache: &Cell<u32>, a: Atom) -> Option<&mut JsString> {
+        let key = Key::Atom(a);
+        let props = &mut self.heap.get_mut(self.realm.global).props;
+        let i = match props.at(cache.get() as usize, key) {
+            Some(_) => cache.get() as usize,
+            None => props.find(key)?,
+        };
+        let p = props.at(i, key)?;
+        if p.flags & (READ_ONLY | ACCESSOR) != 0 {
+            return None;
+        }
+        match &mut p.value {
+            Value::String(s) => Rc::get_mut(s),
+            _ => None,
+        }
     }
 
     fn set_global(&mut self, cache: &Cell<u32>, a: Atom, v: Value) -> Result<(), Value> {
@@ -1522,10 +2217,24 @@ impl Vm {
 
     /// Runs one instruction; `Some` when the entry frame returned.
     fn step(&mut self) -> Result<Option<Value>, Value> {
-        let frame = self.frames.last().expect("frame");
-        let code = frame.code.clone();
-        let base = frame.base;
+        // The top frame's code, borrowed from the frame: the frame keeps its
+        // `Rc` while its ops run, and a return switches to the caller's code
+        // before this one is used again.
+        let current = |vm: &Self| {
+            let frame = vm.frames.last().expect("frame");
+            // SAFETY: see above.
+            (unsafe { &*Rc::as_ptr(&frame.code) }, frame.base as usize)
+        };
+        let (mut code, mut base): (&Code, usize) = current(self);
         let mut pc = self.pc;
+        // Calls and returns between script functions switch frames here,
+        // without leaving the loop.
+        macro_rules! switch_frame {
+            () => {{
+                (code, base) = current(self);
+                pc = self.pc;
+            }};
+        }
         macro_rules! reg {
             ($r:expr) => {
                 self.stack[base + $r as usize]
@@ -1573,6 +2282,34 @@ impl Vm {
                     self.store(Slot::Env { depth, index }, v)?;
                 }
                 Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a, false)?,
+                Op::GetGlobalHost(r, a) => {
+                    reg!(r) = match self.get_global(&code.cache[pc - 1], a, true)? {
+                        Value::Undefined => match self.host_lib.globals.get(&a) {
+                            Some(v) => v.clone(),
+                            None => self.get_global(&code.cache[pc - 1], a, false)?,
+                        },
+                        v => v,
+                    };
+                }
+                Op::GetPropHost(d, o, a) => {
+                    let v = reg!(o).clone();
+                    match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
+                        Read::Call(f) => {
+                            self.enter_closure(
+                                f,
+                                v,
+                                Args::Values(&[]),
+                                false,
+                                Some(base + d as usize),
+                                false,
+                            )?;
+                            switch_frame!();
+                            continue;
+                        }
+                        Read::Value(Value::Undefined) => reg!(d) = self.hidden_member(&v, a),
+                        Read::Value(r) => reg!(d) = r,
+                    }
+                }
                 Op::GetGlobalCallee(r, a) => {
                     reg!(r) = self.get_global(&code.cache[pc - 1], a, true)?;
                 }
@@ -1599,6 +2336,21 @@ impl Vm {
                     self.set_global(cache, a, Value::Number(n + delta))?;
                 }
                 Op::SetGlobalBinary(op, a, x, y) => {
+                    // `s += t` on a global string: let go of the register's
+                    // copy, then append to the global's in place.
+                    if op == BinaryOp::Add
+                        && let (Value::String(_), Value::String(t)) = (&reg!(x), &reg!(y))
+                    {
+                        let t = t.clone();
+                        reg!(x) = Value::Undefined;
+                        if let Some(s) = self.global_string_mut(&code.cache[pc - 1], a) {
+                            s.units.extend_from_slice(&t.units);
+                            let v = self.get_global(&code.cache[pc - 1], a, false)?;
+                            reg!(x) = v;
+                            continue;
+                        }
+                        reg!(x) = self.get_global(&code.cache[pc - 1], a, false)?;
+                    }
                     let v = match (&reg!(x), &reg!(y)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
                             Value::Number(x + y)
@@ -1625,6 +2377,19 @@ impl Vm {
                     let v = self.get_name(scope, a, true)?;
                     reg!(r) = str_value(self.type_of(&v));
                 }
+                Op::TypeofHost(r, a) => {
+                    let scope = self.frames.last().unwrap().scope;
+                    let v = match self.get_name(scope, a, true)? {
+                        Value::Undefined => self
+                            .host_lib
+                            .globals
+                            .get(&a)
+                            .cloned()
+                            .unwrap_or(Value::Undefined),
+                        v => v,
+                    };
+                    reg!(r) = str_value(self.type_of(&v));
+                }
                 Op::DeleteName(r, a) => {
                     let scope = self.frames.last().unwrap().scope;
                     let deleted = match self.find_name(scope, a) {
@@ -1639,8 +2404,22 @@ impl Vm {
                     reg!(r) = Value::Bool(deleted);
                 }
                 Op::GetProp(d, o, a) => {
-                    let base_v = reg!(o).clone();
-                    reg!(d) = self.get_value(&base_v, Key::Atom(a))?;
+                    let v = reg!(o).clone();
+                    match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
+                        Read::Call(f) => {
+                            self.enter_closure(
+                                f,
+                                v,
+                                Args::Values(&[]),
+                                false,
+                                Some(base + d as usize),
+                                false,
+                            )?;
+                            switch_frame!();
+                            continue;
+                        }
+                        Read::Value(r) => reg!(d) = r,
+                    }
                 }
                 Op::SetProp(o, a, s) => {
                     let (base_v, v) = (reg!(o).clone(), reg!(s).clone());
@@ -1668,6 +2447,18 @@ impl Vm {
                     reg!(d) = Value::Bool(self.delete(obj, key));
                 }
                 Op::NewObject(r) => reg!(r) = Value::Object(self.new_object()),
+                Op::InitAccessor(o, a, f, setter) => {
+                    let f = reg!(f).clone();
+                    let Value::Object(obj) = reg!(o) else {
+                        unreachable!()
+                    };
+                    let (get, set) = if setter {
+                        (None, Some(f))
+                    } else {
+                        (Some(f), None)
+                    };
+                    self.define_accessor(obj, Key::Atom(a), get, set, 0);
+                }
                 Op::InitProp(o, a, s) => {
                     let v = reg!(s).clone();
                     let Value::Object(obj) = reg!(o) else {
@@ -1687,15 +2478,21 @@ impl Vm {
                     reg!(d) = Value::Object(self.new_array(elems));
                 }
                 Op::Hole(r) => reg!(r) = Value::Hole,
-                Op::RegExp(_, _) => {
-                    return self.throw(
-                        ErrorKind::Syntax,
-                        "Regular expressions are not supported yet",
-                    );
+                Op::RegExp(d, i) => {
+                    let literal = &code.regexps[i as usize];
+                    let re = match literal.compiled.get() {
+                        Some(re) => re.clone(),
+                        None => {
+                            let (pattern, flags) = (literal.pattern.clone(), literal.flags.clone());
+                            let re = self.compile_regexp(pattern, &flags.units)?;
+                            literal.compiled.get_or_init(|| re).clone()
+                        }
+                    };
+                    reg!(d) = Value::Object(self.regexp_object(re));
                 }
                 Op::Closure(d, i) => {
                     let scope = self.frames.last().unwrap().scope;
-                    reg!(d) = Value::Object(self.closure(&code, i, scope));
+                    reg!(d) = Value::Object(self.closure(code, i, scope));
                 }
                 Op::Unary(op, d, s) => {
                     let v = reg!(s).clone();
@@ -1717,13 +2514,34 @@ impl Vm {
                     reg!(r) = Value::Number(n + delta);
                 }
                 Op::Binary(op, d, a, b) => {
+                    if op == BinaryOp::Add
+                        && d == a
+                        && let Value::String(t) = &reg!(b)
+                    {
+                        let t = t.clone();
+                        if let Value::String(s) = &mut reg!(a)
+                            && let Some(s) = Rc::get_mut(s)
+                        {
+                            s.units.extend_from_slice(&t.units);
+                            continue;
+                        }
+                    }
                     let r = match (&reg!(a), &reg!(b)) {
-                        (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
-                            Value::Number(x + y)
-                        }
-                        (Value::Number(x), Value::Number(y)) if op == BinaryOp::Lt => {
-                            Value::Bool(x < y)
-                        }
+                        (&Value::Number(x), &Value::Number(y)) => match op {
+                            BinaryOp::Add => Value::Number(x + y),
+                            BinaryOp::Sub => Value::Number(x - y),
+                            BinaryOp::Mul => Value::Number(x * y),
+                            BinaryOp::Div => Value::Number(x / y),
+                            // Rust's float remainder is ECMAScript's %.
+                            BinaryOp::Mod => Value::Number(x % y),
+                            BinaryOp::Lt => Value::Bool(x < y),
+                            BinaryOp::Le => Value::Bool(x <= y),
+                            BinaryOp::Gt => Value::Bool(x > y),
+                            BinaryOp::Ge => Value::Bool(x >= y),
+                            BinaryOp::Eq | BinaryOp::StrictEq => Value::Bool(x == y),
+                            BinaryOp::Ne | BinaryOp::StrictNe => Value::Bool(x != y),
+                            _ => self.binary(op, &Value::Number(x), &Value::Number(y))?,
+                        },
                         _ => {
                             let (x, y) = (reg!(a).clone(), reg!(b).clone());
                             self.binary(op, &x, &y)?
@@ -1740,6 +2558,55 @@ impl Vm {
                 Op::JumpIfFalse(r, t) => {
                     if !self.to_boolean(&reg!(r)) {
                         jump!(t);
+                    }
+                }
+                Op::BinaryImm(op, d, a, n) => {
+                    let y = f64::from(n);
+                    let r = match reg!(a) {
+                        Value::Number(x) => match op {
+                            BinaryOp::Add => Value::Number(x + y),
+                            BinaryOp::Sub => Value::Number(x - y),
+                            BinaryOp::Mul => Value::Number(x * y),
+                            BinaryOp::Div => Value::Number(x / y),
+                            BinaryOp::Mod => Value::Number(x % y),
+                            BinaryOp::Lt => Value::Bool(x < y),
+                            BinaryOp::Le => Value::Bool(x <= y),
+                            BinaryOp::Gt => Value::Bool(x > y),
+                            BinaryOp::Ge => Value::Bool(x >= y),
+                            BinaryOp::Eq | BinaryOp::StrictEq => Value::Bool(x == y),
+                            _ => Value::Bool(x != y),
+                        },
+                        _ => {
+                            let x = reg!(a).clone();
+                            self.binary(op, &x, &Value::Number(y))?
+                        }
+                    };
+                    reg!(d) = r;
+                }
+                Op::BranchImm {
+                    op,
+                    a,
+                    n,
+                    when,
+                    target,
+                } => {
+                    let y = f64::from(n);
+                    let holds = match reg!(a) {
+                        Value::Number(x) => match op {
+                            BinaryOp::Lt => x < y,
+                            BinaryOp::Le => x <= y,
+                            BinaryOp::Gt => x > y,
+                            BinaryOp::Ge => x >= y,
+                            BinaryOp::Eq | BinaryOp::StrictEq => x == y,
+                            _ => x != y,
+                        },
+                        _ => {
+                            let x = reg!(a).clone();
+                            matches!(self.binary(op, &x, &Value::Number(y))?, Value::Bool(true))
+                        }
+                    };
+                    if holds == when {
+                        jump!(target);
                     }
                 }
                 Op::Branch {
@@ -1778,10 +2645,103 @@ impl Vm {
                         return self.throw(ErrorKind::Internal, "Execution halted");
                     }
                     self.safe_point();
-                    let f = reg!(func).clone();
-                    let this_v = reg!(this).clone();
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
-                    return self.invoke(&f, this_v, argv, false, base + dst as usize, &code, func);
+                    let mut f = reg!(func).clone();
+                    let mut this_v = if this == crate::compile::NO_THIS {
+                        Value::Undefined
+                    } else {
+                        reg!(this).clone()
+                    };
+                    let (mut args, mut argc) = (args, argc);
+                    // `g.call(t, a…)` on a script function `g`: `g(a…)` with
+                    // `this` = t, without a nested run.
+                    if let Value::Object(o) = f
+                        && o == self.realm.function_call
+                        && let Value::Object(target) = this_v
+                        && let Kind::Closure { .. } = self.heap.get(target).kind
+                    {
+                        f = Value::Object(target);
+                        this_v = if argc > 0 {
+                            reg!(args).clone()
+                        } else {
+                            Value::Undefined
+                        };
+                        (args, argc) = (args + 1, argc.saturating_sub(1));
+                    }
+                    // A script function takes its arguments straight from
+                    // these registers.
+                    if let Value::Object(o) = f
+                        && let Kind::Closure { code: callee, env } = &self.heap.get(o).kind
+                        && callee.plain
+                    {
+                        // A plain function only needs its registers filled
+                        // (here, without [`Vm::enter_plain`]'s argument
+                        // indirection: the common call).
+                        let (callee, env) = (callee.clone(), *env);
+                        if self.frames.len() >= MAX_FRAMES {
+                            return self.throw(ErrorKind::Internal, "Stack overrun");
+                        }
+                        let this = match this_v {
+                            Value::Undefined | Value::Null | Value::Hole => {
+                                Value::Object(self.realm.global)
+                            }
+                            Value::Object(_) => this_v,
+                            other => Value::Object(self.to_object(&other)?),
+                        };
+                        let at = self.top;
+                        self.frame_registers(&callee);
+                        for &(r, n) in &callee.consts {
+                            self.stack[at + r as usize] = Value::Number(n);
+                        }
+                        for (i, slot) in callee.params.iter().take(argc as usize).enumerate() {
+                            if let Slot::Reg(r) = *slot
+                                && r != u16::MAX
+                            {
+                                let v = reg!(args as usize + i).clone();
+                                self.stack[at + r as usize] = v;
+                            }
+                        }
+                        if let Some(Slot::Reg(r)) = callee.callee {
+                            self.stack[at + r as usize] = Value::Object(o);
+                        }
+                        let global = self.realm.global;
+                        self.frames.last_mut().unwrap().pc = pc as u32;
+                        self.frames.push(Frame {
+                            code: callee,
+                            pc: 0,
+                            base: at as u32,
+                            this,
+                            scope: env,
+                            callee: Some(o),
+                            variables: global,
+                            construct: false,
+                            dst: Some((base + dst as usize) as u32),
+                            entry: false,
+                        });
+                        self.pc = 0;
+                        switch_frame!();
+                        continue;
+                    }
+                    if let Value::Object(o) = f
+                        && let Kind::Closure { .. } = self.heap.get(o).kind
+                    {
+                        let args = Args::Stack {
+                            start: base + args as usize,
+                            len: argc as usize,
+                        };
+                        self.enter_closure(
+                            o,
+                            this_v,
+                            args,
+                            false,
+                            Some(base + dst as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
+                    return self.invoke(&f, this_v, argv, false, base + dst as usize, code, func);
                 }
                 Op::New {
                     dst,
@@ -1791,25 +2751,43 @@ impl Vm {
                 } => {
                     self.safe_point();
                     let f = reg!(func).clone();
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
                     return self.invoke(
                         &f,
                         Value::Undefined,
                         argv,
                         true,
                         base + dst as usize,
-                        &code,
+                        code,
                         func,
                     );
                 }
                 Op::Eval { dst, args, argc } => {
-                    let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
+                    let mut argv = self.arg_pool.pop().unwrap_or_default();
+                    argv.extend((0..argc).map(|i| reg!(args + i).clone()));
                     let r = self.direct_eval(argv)?;
                     reg!(dst) = r;
                 }
                 Op::Return(r) => {
                     let v = reg!(r).clone();
-                    return Ok(self.return_from_frame(v));
+                    let frame = self.frames.last().unwrap();
+                    if frame.entry {
+                        return Ok(self.return_from_frame(v));
+                    }
+                    if frame.construct {
+                        self.return_from_frame(v);
+                    } else {
+                        // A call's result goes to the caller's register.
+                        let (top, dst) = (frame.base as usize, frame.dst);
+                        self.frames.pop();
+                        self.top = top;
+                        self.resume_caller();
+                        if let Some(dst) = dst {
+                            self.stack[dst as usize] = v;
+                        }
+                    }
+                    switch_frame!();
                 }
                 Op::Throw(r) => {
                     let v = reg!(r).clone();
@@ -1959,16 +2937,15 @@ impl Vm {
                 }
                 let f = *native;
                 self.reentry += 1;
-                let r = f(
-                    self,
-                    &NativeCall {
-                        this,
-                        args,
-                        construct,
-                        callee: o,
-                    },
-                );
+                let call = NativeCall {
+                    this,
+                    args,
+                    construct,
+                    callee: o,
+                };
+                let r = f(self, &call);
                 self.reentry -= 1;
+                self.recycle(call.args);
                 self.stack[dst] = r?;
                 Ok(None)
             }
@@ -1978,23 +2955,104 @@ impl Vm {
                 } else {
                     this
                 };
-                self.enter_closure(o, this, &args, construct, Some(dst), false)?;
+                self.enter_closure(o, this, Args::Values(&args), construct, Some(dst), false)?;
+                self.recycle(args);
+                Ok(None)
+            }
+            Kind::RegExp(_) if !construct => {
+                let call = NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct,
+                    callee: o,
+                };
+                self.reentry += 1;
+                let r = crate::builtins::regexp_exec(self, &call);
+                self.reentry -= 1;
+                self.stack[dst] = r?;
                 Ok(None)
             }
             _ => fail(self, f),
         }
     }
 
+    /// A `.jsx` function's text (none for natives and JSXBIN code).
+    pub fn function_source(&self, f: Obj) -> Option<&str> {
+        match &self.heap.get(f).kind {
+            Kind::Closure { code, .. } => {
+                let (source, range) = code.text.as_ref()?;
+                Some(&source[range.clone()])
+            }
+            _ => None,
+        }
+    }
+
+    /// Compiles a regular expression (`flags` from "gim").
+    pub fn compile_regexp(&mut self, source: Str, flags: &[u16]) -> Result<Rc<Regex>, Value> {
+        let Some(flags) = Flags::parse(flags) else {
+            let text = String::from_utf16_lossy(flags);
+            return self.throw(
+                ErrorKind::Syntax,
+                &format!("Invalid regular expression flags {text}"),
+            );
+        };
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.compile(source, flags) {
+            Ok(re) => Ok(Rc::new(re)),
+            Err(message) => self.throw(ErrorKind::Syntax, &message),
+        }
+    }
+
+    /// A new RegExp object for `re` (`lastIndex` 0).
+    pub fn regexp_object(&mut self, re: Rc<Regex>) -> Obj {
+        let proto = self.realm.regexp_proto;
+        let fixed = READ_ONLY | DONT_ENUM | DONT_DELETE;
+        let source = Value::String(re.source.clone());
+        let flags = re.flags;
+        let o = self
+            .heap
+            .alloc(Object::new(Some(proto), Class::RegExp, Kind::RegExp(re)));
+        self.define(o, "source", source, fixed);
+        self.define(o, "global", Value::Bool(flags.global), fixed);
+        self.define(o, "ignoreCase", Value::Bool(flags.ignore_case), fixed);
+        self.define(o, "multiline", Value::Bool(flags.multiline), fixed);
+        self.define(o, "lastIndex", Value::Number(0.0), DONT_ENUM | DONT_DELETE);
+        o
+    }
+
+    /// The first match of `re` in `text` at or after `start`; a match
+    /// becomes `RegExp.lastMatch` and the rest.
+    pub fn regexp_match(
+        &mut self,
+        re: &Regex,
+        text: &Str,
+        start: usize,
+    ) -> Result<Option<Captures>, Value> {
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.exec(re, &text.units, start, self.deadline) {
+            Ok(Some(m)) => {
+                self.last_match = Some((text.clone(), m.clone()));
+                Ok(Some(m))
+            }
+            Ok(None) => Ok(None),
+            Err(Failed::Stopped) => self.throw(ErrorKind::Internal, "Execution halted"),
+            Err(Failed::OutOfMemory) => self.throw(ErrorKind::Internal, "Out of memory"),
+        }
+    }
+
     /// Source-like text for the value op `at` reads from `reg`
     /// (`app.project.item()`), rebuilt from the instructions that loaded
-    /// it; `None` for code read from JSXBIN, or a value that is not a
-    /// name, property or call chain.
+    /// it, as AE writes it in error messages (for JSXBIN code too); `None`
+    /// for a value that is not a name, property or call chain.
     fn describe(&self, code: &Code, at: usize, reg: Reg) -> Option<String> {
-        if code.hidden {
-            return None;
+        let name = |a: Atom| self.atoms.name(a).to_rust();
+        // A variable kept in a register (a callee called from there).
+        if let Some((_, a)) = code.locals.iter().find(|(r, _)| *r == reg) {
+            return Some(name(*a));
         }
         let writer = writer_of(code, at, reg)?;
-        let name = |a: Atom| self.atoms.name(a).to_rust();
         Some(match code.ops[writer] {
             Op::GetGlobal(_, a)
             | Op::GetName(_, a)
@@ -2027,9 +3085,42 @@ impl Vm {
         })
     }
 
+    /// A plain function's registers above `top`: its variables undefined,
+    /// the rest as dead frames left them (they are written before they are
+    /// read, and the collector skips freed objects a stale one names).
+    fn frame_registers(&mut self, code: &Code) {
+        let at = self.top;
+        let end = at + code.registers as usize;
+        if end > self.stack.len() {
+            self.stack.resize_with(end, || Value::Undefined);
+        }
+        self.stack[at..at + code.local_regs as usize].fill(Value::Undefined);
+        self.top = end;
+    }
+
+    /// `n` registers above `top`, undefined: dead slots are overwritten, the
+    /// vector grows only past its longest use.
+    fn push_registers(&mut self, n: usize) {
+        let (at, end) = (self.top, self.top + n);
+        let reuse = end.min(self.stack.len());
+        if at < reuse {
+            self.stack[at..reuse].fill(Value::Undefined);
+        }
+        if end > self.stack.len() {
+            self.stack.resize_with(end, || Value::Undefined);
+        }
+        self.top = end;
+    }
+
+    /// An argument vector back for the next native call.
+    fn recycle(&mut self, mut args: Vec<Value>) {
+        args.clear();
+        self.arg_pool.push(args);
+    }
+
     fn resume_caller(&mut self) {
         if let Some(top) = self.frames.last() {
-            self.pc = top.pc;
+            self.pc = top.pc as usize;
         }
     }
 
@@ -2037,7 +3128,7 @@ impl Vm {
     /// entry frame.
     fn return_from_frame(&mut self, v: Value) -> Option<Value> {
         let frame = self.frames.pop().expect("frame");
-        self.stack.truncate(frame.base);
+        self.top = frame.base as usize;
         self.resume_caller();
         let v = if frame.construct && !matches!(v, Value::Object(_)) {
             frame.this
@@ -2047,7 +3138,7 @@ impl Vm {
         if frame.entry {
             return Some(v);
         }
-        if let Some(dst) = frame.dst {
+        if let Some(dst) = frame.dst.map(|d| d as usize) {
             self.stack[dst] = v;
         }
         None
@@ -2067,9 +3158,9 @@ impl Vm {
             return Ok(args.into_iter().next().unwrap_or(Value::Undefined));
         };
         let text = source.to_rust();
-        let script = match crate::parser::parse(&text) {
+        let script = match read_source(&text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
         let code = match crate::compile::compile_eval(&script, &mut self.atoms) {
             Ok(c) => c,
@@ -2088,7 +3179,17 @@ impl Vm {
         }
         self.reentry += 1;
         let r = self
-            .enter(code, scope, this, &[], None, variables, false, None, true)
+            .enter(
+                code,
+                scope,
+                this,
+                Args::Values(&[]),
+                None,
+                variables,
+                false,
+                None,
+                true,
+            )
             .and_then(|()| self.run());
         self.reentry -= 1;
         r
@@ -2096,11 +3197,17 @@ impl Vm {
 
     /// Runs eval code at global scope (indirect `eval`, `new Function`).
     pub fn global_eval(&mut self, text: &str) -> Result<Value, Value> {
-        let script = match crate::parser::parse(text) {
+        let script = match read_source(text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms, false) {
+        self.run_global(&script)
+    }
+
+    /// Runs a script at global scope from inside another (`$.evalFile`,
+    /// `#include`): its result.
+    pub fn run_global(&mut self, script: &crate::ast::Script) -> Result<Value, Value> {
+        let code = match crate::compile::compile_script(script, &mut self.atoms) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
@@ -2111,7 +3218,7 @@ impl Vm {
                 code,
                 None,
                 Value::Object(global),
-                &[],
+                Args::Values(&[]),
                 None,
                 global,
                 false,

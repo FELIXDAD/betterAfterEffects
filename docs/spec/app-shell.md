@@ -100,6 +100,10 @@ bae render | mcp …          其他工作流实现
 - 打开另一个工程时清空历史记录面板，并重置动效工作区的会话状态（选择、播放）。打开的合成按 AE 的做法恢复：保存时把打开着的合成和各自的当前时间记在 `project.json` 的 `view` 里（`view_state.rs`），打开时恢复；没有记录（或记录里的合成都不在了）就打开第一个合成。
 - 打不开的工程（`open_error.rs`）：提示写明是哪个文件、出了什么问题——不存在、文件夹里没有 project.json、不是 BAE 项目、.baez 已损坏、project.json 已损坏、更新版本保存的、工程层数据缺失或损坏、没有读取权限——中英文都有，下面一行是技术原因。打开对话框、`bae <工程>`、`bae --headless <工程>`、`bae export-json`、`bae pack`、`bae mcp` 都用它；`bae render`（在 bae-render 里打开工程）通过应用放进去的 `bae_platform::cli::ProjectOpenError` 资源用同一套说法。`acceptance_cli::every_entry_point_explains_open_failures_the_same_way` 逐个入口检查。
 - 从访达打开（macOS）：`BAE.app` 的 Info.plist 声明了 `.bae`（UTI `io.github.felixdad.bae.project`，作为包显示成一个文档）和 `.baez`（`io.github.felixdad.bae.package`）两种文档类型，见 `xtask/src/dist.rs`。双击、拖到程序坞图标、`open 工程.bae` 都不是命令行参数，而是 Apple 事件，由 `NSApplication` 交给代理的 `application:openURLs:`。winit 0.30 的代理（`WinitApplicationDelegate`）没有实现这个方法，`shell::open_documents` 在事件循环创建后、`run_app` 之前把它加到这个类上（winit 自己也是这样替换 `sendEvent:` 的），所以双击工程启动 BAE 的那一次也收得到。路径变成 `UserEvent::OpenFiles`，再变成普通的 `file.open_project`（经 `view_state::run_file_command`）：未保存的修改照常先问，坏文件照常报错（`open_error.rs`），打开后恢复上次打开的合成，一次只开第一个。BAE 已经在运行时，macOS 把事件发给正在运行的实例；Windows 的双击由新进程交给正在运行的实例（见上面的单实例）。
+- 从资源管理器打开（Windows）：`.bae` 是文件夹，资源管理器双击文件夹本来是进入它。BAE 用微软给单个文件夹定制动词的做法（Custom Verbs for Folders through Desktop.ini）：
+  - 启动时在 HKCU 注册类 `BAE.Project`（`file_association::register_open_with`）。它带 `CanUseForDirectory`，默认动词是 `baeopen`「用 BAE 打开」，命令是 `"<bae.exe>" "%1"`。路径用反斜杠，正斜杠时默认动词报拒绝访问。
+  - 每次保存（保存、另存为、替换另存为、保存副本）和打开 `.bae` 文件夹时（`file_association::mark_project_folder`）：在文件夹里写入或补写隐藏、系统属性的 `desktop.ini`（`[.ShellClassInfo] DirectoryClass=BAE.Project`，`IconResource` 是 bae.exe 的图标），并把文件夹设成只读。对文件夹来说，只读只是资源管理器的「已定制」标记，里面的文件照常可写。压缩成 zip 再解压会丢掉 `desktop.ini` 的属性，所以每次打开都要检查。
+  - 效果：双击和回车用 BAE 打开，经单实例交给正在运行的 BAE；右键 ▸ 打开仍然进入文件夹；图标是 BAE 的。没有 `desktop.ini` 的文件夹和普通文件夹不受影响。没装 BAE 的机器上没有这个类，这样的文件夹就是普通文件夹。5090 实测过这些行为，包括复制到桌面、搜索结果、中文名和打开对话框里进入。
 
 ### 设备丢失
 

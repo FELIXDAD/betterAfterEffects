@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use bae_effects::{Form, Implementation, catalog, category_zh};
+use bae_effects::{Form, Implementation, category_zh};
 use bae_model::{EffectRegistry, ParamKind};
 use bae_render::EffectLibrary;
 
@@ -68,11 +68,9 @@ fn builtins_register_through_the_plugin_registries() {
             other => panic!("{}: form mismatch {other:?}", def.match_name),
         }
     }
-    // Lookup and search.
+    // Lookup.
     let blur = bae_effects::get("ADBE Gaussian Blur 2").unwrap();
     assert_eq!(blur.info.name_zh, "高斯模糊");
-    assert!(catalog().any(|i| i.matches("模糊")));
-    assert!(catalog().any(|i| i.matches("gaussian")));
 }
 
 #[test]

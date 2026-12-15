@@ -191,11 +191,12 @@ fn glass_refracts_between_two_distinct_layers() {
 }
 
 #[test]
-fn line_sweep_default_direction_sweeps_top_to_bottom() {
+fn line_sweep_default_direction_sweeps_left_to_right() {
     let Some(gpu) = context() else { return };
     let r = IRect::from_size(64, 64);
     let input = Pixels::new(r, |_, _| [1., 1., 1., 1.]);
-    // AE: 0° is up and clockwise, so the default 180° erases from the top.
+    // AE 26.2.1: the default 180° hides from the left; at slant 99 the lines
+    // line up, so 40 % hides the left 0.4 of the layer.
     let out = run(
         &gpu,
         F32,
@@ -205,6 +206,6 @@ fn line_sweep_default_direction_sweeps_top_to_bottom() {
         r,
         1.,
     );
-    assert_eq!(out.get(32, 4)[3], 0., "top");
-    assert_eq!(out.get(32, 60)[3], 1., "bottom");
+    assert_eq!(out.get(4, 32)[3], 0., "left");
+    assert_eq!(out.get(60, 32)[3], 1., "right");
 }

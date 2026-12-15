@@ -33,11 +33,18 @@ type R<T> = Result<T, SyntaxError>;
 
 /// Parses a whole script.
 pub fn parse(src: &str) -> R<Script> {
-    crate::with_stack(|| parse_here(src))
+    crate::with_stack(|| parse_here(src, false))
 }
 
-fn parse_here(src: &str) -> R<Script> {
+/// Parses BAE's own host code: also getters and setters in object
+/// literals.
+pub fn parse_host(src: &str) -> R<Script> {
+    crate::with_stack(|| parse_here(src, true))
+}
+
+fn parse_here(src: &str, host: bool) -> R<Script> {
     let mut p = Parser::new(src)?;
+    p.host = host;
     let mut body = Vec::new();
     while p.cur.tok != Tok::Eof {
         body.push(p.statement()?);
@@ -45,6 +52,8 @@ fn parse_here(src: &str) -> R<Script> {
     Ok(Script {
         body,
         directives: std::mem::take(&mut p.lx.directives),
+        source: Some(Arc::from(src)),
+        host,
     })
 }
 
@@ -55,13 +64,20 @@ struct Parser<'s> {
     lx: Lexer<'s>,
     cur: Token,
     depth: u32,
+    /// Host code ([`parse_host`]).
+    host: bool,
 }
 
 impl<'s> Parser<'s> {
     fn new(src: &'s str) -> R<Self> {
         let mut lx = Lexer::new(src);
         let cur = lx.next()?;
-        Ok(Self { lx, cur, depth: 0 })
+        Ok(Self {
+            lx,
+            cur,
+            depth: 0,
+            host: false,
+        })
     }
 
     fn advance(&mut self) -> R<Token> {
@@ -191,9 +207,10 @@ impl<'s> Parser<'s> {
                 StmtKind::Var { constant, decls }
             }
             Tok::Keyword("function") => {
+                let start = self.cur.start;
                 self.advance()?;
                 let name = self.ident()?;
-                StmtKind::Function(self.function(Some(name), line)?)
+                StmtKind::Function(self.function(Some(name), line, start)?)
             }
             Tok::Keyword("if") => {
                 self.advance()?;
@@ -315,6 +332,11 @@ impl<'s> Parser<'s> {
     }
 
     fn block(&mut self) -> R<Vec<Stmt>> {
+        Ok(self.block_to_end()?.0)
+    }
+
+    /// A block and the offset just past its `}`.
+    fn block_to_end(&mut self) -> R<(Vec<Stmt>, usize)> {
         self.expect("{")?;
         let mut body = Vec::new();
         while !self.is("}") {
@@ -323,8 +345,9 @@ impl<'s> Parser<'s> {
             }
             body.push(self.statement()?);
         }
+        let end = self.cur.start + 1;
         self.advance()?;
-        Ok(body)
+        Ok((body, end))
     }
 
     fn declarations(&mut self, no_in: bool) -> R<Vec<(Name, Option<Expr>)>> {
@@ -485,7 +508,9 @@ impl<'s> Parser<'s> {
     }
 
     /// Parameters and body after the name; `line` is the `function` keyword's.
-    fn function(&mut self, name: Option<Name>, line: u32) -> R<Arc<Function>> {
+    /// A function's parameters and body; `start`: where its `function`
+    /// keyword is.
+    fn function(&mut self, name: Option<Name>, line: u32, start: usize) -> R<Arc<Function>> {
         self.expect("(")?;
         let mut params = Vec::new();
         if !self.is(")") {
@@ -497,12 +522,13 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect(")")?;
-        let body = self.block()?;
+        let (body, end) = self.block_to_end()?;
         Ok(Arc::new(Function {
             name,
             params,
             body,
             line,
+            text: Some(start..end),
         }))
     }
 
@@ -778,7 +804,11 @@ impl<'s> Parser<'s> {
                     }
                     _ => None,
                 };
-                Ok(Expr::Function(self.function(name, token.line)?))
+                Ok(Expr::Function(self.function(
+                    name,
+                    token.line,
+                    token.start,
+                )?))
             }
             Tok::Punct("(") => {
                 self.advance()?;
@@ -833,9 +863,25 @@ impl<'s> Parser<'s> {
                 Tok::Number(n) => js_str(&number_key(*n)),
                 _ => return self.error("Expected: property name"),
             };
-            self.advance()?;
-            self.expect(":")?;
-            props.push((key, self.assignment(false)?));
+            let token = self.advance()?;
+            let accessor = matches!(&token.tok, Tok::Ident(n) if self.host && (&**n == "get" || &**n == "set"))
+                && !self.is(":");
+            if accessor {
+                let name: JsStr = match &self.cur.tok {
+                    Tok::Ident(n) => js_str(n),
+                    Tok::Keyword(k) => js_str(k),
+                    Tok::String(s) => s.clone(),
+                    Tok::Number(n) => js_str(&number_key(*n)),
+                    _ => return self.error("Expected: property name"),
+                };
+                self.advance()?;
+                let function = self.function(None, token.line, token.start)?;
+                let setter = matches!(&token.tok, Tok::Ident(n) if &**n == "set");
+                props.push((name, Expr::Accessor { setter, function }));
+            } else {
+                self.expect(":")?;
+                props.push((key, self.assignment(false)?));
+            }
             if !self.is("}") {
                 self.expect(",")?;
             }
