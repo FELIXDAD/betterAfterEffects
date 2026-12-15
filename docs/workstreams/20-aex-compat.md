@@ -201,6 +201,8 @@
   - 脚本改了工程后，BAE 把新的时间戳一起返回。插件随后再取时间戳（AEGP_GetCurrentTimestamp）时拿到的是新的，所以不会因为自己的改动再跑一次。
   - 补上了 Memory suite v1、Item suite 的 GetActiveItem / GetItemType、Render suite 的 GetCurrentTimestamp。不在空闲时间里调用 ExecuteScript 会报“不支持”（AE 也只在主线程上执行）。
   - 测试插件（不在仓库里）照 FMT 的做法：当前合成或时间戳一变，就运行脚本，只建一次叫 Tap 的调整图层。在独立的 BAE 实例里打开合成后，脚本只运行了一次，Tap 建好了，结果文本也传回了插件。
+- [x] Windows 实装 Sapphire S_Glow 在普通和发现模式都能渲染 8、16、32 位。Swarm Builder 在 SEQUENCE_SETUP 可读到图层类型和调整层标记。
+- [ ] Swarm Builder 的调整层已能通过初始化，预渲染还需要从合成取得项目和尺寸。请求兼容层补齐对应的 Comp 和 Item 接口。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
