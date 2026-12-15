@@ -249,3 +249,30 @@ fn reset_exposure_toggles_back_to_the_last_value() {
     d.toggle_exposure();
     assert_eq!(d.exposure, 1.5);
 }
+
+/// AE: with Caps Lock on the viewer stops refreshing and says so in a red bar.
+#[test]
+fn caps_lock_freezes_the_viewer_with_a_red_bar() {
+    let mut h = H::new();
+    let locks = bae_ui::keylocks::KeyLocks::default();
+    h.resources.insert(locks.clone());
+    let bar_shown = |h: &H| {
+        fn has(shape: &egui::Shape, text: &str) -> bool {
+            match shape {
+                egui::Shape::Text(t) => t.galley.text() == text,
+                egui::Shape::Vec(v) => v.iter().any(|s| has(s, text)),
+                _ => false,
+            }
+        }
+        let text = bae_ui::tr("Refresh Disabled (release Caps Lock to refresh view)");
+        h.shapes.iter().any(|s| has(&s.shape, text))
+    };
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
+    locks.set_caps_lock(true);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(bar_shown(&h));
+    locks.set_caps_lock(false);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
+}

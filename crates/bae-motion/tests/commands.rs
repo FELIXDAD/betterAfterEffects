@@ -299,12 +299,24 @@ fn reorder_duplicate_split_trim() {
     fx.run("key.set", json!({"path": b, "attr": "transform:opacity", "time": 0, "keyframe": {"value": {"type": "float", "value": 0.0}}}));
     let out = fx.run("layer.duplicate", json!({"layers": [b]}));
     let b2 = p(out["paths"][0].as_str().unwrap());
-    assert_eq!(query::display_name_of(&fx.stage, &b2), "B 2");
+    // AE 26.2: a layer still named after its source (a solid "B") keeps the
+    // name; a renamed one is numbered.
+    assert_eq!(query::display_name_of(&fx.stage, &b2), "B");
     assert_eq!(
         query::comp_layers(&fx.stage, &comp),
         vec![a.clone(), c.clone(), b2.clone(), b.clone()]
     );
     assert_eq!(fx.keys(&b2, "transform:opacity"), vec![0]);
+    // Renamed, it is numbered: Hero → Hero 2 (AE 26.2).
+    fx.run(
+        "attr.set",
+        json!({"path": b2, "attr": "name", "value": {"type": "string", "value": "Hero"}}),
+    );
+    let out = fx.run("layer.duplicate", json!({"layers": [b2]}));
+    let hero2 = p(out["paths"][0].as_str().unwrap());
+    assert_eq!(query::display_name_of(&fx.stage, &hero2), "Hero 2");
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
 
     // Split at 4 s.
     let out = fx.run("layer.split", json!({"layers": [a], "time": 4 * SEC}));
@@ -1940,7 +1952,8 @@ fn paste_layers_same_and_other_comp() {
         json!({"path": a, "attr": "transform:opacity", "animated": true, "time": 0}),
     );
     let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&a));
-    // Same comp, above the null (top): Solid 1 → Solid 2.
+    // Same comp, above the null (top): named after its solid, it stays
+    // "Solid 1" (AE 26.2).
     let out = fx.run(
         "layer.paste",
         json!({"comp": comp, "layers": copied, "above": b}),
@@ -1948,7 +1961,7 @@ fn paste_layers_same_and_other_comp() {
     let pasted = p(out["paths"][0].as_str().unwrap());
     let layers = query::comp_layers(&fx.stage, &comp);
     assert_eq!(layers[0], pasted, "{layers:?}");
-    assert_eq!(query::display_name_of(&fx.stage, &pasted), "Solid 2");
+    assert_eq!(query::display_name_of(&fx.stage, &pasted), "Solid 1");
     assert_eq!(
         query::attr_spec(&fx.stage, &pasted, "transform:opacity").map(|s| s.keyframes.len()),
         query::attr_spec(&fx.stage, &a, "transform:opacity").map(|s| s.keyframes.len())

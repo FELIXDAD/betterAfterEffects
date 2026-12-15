@@ -27,6 +27,7 @@ pub mod files;
 pub mod history;
 pub mod i18n;
 pub mod icons;
+pub mod keylocks;
 pub mod keymap;
 pub mod menu;
 pub mod panel;

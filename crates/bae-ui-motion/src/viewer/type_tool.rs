@@ -580,6 +580,14 @@ pub(super) fn frame(
                 || bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE),
         )
     });
+    // AE: Shift+Return in paragraph text breaks the line without starting a
+    // paragraph (a soft return, U+0003 as in AE's text).
+    if e.text_box.is_some()
+        && ui.memory(|m| m.has_focus(text_id()))
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Enter))
+    {
+        ui.input_mut(|i| i.events.push(egui::Event::Text("\u{3}".into())));
+    }
     // Character panel menu ▸ Use Smart Quotes (on by default, as in AE):
     // typed straight quotes become curly ones.
     if !session.lock().straight_quotes && ui.memory(|m| m.has_focus(text_id())) {
