@@ -1847,6 +1847,7 @@ impl Shell {
                 "source": code,
                 "name": loaded.extension.id,
                 "file": loaded.extension.script_path,
+                "time_limit": crate::cep::EVAL_TIME_LIMIT,
             }),
         );
         let (outcome, output) = self.document.run_with_output(&inv);
@@ -1898,6 +1899,7 @@ impl Shell {
                     "source": format!("$.evalFile({});", serde_json::json!(path)),
                     "name": loaded.extension.id,
                     "file": path,
+                    "time_limit": crate::cep::EVAL_TIME_LIMIT,
                 }),
             );
             let (_, output) = self.document.run_with_output(&inv);

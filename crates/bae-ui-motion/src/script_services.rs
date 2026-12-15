@@ -121,7 +121,9 @@ fn known_folder(name: &str) -> Option<PathBuf> {
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
-        "system" => env("SystemRoot")?,
+        // System32: AE's on Windows (FMT starts
+        // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
+        "system" => env("SystemRoot")?.join("System32"),
         "startup" => exe?.parent()?.to_path_buf(),
         "appPackage" => {
             let exe = exe?;
@@ -820,6 +822,9 @@ mod file_tests {
         assert_eq!(d.resolve("~/x y.txt"), home.join("x y.txt"));
         assert_eq!(d.resolve("~"), home);
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
+        if cfg!(windows) {
+            assert!(known_folder("system").unwrap().ends_with("System32"));
+        }
     }
 
     /// `encoding = "BINARY"`: each character is one byte, as scripts write

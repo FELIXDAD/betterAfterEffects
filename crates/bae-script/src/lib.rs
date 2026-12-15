@@ -344,6 +344,9 @@ pub struct RunScriptParams {
     /// Composition time in seconds. Defaults to its playhead, or zero without a view.
     #[serde(default)]
     pub time: Option<f64>,
+    /// How long the run may take, in seconds (default [`TIME_LIMIT`]).
+    #[serde(default)]
+    pub time_limit: Option<f64>,
 }
 
 /// `script.run`: runs a script as one undo step. The report (log, alerts, the
@@ -435,7 +438,7 @@ impl bae_model::Command for RunScript {
             active_comp: comp,
             time,
             view: self.view.as_deref(),
-            time_limit: None,
+            time_limit: p.time_limit.map(std::time::Duration::from_secs_f64),
         };
         let name = p.name.unwrap_or_else(|| "script".to_owned());
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
