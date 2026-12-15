@@ -101,6 +101,7 @@ impl CurveSettings {
         Value::FloatList(out)
     }
 
+    /// Whether the pencil drew the settings (maps, not points).
     pub fn is_pencil(&self) -> bool {
         matches!(self, Self::Map(_))
     }
@@ -222,7 +223,8 @@ impl CurveSettings {
         let count = word(2)? as usize;
         let mut points: [Vec<[f64; 2]>; CHANNELS] = std::array::from_fn(|_| IDENTITY.to_vec());
         let mut at = 4;
-        for ch in 0..count {
+        // Curves past the fifth (a version 4 file's extras) are not read.
+        for slot in points.iter_mut().take(count) {
             let n = word(at)? as usize;
             at += 2;
             let mut curve = Vec::with_capacity(n);
@@ -233,8 +235,8 @@ impl CurveSettings {
             }
             curve.sort_by(|a, b| a[0].total_cmp(&b[0]));
             curve.dedup_by(|a, b| a[0] == b[0]);
-            if ch < CHANNELS && (2..=MAX_POINTS).contains(&curve.len()) {
-                points[ch] = curve;
+            if (2..=MAX_POINTS).contains(&curve.len()) {
+                *slot = curve;
             }
         }
         Some(Self::Points(points))
@@ -262,13 +264,13 @@ impl CurveSettings {
     /// (RGB, Red, Green, Blue, Alpha); Photoshop's RGB maps have three (Red,
     /// Green, Blue).
     pub fn from_amp(bytes: &[u8]) -> Option<Self> {
-        if bytes.is_empty() || bytes.len() % MAP_LEN != 0 || bytes.len() > CHANNELS * MAP_LEN {
+        if bytes.is_empty() || !bytes.len().is_multiple_of(MAP_LEN) || bytes.len() > CHANNELS * MAP_LEN {
             return None;
         }
         let tables = bytes.len() / MAP_LEN;
         let first = if tables == 3 { 1 } else { 0 };
         let mut maps = Box::new([identity_map(); CHANNELS]);
-        for (k, table) in bytes.chunks_exact(MAP_LEN).enumerate() {
+        for (k, table) in bytes.as_chunks::<MAP_LEN>().0.iter().enumerate() {
             maps[first + k] = std::array::from_fn(|i| f64::from(table[i]) / 255.0);
         }
         Some(Self::Map(maps))
