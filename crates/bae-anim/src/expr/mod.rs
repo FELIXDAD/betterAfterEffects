@@ -2461,11 +2461,23 @@ fn layer_xform(
             (view * m).inverse().transform_point3(camera_point)
         }
         // Vectors transform as normals do (AE 26: toCompVec of a
-        // layer scaled 50% doubles the vector): the inverse
-        // transpose, and its inverse, the transpose.
-        2 | 3 if three_d => {
+        // layer scaled 50% doubles the vector), into the camera's space.
+        // AE's third component is the dot product with the layer's
+        // origin seen from the camera; fromCompVec goes back through the
+        // transpose after shifting z by (cx · x + cy · y) / zoom (both
+        // fitted to AE 26 on 34 camera and layer setups, 3e-7).
+        2 if three_d => {
             let (view, _) = comp.camera_at(ct, c, js);
-            normal_xform(view * m, kind == 2, v)
+            let to_camera = view * m;
+            let n = normal_xform(to_camera, true, v);
+            let origin = to_camera.transform_point3(glam::DVec3::ZERO);
+            glam::DVec3::new(n.x, n.y, origin.dot(n))
+        }
+        3 if three_d => {
+            let (view, zoom) = comp.camera_at(ct, c, js);
+            let (cx, cy) = (f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0);
+            let u = glam::DVec3::new(v.x, v.y, v.z + (cx * v.x + cy * v.y) / zoom);
+            normal_xform(view * m, false, u)
         }
         0 | 4 => m.transform_point3(v),
         1 | 5 => m.inverse().transform_point3(v),
