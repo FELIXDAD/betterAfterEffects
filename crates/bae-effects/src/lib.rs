@@ -62,7 +62,43 @@ pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
-pub use effects::color::hue_saturation::ChannelRange as HueSaturationRanges;
+
+/// Effects whose controls show one of several stored sets (AE's Hue/Saturation
+/// ranges, Levels' channels): the selector, the data and the shown parameters.
+pub fn stored_channels(match_name: &str) -> Option<(u32, u32, std::ops::RangeInclusive<u32>)> {
+    match match_name {
+        "ADBE HUE SATURATION" => Some((2, 3, 4..=6)),
+        "ADBE Easy Levels2" => Some((1, 2, 3..=7)),
+        _ => None,
+    }
+}
+
+/// The selector of a [`stored_channels`] effect going from `from` to `to`
+/// (1-based) while the controls show `shown`: the data keeping `shown` for
+/// `from`, and the values to show for `to`.
+pub fn switch_stored_channel(
+    match_name: &str,
+    data: Option<&[u8]>,
+    from: usize,
+    shown: &[f64],
+    to: usize,
+) -> Option<(Vec<u8>, Vec<f64>)> {
+    let (from, to) = (from.max(1) - 1, to.max(1) - 1);
+    match match_name {
+        "ADBE HUE SATURATION" => {
+            let shown = [0, 1, 2].map(|i| shown.get(i).copied().unwrap_or(0.0));
+            let (data, values) =
+                effects::color::hue_saturation::ChannelRange::switch(data, from, shown, to);
+            Some((data, values.to_vec()))
+        }
+        "ADBE Easy Levels2" => {
+            let data = effects::color::levels::with_channel(data, from, shown);
+            let values = effects::color::levels::channels(Some(&data))[to.min(4)].to_vec();
+            Some((data, values))
+        }
+        _ => None,
+    }
+}
 pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
     lumetri_rgb_with, prepare_lumetri_lut,

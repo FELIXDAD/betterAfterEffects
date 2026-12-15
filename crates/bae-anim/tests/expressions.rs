@@ -808,9 +808,11 @@ fn camera_space_and_world_space_round_trip_property_values() {
     });
     let comp = eval(&s, 0.0);
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    // AE 26's fromCompVec does not undo toCompVec with a camera (the third
+    // component of each is its own formula, measured in expr_compat).
     assert_eq!(
         comp.layers[2].text.as_ref().unwrap().text,
-        "true|true|true|true|true|3|2"
+        "true|true|false|true|true|3|2"
     );
 }
 

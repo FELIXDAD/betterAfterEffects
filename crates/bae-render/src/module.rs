@@ -538,6 +538,7 @@ fn run(
             request: &request,
             settings: &settings,
             encoders: encoders.as_ref(),
+            preview: None,
         },
         None,
         &mut print_frame,
@@ -1280,6 +1281,7 @@ mod tests {
             request: &request,
             settings: &settings,
             encoders: None,
+            preview: None,
         };
         let mut seen = Vec::new();
         let report = export_frames(&mut renderer, &mut evaluator, &job, None, &mut |f| {

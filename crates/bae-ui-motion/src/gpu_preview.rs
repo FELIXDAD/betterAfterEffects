@@ -94,6 +94,10 @@ pub(super) struct RenderEngine {
     /// How long the last frame rendered (not from the cache) took: AE's
     /// Frame Render Time under the Timeline.
     pub(super) render_time: Option<std::time::Duration>,
+    /// A viewer's renderer: float frames in the window's extended space
+    /// while it is in the display's extended range (HDR previews).
+    /// Playback keeps 8-bit frames for its caches.
+    pub(super) extended: bool,
     /// The last frame's content key ([`bae_render::RenderedFrame::content_key`]).
     pub(super) content_key: Option<u64>,
     /// The display transform set on the renderer (its key).
@@ -118,6 +122,7 @@ impl RenderEngine {
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
             layer_times: None,
             render_time: None,
+            extended: false,
             content_key: None,
             color: 0,
             ahead: Vec::new(),
@@ -163,8 +168,14 @@ impl RenderEngine {
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
         let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
-        // Simulate Output): the viewers' current transform.
-        let (color, transform) = crate::display_color::current();
+        // Simulate Output): the viewers' current transform, into the
+        // window's extended space for a viewer's float frames (HDR).
+        let extended = self
+            .extended
+            .then(crate::display_color::current_extended)
+            .flatten();
+        self.renderer.set_extended_output(extended.is_some());
+        let (color, transform) = extended.unwrap_or_else(crate::display_color::current);
         if color != self.color {
             self.renderer.set_display_transform(transform.as_deref());
             self.color = color;
@@ -355,6 +366,10 @@ pub(crate) struct GpuPreview {
     /// A frame of the background renderer or its cache the viewer shows
     /// instead (the Info panel and snapshots read it).
     cached: Option<(wgpu::Texture, IRect, Hold)>,
+    /// The render queue's picture of the frame it renders (Preview Output
+    /// During Render Queue Output): its viewport and the texture published
+    /// there.
+    render_preview: Option<(ViewportTextureId, wgpu::Texture)>,
     /// The newest frame was incomplete (something still warming up): the
     /// viewer keeps showing the last complete frame with a "Preparing…" hint
     /// until it is redrawn complete.
@@ -419,6 +434,7 @@ impl GpuPreview {
     pub fn with(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         let id = registry.create("motion composition viewer");
         let mut engine = RenderEngine::new(gpu.clone(), 256 << 20);
+        engine.extended = true;
         let samples = Arc::new(bae_anim::ImageSamples::new());
         bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
         let playback = super::playback::PlaybackPreview::new(gpu.clone(), registry.clone());
@@ -449,6 +465,7 @@ impl GpuPreview {
             snapshots: Default::default(),
             target_shown: false,
             cached: None,
+            render_preview: None,
             preparing: false,
             live,
             live_scene: None,
@@ -636,8 +653,11 @@ impl GpuPreview {
                 rect: self.rect?,
             });
         }
-        // Another display transform redraws the frame.
-        let color = crate::display_color::current().0;
+        // Another display transform (or the window entering or leaving the
+        // display's extended range) redraws the frame.
+        let color = crate::display_color::current_extended()
+            .unwrap_or_else(crate::display_color::current)
+            .0;
         if color != self.color {
             self.color = color;
             self.last = None;
@@ -845,6 +865,46 @@ impl GpuPreview {
             self.pending_pixel.is_some(),
             self.playback.debug_state(),
         )
+    }
+
+    /// Shows the render queue's picture of the frame it renders now.
+    pub(crate) fn show_render_preview(
+        &mut self,
+        preview: &crate::render_queue::RenderPreview,
+    ) -> Option<PreviewImage> {
+        let texture = preview.view.texture();
+        let id = match &self.render_preview {
+            Some((id, published)) if published == texture => *id,
+            other => {
+                let id = other.as_ref().map_or_else(
+                    || self.registry.create("render queue preview"),
+                    |(id, _)| *id,
+                );
+                self.registry
+                    .publish_view(
+                        id,
+                        preview.view.clone(),
+                        preview.size,
+                        texture.format(),
+                        wgpu::FilterMode::Linear,
+                    )
+                    .ok()?;
+                self.render_preview = Some((id, texture.clone()));
+                id
+            }
+        };
+        Some(PreviewImage {
+            viewport: id,
+            handle: self.registry.display_handle(id)?,
+            rect: preview.rect,
+        })
+    }
+
+    /// The render queue stopped rendering this comp: its picture goes.
+    pub(crate) fn end_render_preview(&mut self) {
+        if let Some((id, _)) = self.render_preview.take() {
+            self.registry.remove(id);
+        }
     }
 
     pub(crate) fn show_cached(&mut self, frame: crate::playback::ShownFrame) {
@@ -1219,7 +1279,9 @@ impl GpuPreview {
             self.gpu.poll();
             if let Some(result) = pending.try_finish() {
                 if let Ok(image) = result {
-                    let px = image.pixel(0, 0);
+                    let linear = crate::display_color::extended_display()
+                        == Some(crate::display_color::ExtendedDisplay::LinearSrgb);
+                    let px = display_rgba8(&image, linear);
                     let a = px[3];
                     let straight = |c: u8| {
                         (u32::from(c) * 255 + u32::from(a) / 2)
@@ -1300,4 +1362,61 @@ fn tracing_warn(message: &str) {
             *l.borrow_mut() = message.to_owned();
         }
     });
+}
+
+/// The first texel of a read-back viewer target as display RGBA8: as it is
+/// for 8-bit targets; float targets (HDR previews) hold the window's
+/// extended values (`linear`: linear sRGB, else sRGB-encoded), encoded back
+/// (super-whites read as white).
+fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] {
+    let px = image.pixel(0, 0);
+    if image.format != wgpu::TextureFormat::Rgba16Float {
+        return [px[0], px[1], px[2], px[3]];
+    }
+    let half = |i: usize| half::f16::from_le_bytes([px[2 * i], px[2 * i + 1]]).to_f32();
+    let a = half(3).clamp(0.0, 1.0);
+    let encode = |c: f32| {
+        // Premultiplied: encoded straight, then premultiplied again.
+        let straight = if a > 0.0 { c / a } else { 0.0 };
+        let v = if linear && straight > 0.003_130_8 {
+            1.055 * straight.powf(1.0 / 2.4) - 0.055
+        } else if linear {
+            straight * 12.92
+        } else {
+            straight
+        };
+        (v.clamp(0.0, 1.0) * a * 255.0).round() as u8
+    };
+    [
+        encode(half(0)),
+        encode(half(1)),
+        encode(half(2)),
+        (a * 255.0).round() as u8,
+    ]
+}
+
+#[cfg(test)]
+mod hdr_tests {
+    use super::*;
+
+    /// The Info panel reads a float (HDR) frame as the 8-bit display values
+    /// it shows in SDR: linear mid grey reads 188 (sRGB-encoded), a
+    /// super-white reads white.
+    #[test]
+    fn float_frames_read_as_display_values() {
+        let image = |rgba: [f32; 4]| bae_gpu::transfer::ImageData {
+            width: 1,
+            height: 1,
+            format: wgpu::TextureFormat::Rgba16Float,
+            bytes_per_row: 8,
+            data: rgba
+                .iter()
+                .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
+                .collect(),
+        };
+        let grey = display_rgba8(&image([0.5, 0.5, 0.5, 1.0]), true);
+        let white = display_rgba8(&image([2.0, 2.0, 2.0, 1.0]), true);
+        assert!(grey[0].abs_diff(188) <= 1, "{grey:?}");
+        assert_eq!(white, [255; 4]);
+    }
 }
