@@ -79,7 +79,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
-pub use effect::{Effect, EffectLibrary, EffectParams};
+pub use effect::{BatchJob, Effect, EffectLibrary, EffectParams};
 pub use error::RenderError;
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{
@@ -108,7 +108,7 @@ pub use renderer::{
 pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{
     BatchTarget, ContentPlane, EncodeContext, FrameBatch, FrameBatches, GpuImage, ImageAlpha,
-    LayerSource, SourceProvider, SourceProviders, SourceRequest,
+    LayerSource, PART_GAP, SourceProvider, SourceProviders, SourceRequest, pack_parts,
 };
 
 thread_local! {

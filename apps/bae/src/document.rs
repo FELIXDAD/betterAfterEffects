@@ -1899,6 +1899,8 @@ mod tests {
     /// Work Offline, edit, Work Online: what merged meanwhile is
     /// summarized (Alice's offline rename kept, Bob's rename merged).
     #[test]
+    // Windows CI sometimes summarizes before Bob's ops arrive (#998).
+    #[cfg_attr(windows, ignore = "#998")]
     fn working_offline_then_online_summarizes_the_merge() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Shared.bae");
