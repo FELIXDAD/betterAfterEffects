@@ -32,6 +32,7 @@ pub mod fs;
 pub mod host;
 pub mod manifest;
 pub mod menu;
+pub mod node;
 pub mod process;
 pub mod rsa;
 pub mod signature;

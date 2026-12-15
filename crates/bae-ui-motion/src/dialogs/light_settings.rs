@@ -18,6 +18,7 @@ use serde_json::json;
 use super::SharedDialogs;
 use super::camera_settings::changed;
 use super::fields;
+use super::live::{Commands, LivePreview};
 use crate::session::SharedSession;
 use bae_ui::widgets::menu_dropdown;
 
@@ -119,7 +120,9 @@ pub struct LightSettings {
     advanced_3d: bool,
     name_edited: bool,
     name_focused: bool,
-    preview: bool,
+    /// Edit: Preview (on when the dialog opens, AE) and what it shows.
+    pub preview: bool,
+    live: LivePreview,
 }
 
 /// Default layer names per light type ("Spot Light 1").
@@ -159,6 +162,7 @@ impl LightSettings {
             name_focused: false,
             // AE: a new light has nothing to preview.
             preview: false,
+            live: LivePreview::default(),
         })
     }
 
@@ -207,6 +211,7 @@ impl LightSettings {
             name_edited: true,
             name_focused: false,
             preview: true,
+            live: LivePreview::default(),
         })
     }
 
@@ -232,8 +237,18 @@ impl LightSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview {
+                    self.live.show(cx, self.edit_commands());
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
@@ -241,7 +256,36 @@ impl LightSettings {
         }
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    /// Edit: the command that sets what changed, at the dialog's time.
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            layer,
+            initial,
+            time,
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let v = &self.values;
+        let mut params = changed(&v.settings(), &initial.settings());
+        let name = v.name.trim();
+        if name != initial.name.trim() && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        if params.as_object().is_none_or(|m| m.is_empty()) {
+            return Vec::new();
+        }
+        params["layer"] = json!(layer);
+        params["time"] = json!(time);
+        vec![("light.set_settings", params)]
+    }
+
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
         let v = &self.values;
         let name = v.name.trim().to_owned();
         match &self.target {
@@ -254,20 +298,9 @@ impl LightSettings {
                 );
                 dialogs.lock().light.values = Some(v.clone());
             }
-            Target::Edit {
-                layer,
-                initial,
-                time,
-            } => {
-                let mut params = changed(&v.settings(), &initial.settings());
-                if name != initial.name.trim() {
-                    params["name"] = json!(name);
-                }
-                if params.as_object().is_some_and(|m| !m.is_empty()) {
-                    params["layer"] = json!(layer);
-                    params["time"] = json!(time);
-                    cx.invoke_with("light.set_settings", params);
-                }
+            Target::Edit { .. } => {
+                let commands = self.edit_commands();
+                self.live.finish(cx, commands);
             }
         }
     }
@@ -450,8 +483,8 @@ impl LightSettings {
         }
         let mut out = Outcome::None;
         ui.horizontal(|ui| {
-            // Live preview of edits is not implemented yet: shown like AE.
-            ui.add_enabled_ui(false, |ui| {
+            // A new light has nothing to preview (AE: greyed).
+            ui.add_enabled_ui(!matches!(self.target, Target::New { .. }), |ui| {
                 bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

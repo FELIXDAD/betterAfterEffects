@@ -559,6 +559,7 @@ pub(crate) struct EffectSamples {
     pub tracks: Vec<(u32, Arc<crate::effect::ScalarTrack>)>,
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
+    pub history_worlds: Vec<DMat4>,
     pub ahead: Vec<Time>,
 }
 
@@ -856,6 +857,12 @@ pub fn build_layer_image(
     };
     let node = &builder.nodes[layer.index()];
     let content = node.rect.to_rect();
+    // Outside the layer's pixels samples are transparent (AE): only the part
+    // of the region over them is drawn, however large the sampled area.
+    let region = region.intersect(&node.rect);
+    if region.is_empty() {
+        return Ok(None);
+    }
     let mut h = FxHasher::default();
     (
         "layer image",
@@ -3378,22 +3385,45 @@ impl Builder<'_, '_> {
             mask.hash_into(&mut h);
         }
         let mut history = Vec::new();
+        // With a scene, where the layer is at each time too (from the same
+        // evaluation of the comp).
+        let mut history_worlds = Vec::new();
         for time in effect.parameter_sample_times(&params) {
-            let sample = if time == comp.time {
-                Some(instance.clone())
+            let (sample, world) = if time == comp.time {
+                (Some(instance.clone()), scene.as_ref().map(|s| s.world))
             } else {
                 self.time_dependent = true;
                 match self.frames.as_mut() {
-                    Some(frames) => {
-                        frames.effect_at(&comp.path, &layer.path, &instance.path, time)?
+                    Some(frames) if scene.is_some() => {
+                        let at = frames.comp_at(&comp.path, time)?;
+                        let then = at
+                            .as_ref()
+                            .and_then(|c| c.layers.iter().find(|l| l.path == layer.path));
+                        (
+                            then.and_then(|l| {
+                                l.effects
+                                    .iter()
+                                    .find(|fx| fx.path == instance.path)
+                                    .cloned()
+                            }),
+                            then.map(layer_world),
+                        )
                     }
-                    None => None,
+                    Some(frames) => (
+                        frames.effect_at(&comp.path, &layer.path, &instance.path, time)?,
+                        None,
+                    ),
+                    None => (None, None),
                 }
             };
             if let Some(sample) = sample {
                 time.hash(&mut h);
                 sample.hash_into(&mut h);
                 history.push((time, sample));
+                if let Some(world) = world {
+                    world.to_cols_array().map(f64::to_bits).hash(&mut h);
+                    history_worlds.push(world);
+                }
             }
         }
         let samples = (!paths.is_empty()
@@ -3405,6 +3435,7 @@ impl Builder<'_, '_> {
             Box::new(EffectSamples {
                 paths,
                 history,
+                history_worlds,
                 parameter_samples,
                 tracks,
                 ahead,

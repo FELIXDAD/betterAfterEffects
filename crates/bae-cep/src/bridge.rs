@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 const BRIDGE: &str = include_str!("bridge.js");
 const CEP: &str = include_str!("cep.js");
+const NODE: &str = include_str!("node.js");
 
 /// What the page knows from the start (synchronous CSInterface calls).
 #[derive(Clone, Debug)]
@@ -25,8 +26,8 @@ pub struct PageConstants {
     pub title: String,
     /// Where the page's synchronous calls go (`bae-cep://localhost`).
     pub host_origin: String,
-    /// The manifest asks for Node (`--enable-nodejs`): `require` with the
-    /// `fs`, `path` and `os` stand-ins.
+    /// The manifest asks for Node (`--enable-nodejs`): `require`, `module`,
+    /// `process`, `Buffer` and the built-in modules' stand-ins (`node.js`).
     pub node: bool,
     /// `darwin` or `win32` (Node's `process.platform`).
     pub platform: String,
@@ -37,6 +38,12 @@ pub struct PageConstants {
     pub extension_folder: String,
     pub page_file: String,
     pub page_folder: String,
+    /// Node's `process.arch` (`arm64`, `x64`), `process.pid`,
+    /// `process.execPath` and `process.cwd()`: BAE's.
+    pub arch: String,
+    pub pid: u32,
+    pub exec_path: String,
+    pub cwd: String,
 }
 
 /// The script to run in the page before its own scripts.
@@ -57,9 +64,14 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "extensionFolder": page.extension_folder,
         "pageFile": page.page_file,
         "pageFolder": page.page_folder,
+        "arch": page.arch,
+        "pid": page.pid,
+        "execPath": page.exec_path,
+        "cwd": page.cwd,
     })
     .to_string();
-    format!("{BRIDGE}\n{CEP}").replace("BAE_CONSTANTS", &constants)
+    let node = if page.node { NODE } else { "" };
+    format!("{BRIDGE}\n{CEP}\n{node}").replace("BAE_CONSTANTS", &constants)
 }
 
 /// A CSXS event (`CSEvent`), between panels and from the host.
@@ -179,20 +191,41 @@ pub const FLYOUT_OPENED: &str = "com.adobe.csxs.events.flyoutMenuOpened";
 pub const FLYOUT_CLOSED: &str = "com.adobe.csxs.events.flyoutMenuClosed";
 pub const FLYOUT_CLICKED: &str = "com.adobe.csxs.events.flyoutMenuClicked";
 
+/// Script delivering a host event of `kind` from `app_id` with `data` (any
+/// JSON value) to the page's listeners.
+fn host_event(kind: &str, app_id: &str, data: Value) -> String {
+    format!(
+        "window.__bae_cep.hostEvent({}, {}, {});",
+        json!(kind),
+        json!(app_id),
+        data
+    )
+}
+
 /// Script telling the page its flyout menu opened (`true`) or closed.
 pub fn flyout_shown(open: bool) -> String {
     let kind = if open { FLYOUT_OPENED } else { FLYOUT_CLOSED };
-    format!("window.__bae_cep.flyout({}, null);", json!(kind))
+    host_event(kind, crate::HOST, Value::Null)
 }
 
 /// Script telling the page its flyout item `id` (labelled `name`) was
 /// chosen; the event's data is `{menuId, menuName}`.
 pub fn flyout_clicked(id: &str, name: &str) -> String {
-    format!(
-        "window.__bae_cep.flyout({}, {});",
-        json!(FLYOUT_CLICKED),
-        json!({ "menuId": id, "menuName": name })
+    host_event(
+        FLYOUT_CLICKED,
+        crate::HOST,
+        json!({ "menuId": id, "menuName": name }),
     )
+}
+
+/// The panel was shown or hidden (its tab chosen or another one, its frame
+/// or panel closed).
+pub const WINDOW_VISIBILITY_CHANGED: &str = "com.adobe.csxs.events.WindowVisibilityChanged";
+
+/// Script telling the page its panel is now shown or hidden. As AE 26.2
+/// sends it: `appId` "CSXS", `data` a boolean.
+pub fn visibility_changed(visible: bool) -> String {
+    host_event(WINDOW_VISIBILITY_CHANGED, "CSXS", json!(visible))
 }
 
 /// Script calling the context menu's callback with the chosen item's id.
@@ -301,10 +334,20 @@ mod tests {
             extension_folder: "/ext".into(),
             page_file: "/ext/index.html".into(),
             page_folder: "/ext".into(),
+            arch: "arm64".into(),
+            pid: 7,
+            exec_path: "/Applications/BAE.app/Contents/MacOS/bae".into(),
+            cwd: "/".into(),
         };
         let script = bootstrap(&page);
         assert!(!script.contains("BAE_CONSTANTS"));
         assert!(script.contains("window.cep") && script.contains("window.require"));
+        // Only pages with Node get node.js.
+        let plain = bootstrap(&PageConstants {
+            node: false,
+            ..page.clone()
+        });
+        assert!(plain.contains("window.cep") && !plain.contains("cep_node"));
         assert!(script.contains(r#""extensionId":"com.a.panel""#));
         assert_eq!(
             reply(7, "a\"b\n"),
@@ -313,7 +356,11 @@ mod tests {
         assert!(set_environment("{}", "com.a.panel").contains(THEME_COLOR_CHANGED));
         assert_eq!(
             flyout_clicked("one", "First"),
-            r#"window.__bae_cep.flyout("com.adobe.csxs.events.flyoutMenuClicked", {"menuId":"one","menuName":"First"});"#
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.flyoutMenuClicked", "AEFT", {"menuId":"one","menuName":"First"});"#
+        );
+        assert_eq!(
+            visibility_changed(false),
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.WindowVisibilityChanged", "CSXS", false);"#
         );
         assert_eq!(
             context_clicked("a\""),

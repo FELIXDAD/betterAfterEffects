@@ -5,6 +5,8 @@
 //! and go to `footage.interpret` (one undo step); AE's other settings are
 //! shown at their defaults, greyed.
 
+use std::path::Path;
+
 use bae_model::{PrimPath, Stage, Value};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
@@ -33,7 +35,12 @@ pub struct InterpretFootage {
     fps: f64,
     pixel_aspect: f64,
     loops: f64,
+    /// Guess: the first frame's answer, read off the UI thread (`Some(None)`:
+    /// the pixels did not tell).
+    guess: Option<Guess>,
 }
+
+type Guess = std::sync::Arc<std::sync::Mutex<Option<Option<bae_media::AlphaMode>>>>;
 
 impl InterpretFootage {
     /// The dialog for the selected footage items (`None` when none is footage).
@@ -77,6 +84,7 @@ impl InterpretFootage {
             fps,
             pixel_aspect: get("pixel_aspect").and_then(|v| v.as_f64()).unwrap_or(1.0),
             loops: get("loop").and_then(|v| v.as_f64()).unwrap_or(1.0),
+            guess: None,
         })
     }
 
@@ -105,6 +113,10 @@ impl InterpretFootage {
     /// Draw the dialog; returns whether it stays open.
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.interpret-footage");
+        self.take_guess();
+        if ctx.data_mut(|d| d.remove_temp::<()>(id.with("guess")).is_some()) {
+            self.start_guess(ctx, cx);
+        }
         let title = format!("{}: {}", tr("Interpret Footage"), self.name);
         let shown = dialog::window(ctx, id, &title, |ui| self.body(ui, id));
         let outcome = match shown {
@@ -121,6 +133,68 @@ impl InterpretFootage {
                 cx.invoke_with("footage.interpret", params);
                 false
             }
+        }
+    }
+
+    /// Guess: decodes the first item's first frame as stored (straight, as
+    /// the file holds it) on a worker thread and asks its pixels.
+    fn start_guess(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) {
+        let (Some(library), Some(file)) = (
+            cx.resources
+                .get::<std::sync::Arc<bae_media::MediaLibrary>>()
+                .cloned(),
+            cx.stage
+                .prim(&self.items[0])
+                .and_then(|p| bae_model::asset::AssetFile::from_prim(&p)),
+        ) else {
+            return;
+        };
+        let project = cx
+            .resources
+            .get::<bae_ui::files::ProjectFile>()
+            .and_then(|p| p.get());
+        let guess: Guess = Default::default();
+        self.guess = Some(guess.clone());
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("bae-alpha-guess".into())
+            .spawn(move || {
+                let assets = match &project {
+                    Some(path) => bae_render::AssetFiles::for_location(path, vec![]).ok(),
+                    None => Some(bae_render::AssetFiles::new(None)),
+                };
+                let request = bae_media::FrameRequest {
+                    alpha_output: bae_media::AlphaOutput::Straight,
+                    alpha_override: Some(bae_media::AlphaMode::Straight),
+                    ..bae_media::FrameRequest::new(0)
+                };
+                let answer = assets
+                    .and_then(|a| a.locator().locate(&file).path().map(Path::to_path_buf))
+                    .and_then(|path| {
+                        library
+                            .frame_cpu(&path, &bae_media::OpenOptions::default(), &request)
+                            .ok()
+                    })
+                    .and_then(|frame| frame.guess_alpha());
+                *guess.lock().unwrap() = Some(answer);
+                ctx.request_repaint();
+            });
+        if spawned.is_err() {
+            self.guess = None;
+        }
+    }
+
+    /// Applies a finished Guess: Straight or Premultiplied as the pixels
+    /// say; unchanged when they cannot tell.
+    fn take_guess(&mut self) {
+        let Some(answer) = self.guess.as_ref().and_then(|g| *g.lock().unwrap()) else {
+            return;
+        };
+        self.guess = None;
+        match answer {
+            Some(bae_media::AlphaMode::Premultiplied) => self.alpha = "premultiplied".into(),
+            Some(bae_media::AlphaMode::Straight) => self.alpha = "straight".into(),
+            _ => {}
         }
     }
 
@@ -176,12 +250,19 @@ impl InterpretFootage {
                     }
                 });
             }
-            ui.add_enabled_ui(false, |ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(false, |ui| {
                     let mut invert = false;
                     bae_ui::widgets::checkbox(ui, &mut invert, tr("Invert Alpha"));
-                    let _ = ui.button(tr("Guess"));
                 });
+                // AE: Guess reads the footage's pixels for its alpha kind.
+                let guessing = self.guess.is_some();
+                if ui
+                    .add_enabled(!guessing, egui::Button::new(tr("Guess")))
+                    .clicked()
+                {
+                    ui.ctx().data_mut(|d| d.insert_temp(id.with("guess"), ()));
+                }
             });
         });
         group(ui, "Frame Rate");
@@ -278,3 +359,55 @@ pub(crate) const STRINGS: &[&str] = &[
     "Interpret As Linear Light:",
     "On for 32 bpc",
 ];
+
+#[cfg(test)]
+mod guess_tests {
+    use super::*;
+
+    /// AE: Guess reads the footage's pixels. A colour brighter than its alpha
+    /// cannot be premultiplied, so this PNG's alpha is straight.
+    #[test]
+    fn guess_reads_the_alpha_kind_from_the_pixels() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("straight.png");
+        let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 1);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&[255, 0, 0, 128, 0, 0, 0, 0])
+            .unwrap();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let mut stage = Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                json!({"files": [{"path": path}]}),
+            )
+            .unwrap()
+            .output;
+        let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+        let mut dialog = InterpretFootage::new(&stage, &[item]).unwrap();
+        dialog.alpha = "premultiplied".into();
+        let mut resources = bae_app::Resources::new();
+        resources.insert(std::sync::Arc::new(bae_media::MediaLibrary::new(
+            bae_media::MediaFormats::builtin(),
+            std::sync::Arc::new(bae_media::FrameCache::new(1 << 20)),
+        )));
+        let mut requests = bae_ui::PanelRequests::default();
+        let id = bae_ui::PanelId::new("project");
+        let cx = PanelContext::new(&id, "Project", &stage, &author, &resources, &mut requests);
+        dialog.start_guess(&egui::Context::default(), &cx);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while dialog.guess.is_some() {
+            assert!(std::time::Instant::now() < deadline, "no answer");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            dialog.take_guess();
+        }
+        assert_eq!(dialog.alpha, "straight");
+    }
+}

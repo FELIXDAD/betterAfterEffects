@@ -15,14 +15,25 @@ pub(crate) fn keyframe_assistant_menu(
     }
 }
 
+/// Where a property's right-click menu opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuPlace {
+    Timeline,
+    EffectControls,
+}
+
 /// A property name's right-click menu (AE 26: Anchor Point and Position show
 /// the same 15 entries): title (`None`: a separator) and whether it is enabled
-/// for `attr` of `path` at keyframe time `key_now`.
+/// for `attr` of `path` at keyframe time `key_now`. In Effect Controls (AE
+/// 26.2, measured) the third entry reads Edit Properties…, Reveal in Timeline
+/// takes Reveal in Effect Controls' place, and the expression entries need an
+/// expression.
 pub(crate) fn property_menu_entries(
     stage: &Stage,
     path: &PrimPath,
     attr: &str,
     key_now: Time,
+    place: MenuPlace,
 ) -> Vec<(Option<&'static str>, bool)> {
     let spec = query::attr_spec(stage, path, attr);
     let keys: Vec<Time> = spec
@@ -32,7 +43,9 @@ pub(crate) fn property_menu_entries(
     let animatable = stage
         .prim(path)
         .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
-    let edit_value = on_layer && crate::dialogs::TransformKind::of_attr(attr).is_some();
+    let slider = crate::effects::param_of(stage, path, attr)
+        .is_some_and(|(_, p)| matches!(p.kind, bae_model::effect::ParamKind::Slider { .. }));
+    let edit_value = on_layer && crate::dialogs::TransformKind::of_attr(attr).is_some() || slider;
     let separable = on_layer
         && matches!(
             attr,
@@ -45,10 +58,19 @@ pub(crate) fn property_menu_entries(
     let effect = crate::effects::layer_of(path).is_some();
     let publishable = bae_motion::essential::comp_of(stage, path)
         .is_some_and(|comp| crate::essential_graphics::can_add(stage, &comp, path, attr));
+    let in_controls = place == MenuPlace::EffectControls;
+    let expression = spec.is_some_and(|s| s.expression.is_some());
     vec![
         (Some("Edit Value..."), edit_value),
         // Essential Graphics properties (not built): greyed, as AE greys it here.
-        (Some("Edit Property..."), false),
+        (
+            Some(if in_controls {
+                "Edit Properties..."
+            } else {
+                "Edit Property..."
+            }),
+            false,
+        ),
         (Some("Separate Dimensions"), separable),
         (None, true),
         (Some("Add Keyframe"), animatable),
@@ -57,10 +79,17 @@ pub(crate) fn property_menu_entries(
         (Some("Next Keyframe"), keys.iter().any(|t| *t > key_now)),
         (None, true),
         (Some("Reset"), animatable),
-        (Some("Edit Expression"), animatable),
-        (Some("Copy Expression Only"), true),
-        (Some("Reveal in Effect Controls"), effect),
-        (Some("Keyframe Assistant"), true),
+        (
+            Some("Edit Expression"),
+            animatable && (expression || !in_controls),
+        ),
+        (Some("Copy Expression Only"), expression || !in_controls),
+        if in_controls {
+            (Some("Reveal in Timeline"), true)
+        } else {
+            (Some("Reveal in Effect Controls"), effect)
+        },
+        (Some("Keyframe Assistant"), !in_controls),
         (Some("Add Property to Essential Graphics"), publishable),
     ]
 }
@@ -100,17 +129,20 @@ pub(crate) fn property_menu(
     path: &PrimPath,
     attr: &str,
     now: Time,
+    place: MenuPlace,
 ) {
     let stage = cx.stage;
     let key_now = query::to_key_time(stage, path, now);
-    for (title, enabled) in property_menu_entries(stage, path, attr, key_now) {
+    for (title, enabled) in property_menu_entries(stage, path, attr, key_now, place) {
         let Some(title) = title else {
             ui.separator();
             continue;
         };
         if title == "Keyframe Assistant" {
-            common::submenu(ui, tr(title), &mut |ui| {
-                keyframe_assistant_menu(ui, cx, session);
+            ui.add_enabled_ui(enabled, |ui| {
+                common::submenu(ui, tr(title), &mut |ui| {
+                    keyframe_assistant_menu(ui, cx, session);
+                });
             });
             continue;
         }
@@ -125,6 +157,12 @@ pub(crate) fn property_menu(
             .cloned()
             .unwrap_or_default();
         match title {
+            "Edit Value..." if crate::effects::param_of(stage, path, attr).is_some() => {
+                if let Some((match_name, param)) = crate::effects::param_of(stage, path, attr) {
+                    let title = crate::effects::param_label(&match_name, &param);
+                    crate::dialogs::slider_value(cx, path, &param, title, now);
+                }
+            }
             "Edit Value..." => {
                 if let (Some(kind), Some(info)) = (
                     crate::dialogs::TransformKind::of_attr(attr),
@@ -230,13 +268,18 @@ pub(crate) fn property_menu(
                     s.set_expression_clipboard(clip);
                 }
             }
+            "Reveal in Timeline" => {
+                crate::essential_graphics::reveal(cx, session, path, attr);
+            }
             "Reveal in Effect Controls" => {
                 if let Some(layer) = crate::effects::layer_of(path) {
-                    let mut s = session.lock();
-                    s.selected_layers = vec![layer];
-                    s.select_effects(vec![path.clone()]);
+                    {
+                        let mut s = session.lock();
+                        s.selected_layers = vec![layer.clone()];
+                        s.select_effects(vec![path.clone()]);
+                    }
+                    crate::effects::open_controls(cx, &layer);
                 }
-                cx.open_panel("effect_controls");
             }
             _ => {}
         }
