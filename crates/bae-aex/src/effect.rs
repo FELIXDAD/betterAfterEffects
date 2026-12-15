@@ -369,7 +369,7 @@ impl AexEffect {
                                 hold: key.hold,
                             })
                             .collect(),
-                        expression: k.expression,
+                        expression: k.expression.clone(),
                     })
                 })
                 .collect(),
@@ -539,6 +539,7 @@ impl AexEffect {
                 kind: kind_of(l.kind),
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
+                streams: l.properties.iter().filter_map(layer_stream).collect(),
             })
             .collect()
     }
@@ -1121,6 +1122,80 @@ fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
     }
 }
 
+/// A layer property as AE's layer stream (AEGP_LayerStream) of the same
+/// meaning, its value in AE's units; `None` for properties AE has no layer
+/// stream for.
+fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::ipc::LayerStream> {
+    let which = match p.attr {
+        "transform:anchor_point" => 0,
+        "transform:position" => 1,
+        "transform:scale" => 2,
+        "transform:rotation" => 3,
+        "transform:opacity" => 4,
+        "time_remap" => 7,
+        "transform:rotation_x" => 8,
+        "transform:rotation_y" => 9,
+        "transform:orientation" => 10,
+        "camera:zoom" => 11,
+        "camera:depth_of_field" => 12,
+        "camera:focus_distance" => 13,
+        "camera:aperture" => 14,
+        "camera:blur_level" => 15,
+        "light:intensity" => 16,
+        "light:color" => 17,
+        "light:cone_angle" => 18,
+        "light:cone_feather" => 19,
+        "light:shadow_darkness" => 20,
+        "light:shadow_diffusion" => 21,
+        "material:accepts_shadows" => 22,
+        "material:accepts_lights" => 23,
+        "material:ambient" => 24,
+        "material:diffuse" => 25,
+        "material:specular_intensity" => 26,
+        "material:specular_shininess" => 27,
+        "material:casts_shadows" | "light:casts_shadows" => 28,
+        "material:light_transmission" => 29,
+        "material:metal" => 30,
+        "camera:iris_shape" => 32,
+        "camera:iris_rotation" => 33,
+        "camera:iris_roundness" => 34,
+        "camera:iris_aspect_ratio" => 35,
+        "camera:iris_diffraction_fringe" => 36,
+        "camera:highlight_gain" => 37,
+        "camera:highlight_threshold" => 38,
+        "camera:highlight_saturation" => 39,
+        "light:radius" => 41,
+        "light:falloff_distance" => 42,
+        "material:reflection_intensity" => 43,
+        "material:reflection_sharpness" => 44,
+        "material:reflection_rolloff" => 45,
+        "material:transparency" => 46,
+        "material:transparency_rolloff" => 47,
+        "material:index_of_refraction" => 48,
+        "light:background_visible" => 56,
+        "light:background_opacity" => 57,
+        "light:background_blur" => 58,
+        "material:shadow_color" => 59,
+        _ => return None,
+    };
+    let value = match &p.value {
+        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
+        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
+        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
+        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
+        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
+        // AEGP_ColorVal: alpha first.
+        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
+        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        _ => return None,
+    };
+    Some(bae_aex_host::ipc::LayerStream {
+        which,
+        value,
+        animated: p.animated,
+    })
+}
+
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
 /// their tangents (relative, as BAE keeps them), named as its prim.
 fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
@@ -1146,6 +1221,25 @@ fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
                 let [ix, iy] = at(&shape.in_tangents, i);
                 let [ox, oy] = at(&shape.out_tangents, i);
                 [x, y, ix, iy, ox, oy]
+            })
+            .collect(),
+        opacity: f64::from(m.opacity) * 100.0,
+        feather: m.feather.map(f64::from),
+        expansion: f64::from(m.expansion),
+        linear_falloff: m.linear_falloff,
+        feathers: shape
+            .feather
+            .iter()
+            .map(|f| {
+                [
+                    f64::from(f.segment),
+                    f.t,
+                    f.radius,
+                    f.corner_angle,
+                    f.tension,
+                    f64::from(u8::from(f.hold)),
+                    f64::from(u8::from(f.inner)),
+                ]
             })
             .collect(),
     }

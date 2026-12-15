@@ -659,6 +659,7 @@ mod tests {
             kind: LayerKind::Av,
             to_world: Some(IDENTITY),
             effects: effects.iter().map(|e| e.to_string()).collect(),
+            streams: Vec::new(),
         }
     }
 

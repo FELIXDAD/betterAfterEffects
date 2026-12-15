@@ -305,6 +305,13 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn comp_facts(&self, comp: &bae_model::PrimPath) -> Option<bae_render::effect::CompFacts> {
         self.inner.comp_facts(comp)
     }
+    fn layer_properties(
+        &self,
+        layer: &bae_model::PrimPath,
+        time: Time,
+    ) -> Vec<bae_render::effect::LayerProperty> {
+        self.inner.layer_properties(layer, time)
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,

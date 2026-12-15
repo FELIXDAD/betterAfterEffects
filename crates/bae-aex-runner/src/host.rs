@@ -655,6 +655,8 @@ pub(crate) struct CompSlot {
     pub(crate) when: When,
     /// Its effects' match names, in stack order.
     pub(crate) effects: Vec<String>,
+    /// Its layer streams now.
+    pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -689,6 +691,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
             ..*frame
         },
         effects: layer.effects.clone(),
+        streams: layer.streams.clone(),
     }
 }
 
@@ -4086,7 +4089,7 @@ impl Drop for Module {
     }
 }
 
-fn c_text(chars: &[c_char]) -> String {
+pub(crate) fn c_text(chars: &[c_char]) -> String {
     let bytes: Vec<u8> = chars
         .iter()
         .take_while(|c| **c != 0)

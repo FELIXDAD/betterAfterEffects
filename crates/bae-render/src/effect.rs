@@ -69,6 +69,20 @@ pub struct SceneLayer {
     pub world: glam::DMat4,
     /// Its effects in stack order: the prim and the effect ID.
     pub effects: Vec<(PrimPath, String)>,
+    /// Its properties at the frame's time, for effects that read layers'
+    /// properties ([`Effect::uses_comp_layers`]).
+    pub properties: Vec<LayerProperty>,
+}
+
+/// A layer property at the frame's time, before expressions (what AE's
+/// layer streams read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerProperty {
+    /// The attribute (`transform:position`, `light:intensity` …).
+    pub attr: &'static str,
+    pub value: Value,
+    /// It is keyframed or has an expression.
+    pub animated: bool,
 }
 
 /// Composition projection and lighting for effects with an internal 3D scene.
@@ -230,8 +244,8 @@ pub struct ParameterKeys {
     pub id: u32,
     /// Its keyframes in time order.
     pub keys: Vec<ParameterKey>,
-    /// An expression drives it.
-    pub expression: bool,
+    /// The expression that drives it, if one does.
+    pub expression: Option<String>,
 }
 
 /// One keyframe of a control.

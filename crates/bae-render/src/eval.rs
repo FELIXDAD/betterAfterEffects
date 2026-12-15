@@ -72,7 +72,7 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
                                 hold: k.interp_out == bae_model::Interpolation::Hold,
                             })
                             .collect(),
-                        expression: spec.expression.is_some(),
+                        expression: spec.expression.as_ref().map(|e| e.source.clone()),
                     }
                 })
             })
@@ -87,6 +87,10 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
 
     fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
         comp_facts(self.stage, comp)
+    }
+
+    fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
+        layer_properties(self.stage, layer, time)
     }
 
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
@@ -721,6 +725,104 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Value {
         }
         _ => a.clone(),
     }
+}
+
+/// The properties AE's layer streams read, by the layer's kind.
+const TRANSFORM_PROPERTIES: &[&str] = &[
+    "transform:anchor_point",
+    "transform:position",
+    "transform:scale",
+    "transform:rotation",
+    "transform:rotation_x",
+    "transform:rotation_y",
+    "transform:orientation",
+    "transform:opacity",
+    "time_remap",
+];
+const CAMERA_PROPERTIES: &[&str] = &[
+    "camera:zoom",
+    "camera:depth_of_field",
+    "camera:focus_distance",
+    "camera:aperture",
+    "camera:blur_level",
+    "camera:iris_shape",
+    "camera:iris_rotation",
+    "camera:iris_roundness",
+    "camera:iris_aspect_ratio",
+    "camera:iris_diffraction_fringe",
+    "camera:highlight_gain",
+    "camera:highlight_threshold",
+    "camera:highlight_saturation",
+];
+const LIGHT_PROPERTIES: &[&str] = &[
+    "light:intensity",
+    "light:color",
+    "light:cone_angle",
+    "light:cone_feather",
+    "light:shadow_darkness",
+    "light:shadow_diffusion",
+    "light:casts_shadows",
+    "light:falloff_distance",
+    "light:radius",
+    "light:background_visible",
+    "light:background_opacity",
+    "light:background_blur",
+];
+const MATERIAL_PROPERTIES: &[&str] = &[
+    "material:accepts_shadows",
+    "material:accepts_lights",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:casts_shadows",
+    "material:light_transmission",
+    "material:metal",
+    "material:reflection_intensity",
+    "material:reflection_sharpness",
+    "material:reflection_rolloff",
+    "material:transparency",
+    "material:transparency_rolloff",
+    "material:index_of_refraction",
+    "material:shadow_color",
+];
+
+/// The properties of `layer` at comp time `time` that AE's layer streams
+/// read, before expressions.
+pub fn layer_properties(
+    stage: &Stage,
+    layer: &PrimPath,
+    time: Time,
+) -> Vec<crate::effect::LayerProperty> {
+    let Some(view) = stage.prim(layer) else {
+        return Vec::new();
+    };
+    let start = sample(&view, "start_time", time)
+        .and_then(|v| v.as_time())
+        .unwrap_or(Time::ZERO);
+    let stretch = float(&view, "stretch", time).unwrap_or(100.0);
+    let local = layer_time(time, start, stretch);
+    let kind = string(&view, "kind", time).unwrap_or_default();
+    let by_kind: &[&str] = match kind.as_str() {
+        "camera" => CAMERA_PROPERTIES,
+        "light" => LIGHT_PROPERTIES,
+        _ => MATERIAL_PROPERTIES,
+    };
+    TRANSFORM_PROPERTIES
+        .iter()
+        .chain(by_kind)
+        .filter_map(|&attr| {
+            let value = sample(&view, attr, local)?;
+            let animated = view
+                .attr(attr)
+                .is_some_and(|a| a.is_animated() || a.expression.is_some());
+            Some(crate::effect::LayerProperty {
+                attr,
+                value,
+                animated,
+            })
+        })
+        .collect()
 }
 
 /// What AE's comp queries say of comp `path` (its settings, not animated).

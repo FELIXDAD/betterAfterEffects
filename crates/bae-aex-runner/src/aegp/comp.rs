@@ -16,7 +16,7 @@ use after_effects_sys as ae;
 use bae_aex_host::ipc::CompInfo;
 
 use super::script::{idle_comp, item_handle, item_id, run_script};
-use super::{STUB_SLOTS, Stub, bad, ok, stubs_of};
+use super::{STUB_SLOTS, Stub, bad, by_name, ok};
 use crate::host::{When, running};
 
 /// What `comp` is, or `None` for no comp handle this call knows.
@@ -653,30 +653,12 @@ fn implemented() -> Vec<(&'static str, Stub)> {
     ]
 }
 
-/// Tables made so far, by version (kept for the process).
 static TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
 
 /// The suite at `version`: each slot by its function's name in that
 /// version (from the SDK's struct; `None` for a version AE never had).
 pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
-    let mut tables = TABLES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, t)) = tables.iter().find(|(v, _)| *v == version) {
-        return Some((&raw const **t).cast());
-    }
-    let names = crate::suite_table::SUITES
-        .iter()
-        .find(|s| s.name == ae::kAEGPCompSuite && s.version == version)?;
-    let given = implemented();
-    let mut table = super::STUB_TABLES[stubs_of(ae::kAEGPCompSuite)];
-    for (slot, &f) in names.fns.iter().enumerate() {
-        let name = crate::suite_table::FUNS[usize::from(f)].name;
-        if let Some((_, stub)) = given.iter().find(|(n, _)| *n == name) {
-            table[slot] = *stub;
-        }
-    }
-    let table: &'static [Stub; STUB_SLOTS] = Box::leak(Box::new(table));
-    tables.push((version, table));
-    Some((&raw const *table).cast())
+    by_name(ae::kAEGPCompSuite, version, &implemented(), &TABLES)
 }
 
 #[cfg(test)]

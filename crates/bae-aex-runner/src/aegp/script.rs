@@ -108,6 +108,17 @@ fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
     Box::into_raw(Box::new(Block { bytes })).cast()
 }
 
+/// A memory handle holding `text` as NUL-terminated UTF-16 (AE's
+/// A_UTF16Char strings).
+pub(super) fn utf16_handle(text: &str) -> ae::AEGP_MemHandle {
+    let bytes = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    new_block(bytes)
+}
+
 /// # Safety
 /// `handle` is a block from `new_block`, not freed.
 unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {

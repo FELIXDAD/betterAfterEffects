@@ -2175,6 +2175,10 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.comp_facts(comp)
     }
 
+    fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
+        self.inner.layer_properties(layer, time)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
     }
