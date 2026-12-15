@@ -314,6 +314,30 @@ pub(crate) fn execute(
         label: Some("bae-render.frame"),
     });
     let needed = needed_nodes(graph, &pipelines.mesh());
+    // ZZ scratch instrumentation (not committed).
+    let zz_created = pool.stats().created;
+    if std::env::var_os("BAE_ZZ").is_some() {
+        let mut kinds: std::collections::BTreeMap<String, (usize, u64)> = Default::default();
+        for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+            let px = node_pixels(node);
+            let extra = match &node.kind {
+                NodeKind::Composite(c) => format!(" ops{}", c.ops.len()),
+                NodeKind::Effect(fx) => format!(" {}", fx.instance.path),
+                _ => String::new(),
+            };
+            let extra = extra.rsplit('/').next().unwrap_or("").split('_').next().unwrap_or("").to_owned();
+            let k = kinds.entry(format!("{}{} {}x{}", node.kind.name(), if extra.is_empty() { String::new() } else { format!(" {extra}") }, (px.width()+63)/64*64, (px.height()+63)/64*64)).or_default();
+            k.0 += 1;
+            k.1 += u64::from(px.width()) * u64::from(px.height());
+        }
+        let total: u64 = kinds.values().map(|v| v.1).sum();
+        eprintln!("ZZ frame: {} needed of {} nodes, {:.1} Mpx", needed.iter().filter(|n| **n).count(), graph.nodes.len(), total as f64 / 1e6);
+        let mut v: Vec<_> = kinds.into_iter().collect();
+        v.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+        for (k, (n, px)) in v.iter().take(12) {
+            eprintln!("ZZ   {n:4} {k:40} {:.2} Mpx", *px as f64 / 1e6);
+        }
+    }
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
@@ -400,7 +424,7 @@ pub(crate) fn execute(
             }
             (NodeKind::Composite(c), None) => {
                 let px = node_pixels(node);
-                let target = pool.acquire(device, format, px, node.pixel_scale)?;
+                let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
                 let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
                 let scratch = if scratch_needed {
                     Some(pool.acquire(device, format, px, node.pixel_scale)?)
@@ -429,7 +453,8 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Fill(fill), None) => {
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 ctx.fill(&mut encoder, node, fill.color, &fill.rect, &target)?;
                 target
             }
@@ -819,6 +844,10 @@ pub(crate) fn execute(
                 outputs[id.index()] = None;
             }
         });
+    }
+    if std::env::var_os("BAE_ZZ").is_some() {
+        let st = pool.stats();
+        eprintln!("ZZ pool: created {} this frame, {} textures, {:.0} MB, in use {:.0} MB", st.created - zz_created, st.textures, st.bytes as f64 / 1e6, st.bytes_in_use as f64 / 1e6);
     }
     let draw_calls = ctx.draw_calls;
     let passes = ctx.passes;

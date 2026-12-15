@@ -29,6 +29,7 @@ struct Slot {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
     size: [u32; 2],
     token: Arc<()>,
     last_used: u64,
@@ -118,6 +119,22 @@ impl TexturePool {
         self.acquire_texels(device, format, rect, pixel_scale, texels)
     }
 
+    /// Like [`Self::acquire`] for a texture only drawn into by render passes
+    /// (and read, copied): without storage access the GPU may keep it
+    /// compressed (Apple GPUs compress such render targets losslessly), which
+    /// saves most of the memory traffic of mostly empty composites.
+    pub fn acquire_target(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+    ) -> Result<GpuImage, RenderError> {
+        let texels = crate::source::texels_for(rect, pixel_scale);
+        let usage = POOL_USAGE - wgpu::TextureUsages::STORAGE_BINDING;
+        self.acquire_with(device, format, usage, rect, pixel_scale, texels)
+    }
+
     /// Like [`Self::acquire`] with an explicit texel count (buffers whose x and y
     /// scales differ, such as reduced mask rasters; `pixel_scale` is then only
     /// informative).
@@ -129,6 +146,20 @@ impl TexturePool {
         pixel_scale: f64,
         texels: [u32; 2],
     ) -> Result<GpuImage, RenderError> {
+        self.acquire_with(device, format, POOL_USAGE, rect, pixel_scale, texels)
+    }
+
+    fn acquire_with(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        // Mask formats (R16F, RG16F) have no storage access in core WebGPU.
+        let usage = usage & format.guaranteed_format_features(device.features()).allowed_usages;
         let limit = device.limits().max_texture_dimension_2d;
         let [w, h] = texels;
         let (w, h) = (w.max(1), h.max(1));
@@ -144,7 +175,7 @@ impl TexturePool {
         let slot = match self
             .slots
             .iter_mut()
-            .find(|s| s.format == format && s.size == size && s.is_free())
+            .find(|s| s.format == format && s.usage == usage && s.size == size && s.is_free())
         {
             Some(slot) => slot,
             None => {
@@ -159,11 +190,7 @@ impl TexturePool {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    // Mask formats (R16F, RG16F) have no storage access in core WebGPU.
-                    usage: POOL_USAGE
-                        & format
-                            .guaranteed_format_features(device.features())
-                            .allowed_usages,
+                    usage,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -172,6 +199,7 @@ impl TexturePool {
                     texture,
                     view,
                     format,
+                    usage,
                     size,
                     token: Arc::new(()),
                     last_used: frame,
@@ -194,24 +222,26 @@ impl TexturePool {
     }
 
     /// Ends a frame: drops textures idle for too long and idle textures beyond
-    /// the idle budget (least recently used first).
+    /// the idle budget (least recently used first). The textures this frame
+    /// used are not held to the idle budget: the next frame most likely needs
+    /// them again, and dropping them would make every frame allocate (and
+    /// clear) its working set anew. Every idle texture, these included, is
+    /// counted in the GPU budget shared with the frame caches and dropped when
+    /// it does not fit there.
     pub fn end_frame(&mut self) {
+        let ended = self.frame;
         self.frame += 1;
         let frame = self.frame;
         self.slots
             .retain(|s| !s.is_free() || frame - s.last_used <= MAX_IDLE_FRAMES);
-        let mut idle: u64 = self
-            .slots
-            .iter()
-            .filter(|s| s.is_free())
-            .map(|s| s.bytes)
-            .sum();
+        let spare = |s: &Slot| s.is_free() && s.last_used != ended;
+        let mut idle: u64 = self.slots.iter().filter(|s| spare(s)).map(|s| s.bytes).sum();
         while idle > self.idle_budget {
             let Some((i, _)) = self
                 .slots
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.is_free())
+                .filter(|(_, s)| spare(s))
                 .min_by_key(|(_, s)| s.last_used)
             else {
                 break;

@@ -2496,7 +2496,22 @@ impl Builder<'_, '_> {
                 )
             }
             Content::Comp(nested) => {
-                OpInput::Image(self.composite(&nested, roi, scale, depth + 1, true)?)
+                // ZZ experiment: a precomp shown smaller renders at the density it is shown.
+                let shrunk = matches!(placement, Placement::Affine(_))
+                    && !has_effects
+                    && mask.is_none()
+                    && std::env::var_os("BAE_ZZ_DENSITY").is_some();
+                let nested_scale = if shrunk {
+                    (1.0 / density).log2().floor().exp2().max(scale)
+                } else {
+                    scale
+                };
+                let nested_roi = if nested_scale == scale {
+                    roi
+                } else {
+                    units(&roi_px.to_rect(), nested_scale)
+                };
+                OpInput::Image(self.composite(&nested, nested_roi, nested_scale, depth + 1, true)?)
             }
         };
         let mut op_mask = mask;
