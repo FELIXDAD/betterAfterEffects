@@ -204,6 +204,7 @@ fn register(
         runner_exe.to_owned(),
         notices.clone(),
     ));
+    Plugin::track(&plugin);
     let effect: Arc<dyn Effect> = Arc::new(AexEffect::new(
         def.clone(),
         plugin,

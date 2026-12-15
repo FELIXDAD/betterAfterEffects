@@ -455,7 +455,8 @@ fn seed_random_restarts_the_property_stream() {
 
 #[test]
 fn random_pads_vector_ranges_and_consumes_one_draw_per_component() {
-    let src = "seedRandom(0,true);var v=random([1],[1,8]);seedRandom(0,true);random();var y=random(8); (v[0]===1 && v[1]===y) ? 1 : 0";
+    // AE: each component is max − u × (max − min).
+    let src = "seedRandom(0,true);var v=random([1],[1,8]);seedRandom(0,true);random();var y=random(8); (v[0]===1 && v[1]===8-y) ? 1 : 0";
     assert_eq!(rotation_expression(src, 0.0), 1.0);
 }
 
@@ -466,9 +467,10 @@ fn uniform_draws_follow_the_measured_ae26_recurrence() {
 }
 
 #[test]
-fn gauss_random_has_the_documented_tails() {
+fn gauss_random_has_ae_s_tails() {
+    // AE 26: about 5% outside 0–1 (its documentation says 10%).
     let src = "var tails=0; for(var i=0;i<2048;i++){var v=gaussRandom([4],[4,1]); if(v[0]!==4) throw Error('range'); if(v[1]<0 || v[1]>1) tails++;} tails/2048";
-    assert!((0.07..0.14).contains(&rotation_expression(src, 0.0)));
+    assert!((0.03..0.07).contains(&rotation_expression(src, 0.0)));
 }
 
 #[test]
@@ -478,8 +480,9 @@ fn noise_varies_across_the_plane_and_volume() {
 }
 
 #[test]
-fn noise_accepts_one_component_and_color_arrays() {
-    let src = "var x=.25; (noise([x])===noise(x) && noise([x,.2,.3,1])===noise([x,.2,.3])) ? 1 : 0";
+fn noise_accepts_one_component_arrays() {
+    // Four components are an error in AE 26 (compat case err.noise.4).
+    let src = "var x=.25; noise([x])===noise(x) ? 1 : 0";
     assert_eq!(rotation_expression(src, 0.0), 1.0);
 }
 
@@ -1741,4 +1744,253 @@ fn project_facts_follow_their_own_edits() {
     let e = edit(&mut s, "/assets/clip", "width", Value::Float(1280.0));
     ev.invalidate(&e);
     assert_eq!(text(&mut ev, &s), "32|1280");
+}
+
+/// What the Rust path compiles beyond the compat cases (statements, `switch`,
+/// seeded random numbers, shape contents, keys, logic) gives exactly what
+/// JavaScript gives, inside and outside the keys.
+#[test]
+fn compiled_expressions_match_javascript() {
+    let exprs: &[&str] = &[
+        "var a = 3, b; b = a * 2; if (b > 5) { b += 1 } else b = 0; b",
+        "var d = Math.floor(time * 2) % 3; switch (d) { case 0: 10; break; case 1: 20; default: 30 }",
+        "switch ('x') { case 'y': 1; break; default: 2; case 'z': 3 }",
+        "time > 1 && time < 3 ? value * 2 : -value",
+        "(index === 2) + (thisLayer.name == 'Rig') * 10 + !false",
+        "random() * 100 + random(5) + random(2, 4) + random([1, 2], [3, 5])[1]",
+        "seedRandom(7, true); random(10, 20) + gaussRandom(0, 1)",
+        "seedRandom(index); [random(100), random(100)][0]",
+        "seedRandom(3); wiggle(2, 30)",
+        "thisComp.layer('Ref').transform.rotation.wiggle(2, 10)",
+        "noise(time * 3) * 50",
+        "numKeys + key(1).time + key(2).value + key(numKeys).index",
+        "inPoint + outPoint * 2 + startTime + width / 10 + thisComp.pixelAspect",
+        "var g = thisComp.layer('Rig').content('Group 1'), r = g.content('Rect 1'); r.size[0] + r.roundness + g.transform.position[1]",
+        "var c = thisComp.layer('Rig').content(1); c.content('Repeater 1').copies * 10 + c.content(1).size[1] + (c.name == 'Group 1')",
+        "toComp([10, 20])[0] + fromComp([0, 0])[1] + thisComp.layer('Ref').toWorld([1, 1])[0]",
+        "clamp(value, 20, 60) + length([3, 4]) + length(10, 4)",
+        "var v = thisComp.layer('Ref').transform.rotation.valueAtTime(time - 0.5); v / 2",
+    ];
+    let s = stage(|b| {
+        let r = b.layer(MAIN, "Ref", "null");
+        let mut rot = AttrSpec::default();
+        rot.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        rot.keyframes.insert(secs(2.0), Keyframe::linear(90.0));
+        rot.expression = Some(Expression::new("value + 5"));
+        b.spec(&r, "transform:rotation", rot);
+        let l = b.layer(MAIN, "Rig", "shape");
+        let g = format!("{l}/contents/g");
+        b.prim(&format!("{l}/contents"), PrimType::FOLDER)
+            .prim(&g, PrimType::SHAPE_GROUP)
+            .set(&g, "name", "Group 1")
+            .set(&g, "transform:position", Value::Vec2([40.0, 50.0]))
+            .prim(&format!("{g}/contents"), PrimType::FOLDER)
+            .prim(&format!("{g}/contents/r"), PrimType::RECT)
+            .set(&format!("{g}/contents/r"), "name", "Rect 1")
+            .set(
+                &format!("{g}/contents/r"),
+                "size",
+                Value::Vec2([120.0, 80.0]),
+            )
+            .set(&format!("{g}/contents/r"), "roundness", 6.0)
+            .prim(&format!("{g}/contents/rep"), PrimType::SHAPE_OPERATOR)
+            .set(&format!("{g}/contents/rep"), "name", "Repeater 1")
+            .set(
+                &format!("{g}/contents/rep"),
+                "operator",
+                Value::Enum("repeater".into()),
+            )
+            .set(&format!("{g}/contents/rep"), "repeater:copies", 4.0);
+        let mut keyed = AttrSpec::default();
+        keyed.keyframes.insert(secs(1.0), Keyframe::linear(10.0));
+        keyed.keyframes.insert(secs(2.0), Keyframe::linear(70.0));
+        keyed.keyframes.insert(secs(3.0), Keyframe::linear(40.0));
+        b.spec(&l, "transform:rotation", keyed);
+        for (i, src) in exprs.iter().enumerate() {
+            let p = b.layer(MAIN, &format!("p{i}"), "solid");
+            let mut spec = AttrSpec::default();
+            spec.keyframes.insert(secs(1.0), Keyframe::linear(10.0));
+            spec.keyframes.insert(secs(2.0), Keyframe::linear(70.0));
+            spec.expression = Some(Expression::new(*src));
+            b.spec(&p, "transform:rotation", spec);
+        }
+    });
+    for src in exprs {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for t in [0.0, 0.4, 1.0, 1.37, 2.5, 3.9] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert!(fast.errors.is_empty(), "at {t}: {:?}", fast.errors);
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            let (x, y) = (a.transform.rotation.z, b.transform.rotation.z);
+            assert!(
+                (x - y).abs() <= 1e-9 * (1.0 + x.abs()),
+                "{} at {t}: js {x} compiled {y}",
+                a.path
+            );
+        }
+    }
+}
+
+/// A compiled expression reading nothing that changes with time is computed
+/// once and reused at later frames, and computed again after an edit it
+/// reads (a value, a layer renamed so another one takes the name).
+#[test]
+fn time_invariant_expressions_follow_edits() {
+    let mut s = stage(|b| {
+        let a = b.layer(MAIN, "A", "null");
+        b.set(&a, "transform:rotation", 10.0);
+        let other = b.layer(MAIN, "Other", "null");
+        b.set(&other, "transform:rotation", 5.0);
+        let l = b.layer(MAIN, "B", "null");
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            "thisComp.layer('A').transform.rotation * 2",
+        )
+        .expr(
+            &l,
+            "transform:opacity",
+            0.0,
+            "thisComp.layer('A').transform.rotation + time * 10",
+        );
+    });
+    let comp = p(MAIN);
+    let mut ev = bae_anim::Evaluator::new();
+    let b = |ev: &mut bae_anim::Evaluator, s: &Stage, t: f64| {
+        let l = ev.evaluate_comp(s, &comp, secs(t)).unwrap().layers[2].clone();
+        (l.transform.rotation.z, l.transform.opacity)
+    };
+    assert_eq!(b(&mut ev, &s, 0.0), (20.0, 10.0));
+    assert_eq!(b(&mut ev, &s, 1.0), (20.0, 20.0));
+    let author = AuthorId::new("user:test").unwrap();
+    let edit = |s: &mut Stage, path: &str, attr: &str, value: Value| {
+        s.transact(&author, "edit", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: p(path),
+                attr: attr.into(),
+                value: Some(value),
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "transform:rotation",
+        Value::Float(30.0),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 2.0), (60.0, 50.0));
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "name",
+        Value::String("X".into()),
+    );
+    ev.invalidate(&e);
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/Other",
+        "name",
+        Value::String("A".into()),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 3.0), (10.0, 35.0));
+}
+
+/// Text compiled: strings, numbers written as JavaScript writes them,
+/// `toFixed` (an exact half rounds away from zero), string methods on UTF-16
+/// indices, another layer's `sourceText`, numbers and booleans on Source
+/// Text; Expression Selectors with `textIndex`, `textTotal`, `selectorValue`
+/// and per-unit random numbers. Everything equals JavaScript.
+#[test]
+fn compiled_text_and_selectors_match_javascript() {
+    let texts: &[&str] = &[
+        "\"Count: \" + Math.round(time * 10)",
+        "(time * 123.4567).toFixed(2) + \" \" + (2.5).toFixed(0) + (1.005).toFixed(2) + (-0.001).toFixed(2) + (0.125).toFixed(2)",
+        "1e21 + \" \" + 1e-7 + \" \" + (0.1 + 0.2) + \" \" + 123456789012 + \" \" + 1 / 3 + \" \" + -1.5e-9",
+        "thisComp.layer('Src').text.sourceText + '!'",
+        "var s = thisComp.layer('Src').text.sourceText; s.substr(1, 3) + s.slice(-2) + s.substring(4, 2) + s.charAt(0) + s.length + s.indexOf('世') + s.toUpperCase()",
+        "value + ' (' + time.toFixed(1) + ')'",
+        "String(true) + (3 > 2) + (5).toString() + String(0.5)",
+        "time > 1 ? 'late' : 'early'",
+        "time * 1000",
+        "time > 1",
+        "var t = thisComp.layer('Src').text.sourceText.value; t.length > 3 && t < 'zzz' ? t.toLowerCase() : ''",
+    ];
+    let selectors: &[&str] = &[
+        "textIndex / textTotal * 100",
+        "random(100)",
+        "selectorValue[0] * 0.5 + textIndex",
+        "(textIndex % 2 == 0) ? 100 : 0",
+        "seedRandom(textIndex, true); random([0, 50], [100, 100])",
+    ];
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("你好世界Abc", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in selectors.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("s{i}"), "text");
+            b.set(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("abcdef", "Arial", 40.0))),
+            );
+            let a = format!("{l}/animators/a1");
+            b.prim(&format!("{l}/animators"), PrimType::FOLDER)
+                .prim(&a, PrimType::TEXT_ANIMATOR)
+                .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]));
+            let ex = format!("{a}/expression_1");
+            b.prim(&ex, PrimType::TEXT_SELECTOR)
+                .set(&ex, "selector_type", Value::Enum("expression".into()))
+                .expr(&ex, "amount", 100.0, src);
+        }
+    });
+    for src in texts.iter().chain(selectors) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for t in [0.0, 0.5, 1.25, 2.0] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert!(fast.errors.is_empty(), "at {t}: {:?}", fast.errors);
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            let text = |l: &bae_anim::EvaluatedLayer| l.text.as_ref().map(|d| d.text.clone());
+            assert_eq!(text(a), text(b), "{} at {t}", a.path);
+            let values = |l: &bae_anim::EvaluatedLayer| {
+                l.text_animators
+                    .iter()
+                    .flat_map(|a| a.children.iter().map(|c| c.get("values").cloned()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(values(a), values(b), "{} at {t}", a.path);
+        }
+    }
 }

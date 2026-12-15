@@ -1449,6 +1449,30 @@ pub(super) fn frame(
             session.lock().info.moved =
                 Some((e.path.clone(), [p.x, p.y], [p.x - p0.x, p.y - p0.y]));
         }
+        // AE: the Pan Behind tool on the anchor point reports how far
+        // Position moved with it.
+        if matches!(
+            d.kind,
+            Kind::Anchor {
+                mode: transform::AnchorDrag::Compensate,
+                ..
+            }
+        ) && let Some(e) = d.edits.first()
+        {
+            let (p, p0) = (e.now.position, e.start.position);
+            let mut s = session.lock();
+            let sep = bae_ui::tr(", ");
+            s.info.note = Some((
+                s.selected_layers.clone(),
+                format!(
+                    "{}\n{} {:.1}{sep}{:.1}",
+                    bae_ui::tr("Position Delta (with Anchor Point):"),
+                    bae_ui::tr("Position:"),
+                    p.x - p0.x,
+                    p.y - p0.y
+                ),
+            ));
+        }
     }
     if let Some(t) = state.target.as_mut()
         && let Some(pos) = pointer

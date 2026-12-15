@@ -208,6 +208,7 @@ impl CepViews {
         wake: &Rc<dyn Fn()>,
     ) -> wry::Result<wry::WebView> {
         let folder = loaded.bundle.folder.clone();
+        let file_access = loaded.extension.file_access();
         let main = loaded
             .extension
             .main_path
@@ -232,7 +233,7 @@ impl CepViews {
                 true,
             )
             .with_asynchronous_custom_protocol(SCHEME.to_owned(), move |_, request, responder| {
-                serve(&folder, &host, &caller, request, responder)
+                serve(&folder, file_access, &host, &caller, request, responder)
             })
             .with_ipc_handler(move |request: Request<String>| {
                 inbox
@@ -549,6 +550,7 @@ fn show(view: &mut View, state: Option<([f64; 4], bool)>) {
 /// files are answered from a thread of their own, the UI goes on meanwhile.
 fn serve(
     folder: &std::path::Path,
+    file_access: bool,
     host: &Arc<crate::cep::HostCalls>,
     panel: &PanelId,
     request: Request<Vec<u8>>,
@@ -561,10 +563,15 @@ fn serve(
     }
     let (folder, host, panel) = (folder.to_owned(), host.clone(), panel.clone());
     std::thread::spawn(move || {
+        let local = path.strip_prefix("/__file/").filter(|_| file_access);
         responder.respond(if path.starts_with("/__host/") {
             answer(&host, &panel, &path, request.body())
         } else {
-            match crate::cep::page_file(&folder, &path) {
+            let file = match local {
+                Some(encoded) => crate::cep::local_file(encoded),
+                None => crate::cep::page_file(&folder, &path),
+            };
+            match file {
                 Some((bytes, mime)) => Response::builder()
                     .status(200)
                     .header(CONTENT_TYPE, mime)

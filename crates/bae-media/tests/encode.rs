@@ -167,6 +167,69 @@ fn prores_422_hq_with_pixel_aspect() {
     check_frames(source.as_mut(), 10);
 }
 
+/// Preferences ▸ Export ▸ Enable Hardware Accelerated Encoding for ProRes:
+/// the media engine (or software where there is none) writes the same
+/// frames.
+#[test]
+fn hardware_prores_writes_the_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = EncodeSettings::new(
+        dir.path().join("engine.mov"),
+        VideoCodec::ProRes(ProResProfile::Hq),
+        W,
+        H,
+        FrameRate::FPS_24,
+    );
+    settings.hardware_prores = true;
+    let mut source = encode(settings, 10, AlphaMode::Opaque);
+    assert_eq!(source.info().video.clone().unwrap().codec, "prores422hq");
+    check_frames(source.as_mut(), 10);
+}
+
+/// Software and hardware ProRes 422 HQ at 1080p (`--ignored --nocapture`).
+#[test]
+#[ignore = "ProRes encoding benchmark"]
+fn prores_hardware_bench() {
+    let (w, h, frames) = (1920u32, 1080u32, 120u32);
+    // The renderer's read-back in the encoder's own format: no conversion.
+    let frame = CpuFrame {
+        width: w,
+        height: h,
+        format: PixelFormat::Rgba16Float,
+        data: (0..w * h * 8).map(|i| (i % 251) as u8 & 0x3b).collect(),
+        alpha: AlphaMode::Opaque,
+        color: ColorInfo::srgb(),
+        pixel_aspect: PixelAspect::SQUARE,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for hardware in [false, true, false, true] {
+        let mut settings = EncodeSettings::new(
+            dir.path().join(format!("bench_{hardware}.mov")),
+            VideoCodec::ProRes(ProResProfile::Hq),
+            w,
+            h,
+            FrameRate::FPS_30,
+        );
+        settings.hardware_prores = hardware;
+        let started = std::time::Instant::now();
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        assert_eq!(
+            encoder.input_format().map(|f| f.0),
+            Some(PixelFormat::Rgba16Float)
+        );
+        for _ in 0..frames {
+            encoder.push_frame(&frame).unwrap();
+        }
+        encoder.finish().unwrap();
+        let took = started.elapsed().as_secs_f64();
+        println!(
+            "ProRes 422 HQ 1080p, hardware {hardware}: {frames} frames {:.0} ms ({:.0} fps)",
+            took * 1000.0,
+            f64::from(frames) / took
+        );
+    }
+}
+
 #[test]
 fn prores_4444_keeps_straight_alpha() {
     let dir = tempfile::tempdir().unwrap();

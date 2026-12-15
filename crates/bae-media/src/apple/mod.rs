@@ -394,9 +394,19 @@ impl AvSource {
             sample_type: SampleType::UInt,
             color: ColorInfo::default(),
             alpha: AlphaMode::Opaque,
+            alpha_unlabeled: false,
+            matte: [0; 3],
             codec: codec_name(code),
         };
         describe(desc, &mut video);
+        if video.alpha.has_alpha()
+            && let Some((alpha, matte)) = crate::mp4::read_moov(path)
+                .as_deref()
+                .and_then(crate::mp4::adobe_alpha)
+        {
+            video.alpha = alpha;
+            video.matte = matte;
+        }
         let pixel_format = if video.bit_depth > 8 || video.alpha.has_alpha() {
             kCVPixelFormatType_64RGBAHalf
         } else {

@@ -95,6 +95,14 @@ impl Lines {
         }
     }
 
+    /// [`Lines::stage`], to change (saving swaps the main line's in).
+    pub fn stage_mut(&mut self, line: &Line) -> Option<&mut Stage> {
+        match self.idle.get_mut(line)? {
+            Idle::Stage(s) => Some(&mut **s),
+            Idle::Docs(_) => None,
+        }
+    }
+
     /// Hand a line's documents over (a branch just made here: [`fork`]).
     pub fn insert(&mut self, line: Line, stage: Stage) {
         self.idle.insert(line, Idle::Stage(Box::new(stage)));
@@ -283,21 +291,20 @@ impl Lines {
 
     /// Save every branch's documents under [`BRANCHES_DIR`] of a `.bae`
     /// directory (the line being edited from `stage`), and remove the folders
-    /// of branches that are gone.
+    /// of branches `history` no longer lists.
     pub fn save(
         &self,
         project: impl AsRef<Path>,
+        history: &History,
         active: &Line,
         stage: &Stage,
     ) -> Result<(), SyncError> {
         let root = project.as_ref().join(BRANCHES_DIR);
-        let mut kept = Vec::new();
-        let mut write_line = |b: &BranchId, docs: Vec<(SublayerId, Vec<u8>)>| {
+        let write_line = |b: &BranchId, docs: Vec<(SublayerId, Vec<u8>)>| {
             let dir = root.join(b.as_str());
             for (id, bytes) in docs {
                 write_atomic(&dir.join(format!("{id}.{SNAPSHOT_EXT}")), &bytes)?;
             }
-            kept.push(b.as_str().to_owned());
             Ok::<_, SyncError>(())
         };
         if let Line::Branch(b) = active {
@@ -314,10 +321,15 @@ impl Lines {
             };
             write_line(b, docs)?;
         }
+        let listed: Vec<String> = history
+            .branches()
+            .into_iter()
+            .map(|b| b.id.to_string())
+            .collect();
         if let Ok(entries) = fs::read_dir(&root) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if entry.path().is_dir() && !kept.contains(&name) {
+                if entry.path().is_dir() && !listed.contains(&name) {
                     let path = entry.path();
                     fs::remove_dir_all(&path).map_err(SyncError::io(&path))?;
                 }

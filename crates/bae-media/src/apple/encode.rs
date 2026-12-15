@@ -574,6 +574,12 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             }
             compression = dict(&props);
             entries.push((AVVideoCompressionPropertiesKey.unwrap(), any(&*compression)));
+        }
+        // The media engine's ProRes when asked for: VideoToolbox falls back
+        // to software where there is none ("if available").
+        if matches!(settings.codec, VideoCodec::H264 | VideoCodec::Hevc)
+            || matches!(settings.codec, VideoCodec::ProRes(_)) && settings.hardware_prores
+        {
             encoder_spec = dict(&[(
                 ns(kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder),
                 any(&*hardware_on),
