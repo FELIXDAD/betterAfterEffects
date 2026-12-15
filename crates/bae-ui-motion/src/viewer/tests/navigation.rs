@@ -137,3 +137,28 @@ fn magnification_preferences_change_wheel_zoom() {
     assert_eq!(legacy.wheel_zoom(1.0, 0.6, &mut rest), 2.0);
     assert!(!legacy.follows_pointer(false) && legacy.follows_pointer(true));
 }
+
+/// AE: a click on the magnification percentage lets you type any value.
+#[test]
+fn typing_a_magnification_sets_it() {
+    let mut h = H::new();
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = h
+        .labeled(bae_ui::tr("Magnification"))
+        .expect("the percentage");
+    h.pointer_button(at, true, Modifiers::NONE);
+    h.pointer_button(at, false, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.frame(vec![Event::Text("150".into())], Modifiers::NONE);
+    h.frame(
+        vec![Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    assert_eq!(h.viewer.zoom, Some(1.5));
+}

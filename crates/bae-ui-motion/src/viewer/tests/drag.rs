@@ -122,3 +122,35 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
         |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
     ));
 }
+
+/// AE: with Shift an item dropped into the viewer snaps to the comp's center
+/// (or edges); without it lands where it is dropped.
+#[test]
+fn shift_drop_snaps_to_the_comp_center() {
+    let mut h = H::new();
+    let other = path(
+        &h.run(
+            "comp.create",
+            json!({"width": 320, "height": 180, "name": "Other"}),
+        )["path"],
+    );
+    crate::drag_feedback::install(&h.ctx);
+    let info = query::comp_info(&h.stage, &h.comp).unwrap();
+    let center = [f64::from(info.width) / 2.0, f64::from(info.height) / 2.0];
+    let at = h.screen(center[0] + 6.0, center[1] + 4.0);
+    let drop = |h: &mut H, m: Modifiers| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(vec![other.clone()]));
+        h.move_to(at, m, Vec::new());
+        let r = h.pointer_button(at, false, m);
+        r.invocations
+            .iter()
+            .find(|i| i.params["source"] == json!(other))
+            .map(|i| i.params["position"].clone())
+            .expect("a layer")
+    };
+    assert_eq!(drop(&mut h, Modifiers::SHIFT), json!(center));
+    assert_eq!(
+        drop(&mut h, Modifiers::NONE),
+        json!([center[0] + 6.0, center[1] + 4.0])
+    );
+}
