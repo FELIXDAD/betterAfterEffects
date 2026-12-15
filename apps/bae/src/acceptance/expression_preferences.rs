@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn escape_discards_the_expression_draft_after_ime_input() {
+    let mut h = gui();
+    new_comp(&mut h);
+    new_solid(&mut h);
+    let path = h.state().layers()[0].clone();
+    h.state_mut().workspace.focus_panel("timeline");
+    key(&mut h, Modifiers::NONE, Key::P);
+    h.state_mut().dispatch(Invocation::with_params(
+        "attr.set_expressions",
+        serde_json::json!({"items":[{"path":path,"attr":"transform:position","source":"transform.position"}]}),
+    ));
+    settle(&mut h);
+    let field = find_text(&h, "transform.position").unwrap();
+    click_at(&mut h, field.center());
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    ime_compose(&mut h, &["ni", "ni hao"], "你好");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(find_text(&h, "你好\n").is_some());
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    let expr = bae_motion::query::attr_spec(h.state().stage(), &path, "transform:position")
+        .unwrap()
+        .expression
+        .as_ref()
+        .unwrap();
+    assert_eq!(expr.source, "transform.position");
+    assert!(find_text(&h, "transform.position").is_some());
+}
+
+#[test]
 fn expression_typing_honours_pairing_and_indentation_in_the_workbench() {
     let mut h = gui();
     new_comp(&mut h);
