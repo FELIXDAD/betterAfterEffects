@@ -342,3 +342,70 @@ fn zero_blur_is_identity() {
         assert_close(&got, &input, rect, 0.0, name);
     }
 }
+
+/// Blurs of several layers in one frame are recorded together (one dispatch
+/// per step after the first); each comes out as when its layer is alone.
+#[test]
+fn batched_blurs_match_single_ones() {
+    use bae_render::{
+        LayerContent, OutputAlpha, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
+    };
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut renderer = Renderer::new(gpu);
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    // As the renderer gets it (bae-effects' wrapper included).
+    assert!(
+        renderer
+            .effects_mut()
+            .get("ADBE Gaussian Blur 2")
+            .is_some_and(|fx| fx.batches())
+    );
+    let path = |s: &str| bae_model::PrimPath::new(s).unwrap();
+    // Direct passes, then pyramids of two depths.
+    let blurriness = [6.0, 30.0, 80.0, 30.0];
+    let layer = |i: usize| {
+        let mut l = RenderLayer::new(
+            path(&format!("/comps/main/layers/l{i}")),
+            LayerContent::Solid {
+                color: [1.0, 0.2 * i as f32, 0.3, 1.0],
+                width: 24,
+                height: 24,
+            },
+        );
+        l.transform =
+            glam::DAffine2::from_translation(glam::DVec2::new(80.0 + 200.0 * i as f64, 88.0));
+        l.effects = vec![RenderEffect {
+            path: path(&format!("/comps/main/layers/l{i}/effects/blur")),
+            effect: "ADBE Gaussian Blur 2".into(),
+            enabled: true,
+            params: vec![(1, Value::Float(blurriness[i])), (3, Value::Bool(false))],
+        }];
+        l
+    };
+    let mut render = |layers: Vec<RenderLayer>| {
+        let mut comp = RenderComp::new(path("/comps/main"), 800, 200);
+        comp.layers = layers;
+        let frame = renderer
+            .render_frame(&comp, &RenderRequest::full())
+            .unwrap();
+        renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let all = render((0..4).map(layer).collect());
+    for i in 0..4 {
+        let alone = render(vec![layer(i)]);
+        for y in 0..200 {
+            for x in 200 * i as u32..200 * (i as u32 + 1) {
+                let at = ((y * 800 + x) * 4) as usize;
+                for k in 0..4 {
+                    let (a, b) = (all.data[at + k], alone.data[at + k]);
+                    assert!(a.abs_diff(b) <= 1, "layer {i} at ({x}, {y}): {a} vs {b}");
+                }
+            }
+        }
+    }
+}

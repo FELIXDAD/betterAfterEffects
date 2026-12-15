@@ -128,6 +128,13 @@ fn conv_line(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
+    conv_line_at(wg, lid);
+}
+
+// In the batched kernels `u` is not uniform to the analysis (read through a
+// private index), so the cache fill before the barrier runs to CACHE_END:
+// `TA + 2 * r` here, the constant LINE there.
+fn conv_line_at(wg: vec3<u32>, lid: vec3<u32>) {
     let r = clamp(u.radius, 0, MAX_TAPS);
     let la = i32(lid.x);
     let lc = i32(lid.y);
@@ -143,8 +150,10 @@ fn conv_line(
         step = vec2<i32>(0, 1);
     }
     let row = lc * LINE;
-    for (var k = la; k < TA + 2 * r; k = k + 32) {
-        line_cache[row + k] = load_src(origin + step * (k - r));
+    for (var k = la; k < CACHE_END; k = k + 32) {
+        if (k < TA + 2 * r) {
+            line_cache[row + k] = load_src(origin + step * (k - r));
+        }
     }
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
@@ -202,7 +211,11 @@ fn conv_line(
 
 @compute @workgroup_size(8, 8, 1)
 fn downsample(@builtin(global_invocation_id) id: vec3<u32>) {
-    let t = u.dst_rect.xy + vec2<i32>(id.xy);
+    downsample_at(id.xy);
+}
+
+fn downsample_at(id: vec2<u32>) {
+    let t = u.dst_rect.xy + vec2<i32>(id);
     if (any(t >= u.dst_rect.zw)) {
         return;
     }
@@ -248,7 +261,11 @@ fn downsample(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 1)
 fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
-    let p = u.dst_rect.xy + vec2<i32>(id.xy);
+    upsample_at(id.xy);
+}
+
+fn upsample_at(id: vec2<u32>) {
+    let p = u.dst_rect.xy + vec2<i32>(id);
     if (any(p >= u.dst_rect.zw)) {
         return;
     }
@@ -284,6 +301,10 @@ fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(64, 1, 1)
 fn box_line(@builtin(global_invocation_id) id: vec3<u32>) {
+    box_line_at(id.xy);
+}
+
+fn box_line_at(id: vec2<u32>) {
     let step = axis_step();
     let across = select(u.dst_rect.x, u.dst_rect.y, u.axis == 0u) + i32(id.x);
     let across_end = select(u.dst_rect.z, u.dst_rect.w, u.axis == 0u);

@@ -21,6 +21,7 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
+use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_render::{GpuImage, IRect, RenderError};
 
 use crate::gpu::{
@@ -29,6 +30,9 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = include_str!("shaders/blur.wgsl");
+const BATCH_SOURCE: &str = include_str!("shaders/blur_batch.wgsl");
+/// blur.wgsl's parameters (read as `batch[inst]` by the batched kernels).
+const UNIFORM: &str = "@group(0) @binding(0) var<uniform> u: Params;";
 const PARAMS_SIZE: u32 = 96 + 25 * 16;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;
@@ -168,24 +172,56 @@ fn kernel(
         entry: Arc::from(entry),
         variant: crate::gpu::format_key(format),
     };
-    let workgroup = match entry {
+    let workgroup = match entry.trim_end_matches("_batch") {
         "conv_line" => [32, TILE_ACROSS, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
+    // A batched entry reads its instances' parameters from storage buffers.
+    let batched = entry.ends_with("_batch");
+    let params = if batched {
+        vec![(3, Binding::ReadBuffer), (4, Binding::ReadBuffer)]
+    } else {
+        vec![(0, Binding::Uniform(PARAMS_SIZE))]
+    };
     rt.kernel(&key, || {
+        let mut bindings = params;
+        bindings.extend([(1, Binding::Texture), (2, Binding::Storage(format))]);
+        let wgsl = if batched {
+            batch_source()
+        } else {
+            SOURCE.replace("CACHE_END", "TA + 2 * r")
+        };
         Ok(KernelSource {
             label: "bae.effects.blur",
-            wgsl: SOURCE.replace("WORKING_FORMAT", fmt),
+            wgsl: wgsl.replace("WORKING_FORMAT", fmt),
             entry,
-            bindings: vec![
-                (0, Binding::Uniform(PARAMS_SIZE)),
-                (1, Binding::Texture),
-                (2, Binding::Storage(format)),
-            ],
+            bindings,
             workgroup,
         })
     })
+}
+
+/// blur.wgsl reading its parameters as `batch[inst]` (blur_batch.wgsl)
+/// instead of the uniform `u`, with the batched entry points.
+fn batch_source() -> String {
+    let source = SOURCE
+        .replace(UNIFORM, "")
+        .replace("CACHE_END", "LINE");
+    let mut out = String::with_capacity(source.len() * 2 + BATCH_SOURCE.len());
+    let mut prev = ' ';
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if c == 'u' && !ident(prev) && chars.peek() == Some(&'.') {
+            out.push_str("batch[inst]");
+        } else {
+            out.push(c);
+        }
+        prev = c;
+    }
+    out.push_str(BATCH_SOURCE);
+    out
 }
 
 /// WGSL storage format name of a working format.
@@ -703,27 +739,7 @@ impl Plan {
                 Some(d) => &images[d],
                 None => &output,
             };
-            let mut w = UniformWriter::with_size(PARAMS_SIZE as usize);
-            w.i32s(0, &rect4(s.src_rect))
-                .i32s(16, &rect4(s.dst_rect))
-                .i32s(32, &[src.rect.x0, src.rect.y0])
-                .i32s(40, &[dst.rect.x0, dst.rect.y0])
-                .i32s(48, &s.base)
-                .i32s(56, &s.factor)
-                .u32(64, s.axis)
-                .u32(68, if s.inside { 2 } else { u32::from(s.clamp) })
-                .i32(72, s.radius)
-                .f32(76, s.sigma.max(1e-6))
-                .f32(80, s.frac)
-                .i32(84, s.seg)
-                .f32(88, s.load_gamma)
-                .f32(92, s.store_gamma);
-            // Symmetric, zero-padded layout (see `wsym` in blur.wgsl).
-            for (d, x) in s.weights.iter().enumerate().take(WPAD + 1) {
-                w.f32(96 + 4 * (WPAD + d), *x);
-                w.f32(96 + 4 * (WPAD - d), *x);
-            }
-            let offset = gpu::push_uniform(&rt, &w);
+            let offset = gpu::push_uniform(&rt, &s.params(src, dst));
             let group = rt.bind_group(
                 &k,
                 &[
@@ -732,19 +748,7 @@ impl Plan {
                     Resource::View(&dst.view),
                 ],
             );
-            let [w, h] = s.dst_rect.size();
-            let groups = match s.entry {
-                "conv_line" => {
-                    let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    [along.div_ceil(TILE_ALONG), across.div_ceil(TILE_ACROSS), 1]
-                }
-                "box_line" => {
-                    let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    [across.div_ceil(64), along.div_ceil(s.seg.max(1) as u32), 1]
-                }
-                _ => k.groups([w, h]),
-            };
-            prepared.push((k, group, offset, groups));
+            prepared.push((k, group, offset, s.groups()));
         }
         let encoder = target.encoder();
         let mut profiler = crate::profile::PROFILER.lock();
@@ -782,13 +786,208 @@ impl Plan {
     }
 }
 
+impl Step {
+    /// This step's `Params` (blur.wgsl) reading `src` into `dst` (images that
+    /// may be parts of shared textures: their texel `(0, 0)` at `origin`).
+    fn params(&self, src: &GpuImage, dst: &GpuImage) -> UniformWriter {
+        let texel0 = |i: &GpuImage| {
+            [
+                i.rect.x0 - i.origin[0] as i32,
+                i.rect.y0 - i.origin[1] as i32,
+            ]
+        };
+        let mut w = UniformWriter::with_size(PARAMS_SIZE as usize);
+        w.i32s(0, &rect4(self.src_rect))
+            .i32s(16, &rect4(self.dst_rect))
+            .i32s(32, &texel0(src))
+            .i32s(40, &texel0(dst))
+            .i32s(48, &self.base)
+            .i32s(56, &self.factor)
+            .u32(64, self.axis)
+            .u32(
+                68,
+                if self.inside {
+                    2
+                } else {
+                    u32::from(self.clamp)
+                },
+            )
+            .i32(72, self.radius)
+            .f32(76, self.sigma.max(1e-6))
+            .f32(80, self.frac)
+            .i32(84, self.seg)
+            .f32(88, self.load_gamma)
+            .f32(92, self.store_gamma);
+        // Symmetric, zero-padded layout (see `wsym` in blur.wgsl).
+        for (d, x) in self.weights.iter().enumerate().take(WPAD + 1) {
+            w.f32(96 + 4 * (WPAD + d), *x);
+            w.f32(96 + 4 * (WPAD - d), *x);
+        }
+        w
+    }
+
+    /// The workgroups covering this step's destination.
+    fn groups(&self) -> [u32; 3] {
+        let [w, h] = self.dst_rect.size();
+        let (along, across) = if self.axis == 0 { (w, h) } else { (h, w) };
+        match self.entry {
+            "conv_line" => [along.div_ceil(TILE_ALONG), across.div_ceil(TILE_ACROSS), 1],
+            "box_line" => [
+                across.div_ceil(64),
+                along.div_ceil(self.seg.max(1) as u32),
+                1,
+            ],
+            _ => [w.div_ceil(8), h.div_ceil(8), 1],
+        }
+    }
+}
+
+/// Records several plans of one frame together (Gaussian Blur instances the
+/// executor batches). Every plan is a chain, a step reading the step before's
+/// image, so the `r`-th steps of all plans write their images side by side in
+/// one texture, and from the second step on the plans running the same kernel
+/// share one dispatch: their parameters in a storage buffer, each workgroup
+/// finding its instance. The first steps read each plan's own input.
+pub fn encode_batch(
+    target: &mut dyn EffectTarget,
+    jobs: &[(&Plan, &GpuImage)],
+) -> Result<Vec<GpuImage>, RenderError> {
+    let rt = gpu::runtime(target.gpu());
+    let format = target.format();
+    let mut current: Vec<GpuImage> = jobs.iter().map(|(_, input)| (*input).clone()).collect();
+    let rounds = jobs
+        .iter()
+        .map(|(plan, _)| plan.steps.len())
+        .max()
+        .unwrap_or(0);
+    for r in 0..rounds {
+        let active: Vec<usize> = (0..jobs.len())
+            .filter(|&j| r < jobs[j].0.steps.len())
+            .collect();
+        let regions: Vec<(IRect, f64)> = active
+            .iter()
+            .map(|&j| {
+                let (plan, input) = jobs[j];
+                match plan.steps[r].dst {
+                    Some(d) => (plan.images[d], 1.0),
+                    None => (plan.output, input.pixel_scale),
+                }
+            })
+            .collect();
+        let outputs = target.allocate_many(&regions)?;
+        // Instances sharing a kernel, a source texture and a destination texture.
+        let mut sets: Vec<Vec<usize>> = Vec::new();
+        for n in 0..active.len() {
+            let step = |n: usize| &jobs[active[n]].0.steps[r];
+            let same = |m: usize| {
+                step(m).entry == step(n).entry
+                    && current[active[m]].texture == current[active[n]].texture
+                    && outputs[m].texture == outputs[n].texture
+            };
+            match sets.iter_mut().find(|set| same(set[0])) {
+                Some(set) => set.push(n),
+                None => sets.push(vec![n]),
+            }
+        }
+        let mut dispatches = Vec::with_capacity(sets.len());
+        for set in &sets {
+            let step = |n: usize| &jobs[active[n]].0.steps[r];
+            let (src, dst) = (&current[active[set[0]]], &outputs[set[0]]);
+            if let [n] = set[..] {
+                let k = kernel(&rt, format, step(n).entry)?;
+                let offset = gpu::push_uniform(&rt, &step(n).params(src, dst));
+                let group = rt.bind_group(
+                    &k,
+                    &[
+                        Resource::Uniform,
+                        Resource::View(&src.view),
+                        Resource::View(&dst.view),
+                    ],
+                );
+                dispatches.push((k, group, vec![offset], step(n).groups()));
+                continue;
+            }
+            let entry = match step(set[0]).entry {
+                "conv_line" => "conv_line_batch",
+                "downsample" => "downsample_batch",
+                "upsample" => "upsample_batch",
+                _ => "box_line_batch",
+            };
+            let k = kernel(&rt, format, entry)?;
+            let mut params = Vec::new();
+            let mut table = Vec::new();
+            let mut first = 0u32;
+            for &n in set {
+                params.extend(step(n).params(&current[active[n]], &outputs[n]).bytes);
+                let [x, y, _] = step(n).groups();
+                table.extend([first, x, y, 0].iter().flat_map(|v| v.to_le_bytes()));
+                first += x * y;
+            }
+            let buffer = |contents: &[u8]| {
+                target
+                    .gpu()
+                    .device()
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("bae.effects.blur batch"),
+                        contents,
+                        usage: wgpu::BufferUsages::STORAGE,
+                    })
+            };
+            let (params, table) = (buffer(&params), buffer(&table));
+            let group = rt.bind_group(
+                &k,
+                &[
+                    Resource::Buffer(&params),
+                    Resource::Buffer(&table),
+                    Resource::View(&src.view),
+                    Resource::View(&dst.view),
+                ],
+            );
+            // Workgroups in rows of at most 65535.
+            dispatches.push((
+                k,
+                group,
+                vec![],
+                [first.min(65535), first.div_ceil(65535), 1],
+            ));
+        }
+        let encoder = target.encoder();
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("bae.effects.blur batch"),
+            timestamp_writes: None,
+        });
+        for (k, group, offsets, groups) in &dispatches {
+            if groups.contains(&0) {
+                continue;
+            }
+            pass.set_pipeline(&k.pipeline);
+            pass.set_bind_group(0, group, offsets);
+            pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+        }
+        drop(pass);
+        for (n, &j) in active.iter().enumerate() {
+            current[j] = outputs[n].clone();
+        }
+    }
+    Ok(current)
+}
+
 fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
 }
 
 /// Prewarms the blur kernels for `format`.
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    for entry in ["conv_line", "downsample", "upsample", "box_line"] {
+    for entry in [
+        "conv_line",
+        "downsample",
+        "upsample",
+        "box_line",
+        "conv_line_batch",
+        "downsample_batch",
+        "upsample_batch",
+        "box_line_batch",
+    ] {
         kernel(rt, format, entry)?;
     }
     Ok(())
