@@ -17,7 +17,7 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
     };
     open(&mut h);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-    while find_text(&h, second).is_none() {
+    while h.query_by_label(second).is_none() {
         assert!(
             std::time::Instant::now() < deadline,
             "font picker did not populate"
@@ -25,11 +25,12 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
         settle(&mut h);
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    let gap = |h: &Ui| {
-        (find_text(h, fourth).unwrap().center().y - find_text(h, third).unwrap().center().y).abs()
-    };
+    // The selected family can also be painted in the field above the menu.
+    // Only the menu rows use the family names as their accessible labels.
+    let row_y = |h: &Ui, name: &str| h.get_by_label(name).rect().center().y;
+    let gap = |h: &Ui| (row_y(h, fourth) - row_y(h, third)).abs();
     let preview = |h: &Ui, height: f32| {
-        let y = find_text(h, third).unwrap().center().y;
+        let y = row_y(h, third);
         h.output().shapes.iter().any(|shape| match &shape.shape {
             egui::Shape::Mesh(mesh) => {
                 let rect = mesh.calc_bounds();
@@ -57,7 +58,7 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
     h.state().prefs.set(prefs.clone()).unwrap();
     open(&mut h);
     assert!(find_text(&h, "Recent Fonts").is_some());
-    assert!(find_texts(&h, |t| t == second).len() >= 2);
+    assert_eq!(h.query_all_by_label(second).count(), 2);
     key(&mut h, Modifiers::NONE, Key::Escape);
     prefs.set("type.recent_fonts_count", "0");
     h.state().prefs.set(prefs).unwrap();

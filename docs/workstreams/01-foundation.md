@@ -44,6 +44,8 @@
 
 ## 进度
 
+- 2026-12-15：字符面板字体预览验收按菜单项的无障碍标签定位。在 Windows 上，当前字体也可能排在菜单前几行，输入框里同名的文字不再影响预览位置、行距和最近使用字体数量的检查。
+
 - 2026-12-03：Agent 渲染测试改为复用进程内的测试 GPU。Windows 同时执行对象遮罩冻结验收时，两者使用同一 D3D12 设备和调试层设置。
 
 - [x] 工作区与工具链：虚拟工作区（`apps/*`、`crates/*`、`services/*`、`xtask`、`tools/dep-probe`）、统一依赖版本（见 `docs/spec/dependencies.md`）、`rust-toolchain.toml`（1.100）、dev/release/bench 配置。
