@@ -362,15 +362,17 @@ pub(crate) fn execute(
     ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
-    let mut node_times = Vec::with_capacity(if timed { graph.nodes.len() } else { 0 });
-    for (index, node) in graph.nodes.iter().enumerate() {
+    let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
+    let order = schedule(graph);
+    for (position, &index) in order.iter().enumerate() {
+        let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
-            t.write(&mut encoder, index);
+            t.write(&mut encoder, position);
         }
         if !needed[index] {
             if let Some(started) = started {
-                node_times.push(started.elapsed());
+                node_times[index] = started.elapsed();
             }
             continue;
         }
@@ -835,7 +837,7 @@ pub(crate) fn execute(
             slicer.ran(waiting.elapsed());
         }
         if let Some(started) = started {
-            node_times.push(started.elapsed());
+            node_times[index] = started.elapsed();
         }
         // Free inputs whose last consumer this was.
         node.kind.for_each_input(|id| {
@@ -851,7 +853,8 @@ pub(crate) fn execute(
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
         t.write(&mut encoder, graph.nodes.len());
-        t.finish(&mut encoder, graph.nodes.len() + 1, &graph.owners);
+        let owners: Vec<_> = order.iter().map(|&i| graph.owners[i].clone()).collect();
+        t.finish(&mut encoder, graph.nodes.len() + 1, &owners);
     }
     let image = outputs[graph.output.index()]
         .take()
@@ -914,6 +917,63 @@ pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The order the nodes execute in: by dependency depth (one more than the
+/// deepest node a node reads), then by kind, so independent passes of one kind
+/// follow one another (the fills of every layer, the effects of many layers,
+/// the composites of many precomps) and the GPU does not wait for one to
+/// finish before starting the next, as it must for a pass that reads the one
+/// before. Inputs always come first: graphs are built inputs first.
+fn schedule(graph: &RenderGraph) -> Vec<usize> {
+    let mut level = vec![0u32; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let mut deepest = None;
+        each_dependency(&node.kind, |id| {
+            deepest = deepest.max(Some(level[id.index()]));
+        });
+        level[index] = deepest.map_or(0, |l| l + 1);
+    }
+    let rank = |kind: &NodeKind| match kind {
+        NodeKind::Mask(_) => 0,
+        NodeKind::Fill(_) => 1,
+        NodeKind::Source(_) => 2,
+        NodeKind::Mix(_) => 3,
+        NodeKind::Effect(_) => 4,
+        NodeKind::DepthBlur(_) => 5,
+        NodeKind::ShadowMap(_) => 6,
+        NodeKind::Mesh(_) => 7,
+        NodeKind::Sky(_) => 8,
+        NodeKind::Composite(_) => 9,
+    };
+    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
+    order.sort_by_key(|&i| {
+        let node = &graph.nodes[i];
+        let effect = match &node.kind {
+            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
+            _ => "",
+        };
+        (level[i], rank(&node.kind), effect, i)
+    });
+    order
+}
+
+/// The nodes `kind` reads: its inputs, and the shadow maps and shadow-casting
+/// layer images its lit layers read.
+fn each_dependency(kind: &NodeKind, mut f: impl FnMut(NodeId)) {
+    kind.for_each_input(&mut f);
+    if let NodeKind::Composite(c) = kind {
+        for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
+            if let Some(map) = lighting.shadow_map {
+                f(map);
+            }
+            for caster in lighting.casters.iter() {
+                if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                    f(id);
+                }
+            }
+        }
+    }
+}
+
 fn needed_nodes(
     graph: &RenderGraph,
     mesh: &parking_lot::Mutex<Option<mesh::MeshPipelines>>,
