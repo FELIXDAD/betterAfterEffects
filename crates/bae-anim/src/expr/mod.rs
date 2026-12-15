@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use bae_model::{PrimPath, Time, Value};
 use rquickjs::context::EvalOptions;
+use rquickjs::function::Args;
 use rquickjs::{
     Array, CatchResultExt, CaughtError, Context, Ctx, Function, IntoJs, Object, Runtime,
 };
@@ -35,14 +36,18 @@ const PRELUDE: &str = include_str!("prelude.js");
 /// Script name used in QuickJS stack traces (to find the failing line).
 const EXPR_FILE: &str = "expression";
 
+/// An expression's `__fns` index and whether it reads `value`, or the compile
+/// error.
+type Compiled = Result<(u32, bool), String>;
+
 struct Engine {
     _rt: Runtime,
     ctx: Context,
     /// Source → index into the JS array `__fns`, or the compile error.
-    compiled: HashMap<Arc<str>, Result<u32, String>>,
+    compiled: HashMap<Arc<str>, Compiled>,
     /// The same by the source's address (compiled comps keep their sources
     /// across frames), holding the source so the address stays its own.
-    by_ptr: rustc_hash::FxHashMap<usize, (Arc<str>, Result<u32, String>)>,
+    by_ptr: rustc_hash::FxHashMap<usize, (Arc<str>, Compiled)>,
 }
 
 thread_local! {
@@ -441,7 +446,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     if !push(cx, e) {
         return pre;
     }
-    let func = match compile(ctx, &e.source) {
+    let (func, reads_value) = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
             pop();
@@ -449,7 +454,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             return pre;
         }
     };
-    let result = call(ctx, &func, cx, e);
+    let result = call(ctx, &func, cx, e, e.seed, reads_value);
     pop();
     if is_deferred() {
         // A dependency was too deep to finish here; a later warm-up pass retries.
@@ -514,7 +519,7 @@ pub(crate) fn evaluate_selector(
     {
         return Some(v);
     }
-    let func = match compile(ctx, &e.source) {
+    let (func, reads_value) = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
             record_error(cx, e, msg);
@@ -532,20 +537,14 @@ pub(crate) fn evaluate_selector(
         record_error(cx, e, err.to_string());
         return None;
     }
-    let call_fn: rquickjs::Result<Function<'_>> = globals.get("__call");
-    let result = call_fn.map_err(|e| e.to_string()).and_then(|call| {
-        call.call::<_, rquickjs::Value<'_>>((
-            func.clone(),
-            cx.comp as i32,
-            cx.layer as i32,
-            e.prim.as_str(),
-            &*e.attr,
-            cx.ct.as_seconds(),
-            fast::hash(e.seed, index as u32),
-        ))
-        .catch(ctx)
-        .map_err(describe)
-    });
+    let result = call(
+        ctx,
+        &func,
+        cx,
+        e,
+        fast::hash(e.seed, index as u32),
+        reads_value,
+    );
     // The names exist only inside Expression Selectors (AE).
     for name in names {
         let _ = globals.remove(name);
@@ -1131,7 +1130,8 @@ fn record_error(cx: &Cx<'_, '_>, e: &ExprProp, message: String) {
 }
 
 /// Compiled wrapper function for `source` (cached per thread).
-fn compile<'js>(ctx: &Ctx<'js>, source: &Arc<str>) -> Result<Function<'js>, String> {
+/// The expression's function and whether it reads `value`.
+fn compile<'js>(ctx: &Ctx<'js>, source: &Arc<str>) -> Result<(Function<'js>, bool), String> {
     let ptr = Arc::as_ptr(source).cast::<u8>() as usize;
     let cached = ENGINE.with(|e| {
         let mut e = e.borrow_mut();
@@ -1144,13 +1144,13 @@ fn compile<'js>(ctx: &Ctx<'js>, source: &Arc<str>) -> Result<Function<'js>, Stri
         Some(r)
     });
     let fns: Array<'js> = ctx.globals().get("__fns").map_err(|e| e.to_string())?;
-    let id = match cached {
+    let (id, reads_value) = match cached {
         Some(r) => r?,
         None => {
-            let r = compile_new(ctx, source).and_then(|f| {
+            let r = compile_new(ctx, source).and_then(|(f, reads_value)| {
                 let id = fns.len() as u32;
                 fns.set(id as usize, f).map_err(|e| e.to_string())?;
-                Ok(id)
+                Ok((id, reads_value))
             });
             ENGINE.with(|e| {
                 if let Some(e) = e.borrow_mut().as_mut() {
@@ -1160,7 +1160,10 @@ fn compile<'js>(ctx: &Ctx<'js>, source: &Arc<str>) -> Result<Function<'js>, Stri
             r?
         }
     };
-    fns.get(id as usize).map_err(|e| e.to_string())
+    Ok((
+        fns.get(id as usize).map_err(|e| e.to_string())?,
+        reads_value,
+    ))
 }
 
 /// Whether `name` is one of AE's names an expression reads ([`LOCALS`]).
@@ -1170,7 +1173,8 @@ pub(crate) fn is_ae_name(name: &str) -> bool {
 
 /// AE names that become function-local variables when an expression uses them.
 const LOCALS: &[(&str, &str)] = &[
-    ("value", "thisProperty.__pre(time)"),
+    // Passed in by Rust (`__v`), which has it already.
+    ("value", "__unwrap(__v)"),
     ("index", "thisLayer.index"),
     ("name", "thisLayer.name"),
     ("inPoint", "thisLayer.inPoint"),
@@ -1305,7 +1309,9 @@ const LOCALS: &[(&str, &str)] = &[
 ];
 
 /// The JavaScript source of the wrapper function for an expression.
-pub(crate) fn wrapper_source(source: &str) -> Result<String, String> {
+/// The expression as a function of `(__c, __l, __p, __a, time, __v)`, and
+/// whether it reads `value` (`__v`: the pre-expression value).
+pub(crate) fn wrapper_source(source: &str) -> Result<(String, bool), String> {
     let r = rewrite::rewrite(source).map_err(|e| e.to_string())?;
     let mut prologue = String::new();
     for (name, init) in LOCALS {
@@ -1331,54 +1337,86 @@ pub(crate) fn wrapper_source(source: &str) -> Result<String, String> {
         .iter()
         .any(|n| r.idents.contains(*n));
     let needs = |n: &str| dynamic || r.idents.contains(n) || prologue.contains(n);
-    let mut head = String::from("(function(__c,__l,__p,__a,time){");
+    let mut head = String::from("(function(__c,__l,__p,__a,time,__v){");
     if needs("thisComp") {
         head.push_str("var thisComp=new Comp(__c);");
     }
     if needs("thisLayer") {
-        head.push_str("var thisLayer=new Layer(__c,__l);");
+        head.push_str("var thisLayer=Layer(__c,__l);");
     }
     if needs("thisProperty") {
         head.push_str("var thisProperty=__prop(__c,__l,__p,__a);");
     }
-    Ok(format!("{head}{prologue}{}}})", r.body))
+    let reads_value = r.idents.contains("value") && !r.declared.contains("value");
+    Ok((format!("{head}{prologue}{}}})", r.body), reads_value))
 }
 
-fn compile_new<'js>(ctx: &Ctx<'js>, source: &str) -> Result<Function<'js>, String> {
-    let wrapped = wrapper_source(source)?;
+fn compile_new<'js>(ctx: &Ctx<'js>, source: &str) -> Result<(Function<'js>, bool), String> {
+    let (wrapped, reads_value) = wrapper_source(source)?;
     let mut opts = EvalOptions::default();
     opts.global = true;
     opts.strict = false;
     opts.filename = Some(EXPR_FILE.into());
     ctx.eval_with_options::<Function<'js>, _>(wrapped, opts)
         .catch(ctx)
+        .map(|f| (f, reads_value))
         .map_err(|e| describe(e))
 }
 
+/// Runs the expression's function, giving it `value` (the pre-expression
+/// value, as `thisProperty.__pre(time)` reads it) when it reads it.
 fn call<'js>(
     ctx: &Ctx<'js>,
     func: &Function<'js>,
     cx: &Cx<'_, '_>,
     e: &ExprProp,
+    seed: u32,
+    reads_value: bool,
 ) -> Result<rquickjs::Value<'js>, String> {
     let call: Function<'js> = ctx.globals().get("__call").map_err(|e| e.to_string())?;
-    let seed = e.seed;
     let generation = SCOPE.with(|s| s.borrow().as_ref().map_or(0, |s| s.generation));
     if SENT.with(|g| g.replace(generation)) != generation {
         let scope: Function<'js> = ctx.globals().get("__newScope").map_err(|e| e.to_string())?;
         scope.call::<_, ()>(()).map_err(|e| e.to_string())?;
     }
-    call.call((
-        func.clone(),
-        cx.comp as i32,
-        cx.layer as i32,
-        e.prim.as_str(),
-        &*e.attr,
-        cx.ct.as_seconds(),
-        seed,
-    ))
-    .catch(ctx)
-    .map_err(|e| describe(e))
+    let comp = scope_comp(cx.comp).filter(|_| reads_value);
+    let value = comp.as_ref().and_then(|comp| {
+        let t = cx.ct.as_seconds();
+        let v = read_prop(
+            Some(ctx),
+            comp,
+            cx.comp,
+            cx.layer,
+            e.prim.as_str(),
+            &e.attr,
+            t,
+            true,
+        )?;
+        Some(property_value(
+            ctx,
+            &comp.layers[cx.layer],
+            e.prim.as_str(),
+            &e.attr,
+            &v,
+        ))
+    });
+    let value = match value {
+        Some(v) => v.map_err(|e| e.to_string())?,
+        None => rquickjs::Value::new_undefined(ctx.clone()),
+    };
+    let mut args = Args::new(ctx.clone(), 8);
+    let pushed = (|| {
+        args.push_arg(func.clone())?;
+        args.push_arg(cx.comp as i32)?;
+        args.push_arg(cx.layer as i32)?;
+        args.push_arg(e.prim.as_str())?;
+        args.push_arg(&*e.attr)?;
+        args.push_arg(cx.ct.as_seconds())?;
+        args.push_arg(seed)?;
+        args.push_arg(value)
+    })();
+    pushed.map_err(|e| e.to_string())?;
+    call.call_arg(args).catch(ctx).map_err(|e| describe(e))
 }
 
 /// "ReferenceError at line 2: x is not defined" → ("ReferenceError: x is not
@@ -3367,24 +3405,25 @@ mod tests {
 
     #[test]
     fn wrapper_declares_used_names_only() {
-        let w = wrapper_source("value + wiggle(2, 10)").unwrap();
-        assert!(w.contains("var value=thisProperty.__pre(time);"), "{w}");
+        let (w, reads_value) = wrapper_source("value + wiggle(2, 10)").unwrap();
+        assert!(w.contains("var value=__unwrap(__v);") && reads_value, "{w}");
         assert!(w.contains("var wiggle="), "{w}");
         assert!(!w.contains("var position="), "{w}");
         // User declarations shadow AE names.
-        let w = wrapper_source("var scale = 2; value * scale").unwrap();
+        let (w, _) = wrapper_source("var scale = 2; value * scale").unwrap();
         assert!(!w.contains("var scale=thisLayer"), "{w}");
         // Undeclared assignments become locals (no leaking globals).
-        let w = wrapper_source("freq = 2; freq").unwrap();
+        let (w, reads_value) = wrapper_source("freq = 2; freq").unwrap();
+        assert!(!reads_value);
         assert!(w.contains("var freq;"), "{w}");
         // Only the AE objects it uses.
-        let w = wrapper_source("thisComp.layer(index - 1).rotation + 1").unwrap();
+        let (w, _) = wrapper_source("thisComp.layer(index - 1).rotation + 1").unwrap();
         assert!(
             w.contains("var thisComp=") && w.contains("var thisLayer="),
             "{w}"
         );
         assert!(!w.contains("var thisProperty="), "{w}");
-        let w = wrapper_source("time * 10").unwrap();
+        let (w, _) = wrapper_source("time * 10").unwrap();
         assert!(!w.contains("var this"), "{w}");
     }
 
