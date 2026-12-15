@@ -189,6 +189,18 @@
     - 每个 runner 多占约 614 MiB 显存。
   - 在 GPU 上渲染的插件不再提前渲染，只用一个 runner：每个 runner 会各开一个设备上下文（CUDA 下约 600 MiB），GPU 本来就是忙的。
   - 本机测试插件（Metal 计算着色器把 B 设成 1）：32 bpc 走 GPU，结果和 CPU 一样；插件的 GPU 渲染报错时退回 CPU，结果相同。
+- [x] 插件查找和渲染合成里的其他图层（2026-12-09；FMT Liquid Glass 取背景就是这样做的，Element 3D 一类插件也用）：
+  - BAE 随每帧发送合成的图层表：从上到下，包括 id、入出点、伸缩、调整图层、3D、类型、位置，以及效果的 match name。只有 AE 插件效果会要这张表（`Effect::uses_comp_layers`）。
+  - Layer suite 新增 GetCompNumLayers、GetCompLayerByIndex、GetLayerIndex（0 是最上面）和 GetLayerFromLayerID。Effect suite 新增 GetLayerNumEffects 和 GetLayerEffectByIndex。其他图层的边界目前不知道，问到时报“不支持”。
+  - Layer Render Options suite v1/v2：NewFromLayer、NewFromUpstreamOfEffect、NewFromDownstreamOfEffect，以及时间、位深、分辨率、蒙版模式。Render suite v4/v5：RenderAndCheckoutLayerFrame、CheckinFrame、GetReceiptWorld、GetRenderedRegion。World suite v2/v3。
+  - 流程照 ROI 和其他时间的做法：BAE 只问边界时（SMART_PRE_RENDER），runner 记下插件要的图层渲染，回执里没有 world。BAE 用已有的图层依赖把它渲出来（图层加蒙版和前 N 个效果；调整图层在效果之前就是它下面的合成），随帧发过去。正式渲染时插件拿到的 world 按它要的位深转换，要求 STRAIGHT 时转成直通 alpha。BAE 没发的渲染、分辨率和这一帧不同的渲染、绕着自己效果的渲染，都报“不支持”。
+  - 测试插件（不在仓库里）照 Liquid Glass 的取法：按 id 找到下一层，取它的第 1 个效果，在效果之前渲 32 bpc、直通 alpha。下一层是调整图层时拿到下面的红色，是纯色层时拿到纯色本身（它的反相效果之前）。8/16/32 bpc 都对。
+- [x] 插件的空闲时间和 AEGP_ExecuteScript（2026-12-14；FMT Liquid Glass 靠它在下面建背景层）：
+  - 插件注册的空闲回调（AEGP_RegisterIdleHook）现在会被调用。BAE 在界面线程的空闲时，给要了空闲时间的插件发送当前合成和工程的时间戳；只在它们变了以后才发。插件正在渲染时跳过，下一次再给，界面不会等渲染。
+  - 回调里的 AEGP_ExecuteScript 通过 runner 交给 BAE，在 ExtendScript 的 main 引擎里运行，和 AE 一样，也和 CEP 的 evalScript 走同一条路。结果和错误按 AE 的格式放进 MemHandle（UTF-8，或者平台编码），alert 照常显示。
+  - 脚本改了工程后，BAE 把新的时间戳一起返回。插件随后再取时间戳（AEGP_GetCurrentTimestamp）时拿到的是新的，所以不会因为自己的改动再跑一次。
+  - 补上了 Memory suite v1、Item suite 的 GetActiveItem / GetItemType、Render suite 的 GetCurrentTimestamp。不在空闲时间里调用 ExecuteScript 会报“不支持”（AE 也只在主线程上执行）。
+  - 测试插件（不在仓库里）照 FMT 的做法：当前合成或时间戳一变，就运行脚本，只建一次叫 Tap 的调整图层。在独立的 BAE 实例里打开合成后，脚本只运行了一次，Tap 建好了，结果文本也传回了插件。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

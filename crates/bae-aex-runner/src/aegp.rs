@@ -17,7 +17,7 @@ use after_effects_sys as ae;
 
 use bae_aex_host::ipc::LayerKind;
 
-use crate::host::{When, call, running};
+use crate::host::{Call, OtherEffect, When, call, running, unsupported};
 
 // ---------------------------------------------------------------- stubbed suites
 
@@ -606,9 +606,108 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
         table[37] = std::mem::transmute::<Id, Stub>(layer_id);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
+        type Count = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::A_long) -> ae::A_Err;
+        table[0] = std::mem::transmute::<Count, Stub>(comp_num_layers);
+        type ByIndex =
+            unsafe extern "C" fn(ae::AEGP_CompH, ae::A_long, *mut ae::AEGP_LayerH) -> ae::A_Err;
+        table[1] = std::mem::transmute::<ByIndex, Stub>(comp_layer_by_index);
+        type Index = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_long) -> ae::A_Err;
+        table[3] = std::mem::transmute::<Index, Stub>(layer_index);
+        type FromId = unsafe extern "C" fn(
+            ae::AEGP_CompH,
+            ae::AEGP_LayerIDVal,
+            *mut ae::AEGP_LayerH,
+        ) -> ae::A_Err;
+        table[45] = std::mem::transmute::<FromId, Stub>(layer_from_id);
     }
     table
 });
+
+/// AEGP_GetCompNumLayers: the comp BAE sent (the effect's layer alone
+/// without one).
+unsafe extern "C" fn comp_num_layers(_: ae::AEGP_CompH, count: *mut ae::A_long) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    // SAFETY: the plug-in's out value.
+    let out = unsafe { count.as_mut() };
+    match (frame, out) {
+        (Some(frame), Some(out)) => {
+            *out = frame.comp.len().max(1) as ae::A_long;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetCompLayerByIndex: 0 is the top layer.
+unsafe extern "C" fn comp_layer_by_index(
+    _: ae::AEGP_CompH,
+    index: ae::A_long,
+    layer: *mut ae::AEGP_LayerH,
+) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_mut());
+    // SAFETY: the plug-in's out value.
+    let out = unsafe { layer.as_mut() };
+    let (Some(frame), Some(out)) = (frame, out) else {
+        return bad();
+    };
+    let id = if frame.comp.is_empty() {
+        (index == 0).then_some(frame.when.layer.id)
+    } else {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| frame.comp.get(i))
+            .map(|s| s.when.layer.id)
+    };
+    match id.and_then(|id| frame.layer_handle(id)) {
+        Some(h) => {
+            *out = h;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// AEGP_GetLayerIndex: 0 is the top layer.
+unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    // SAFETY: layer handles are `When`s; `index` is the plug-in's out value.
+    let (when, out) = unsafe { (layer.cast::<When>().as_ref(), index.as_mut()) };
+    match (frame, when, out) {
+        (Some(frame), Some(when), Some(out)) => match frame.layer_index(when.layer.id) {
+            Some(i) => {
+                *out = i as ae::A_long;
+                ok()
+            }
+            None => bad(),
+        },
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerFromLayerID.
+unsafe extern "C" fn layer_from_id(
+    _: ae::AEGP_CompH,
+    id: ae::AEGP_LayerIDVal,
+    layer: *mut ae::AEGP_LayerH,
+) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_mut());
+    // SAFETY: the plug-in's out value.
+    let out = unsafe { layer.as_mut() };
+    match (frame, out) {
+        (Some(frame), Some(out)) => match frame.layer_handle(id as u32) {
+            Some(h) => {
+                *out = h;
+                ok()
+            }
+            None => bad(),
+        },
+        _ => bad(),
+    }
+}
 
 // ---------------------------------------------------------------- tables
 
@@ -630,6 +729,11 @@ macro_rules! slot {
         unsafe { std::mem::transmute::<$ty, Stub>(f) }
     }};
 }
+
+mod render;
+mod script;
+
+pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
 
 fn stubs_of(name: &[u8]) -> usize {
     STUBBED_SUITES
@@ -674,6 +778,35 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
             (&raw const *COMP_SUITE).cast()
         }
+        n if n == ae::kAEGPLayerRenderOptionsSuite
+            && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>
+        {
+            (&raw const *render::OPTIONS_SUITE1).cast()
+        }
+        n if n == ae::kAEGPLayerRenderOptionsSuite
+            && v(ae::kAEGPLayerRenderOptionsSuiteVersion2) =>
+        {
+            (&raw const *render::OPTIONS_SUITE2).cast()
+        }
+        n if n == ae::kAEGPRenderSuite && v(ae::kAEGPRenderSuiteVersion4) => {
+            (&raw const *render::RENDER_SUITE4).cast()
+        }
+        n if n == ae::kAEGPRenderSuite && v(ae::kAEGPRenderSuiteVersion5) => {
+            (&raw const *render::RENDER_SUITE5).cast()
+        }
+        n if n == ae::kAEGPWorldSuite && v(ae::kAEGPWorldSuiteVersion2) => {
+            (&raw const *render::WORLD_SUITE2).cast()
+        }
+        n if n == ae::kAEGPWorldSuite && v(ae::kAEGPWorldSuiteVersion3) => {
+            (&raw const *render::WORLD_SUITE3).cast()
+        }
+        n if n == ae::kAEGPMemorySuite && v(ae::kAEGPMemorySuiteVersion1) => {
+            (&raw const *script::MEMORY_SUITE1).cast()
+        }
+        n if n == ae::kAEGPItemSuite && version >= ae::kAEGPItemSuiteVersion6 as i32 => {
+            (&raw const *script::ITEM_SUITE).cast()
+        }
+        n if n == ae::kAEGPItemSuite => (&raw const *script::ITEM_SUITE_OLD).cast(),
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -737,6 +870,13 @@ unsafe extern "C" fn layer_masked_bounds(
     // SAFETY: the layer handle is a `When` from `effect_layer`; `bounds` is
     // the plug-in's out value.
     match unsafe { (layer.cast::<When>().as_ref(), bounds.as_mut()) } {
+        (Some(when), Some(_)) if when.layer.bounds[0].is_nan() => {
+            // SAFETY: called while the plug-in runs a command.
+            match unsafe { running() } {
+                Some(call) => unsupported(call, "another layer's bounds"),
+                None => bad(),
+            }
+        }
         (Some(when), Some(out)) => {
             let [left, top, right, bottom] = when.layer.bounds;
             *out = ae::A_FloatRect {
@@ -955,6 +1095,91 @@ static COMP_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock
 
 // ---------------------------------------------------------------- effects
 
+/// The call an effect handle is: the effect's own (`None` for another
+/// layer's effect).
+///
+/// # Safety
+/// `effect` is a handle the runner gave out; called while the plug-in
+/// runs a command.
+unsafe fn own_effect<'a>(effect: ae::AEGP_EffectRefH) -> Option<&'a mut Call> {
+    // SAFETY: as the caller accepts.
+    let other = unsafe { running() }
+        .and_then(|c| c.frame.as_ref())
+        .is_some_and(|f| {
+            f.other_effects
+                .iter()
+                .any(|e| std::ptr::eq(&**e, effect.cast::<OtherEffect>()))
+        });
+    // SAFETY: as the caller accepts: handles that are not other layers'
+    // effects are calls (`new_effect_for_effect`).
+    (!other && !effect.is_null()).then(|| unsafe { call(effect.cast()) })
+}
+
+/// AEGP_GetLayerNumEffects: the effects of a layer of the comp BAE sent.
+unsafe extern "C" fn layer_num_effects(
+    layer: ae::AEGP_LayerH,
+    count: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command; layer handles are
+    // `When`s; `count` is the plug-in's out value.
+    let (Some(call), Some(when), Some(out)) = (
+        unsafe { running() },
+        unsafe { layer.cast::<When>().as_ref() },
+        unsafe { count.as_mut() },
+    ) else {
+        return bad();
+    };
+    let effects = call
+        .frame
+        .as_ref()
+        .and_then(|f| f.layer_effects(when.layer.id))
+        .map(<[String]>::len);
+    match effects {
+        Some(n) => {
+            *out = n as ae::A_long;
+            ok()
+        }
+        None => unsupported(call, "the effects of a layer of a comp BAE did not send"),
+    }
+}
+
+/// AEGP_GetLayerEffectByIndex: a handle naming the layer and the place in
+/// its stack (layer renders up- or downstream of it).
+unsafe extern "C" fn layer_effect_by_index(
+    _: ae::AEGP_PluginID,
+    layer: ae::AEGP_LayerH,
+    index: ae::AEGP_EffectIndex,
+    effect: *mut ae::AEGP_EffectRefH,
+) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command; layer handles are
+    // `When`s; `effect` is the plug-in's out value.
+    let (Some(call), Some(when), Some(out)) = (
+        unsafe { running() },
+        unsafe { layer.cast::<When>().as_ref() },
+        unsafe { effect.as_mut() },
+    ) else {
+        return bad();
+    };
+    let id = when.layer.id;
+    let Some(frame) = call.frame.as_mut() else {
+        return bad();
+    };
+    let count = frame.layer_effects(id).map(<[String]>::len);
+    match count {
+        Some(n) if (0..n as ae::AEGP_EffectIndex).contains(&index) => {
+            let mut handle = Box::new(OtherEffect {
+                layer: id,
+                index: index as u32,
+            });
+            *out = (&raw mut *handle).cast();
+            frame.other_effects.push(handle);
+            ok()
+        }
+        Some(_) => bad(),
+        None => unsupported(call, "the effects of a layer of a comp BAE did not send"),
+    }
+}
+
 /// AEGP_GetNewEffectForEffect: the effect itself, its handle the command's
 /// call.
 unsafe extern "C" fn new_effect_for_effect(
@@ -986,9 +1211,9 @@ unsafe extern "C" fn effect_param(
     ty: *mut ae::PF_ParamType,
     value: *mut ae::PF_ParamDefUnion,
 ) -> ae::A_Err {
-    // SAFETY: effect handles are calls (`new_effect_for_effect`); `ty` and
-    // `value` are the plug-in's out values.
-    let frame = unsafe { call(effect.cast()) }.frame.as_ref();
+    // SAFETY: a handle the runner gave out, in a command; `ty` and `value`
+    // are the plug-in's out values.
+    let frame = unsafe { own_effect(effect) }.and_then(|c| c.frame.as_ref());
     let Some(def) = frame.and_then(|f| f.defs.get(index as usize)) else {
         return bad();
     };
@@ -1014,9 +1239,18 @@ static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         *mut ae::PF_ParamDefUnion,
     ) -> ae::A_Err;
     type Dispose = unsafe extern "C" fn(ae::AEGP_EffectRefH) -> ae::A_Err;
+    type Count = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_long) -> ae::A_Err;
+    type ByIndex = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_LayerH,
+        ae::AEGP_EffectIndex,
+        *mut ae::AEGP_EffectRefH,
+    ) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPEffectSuite),
         &[
+            (0, slot!(layer_num_effects, Count)),
+            (1, slot!(layer_effect_by_index, ByIndex)),
             (3, slot!(effect_param, Param)),
             (8, slot!(dispose_effect, Dispose)),
         ],
@@ -1055,11 +1289,11 @@ unsafe extern "C" fn effect_streams(
     effect: ae::AEGP_EffectRefH,
     count: *mut ae::A_long,
 ) -> ae::A_Err {
-    // SAFETY: effect handles are calls (`new_effect_for_effect`); `count`
-    // is the plug-in's out value.
-    match (unsafe { call(effect.cast()) }.frame.as_ref(), unsafe {
-        count.as_mut()
-    }) {
+    // SAFETY: a handle the runner gave out, in a command.
+    let frame = unsafe { own_effect(effect) }.and_then(|c| c.frame.as_ref());
+    // SAFETY: the plug-in's out value.
+    let out = unsafe { count.as_mut() };
+    match (frame, out) {
         (Some(frame), Some(out)) => {
             *out = frame.defs.len() as ae::A_long;
             ok()
@@ -1076,7 +1310,12 @@ unsafe extern "C" fn effect_stream(
     stream: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
     // SAFETY: as in `effect_streams`.
-    let (frame, out) = unsafe { (call(effect.cast()).frame.as_ref(), stream.as_mut()) };
+    let (frame, out) = unsafe {
+        (
+            own_effect(effect).and_then(|c| c.frame.as_ref()),
+            stream.as_mut(),
+        )
+    };
     match (frame, out) {
         (Some(frame), Some(out)) if (0..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
             *out = new_stream(index as Stream);
@@ -2060,7 +2299,7 @@ unsafe extern "C" fn end_undo_group() -> ae::A_Err {
 
 /// AEGP_RegisterWithAEGP: one plug-in per runner, id 1.
 unsafe extern "C" fn register_with_aegp(
-    _: ae::AEGP_GlobalRefcon,
+    refcon: ae::AEGP_GlobalRefcon,
     _: *const std::ffi::c_char,
     id: *mut ae::AEGP_PluginID,
 ) -> ae::A_Err {
@@ -2068,11 +2307,22 @@ unsafe extern "C" fn register_with_aegp(
     match unsafe { id.as_mut() } {
         Some(out) => {
             *out = 1;
+            *script::GLOBAL_REFCON
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = refcon as usize;
             ok()
         }
         None => bad(),
     }
 }
+
+type ExecuteScript = unsafe extern "C" fn(
+    ae::AEGP_PluginID,
+    *const std::ffi::c_char,
+    ae::A_Boolean,
+    *mut ae::AEGP_MemHandle,
+    *mut ae::AEGP_MemHandle,
+) -> ae::A_Err;
 
 type Report = unsafe extern "C" fn(ae::AEGP_PluginID, *const std::ffi::c_char) -> ae::A_Err;
 type StartQuiet = unsafe extern "C" fn(*mut ae::AEGP_ErrReportState) -> ae::A_Err;
@@ -2098,6 +2348,7 @@ static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
             (9, slot!(register_with_aegp, Register)),
+            (28, slot!(script::execute_script, ExecuteScript)),
         ],
     )
 });
@@ -2116,6 +2367,7 @@ static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
             (8, slot!(register_with_aegp, Register)),
+            (27, slot!(script::execute_script, ExecuteScript)),
         ],
     )
 });
@@ -2140,16 +2392,6 @@ static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
 
 // ---------------------------------------------------------------- register
 
-/// AEGP_RegisterIdleHook: taken; the runner only renders and has no idle
-/// time, so it is never called.
-unsafe extern "C" fn register_idle_hook(
-    _: ae::AEGP_PluginID,
-    _: ae::AEGP_IdleHook,
-    _: ae::AEGP_IdleRefcon,
-) -> ae::A_Err {
-    ok()
-}
-
 /// Slots of AEGP_RegisterSuite5 (version 6).
 static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
     type Idle = unsafe extern "C" fn(
@@ -2159,7 +2401,7 @@ static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Laz
     ) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPRegisterSuite),
-        &[(8, slot!(register_idle_hook, Idle))],
+        &[(8, slot!(script::register_idle_hook, Idle))],
     )
 });
 
