@@ -7,6 +7,9 @@
 //!   properties in the timeline and Effect Controls, Character panel …).
 //! - [`picker`]: the dialog itself, for callers that open it some other way.
 //! - [`eyedropper_button`]: the stand-alone eyedropper next to a swatch.
+//! - [`set_system_picker`]: Preferences ▸ Appearance ▸ Use System Color
+//!   Picker: the system's picker (macOS colour panel, Windows colour dialog)
+//!   instead of the dialog.
 //!
 //! Colors are straight RGB(A) 0–1, as stored in the project. The numeric
 //! fields show 8-bit values (0–255), hue in degrees, saturation and brightness
@@ -299,12 +302,95 @@ pub fn open_last_pass(ctx: &egui::Context) -> bool {
         .is_some_and(|p| p + 1 >= pass)
 }
 
+/// The system's colour picker, provided by the app shell.
+pub trait SystemPicker: Send + Sync {
+    /// Shows it on `rgb` (sRGB 0–1), titled `title`.
+    fn open(&self, rgb: [f64; 3], title: &str);
+    /// Its colour now, and whether it is still open.
+    fn poll(&self) -> ([f64; 3], bool);
+}
+
+/// The system picker every [`picker`] uses while Use System Color Picker is
+/// on (`None`: the dialog). The app sets it each frame.
+pub fn set_system_picker(ctx: &egui::Context, picker: Option<std::sync::Arc<dyn SystemPicker>>) {
+    ctx.data_mut(|d| {
+        if let Some(p) = picker {
+            d.insert_temp(system_id(), SystemSlot(p));
+        } else {
+            d.remove::<SystemSlot>(system_id());
+        }
+    });
+}
+
+#[derive(Clone)]
+struct SystemSlot(std::sync::Arc<dyn SystemPicker>);
+
+fn system_id() -> Id {
+    Id::new("bae-ui.color-picker.system")
+}
+
+/// A picker shown by the system: the colour it started from and the last one
+/// reported.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SystemState {
+    original: [f64; 4],
+    last: [f64; 3],
+}
+
+/// [`picker`] through the system's picker: every change previews (the macOS
+/// panel has no OK); closing it commits the colour, or cancels when it is
+/// the one it opened on (the Windows dialog's Cancel).
+fn system_picker(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    color: [f64; 4],
+    system: &dyn SystemPicker,
+) -> ColorEdit {
+    let rgb = [color[0], color[1], color[2]];
+    let Some(mut st) = ctx.data(|d| d.get_temp::<SystemState>(id)) else {
+        system.open(rgb, title);
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                SystemState {
+                    original: color,
+                    last: rgb,
+                },
+            )
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        return ColorEdit::None;
+    };
+    let (now, open) = system.poll();
+    let rgba = [now[0], now[1], now[2], st.original[3]];
+    if !open {
+        ctx.data_mut(|d| d.remove::<SystemState>(id));
+        let [r, g, b, _] = st.original;
+        return if now == [r, g, b] {
+            ColorEdit::Cancel
+        } else {
+            ColorEdit::Commit(rgba)
+        };
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    if now == st.last {
+        return ColorEdit::None;
+    }
+    st.last = now;
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    ColorEdit::Live(rgba)
+}
+
 /// The Color Picker dialog titled `title` (translated by the caller), opened on
 /// `color`. Call it every frame while it is open; the state lives under `id`
 /// and is dropped when it returns `Commit` or `Cancel`.
 pub fn picker(ctx: &egui::Context, id: Id, title: &str, color: [f64; 4]) -> ColorEdit {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(open_flag_id(), pass));
+    if let Some(SystemSlot(system)) = ctx.data(|d| d.get_temp::<SystemSlot>(system_id())) {
+        return system_picker(ctx, id, title, color, &*system);
+    }
     let mut st: PickerState = ctx.data(|d| d.get_temp(id)).unwrap_or_else(|| PickerState {
         original: color,
         color: PickerColor::from_rgb([color[0], color[1], color[2]]),
@@ -913,6 +999,46 @@ mod tests {
 
     fn close(a: [f64; 3], b: [f64; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    }
+
+    /// Use System Color Picker: the system's picker opens on the colour,
+    /// its changes preview and closing it commits.
+    #[test]
+    fn the_system_picker_previews_and_commits_on_close() {
+        use std::sync::{Arc, Mutex};
+        #[derive(Default)]
+        struct Fake(Mutex<([f64; 3], bool, u32)>);
+        impl SystemPicker for Fake {
+            fn open(&self, rgb: [f64; 3], _: &str) {
+                let mut s = self.0.lock().unwrap();
+                *s = (rgb, true, s.2 + 1);
+            }
+            fn poll(&self) -> ([f64; 3], bool) {
+                let s = self.0.lock().unwrap();
+                (s.0, s.1)
+            }
+        }
+        let fake = Arc::new(Fake::default());
+        let ctx = egui::Context::default();
+        let id = Id::new("system picker test");
+        // The system picker draws nothing: no pass is needed.
+        set_system_picker(&ctx, Some(fake.clone()));
+        let run = || picker(&ctx, id, "Color", [0.2, 0.4, 0.6, 0.5]);
+        assert_eq!(run(), ColorEdit::None);
+        assert_eq!(*fake.0.lock().unwrap(), ([0.2, 0.4, 0.6], true, 1));
+        assert_eq!(run(), ColorEdit::None);
+        fake.0.lock().unwrap().0 = [1.0, 0.0, 0.0];
+        assert_eq!(run(), ColorEdit::Live([1.0, 0.0, 0.0, 0.5]));
+        assert_eq!(run(), ColorEdit::None);
+        fake.0.lock().unwrap().1 = false;
+        assert_eq!(run(), ColorEdit::Commit([1.0, 0.0, 0.0, 0.5]));
+        // Opened once; a later picker opens it again, and closing it on
+        // the colour it opened on cancels.
+        assert_eq!(fake.0.lock().unwrap().2, 1);
+        assert_eq!(run(), ColorEdit::None);
+        assert_eq!(fake.0.lock().unwrap().2, 2);
+        fake.0.lock().unwrap().1 = false;
+        assert_eq!(run(), ColorEdit::Cancel);
     }
 
     #[test]
