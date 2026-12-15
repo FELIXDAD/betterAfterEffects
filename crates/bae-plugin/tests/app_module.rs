@@ -38,6 +38,10 @@ fn grid_plugin_runs_both_exports_in_the_callers_transaction() {
         }
         fn open_comp(&self, _: &PrimPath) {}
         fn set_selection(&self, _: ScriptSelection) {}
+        fn clipboard(&self) -> bae_script::ScriptClipboard {
+            bae_script::ScriptClipboard::Empty
+        }
+        fn set_clipboard(&self, _: bae_script::ScriptClipboard) {}
     }
 
     let mut stage = Stage::new();

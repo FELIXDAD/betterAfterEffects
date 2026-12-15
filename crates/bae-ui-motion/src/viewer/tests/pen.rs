@@ -244,3 +244,38 @@ fn vertex_tool_can_add_a_vertex_to_only_the_current_mask_key() {
     assert!(args.get("topology").is_none());
     h.apply(&actions);
 }
+
+/// AE: Cmd/Ctrl+Alt/Option with the Selection tool over a path is the Pen:
+/// on a segment it adds a vertex, on a vertex it converts it (a drag pulls
+/// out handles, a click makes a smooth vertex a corner); off the paths it
+/// stays the Selection tool.
+#[test]
+fn command_alt_makes_the_selection_tool_the_vertex_tools() {
+    let mut h = H::new();
+    let solid = h.layer("solid");
+    h.run(
+        "mask.create",
+        json!({"layer": solid, "kind": "rect", "position": [200.0, 150.0], "size": [200.0, 100.0]}),
+    );
+    let mask = h.children(&solid.child("masks").unwrap())[0].clone();
+    h.select(&[&solid]);
+    h.tools().lock().set(Tool::Selection);
+    let both = Modifiers::COMMAND | Modifiers::ALT;
+    let r = h.click(200.0, 100.0, both);
+    assert_eq!(one(&r, "path.insert_vertex")["segment"], 3);
+    h.apply(&r);
+    assert_eq!(h.bezier(&mask).vertices.len(), 5);
+    let r = h.click_drag((300.0, 200.0), (0.0, 30.0), both);
+    one(&r, "path.set_vertices");
+    h.apply(&r);
+    let b = h.bezier(&mask);
+    assert!(near(b.out_tangents[1], [0.0, 30.0]) && near(b.in_tangents[1], [0.0, -30.0]));
+    let r = h.click(300.0, 200.0, both);
+    h.apply(&r);
+    assert!(bae_motion::path::is_corner(&h.bezier(&mask), 1));
+    // Off the paths: no path is started.
+    let r = h.click(250.0, 150.0, both);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(h.viewer.pen.drawing.is_none());
+    assert_eq!(h.tools().lock().current(), Tool::Selection);
+}
