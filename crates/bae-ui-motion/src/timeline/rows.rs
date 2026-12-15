@@ -1769,12 +1769,7 @@ impl TimelinePanel {
         if r.lost_focus() || keypad {
             self.expr_edit = None;
             self.expr_caret = None;
-            if buf != expr.source {
-                cx.invoke_with(
-                    "attr.set_expression",
-                    json!({"path": path, "attr": attr, "source": buf, "enabled": expr.enabled}),
-                );
-            }
+            crate::expr_menu::finish_edit(ui, cx, path, attr, &expr, buf);
         }
     }
 
