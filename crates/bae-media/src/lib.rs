@@ -33,7 +33,7 @@
 //!
 //! | Kind | Formats | Implementation |
 //! |---|---|---|
-//! | Still / sequence | PNG, JPEG, WebP, OpenEXR | pure Rust (`png`, `zune-jpeg`, `image-webp`, `exr`) |
+//! | Still / sequence | PNG, JPEG, WebP, TIFF, OpenEXR, DPX | pure Rust (`png`, `zune-jpeg`, `image-webp`, `tiff`, `exr`, built-in DPX reader) |
 //! | Video (macOS) | H.264, HEVC, ProRes (QuickTime / MP4) | AVFoundation / VideoToolbox, IOSurface → Metal texture, zero copy ([`apple`]) |
 //! | Video (Windows) | H.264, HEVC | Media Foundation / D3D11, one upload into wgpu |
 //!
@@ -63,6 +63,7 @@ pub mod mov_animation;
 mod mp4;
 pub mod pcm;
 pub mod playback;
+mod prores;
 pub mod psd;
 pub mod sequence;
 mod source;

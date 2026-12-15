@@ -17,8 +17,7 @@
 //! Tests that need the global UI language (`BAE_LANG=zh`) or a different `PATH`
 //! re-run themselves in a child process ([`in_child`]) so they cannot disturb
 //! the other tests of this binary.
-// The suites run on macOS (0.0.1 acceptance); the AE shortcut sweep runs on
-// both platforms, so off macOS most helpers are unused.
+// Some helpers are only used by suites that still run on macOS alone.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
 mod ae_import;
@@ -48,13 +47,13 @@ mod import_preferences;
 mod layer_creation_preferences;
 #[cfg(target_os = "macos")]
 mod layers;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod layout;
 mod liquify;
 mod marker_label_preferences;
 mod media_panels;
 mod memory_preferences;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod menus;
 mod panel_parity;
 mod preference_controls;
@@ -68,20 +67,20 @@ mod render_autosave;
 #[cfg(target_os = "macos")]
 mod render_queue;
 mod render_templates;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod responsiveness;
 mod script_services;
 mod settings;
 mod shape_anchor;
 mod shortcut_sweep;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
 #[cfg(target_os = "macos")]
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
 mod text_orientation;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;

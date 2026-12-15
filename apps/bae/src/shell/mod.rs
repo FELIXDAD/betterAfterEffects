@@ -45,8 +45,8 @@ mod win_menu_colors;
 mod win_save;
 mod window_state;
 
-// Only the macOS acceptance suite calls it (Windows test builds would warn).
-#[cfg(all(test, target_os = "macos"))]
+// The menu acceptance tests check the same labels as the native menu.
+#[cfg(all(test, any(target_os = "macos", windows)))]
 pub(crate) use menu::undo_redo_text;
 
 use std::process::ExitCode;
