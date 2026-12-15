@@ -1420,9 +1420,10 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
     {
         // Animator properties are optional: only authored ones affect the text.
         // Animatable schema attributes without an opinion still get their default, so
-        // consumers see a complete set.
+        // consumers see a complete set; a selector has all of its properties (AE:
+        // expressions read its menus and seed too).
         for d in bae_model::schema::attr_defs(t) {
-            if d.animatable && !names.contains(&d.name) {
+            if (d.animatable || *t == PrimType::TEXT_SELECTOR) && !names.contains(&d.name) {
                 names.push(d.name);
             }
         }
@@ -1490,8 +1491,10 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
                     };
                     if let Some(i) =
                         expression(s, "expression_amount").or_else(|| expression(s, "amount"))
-                        && let (_, Prop::Expr(e)) = s.attrs.remove(i)
+                        && let (name, Prop::Expr(e)) = s.attrs.remove(i)
                     {
+                        // Other expressions read the value without the expression (AE).
+                        s.attrs.insert(i, (name, e.base.clone()));
                         s.selector_expr = Some(e);
                     }
                 }

@@ -21,8 +21,9 @@
 //! - text: strings and concatenation, numbers as JavaScript writes them,
 //!   `toFixed`, `toString`, `String(…)`, `length` and the common string
 //!   methods (UTF-16 indices), `text.sourceText` of any layer, results on
-//!   Source Text; in Expression Selectors `textIndex`, `textTotal` and
-//!   `selectorValue`.
+//!   Source Text, `text.animator(…)` with its `property` and
+//!   `selector(…)` groups; in Expression Selectors `textIndex`, `textTotal`
+//!   and `selectorValue`.
 //!
 //! Only syntax both of AE's expression engines read (ES3: no `let`, arrow
 //! functions, templates …) compiles, so a legacy ExtendScript project gets
@@ -190,6 +191,10 @@ enum Member {
     SourceText,
     /// A string's or array's `length`.
     Length,
+    /// A text animator's `property` group, a Range Selector's `advanced`.
+    Property,
+    Advanced,
+    PropertyIndex,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,6 +210,8 @@ enum Method {
     Xform(u8),
     /// A number's or string's method.
     Str(StrFn),
+    Animator,
+    Selector,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -346,6 +353,79 @@ const OPERATOR_PROPS: &[(&str, Names)] = &[
     ),
 ];
 
+/// A text animator's properties by expression name (the prelude's
+/// `__ANIMATOR_PROPS`).
+const ANIMATOR_PROPS: Names = &[
+    ("anchorPoint", "animator:anchor_point"),
+    ("position", "animator:position"),
+    ("scale", "animator:scale"),
+    ("skew", "animator:skew"),
+    ("skewAxis", "animator:skew_axis"),
+    ("xRotation", "animator:rotation_x"),
+    ("yRotation", "animator:rotation_y"),
+    ("rotation", "animator:rotation"),
+    ("zRotation", "animator:rotation"),
+    ("opacity", "animator:opacity"),
+    ("fillColor", "animator:fill_color"),
+    ("fillHue", "animator:fill_hue"),
+    ("fillSaturation", "animator:fill_saturation"),
+    ("fillBrightness", "animator:fill_brightness"),
+    ("fillOpacity", "animator:fill_opacity"),
+    ("strokeColor", "animator:stroke_color"),
+    ("strokeHue", "animator:stroke_hue"),
+    ("strokeSaturation", "animator:stroke_saturation"),
+    ("strokeBrightness", "animator:stroke_brightness"),
+    ("strokeOpacity", "animator:stroke_opacity"),
+    ("strokeWidth", "animator:stroke_width"),
+    ("trackingAmount", "animator:tracking"),
+    ("lineAnchor", "animator:line_anchor"),
+    ("lineSpacing", "animator:line_spacing"),
+    ("characterValue", "animator:character_value"),
+    ("characterOffset", "animator:character_offset"),
+    ("blur", "animator:blur"),
+];
+
+/// Text selectors' properties by kind (`__SELECTOR_PROPS`).
+const SELECTOR_PROPS: &[(&str, Names)] = &[
+    (
+        "range",
+        &[("start", "start"), ("end", "end"), ("offset", "offset")],
+    ),
+    (
+        "wiggly",
+        &[
+            ("mode", "mode"),
+            ("maxAmount", "max_amount"),
+            ("minAmount", "min_amount"),
+            ("basedOn", "based_on"),
+            ("wigglesSecond", "wiggles_per_second"),
+            ("correlation", "correlation"),
+            ("temporalPhase", "temporal_phase"),
+            ("spatialPhase", "spatial_phase"),
+            ("lockDimensions", "lock_dimensions"),
+            ("randomSeed", "random_seed"),
+        ],
+    ),
+    (
+        "expression",
+        &[("basedOn", "based_on"), ("amount", "expression_amount")],
+    ),
+];
+
+/// A Range Selector's Advanced group (`__ADVANCED_PROPS`).
+const ADVANCED_PROPS: Names = &[
+    ("units", "units"),
+    ("basedOn", "based_on"),
+    ("mode", "mode"),
+    ("amount", "amount"),
+    ("shape", "shape"),
+    ("smoothness", "smoothness"),
+    ("easeHigh", "ease_high"),
+    ("easeLow", "ease_low"),
+    ("randomizeOrder", "randomize_order"),
+    ("randomSeed", "random_seed"),
+];
+
 fn lookup(names: Names, name: &str) -> Option<&'static str> {
     names.iter().find(|(n, _)| *n == name).map(|(_, a)| *a)
 }
@@ -357,6 +437,9 @@ fn named(name: &str) -> Option<&'static str> {
         .chain(SHAPE_TRANSFORM)
         .chain(SHAPE_PROPS.iter().flat_map(|(_, n)| n.iter()))
         .chain(OPERATOR_PROPS.iter().flat_map(|(_, n)| n.iter()))
+        .chain(ANIMATOR_PROPS)
+        .chain(SELECTOR_PROPS.iter().flat_map(|(_, n)| n.iter()))
+        .chain(ADVANCED_PROPS)
         .find(|(n, _)| *n == name)
         .map(|(n, _)| *n)
 }
@@ -452,6 +535,24 @@ pub(crate) enum V {
     ShapeTransform(usize, usize, PrimPath),
     /// A layer's `text` group.
     TextGroup(usize, usize),
+    /// A text animator, its `property` group.
+    Animator(usize, usize, Arc<TextItem>),
+    AnimatorProps(usize, usize, Arc<TextItem>),
+    /// A text selector, a Range Selector's `advanced` group.
+    Selector(usize, usize, Arc<TextItem>),
+    Advanced(usize, usize, Arc<TextItem>),
+}
+
+/// A text animator or selector.
+#[derive(Debug, PartialEq)]
+pub(crate) struct TextItem {
+    pub path: PrimPath,
+    pub name: Arc<str>,
+    pub index: usize,
+    /// An animator's properties (the ones added to it); a selector's kind
+    /// (`range`, `wiggly`, `expression`).
+    pub attrs: Vec<String>,
+    pub kind: String,
 }
 
 /// An expression's result as JavaScript ends it (`__val` of the wrapper).
@@ -498,6 +599,16 @@ pub(crate) trait Env {
     fn text(&self, p: &PropRef, t: f64) -> Option<(String, bool)>;
     /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
     fn selector(&self) -> Option<(f64, f64, [f64; 3])>;
+    /// A text layer's animator by name or index.
+    fn animator(&self, comp: usize, layer: usize, which: Which<'_>) -> Option<TextItem>;
+    /// An animator's selector by name or index.
+    fn selector_of(
+        &self,
+        comp: usize,
+        layer: usize,
+        animator: &PrimPath,
+        which: Which<'_>,
+    ) -> Option<TextItem>;
     /// The seed `random` starts from (a selector's is per text unit).
     fn rng_seed(&self) -> u32 {
         self.seed()
@@ -1303,6 +1414,8 @@ impl Resolver {
                             "key" => Method::Key,
                             "content" => Method::Content,
                             "wiggle" => Method::Wiggle,
+                            "animator" => Method::Animator,
+                            "selector" => Method::Selector,
                             n => match str_fn(n) {
                                 Some(f) => Method::Str(f),
                                 None => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
@@ -1378,6 +1491,9 @@ fn member(name: &str) -> Option<Member> {
         "text" => Member::Text,
         "sourceText" => Member::SourceText,
         "length" => Member::Length,
+        "property" => Member::Property,
+        "advanced" => Member::Advanced,
+        "propertyIndex" => Member::PropertyIndex,
         _ => Member::Named(named(name)?),
     })
 }
@@ -1830,6 +1946,14 @@ impl Run<'_> {
                             _ => return None,
                         }
                     }
+                    (Method::Animator, V::TextGroup(c, l)) => {
+                        let item = env.animator(c, l, self.which(args)?.as_ref())?;
+                        V::Animator(c, l, Arc::new(item))
+                    }
+                    (Method::Selector, V::Animator(c, l, a)) => {
+                        let item = env.selector_of(c, l, &a.path, self.which(args)?.as_ref())?;
+                        V::Selector(c, l, Arc::new(item))
+                    }
                     (Method::Str(f), obj) => {
                         // A property's own methods: `toString` (its value's),
                         // and Source Text's string methods; numbers' methods
@@ -2004,6 +2128,51 @@ impl Run<'_> {
             }
             (V::Shape(_, _, item), Member::Name) => V::S(item.name.clone()),
             (V::Layer(c, l), Member::Text) => V::TextGroup(c, l),
+            (V::Animator(c, l, a), Member::Property) => V::AnimatorProps(c, l, a),
+            (V::Animator(_, _, a) | V::Selector(_, _, a), Member::Name) => V::S(a.name.clone()),
+            (V::Animator(_, _, a) | V::Selector(_, _, a), Member::PropertyIndex) => {
+                V::N(a.index as f64)
+            }
+            // A property not added to the animator is undefined (AE).
+            (V::AnimatorProps(c, l, a), Member::Named(name)) => {
+                let attr = lookup(ANIMATOR_PROPS, name)?;
+                if !a.attrs.iter().any(|x| x == attr) {
+                    return Some(V::Undef);
+                }
+                V::Prop(PropRef {
+                    comp: c,
+                    layer: l,
+                    prim: Some(a.path.clone()),
+                    attr: Attr::Static(attr),
+                })
+            }
+            (V::Selector(c, l, s), Member::Named(name)) => {
+                let (_, table) = SELECTOR_PROPS.iter().find(|(k, _)| *k == s.kind)?;
+                match lookup(table, name) {
+                    Some(attr) => V::Prop(PropRef {
+                        comp: c,
+                        layer: l,
+                        prim: Some(s.path.clone()),
+                        attr: Attr::Static(attr),
+                    }),
+                    None => V::Undef,
+                }
+            }
+            (V::Selector(c, l, s), Member::Advanced) if s.kind == "range" => V::Advanced(c, l, s),
+            (V::Advanced(c, l, s), Member::Named(name)) => {
+                let prop = |attr: &'static str| PropRef {
+                    comp: c,
+                    layer: l,
+                    prim: Some(s.path.clone()),
+                    attr: Attr::Static(attr),
+                };
+                let attr = lookup(ADVANCED_PROPS, name)?;
+                // Smoothness only for the Square shape (AE).
+                if attr == "smoothness" && self.read(&prop("shape"), env.now())? != V::N(1.0) {
+                    return Some(V::Undef);
+                }
+                V::Prop(prop(attr))
+            }
             (V::TextGroup(c, l), Member::SourceText) => V::Prop(PropRef {
                 comp: c,
                 layer: l,

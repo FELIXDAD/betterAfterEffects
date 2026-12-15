@@ -859,6 +859,52 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         self.selector
     }
 
+    fn animator(
+        &self,
+        comp: usize,
+        layer: usize,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let (a, index) = find_animator(comp.layers.get(layer)?, which)?;
+        note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: a.path.clone(),
+            name: Arc::from(content_name(a)),
+            index,
+            attrs: a.attrs.iter().map(|(n, _)| n.clone()).collect(),
+            kind: String::new(),
+        })
+    }
+
+    fn selector_of(
+        &self,
+        comp: usize,
+        layer: usize,
+        animator: &PrimPath,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let a = comp
+            .layers
+            .get(layer)?
+            .text_animators
+            .iter()
+            .find(|a| a.path == *animator)?;
+        let (sel, index) = find_named(&a.children, which)?;
+        note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: sel.path.clone(),
+            name: Arc::from(content_name(sel)),
+            index,
+            attrs: Vec::new(),
+            kind: sel
+                .static_str("selector_type")
+                .unwrap_or("range")
+                .to_owned(),
+        })
+    }
+
     fn rng_seed(&self) -> u32 {
         self.rng
     }
@@ -873,10 +919,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             Value::Bezier(_) | Value::TextDocument(_) | Value::String(_) => None,
             v => {
                 let mut out = nums(&v);
-                if !layer.switches.three_d
-                    && own(prim, layer) == layer.path.as_str()
-                    && matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
-                {
+                if flat(layer, own(prim, layer), attr) {
                     out.truncate(2);
                 }
                 Some((out, settled))
@@ -2114,13 +2157,24 @@ fn js_components(
     value: &Value,
 ) -> Vec<f64> {
     let mut out = components(value);
-    if !layer.switches.three_d
-        && prim == layer.path.as_str()
-        && matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
-    {
+    if flat(layer, prim, attr) {
         out.truncate(2);
     }
     out
+}
+
+/// A 2D layer's Position, Anchor Point and Scale (its own and its text
+/// animators') have two components in JS.
+fn flat(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) -> bool {
+    !layer.switches.three_d
+        && if prim == layer.path.as_str() {
+            matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
+        } else {
+            matches!(
+                attr,
+                "animator:position" | "animator:anchor_point" | "animator:scale"
+            )
+        }
 }
 
 /// Property `attr` of `prim` (empty: the layer) of layer `li` at comp time
@@ -2167,10 +2221,13 @@ fn read_prop_settled(
         lt: layer.timing.layer_time(ct),
         js,
     };
-    let v = if pre {
+    let v = match if pre {
         prop.sample_pre(&cx)
     } else {
         prop.sample(&cx)
+    } {
+        Value::Enum(s) => menu_number(layer, prim, attr, &s).map_or(Value::Enum(s), Value::Float),
+        v => v,
     };
     let settled = match prop {
         crate::eval::Prop::Static(_) => true,
@@ -2185,6 +2242,45 @@ fn read_prop_settled(
 /// nothing changing with time.
 fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
     e.settled.get(comp.epoch)
+}
+
+/// A text selector's menu (Units, Based On, Mode, Shape) as AE numbers it:
+/// 1-based, in the order of the schema's choices.
+fn menu_number(
+    layer: &crate::eval::CompiledLayer,
+    prim: &str,
+    attr: &str,
+    token: &str,
+) -> Option<f64> {
+    let selector = layer
+        .text_animators
+        .iter()
+        .find_map(|a| a.find_prim(prim))?;
+    if selector.prim_type.as_ref() != Some(&bae_model::PrimType::TEXT_SELECTOR) {
+        return None;
+    }
+    let def = bae_model::schema::attr_def(&bae_model::PrimType::TEXT_SELECTOR, attr)?;
+    Some((def.options.iter().position(|o| *o == token)? + 1) as f64)
+}
+
+/// A text layer's animator by name or 1-based index, and its index.
+fn find_animator<'a>(
+    layer: &'a crate::eval::CompiledLayer,
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    find_named(&layer.text_animators, which)
+}
+
+/// An item of `items` by its name or 1-based index, and its index.
+fn find_named<'a>(
+    items: &'a [crate::eval::CompiledPrim],
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    let index = match which {
+        fast::Which::Index(i) => i.wrapping_sub(1),
+        fast::Which::Name(name) => items.iter().position(|p| content_name(p) == name)?,
+    };
+    Some((items.get(index)?, index + 1))
 }
 
 /// An effect by its name (else its match name) or 1-based index (AE).
@@ -2407,6 +2503,68 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // Text animators and selectors: `text.animator(…)`, `.selector(…)`.
+    h.set(
+        "textAnimator",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((a, index)) = find_animator(&comp.layers[li], which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", a.path.as_str())?;
+                o.set("name", content_name(a))?;
+                o.set("index", index)?;
+                // The properties added to it (AE: no others).
+                let attrs: Vec<&str> = a.attrs.iter().map(|(n, _)| n.as_str()).collect();
+                o.set("attrs", attrs)?;
+                Ok(Some(o))
+            },
+        )?,
+    )?;
+
+    h.set(
+        "textSelector",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, animator: String, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let Some(a) = comp.layers[li]
+                    .text_animators
+                    .iter()
+                    .find(|a| a.path.as_str() == animator)
+                else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((sel, index)) = find_named(&a.children, which) else {
+                    return Ok(None);
+                };
+                note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", sel.path.as_str())?;
+                o.set("name", content_name(sel))?;
+                o.set("index", index)?;
+                o.set("type", sel.static_str("selector_type").unwrap_or("range"))?;
+                Ok(Some(o))
             },
         )?,
     )?;
