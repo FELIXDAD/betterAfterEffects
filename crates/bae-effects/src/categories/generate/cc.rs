@@ -241,6 +241,11 @@ const SAMPLE_BASE: usize = 169;
 struct GlueGun(EffectDef);
 
 impl Effect for GlueGun {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.0
     }
