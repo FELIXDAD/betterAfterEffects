@@ -52,12 +52,13 @@ impl PreviewAudio {
                     let prepared = files.resolve_file(&asset).and_then(|file| {
                         file.map(|path| {
                             let mut source = FileAudio::open(&path).map_err(|e| e.to_string())?;
-                            // Cover the default centered analysis window around the playhead.
+                            // Cover the default analysis windows: the waveform's
+                            // centred on the playhead, the spectrum's after it.
                             let rate = source.info().sample_rate;
                             let first =
                                 ((at.as_seconds() - 0.125).max(0.0) * f64::from(rate)) as u64;
                             source
-                                .read(first, u64::from(rate / 4).max(1))
+                                .read(first, u64::from(rate * 3 / 8).max(1))
                                 .map_err(|e| e.to_string())?;
                             Ok(source)
                         })
