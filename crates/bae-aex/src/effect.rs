@@ -654,7 +654,9 @@ impl AexEffect {
                     return Err(e);
                 }
             };
-            let (seed, at, format) = (p.seed, Self::at(&p), image.texture.format());
+            // take_ahead uploads into a working-format allocation. The input
+            // can be a different format, e.g. an 8-bit text texture.
+            let (seed, at, format) = (p.seed, Self::at(&p), ctx.format);
             let job_values = values.clone();
             let comp = Self::comp(&p, false);
             let job = std::thread::spawn(move || {
