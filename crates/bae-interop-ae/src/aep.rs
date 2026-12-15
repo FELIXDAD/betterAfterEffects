@@ -2839,7 +2839,7 @@ fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
         return None;
     }
     if data[3] == 0 {
-        let tables = data[4..POINTS].chunks_exact(256).enumerate();
+        let tables = data[4..POINTS].as_chunks::<256>().0.iter().enumerate();
         return Some(
             tables
                 .flat_map(|(ch, table)| {
