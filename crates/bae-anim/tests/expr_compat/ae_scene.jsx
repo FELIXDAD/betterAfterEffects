@@ -46,6 +46,62 @@ try {
   comp.markerProperty.setValueAtTime(1, new MarkerValue("c1"));
 
   // Layers bottom first (AE adds each new layer on top).
+  // Kinetic: text animators and selectors (text.animator(…)).
+  var kin = comp.layers.addText("Kinetic");
+  kin.name = "Kinetic";
+  var animators = kin.property("ADBE Text Properties").property("ADBE Text Animators");
+  var a1 = animators.addProperty("ADBE Text Animator");
+  a1.name = "A1";
+  var ap = a1.property("ADBE Text Animator Properties");
+  function animProp(match, v) { ap.addProperty(match); ap.property(match).setValue(v); }
+  animProp("ADBE Text Anchor Point 3D", [1, 2, 0]);
+  animProp("ADBE Text Position 3D", [10, 20, 0]);
+  animProp("ADBE Text Scale 3D", [120, 80, 100]);
+  animProp("ADBE Text Skew", 10);
+  animProp("ADBE Text Skew Axis", 45);
+  animProp("ADBE Text Rotation", 30);
+  animProp("ADBE Text Opacity", 50);
+  animProp("ADBE Text Fill Color", [0, 1, 0]);
+  animProp("ADBE Text Fill Hue", 90);
+  animProp("ADBE Text Stroke Width", 3);
+  animProp("ADBE Text Tracking Amount", 5);
+  animProp("ADBE Text Line Anchor", 50);
+  animProp("ADBE Text Line Spacing", [4, 5]);
+  animProp("ADBE Text Character Offset", 2);
+  animProp("ADBE Text Blur", [6, 7]);
+  var sels = a1.property("ADBE Text Selectors");
+  var r1 = sels.addProperty("ADBE Text Selector");
+  r1.name = "R1";
+  r1.property("ADBE Text Percent Start").setValue(10);
+  r1.property("ADBE Text Percent End").setValue(80);
+  r1.property("ADBE Text Percent Offset").setValue(5);
+  var adv = r1.property("ADBE Text Range Advanced");
+  adv.property("ADBE Text Range Type2").setValue(3);
+  adv.property("ADBE Text Selector Mode").setValue(2);
+  adv.property("ADBE Text Selector Max Amount").setValue(70);
+  adv.property("ADBE Text Range Shape").setValue(2);
+  adv.property("ADBE Text Levels Max Ease").setValue(20);
+  adv.property("ADBE Text Levels Min Ease").setValue(30);
+  adv.property("ADBE Text Randomize Order").setValue(1);
+  adv.property("ADBE Text Random Seed").setValue(7);
+  var w1 = sels.addProperty("ADBE Text Wiggly Selector");
+  w1.name = "W1";
+  var wiggly = { "Max Amount": 60, "Min Amount": -40, "Wiggles/Second": 3, "Correlation": 25,
+    "Temporal Phase": 15, "Spatial Phase": 35, "Lock Dimensions": 1, "Random Seed": 9 };
+  for (var wi = 1; wi <= w1.numProperties; wi++) {
+    var wp = w1.property(wi);
+    log.push("wiggly " + wp.name + " = " + wp.matchName);
+    if (wiggly.hasOwnProperty(wp.name)) wp.setValue(wiggly[wp.name]);
+  }
+  var e1 = sels.addProperty("ADBE Text Expressible Selector");
+  e1.name = "E1";
+  for (var ei = 1; ei <= e1.numProperties; ei++) {
+    log.push("expression selector " + e1.property(ei).name + " = " + e1.property(ei).matchName);
+  }
+  var a2 = animators.addProperty("ADBE Text Animator");
+  a2.name = "A2";
+  a2.property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+  a2.property("ADBE Text Animator Properties").property("ADBE Text Opacity").setValue(25);
   var light = comp.layers.addLight("Light 1", [960, 540]);
   light.lightType = LightType.SPOT;
   transform(light, "ADBE Position").setValue([1060, 440, -500]);
