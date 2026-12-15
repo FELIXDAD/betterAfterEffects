@@ -201,6 +201,8 @@
   - 脚本改了工程后，BAE 把新的时间戳一起返回。插件随后再取时间戳（AEGP_GetCurrentTimestamp）时拿到的是新的，所以不会因为自己的改动再跑一次。
   - 补上了 Memory suite v1、Item suite 的 GetActiveItem / GetItemType、Render suite 的 GetCurrentTimestamp。不在空闲时间里调用 ExecuteScript 会报“不支持”（AE 也只在主线程上执行）。
   - 测试插件（不在仓库里）照 FMT 的做法：当前合成或时间戳一变，就运行脚本，只建一次叫 Tap 的调整图层。在独立的 BAE 实例里打开合成后，脚本只运行了一次，Tap 建好了，结果文本也传回了插件。
+- [x] Windows 实装 Sapphire S_Glow 在普通和发现模式都能渲染 8、16、32 位。Swarm Builder 在 SEQUENCE_SETUP 可读到图层类型和调整层标记。
+- [ ] Swarm Builder 的调整层已能通过初始化，预渲染还需要从合成取得项目和尺寸。请求兼容层补齐对应的 Comp 和 Item 接口。
 - [x] 插件的帧不再经过 CPU 拷贝（零拷贝第 1 部分，2026-12-15；用户 12-14：性能第一）：
   - runner 的帧内存直接包成 GPU 缓冲区（`bae-gpu` 新增 `external.rs`：Metal 用 newBufferWithBytesNoCopy，D3D12 用帧内存的文件映射打开堆再放一个缓冲区）。
   - 输入、图层参数的图层、其他时间的帧、插件要的图层渲染，都由计算着色器从纹理直接写成 AE 的像素（8 位、16 位白为 32768、32 位浮点，预乘），写进帧内存；插件渲完后，计算着色器直接从帧内存读进输出纹理。读回、CPU 转换、上传的中转拷贝都没有了，原来的 CPU 转换（convert.rs）删掉。
@@ -209,7 +211,7 @@
   - 着色器在启动时预热编译（warm-up “AE plug-in frames”）。
   - 4K SDK_Noise 一帧（release，本机 M4，中位数）：8/16/32 bpc 从 26.6/24.3/23.3 ms 降到 5.3/6.8/9.7 ms，剩下的主要是插件本身和进程间通信。8 位结果和以前差一个半精度浮点的最低位（GPU 存 Rgba16Float 时舍入不同），远小于 8 位的精度。
   - 回落路径（领导 12-15 要求）：启动预热时探测一次——把一个像素经 GPU 转换直接写进一小块帧内存再读回来；成功就用上面的直接路径，失败（外部内存导不进来）就记一条警告，改走回落：GPU 照样转换，但写进普通 GPU 缓冲区，再用一次拷贝（经映射缓冲区，多核并行）送到帧内存，读出也是一次拷贝进 GPU 缓冲区；CPU 转换不恢复。`BAE_AEX_STAGED=1` 强制走回落，方便在 Mac 上测。同一个 4K 帧走回落：8/16/32 bpc 8.4/13.4/21.8 ms，仍比原来的 CPU 路径快；回落时每个 runner 多占三份帧内存大小的 GPU/系统内存。
-  - 待 Windows 验证：D3D12 从文件映射打开的堆能否被 wgpu 当存储缓冲区使用，以及速度；不能用时启动日志应有那条警告，并走回落路径。
+  - Windows 5090 D v2 实测通过。D3D12 文件映射堆可以直接用作存储缓冲区。4K 8 位 SDK_Noise 导出 16 帧，含预读和写盘的平均耗时从 92.44 降至 46.59 ms/帧。第 0、7、15 帧与原输出逐通道一致。设置 `BAE_AEX_STAGED=1` 时有复制提示，8 帧正常。此设备没有触发自动回落。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

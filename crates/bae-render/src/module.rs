@@ -430,6 +430,19 @@ fn run(
             .and_then(|p| ExportFormat::from_path(p))
             .unwrap_or_default(),
     };
+    // AE offers no alpha for MP4 (H.264 is RGB only): an explicit alpha
+    // request for an output that cannot carry it is a mistake to report.
+    if m.value_source("alpha") == Some(clap::parser::ValueSource::CommandLine)
+        && m.get_one::<String>("alpha")
+            .is_some_and(|a| a != "background")
+        && !format.carries_alpha()
+    {
+        anyhow::bail!(
+            "{} output has no alpha channel (RGB only, like AE); for alpha use mov-hevc \
+             (macOS), prores4444, mov-animation or an image sequence",
+            format.name()
+        );
+    }
     // QuickTime movies (ProRes, mov-*) are written with AVFoundation: say so
     // before rendering anything elsewhere.
     if format.is_quicktime() && !cfg!(target_os = "macos") {
@@ -733,6 +746,61 @@ mod tests {
             assert_eq!(&data[..4], &[255, 0, 0, 255]);
             assert_eq!(&data[(40 * 4)..(40 * 4 + 4)], &[0, 0, 0, 0]);
         }
+    }
+
+    /// MP4 carries no alpha (AE's H.264 is RGB only; AVFoundation writes
+    /// HEVC with alpha only into QuickTime movies): HEVC to .mp4 renders RGB,
+    /// and an explicit `--alpha` for it is refused with a reason.
+    #[test]
+    fn mp4_output_is_rgb() {
+        if bae_gpu::testing::shared_context().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = crate::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 320, 180, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        b.solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [160, 90], [0.0, 0.0])
+            .unwrap();
+        let project = dir.path().join("t.bae");
+        Project::from_stage(b.into_stage())
+            .save_as(&project)
+            .unwrap();
+        let out = dir.path().join("out.mp4");
+        let argv = |alpha: &[&'static str]| {
+            let mut argv = vec![
+                project.to_str().unwrap().to_owned(),
+                "--comp".into(),
+                "main".into(),
+                "--frames".into(),
+                "0-1".into(),
+                "--format".into(),
+                "hevc".into(),
+                "-o".into(),
+                out.to_str().unwrap().to_owned(),
+            ];
+            argv.extend(alpha.iter().map(|a| (*a).to_owned()));
+            argv
+        };
+        let refused = argv(&["--alpha", "straight"]);
+        let refused: Vec<&str> = refused.iter().map(String::as_str).collect();
+        let err = render_cli(&refused).unwrap_err().to_string();
+        assert!(err.contains("no alpha"), "{err}");
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let rgb = argv(&[]);
+        let rgb: Vec<&str> = rgb.iter().map(String::as_str).collect();
+        assert_eq!(render_cli(&rgb).unwrap(), ExitCode::SUCCESS);
+        let movie = bae_media::MediaFormats::builtin()
+            .open(&out, &Default::default())
+            .unwrap();
+        let video = movie.info().video.clone().unwrap();
+        assert_eq!(
+            (video.codec.as_str(), video.alpha),
+            ("hevc", bae_media::AlphaMode::Opaque)
+        );
     }
 
     /// A small animated scene: rows not 256-byte aligned (staging buffer

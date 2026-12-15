@@ -11,6 +11,24 @@ use egui::Ui;
 
 use crate::common;
 
+/// Both expression editors lose focus on Escape. Completion consumes its
+/// own Escape first. A cancelled draft must never enter project history.
+pub(crate) fn finish_edit(
+    ui: &Ui,
+    cx: &mut bae_ui::PanelContext<'_>,
+    path: &bae_model::PrimPath,
+    attr: &str,
+    expr: &bae_model::Expression,
+    draft: String,
+) {
+    if draft != expr.source && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        cx.invoke_with(
+            "attr.set_expression",
+            serde_json::json!({"path": path, "attr": attr, "source": draft, "enabled": expr.enabled}),
+        );
+    }
+}
+
 /// The evaluated property's diagnostic, or a syntax error in its uncommitted draft.
 pub(crate) fn inline_error(
     ui: &egui::Ui,

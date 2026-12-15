@@ -335,19 +335,7 @@ pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
 
 /// Whether `format` can carry an alpha channel.
 pub fn supports_alpha(format: ExportFormat) -> bool {
-    match format {
-        ExportFormat::QuickTimeHevc | ExportFormat::Hevc => {
-            bae_media::VideoCodec::Hevc.supports_alpha()
-        }
-        _ => !matches!(
-            format,
-            ExportFormat::Wav
-                | ExportFormat::H264
-                | ExportFormat::QuickTimeH264
-                | ExportFormat::ProRes422
-                | ExportFormat::ProRes
-        ),
-    }
+    format.carries_alpha()
 }
 
 /// The channels a new output module of `format` starts with: RGB, as AE's
