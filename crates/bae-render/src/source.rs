@@ -314,7 +314,36 @@ pub trait LayerSource: Send + Sync {
 /// Work several sources of one frame share ([`LayerSource::batch`]).
 pub trait FrameBatch: std::any::Any {
     /// Does the batched work (before the frame's sources render).
-    fn flush(&mut self, gpu: &Arc<GpuContext>);
+    fn flush(&mut self, target: &mut BatchTarget<'_>);
+}
+
+/// What a frame's batches render with: its GPU context and the renderer's
+/// texture pool.
+pub struct BatchTarget<'a> {
+    gpu: &'a Arc<GpuContext>,
+    pool: &'a mut crate::pool::TexturePool,
+}
+
+impl BatchTarget<'_> {
+    /// The context the frame renders on.
+    pub fn gpu(&self) -> &Arc<GpuContext> {
+        self.gpu
+    }
+
+    /// An image of `rect` at `pixel_scale` on a texture of at least `texels`
+    /// from the renderer's pool (storage, render target, sampling and copy
+    /// access; contents undefined). The texture goes back to the pool once
+    /// every clone of the image is dropped, so the next frames reuse it.
+    pub fn allocate(
+        &mut self,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        self.pool
+            .acquire_texels(self.gpu.device(), format, rect, pixel_scale, texels)
+    }
 }
 
 /// The batches of one frame on one GPU context, one of each type.
@@ -352,9 +381,13 @@ impl FrameBatches {
     }
 
     /// Does every batch's work.
-    pub(crate) fn flush(mut self) {
+    pub(crate) fn flush(mut self, pool: &mut crate::pool::TexturePool) {
+        let mut target = BatchTarget {
+            gpu: &self.gpu,
+            pool,
+        };
         for batch in &mut self.batches {
-            batch.flush(&self.gpu);
+            batch.flush(&mut target);
         }
     }
 }

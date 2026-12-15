@@ -29,6 +29,7 @@
 //! positive clockwise. Geometry is `f64` until the Vello boundary. Without the
 //! `render` feature this crate has no GPU, window or platform dependencies.
 
+#[cfg(feature = "render")]
 pub mod batch;
 pub mod content;
 pub mod operators;
