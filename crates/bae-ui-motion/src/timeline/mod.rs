@@ -328,6 +328,9 @@ pub struct TimelinePanel {
     /// Modifiers held when the primary button last went down (AE decides drag
     /// modes such as Alt time-scaling at mouse-down).
     press_mods: egui::Modifiers,
+    /// The keyframe last Alt/Option-clicked (comp time): the next one's
+    /// distance goes to the Info panel (AE).
+    alt_clicked_key: Option<Time>,
     /// The marker being dragged and its comp-time offset this frame.
     marker_plan: Option<(PrimPath, Time)>,
     /// The bar drag's offset this frame.

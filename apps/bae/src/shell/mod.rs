@@ -548,6 +548,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         reading: None,
         closings: Vec::new(),
         join_read: false,
+        merging: None,
+        merge_preview: None,
         presence_sent: None,
         presence_due: None,
         collab_client: None,
@@ -631,6 +633,10 @@ struct Shell {
     closings: Vec<bae_sync::Closing>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// The offline merge being summarized on a worker.
+    merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
+    /// The merge dialog's preview being worked out.
+    merge_preview: Option<crate::collab::MergeJob>,
     /// The presence last sent to the shared folder and when; a playhead
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
@@ -1119,6 +1125,9 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
+        // A switch to another line: the others' marks are of that line.
+        self.publish_collaborators();
+        self.request_redraw();
     }
 
     /// File ▸ Collaborate and the status popup's buttons.
@@ -1148,9 +1157,19 @@ impl Shell {
                 self.publish_collaborators();
             }
             crate::collab::ids::RETRY => {
-                if let Some(sharing) = self.document.sharing_mut() {
-                    sharing.connection.retry();
+                if let Some(connection) =
+                    self.document.sharing_mut().and_then(|s| s.connection_mut())
+                {
+                    connection.retry();
                 }
+            }
+            crate::collab::ids::OFFLINE => {
+                if self.document.is_offline() {
+                    self.document.work_online();
+                } else {
+                    self.closings.extend(self.document.work_offline());
+                }
+                self.publish_collaborators();
             }
             _ => {}
         }
@@ -1184,10 +1203,34 @@ impl Shell {
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        self.preview_merge();
         self.publish_presence();
-        let Some(outcome) = self.document.pump_sync() else {
+        self.show_merge();
+        let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        if pumped.branch_gone {
+            self.set_notice(
+                tr("The branch you were working on was deleted. You are on the main line now.")
+                    .to_owned(),
+            );
+            self.request_redraw();
+        }
+        // Someone else's edit met one of ours: the newest says so.
+        if let Some(edit) = pumped.notices.last() {
+            let mut text =
+                bae_ui_collab::notice_text(self.document.stage(), edit, self.document.author());
+            if pumped.notices.len() > 1 {
+                text.push_str(
+                    &tr(" ({n} more)").replace("{n}", &(pumped.notices.len() - 1).to_string()),
+                );
+            }
+            self.set_notice(text);
+        }
+        if let Some(merge) = pumped.merge {
+            self.summarize_merge(merge);
+        }
+        let outcome = pumped.outcome;
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
         }
@@ -1202,6 +1245,56 @@ impl Shell {
             self.request_redraw();
         }
         self.publish_sync();
+    }
+
+    /// The merge dialog's preview: worked out on a worker, handed over when
+    /// done.
+    fn preview_merge(&mut self) {
+        if self
+            .merge_preview
+            .as_ref()
+            .is_some_and(|job| job.deliver(&self.document))
+        {
+            self.merge_preview = None;
+            self.request_redraw();
+        }
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let wake = move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        };
+        if let Some(job) =
+            crate::collab::start_merge_preview(&self.document, self.merge_preview.as_ref(), wake)
+        {
+            self.merge_preview = Some(job);
+        }
+    }
+
+    /// Back online after being offline: what merged is summarized on a
+    /// worker (it reads old versions of the project), then shown.
+    fn summarize_merge(&mut self, merge: bae_sync::DetachedMerge) {
+        let (send, receive) = std::sync::mpsc::channel();
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(merge.summarize());
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        });
+        self.merging = Some(receive);
+    }
+
+    /// The offline merge's summary, once the worker has it.
+    fn show_merge(&mut self) {
+        let Some(result) = self.merging.as_ref().and_then(|r| r.try_recv().ok()) else {
+            return;
+        };
+        self.merging = None;
+        match result {
+            Ok(summary) if !summary.is_empty() => {
+                bae_ui_collab::show_merge_summary(self.app.resources(), summary);
+                self.request_redraw();
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("offline merge summary: {error}"),
+        }
     }
 
     /// Tell the others what this user selected, has open and edits, when it
@@ -1241,6 +1334,10 @@ impl Shell {
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
+        let presence = bae_sync::PresenceState {
+            line: self.document.line().branch().cloned(),
+            ..presence
+        };
         if let Some((sent, at)) = &self.presence_sent {
             if *sent == presence {
                 return;
@@ -1250,8 +1347,8 @@ impl Shell {
                 return;
             }
         }
-        if let Some(sharing) = self.document.sharing_mut() {
-            sharing.connection.set_presence(presence.clone());
+        if let Some(connection) = self.document.sharing_mut().and_then(|s| s.connection_mut()) {
+            connection.set_presence(presence.clone());
         }
         self.presence_sent = Some((presence, now));
         self.presence_due = None;
@@ -1265,9 +1362,16 @@ impl Shell {
         let peers = self
             .document
             .sharing()
-            .map(|s| s.connection.presence())
+            .and_then(|s| s.connection())
+            .map(bae_sync::Connection::presence)
             .unwrap_or_default();
-        collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
+        let versions = self.document.versions().lock();
+        collaborators.set(
+            peers
+                .into_iter()
+                .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
+                .collect(),
+        );
     }
 
     /// What the toolbar shows of the shared project.
@@ -1276,12 +1380,12 @@ impl Shell {
             return;
         };
         shared.set(self.document.sharing().map(|s| {
-            let notes = s.connection.link_notes();
+            let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
                 folder: s.folder.clone(),
-                status: s.connection.status(),
-                last_error: notes.last_error.clone(),
-                not_written: notes.not_written.len(),
+                status: s.connection().map(bae_sync::Connection::status),
+                last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
+                not_written: notes.map_or(0, |n| n.not_written.len()),
             }
         }));
     }

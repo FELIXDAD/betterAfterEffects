@@ -34,10 +34,16 @@ pub mod ids {
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
+    /// File ▸ Collaborate ▸ Work Offline (a toggle): the link closes until
+    /// it is chosen again; then what merged meanwhile is summarized.
+    pub const OFFLINE: &str = "collab.offline";
 }
 
 pub fn is_command(id: &str) -> bool {
-    matches!(id, ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY)
+    matches!(
+        id,
+        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE
+    )
 }
 
 /// A folder that has been shared: the logs of the people editing it
@@ -73,7 +79,17 @@ pub fn is_version_command(id: &str) -> bool {
     use bae_ui_collab::ids;
     matches!(
         id,
-        ids::CREATE | ids::RENAME | ids::DELETE | ids::VIEW | ids::RETURN | ids::RESTORE
+        ids::CREATE
+            | ids::RENAME
+            | ids::DELETE
+            | ids::VIEW
+            | ids::RETURN
+            | ids::RESTORE
+            | ids::CREATE_BRANCH
+            | ids::SWITCH
+            | ids::RENAME_BRANCH
+            | ids::DELETE_BRANCH
+            | ids::MERGE
     )
 }
 
@@ -129,8 +145,129 @@ pub fn run_version(
             VersionDone::Nothing
         }
         ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        ids::CREATE_BRANCH => {
+            let from = inv
+                .params
+                .get("from")
+                .and_then(|v| v.as_str())
+                .map(|id| bae_sync::CheckpointId(id.to_owned()));
+            doc.create_branch(text("name"), text("note"), from.as_ref())?;
+            VersionDone::Changed
+        }
+        ids::SWITCH => {
+            doc.switch_line(&line_of(text("line"))?)?;
+            VersionDone::Changed
+        }
+        ids::RENAME_BRANCH => {
+            doc.rename_branch(
+                &bae_sync::BranchId::parse(text("id"))?,
+                text("name"),
+                text("note"),
+            )?;
+            VersionDone::Nothing
+        }
+        ids::DELETE_BRANCH => {
+            doc.delete_branch(&bae_sync::BranchId::parse(text("id"))?)?;
+            VersionDone::Changed
+        }
+        ids::MERGE => {
+            let preview = doc.versions().lock().merge.take();
+            let Some(bae_ui_collab::MergePreview {
+                target,
+                source_name,
+                result: Some(Ok(prepared)),
+                ..
+            }) = preview
+            else {
+                return Ok(VersionDone::Nothing);
+            };
+            doc.merge(prepared, &target, &source_name)?;
+            VersionDone::Changed
+        }
         _ => VersionDone::Nothing,
     })
+}
+
+/// A line by its ID in invocations (`""`: the main line).
+fn line_of(id: &str) -> anyhow::Result<bae_sync::Line> {
+    Ok(if id.is_empty() {
+        bae_sync::Line::Main
+    } else {
+        bae_sync::Line::Branch(bae_sync::BranchId::parse(id)?)
+    })
+}
+
+/// Works out the merge the merge dialog asks for on a worker: `wake` once
+/// done. `None` when nothing is asked or it is already being worked out.
+pub fn start_merge_preview(
+    doc: &crate::document::Document,
+    running: Option<&MergeJob>,
+    wake: impl Fn() + Send + 'static,
+) -> Option<MergeJob> {
+    let (source, target, prefer, name) = {
+        let v = doc.versions().lock();
+        let m = v.merge.as_ref().filter(|m| m.result.is_none())?;
+        if running.is_some_and(|j| m.is(&j.source, &j.target, j.prefer)) {
+            return None;
+        }
+        (
+            m.source.clone(),
+            m.target.clone(),
+            m.prefer,
+            m.source_name.clone(),
+        )
+    };
+    let (send, receive) = std::sync::mpsc::channel();
+    let readers = doc.line_readers([&source, &target]);
+    let author = doc.author().clone();
+    let (s, t) = (source.clone(), prefer);
+    std::thread::spawn(move || {
+        let result =
+            readers
+                .map_err(|e| format!("{e:#}"))
+                .and_then(|[read_source, read_target]| {
+                    let (theirs, ours) = (
+                        read_source().map_err(|e| e.to_string())?,
+                        read_target().map_err(|e| e.to_string())?,
+                    );
+                    let label = format!("{}“{name}”", crate::document::MERGE_LABEL);
+                    bae_sync::prepare_merge(&theirs, &s, &ours, t, &author, &label)
+                        .map_err(|e| e.to_string())
+                });
+        let _ = send.send(result);
+        wake();
+    });
+    Some(MergeJob {
+        source,
+        target,
+        prefer,
+        receive,
+    })
+}
+
+/// A merge preview being worked out ([`start_merge_preview`]).
+pub struct MergeJob {
+    source: bae_sync::Line,
+    target: bae_sync::Line,
+    prefer: bae_sync::Prefer,
+    receive: std::sync::mpsc::Receiver<Result<bae_sync::PreparedMerge, String>>,
+}
+
+impl MergeJob {
+    /// Hands the result to the dialog once there is one (unless it asks for
+    /// another merge by now); whether the job is over.
+    pub fn deliver(&self, doc: &crate::document::Document) -> bool {
+        let Ok(result) = self.receive.try_recv() else {
+            return false;
+        };
+        let mut v = doc.versions().lock();
+        if let Some(m) = &mut v.merge
+            && m.is(&self.source, &self.target, self.prefer)
+        {
+            m.result = Some(result);
+        }
+        true
+    }
 }
 
 /// A failed version change, for the notice.
@@ -202,8 +339,16 @@ pub fn only_time_differs(a: &PresenceState, b: &PresenceState) -> bool {
 }
 
 /// Someone else on the project as the panels show them.
-pub fn collaborator(peer: PeerPresence) -> Collaborator {
+pub fn collaborator(
+    peer: PeerPresence,
+    here: &bae_sync::Line,
+    history: &bae_sync::History,
+) -> Collaborator {
     let s = peer.state;
+    let theirs = s
+        .line
+        .clone()
+        .map_or(bae_sync::Line::Main, bae_sync::Line::Branch);
     let name = if s.name.is_empty() {
         s.user.as_ref().map_or_else(String::new, |u| {
             u.as_str().trim_start_matches("user:").to_owned()
@@ -211,7 +356,7 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
     } else {
         s.name
     };
-    Collaborator {
+    let mut c = Collaborator {
         id: peer.client.as_str().to_owned(),
         name,
         color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
@@ -220,14 +365,29 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
         playhead: s.playhead.map(|p| (p.comp, p.time)),
         property: s.property.map(|p| (p.path, p.attr)),
         panel: s.panel,
+        elsewhere: None,
+    };
+    if theirs != *here {
+        // Their prims and times are another line's.
+        c = Collaborator {
+            elsewhere: Some(bae_ui_collab::line_name(history, &theirs)),
+            ..Collaborator {
+                id: c.id,
+                name: c.name,
+                color: c.color,
+                ..Default::default()
+            }
+        };
     }
+    c
 }
 
 /// The shared project as the toolbar shows it.
 #[derive(Clone, Debug)]
 pub struct SyncView {
     pub folder: PathBuf,
-    pub status: ConnectionStatus,
+    /// `None`: working offline.
+    pub status: Option<ConnectionStatus>,
     /// The link's last skipped problem (the engine's text).
     pub last_error: Option<String>,
     /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
@@ -249,6 +409,15 @@ impl SharedSync {
 
     pub fn is_sharing(&self) -> bool {
         self.0.lock().unwrap().is_some()
+    }
+
+    /// Shared, and working offline.
+    pub fn is_offline(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|v| v.status.is_none())
     }
 }
 
@@ -273,7 +442,8 @@ pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
         ),
         ConnectionState::Online { .. } => (tr("Shared").to_owned(), GREEN),
         ConnectionState::Offline { retry_in, .. } => (
-            tr("Offline, retrying in {n} s").replace("{n}", &retry_in.as_secs().max(1).to_string()),
+            tr("Shared folder not responding, retrying in {n} s")
+                .replace("{n}", &retry_in.as_secs().max(1).to_string()),
             RED,
         ),
         ConnectionState::Failed { failure, .. } => (failure_text(*failure).to_owned(), RED),
@@ -296,7 +466,7 @@ pub fn failure_text(failure: Failure) -> &'static str {
 
 /// The engine's own text of what went wrong, for Details.
 fn details(view: &SyncView) -> Option<String> {
-    match &view.status.state {
+    match &view.status.as_ref()?.state {
         ConnectionState::Offline { error, .. } => Some(error.clone()),
         ConnectionState::Failed { reason, .. } => Some(reason.clone()),
         _ => view.last_error.clone(),
@@ -310,7 +480,10 @@ pub struct Badge;
 impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, dot) = status_line(&view.status);
+        let (text, dot) = match &view.status {
+            Some(status) => status_line(status),
+            None => (tr("Working Offline").to_owned(), AMBER),
+        };
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -349,12 +522,23 @@ impl ToolbarBadge for Badge {
                     });
             }
             ui.separator();
-            let retry = matches!(
-                view.status.state,
-                ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
-            );
+            let retry = view.status.as_ref().is_some_and(|s| {
+                matches!(
+                    s.state,
+                    ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
+                )
+            });
             if retry && ui.button(tr("Retry")).clicked() {
                 out = Some(Invocation::new(ids::RETRY));
+                ui.close();
+            }
+            let offline = if view.status.is_some() {
+                tr("Work Offline")
+            } else {
+                tr("Work Online")
+            };
+            if ui.button(offline).clicked() {
+                out = Some(Invocation::new(ids::OFFLINE));
                 ui.close();
             }
             if ui.button(tr("Stop Sharing")).clicked() {
@@ -380,7 +564,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Syncing…", "正在同步…"),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
     ("Shared", "已共享"),
-    ("Offline, retrying in {n} s", "离线，{n} 秒后重试"),
+    (
+        "Shared folder not responding, retrying in {n} s",
+        "共享文件夹无响应，{n} 秒后重试",
+    ),
     (
         "Another BAE on this computer is already connected to this project.",
         "这台电脑上的另一个 BAE 已经连接了此项目。",
@@ -414,8 +601,25 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     ("Restore “{name}”", "恢复“{name}”"),
     ("Restore Automatic Snapshot", "恢复自动快照"),
+    ("Merge “{name}”", "合并“{name}”"),
+    ("Before merging “{name}”", "合并“{name}”之前"),
+    ("Branch “{name}”", "分支“{name}”"),
+    // File ▸ Branches (the menu items are the shell's).
+    ("Branches", "分支"),
+    ("New Branch...", "新建分支..."),
+    ("Merge...", "合并..."),
+    ("Rename Branch...", "重命名分支..."),
+    ("Delete Branch...", "删除分支..."),
+    (
+        "The branch you were working on was deleted. You are on the main line now.",
+        "你正在使用的分支已被删除，现在回到主线。",
+    ),
     ("Restore Version", "恢复版本"),
+    (" ({n} more)", "（另有 {n} 项）"),
     ("Retry", "重试"),
+    ("Work Offline", "离线工作"),
+    ("Work Online", "联机工作"),
+    ("Working Offline", "正在离线工作"),
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",

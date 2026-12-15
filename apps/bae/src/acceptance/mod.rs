@@ -215,6 +215,8 @@ pub(crate) struct Gui {
     pub dispatched: Vec<Invocation>,
     /// Document outcomes of model commands: `(id, outcome)`.
     pub outcomes: Vec<(String, String)>,
+    /// The merge dialog's preview being worked out (as the shell's).
+    merge_preview: Option<crate::collab::MergeJob>,
     /// Quit went through (the window would close).
     pub quit: bool,
     /// Ask the questions and show the errors in AE-style alerts, as the shell
@@ -270,6 +272,7 @@ impl Gui {
             themed: false,
             dispatched: Vec::new(),
             outcomes: Vec::new(),
+            merge_preview: None,
             quit: false,
             alerts: false,
         }
@@ -324,6 +327,19 @@ impl Gui {
             result.expect("workbench auto-save");
         }
         self.passes += 1;
+        // As `Shell::preview_merge` (the dialog repaints while it waits).
+        if self
+            .merge_preview
+            .as_ref()
+            .is_some_and(|job| job.deliver(&self.doc))
+        {
+            self.merge_preview = None;
+        }
+        if let Some(job) =
+            crate::collab::start_merge_preview(&self.doc, self.merge_preview.as_ref(), || {})
+        {
+            self.merge_preview = Some(job);
+        }
         // As `Shell::sync_prefs`.
         let prefs = self.prefs.clone();
         if prefs.generation() != self.prefs_generation {
