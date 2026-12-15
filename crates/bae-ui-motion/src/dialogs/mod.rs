@@ -33,6 +33,7 @@ pub(crate) mod scene_edit;
 mod slider_value;
 mod solid_settings;
 mod transform_value;
+pub(crate) mod unlabeled_alpha;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -73,6 +74,7 @@ pub enum Dialog {
     Precompose(Box<PrecomposeDialog>),
     /// File > Interpret Footage > Main (Cmd/Ctrl+Alt+G).
     InterpretFootage(Box<interpret_footage::InterpretFootage>),
+    UnlabeledAlpha(Box<unlabeled_alpha::UnlabeledAlpha>),
     /// Layer > Time > Time Stretch.
     TimeStretch(Box<layer_time::TimeStretch>),
     /// Layer > Transform > Auto-Orient (Cmd/Ctrl+Alt+O).
@@ -145,6 +147,8 @@ pub struct Dialogs {
     pending_fonts: Vec<String>,
     recent_fonts: Vec<String>,
     pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
+    /// Files File ▸ Import asks about (unlabeled alpha, Ask User).
+    pub(crate) unlabeled_queue: std::collections::VecDeque<unlabeled_alpha::UnlabeledAlpha>,
     pub(crate) frame_checks: crate::import::FrameChecks,
     /// Settings of the last comp created through the dialog (AE starts the next
     /// New Composition from them).
@@ -191,7 +195,7 @@ impl SharedDialogs {
     /// Whether a motion dialog is open.
     pub fn is_open(&self) -> bool {
         let d = self.lock();
-        d.open.is_some() || !d.photoshop_queue.is_empty()
+        d.open.is_some() || !d.photoshop_queue.is_empty() || !d.unlabeled_queue.is_empty()
     }
 }
 
@@ -677,6 +681,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         precompose::STRINGS,
         placeholder::STRINGS,
         interpret_footage::STRINGS,
+        unlabeled_alpha::STRINGS,
         layer_time::STRINGS,
         go_to_time::STRINGS,
         project_settings::STRINGS,
@@ -742,6 +747,11 @@ impl bae_ui::DialogHost for MotionDialogs {
                         .pop_front()
                         .map(|job| Dialog::Photoshop(Box::new(job)))
                 })
+                .or_else(|| {
+                    d.unlabeled_queue
+                        .pop_front()
+                        .map(|job| Dialog::UnlabeledAlpha(Box::new(job)))
+                })
         };
         let Some(mut open) = open else { return };
         let session = crate::common::session(cx.resources);
@@ -756,6 +766,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::Precompose(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::NewPlaceholder(d) => d.ui(ctx, cx),
             Dialog::InterpretFootage(d) => d.ui(ctx, cx),
+            Dialog::UnlabeledAlpha(d) => d.ui(ctx, cx),
             Dialog::TimeStretch(d) => d.ui(ctx, cx),
             Dialog::AutoOrient(d) => d.ui(ctx, cx),
             Dialog::GoToTime(d) => d.ui(ctx, cx, &session),

@@ -78,6 +78,11 @@ fn frozen_input(p: &EffectParams<'_>) -> Option<LayerDependency> {
 }
 
 impl Effect for Roto {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.0
     }

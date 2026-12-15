@@ -6,7 +6,7 @@
 use bae_model::Value;
 
 use crate::EvaluatedPrim;
-use crate::expr::fast::{hash, noise1};
+use crate::expr::fast::hash;
 
 fn token<'a>(s: &'a EvaluatedPrim, attr: &str, default: &'a str) -> &'a str {
     s.get(attr).and_then(Value::as_str).unwrap_or(default)
@@ -298,6 +298,17 @@ pub fn char_units(text: &str, based_on: &str) -> (Vec<Option<usize>>, usize) {
 /// Unicode scalar, lines by hard line breaks).
 pub fn unit_count(text: &str, based_on: &str) -> usize {
     char_units(text, based_on).1
+}
+
+/// 1-D gradient noise in [-1, 1] for the Wiggly Selector.
+fn noise1(seed: u32, x: f64) -> f64 {
+    let i = x.floor();
+    let f = x - i;
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let grad = |i: f64| (f64::from(hash(seed, i as i64 as u32)) / 4_294_967_296.0) * 2.0 - 1.0;
+    let a = grad(i) * f;
+    let b = grad(i + 1.0) * (f - 1.0);
+    (a + (b - a) * u) * 2.0
 }
 
 #[cfg(test)]

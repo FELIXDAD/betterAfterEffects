@@ -1040,10 +1040,10 @@ impl AnimationSource {
             .and_then(|ext| mp4::find(ext, b"pasp"))
             .and_then(|p| Some(PixelAspect::new(be32(p, 0)?, be32(p, 4)?)))
             .unwrap_or(PixelAspect::SQUARE);
-        let alpha = if depth == 32 {
-            AlphaMode::Straight
-        } else {
-            AlphaMode::Opaque
+        let (alpha, matte) = match mp4::adobe_alpha(&moov) {
+            Some(label) if depth == 32 => label,
+            _ if depth == 32 => (AlphaMode::Straight, [0; 3]),
+            _ => (AlphaMode::Opaque, [0; 3]),
         };
         let video = VideoInfo {
             width: u32::from(width),
@@ -1055,6 +1055,8 @@ impl AnimationSource {
             sample_type: SampleType::UInt,
             color: ColorInfo::srgb(),
             alpha,
+            alpha_unlabeled: false,
+            matte,
             codec: "animation".into(),
         };
         let info = MediaInfo {
@@ -1470,6 +1472,8 @@ mod tests {
                     sample_type: SampleType::UInt,
                     color: ColorInfo::srgb(),
                     alpha: AlphaMode::Straight,
+                    alpha_unlabeled: false,
+                    matte: [0; 3],
                     codec: "animation".into(),
                 }),
                 audio: Vec::new(),

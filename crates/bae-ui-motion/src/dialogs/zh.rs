@@ -17,6 +17,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Premultiplied - Matted With Color:", "预乘 - 有彩色遮罩:"),
     ("Invert Alpha", "反转 Alpha"),
     ("Guess", "猜测"),
+    (
+        "The item has an unlabeled alpha channel.",
+        "项目具有未标记的 Alpha 通道。",
+    ),
+    (
+        "You can set a preference to skip this dialog.",
+        "您可以设置首选项来跳过此对话框。",
+    ),
     ("Use frame rate from file:", "使用文件中的帧速率:"),
     ("Assume this frame rate:", "假定此帧速率:"),
     ("Use Source Timecode from File:", "使用文件中的源时间码:"),

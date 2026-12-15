@@ -275,6 +275,8 @@ fn sequence_info(path: &Path, sequence: &crate::ImageSequence, rate: FrameRate) 
             sample_type: crate::SampleType::UInt,
             color: crate::ColorInfo::default(),
             alpha: crate::AlphaMode::Opaque,
+            alpha_unlabeled: false,
+            matte: [0; 3],
             codec: String::new(),
         }),
         audio: Vec::new(),
