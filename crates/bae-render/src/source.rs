@@ -301,6 +301,95 @@ pub trait LayerSource: Send + Sync {
     fn prefetch(&self, request: &SourceRequest) {
         let _ = request;
     }
+
+    /// Hands `request`'s work to a batch the frame's sources share, done in
+    /// one go before the first source renders (vector sources rasterize
+    /// together in one pass); `render` then finds it done. Called after
+    /// [`prefetch`](Self::prefetch) for every source the frame needs.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let _ = (batches, request);
+    }
+}
+
+/// Work several sources of one frame share ([`LayerSource::batch`]).
+pub trait FrameBatch: std::any::Any {
+    /// Does the batched work (before the frame's sources render).
+    fn flush(&mut self, target: &mut BatchTarget<'_>);
+}
+
+/// What a frame's batches render with: its GPU context and the renderer's
+/// texture pool.
+pub struct BatchTarget<'a> {
+    gpu: &'a Arc<GpuContext>,
+    pool: &'a mut crate::pool::TexturePool,
+}
+
+impl BatchTarget<'_> {
+    /// The context the frame renders on.
+    pub fn gpu(&self) -> &Arc<GpuContext> {
+        self.gpu
+    }
+
+    /// An image of `rect` at `pixel_scale` on a texture of at least `texels`
+    /// from the renderer's pool (storage, render target, sampling and copy
+    /// access; contents undefined). The texture goes back to the pool once
+    /// every clone of the image is dropped, so the next frames reuse it.
+    pub fn allocate(
+        &mut self,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        self.pool
+            .acquire_texels(self.gpu.device(), format, rect, pixel_scale, texels)
+    }
+}
+
+/// The batches of one frame on one GPU context, one of each type.
+pub struct FrameBatches {
+    gpu: Arc<GpuContext>,
+    batches: Vec<Box<dyn FrameBatch>>,
+}
+
+impl FrameBatches {
+    pub(crate) fn new(gpu: Arc<GpuContext>) -> Self {
+        Self {
+            gpu,
+            batches: Vec::new(),
+        }
+    }
+
+    /// The context the frame renders on.
+    pub fn gpu(&self) -> &Arc<GpuContext> {
+        &self.gpu
+    }
+
+    /// The frame's batch of type `T` (made on first use).
+    pub fn get<T: FrameBatch + Default>(&mut self) -> &mut T {
+        let found = self
+            .batches
+            .iter()
+            .position(|b| (&**b as &dyn std::any::Any).is::<T>());
+        let i = found.unwrap_or_else(|| {
+            self.batches.push(Box::new(T::default()));
+            self.batches.len() - 1
+        });
+        (&mut *self.batches[i] as &mut dyn std::any::Any)
+            .downcast_mut()
+            .expect("the batch's type")
+    }
+
+    /// Does every batch's work.
+    pub(crate) fn flush(mut self, pool: &mut crate::pool::TexturePool) {
+        let mut target = BatchTarget {
+            gpu: &self.gpu,
+            pool,
+        };
+        for batch in &mut self.batches {
+            batch.flush(&mut target);
+        }
+    }
 }
 
 /// A proxy's frames drawn at the size of the item it stands in for (AE File ▸
@@ -328,6 +417,15 @@ impl LayerSource for ScaledSource {
 
     fn prefetch(&self, request: &SourceRequest) {
         self.inner.prefetch(request);
+    }
+
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let [w, h] = self.inner.size();
+        let full = SourceRequest {
+            roi: IRect::from_size(w, h),
+            ..*request
+        };
+        self.inner.batch(batches, &full);
     }
 
     fn render(

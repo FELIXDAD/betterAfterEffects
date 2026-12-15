@@ -1,0 +1,428 @@
+//! Idle time and scripts: plug-ins' idle hooks run when BAE says the runner
+//! is idle (with the active comp and the project's timestamp AE would
+//! give), and the ExtendScript they run with AEGP_ExecuteScript goes to BAE,
+//! which answers with the result. Memory handles carry the result, as in AE.
+
+use std::cell::RefCell;
+use std::ffi::{CStr, c_char, c_void};
+use std::sync::Mutex;
+
+use after_effects_sys as ae;
+
+use super::{STUB_SLOTS, Stub, bad, ok, stubs_of, table};
+use crate::host::{running, unsupported};
+
+/// Runs a script in BAE: its result as text, or its error.
+pub type Script<'a> = dyn FnMut(&str) -> Result<String, String> + 'a;
+
+/// The idle hooks registered (AEGP_RegisterIdleHook): the hook and its
+/// refcon.
+static HOOKS: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+/// The refcon given to AEGP_RegisterWithAEGP, handed to idle hooks.
+pub(super) static GLOBAL_REFCON: Mutex<usize> = Mutex::new(0);
+
+/// What AE would say while the hooks run: the active comp and the
+/// project's timestamp.
+#[derive(Clone, Copy)]
+struct Idle {
+    active_comp: Option<u32>,
+    stamp: u64,
+}
+
+static IDLE: Mutex<Option<Idle>> = Mutex::new(None);
+
+/// One handle per comp id a plug-in was told is active: AE's item handles
+/// stay the same for an item (boxed: they stay valid as more are added).
+#[allow(clippy::vec_box)]
+static ITEMS: Mutex<Vec<Box<u32>>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// How the running idle hooks' scripts reach BAE.
+    static SCRIPT: RefCell<Option<*mut Script<'static>>> = const { RefCell::new(None) };
+}
+
+/// Whether the plug-in asked for idle time.
+pub fn has_idle_hooks() -> bool {
+    !HOOKS.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+/// Runs the idle hooks once, `active_comp` the active item and `stamp` the
+/// project's timestamp; `script` runs the scripts they ask for.
+pub fn idle(active_comp: Option<u32>, stamp: u64, script: &mut Script<'_>) {
+    let hooks = HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let refcon = *GLOBAL_REFCON.lock().unwrap_or_else(|e| e.into_inner());
+    *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Idle { active_comp, stamp });
+    // SAFETY: only the lifetime is erased; the pointer is taken away below,
+    // before `script` goes.
+    let erased: *mut Script<'static> = unsafe { std::mem::transmute(script as *mut Script<'_>) };
+    SCRIPT.with(|s| *s.borrow_mut() = Some(erased));
+    for (hook, hook_refcon) in hooks {
+        // SAFETY: a hook the plug-in registered, with the refcons it gave.
+        let hook: ae::AEGP_IdleHook = unsafe { std::mem::transmute(hook) };
+        let mut sleep: ae::A_long = 0;
+        if let Some(hook) = hook {
+            // SAFETY: as above; `sleep` is the hook's out value.
+            let err = unsafe { hook(refcon as _, hook_refcon as _, &mut sleep) };
+            if err != ok() {
+                eprintln!("bae-aex-runner: an idle hook failed ({err})");
+            }
+        }
+    }
+    SCRIPT.with(|s| *s.borrow_mut() = None);
+    *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The project's timestamp now (after a script the hooks ran changed it).
+pub fn set_idle_stamp(stamp: u64) {
+    if let Some(idle) = IDLE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        idle.stamp = stamp;
+    }
+}
+
+/// AEGP_RegisterIdleHook.
+pub(super) unsafe extern "C" fn register_idle_hook(
+    _: ae::AEGP_PluginID,
+    hook: ae::AEGP_IdleHook,
+    refcon: ae::AEGP_IdleRefcon,
+) -> ae::A_Err {
+    let Some(f) = hook else {
+        return bad();
+    };
+    HOOKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((f as usize, refcon as usize));
+    ok()
+}
+
+// ---------------------------------------------------------------- memory
+
+/// A memory handle's block.
+struct Block {
+    bytes: Vec<u8>,
+}
+
+fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
+    Box::into_raw(Box::new(Block { bytes })).cast()
+}
+
+/// # Safety
+/// `handle` is a block from `new_block`, not freed.
+unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
+    // SAFETY: as the caller accepts.
+    unsafe { handle.cast::<Block>().as_mut() }
+}
+
+/// AEGP_NewMemHandle: zeroed.
+unsafe extern "C" fn new_mem(
+    _: ae::AEGP_PluginID,
+    _: *const c_char,
+    size: ae::AEGP_MemSize,
+    _: ae::AEGP_MemFlag,
+    out: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    match unsafe { out.as_mut() } {
+        Some(out) => {
+            *out = new_block(vec![0; size as usize]);
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// AEGP_FreeMemHandle.
+unsafe extern "C" fn free_mem(handle: ae::AEGP_MemHandle) -> ae::A_Err {
+    if handle.is_null() {
+        return bad();
+    }
+    // SAFETY: a block `new_block` made, freed once.
+    drop(unsafe { Box::from_raw(handle.cast::<Block>()) });
+    ok()
+}
+
+/// AEGP_LockMemHandle: the block's bytes (they stay put while it is not
+/// resized).
+unsafe extern "C" fn lock_mem(handle: ae::AEGP_MemHandle, at: *mut *mut c_void) -> ae::A_Err {
+    // SAFETY: a block; `at` is the plug-in's out value.
+    match unsafe { (block(handle), at.as_mut()) } {
+        (Some(b), Some(out)) => {
+            *out = b.bytes.as_mut_ptr().cast();
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_UnlockMemHandle.
+unsafe extern "C" fn unlock_mem(handle: ae::AEGP_MemHandle) -> ae::A_Err {
+    if handle.is_null() { bad() } else { ok() }
+}
+
+/// AEGP_GetMemHandleSize.
+unsafe extern "C" fn mem_size(
+    handle: ae::AEGP_MemHandle,
+    size: *mut ae::AEGP_MemSize,
+) -> ae::A_Err {
+    // SAFETY: a block; `size` is the plug-in's out value.
+    match unsafe { (block(handle), size.as_mut()) } {
+        (Some(b), Some(out)) => {
+            *out = b.bytes.len() as ae::AEGP_MemSize;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_ResizeMemHandle: new bytes are zeroed.
+unsafe extern "C" fn resize_mem(
+    _: *const c_char,
+    size: ae::AEGP_MemSize,
+    handle: ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: a block.
+    match unsafe { block(handle) } {
+        Some(b) => {
+            b.bytes.resize(size as usize, 0);
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// AEGP_SetMemReportingOn: BAE keeps no memory report.
+unsafe extern "C" fn mem_reporting(_: ae::A_Boolean) -> ae::A_Err {
+    ok()
+}
+
+/// AEGP_GetMemStats: BAE does not count handles.
+unsafe extern "C" fn mem_stats(
+    _: ae::AEGP_PluginID,
+    count: *mut ae::A_long,
+    size: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out values.
+    match unsafe { (count.as_mut(), size.as_mut()) } {
+        (Some(c), Some(s)) => {
+            (*c, *s) = (0, 0);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+type NewMem = unsafe extern "C" fn(
+    ae::AEGP_PluginID,
+    *const c_char,
+    ae::AEGP_MemSize,
+    ae::AEGP_MemFlag,
+    *mut ae::AEGP_MemHandle,
+) -> ae::A_Err;
+type FreeMem = unsafe extern "C" fn(ae::AEGP_MemHandle) -> ae::A_Err;
+type LockMem = unsafe extern "C" fn(ae::AEGP_MemHandle, *mut *mut c_void) -> ae::A_Err;
+type SizeMem = unsafe extern "C" fn(ae::AEGP_MemHandle, *mut ae::AEGP_MemSize) -> ae::A_Err;
+type ResizeMem =
+    unsafe extern "C" fn(*const c_char, ae::AEGP_MemSize, ae::AEGP_MemHandle) -> ae::A_Err;
+type Reporting = unsafe extern "C" fn(ae::A_Boolean) -> ae::A_Err;
+type Stats = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::A_long, *mut ae::A_long) -> ae::A_Err;
+
+/// AEGP_MemorySuite1.
+pub(super) static MEMORY_SUITE1: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| {
+        table(
+            stubs_of(ae::kAEGPMemorySuite),
+            &[
+                (0, slot!(new_mem, NewMem)),
+                (1, slot!(free_mem, FreeMem)),
+                (2, slot!(lock_mem, LockMem)),
+                (3, slot!(unlock_mem, FreeMem)),
+                (4, slot!(mem_size, SizeMem)),
+                (5, slot!(resize_mem, ResizeMem)),
+                (6, slot!(mem_reporting, Reporting)),
+                (7, slot!(mem_stats, Stats)),
+            ],
+        )
+    });
+
+// ---------------------------------------------------------------- scripts
+
+/// `text` as a NUL-terminated memory handle (UTF-8, or the system's code
+/// page when `platform`).
+fn text_handle(text: &str, platform: bool) -> ae::AEGP_MemHandle {
+    let mut bytes = if platform {
+        crate::host::to_platform_text(text)
+    } else {
+        text.as_bytes().to_vec()
+    };
+    bytes.push(0);
+    new_block(bytes)
+}
+
+/// AEGP_ExecuteScript: BAE runs it (in idle time, AE's main thread); the
+/// result and the error come back as text handles.
+pub(super) unsafe extern "C" fn execute_script(
+    _: ae::AEGP_PluginID,
+    source: *const c_char,
+    platform: ae::A_Boolean,
+    result: *mut ae::AEGP_MemHandle,
+    error: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    if source.is_null() {
+        return bad();
+    }
+    // SAFETY: the plug-in's NUL-terminated script.
+    let bytes = unsafe { CStr::from_ptr(source) }.to_bytes();
+    let source = if platform != 0 {
+        crate::host::from_platform_text(bytes)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    let Some(script) = SCRIPT.with(|s| *s.borrow()) else {
+        // SAFETY: called while the plug-in runs a command, if any.
+        return match unsafe { running() } {
+            Some(call) => unsupported(call, "a script outside idle time"),
+            None => bad(),
+        };
+    };
+    // SAFETY: set by `idle` for the hooks' duration, on this thread.
+    let outcome = unsafe { (*script)(&source) };
+    let (text, failed) = match &outcome {
+        Ok(text) => (text.as_str(), ""),
+        Err(e) => ("", e.as_str()),
+    };
+    // SAFETY: the plug-in's optional out values.
+    unsafe {
+        if let Some(out) = result.as_mut() {
+            *out = text_handle(text, platform != 0);
+        }
+        if let Some(out) = error.as_mut() {
+            *out = text_handle(failed, platform != 0);
+        }
+    }
+    match outcome {
+        Ok(_) => ok(),
+        Err(_) => ae::A_Err_GENERIC as ae::A_Err,
+    }
+}
+
+// ---------------------------------------------------------------- items
+
+/// AEGP_GetActiveItem: the active comp BAE said, in idle time.
+unsafe extern "C" fn active_item(item: *mut ae::AEGP_ItemH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let Some(out) = (unsafe { item.as_mut() }) else {
+        return bad();
+    };
+    let active = IDLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .and_then(|i| i.active_comp);
+    *out = match active {
+        Some(id) => {
+            let mut items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
+            let at = match items.iter().position(|b| **b == id) {
+                Some(i) => i,
+                None => {
+                    items.push(Box::new(id));
+                    items.len() - 1
+                }
+            };
+            (&raw const *items[at]).cast_mut().cast()
+        }
+        None => std::ptr::null_mut(),
+    };
+    ok()
+}
+
+/// AEGP_GetItemType: the items handed out are comps.
+unsafe extern "C" fn item_type(item: ae::AEGP_ItemH, ty: *mut ae::AEGP_ItemType) -> ae::A_Err {
+    let known = ITEMS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|b| std::ptr::eq(&**b, item.cast::<u32>()));
+    // SAFETY: the plug-in's out value.
+    match (known, unsafe { ty.as_mut() }) {
+        (true, Some(out)) => {
+            *out = ae::AEGP_ItemType_COMP as ae::AEGP_ItemType;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+type Active = unsafe extern "C" fn(*mut ae::AEGP_ItemH) -> ae::A_Err;
+type ItemType = unsafe extern "C" fn(ae::AEGP_ItemH, *mut ae::AEGP_ItemType) -> ae::A_Err;
+
+/// The Item suite: GetFirstProjItem and GetNextProjItem came first from
+/// version 6 (AEGP_ItemSuite6) on, before GetActiveItem and GetItemType.
+fn item_table(first_slots: usize) -> [Stub; STUB_SLOTS] {
+    table(
+        stubs_of(ae::kAEGPItemSuite),
+        &[
+            (1 + first_slots, slot!(active_item, Active)),
+            (4 + first_slots, slot!(item_type, ItemType)),
+        ],
+    )
+}
+
+pub(super) static ITEM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| item_table(1));
+pub(super) static ITEM_SUITE_OLD: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| item_table(0));
+
+/// AEGP_GetCurrentTimestamp: changes when the project does.
+pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let Some(out) = (unsafe { stamp.as_mut() }) else {
+        return bad();
+    };
+    let s = IDLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map_or(0, |i| i.stamp);
+    let folded = (s ^ (s >> 32)) as u32;
+    out.a = folded.to_ne_bytes().map(|b| b as c_char);
+    ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hook's script goes to BAE; its result comes back as a text handle,
+    /// and the timestamp it reads afterwards is the one BAE gave after it.
+    #[test]
+    fn idle_hooks_run_scripts_through_bae() {
+        unsafe extern "C" fn hook(
+            _: ae::AEGP_GlobalRefcon,
+            refcon: ae::AEGP_IdleRefcon,
+            _: *mut ae::A_long,
+        ) -> ae::A_Err {
+            let (mut result, mut error) = (std::ptr::null_mut(), std::ptr::null_mut());
+            let mut text = std::ptr::null_mut();
+            // SAFETY: what a plug-in does in its hook; `refcon` is the test's
+            // vector, every out value a local.
+            unsafe {
+                let err = execute_script(1, c"1+1".as_ptr(), 0, &mut result, &mut error);
+                lock_mem(result, &mut text);
+                let text = CStr::from_ptr(text.cast()).to_string_lossy().into_owned();
+                let mut stamp = std::mem::zeroed::<ae::AEGP_TimeStamp>();
+                current_timestamp(&mut stamp);
+                (*refcon.cast::<Vec<String>>()).push(format!("{err} {text} {:?}", stamp.a));
+                free_mem(result);
+                free_mem(error);
+            }
+            ok()
+        }
+        let mut seen: Vec<String> = Vec::new();
+        // SAFETY: the hook and its refcon outlive the idle call.
+        unsafe { register_idle_hook(1, Some(hook), (&raw mut seen).cast()) };
+        idle(Some(7), 5, &mut |source| {
+            set_idle_stamp(9);
+            Ok(format!("ran {source}"))
+        });
+        assert_eq!(seen, ["0 ran 1+1 [9, 0, 0, 0]"]);
+    }
+}

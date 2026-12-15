@@ -755,3 +755,44 @@ pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator
         }
     });
 }
+
+/// Right-click on a shape layer's content row (AE 26.2: a path, a group, a
+/// fill …): Layer ▸ Mask and Shape Path for the selected items, each item
+/// greyed where it does not apply.
+pub(crate) fn shape_content_menu(ui: &mut Ui, cx: &mut PanelContext<'_>) {
+    use crate::path_menu as p;
+    let m = bae_ui::menu::MenuContext::new(cx.stage, cx.resources, crate::menus::WORKSPACE);
+    let items = [
+        Some(("RotoBezier", p::ROTOBEZIER, p::any_target(&m))),
+        Some(("Closed", p::CLOSED, p::any_open(&m))),
+        None,
+        Some(("Convert To Bezier Path", p::CONVERT, p::can_convert(&m))),
+        None,
+        Some(("Group Shapes", p::GROUP, p::can_group(&m))),
+        Some(("Ungroup Shapes", p::UNGROUP, p::can_ungroup(&m))),
+        None,
+        Some(("Set First Vertex", p::SET_FIRST_VERTEX, p::one_vertex(&m))),
+        None,
+        Some((
+            "Free Transform Points",
+            crate::tools::ids::FREE_TRANSFORM,
+            p::can_free_transform(cx.stage, cx.resources),
+        )),
+    ];
+    for item in items {
+        match item {
+            None => {
+                ui.separator();
+            }
+            Some((title, action, enabled)) => {
+                if ui
+                    .add_enabled(enabled, egui::Button::new(tr(title)))
+                    .clicked()
+                {
+                    cx.invoke_with(action, json!({}));
+                    ui.close();
+                }
+            }
+        }
+    }
+}
