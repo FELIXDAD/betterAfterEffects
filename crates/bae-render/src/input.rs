@@ -1036,6 +1036,41 @@ mod tests {
         PrimPath::new(s).unwrap()
     }
 
+    /// Interpret Footage ▸ Alpha and Invert Alpha reach the footage's
+    /// conversion (they changed nothing before).
+    #[test]
+    fn footage_takes_the_items_alpha_interpretation() {
+        let mut stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let item = p("/clip");
+        stage
+            .transact(&author, "setup", |tx| {
+                tx.apply(bae_model::Op::CreatePrim {
+                    path: item.clone(),
+                    specifier: Default::default(),
+                    prim_type: Some(bae_model::PrimType::ASSET),
+                    index: None,
+                })?;
+                for (attr, value) in [
+                    ("alpha_mode", Value::Enum("premultiplied".into())),
+                    ("invert_alpha", Value::Bool(true)),
+                ] {
+                    tx.apply(bae_model::Op::SetValue {
+                        path: item.clone(),
+                        attr: attr.into(),
+                        value: Some(value),
+                    })?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let color = FootageColor::of(&stage, &item);
+        assert_eq!(color.alpha, Some(FootageAlpha::Premultiplied));
+        assert!(color.invert_alpha);
+        let plain = FootageColor::of(&stage, &p("/none"));
+        assert_eq!((plain.alpha, plain.invert_alpha), (None, false));
+    }
+
     fn solid(path: &str, color: [f32; 4]) -> RenderLayer {
         RenderLayer::new(
             p(path),

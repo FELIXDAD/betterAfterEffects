@@ -1030,4 +1030,40 @@ mod tests {
             "{a} {b}"
         );
     }
+
+    /// Interpret Footage ▸ Invert Alpha: alpha becomes 1 − alpha of the
+    /// straight colours, premultiplied again (and as is for straight output).
+    #[test]
+    fn inverted_alpha_keeps_the_straight_colours() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = MediaGpu::new(ctx);
+        // Straight red at a quarter alpha.
+        let frame = CpuFrame {
+            width: 1,
+            height: 1,
+            format: PixelFormat::Rgba8,
+            data: vec![255, 0, 0, 64],
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::default(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let invert = FrameRequest {
+            invert_alpha: true,
+            ..FrameRequest::new(0)
+        };
+        let back = |request: &FrameRequest| {
+            let px = gpu
+                .read_back(&gpu.upload(&frame, request).unwrap())
+                .unwrap()
+                .pixel_f32(0, 0);
+            px.map(|v| (v * 1000.0).round() / 1000.0)
+        };
+        let a = 1.0 - 64.0 / 255.0;
+        let [r, g, _, alpha] = back(&invert);
+        assert!((alpha - a).abs() < 0.002 && (r - a).abs() < 0.002 && g == 0.0, "{r} {alpha}");
+        let [r, _, _, alpha] = back(&invert.straight());
+        assert!((alpha - a).abs() < 0.002 && (r - 1.0).abs() < 0.002, "{r} {alpha}");
+    }
 }

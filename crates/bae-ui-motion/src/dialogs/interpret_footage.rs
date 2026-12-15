@@ -1,7 +1,8 @@
 //! Interpret Footage: AE's File ▸ Interpret Footage ▸ Main (Cmd/Ctrl+Alt+G,
 //! the Project panel's Interpret Footage button) for the selected footage.
 //! Main Options: Alpha, Frame Rate, Start Timecode, Fields and Pulldown, Other
-//! Options; Color. Alpha, frame rate, pixel aspect ratio and loop are editable
+//! Options; Color. Alpha (Invert Alpha, Guess), frame rate, pixel aspect
+//! ratio and loop are editable
 //! and go to `footage.interpret` (one undo step); AE's other settings are
 //! shown at their defaults, greyed.
 
@@ -29,6 +30,7 @@ pub struct InterpretFootage {
     tab: usize,
     alpha: String,
     matte: [f64; 4],
+    invert: bool,
     /// The file's rate, and whether an assumed one is in use.
     file_fps: f64,
     assume: bool,
@@ -79,6 +81,7 @@ impl InterpretFootage {
                 Some(Value::Color(c)) => c,
                 _ => [0.0, 0.0, 0.0, 1.0],
             },
+            invert: get("invert_alpha").and_then(|v| v.as_bool()) == Some(true),
             assume: file_fps.is_some_and(|f| (f - fps).abs() > 1e-6),
             file_fps: file_fps.unwrap_or(fps),
             fps,
@@ -94,6 +97,7 @@ impl InterpretFootage {
         let mut params = json!({
             "alpha_mode": self.alpha,
             "premultiply_color": self.matte,
+            "invert_alpha": self.invert && self.alpha != "ignore",
             "pixel_aspect": self.pixel_aspect,
             "loop_count": self.loops.round().max(1.0) as i64,
         });
@@ -251,9 +255,9 @@ impl InterpretFootage {
                 });
             }
             ui.horizontal(|ui| {
-                ui.add_enabled_ui(false, |ui| {
-                    let mut invert = false;
-                    bae_ui::widgets::checkbox(ui, &mut invert, tr("Invert Alpha"));
+                // AE: nothing to invert while the alpha is ignored.
+                ui.add_enabled_ui(self.alpha != "ignore", |ui| {
+                    bae_ui::widgets::checkbox(ui, &mut self.invert, tr("Invert Alpha"));
                 });
                 // AE: Guess reads the footage's pixels for its alpha kind.
                 let guessing = self.guess.is_some();
