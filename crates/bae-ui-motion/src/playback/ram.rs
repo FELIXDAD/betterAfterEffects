@@ -166,12 +166,14 @@ impl RamFrame {
         time: bae_model::Time,
     ) -> Result<Arc<Slot>, String> {
         let size = [self.pixels.width, self.pixels.height];
+        let format = self.pixels.format;
         let target = {
             let mut spares = spares.lock().unwrap();
             spares.size = Some(size);
+            spares.float = format == wgpu::TextureFormat::Rgba16Float;
             spares.take()
         }
-        .unwrap_or_else(|| OutputTarget::new(gpu.device(), size));
+        .unwrap_or_else(|| OutputTarget::with_format(gpu.device(), size, format));
         let texture = target.view().texture().clone();
         transfer::upload_texture(
             gpu,

@@ -94,9 +94,9 @@ pub(super) struct RenderEngine {
     /// How long the last frame rendered (not from the cache) took: AE's
     /// Frame Render Time under the Timeline.
     pub(super) render_time: Option<std::time::Duration>,
-    /// A viewer's renderer: float frames in the window's extended space
-    /// while it is in the display's extended range (HDR previews).
-    /// Playback keeps 8-bit frames for its caches.
+    /// Float frames in the window's extended space while it is in the
+    /// display's extended range (HDR previews), for 32-bpc projects (the
+    /// viewer's, the live renderer's, and playback's when its scene is).
     pub(super) extended: bool,
     /// The display transform set on the renderer (its key).
     color: u64,
@@ -164,8 +164,9 @@ impl RenderEngine {
         // Display colour management (View ▸ Use Display Color Management,
         // Simulate Output): the viewers' current transform, into the
         // window's extended space for a viewer's float frames (HDR).
-        let extended = self
-            .extended
+        // Only 32-bpc projects have super-whites: 8 and 16 bpc stay 8-bit.
+        let extended = (self.extended
+            && crate::project::render_depth(stage) == bae_render::BitDepth::Float32)
             .then(crate::display_color::current_extended)
             .flatten();
         self.renderer.set_extended_output(extended.is_some());
