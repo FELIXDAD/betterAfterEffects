@@ -13,11 +13,10 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    CompLayer, Depth, Frame, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerRender,
-    LayerTime, OtherFrame, PreRendered, Rect, Runner, RunnerError,
+    CompLayer, Depth, Frame, FrameLayout, FrameMemory, FrameTime, IDENTITY, LayerInfo, LayerKind,
+    LayerRender, LayerTime, OtherFrame, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
-use bae_gpu::external::ExternalMemory;
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
@@ -26,7 +25,7 @@ use bae_render::source::texels_for;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
 
-use crate::gpu_frame::FramePasses;
+use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -47,7 +46,7 @@ pub struct Plugin {
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
-type MemoryBuffer = Option<(u64, wgpu::Buffer)>;
+type MemoryBuffer = Option<(u64, FrameBuffers)>;
 
 #[derive(Default)]
 struct State {
@@ -671,13 +670,14 @@ impl AexEffect {
                 break;
             };
             let layout = FrameLayout::new(&frame, &[]);
-            let buffer = match memory_buffer(ctx, &mut runner, &mut memory, layout.len) {
-                Ok(b) => b,
-                Err(e) => {
-                    Plugin::give_back(&mut self.plugin.ahead.lock(), Some((runner, memory)));
-                    return Err(e.to_string());
-                }
-            };
+            let (frames, frame_memory) =
+                match memory_buffer(ctx, &mut runner, &mut memory, layout.len) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        Plugin::give_back(&mut self.plugin.ahead.lock(), Some((runner, memory)));
+                        return Err(e.to_string());
+                    }
+                };
             let alpha = image.alpha;
             passes.to_ae(
                 ctx.gpu,
@@ -687,9 +687,10 @@ impl AexEffect {
                 [w, h],
                 alpha,
                 depth,
-                &buffer,
+                frames.target(),
                 layout.input.start as u64,
             );
+            frames.record_written(ctx.encoder, 0..layout.output.start);
             started.push((
                 t,
                 values,
@@ -698,6 +699,7 @@ impl AexEffect {
                 layout,
                 runner,
                 memory,
+                (frames, frame_memory),
                 p.seed,
                 Self::at(&p),
                 Self::comp(&p, false),
@@ -707,7 +709,21 @@ impl AexEffect {
             return Ok(());
         }
         flush(ctx)?;
-        for (t, values, frame, out, layout, mut runner, memory, seed, at, comp) in started {
+        for (
+            t,
+            values,
+            frame,
+            out,
+            layout,
+            mut runner,
+            memory,
+            (frames, frame_memory),
+            seed,
+            at,
+            comp,
+        ) in started
+        {
+            frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
             let job = std::thread::spawn(move || {
                 let result = runner
@@ -765,11 +781,13 @@ impl AexEffect {
             Ok(()) => String::new(),
         };
         let at = f.time.as_seconds();
-        let buffer = runner
-            .as_ref()
-            .and_then(|(_, m)| m.as_ref().map(|(_, b)| b.clone()));
-        let taken = match (result, buffer) {
-            (Ok(()), Some(buffer)) if why.is_empty() => {
+        let mut runner = runner;
+        let frames = runner.as_mut().and_then(|(r, m)| {
+            let frames = m.as_ref().map(|(_, b)| b.clone())?;
+            Some((frames, r.frame_memory(0).ok()?))
+        });
+        let taken = match (result, frames) {
+            (Ok(()), Some((frames, frame_memory))) if why.is_empty() => {
                 ahead.used += 1;
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead used ({} used, {} discarded)",
@@ -777,7 +795,15 @@ impl AexEffect {
                     ahead.used,
                     ahead.discarded
                 );
-                let image = self.read_output(ctx, &buffer, f.at, frame.depth, f.output, f.frame);
+                let image = self.read_output(
+                    ctx,
+                    &frames,
+                    frame_memory,
+                    f.at,
+                    frame.depth,
+                    f.output,
+                    f.frame,
+                );
                 Some(image)
             }
             (result, _) => {
@@ -802,12 +828,14 @@ impl AexEffect {
         [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32)
     }
 
-    /// A frame's output in frame memory `buffer` from byte `at` (AE pixels,
+    /// A frame's output in the frame memory from byte `at` (AE pixels,
     /// covering `out` in layer pixels) read into a new image on the GPU.
+    #[allow(clippy::too_many_arguments)]
     fn read_output(
         &self,
         ctx: &mut EncodeContext<'_>,
-        buffer: &wgpu::Buffer,
+        frames: &FrameBuffers,
+        memory: FrameMemory,
         at: u64,
         depth: Depth,
         out: IRect,
@@ -818,10 +846,12 @@ impl AexEffect {
             .allocate(space_rect(out, s), s)
             .map_err(|e| e.to_string())?;
         let size = image.texel_size();
+        let len = size[0] as usize * size[1] as usize * depth.pixel_bytes();
+        frames.fetch(ctx.gpu, ctx.encoder, memory, at as usize..at as usize + len)?;
         FramePasses::get(ctx.gpu).from_ae(
             ctx.gpu,
             ctx.encoder,
-            buffer,
+            frames.target(),
             at,
             size,
             depth,
@@ -929,8 +959,8 @@ impl AexEffect {
         let layout = FrameLayout::new(&frame, &meta);
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
-        let buffer = self.plugin.with_served(|runner, memory| {
-            let buffer = memory_buffer(ctx, runner, memory, layout.len)?;
+        let (frames, frame_memory) = self.plugin.with_served(|runner, memory| {
+            let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
             // The frame's pixels into the frame memory, on the GPU; the
             // plug-in renders once they are there.
             passes.to_ae(
@@ -941,7 +971,7 @@ impl AexEffect {
                 [w, h],
                 input.alpha,
                 depth,
-                &buffer,
+                frames.target(),
                 layout.input.start as u64,
             );
             for ((o, image), r) in others.iter().zip(&layout.others) {
@@ -953,15 +983,27 @@ impl AexEffect {
                     [o.width, o.height],
                     image.alpha,
                     depth,
-                    &buffer,
+                    frames.target(),
                     r.start as u64,
                 );
             }
+            frames.record_written(ctx.encoder, 0..layout.output.start);
             flush(ctx).map_err(RunnerError::Failed)?;
+            frames
+                .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
+                .map_err(RunnerError::Failed)?;
             runner.render_in_place(params.seed, now, &values, frame, &meta, &comp)?;
-            Ok(buffer)
+            Ok((frames, frame_memory))
         })?;
-        self.read_output(ctx, &buffer, layout.output.start as u64, depth, out, frame)
+        self.read_output(
+            ctx,
+            &frames,
+            frame_memory,
+            layout.output.start as u64,
+            depth,
+            out,
+            frame,
+        )
     }
 }
 
@@ -986,7 +1028,7 @@ fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
         .map_err(|e| format!("waiting for the GPU: {e}"))
 }
 
-/// The runner's frame memory, at least `len` bytes, as a buffer on the
+/// The runner's frame memory, at least `len` bytes, and its buffers on the
 /// GPU (made again with the memory). Before the memory is made anew, the
 /// GPU finishes what reads the old one.
 fn memory_buffer(
@@ -994,34 +1036,20 @@ fn memory_buffer(
     runner: &mut Runner,
     cache: &mut MemoryBuffer,
     len: usize,
-) -> Result<wgpu::Buffer, RunnerError> {
+) -> Result<(FrameBuffers, FrameMemory), RunnerError> {
     if cache.is_some() && runner.frame_memory_len() < len {
         flush(ctx).map_err(RunnerError::Failed)?;
         *cache = None;
     }
     let memory = runner.frame_memory(len)?;
-    if let Some((id, buffer)) = cache
+    if let Some((id, frames)) = cache
         && *id == memory.id
     {
-        return Ok(buffer.clone());
+        return Ok((frames.clone(), memory));
     }
-    let external = ExternalMemory {
-        ptr: memory.ptr.cast(),
-        len: memory.len as u64,
-        #[cfg(windows)]
-        mapping: memory.mapping,
-    };
-    // SAFETY: the runner's frame memory: whole pages, mapped until the
-    // runner or a larger memory replaces it, and then this buffer goes
-    // first (above, and with the runner); BAE and the plug-in take turns
-    // with it, request by reply.
-    let buffer = unsafe {
-        ctx.gpu
-            .buffer_over_memory(external, wgpu::BufferUsages::STORAGE)
-    }
-    .map_err(|e| RunnerError::Failed(format!("the frame memory on the GPU: {e}")))?;
-    *cache = Some((memory.id, buffer.clone()));
-    Ok(buffer)
+    let frames = FrameBuffers::new(ctx.gpu, memory).map_err(RunnerError::Failed)?;
+    *cache = Some((memory.id, frames.clone()));
+    Ok((frames, memory))
 }
 
 fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {

@@ -113,6 +113,7 @@ impl bae_gpu::warm_up::WarmUp for FrameWarmUp {
 
     fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         gpu_frame::FramePasses::get(gpu);
+        gpu_frame::direct_frames(gpu);
         Ok(())
     }
 }
