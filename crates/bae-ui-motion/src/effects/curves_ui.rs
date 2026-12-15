@@ -204,14 +204,17 @@ pub(super) fn area(ui: &mut Ui, id: Id, value: Option<&Value>, channel: usize) -
                 let s = screen(q);
                 (s.x - p.x).abs() <= GRAB && (s.y - p.y).abs() <= GRAB
             });
+            // On a curve: the chosen channel's own first, then the others'.
+            let near = |c: usize| {
+                let x = f64::from((p.x - plot.left()) / plot.width()).clamp(0.0, 1.0);
+                let y = settings.samples(c)[(x * 1023.0).round() as usize];
+                (screen([x, y]).y - p.y).abs() <= NEAR_CURVE
+            };
             if point.is_none()
-                && let Some(other) = [1, 2, 3, 4, 0].into_iter().find(|&c| {
-                    c != ch && {
-                        let x = f64::from((p.x - plot.left()) / plot.width()).clamp(0.0, 1.0);
-                        let y = settings.samples(c)[(x * 1023.0).round() as usize];
-                        (screen([x, y]).y - p.y).abs() <= NEAR_CURVE
-                    }
-                })
+                && !near(ch)
+                && let Some(other) = [1, 2, 3, 4, 0]
+                    .into_iter()
+                    .find(|&c| c != ch && near(c))
             {
                 ch = other;
                 out.edits.push((2, Edit::Commit(Value::Int(ch as i64 + 1))));
