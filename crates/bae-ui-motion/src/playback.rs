@@ -1298,13 +1298,17 @@ fn render_worker(
     disk: Option<Arc<DiskFrames>>,
     spares: Arc<Mutex<Spares>>,
 ) {
-    use std::sync::mpsc::TryRecvError;
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+    /// No frame for this long: the renders stopped.
+    const RENDERS_STOPPED: Duration = Duration::from_millis(250);
     // One renderer for the whole playback (its pipelines, texture pool and
     // remembered vector images survive edits); sources and effects are
     // registered again when their registries changed.
     let mut engine = RenderEngine::new(gpu.clone(), 0);
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
+    // Frames follow one another while jobs are queued (see the idle branch).
+    engine.renderer.set_continuous(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     // Packing one mapped 4K picture can take more than a refresh. Pack two
     // different frames concurrently. A rendezvous plus the producer bounds
@@ -1339,9 +1343,20 @@ fn render_worker(
                         spares.lock().unwrap().add(target, charge);
                     }
                 }
-                match rx.recv() {
+                // Playback waits for its clock between frames: the textures
+                // kept for the next frame go back to the memory budgets only
+                // once no frame came for a while.
+                match rx.recv_timeout(RENDERS_STOPPED) {
                     Ok(job) => job,
-                    Err(_) => return,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {
+                        engine.renderer.set_continuous(false);
+                        let Ok(job) = rx.recv() else {
+                            return;
+                        };
+                        engine.renderer.set_continuous(true);
+                        job
+                    }
                 }
             }
         };

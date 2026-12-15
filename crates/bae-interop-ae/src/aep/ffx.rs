@@ -174,6 +174,7 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
                     layer_path: "",
                     size: [1.0; 3],
                     layer_ref: &|_| None,
+                    masks: &[],
                     clock: &clock,
                     layer: &layer,
                 };
