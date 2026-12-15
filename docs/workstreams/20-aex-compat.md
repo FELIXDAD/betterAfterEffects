@@ -189,6 +189,7 @@
     - 每个 runner 多占约 614 MiB 显存。
   - 在 GPU 上渲染的插件不再提前渲染，只用一个 runner：每个 runner 会各开一个设备上下文（CUDA 下约 600 MiB），GPU 本来就是忙的。
   - 本机测试插件（Metal 计算着色器把 B 设成 1）：32 bpc 走 GPU，结果和 CPU 一样；插件的 GPU 渲染报错时退回 CPU，结果相同。
+- [x] Windows Deep Glow 2 文字层（2026-12-15）。插件开启 Unmult 时把辉光强度写入 Alpha，RGB 保持直通。普通帧和预读帧都按本帧的 Unmult 状态标记。配合 #977 的管道隔离和 MCP 快照更新，深灰底白字在 8、32 bpc 下各导出 30 帧，均复用 29 帧、丢弃 0 帧。与 AE 26 参考帧的 RGB 平均绝对差约 8/255，亮度仍有偏差。
 - [x] 插件查找和渲染合成里的其他图层（2026-12-09；FMT Liquid Glass 取背景就是这样做的，Element 3D 一类插件也用）：
   - BAE 随每帧发送合成的图层表：从上到下，包括 id、入出点、伸缩、调整图层、3D、类型、位置，以及效果的 match name。只有 AE 插件效果会要这张表（`Effect::uses_comp_layers`）。
   - Layer suite 新增 GetCompNumLayers、GetCompLayerByIndex、GetLayerIndex（0 是最上面）和 GetLayerFromLayerID。Effect suite 新增 GetLayerNumEffects 和 GetLayerEffectByIndex。其他图层的边界目前不知道，问到时报“不支持”。

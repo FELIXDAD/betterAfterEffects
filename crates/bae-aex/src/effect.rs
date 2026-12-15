@@ -800,7 +800,7 @@ impl AexEffect {
                     &frames,
                     frame_memory,
                     f.at,
-                    frame.depth,
+                    &f.values,
                     f.output,
                     f.frame,
                 );
@@ -837,10 +837,11 @@ impl AexEffect {
         frames: &FrameBuffers,
         memory: FrameMemory,
         at: u64,
-        depth: Depth,
+        values: &[ParamValue],
         out: IRect,
         frame: Frame,
     ) -> Result<GpuImage, String> {
+        let depth = frame.depth;
         let s = 1.0 / frame.scale;
         let mut image = ctx
             .allocate(space_rect(out, s), s)
@@ -858,7 +859,7 @@ impl AexEffect {
             &image.texture,
             [0, 0],
         );
-        image.alpha = ImageAlpha::Premultiplied;
+        image.alpha = output_alpha(&self.def.match_name, &self.params, values);
         Ok(image)
     }
 
@@ -1000,11 +1001,33 @@ impl AexEffect {
             &frames,
             frame_memory,
             layout.output.start as u64,
-            depth,
+            &values,
             out,
             frame,
         )
     }
+}
+
+/// Deep Glow 2 on Windows returns straight RGB when Unmult is on. The
+/// glow is in alpha, so treating its white RGB as premultiplied blows out
+/// the background. Use the stable control ID, independent of locale/order.
+fn output_alpha(match_name: &str, params: &[ParamDescriptor], values: &[ParamValue]) -> ImageAlpha {
+    const UNMULT: u32 = 55;
+    if !cfg!(windows) || match_name != "PEDG2" {
+        return ImageAlpha::Premultiplied;
+    }
+    let unmult = params.iter().zip(values).any(|(param, value)| {
+        param.disk_id.0 == UNMULT
+            && match (&param.kind, value) {
+                (ParamKind::Checkbox { .. }, ParamValue::Bool(on)) => *on,
+                (ParamKind::Checkbox { default, .. }, ParamValue::None) => *default,
+                _ => false,
+            }
+    });
+    if unmult {
+        return ImageAlpha::Straight;
+    }
+    ImageAlpha::Premultiplied
 }
 
 /// Submits what `ctx` recorded so far and waits for the GPU to finish it
@@ -1199,5 +1222,41 @@ impl Effect for AexEffect {
                 Ok(input.clone())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_aex_host::params::{DiskId, ParamName};
+
+    #[test]
+    fn deep_glow_alpha_follows_unmult_by_disk_id() {
+        let mut params = [ParamDescriptor {
+            index: 1,
+            disk_id: DiskId(55),
+            name: ParamName::new("Control").unwrap(),
+            kind: ParamKind::Checkbox {
+                default: true,
+                label: String::new(),
+            },
+            flags: Default::default(),
+            ui: Default::default(),
+            custom_ui_size: None,
+        }];
+        let enabled = if cfg!(windows) {
+            ImageAlpha::Straight
+        } else {
+            ImageAlpha::Premultiplied
+        };
+        let premul = ImageAlpha::Premultiplied;
+        let on = [ParamValue::Bool(true)];
+        let off = [ParamValue::Bool(false)];
+        assert_eq!(output_alpha("PEDG2", &params, &[ParamValue::None]), enabled);
+        assert_eq!(output_alpha("PEDG2", &params, &on), enabled);
+        assert_eq!(output_alpha("PEDG2", &params, &off), premul);
+        assert_eq!(output_alpha("Other", &params, &on), premul);
+        params[0].disk_id = DiskId(117);
+        assert_eq!(output_alpha("PEDG2", &params, &on), premul);
     }
 }
