@@ -578,16 +578,19 @@ impl Source {
                 }
                 if let Some(sample) = sample {
                     let n = frame_index(pts - self.start, self.rate);
+                    // Keep the end of a preroll run too. Delivered RGBA frames
+                    // can leave the renderer cache long before the next scrub.
+                    // Ordinary sequential reads never start a run.
+                    if n < index && retain_preroll && saving.is_none() {
+                        saving = Some(self.preroll.begin(self.layout));
+                    }
+                    if n >= 0 && saving == Some(true) {
+                        self.preroll.save(n, &sample, self.layout)?;
+                    }
                     if n >= index {
                         self.next = Some(index + 1);
                         self.current = Some((index, sample.clone()));
                         return Ok(sample);
-                    }
-                    if retain_preroll
-                        && n >= 0
-                        && *saving.get_or_insert_with(|| self.preroll.begin(self.layout))
-                    {
-                        self.preroll.save(n, &sample, self.layout)?;
                     }
                     timing::note(timing::Event::Passed);
                 }

@@ -174,7 +174,8 @@ fn dxva_preroll_rewinds_without_moving_the_playhead() {
     let before = timing::thread_events();
     // Re-use the ring several times, including a different delivery, then
     // request the original picture again and resume the physical reader.
-    for index in [8, 7, 6, 5, 4, 3, 8, 9, 10] {
+    let mut next = 10;
+    for index in [8, 7, 6, 5, 4, 3, 8, 9, 10, 9] {
         let mut request = FrameRequest::new(index);
         if index == 7 {
             request.downscale = 2;
@@ -183,7 +184,10 @@ fn dxva_preroll_rewinds_without_moving_the_playhead() {
         let pixels = gpu.read_back(&frame).unwrap();
         assert_eq!(pixels.width, 192 / u32::from(request.downscale));
         assert_picture(&pixels, index);
-        assert_eq!(source.next, Some(if index == 10 { 11 } else { 10 }));
+        if index == 10 {
+            next = 11;
+        }
+        assert_eq!(source.next, Some(next));
     }
     let after = timing::thread_events();
     assert_eq!((after.seeks, after.passed), (before.seeks, before.passed));
