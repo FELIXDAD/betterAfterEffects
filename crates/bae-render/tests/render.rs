@@ -444,6 +444,45 @@ fn precomps_half_resolution_roi_and_cache() {
     assert_eq!(r.cached_frames(&p("/comps/main")), vec![Time::ZERO]);
 }
 
+/// AE's Best-quality minification (measured in AE 26.2.1 from 10 to 80 %, off
+/// the pixel grid, rotated, anisotropic): each pixel averages the source over
+/// a box of 1 / scale texels around its centre, texels weighted by the area
+/// it covers. One-pixel stripes nested at 80 % show it: a grid of taps cannot.
+#[test]
+fn minified_layers_average_the_area_under_each_pixel() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut inner = RenderComp::new(p("/comps/inner"), 40, 40);
+    for i in 0..20 {
+        let mut column = solid(&format!("c{i}"), [1.0; 4], [1, 40], [f64::from(2 * i), 0.0]);
+        column.path = p(&format!("/comps/inner/layers/c{i}"));
+        inner.layers.push(column);
+    }
+    let mut comp = RenderComp::new(p("/comps/main"), 64, 64);
+    let mut pre = RenderLayer::new(
+        p("/comps/main/layers/pre"),
+        LayerContent::Comp(Arc::new(inner)),
+    );
+    let (at, scale) = (10.3, 0.8);
+    pre.transform = DAffine2::from_translation(DVec2::new(at, 10.0))
+        * DAffine2::from_scale(DVec2::splat(scale));
+    comp.layers.push(pre);
+    let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+    for x in 12..40u32 {
+        let u = (f64::from(x) + 0.5 - at) / scale;
+        let (a, b) = (u - 0.5 / scale, u + 0.5 / scale);
+        let white: f64 = (0..20)
+            .map(|i| (b.min(f64::from(2 * i + 1)) - a.max(f64::from(2 * i))).max(0.0))
+            .sum();
+        let alpha = (255.0 * white * scale).round() as u8;
+        let got = img.px(x, 20);
+        assert!(
+            close(got, [255, 255, 255, alpha], 1),
+            "x {x}: {got:?}, AE {alpha}"
+        );
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
@@ -1243,4 +1282,51 @@ fn every_custom_resolution_covers_partial_cells_on_the_same_canvas() {
             }
         }
     }
+}
+
+/// Preferences ▸ Video ▸ Enable HDR Previews: a viewer's output in the
+/// display's extended range is a float target that keeps a 32-bpc
+/// super-white above 1 (an 8-bit target holds white).
+#[test]
+fn extended_output_keeps_super_whites() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu.clone());
+    let mut comp = RenderComp::new(p("/comps/main"), 4, 4);
+    // 0.8 + 0.8 in float: 1.6.
+    let mut top = solid("top", [0.8, 0.8, 0.8, 1.0], [4, 4], [0.0, 0.0]);
+    top.blend_mode = BlendMode::Add;
+    comp.layers.push(top);
+    comp.layers
+        .push(solid("bottom", [0.8, 0.8, 0.8, 1.0], [4, 4], [0.0, 0.0]));
+    let request = RenderRequest {
+        depth: BitDepth::Float32,
+        ..RenderRequest::full()
+    };
+    let output = |r: &mut Renderer| {
+        let (_, target) = r
+            .render_frame_output(&comp, &request, None, OutputAlpha::Premultiplied, None)
+            .unwrap();
+        bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap()
+    };
+    let sdr = output(&mut r);
+    assert_eq!(sdr.format, bae_gpu::wgpu::TextureFormat::Rgba8Unorm);
+    assert_eq!(sdr.pixel(1, 1)[0], 255);
+    r.set_extended_output(true);
+    let hdr = output(&mut r);
+    assert_eq!(hdr.format, bae_gpu::wgpu::TextureFormat::Rgba16Float);
+    let px = hdr.pixel(1, 1);
+    let red = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+    assert!((red - 1.6).abs() < 0.01, "{red}");
+}
+
+/// IEEE half to f32 (normal numbers and zero).
+fn half_to_f32(bits: u16) -> f32 {
+    let exp = i32::from((bits >> 10) & 0x1f);
+    let mantissa = f32::from(bits & 0x3ff) / 1024.0;
+    let value = if exp == 0 {
+        mantissa * 2f32.powi(-14)
+    } else {
+        (1.0 + mantissa) * 2f32.powi(exp - 15)
+    };
+    if bits & 0x8000 != 0 { -value } else { value }
 }

@@ -220,9 +220,13 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
+            // Effect data (Levels' channels, Hue/Saturation's ranges):
+            // likewise (levels_keep_every_channel,
+            // hue_saturation_shows_the_selected_range).
             // A pseudo effect's definition: likewise (pseudo_effects_* in
             // the reader's unit tests).
-            let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
+            let curve = matches!(a.value, Some(Value::FloatList(_) | Value::Bytes(_)))
+                && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
@@ -1060,4 +1064,65 @@ fn audio_spectrum_reads_its_audio_layer_and_mask_path() {
         "{:?}",
         read.report.unsupported
     );
+}
+
+/// `hue_saturation.aep`: AE 26.2 Hue/Saturation instances set by range
+/// (comp "multi": Master hue 10, Reds 90, Yellows 30, Master shown;
+/// "reds_only": Reds hue 90, Reds shown). AE keeps the values in the Channel
+/// Range data; Hue, Saturation and Lightness show the selected range's.
+#[test]
+fn hue_saturation_shows_the_selected_range() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("hue_saturation.aep.gz")),
+        "hue_saturation.aep",
+    )
+    .unwrap();
+    let effect = |comp: &str| {
+        let comp = root(&read, "comps")
+            .iter()
+            .find(|c| name(c) == comp)
+            .unwrap();
+        let layer = &children(comp, "layers")[0];
+        children(layer, "effects")[0].clone()
+    };
+    let hue = |t: &PrimTree| value(t, "param:0004").and_then(Value::as_f64);
+    assert_eq!(hue(&effect("multi")), Some(10.0));
+    let reds = effect("reds_only");
+    assert_eq!(
+        value(&reds, "param:0002").and_then(Value::as_f64),
+        Some(2.0)
+    );
+    assert_eq!(hue(&reds), Some(90.0));
+    assert!(matches!(value(&reds, "param:0003"), Some(Value::Bytes(b)) if b.len() == 180));
+}
+
+/// `levels_channels.aep`: AE 26.2 Levels set per channel (comp "combo":
+/// RGB gamma 1.6, then Red input white 0.6). AE keeps every channel's
+/// settings in the Histogram data, which BAE's Levels reads; the controls
+/// show RGB's (AE keeps no other channel shown).
+#[test]
+fn levels_keep_every_channel() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("levels_channels.aep.gz")),
+        "levels_channels.aep",
+    )
+    .unwrap();
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "combo")
+        .unwrap();
+    let effect = &children(&children(comp, "layers")[0], "effects")[0];
+    let num = |id: &str| value(effect, id).and_then(Value::as_f64);
+    assert_eq!(num("param:0005"), Some(f64::from(1.6f32)));
+    assert_eq!(num("param:0004"), Some(1.0));
+    let Some(Value::Bytes(data)) = value(effect, "param:0002") else {
+        panic!("no Histogram data");
+    };
+    // Red's input white (channel 1, second value) is kept in the data.
+    assert_eq!(f32::from_be_bytes(data[32..36].try_into().unwrap()), 0.6);
 }

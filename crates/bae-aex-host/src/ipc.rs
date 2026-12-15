@@ -183,6 +183,10 @@ pub struct OtherFrame {
     /// The layer parameter whose layer it is; 0 for the effect's own layer.
     #[serde(default)]
     pub param: u32,
+    /// A layer render the plug-in asked for (AEGP_RenderAndCheckoutLayerFrame);
+    /// `param` and `at` do not apply then.
+    #[serde(default)]
+    pub render: Option<LayerRender>,
     /// Pixels across.
     pub width: u32,
     /// Rows.
@@ -198,6 +202,46 @@ impl OtherFrame {
     }
 }
 
+/// A layer of the effect's comp as AEGP's layer queries see it: the comp's
+/// layers are sent top first, the effect's own among them. Unlike
+/// [`LayerInfo`], its bounds are not known.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompLayer {
+    /// AE's layer id.
+    pub id: u32,
+    /// Comp time of the layer's time 0.
+    pub start: f64,
+    /// In point.
+    pub in_point: f64,
+    /// Out point.
+    pub out_point: f64,
+    /// Comp seconds per layer second.
+    pub stretch: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Its pixels to comp pixels, as [`LayerInfo::to_world`].
+    pub to_world: Option<[[f64; 4]; 4]>,
+    /// Its effects in stack order (their AE match names).
+    pub effects: Vec<String>,
+}
+
+/// A layer rendered for a plug-in through AEGP's layer render options: the
+/// layer with its masks and its first `effects` effects, at a comp time.
+/// An adjustment layer short of its effects is what is below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerRender {
+    /// The layer's id.
+    pub layer: u32,
+    /// How many of its effects apply.
+    pub effects: u32,
+    /// Comp time.
+    pub time: LayerTime,
+}
+
 /// What SMART_PRE_RENDER says about a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PreRendered {
@@ -209,6 +253,9 @@ pub struct PreRendered {
     /// out for the asked output; `None` when it checks none out.
     #[serde(default)]
     pub input: Option<Rect>,
+    /// The layer renders it asks for (AEGP_RenderAndCheckoutLayerFrame).
+    #[serde(default)]
+    pub renders: Vec<LayerRender>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -246,6 +293,61 @@ impl Frame {
     }
 }
 
+/// Where each region of the frame memory starts: a multiple of this, the
+/// largest page size BAE runs on (Apple silicon), so the GPU can bind a
+/// region (and wrap it as a buffer of its own).
+pub const REGION_ALIGN: usize = 16384;
+
+/// Where a frame's pixels are in the frame memory: the input, the other
+/// frames in their order, the output; each region aligned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameLayout {
+    /// The input.
+    pub input: std::ops::Range<usize>,
+    /// The other frames.
+    pub others: Vec<std::ops::Range<usize>>,
+    /// The output.
+    pub output: std::ops::Range<usize>,
+    /// Bytes of frame memory it needs (whole pages).
+    pub len: usize,
+}
+
+impl FrameLayout {
+    /// The layout of `frame` with `others`.
+    pub fn new(frame: &Frame, others: &[OtherFrame]) -> FrameLayout {
+        let mut at = 0;
+        let mut region = |len: usize| {
+            let start = at;
+            at = (start + len).next_multiple_of(REGION_ALIGN);
+            start..start + len
+        };
+        let input = region(frame.input_len());
+        let others = others.iter().map(|o| region(o.len(frame.depth))).collect();
+        let output = region(frame.output_len());
+        FrameLayout {
+            input,
+            others,
+            output,
+            len: at.max(REGION_ALIGN),
+        }
+    }
+}
+
+/// The runner's frame memory as BAE maps it: where it is and how big, and
+/// which one (it is made anew when it grows).
+#[derive(Clone, Copy, Debug)]
+pub struct FrameMemory {
+    /// Its first byte (page-aligned).
+    pub ptr: *mut u8,
+    /// Bytes (whole pages).
+    pub len: usize,
+    /// Changes when the memory is made anew.
+    pub id: u64,
+    /// Windows: the file mapping it is a view of.
+    #[cfg(windows)]
+    pub mapping: *mut std::ffi::c_void,
+}
+
 /// What an effect is, after its global and parameter setup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EffectInfo {
@@ -259,7 +361,14 @@ pub struct EffectInfo {
     pub caps: EffectCaps,
     /// Its parameters (the input layer left out).
     pub params: Vec<ParamDescriptor>,
+    /// The plug-in asked for idle time (AEGP_RegisterIdleHook).
+    #[serde(default)]
+    pub idle: bool,
 }
+
+/// What a script a plug-in ran gave: its result as text or its error, and
+/// the project's timestamp after it.
+pub type ScriptOutcome = (Result<String, String>, u64);
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -291,6 +400,9 @@ pub enum Request {
         others: Vec<OtherFrame>,
         /// Shared memory to map first (the first frame, or after growing).
         shm: Option<ShmSpec>,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
     },
     /// What SMART_PRE_RENDER says for the whole input `frame` at this time
     /// (`frame.output` is ignored).
@@ -303,6 +415,26 @@ pub enum Request {
         values: Vec<ParamValue>,
         /// The input.
         frame: Frame,
+        /// The layers of the effect's comp.
+        #[serde(default)]
+        comp: Vec<CompLayer>,
+    },
+    /// Idle time: the plug-in's idle hooks run, with what AE would say is
+    /// the active item and the project's timestamp.
+    Idle {
+        /// The active comp's id, if a comp is active.
+        active_comp: Option<u32>,
+        /// Changes whenever the project changes.
+        stamp: u64,
+    },
+    /// What the script a plug-in asked to run (a [`Reply::Script`]) gave: its
+    /// result as text, or its error.
+    ScriptDone {
+        /// The result, or the error.
+        result: Result<String, String>,
+        /// The project's timestamp after it (it changes when the script
+        /// changed the project).
+        stamp: u64,
     },
     /// An instance is no longer used.
     Forget {
@@ -326,6 +458,12 @@ pub enum Reply {
     Done,
     /// The plug-in or the runner failed.
     Failed(String),
+    /// While a command runs: run this ExtendScript (AEGP_ExecuteScript) and
+    /// answer [`Request::ScriptDone`].
+    Script {
+        /// The script.
+        source: String,
+    },
 }
 
 /// Why a call did not complete.
@@ -358,6 +496,8 @@ pub struct Runner {
     stdin: Option<RunnerInput>,
     replies: Receiver<io::Result<Vec<u8>>>,
     shm: Option<Shm>,
+    /// Counts the frame memories made.
+    shm_id: u64,
     /// The runner mapped the current `shm`.
     mapped: bool,
     alive: bool,
@@ -406,6 +546,7 @@ impl Runner {
             stdin: Some(stdin),
             replies,
             shm: None,
+            shm_id: 0,
             mapped: false,
             alive: true,
         })
@@ -440,6 +581,11 @@ impl Runner {
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
+        self.receive(timeout)
+    }
+
+    /// The runner's next message.
+    fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
         let reply = match self.replies.recv_timeout(timeout) {
             Ok(Ok(bytes)) => serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
@@ -492,12 +638,14 @@ impl Runner {
         at: FrameTime,
         values: &[ParamValue],
         frame: Frame,
+        comp: &[CompLayer],
     ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
             at,
             values: values.to_vec(),
             frame,
+            comp: comp.to_vec(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
@@ -505,9 +653,73 @@ impl Runner {
         }
     }
 
-    /// Renders `input` (`frame.input_len()` bytes) and the layer at
-    /// `others` times for `instance`; the output is in the returned slice
-    /// until the next call.
+    /// The frame memory, at least `len` bytes (made anew, and mapped by the
+    /// runner on the next render, when it is smaller). BAE writes a frame's
+    /// pixels into it as [`FrameLayout`] places them, then
+    /// [`Self::render_in_place`].
+    pub fn frame_memory(&mut self, len: usize) -> Result<FrameMemory, RunnerError> {
+        let len = len.next_multiple_of(REGION_ALIGN).max(REGION_ALIGN);
+        if self.shm.as_ref().is_none_or(|s| s.map.len() < len) {
+            let shm = Shm::create(len)
+                .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
+            self.shm = Some(shm);
+            self.shm_id += 1;
+            self.mapped = false;
+        }
+        let shm = self.shm.as_mut().unwrap();
+        Ok(FrameMemory {
+            ptr: shm.map.as_mut_ptr(),
+            len: shm.map.len(),
+            id: self.shm_id,
+            #[cfg(windows)]
+            mapping: shm.map.section(),
+        })
+    }
+
+    /// Bytes of the frame memory there is now (0 before the first frame).
+    pub fn frame_memory_len(&self) -> usize {
+        self.shm.as_ref().map_or(0, |s| s.map.len())
+    }
+
+    /// Renders the frame in the frame memory ([`Self::frame_memory`], laid
+    /// out as [`FrameLayout`] says) for `instance`: the output is there
+    /// when this returns.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_in_place(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        others: &[OtherFrame],
+        comp: &[CompLayer],
+    ) -> Result<(), RunnerError> {
+        let shm = self
+            .shm
+            .as_ref()
+            .ok_or_else(|| RunnerError::Failed("no frame memory to render in".into()))?;
+        let request = Request::Render {
+            instance,
+            at,
+            values: values.to_vec(),
+            frame,
+            others: others.to_vec(),
+            shm: (!self.mapped).then(|| shm.spec()),
+            comp: comp.to_vec(),
+        };
+        match self.exchange(&request, RENDER_TIMEOUT)? {
+            Reply::Rendered => {
+                self.mapped = true;
+                Ok(())
+            }
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Renders `input` (`frame.input_len()` bytes) and `others` for
+    /// `instance` through the frame memory; the output is in the returned
+    /// slice until the next call.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         instance: u64,
@@ -516,62 +728,44 @@ impl Runner {
         frame: Frame,
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
+        comp: &[CompLayer],
     ) -> Result<&[u8], RunnerError> {
-        self.render_with(
-            instance,
-            at,
-            values,
-            frame,
-            |m| m.copy_from_slice(input),
-            others,
-        )
+        let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
+        let layout = FrameLayout::new(&frame, &meta);
+        self.frame_memory(layout.len)?;
+        let map = &mut self.shm.as_mut().unwrap().map;
+        map[layout.input.clone()].copy_from_slice(input);
+        for ((_, pixels), r) in others.iter().zip(&layout.others) {
+            map[r.clone()].copy_from_slice(pixels);
+        }
+        self.render_in_place(instance, at, values, frame, &meta, comp)?;
+        Ok(&self.shm.as_ref().unwrap().map[layout.output])
     }
 
-    /// [`Self::render`], with `input` writing the input frame straight into
-    /// the frame memory.
-    pub fn render_with(
+    /// Idle time for the plug-in's idle hooks; `script` runs the scripts
+    /// they ask for, giving the result as text or the error, and the
+    /// project's timestamp after it. The timestamp after the hooks.
+    pub fn idle(
         &mut self,
-        instance: u64,
-        at: FrameTime,
-        values: &[ParamValue],
-        frame: Frame,
-        input: impl FnOnce(&mut [u8]),
-        others: &[(OtherFrame, &[u8])],
-    ) -> Result<&[u8], RunnerError> {
-        let input_len = frame.input_len();
-        let len = input_len + others.iter().map(|(_, p)| p.len()).sum::<usize>();
-        let out_len = frame.output_len();
-        if self
-            .shm
-            .as_ref()
-            .is_none_or(|s| s.map.len() < len + out_len)
-        {
-            let shm = Shm::create((len + out_len).max(1))
-                .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
-            self.shm = Some(shm);
-            self.mapped = false;
-        }
-        let shm = self.shm.as_mut().unwrap();
-        input(&mut shm.map[..input_len]);
-        let mut at_byte = input_len;
-        for (_, pixels) in others {
-            shm.map[at_byte..at_byte + pixels.len()].copy_from_slice(pixels);
-            at_byte += pixels.len();
-        }
-        let request = Request::Render {
-            instance,
-            at,
-            values: values.to_vec(),
-            frame,
-            others: others.iter().map(|(o, _)| *o).collect(),
-            shm: (!self.mapped).then(|| shm.spec()),
-        };
-        match self.exchange(&request, RENDER_TIMEOUT)? {
-            Reply::Rendered => {
-                self.mapped = true;
-                Ok(&self.shm.as_ref().unwrap().map[len..len + out_len])
+        active_comp: Option<u32>,
+        stamp: u64,
+        script: &mut dyn FnMut(&str) -> ScriptOutcome,
+    ) -> Result<u64, RunnerError> {
+        let mut stamp = stamp;
+        let mut reply = self.exchange(&Request::Idle { active_comp, stamp }, RENDER_TIMEOUT)?;
+        loop {
+            match reply {
+                Reply::Done => return Ok(stamp),
+                Reply::Script { source } => {
+                    let result;
+                    (result, stamp) = script(&source);
+                    reply =
+                        self.exchange(&Request::ScriptDone { result, stamp }, RENDER_TIMEOUT)?;
+                }
+                other => {
+                    return Err(RunnerError::Failed(format!("unexpected reply {other:?}")));
+                }
             }
-            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
 

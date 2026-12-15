@@ -86,6 +86,8 @@ struct Shared {
     /// Project versions restored and updated (tests count them).
     restored: AtomicU64,
     updated: AtomicU64,
+    /// Each shown frame's render time, GPU included.
+    cost: crate::frame_cost::FrameCost,
 }
 
 pub(crate) struct LivePreview {
@@ -153,6 +155,11 @@ impl LivePreview {
         )
     }
 
+    /// The render times of its frames.
+    pub(crate) fn cost(&self) -> &crate::frame_cost::FrameCost {
+        &self.shared.cost
+    }
+
     /// The newest frame finished since the last call.
     pub(crate) fn take(&self) -> Option<LiveFrame> {
         self.shared.state.lock().unwrap().done.take()
@@ -168,6 +175,8 @@ impl Drop for LivePreview {
 
 fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     let mut engine = RenderEngine::new(gpu, 0);
+    // Its frames are the viewer's while a value is dragged.
+    engine.extended = true;
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut scene: Option<(Arc<LiveScene>, Arc<Stage>)> = None;
@@ -224,6 +233,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         if engine.anim.audio_preparation_pending() {
             continue;
         }
+        let started = std::time::Instant::now();
         let rendered = engine.render(
             &stage,
             &rc,
@@ -231,6 +241,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             job.display,
             job.roi,
             target.take(),
+            None,
         );
         let Ok((out, source, _)) = rendered else {
             continue;
@@ -260,6 +271,9 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         // comp shows fewer values, it does not fall behind the pointer.
         if engine.renderer.wait_idle().is_err() {
             continue;
+        }
+        if frame.source.is_some() {
+            shared.cost.record(job.resolution, started.elapsed());
         }
         shared.state.lock().unwrap().done = Some(frame);
         bae_gpu::warm_up::request_redraw();

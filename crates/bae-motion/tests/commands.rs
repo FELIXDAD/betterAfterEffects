@@ -1751,6 +1751,51 @@ fn import_creates_footage_items_in_one_step() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file's markers (its XMP metadata) stay on the item; layers made of it
+/// copy them at file time (AE's Create Layer Markers from Footage XMP
+/// Metadata, on by default) unless told not to; Update Markers From Source
+/// copies them again.
+#[test]
+fn footage_markers_reach_new_layers() {
+    let dir = std::env::temp_dir().join(format!("bae-footage-markers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("take.mov");
+    std::fs::write(&file, b"movie").unwrap();
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "item.import",
+        json!({"comp": comp, "files": [{"path": file, "attrs": {
+            "width": {"type": "int", "value": 320}, "height": {"type": "int", "value": 180}},
+            "markers": [{"time": SEC / 2, "duration": SEC * 3 / 10, "comment": "first",
+                "chapter": "cue1", "cue_point_name": "cue1", "url": "https://example.com"}]}]}),
+    );
+    let item = p(out["items"][0].as_str().unwrap());
+    let layer = p(out["layers"][0].as_str().unwrap());
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &item).len(), 1);
+    let marks = bae_motion::markers::markers_of(&fx.stage, &layer);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].1, Time::from_flicks(SEC / 2));
+    assert_eq!(
+        fx.value(&marks[0].0, "comment"),
+        Some(Value::String("first".into()))
+    );
+    assert_eq!(
+        fx.value(&marks[0].0, "url"),
+        Some(Value::String("https://example.com".into()))
+    );
+    // The preference off: no markers; Update Markers From Source adds them.
+    let bare = fx.layer(
+        &comp,
+        "footage",
+        json!({"source": item, "footage_markers": false}),
+    );
+    assert!(bae_motion::markers::markers_of(&fx.stage, &bare).is_empty());
+    fx.run("marker.update_from_source", json!({"layers": [bare]}));
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &bare).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Content-Aware Fill > Create Reference Frame: a one-frame still above the
 /// filled layer, parented to it at the fill's origin and marked as a
 /// reference; one undo step ("Create Reference Frame").
@@ -3063,4 +3108,92 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
         }]}),
     );
     assert!(err.unwrap_err().contains("unknown effect"));
+}
+
+/// An AE preset's contents: a mask (in fractions of a sourced layer's size)
+/// and a text path naming it. On a text layer the path follows the pasted
+/// mask; a solid takes the mask scaled to its size and has no text path.
+#[test]
+fn preset_contents_paste_into_each_layer_and_references_follow() {
+    use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"size": [200, 100]}));
+    let text = fx.layer(&comp, "text", json!({"text": "Hi"}));
+    let mut spec = PrimSpec::def(PrimType::MASK);
+    spec.attrs.insert(
+        "name".into(),
+        bae_model::AttrSpec::with_value(Value::String("Circle".into())),
+    );
+    let square = BezierPath {
+        vertices: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        in_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[0.0, 0.0]; 4],
+        closed: true,
+        ..Default::default()
+    };
+    spec.attrs.insert(
+        "path".into(),
+        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+    );
+    let mask = PrimTree {
+        name: "Circle".into(),
+        spec,
+        children: Vec::new(),
+    };
+    let preset_mask = p(&format!(
+        "{}/masks/Circle",
+        bae_interop_ae::aep::PRESET_LAYER
+    ));
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid, text],
+            "contents": [{"container": "masks", "tree": mask}],
+            "properties": [{"attr": "text:path", "value": Value::PrimRef(preset_mask)}],
+        }),
+    );
+    let masks = |l: &PrimPath| fx.stage.children(&l.child("masks").unwrap());
+    let [solid_mask] = &masks(&solid)[..] else {
+        panic!("{:?}", masks(&solid))
+    };
+    match fx.value(solid_mask, "path") {
+        Some(Value::Bezier(b)) => assert_eq!(b.vertices[2], [200.0, 100.0]),
+        other => panic!("{other:?}"),
+    }
+    let [text_mask] = &masks(&text)[..] else {
+        panic!("{:?}", masks(&text))
+    };
+    assert_eq!(
+        fx.value(&text, "text:path"),
+        Some(Value::PrimRef(text_mask.clone()))
+    );
+    assert_eq!(fx.value(&solid, "text:path"), None);
+}
+
+#[test]
+fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let mut kinds = Vec::new();
+    for (attr, value) in [
+        ("opacity", Value::Float(50.0)),
+        ("text:reverse_path", Value::Bool(true)),
+    ] {
+        fx.run(
+            "effect.apply_preset",
+            json!({
+                "layers": [],
+                "properties": [{"attr": attr, "value": value}],
+                "new_layer": {"comp": comp, "name": attr},
+            }),
+        );
+        let layers = query::comp_layers(&fx.stage, &comp);
+        kinds.push(query::layer_kind(&fx.stage, &layers[0]).unwrap());
+    }
+    assert_eq!(kinds, ["solid", "text"]);
 }

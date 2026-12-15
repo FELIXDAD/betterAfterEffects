@@ -81,6 +81,9 @@ struct Entry<T> {
     deps: Vec<Dependency>,
     content_hash: u64,
     last_used: u64,
+    /// An edit may have changed it: not served until its content key is
+    /// found unchanged ([`FrameCache::suspect_with`]).
+    suspect: bool,
 }
 
 /// Statistics of a [`FrameCache`].
@@ -287,7 +290,7 @@ impl<T> FrameCache<T> {
     /// The cached frame for `key`, marking it recently used.
     pub fn get(&mut self, key: &FrameKey) -> Option<&T> {
         self.clock += 1;
-        match self.entries.get_mut(key) {
+        match self.entries.get_mut(key).filter(|e| !e.suspect) {
             Some(entry) => {
                 entry.last_used = self.clock;
                 self.stats.hits += 1;
@@ -302,12 +305,20 @@ impl<T> FrameCache<T> {
 
     /// True when a valid frame is cached (does not count as a lookup).
     pub fn contains(&self, key: &FrameKey) -> bool {
-        self.entries.contains_key(key)
+        self.entries.get(key).is_some_and(|e| !e.suspect)
     }
 
     /// The content hash the frame was stored with.
     pub fn content_hash(&self, key: &FrameKey) -> Option<u64> {
         self.entries.get(key).map(|e| e.content_hash)
+    }
+
+    /// Stores the frame's content hash again (the content changed but not
+    /// the picture).
+    pub fn set_content_hash(&mut self, key: &FrameKey, hash: u64) {
+        if let Some(e) = self.entries.get_mut(key) {
+            e.content_hash = hash;
+        }
     }
 
     /// Stores a frame, evicting least recently used frames beyond the budget.
@@ -364,6 +375,7 @@ impl<T> FrameCache<T> {
                 deps,
                 content_hash,
                 last_used: self.clock,
+                suspect: false,
             },
         );
         self.account();
@@ -429,8 +441,89 @@ impl<T> FrameCache<T> {
         event: &StageEvent,
         span: impl Fn(&PrimPath) -> Option<TimeRange>,
     ) -> usize {
+        let hit = self.affected(event, span);
+        let mut freed = 0;
+        for key in &hit {
+            if let Some(entry) = self.entries.remove(key) {
+                freed += entry.bytes;
+            }
+        }
+        self.stats.bytes -= freed;
+        self.account();
+        self.stats.invalidated += hit.len() as u64;
+        hit.len()
+    }
+
+    /// [`FrameCache::invalidate_with`] keeping the frames stored with a
+    /// content key (a nonzero content hash): they stay, but are not served
+    /// ([`FrameCache::get`], [`FrameCache::contains`]) until their key is
+    /// checked again ([`FrameCache::suspect`], [`FrameCache::confirm`]). An
+    /// edit that changed nothing drawn (an empty layer, a hidden one) keeps
+    /// every frame. The others are dropped. Returns how many were affected.
+    pub fn suspect_with(
+        &mut self,
+        event: &StageEvent,
+        span: impl Fn(&PrimPath) -> Option<TimeRange>,
+    ) -> usize {
+        let hit = self.affected(event, span);
+        self.suspect_keys(&hit);
+        hit.len()
+    }
+
+    /// Every frame to check again (what it depends on is not all known).
+    pub fn suspect_all(&mut self) {
+        let keys: Vec<FrameKey> = self.entries.keys().cloned().collect();
+        self.suspect_keys(&keys);
+    }
+
+    fn suspect_keys(&mut self, keys: &[FrameKey]) {
+        let mut freed = 0;
+        for key in keys {
+            if let Some(entry) = self.entries.get_mut(key) {
+                if entry.content_hash != 0 {
+                    entry.suspect = true;
+                } else if let Some(entry) = self.entries.remove(key) {
+                    freed += entry.bytes;
+                    self.stats.invalidated += 1;
+                }
+            }
+        }
+        self.stats.bytes -= freed;
+        self.account();
+    }
+
+    /// The content key of a frame waiting to be checked.
+    pub fn suspect(&self, key: &FrameKey) -> Option<u64> {
+        self.entries
+            .get(key)
+            .filter(|e| e.suspect)
+            .map(|e| e.content_hash)
+    }
+
+    /// Drops the frame stored under `key`.
+    pub fn remove(&mut self, key: &FrameKey) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.stats.bytes -= entry.bytes;
+            self.stats.invalidated += 1;
+            self.account();
+        }
+    }
+
+    /// The frame's content key was found unchanged: it is served again.
+    pub fn confirm(&mut self, key: &FrameKey) {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.suspect = false;
+        }
+    }
+
+    /// The frames `event` affects.
+    fn affected(
+        &self,
+        event: &StageEvent,
+        span: impl Fn(&PrimPath) -> Option<TimeRange>,
+    ) -> Vec<FrameKey> {
         if event.changes.is_empty() {
-            return 0;
+            return Vec::new();
         }
         let created: Vec<(&PrimPath, PrimPath, TimeRange)> = event
             .changes
@@ -443,36 +536,29 @@ impl<T> FrameCache<T> {
                 _ => None,
             })
             .collect();
-        let before = self.entries.len();
-        let mut freed = 0;
-        self.entries.retain(|_, entry| {
-            let hit = event.changes.iter().any(|c| {
-                if let Some((_, comp, range)) = created
-                    .iter()
-                    .find(|(layer, ..)| layer.is_prefix_of(c.path()))
-                {
-                    return entry
-                        .deps
+        self.entries
+            .iter()
+            .filter(|(_, entry)| {
+                event.changes.iter().any(|c| {
+                    if let Some((_, comp, range)) = created
                         .iter()
-                        .any(|d| d.path == *comp && range.contains(d.time));
-                }
-                if entry.history
-                    && let Change::AttrChanged { path, .. } = c
-                {
-                    return entry.deps.iter().any(|d| related(&d.path, path));
-                }
-                affects(c, &entry.deps)
-            });
-            if hit {
-                freed += entry.bytes;
-            }
-            !hit
-        });
-        self.stats.bytes -= freed;
-        self.account();
-        let dropped = before - self.entries.len();
-        self.stats.invalidated += dropped as u64;
-        dropped
+                        .find(|(layer, ..)| layer.is_prefix_of(c.path()))
+                    {
+                        return entry
+                            .deps
+                            .iter()
+                            .any(|d| d.path == *comp && range.contains(d.time));
+                    }
+                    if entry.history
+                        && let Change::AttrChanged { path, .. } = c
+                    {
+                        return entry.deps.iter().any(|d| related(&d.path, path));
+                    }
+                    affects(c, &entry.deps)
+                })
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// Drops everything.

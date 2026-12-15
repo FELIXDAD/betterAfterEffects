@@ -21,6 +21,7 @@ use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
 
+mod adaptive;
 mod bar;
 mod camera_tool;
 mod camera_tracks;
@@ -164,10 +165,12 @@ pub(crate) fn smart_zoom(ctx: &egui::Context) -> bool {
 /// viewer and the Layer panel share it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Wheel {
-    /// Pinch or Cmd/Ctrl+scroll (egui's zoom factor; 1 = none).
+    /// A trackpad pinch (its zoom factor; 1 = none).
     pub pinch: f32,
-    /// Wheel notches up (> 0) or down: zoom by AE's ×9/8 per notch.
+    /// Wheel notches up (> 0) or down: zoom by AE's ±12.5 % per notch.
     pub notches: f32,
+    /// How fast the notches zoom: Shift twice, Cmd/Ctrl half (AE 26.2).
+    pub rate: f32,
     /// Scrolling to pan (macOS trackpads, Shift+wheel), points.
     pub pan: Vec2,
     /// Alt/Option: zoom around the centre instead of the pointer.
@@ -203,17 +206,14 @@ impl Magnification {
         self.centered == alt
     }
 
-    /// The magnification after `notches` wheel notches (up > 0) from `mag`.
-    /// Legacy steps whole notches; `rest` carries the fraction between frames
-    /// (trackpads and high-resolution wheels).
-    pub(crate) fn wheel_zoom(self, mag: f32, notches: f32, rest: &mut f32) -> f32 {
+    /// The magnification after `notches` wheel notches (up > 0) from `mag`,
+    /// Smooth's change per notch times `rate`. Legacy steps whole notches;
+    /// `rest` carries the fraction between frames (trackpads and
+    /// high-resolution wheels).
+    pub(crate) fn wheel_zoom(self, mag: f32, notches: f32, rate: f32, rest: &mut f32) -> f32 {
         if !self.legacy {
             *rest = 0.0;
-            let step = if notches > 0.0 {
-                WHEEL_ZOOM_IN
-            } else {
-                WHEEL_ZOOM_OUT
-            };
+            let step = 1.0 + WHEEL_ZOOM_STEP * rate * notches.signum();
             return mag * step.powf(notches.abs());
         }
         *rest += notches;
@@ -229,18 +229,40 @@ impl Magnification {
     }
 }
 
+/// How much faster the Hand tool pans with Shift held (AE 26.2: 11 times
+/// the pointer's distance).
+pub(crate) const SHIFT_PAN: f32 = 11.0;
+
+/// The pan for a Hand tool drag of `delta` (Shift: faster, AE).
+pub(crate) fn hand_pan(ui: &Ui, delta: Vec2) -> Vec2 {
+    if ui.input(|i| i.modifiers.shift) {
+        delta * SHIFT_PAN
+    } else {
+        delta
+    }
+}
+
 /// Points of pixel-precise scrolling that make one wheel notch (Windows and
 /// Linux high-resolution wheels report pixels).
 const POINTS_PER_NOTCH: f32 = 50.0;
 
-/// Read this frame's wheel input. A mouse wheel zooms; Shift+wheel scrolls
-/// sideways; pixel-precise scrolling pans on macOS (AE 25.3+ trackpads; it
-/// zooms with Trackpad Scroll: Zoom) and zooms elsewhere, where it comes from
+/// Read this frame's wheel input. A mouse wheel zooms, twice as fast with
+/// Shift and half as fast with Cmd/Ctrl (AE 26.2); pixel-precise scrolling
+/// pans on macOS (AE 25.3+ trackpads; it zooms with Trackpad Scroll: Zoom;
+/// Shift scrolls sideways) and zooms elsewhere, where it comes from
 /// high-resolution wheels (#571).
 pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
     ui.input(|i| {
         let mut w = Wheel {
-            pinch: i.zoom_delta(),
+            pinch: i
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Zoom(f) => Some(*f),
+                    _ => None,
+                })
+                .product(),
+            rate: 1.0,
             alt: i.modifiers.alt,
             ..Wheel::default()
         };
@@ -252,7 +274,21 @@ pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
                 ..
             } = e
             {
+                // A notch: with Shift macOS turns the wheel sideways.
+                let notch = if delta.y != 0.0 { delta.y } else { delta.x };
                 match unit {
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page
+                        if modifiers.shift || modifiers.command =>
+                    {
+                        w.rate = if modifiers.shift { 2.0 } else { 0.5 };
+                        let page = if *unit == egui::MouseWheelUnit::Page {
+                            4.0
+                        } else {
+                            1.0
+                        };
+                        w.notches += notch * page;
+                    }
+                    _ if modifiers.command => w.notches += notch / POINTS_PER_NOTCH,
                     _ if modifiers.shift => {
                         let lines = if *unit == egui::MouseWheelUnit::Point {
                             1.0
@@ -278,9 +314,8 @@ pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
     })
 }
 /// Magnification change per mouse-wheel notch, in and out (AE 26 Smooth Zoom:
-/// ×9/8 and ×7/8, R1).
-pub(crate) const WHEEL_ZOOM_IN: f32 = 9.0 / 8.0;
-pub(crate) const WHEEL_ZOOM_OUT: f32 = 7.0 / 8.0;
+/// ×9/8 and ×7/8, R1; Shift doubles it, Cmd/Ctrl halves it).
+pub(crate) const WHEEL_ZOOM_STEP: f32 = 1.0 / 8.0;
 
 #[derive(Default)]
 pub struct CompositionViewer {
@@ -299,6 +334,8 @@ pub struct CompositionViewer {
     fit_all: bool,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
     wheel_rest: f32,
+    /// A Zoom tool drag: where it started (screen).
+    zoom_drag: Option<Pos2>,
     pan: Vec2,
     /// Title/action safe and grid from the saved panel state, given to the
     /// session's view options on the first frame.
@@ -364,12 +401,19 @@ pub struct CompositionViewer {
     menu_key: Option<bae_motion::KeyRef>,
     /// Pixel step the last frame rendered at (1 Full, 2 Half …).
     render_factor: [u32; 2],
+    /// Fast Previews ▸ Adaptive Resolution's estimate.
+    adaptive: adaptive::Adaptive,
+    /// When the pointer last moved during a drag.
+    moved: Option<std::time::Instant>,
     /// Type tool: text being typed or edited.
     type_tool: type_tool::TypeState,
     /// Settings read at the start of each frame.
     prefs: prefs::ViewerPrefs,
     /// Comp → screen mapping of the last frame.
     last_view: Option<View>,
+    /// The picture area of the last frame.
+    #[cfg(test)]
+    last_area: Option<Rect>,
     /// Motion paths of the selected layers (C).
     motion_path: motion_path::MotionPathState,
     /// Point controls of the selected effects.
@@ -1073,6 +1117,15 @@ impl Panel for CompositionViewer {
                 .filter(|(p, _)| p == &info.path)
                 .map_or_else(|| s.time(&info.path), |(_, t)| *t)
         };
+        // AE: while the render queue renders this comp, the viewer shows each
+        // frame as it renders and its time (the comp's own time stays).
+        let render_preview = crate::render_queue::preview_of(cx.resources, &info.path);
+        if render_preview.is_none()
+            && let Some(g) = self.gpu.as_mut()
+        {
+            g.end_render_preview();
+        }
+        let time = render_preview.as_ref().map_or(time, |p| p.time);
         let ppp = ui.ctx().pixels_per_point();
 
         let full = ui.available_rect_before_wrap();
@@ -1198,7 +1251,7 @@ impl Panel for CompositionViewer {
                         None
                     };
                     let (_, mag) = self.view(area, &info, ppp);
-                    let to = m.wheel_zoom(mag, w.notches, &mut self.wheel_rest);
+                    let to = m.wheel_zoom(mag, w.notches, w.rate, &mut self.wheel_rest);
                     if to != mag {
                         self.zoom_by(to / mag, around, area, &info, ppp);
                     }
@@ -1223,7 +1276,7 @@ impl Panel for CompositionViewer {
             && !camera_tool.is_camera()
             && !navigating
         {
-            self.pan += resp.drag_delta();
+            self.pan += hand_pan(ui, resp.drag_delta());
         }
         let (mut view, mut mag) = self.view(area, &info, ppp);
         if fullscreen {
@@ -1233,6 +1286,10 @@ impl Panel for CompositionViewer {
             mag = ppp * view.scale;
         }
         self.last_view = Some(view);
+        #[cfg(test)]
+        {
+            self.last_area = Some(area);
+        }
         if self.mag != mag {
             self.mag = mag;
             crate::tools::shared(cx.resources).lock().magnification = mag;
@@ -1278,8 +1335,32 @@ impl Panel for CompositionViewer {
         };
         // Fast Previews while something is dragged.
         let interacting = resp.dragged() || self.select.busy() || session.lock().scrub.is_some();
+        if let Some(g) = self.gpu.as_ref() {
+            self.adaptive.observe(&info.path, g.take_cost());
+        }
+        // Adaptive Resolution: the finest factor that keeps up while the
+        // pointer moves; the viewer's own once it rests.
+        let mut reduced = None;
         if interacting && self.display.fast == display::Fast::Adaptive {
-            resolution = resolution.map(|n| n.max(4));
+            let now = std::time::Instant::now();
+            if self.moved.is_none() || ui.input(|i| !i.events.is_empty()) {
+                self.moved = Some(now);
+            }
+            let still = self.moved.map_or(std::time::Duration::ZERO, |t| now - t);
+            let keep =
+                self.prefs.adaptive_3d_quality_only && display::advanced_3d(cx.stage, &info.path);
+            if still < adaptive::REST && !keep {
+                let base = resolution[0].max(resolution[1]);
+                let n = self.adaptive.factor(base, self.prefs.adaptive_limit);
+                if n > base {
+                    resolution = resolution.map(|r| r.max(n));
+                    reduced = Some(n);
+                    // Redraw at the viewer's resolution once the pointer rests.
+                    ui.ctx().request_repaint_after(adaptive::REST - still);
+                }
+            }
+        } else {
+            self.moved = None;
         }
         let wireframe = interacting && self.display.fast == display::Fast::Wireframe;
         self.render_factor = resolution;
@@ -1720,6 +1801,10 @@ impl Panel for CompositionViewer {
         let frozen = bae_ui::keylocks::caps_lock(cx.resources);
         let image = if wireframe || frozen {
             None
+        } else if let Some(preview) = &render_preview {
+            self.gpu
+                .as_mut()
+                .and_then(|g| g.show_render_preview(preview))
         } else if direct {
             self.gpu.as_mut().and_then(|g| {
                 g.frame(
@@ -1927,6 +2012,16 @@ impl Panel for CompositionViewer {
                 tr("Preparing…"),
                 theme::small(),
                 color::TEXT_DIM,
+            );
+        }
+        // AE names the reduced resolution in the viewer's corner.
+        if let Some(n) = reduced {
+            painter.text(
+                area.right_top() + vec2(-8.0, 8.0),
+                Align2::RIGHT_TOP,
+                format!("{} (1/{n})", tr("Adaptive Resolution")),
+                theme::small(),
+                color::TEXT,
             );
         }
 
@@ -2168,7 +2263,7 @@ impl Panel for CompositionViewer {
         }
         if self.panning {
             if resp.dragged_by(egui::PointerButton::Primary) {
-                self.pan += resp.drag_delta();
+                self.pan += hand_pan(ui, resp.drag_delta());
             }
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 self.panning = false;
@@ -2180,6 +2275,25 @@ impl Panel for CompositionViewer {
         {
             let out = ui.input(|i| i.modifiers.alt);
             self.step_zoom_at(!out, pos, area, &info, ppp);
+        }
+        // AE: a Zoom tool drag zooms to the area dragged around.
+        if effective != Tool::Zoom {
+            self.zoom_drag = None;
+        } else if resp.drag_started_by(egui::PointerButton::Primary) {
+            self.zoom_drag = ui.input(|i| i.pointer.press_origin());
+        }
+        if let Some(o) = self.zoom_drag {
+            let r = Rect::from_two_pos(o, pointer.unwrap_or(o));
+            transform::paint_marquee(&painter, r);
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.zoom_drag = None;
+                if r.width() > 3.0 && r.height() > 3.0 {
+                    let factor =
+                        ((area.width() - 8.0) / r.width()).min((area.height() - 8.0) / r.height());
+                    self.zoom_by(factor, Some(r.center()), area, &info, ppp);
+                    self.pan += area.center() - r.center();
+                }
+            }
         }
         shape_tool::frame(
             &mut self.shape,

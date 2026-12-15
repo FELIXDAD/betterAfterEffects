@@ -53,15 +53,15 @@ pub use path::{PathError, PrimPath, validate_name};
 pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
 pub use project::{
     BaezAsset, OpenOptions, Project, ProjectError, ProjectManifest, export_flattened_json,
-    export_prim_json, export_sublayer_json, extract_baez,
+    export_prim_json, export_sublayer_json, extract_baez, set_mirror_cache,
 };
 pub use stage::{
     DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup, editable_on_locked_layer,
 };
 pub use sublayer::Sublayer;
 pub use text::{
-    BaselineDirection, BaselineOption, FillAndStroke, LineOrientation, ParagraphStyle, StyleRun,
-    TextDocument, TextJoin, TextStyle,
+    AutoKern, BaselineDirection, BaselineOption, FillAndStroke, LineOrientation, ParagraphStyle,
+    StyleRun, TextDocument, TextJoin, TextStyle,
 };
 pub use time::{FrameRate, Time, TimeRange};
 pub use value::{BezierPath, FeatherPoint, Value, ValueType, base64_bytes};

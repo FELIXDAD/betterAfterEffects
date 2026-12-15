@@ -23,11 +23,13 @@ mod cep;
 mod collab;
 mod document;
 mod emergency;
+mod expr_corpus;
 mod file_association;
 mod file_error;
 mod files;
 mod headless;
 mod i18n;
+mod last_line;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
@@ -53,6 +55,11 @@ fn main() -> ExitCode {
     {
         return bake_fxc(std::path::Path::new(directory));
     }
+    if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == "--expr-corpus"
+    {
+        return expr_corpus::run(std::path::Path::new(directory));
+    }
     if std::env::args_os()
         .skip(1)
         .eq(["plugin", "runner"].map(std::ffi::OsString::from))
@@ -66,6 +73,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Opening a project this machine opened before reuses its mirror.
+    bae_model::set_mirror_cache(Some(dirs.cache.join("mirrors")));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)

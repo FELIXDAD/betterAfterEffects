@@ -24,6 +24,21 @@
     {"name": "ls_edges_default", "input": "chart", "effect": "CC Light Sweep", "params": {}, "tolerance": 3, "mean": 1.0},
     {"name": "ls_edges_rect_30", "input": "rectangle", "effect": "CC Light Sweep", "params": {"1": [128, 64], "2": 30, "3": 1, "4": 200, "5": 0, "6": 100, "7": 4}, "bpc": 16, "tolerance": 20, "mean": 0.1},
     {"name": "median_r10", "input": "chart", "effect": "ADBE Median", "params": {"1": 10}, "tolerance": 1, "mean": 0.05},
-    {"name": "median_fine_r2", "input": "fine", "effect": "ADBE Median", "params": {"1": 2}, "tolerance": 1, "mean": 0.05}
+    {"name": "median_fine_r2", "input": "fine", "effect": "ADBE Median", "params": {"1": 2}, "tolerance": 1, "mean": 0.05},
+    {"name": "usage1_hs_reds", "effect": "ADBE HUE SATURATION", "input": "rgb-cube", "params": {"2": 2, "4": 90, "5": -50, "6": 20}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_hs_greens", "effect": "ADBE HUE SATURATION", "input": "rgb-cube", "params": {"2": 4, "4": 90, "5": -50, "6": 20}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_hs_blues", "effect": "ADBE HUE SATURATION", "input": "rgb-cube", "params": {"2": 6, "4": 90, "5": -50, "6": 20}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_hs_sat60_32", "effect": "ADBE HUE SATURATION", "input": "rgb-cube", "params": {"5": 60}, "bpc": 32, "tolerance": 2, "mean": 0.9},
+    {"name": "usage1_hs_hue_m45", "effect": "ADBE HUE SATURATION", "input": "rgb-cube", "params": {"4": -45}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_lv_red_white", "effect": "ADBE Easy Levels2", "input": "rgb-cube", "params": {"1": 2, "4": 0.6}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_lv_green_out", "effect": "ADBE Easy Levels2", "input": "rgb-cube", "params": {"1": 3, "6": 0.2, "7": 0.7}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_lv_float_noclip", "effect": "ADBE Easy Levels2", "input": "rgb-cube", "params": {"3": 0.2, "4": 0.5}, "bpc": 32, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_lv_out_inverted", "effect": "ADBE Easy Levels2", "input": "rgb-cube", "params": {"6": 0.9, "7": 0.1}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_cct_tri", "effect": "CC Toner", "input": "rgb-cube", "params": {"5": 2}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_cct_penta_ramp", "effect": "CC Toner", "input": "ramp", "params": {"5": 3}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_cct_colors", "effect": "CC Toner", "input": "rgb-cube", "params": {"5": 3, "1": [1, 0.9, 0.6, 1], "6": [0.9, 0.3, 0.3, 1], "2": [0.2, 0.5, 0.8, 1], "7": [0.1, 0.6, 0.2, 1], "3": [0.3, 0, 0.1, 1]}, "tolerance": 2, "mean": 0.7},
+    {"name": "usage1_cct_blend", "effect": "CC Toner", "input": "rgb-cube", "params": {"5": 2, "4": 0.5}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_tri_colors", "effect": "ADBE Tritone", "input": "rgb-cube", "params": {"1": [1, 0.9, 0.6, 1], "2": [0.2, 0.5, 0.8, 1], "3": [0.3, 0, 0.1, 1]}, "tolerance": 2, "mean": 0.1},
+    {"name": "usage1_tri_blend", "effect": "ADBE Tritone", "input": "rgb-cube", "params": {"4": 40}, "tolerance": 2, "mean": 0.1}
   ]
 }

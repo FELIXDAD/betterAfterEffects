@@ -262,6 +262,10 @@ pub struct EncodeSettings {
     /// [`SEQUENCE_QUEUE_BYTES`]). Not written to the output.
     #[serde(default)]
     pub threads: Option<usize>,
+    /// ProRes in the media engine where there is one (AE's Preferences ▸
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes); software
+    /// otherwise. H.264 / HEVC always use the hardware encoder.
+    pub hardware_prores: bool,
 }
 
 impl EncodeSettings {
@@ -330,6 +334,7 @@ impl EncodeSettings {
             audio: None,
             png_compression: PngCompression::default(),
             threads: None,
+            hardware_prores: false,
         }
     }
 

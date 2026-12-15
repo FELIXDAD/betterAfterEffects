@@ -4,6 +4,8 @@ pub(crate) mod colorama;
 pub(crate) mod colorama_definition;
 mod colorama_palettes;
 mod curves;
+pub(crate) mod hue_saturation;
+pub(crate) mod levels;
 pub(crate) mod lumetri;
 mod shadow;
 mod temporal_stats;
@@ -14,6 +16,8 @@ use bae_gpu::wgpu;
 use bae_render::{GpuImage, RenderError};
 
 pub(crate) use curves::Curves;
+pub(crate) use hue_saturation::HueSaturation;
+pub(crate) use levels::Levels;
 pub(crate) use shadow::ShadowHighlight;
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
@@ -25,6 +29,8 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
         "auto_snap",
         "auto_apply",
         "apply_curves",
+        "hue_saturation",
+        "levels",
         "histogram",
         "percentiles",
         "shadow_highlight",
@@ -71,6 +77,12 @@ fn kernel(
                 3,
             ),
             "apply_curves" => (include_str!("curves.wgsl"), curves::UNIFORM_BYTES, 1),
+            "levels" => (include_str!("levels.wgsl"), levels::UNIFORM_BYTES, 1),
+            "hue_saturation" => (
+                include_str!("hue_saturation.wgsl"),
+                hue_saturation::UNIFORM_BYTES,
+                1,
+            ),
             "histogram" | "percentiles" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 1),
             "shadow_highlight" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 4),
             "scene_compare" | "mix_temporal_stats" => (include_str!("temporal_stats.wgsl"), 16, 3),

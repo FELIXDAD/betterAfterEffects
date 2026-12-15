@@ -106,6 +106,11 @@ impl Keyer {
     }
 }
 impl Effect for Keyer {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
