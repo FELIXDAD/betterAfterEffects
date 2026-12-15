@@ -12,9 +12,10 @@ use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
 use bae_model::{FillAndStroke, TextDocument, Time};
 use bae_render::{
-    ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
-    SourceProvider, SourceRequest,
+    ContentPlane, CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, LayerSource,
+    RenderError, SourceProvider, SourceRequest,
 };
+use bae_vector::batch::VectorBatch;
 use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
 use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
@@ -526,7 +527,7 @@ pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu
 
 /// Glyph outlines in composition coordinates. The final preview grid determines
 /// both the curve coverage and the ROI's texel origin.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct PlacedText {
     layout: Arc<TextLayout>,
     transform: Affine,
@@ -546,6 +547,19 @@ impl VectorDraw for PlacedText {
     }
 }
 
+impl PlacedText {
+    /// The part of `roi` (composition pixels) it covers, from its bounds' corner.
+    fn local_roi(&self, roi: IRect) -> IRect {
+        let roi = roi.intersect(&self.bounds);
+        IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        )
+    }
+}
+
 impl LayerSource for PlacedText {
     fn size(&self) -> [u32; 2] {
         self.bounds.size()
@@ -556,18 +570,25 @@ impl LayerSource for PlacedText {
     fn content_hash(&self, _: Time) -> u64 {
         self.hash
     }
+    /// A text layer that moved or turned is drawn again (at its new
+    /// transform): with the frame's other vector rasters, in one pass.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let gpu = batches.gpu().clone();
+        batches.get::<VectorBatch>().add(
+            &gpu,
+            Arc::new(self.clone()),
+            &self.memo,
+            self.local_roi(request.roi),
+            request.scale,
+        );
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError> {
         let roi = request.roi.intersect(&self.bounds);
-        let local = IRect::new(
-            roi.x0 - self.bounds.x0,
-            roi.y0 - self.bounds.y0,
-            roi.x1 - self.bounds.x0,
-            roi.y1 - self.bounds.y0,
-        );
+        let local = self.local_roi(request.roi);
         let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
             VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
         })?;
