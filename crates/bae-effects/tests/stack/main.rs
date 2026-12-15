@@ -133,7 +133,7 @@ fn check_audio_display(
     name: &str,
     signal_sample: impl Fn(u32) -> i16,
     configure: impl FnOnce(&mut Fx, &PrimPath),
-    x: u32,
+    [x, y]: [u32; 2],
 ) {
     let mut fx = Fx::new();
     if fx.renderer.is_none() {
@@ -179,7 +179,6 @@ fn check_audio_display(
     fx.param(&effect, 3, json!({"type":"vec2","value":[60.0,16.0]}));
     configure(&mut fx, &effect);
 
-    let y = 8;
     let early = fx.pixel_at(&comp, x, y, Time::from_seconds(0.1)).unwrap();
     let signal = fx.pixel_at(&comp, x, y, Time::from_seconds(0.5)).unwrap();
     assert_eq!(early[3], 0, "{early:?}");
@@ -199,7 +198,8 @@ fn audio_waveform_reads_the_selected_layer_and_changes_pixels() {
         "ADBE AudWave",
         |_| 16384,
         |fx, effect| fx.param(effect, 6, json!({"type":"float","value":16.0})),
-        32,
+        // AE draws 0.5 a quarter of Maximum Height below the line.
+        [32, 20],
     );
 }
 
@@ -214,7 +214,7 @@ fn audio_spectrum_reads_the_selected_layer_and_changes_pixels() {
             fx.param(effect, 8, json!({"type":"int","value":8}));
             fx.param(effect, 9, json!({"type":"float","value":16.0}));
         },
-        28,
+        [28, 8],
     );
 }
 

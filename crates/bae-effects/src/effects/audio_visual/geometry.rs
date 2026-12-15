@@ -155,7 +155,13 @@ pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> V
         (true, false) => p.popup(21),
         (false, _) => 1,
     };
-    let count = values.len();
+    // The spectrum's bands; the waveform's samples, each a block's
+    // `[min, max]`.
+    let count = if spectrum {
+        values.len()
+    } else {
+        values.len() / 2
+    };
     // Hue Interpolation turns the hue band by band (back to the start with
     // Color Symmetry); Dynamic Hue Phase starts it at the loudest band.
     let along = |i: usize| {
@@ -172,10 +178,11 @@ pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> V
     let first_hue = if p.b(18) { along(loudest) } else { 0.0 };
     let turns = p.f(17) as f32 / 360.0;
     let seed = if spectrum { 0 } else { p.f(11) as u32 };
+    let frame = p.p.frame_rate.time_to_frame(p.p.comp_time);
     let mut lines = Vec::with_capacity(count * 2);
     let mut chain = Vec::with_capacity(count);
     let mut back = Vec::new();
-    for (i, &value) in values.iter().enumerate() {
+    for i in 0..count {
         // Round a closed mask the last band stops short of the first.
         let spans = if closed && path.len() > 1 && !polar {
             count
@@ -190,7 +197,17 @@ pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> V
             0.0
         };
         let (pos, n) = locate((t + jitter).clamp(0.0, 1.0));
-        let m = height * value as f32;
+        // AE's waveform: whole pixels downwards (half the Maximum Height for
+        // ±1); an analog sample shows its block's max or min, alternating,
+        // which one also flipping from frame to frame.
+        let wave = |v: f64| (-0.5 * height * v as f32).trunc();
+        let m = if spectrum {
+            height * values[i] as f32
+        } else if ((count - 1 - i) as i64 + frame).rem_euclid(2) == 0 {
+            wave(values[2 * i + 1])
+        } else {
+            wave(values[2 * i])
+        };
         let phase = if spectrum {
             (along(i) - first_hue) * turns
         } else {
@@ -210,6 +227,11 @@ pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> V
             from: radius,
         };
         match mode {
+            // A waveform sample's bar spans its block, min to max.
+            1 if !spectrum => lines.push(line(
+                plus(pos, mul(n, wave(values[2 * i]))),
+                plus(pos, mul(n, wave(values[2 * i + 1]))),
+            )),
             // A polar band is two spokes that narrow to a quarter pixel at the
             // start point.
             1 if polar => {
