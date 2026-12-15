@@ -49,8 +49,23 @@ BAE_GROUPS = {
     "project": (
         'Item::Group("Collaboration", &['
         'Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), '
-        'Item::Info("Leave it empty to use your account name.", "")])',
+        'Item::Info("Leave it empty to use your account name.", "")]), '
+        # Window > Version History: automatic snapshots (bae-sync spec 5.5).
+        'Item::Group("Version History", &['
+        'Item::Row(&[Item::P(b("project.auto_snapshots", "Take an Automatic Snapshot Every:", true)), '
+        'Item::P(int("project.auto_snapshot_minutes", "Snapshot Interval", 10, 1, 1440).unit("minutes")'
+        '.when(When::On("project.auto_snapshots")).quiet())]), '
+        'Item::P(choice("project.keep_snapshots", "Keep Automatic Snapshots:", '
+        '&[Opt::new("thinned", "The Last Hour, Then One per Hour for a Day and One per Day for 30 Days"), '
+        'Opt::new("all", "All")], "thinned", Style::Dropdown))])',
         {
+            "Version History": "版本历史",
+            "Take an Automatic Snapshot Every:": "自动快照间隔:",
+            "Snapshot Interval": "快照间隔",
+            "Keep Automatic Snapshots:": "保留自动快照:",
+            "The Last Hour, Then One per Hour for a Day and One per Day for 30 Days":
+                "最近 1 小时全部，之后 1 天内每小时一个、30 天内每天一个",
+            "All": "全部",
             "Collaboration": "协作",
             "Your Name for Collaborators:": "协作者看到的您的名字:",
             "Leave it empty to use your account name.": "留空则使用您的账户名。",

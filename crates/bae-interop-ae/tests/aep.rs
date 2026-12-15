@@ -220,10 +220,13 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
+            // A pseudo effect's definition: likewise (pseudo_effects_* in
+            // the reader's unit tests).
             let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
+                || attr == "definition"
                 || curve
             {
                 continue;
@@ -935,6 +938,37 @@ fn placeholders_and_missing_footage_keep_their_settings() {
     );
 }
 
+/// T4's Dropdown Menu Control (a pseudo effect AE defines from XML): the
+/// project carries its definition, and the reader keeps it on the effect.
+#[test]
+fn pseudo_effects_keep_the_definition_the_project_carries() {
+    fn find<'a>(trees: &'a [PrimTree], name: &str) -> Option<&'a PrimTree> {
+        trees.iter().find_map(|t| {
+            (t.name == name)
+                .then_some(t)
+                .or_else(|| find(&t.children, name))
+        })
+    }
+    let (read, _) = load("t4");
+    let fx = find(&read.prims, "Dropdown_Menu_Control").expect("dropdown read");
+    let mn = value(fx, "match_name").and_then(Value::as_str).unwrap();
+    assert!(aep::is_pseudo(mn), "{mn}");
+    let def = bae_interop_ae::carried_definition(&fx.spec.attrs).expect("definition kept");
+    assert_eq!(def.match_name, mn);
+    let [menu] = def.params.as_slice() else {
+        panic!("{:?}", def.params)
+    };
+    // As AE's Effect Controls show a new Dropdown Menu Control.
+    assert_eq!((menu.id, menu.name.as_str()), (1, "Menu"));
+    assert_eq!(
+        menu.kind,
+        bae_model::effect::ParamKind::Popup {
+            options: vec!["Item 1".into(), "Item 2".into(), "Item 3".into()]
+        }
+    );
+    assert_eq!(menu.default, Some(Value::Int(1)));
+}
+
 /// Mesh Warp's Distortion Mesh becomes BAE's displacement grid.
 /// `mesh_warp.aep.gz`: AE 26.2 saved a chart layer with the default 7 × 7
 /// mesh as .aepx; vertex (row 3, column 3) was moved by (0.06, 0.04) with its
@@ -966,4 +1000,64 @@ fn mesh_warp_distortion_reads_as_a_displacement_grid() {
         "{x} {y}"
     );
     assert_eq!(node(31, 31), [0.0, 0.0]);
+}
+
+/// `footage_tracks.aep`: AE 26.2 imported a movie with sound (`av.mp4`), a
+/// still, a WAV and a silent movie (`v.mp4`). Each asset says which tracks it
+/// has, so the sound plays and drives Audio Spectrum / Waveform.
+#[test]
+fn footage_says_whether_it_has_sound_and_pictures() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("footage_tracks.aep.gz")),
+        "footage_tracks.aep",
+    )
+    .unwrap();
+    let assets = root(&read, "assets");
+    let tracks = |n: &str| {
+        let a = assets.iter().find(|a| name(a) == n).unwrap();
+        let flag = |attr| value(a, attr).and_then(Value::as_bool);
+        (flag("has_video"), flag("has_audio"))
+    };
+    assert_eq!(tracks("av.mp4"), (Some(true), Some(true)));
+    assert_eq!(tracks("chart.png"), (Some(true), Some(false)));
+    assert_eq!(tracks("tones.wav"), (Some(false), Some(true)));
+    assert_eq!(tracks("v.mp4"), (Some(true), Some(false)));
+}
+
+/// `audio_spectrum.aep`: AE 26.2 comps with a WAV and a solid whose Audio
+/// Spectrum runs along the solid's mask (Path: Mask 1).
+#[test]
+fn audio_spectrum_reads_its_audio_layer_and_mask_path() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("audio_spectrum.aep.gz")),
+        "audio_spectrum.aep",
+    )
+    .unwrap();
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "path_open")
+        .unwrap();
+    let layers = children(comp, "layers");
+    let audio = layers.iter().find(|l| name(l) == "mix.wav").unwrap();
+    assert_eq!(value(audio, "kind"), Some(&Value::Enum("audio".into())));
+    let solid = layers.iter().find(|l| name(l) == "bg").unwrap();
+    let mask = &children(solid, "masks")[0];
+    let effect = &children(solid, "effects")[0];
+    match value(effect, "param:0004") {
+        Some(Value::PrimRef(p)) => {
+            assert!(
+                p.as_str().ends_with(&format!("/masks/{}", mask.name)),
+                "{p}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !read.report.unsupported.iter().any(|u| u
+            .match_name
+            .as_deref()
+            .is_some_and(|w| w.contains("AudSpect"))),
+        "{:?}",
+        read.report.unsupported
+    );
 }

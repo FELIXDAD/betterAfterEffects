@@ -106,6 +106,7 @@ pub mod path;
 pub mod photoshop;
 pub mod point_nulls;
 pub mod precompose;
+pub mod preset;
 pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
@@ -174,7 +175,10 @@ pub use project_settings::SetProjectSettings;
 pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
-pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};
+pub use text::{
+    ConvertTextKind, ConvertTextOrientation, CreateText, SetText, SetTextBox, SetTextStyle,
+    TextStyleChange,
+};
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
@@ -289,6 +293,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetProjectSettings),
         r.register(project_settings::SetMetadata),
         r.register(SetText),
+        r.register(SetTextBox),
+        r.register(ConvertTextKind),
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
