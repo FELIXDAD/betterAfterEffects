@@ -364,7 +364,7 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 37 + SPARE_TABLES] = [
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
-/// timing (there is a layer only while a frame renders).
+/// timing (in a frame's commands and the sequence setup).
 unsafe extern "C" fn effect_layer(
     effect_ref: ae::PF_ProgPtr,
     layer: *mut ae::AEGP_LayerH,
@@ -408,6 +408,18 @@ unsafe extern "C" fn layer_in_point(
             ae::A_Err_NONE as ae::A_Err
         }
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerOffset: the comp time of the layer's time 0.
+unsafe extern "C" fn layer_offset(layer: ae::AEGP_LayerH, time: *mut ae::A_Time) -> ae::A_Err {
+    // SAFETY: as in `layer_in_point`.
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = when.time(when.layer.start);
+            ok()
+        }
+        _ => bad(),
     }
 }
 
@@ -594,6 +606,8 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
         table[38] = std::mem::transmute::<ToWorld, Stub>(layer_to_world);
         type Stretch = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Ratio) -> ae::A_Err;
         table[20] = std::mem::transmute::<Stretch, Stub>(layer_stretch);
+        type Offset = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Time) -> ae::A_Err;
+        table[18] = std::mem::transmute::<Offset, Stub>(layer_offset);
         type Object = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_ObjectType) -> ae::A_Err;
         table[28] = std::mem::transmute::<Object, Stub>(layer_object_type);
         type Is = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::A_Boolean) -> ae::A_Err;
@@ -780,7 +794,14 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const COMPUTE_CACHE_SUITE).cast()
         }
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
-            (&raw const *COMP_SUITE).cast()
+            let table: &[Stub; STUB_SLOTS] = if version < ae::kAEGPCompSuiteVersion5 as i32 {
+                &COMP_SUITE2
+            } else if version < ae::kAEGPCompSuiteVersion10 as i32 {
+                &COMP_SUITE5
+            } else {
+                &COMP_SUITE10
+            };
+            (&raw const *table).cast()
         }
         n if n == ae::kAEGPLayerRenderOptionsSuite
             && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>
@@ -1093,15 +1114,42 @@ unsafe extern "C" fn comp_bg_color(
     }
 }
 
-/// The Comp suite: its slot 4 is GetCompBGColor in AEGP_CompSuite2 to 12
-/// (every version but 4).
-static COMP_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+/// AEGP_GetCompFramerate: the comp's frames per second.
+unsafe extern "C" fn comp_framerate(comp: ae::AEGP_CompH, fps: *mut ae::A_FpLong) -> ae::A_Err {
+    // SAFETY: the comp handle is a `When` from `layer_parent_comp`; `fps`
+    // is the plug-in's out value.
+    match unsafe { (comp.cast::<When>().as_ref(), fps.as_mut()) } {
+        (Some(when), Some(out)) if when.at.step > 0 => {
+            *out = f64::from(when.at.scale) / f64::from(when.at.step);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The Comp suite in AEGP_CompSuite2 to 12 (every version but 4): slot 4
+/// is GetCompBGColor; GetCompFramerate is at `framerate`, which moved.
+fn comp_suite(framerate: usize) -> [Stub; STUB_SLOTS] {
     type Bg = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::AEGP_ColorVal) -> ae::A_Err;
+    type Fps = unsafe extern "C" fn(ae::AEGP_CompH, *mut ae::A_FpLong) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPCompSuite),
-        &[(4, slot!(comp_bg_color, Bg))],
+        &[
+            (4, slot!(comp_bg_color, Bg)),
+            (framerate, slot!(comp_framerate, Fps)),
+        ],
     )
-});
+}
+
+/// AEGP_CompSuite2 to 4.
+static COMP_SUITE2: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| comp_suite(6));
+/// AEGP_CompSuite5 to 9.
+static COMP_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| comp_suite(7));
+/// AEGP_CompSuite10 to 12.
+static COMP_SUITE10: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| comp_suite(11));
 
 // ---------------------------------------------------------------- effects
 

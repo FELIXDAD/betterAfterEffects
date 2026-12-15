@@ -1808,6 +1808,29 @@ fn project_facts_follow_their_own_edits() {
 /// seeded random numbers, shape contents, keys, logic) gives exactly what
 /// JavaScript gives, inside and outside the keys.
 #[test]
+fn gauss_random_survives_reading_other_expressions() {
+    let s = stage(|b| {
+        let other = b.layer(MAIN, "other", "null");
+        b.expr(&other, "transform:rotation", 0.0, "random() * 0 + 5");
+        let l = b.layer(MAIN, "a", "null");
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            "seedRandom(1, true); var g = gaussRandom(); var o = thisComp.layer('other').transform.rotation.valueAtTime(0.5); \
+             var h = gaussRandom(); seedRandom(1, true); gaussRandom(); (gaussRandom() === h && o === 5) ? 1 : 0",
+        );
+    });
+    for compiled in [false, true] {
+        bae_anim::set_compiled_expressions(compiled);
+        let comp = eval(&s, 0.0);
+        bae_anim::set_compiled_expressions(true);
+        assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+        assert_eq!(comp.layers[1].transform.rotation.z, 1.0);
+    }
+}
+
+#[test]
 fn let_and_const_match_javascript() {
     // Compiled (JavaScript-engine projects): block scopes, shadowing.
     let compiled: &[&str] = &[

@@ -1022,6 +1022,8 @@ fn effect_params<'a>(
         params.history = &samples.history;
         params.history_worlds = &samples.history_worlds;
         params.ahead = &samples.ahead;
+        params.parameter_keys = &samples.parameter_keys;
+        params.document = samples.document;
     }
     params
 }
