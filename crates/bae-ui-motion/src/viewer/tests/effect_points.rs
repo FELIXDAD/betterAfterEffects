@@ -52,6 +52,42 @@ fn effect_point_crosshairs_drag_with_the_selection_tool() {
     assert!(close(vec2v(h.value(&fx, &start)), [100.0, 50.0]));
 }
 
+/// AE: a Point parameter's crosshair button in Effect Controls, then a click
+/// in the Composition panel puts the point there (one undo step, whatever
+/// the tool); Escape turns the button off.
+#[test]
+fn a_click_places_the_point_whose_crosshair_button_is_on() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer("solid");
+    let out = h.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "ADBE Ramp"}),
+    );
+    let fx = path(&out["effects"][0]);
+    let start = bae_model::effect::param_attr(1);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::Hand);
+    h.session().lock().point_pick = Some((fx.clone(), 1));
+    let r = h.click(150.0, 90.0, Modifiers::NONE);
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    assert!(close(vec2v(h.value(&fx, &start)), [150.0, 90.0]));
+    assert!(
+        h.session().lock().point_pick.is_none(),
+        "the button turns off"
+    );
+    h.session().lock().point_pick = Some((fx.clone(), 1));
+    h.escape();
+    assert!(h.session().lock().point_pick.is_none());
+}
+
 #[test]
 fn particle_world_guides_follow_the_selected_layer_and_guide_controls() {
     let mut h = H::new();
