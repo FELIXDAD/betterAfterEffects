@@ -3103,12 +3103,7 @@ impl GraphEditor {
         }
         if r.lost_focus() {
             self.expr_buf = None;
-            if buf != expr.source {
-                cx.invoke_with(
-                    "attr.set_expression",
-                    json!({"path": path, "attr": attr, "source": buf, "enabled": expr.enabled}),
-                );
-            }
+            crate::expr_menu::finish_edit(ui, cx, &path, &attr, &expr, buf);
         }
         field.top()
     }

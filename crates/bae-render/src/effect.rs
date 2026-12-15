@@ -586,6 +586,18 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Whether the output changes with time by itself, beyond its evaluated
+    /// parameters, its input and the layers it reads (noise that evolves on
+    /// its own, a seed that changes every frame, a wave that travels, a
+    /// simulation, a picture taken at another time). The others are drawn
+    /// once and their picture reused at every time their parameters and
+    /// inputs stay the same (the layered preview cache): animated parameters
+    /// and moving inputs already change what they are keyed by. Effect types
+    /// that read the time themselves must say so. Default: they do not.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        false
+    }
+
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
@@ -616,6 +628,36 @@ pub trait Effect: Send + Sync {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError>;
+
+    /// Whether [`Effect::render_batch`] does better than one
+    /// [`Effect::render`] per instance: the executor batches this effect's
+    /// nodes then.
+    fn batches(&self) -> bool {
+        false
+    }
+
+    /// Encodes several instances of this effect from one frame that need
+    /// nothing from each other (the executor batches nodes of one effect at
+    /// one depth without feedback, layer or mask inputs): one output per job,
+    /// in order. An effect can record them together (one dispatch per step
+    /// for all of them), its images side by side in one texture
+    /// ([`EncodeContext::allocate_many`]); outputs may be such parts.
+    fn render_batch(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        jobs: &[BatchJob<'_>],
+    ) -> Result<Vec<GpuImage>, RenderError> {
+        jobs.iter()
+            .map(|job| self.render(ctx, &job.params, job.input, job.output_roi))
+            .collect()
+    }
+}
+
+/// One instance in [`Effect::render_batch`].
+pub struct BatchJob<'a> {
+    pub params: EffectParams<'a>,
+    pub input: &'a GpuImage,
+    pub output_roi: IRect,
 }
 
 impl fmt::Debug for dyn Effect {

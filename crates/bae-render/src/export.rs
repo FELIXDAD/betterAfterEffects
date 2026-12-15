@@ -685,6 +685,65 @@ pub(crate) struct EncoderThread {
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
 }
 
+/// Preferences ▸ Output ▸ Segment Video-Only Movies At
+/// ([`ExportSettings::segment_bytes`]): when the movie's file is full, the
+/// next one's encoder.
+#[cfg(feature = "media")]
+struct Segments {
+    limit: u64,
+    encoders: bae_media::MediaEncoders,
+    /// The first file's settings.
+    settings: bae_media::EncodeSettings,
+    /// Number of the next file (AE starts at 2: `name (2).mov`).
+    next: u32,
+}
+
+#[cfg(feature = "media")]
+impl Segments {
+    /// The next file's encoder when `current` has frames and its file has
+    /// reached the limit (a frame is never split, as in AE).
+    fn next_after(
+        &mut self,
+        current: &dyn bae_media::Encoder,
+    ) -> Option<Result<Box<dyn bae_media::Encoder>, RenderError>> {
+        let full = current.frames_written() > 0
+            && std::fs::metadata(&current.settings().path).is_ok_and(|m| m.len() >= self.limit);
+        if !full {
+            return None;
+        }
+        let first = &self.settings.path;
+        let stem = first.file_stem().unwrap_or_default().to_string_lossy();
+        let mut name = format!("{stem} ({})", self.next);
+        if let Some(ext) = first.extension() {
+            name.push('.');
+            name.push_str(&ext.to_string_lossy());
+        }
+        self.next += 1;
+        let settings = bae_media::EncodeSettings {
+            path: first.with_file_name(name),
+            ..self.settings.clone()
+        };
+        Some(self.encoders.create(&settings).map_err(media_error))
+    }
+}
+
+/// `later` written after `earlier` (the files of a segmented movie).
+#[cfg(feature = "media")]
+fn merged(
+    earlier: Option<bae_media::EncodeOutput>,
+    mut later: bae_media::EncodeOutput,
+) -> bae_media::EncodeOutput {
+    let Some(mut out) = earlier else {
+        return later;
+    };
+    out.files.append(&mut later.files);
+    out.frames += later.frames;
+    out.stats.encode += later.stats.encode;
+    out.stats.write += later.stats.write;
+    out.stats.bytes += later.stats.bytes;
+    out
+}
+
 /// What the encoder thread did.
 #[cfg(feature = "media")]
 pub(crate) struct EncoderOutput {
@@ -706,13 +765,21 @@ impl EncoderThread {
     fn spawn(
         mut encoder: Box<dyn bae_media::Encoder>,
         mut audio: Option<ExportAudio>,
+        mut segments: Option<Segments>,
     ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
             .spawn(move || {
                 let mut copy = Duration::ZERO;
+                let mut written: Option<bae_media::EncodeOutput> = None;
                 for (index, mapped) in receiver.iter().enumerate() {
+                    // A full movie segment: the frame starts the next file.
+                    if let Some(next) = segments.as_mut().and_then(|s| s.next_after(&*encoder)) {
+                        let full = std::mem::replace(&mut encoder, next?);
+                        let done = full.finish().map_err(media_error)?;
+                        written = Some(merged(written, done));
+                    }
                     // The audio leads the video it accompanies (#793).
                     let pushed = match &mut audio {
                         Some(track) => track.push_ahead_of(index, &mut *encoder),
@@ -726,7 +793,7 @@ impl EncoderThread {
                         return Err(error);
                     }
                 }
-                let output = encoder.finish().map_err(media_error)?;
+                let output = merged(written, encoder.finish().map_err(media_error)?);
                 Ok(EncoderOutput { output, copy })
             })
             .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
@@ -892,6 +959,26 @@ impl ExportFormat {
             | Self::QuickTimeH264
             | Self::QuickTimeHevc
             | Self::QuickTimeAnimation => "mov",
+        }
+    }
+
+    /// Whether the output can carry alpha (the output module offers RGB +
+    /// Alpha). MP4 cannot: AE 26's H.264 output is RGB only (measured), and
+    /// AVFoundation puts HEVC with alpha only into QuickTime movies.
+    pub fn carries_alpha(self) -> bool {
+        match self {
+            #[cfg(feature = "media")]
+            Self::QuickTimeHevc => bae_media::VideoCodec::Hevc.supports_alpha(),
+            // Without the media feature nothing writes movies.
+            #[cfg(not(feature = "media"))]
+            Self::QuickTimeHevc => false,
+            Self::Wav
+            | Self::H264
+            | Self::Hevc
+            | Self::QuickTimeH264
+            | Self::ProRes422
+            | Self::ProRes => false,
+            _ => true,
         }
     }
 
@@ -1217,6 +1304,14 @@ pub struct ExportSettings {
     pub crop: [i32; 4],
     /// Duration mixed at a time for movie sound and standalone WAV.
     pub audio_block: Time,
+    /// ProRes in the media engine where there is one (Preferences ▸ Export
+    /// ▸ Enable Hardware Accelerated Encoding for ProRes).
+    pub hardware_prores: bool,
+    /// Preferences ▸ Output ▸ Segment Video-Only Movies At: a movie without
+    /// sound goes on in a new file once its file reaches this many bytes
+    /// (AE's names: `name.mov`, `name (2).mov`, `name (3).mov` …). Movies
+    /// with sound are not split (AE).
+    pub segment_bytes: Option<u64>,
 }
 
 impl ExportSettings {
@@ -1244,6 +1339,8 @@ impl ExportSettings {
             resize: None,
             crop: [0; 4],
             audio_block: Time::ONE_SECOND,
+            hardware_prores: false,
+            segment_bytes: None,
         }
     }
 
@@ -1437,6 +1534,7 @@ fn encode_settings(
         ExportFormat::QuickTimeAnimation => VideoCodec::Animation,
     };
     let mut encode = EncodeSettings::new(path, codec, size[0], size[1], rate);
+    encode.hardware_prores = settings.hardware_prores;
     match (format, level) {
         (ExportFormat::Png, Some(level)) => {
             encode.png_compression =
@@ -1470,7 +1568,7 @@ fn encode_settings(
             AlphaMode::Opaque
         }
     };
-    if encode.has_alpha() && !codec.supports_alpha() {
+    if encode.has_alpha() && !format.carries_alpha() {
         // RGB output shows the comp background, like AE.
         encode.alpha = AlphaMode::Opaque;
     }
@@ -1635,12 +1733,21 @@ impl Sink {
             let format = encoder
                 .input_format()
                 .map_or(ReadbackFormat::Rgba8, |(format, _)| readback(format));
+            let segments = settings
+                .segment_bytes
+                .filter(|_| !settings.format.is_image() && audio.is_none())
+                .map(|limit| Segments {
+                    limit,
+                    encoders: encoders.clone(),
+                    settings: encode.clone(),
+                    next: 2,
+                });
             Ok(Sink::Encoder {
                 pattern: settings
                     .format
                     .is_image()
                     .then(|| bae_media::export::SequencePattern::parse(&path)),
-                thread: EncoderThread::spawn(encoder, audio)?,
+                thread: EncoderThread::spawn(encoder, audio, segments)?,
                 alpha: alpha_for(&encode),
                 settings: encode,
                 format,

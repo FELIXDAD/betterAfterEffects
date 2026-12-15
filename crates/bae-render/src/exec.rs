@@ -250,6 +250,7 @@ pub(crate) fn execute(
     graph: &RenderGraph,
     format: wgpu::TextureFormat,
     mut tiles: Option<TileCache<'_>>,
+    layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
@@ -313,7 +314,20 @@ pub(crate) fn execute(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("bae-render.frame"),
     });
-    let needed = needed_nodes(graph, &pipelines.mesh());
+    let mut needed = needed_nodes(graph, &pipelines.mesh());
+    // Layers (and whole composites) drawn before: neither they nor what only
+    // they read are drawn again.
+    let mut hits = layers
+        .as_ref()
+        .map(|l| l.find(graph, &mut needed))
+        .unwrap_or_default();
+    // What this frame draws for the layered cache, kept until it is
+    // submitted (at most what the cache can hold).
+    let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
+    let mut fresh_bytes = 0;
+    let fresh_capacity = layers
+        .as_ref()
+        .map_or(0, |_| crate::layer_cache::capacity());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
@@ -354,11 +368,14 @@ pub(crate) fn execute(
         skipped_maps: Default::default(),
     };
     // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
+    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
-    let order = schedule(graph);
+    let (order, level) = schedule(graph);
+    let parts = part_readers(graph);
+    // Effect outputs batched ahead of their turn (`Effect::render_batch`).
+    let mut batched: rustc_hash::FxHashMap<usize, GpuImage> = Default::default();
     for (position, &index) in order.iter().enumerate() {
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
@@ -384,21 +401,108 @@ pub(crate) fn execute(
             }
             _ => None,
         });
+        let hit = hits.get_mut(index).and_then(Option::take);
+        let from_layers = hit.is_some();
         // A feedback pass depends on cache residency of the preceding frame.
         // Re-encode one pass; never walk or regenerate the history.
-        let cached = surface_key
-            .as_ref()
-            .filter(|_| !tainted[index])
-            .and_then(|key| {
-                let frames = &mut tiles.as_mut()?.frames;
-                (frames.content_hash(key) == Some(node.key))
-                    .then(|| frames.get(key).cloned())
-                    .flatten()
-            });
+        let cached = hit.or_else(|| {
+            surface_key
+                .as_ref()
+                .filter(|_| !tainted[index])
+                .and_then(|key| {
+                    let frames = &mut tiles.as_mut()?.frames;
+                    (frames.content_hash(key) == Some(node.key))
+                        .then(|| frames.get(key).cloned())
+                        .flatten()
+                })
+        });
+        if let NodeKind::Effect(fx) = &node.kind
+            && cached.is_none()
+            && !batched.contains_key(&index)
+            && batchable(graph, &needed, &tainted, index)
+        {
+            // Nodes of the same effect at this depth, next in the order.
+            let group: Vec<usize> = order[position..]
+                .iter()
+                .copied()
+                .take_while(|&j| {
+                    level[j] == level[index]
+                        && hits.get(j).is_none_or(Option::is_none)
+                        && batchable(graph, &needed, &tainted, j)
+                        && matches!(&graph.nodes[j].kind,
+                            NodeKind::Effect(other) if Arc::ptr_eq(&other.effect, &fx.effect))
+                })
+                .collect();
+            if group.len() > 1 {
+                let inputs = group
+                    .iter()
+                    .map(|&j| {
+                        let NodeKind::Effect(e) = &graph.nodes[j].kind else {
+                            unreachable!("a batch holds effect nodes")
+                        };
+                        outputs[e.input.index()]
+                            .clone()
+                            .ok_or_else(|| RenderError::Other("effect input missing".into()))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let jobs: Vec<crate::effect::BatchJob<'_>> = group
+                    .iter()
+                    .zip(&inputs)
+                    .map(|(&j, input)| {
+                        let NodeKind::Effect(e) = &graph.nodes[j].kind else {
+                            unreachable!("a batch holds effect nodes")
+                        };
+                        crate::effect::BatchJob {
+                            params: effect_params(e, graph),
+                            input,
+                            output_roi: graph.nodes[j].rect,
+                        }
+                    })
+                    .collect();
+                let mut alloc = PoolAllocator { pool, device };
+                let image_cache = tiles
+                    .as_mut()
+                    .filter(|c| {
+                        c.frames.stats().budget > 0
+                            && !graph.incomplete
+                            && !incomplete
+                            && !ctx.incomplete
+                    })
+                    .map(|c| crate::cache::IntermediateImages {
+                        submitted: c.frames,
+                        pending: &mut intermediates,
+                        request: c.request,
+                    });
+                let mut ectx = EncodeContext {
+                    gpu,
+                    encoder: &mut encoder,
+                    format,
+                    allocator: &mut alloc,
+                    effect_inputs: &[],
+                    intermediates: image_cache,
+                    effect_masks: &[],
+                };
+                let images = match fx.effect.render_batch(&mut ectx, &jobs) {
+                    Ok(images) => images,
+                    // Pipelines not compiled yet: the layers without this
+                    // effect this frame (drawn again when it is ready).
+                    Err(e) if e.is_warming_up() => {
+                        incomplete = true;
+                        inputs.clone()
+                    }
+                    Err(e) => return Err(e),
+                };
+                drop(jobs);
+                batched.extend(group.into_iter().zip(images));
+            }
+        }
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
                 image
+            }
+            (NodeKind::Effect(_), None) if batched.contains_key(&index) => {
+                batched.remove(&index).expect("batched ahead")
             }
             (NodeKind::Composite(c), None) => {
                 let px = node_pixels(node);
@@ -473,7 +577,7 @@ pub(crate) fn execute(
                     .iter()
                     .filter_map(|(m, id)| Some((m.clone(), outputs[id.index()].clone()?)))
                     .collect();
-                let mut params = fx.frame.params(&fx.instance);
+                let mut params = effect_params(fx, graph);
                 let previous = fx.feedback.as_ref().and_then(|path| {
                     let cache = tiles.as_mut()?;
                     let time = fx.frame.comp_time - fx.frame.time_step;
@@ -490,17 +594,6 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
-                params.scene = fx.scene.as_deref();
-                params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
-                params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
-                if let Some(samples) = &fx.samples {
-                    params.parameter_samples = &samples.parameter_samples;
-                    params.tracks = &samples.tracks;
-                    params.mask_paths = &samples.paths;
-                    params.history = &samples.history;
-                    params.history_worlds = &samples.history_worlds;
-                    params.ahead = &samples.ahead;
-                }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -782,6 +875,22 @@ pub(crate) fn execute(
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
         }
+        if !from_layers
+            && let Some(l) = &layers
+            && let Some(key) = l.keys[index]
+            && crate::layer_cache::keeps(&node.kind)
+            && (l.keep_output || index != graph.output.index())
+        {
+            fresh_bytes += image.byte_size();
+            fresh.push_back((key, image.clone()));
+            // The cache would drop the oldest first anyway.
+            while fresh_bytes > fresh_capacity
+                && let Some((_, old)) = fresh.pop_front()
+            {
+                fresh_bytes -= old.byte_size();
+            }
+            l.cache.make_room(fresh_bytes);
+        }
         // A tainted image has no identity: its key does not cover the history.
         if graph.time_dependent && intermediates.stats().budget > 0 && !tainted[index] {
             use std::hash::{Hash, Hasher};
@@ -794,6 +903,9 @@ pub(crate) fn execute(
                     .hash(&mut identity);
             });
             image.content_key = Some(identity.finish());
+        }
+        if image.origin != [0, 0] && !parts[index] {
+            image = whole(&mut encoder, pool, device, &image)?;
         }
         outputs[index] = Some(image);
         // A worker render hands the GPU to the UI between slices.
@@ -846,6 +958,12 @@ pub(crate) fn execute(
     }
     if !graph.incomplete
         && !incomplete
+        && let Some(l) = &layers
+    {
+        l.cache.insert(fresh);
+    }
+    if !graph.incomplete
+        && !incomplete
         && let Some(cache) = tiles
     {
         for (key, hash, image, history) in surfaces {
@@ -874,7 +992,7 @@ pub(crate) fn execute(
 /// Nodes whose image depends on a feedback effect's earlier output: a feedback
 /// effect and whatever reads it. Their content key does not cover that history,
 /// so only they skip shared surfaces; the rest of the comp is still reused.
-fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
+pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
     let mut tainted = vec![false; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut taint = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
@@ -887,13 +1005,127 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The parameters of an effect node (without the previous frame of a
+/// feedback effect).
+fn effect_params<'a>(
+    fx: &'a crate::graph::EffectNode,
+    graph: &RenderGraph,
+) -> crate::EffectParams<'a> {
+    let mut params = fx.frame.params(&fx.instance);
+    params.scene = fx.scene.as_deref();
+    params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
+    params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
+    if let Some(samples) = &fx.samples {
+        params.parameter_samples = &samples.parameter_samples;
+        params.tracks = &samples.tracks;
+        params.mask_paths = &samples.paths;
+        params.history = &samples.history;
+        params.history_worlds = &samples.history_worlds;
+        params.ahead = &samples.ahead;
+    }
+    params
+}
+
+/// Whether node `index` can join a batch of its effect
+/// ([`crate::Effect::render_batch`]): an effect that batches, without a
+/// previous frame, layer or mask inputs, or a whole-surface cache entry.
+fn batchable(graph: &RenderGraph, needed: &[bool], tainted: &[bool], index: usize) -> bool {
+    needed[index]
+        && !tainted[index]
+        && matches!(&graph.nodes[index].kind, NodeKind::Effect(fx)
+            if fx.effect.batches()
+                && fx.feedback.is_none()
+                && !fx.effect.full_surface()
+                && fx.layers.is_empty()
+                && fx.masks.is_empty())
+}
+
+/// Nodes whose every reader is a composite drawing them: their images may be
+/// parts of a shared texture ([`GpuImage::origin`]). Mattes, masks, lighting,
+/// effects and the frame's output read whole textures.
+fn part_readers(graph: &RenderGraph) -> Vec<bool> {
+    let mut parts = vec![true; graph.nodes.len()];
+    parts[graph.output.index()] = false;
+    for node in &graph.nodes {
+        if let NodeKind::Composite(c) = &node.kind {
+            for op in &c.ops {
+                let mut whole = |id: NodeId| parts[id.index()] = false;
+                if let Some(m) = &op.matte {
+                    whole(m.node);
+                }
+                if let Some(m) = &op.mask {
+                    whole(m.node);
+                }
+                if let Some(o) = &op.occlusion {
+                    whole(o.mesh);
+                }
+                if let Some(lighting) = &op.lighting {
+                    if let Some(map) = lighting.shadow_map {
+                        whole(map);
+                    }
+                    for caster in lighting.casters.iter() {
+                        if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                            whole(id);
+                        }
+                    }
+                }
+            }
+        } else {
+            node.kind.for_each_input(|id| parts[id.index()] = false);
+        }
+    }
+    parts
+}
+
+/// `image` (a part of a shared texture) copied into a texture of its own.
+fn whole(
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &mut TexturePool,
+    device: &wgpu::Device,
+    image: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    let mut own = pool.acquire(
+        device,
+        image.texture.format(),
+        image.rect,
+        image.pixel_scale,
+    )?;
+    let [w, h] = image.texel_size();
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &image.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: image.origin[0],
+                y: image.origin[1],
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: &own.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    own.alpha = image.alpha;
+    own.content_key = image.content_key;
+    Ok(own)
+}
+
 /// The order the nodes execute in: by dependency depth (one more than the
 /// deepest node a node reads), then by kind, so independent passes of one kind
 /// follow one another (the fills of every layer, the effects of many layers,
 /// the composites of many precomps) and the GPU does not wait for one to
 /// finish before starting the next, as it must for a pass that reads the one
 /// before. Inputs always come first: graphs are built inputs first.
-fn schedule(graph: &RenderGraph) -> Vec<usize> {
+fn schedule(graph: &RenderGraph) -> (Vec<usize>, Vec<u32>) {
     let mut level = vec![0u32; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut deepest = None;
@@ -923,7 +1155,7 @@ fn schedule(graph: &RenderGraph) -> Vec<usize> {
         };
         (level[i], rank(&node.kind), effect, i)
     });
-    order
+    (order, level)
 }
 
 /// The nodes `kind` reads: its inputs, and the shadow maps and shadow-casting
@@ -1583,17 +1815,22 @@ fn plan_op(
                 .as_ref()
                 .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
             // Input texel t → input space px: rect origin + t · pixel_scale.
+            // Texel t of a part of a shared texture is texture texel
+            // t + `img.origin`; draws address the texture.
             let origin = DVec2::new(f64::from(img.rect.x0), f64::from(img.rect.y0));
             let s = img.pixel_scale;
+            let part = DVec2::new(f64::from(img.origin[0]), f64::from(img.origin[1]));
             // Coverage edges: the layer's content bounds (in input texels).
             let c = &op.content;
             (
-                DAffine2::from_translation(origin) * DAffine2::from_scale(DVec2::splat(s)),
+                DAffine2::from_translation(origin)
+                    * DAffine2::from_scale(DVec2::splat(s))
+                    * DAffine2::from_translation(-part),
                 [
-                    (c.x0 - origin.x) / s,
-                    (c.y0 - origin.y) / s,
-                    (c.x1 - origin.x) / s,
-                    (c.y1 - origin.y) / s,
+                    (c.x0 - origin.x) / s + part.x,
+                    (c.y0 - origin.y) / s + part.y,
+                    (c.x1 - origin.x) / s + part.x,
+                    (c.y1 - origin.y) / s + part.y,
                 ],
                 Some(img),
             )
@@ -1730,9 +1967,13 @@ fn plan_op(
                 let img = outputs[id.index()]
                     .as_ref()
                     .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
+                let s = img.pixel_scale;
                 (
-                    img.pixel_scale,
-                    [f64::from(img.rect.x0), f64::from(img.rect.y0)],
+                    s,
+                    [
+                        f64::from(img.rect.x0) - f64::from(img.origin[0]) * s,
+                        f64::from(img.rect.y0) - f64::from(img.origin[1]) * s,
+                    ],
                 )
             }
         };

@@ -42,6 +42,10 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub generation: u32,
     pub playheads: std::collections::BTreeMap<PrimPath, Time>,
     pub evaluator: bae_anim::Evaluator,
+    /// The run's changes as evaluators see them.
+    pub(crate) seen: Seen,
+    /// How many of them `evaluator` has.
+    pub(crate) evaluated: usize,
     pub output_bytes: usize,
     pub report: ScriptReport,
     /// `app.beginUndoGroup` / `endUndoGroup` state, kept across the parts of
@@ -359,6 +363,18 @@ fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae:
 
 /// A stored value as the script sees it.
 fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
+    if let Value::PrimRef(layer) = v
+        && query::is_layer(stage, layer)
+    {
+        // AE's LAYER_INDEX.
+        return json!(
+            query::owning_comp(stage, layer)
+                .and_then(|c| query::comp_layers(stage, &c)
+                    .iter()
+                    .position(|l| l == layer))
+                .map_or(0, |i| i + 1)
+        );
+    }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
         None => to_js(v),
@@ -440,7 +456,6 @@ impl RunState<'_, '_, '_> {
             ));
         }
         self.generation += 1;
-        self.evaluator.clear();
         cmd.run_json(self.tx, params).map_err(|e| e.to_string())
     }
 
@@ -468,14 +483,33 @@ impl RunState<'_, '_, '_> {
 
     /// The effect parameter definition behind `param:NNNN` on an effect prim.
     fn effect_default(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        self.effect_param(path, attr, |p| {
+            p.default
+                .clone()
+                .or_else(|| p.kind.value_type().and_then(zero_of))
+        })
+        .flatten()
+    }
+
+    fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
+        self.effect_param(path, attr, |p| {
+            matches!(p.kind, bae_model::ParamKind::Layer)
+        })
+        .unwrap_or(false)
+    }
+
+    /// `f` of the definition of `attr` when `path` is an effect.
+    fn effect_param<T>(
+        &self,
+        path: &PrimPath,
+        attr: &str,
+        f: impl FnOnce(&bae_model::effect::EffectParamDef) -> T,
+    ) -> Option<T> {
         let id = bae_model::effect::param_id(attr)?;
         let v = self.stage().prim(path)?;
         let match_name = v.value("match_name")?.as_str()?.to_owned();
         let def = (self.env.effects)(&match_name)?;
-        let p = def.param(id)?;
-        p.default
-            .clone()
-            .or_else(|| p.kind.value_type().and_then(zero_of))
+        def.param(id).map(f)
     }
 
     /// Edit ▸ Copy, Cut, Paste or Duplicate on the run's selection (layer
@@ -583,6 +617,7 @@ impl RunState<'_, '_, '_> {
     /// evaluated again (rounds: a sampled layer's own expressions may sample
     /// too); without the app, samples read as transparent black.
     fn evaluate(&mut self, path: &PrimPath, attr: &str, t: f64) -> Result<Option<Value>, String> {
+        self.catch_up();
         let samples = self.image_samples();
         let comp = query::owning_comp(self.stage(), path);
         let mut value = self
@@ -595,7 +630,11 @@ impl RunState<'_, '_, '_> {
             if !samples.has_requests() {
                 break;
             }
-            app.render_samples(self.tx.stage(), comp, flicks(t), &samples)?;
+            let run = crate::RunChanges {
+                run: self.seen.run,
+                changes: &self.seen.changes,
+            };
+            app.render_samples(self.tx.stage(), run, comp, flicks(t), &samples)?;
             value = self
                 .evaluator
                 .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
@@ -603,23 +642,47 @@ impl RunState<'_, '_, '_> {
         Ok(value.ok().or_else(|| self.effect_default(path, attr)))
     }
 
-    /// The evaluator's `sampleImage` cache, emptied when the run changed the
-    /// project since it was filled.
+    /// The evaluator's `sampleImage` cache (invalidating the evaluator
+    /// empties it).
     fn image_samples(&mut self) -> Arc<bae_anim::ImageSamples> {
-        let changes = self.tx.changes().len();
-        let filled = self.tx.memo::<SampledAt>().0.replace(changes);
-        let samples = match self.evaluator.image_samples() {
+        match self.evaluator.image_samples() {
             Some(samples) => samples.clone(),
             None => {
                 let samples = Arc::new(bae_anim::ImageSamples::new());
                 self.evaluator.set_image_samples(Some(samples.clone()));
                 samples
             }
-        };
-        if filled.is_some_and(|n| n != changes) {
-            samples.clear();
         }
-        samples
+    }
+
+    /// Tells the evaluator what the run changed since it last evaluated
+    /// (everything is new to it in another run).
+    pub(crate) fn catch_up(&mut self) {
+        let run = self.tx.memo::<RunMark>().0;
+        let fresh = run != self.seen.run;
+        if fresh {
+            self.seen = Seen {
+                run,
+                ..Seen::default()
+            };
+        }
+        let raw = self.tx.changes().len();
+        if self.seen.raw < raw {
+            let more = self.tx.changes_through_references(self.seen.raw);
+            self.seen.changes.extend(more);
+            self.seen.raw = raw;
+        }
+        if fresh {
+            self.evaluator.clear();
+        } else if self.evaluated < self.seen.changes.len() {
+            self.evaluator.invalidate(&bae_model::StageEvent {
+                origin: bae_model::EventOrigin::Local,
+                author: None,
+                sublayers: Vec::new(),
+                changes: self.seen.changes[self.evaluated..].to_vec(),
+            });
+        }
+        self.evaluated = self.seen.changes.len();
     }
 
     /// The value of `attr` at comp time `t` (keyframes, no expressions).
@@ -687,6 +750,7 @@ impl RunState<'_, '_, '_> {
                 .flatten()
         });
         let (value_type, interpolates) = match sampled {
+            None if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
             None => ("NO_VALUE", false),
             Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
             Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
@@ -729,6 +793,25 @@ impl RunState<'_, '_, '_> {
         if attr == "text:source" && value.is_string() && !key {
             // Characters only, the way the Type tool edits them.
             self.invoke("text.set_text", json!({ "layer": path, "text": value }))?;
+        } else if self.is_layer_param(&path, &attr) {
+            // AE's LAYER_INDEX: a layer of the comp by its index, 0 for none.
+            let index = value.as_u64().ok_or("expected a layer index")?;
+            if index == 0 {
+                self.invoke("attr.clear", json!({ "path": path, "attr": attr }))?;
+            } else {
+                let stage = self.stage();
+                let layer = query::owning_comp(stage, &path)
+                    .and_then(|c| {
+                        query::comp_layers(stage, &c)
+                            .get(index as usize - 1)
+                            .cloned()
+                    })
+                    .ok_or_else(|| format!("{index} is not a layer of the composition"))?;
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": Value::PrimRef(layer) }),
+                )?;
+            }
         } else {
             let template = self.sample(&path, &attr, t);
             let v = match ae_conv(self.stage(), &path, &attr) {
@@ -987,9 +1070,27 @@ impl RunState<'_, '_, '_> {
 /// Rounds of drawing sampled layers per evaluation, as an export does.
 const SAMPLE_ROUNDS: usize = 4;
 
-/// How many of the transaction's changes the `sampleImage` cache has seen.
+/// A run's changes as its evaluators see them ([`RunState::catch_up`]).
 #[derive(Default)]
-struct SampledAt(Option<usize>);
+pub(crate) struct Seen {
+    /// The [`RunMark`] they belong to (0: none yet).
+    run: u64,
+    changes: Vec<Change>,
+    /// How many of the transaction's changes `changes` covers.
+    raw: usize,
+}
+
+/// Identifies the run, kept in its transaction: a layer stack edit drops it
+/// (that edit changes the project without changes), and the run counts as a
+/// new one whose evaluators start over.
+struct RunMark(u64);
+
+impl Default for RunMark {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
 
 /// Prims this transaction moved (`from`, `to`), oldest first, as of `seen`
 /// of its changes ([`Transaction::memo`]).
@@ -1190,7 +1291,6 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
             let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
             s.generation += 1;
-            s.evaluator.clear();
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
@@ -1383,6 +1483,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let p = path(args, "path")?;
             let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
             let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            s.catch_up();
             let evaluated = s
                 .evaluator
                 .evaluate_comp(s.tx.stage(), &comp, flicks(t))
@@ -1400,6 +1501,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let p = path(args, "path")?;
             let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
             let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            s.catch_up();
             let evaluated = s
                 .evaluator
                 .evaluate_comp(s.tx.stage(), &comp, flicks(t))
@@ -1446,7 +1548,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             } else {
                 s.evaluate(&p, &attr, t)?
             };
-            Ok(value.map_or(Json::Null, |v| to_script(s.stage(), &p, &attr, &v)))
+            Ok(match value {
+                Some(v) => to_script(s.stage(), &p, &attr, &v),
+                // No layer chosen.
+                None if s.is_layer_param(&p, &attr) => json!(0),
+                None => Json::Null,
+            })
         }
         "effects" => Ok(Json::Array(children_of_type(
             s.stage(),
@@ -1664,6 +1771,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "effects": preset.effects,
                     "properties": preset.properties,
                     "styles": preset.styles,
+                    "contents": preset.contents,
                     "time": time,
                 }),
             )?;

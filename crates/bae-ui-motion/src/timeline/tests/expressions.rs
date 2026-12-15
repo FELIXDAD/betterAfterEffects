@@ -159,15 +159,61 @@ fn typing_and_accepting_an_expression_completion_edits_the_draft() {
         tl.expr_edit.as_ref().map(|e| e.2.as_str()),
         Some("wiggle(2, 10)")
     );
-    assert_ne!(
+    // The first Escape dismisses the signature, the second cancels the draft.
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(r.invocations.is_empty());
+    assert_eq!(
+        tl.expr_edit.as_ref().map(|e| e.2.as_str()),
+        Some("wiggle(2, 10)")
+    );
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(tl.expr_edit.is_none());
+    assert!(r.invocations.is_empty());
+    assert_eq!(
         query::attr_spec(&h.stage, &layer, POS)
             .unwrap()
             .expression
             .as_ref()
             .unwrap()
             .source,
-        "wiggle(2, 10)"
+        "transform.position"
     );
+}
+
+#[test]
+fn escape_cancels_graph_expression_but_clicking_away_commits() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.run(
+        "attr.set_expression",
+        json!({"path": layer, "attr": POS, "source": "value"}),
+    );
+    let mut tl = h.graph();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    tl.graph.settings.show_expression_editor = true;
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    let field = h
+        .painted_text
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(s, _)| s == "value")
+        .unwrap()
+        .1
+        .center();
+    let edit = |h: &mut H, tl: &mut TimelinePanel| {
+        h.click(tl, field, Modifiers::NONE);
+        h.frame(tl, vec![Event::Text("1".into())], Modifiers::NONE);
+        assert!(h.ctx.text_edit_focused());
+    };
+    edit(&mut h, &mut tl);
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(r.invocations.is_empty());
+    assert!(!h.ctx.text_edit_focused());
+    edit(&mut h, &mut tl);
+    let r = h.click(&mut tl, field - vec2(0.0, 60.0), Modifiers::NONE);
+    assert!(r.invocations.iter().any(|i| i.id == "attr.set_expression"));
 }
 
 #[test]

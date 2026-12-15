@@ -53,6 +53,7 @@ mod gpu;
 mod gpu_timer;
 pub mod graph;
 pub mod input;
+pub mod layer_cache;
 pub mod light;
 pub mod mask;
 pub mod model;
@@ -78,7 +79,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
-pub use effect::{Effect, EffectLibrary, EffectParams};
+pub use effect::{BatchJob, Effect, EffectLibrary, EffectParams};
 pub use error::RenderError;
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{
@@ -95,6 +96,7 @@ pub use input::{
     RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER,
     VectorFootageRef, project_working_space,
 };
+pub use layer_cache::{LayerCache, LayerCacheStats};
 pub use light::{Light, LightKind, Material};
 pub use module::RenderModule;
 pub use motion::{CompMotionBlur, LayerSample};
@@ -106,7 +108,7 @@ pub use renderer::{
 pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{
     BatchTarget, ContentPlane, EncodeContext, FrameBatch, FrameBatches, GpuImage, ImageAlpha,
-    LayerSource, SourceProvider, SourceProviders, SourceRequest,
+    LayerSource, PART_GAP, SourceProvider, SourceProviders, SourceRequest, pack_parts,
 };
 
 thread_local! {
