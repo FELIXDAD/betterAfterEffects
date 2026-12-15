@@ -3899,6 +3899,71 @@ fn text(bytes: &[u8]) -> String {
     }
 }
 
+/// Text in the platform's encoding (AEGP's `platform_encodingB`): the
+/// system's ANSI code page on Windows, UTF-8 on macOS.
+pub(crate) fn from_platform_text(bytes: &[u8]) -> String {
+    #[cfg(windows)]
+    return ansi(bytes);
+    #[cfg(not(windows))]
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// `text` in the platform's encoding (see [`from_platform_text`]).
+pub(crate) fn to_platform_text(text: &str) -> Vec<u8> {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn WideCharToMultiByte(
+                code_page: u32,
+                flags: u32,
+                wide: *const u16,
+                wide_len: i32,
+                text: *mut u8,
+                len: i32,
+                default: *const u8,
+                used_default: *mut i32,
+            ) -> i32;
+        }
+        const CP_ACP: u32 = 0;
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let wide_len = wide.len() as i32;
+        let none = std::ptr::null_mut();
+        // SAFETY: `wide` holds `wide_len` units; a null buffer asks for the
+        // length.
+        let len = unsafe {
+            WideCharToMultiByte(
+                CP_ACP,
+                0,
+                wide.as_ptr(),
+                wide_len,
+                none,
+                0,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+        };
+        let mut out = vec![0u8; len.max(0) as usize];
+        // SAFETY: `out` holds `len` bytes.
+        let got = unsafe {
+            WideCharToMultiByte(
+                CP_ACP,
+                0,
+                wide.as_ptr(),
+                wide_len,
+                out.as_mut_ptr(),
+                len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+        };
+        out.truncate(got.max(0) as usize);
+        out
+    }
+    #[cfg(not(windows))]
+    text.as_bytes().to_vec()
+}
+
 /// `bytes` in the system's ANSI code page.
 #[cfg(windows)]
 fn ansi(bytes: &[u8]) -> String {

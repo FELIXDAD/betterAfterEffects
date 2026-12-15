@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use bae_anim::Evaluator;
 use bae_model::{
-    AttrSpec, AuthorId, Expression, FrameRate, Keyframe, Op, PrimPath, PrimType, Stage, Time, Value,
+    AttrSpec, AuthorId, Expression, FrameRate, Keyframe, Op, PrimPath, PrimType, Stage,
+    TextDocument, Time, Value,
 };
 
 const MAIN: &str = "/comps/main";
@@ -26,6 +27,10 @@ enum Set {
     Js,
     Mixed,
     Controls,
+    /// Text layers: a counter on Source Text and an Expression Selector.
+    Text,
+    /// No expressions: the rest of a frame's evaluation.
+    None,
 }
 
 fn build(layers: usize, set: Set) -> Stage {
@@ -47,6 +52,14 @@ fn build(layers: usize, set: Set) -> Stage {
             names.extend((1..layers).map(|i| format!("L{i}")));
             for name in &names {
                 prim(&format!("{MAIN}/layers/{name}"), PrimType::LAYER)?;
+            }
+            if set == Set::Text {
+                for name in &names[1..] {
+                    let a = format!("{MAIN}/layers/{name}/animators");
+                    prim(&a, PrimType::FOLDER)?;
+                    prim(&format!("{a}/a1"), PrimType::TEXT_ANIMATOR)?;
+                    prim(&format!("{a}/a1/expression_1"), PrimType::TEXT_SELECTOR)?;
+                }
             }
             let mut set_attr = |path: &str, attr: &str, spec: AttrSpec| {
                 tx.apply(Op::SetAttr {
@@ -89,6 +102,42 @@ fn build(layers: usize, set: Set) -> Stage {
                     continue;
                 }
                 let previous = &names[i - 1];
+                if set == Set::Text {
+                    set_attr(&l, "kind", AttrSpec::with_value(Value::Enum("text".into())))?;
+                    set_attr(
+                        &l,
+                        "text:source",
+                        expr(
+                            Value::TextDocument(Box::new(TextDocument::new("0", "Arial", 40.0))),
+                            "\"Score: \" + (time * 123.4 + index).toFixed(1) + \" pts\"",
+                        ),
+                    )?;
+                    let a = format!("{l}/animators/a1");
+                    set_attr(
+                        &a,
+                        "animator:position",
+                        AttrSpec::with_value(Value::Vec3([0.0, 10.0, 0.0])),
+                    )?;
+                    let ex = format!("{a}/expression_1");
+                    set_attr(
+                        &ex,
+                        "selector_type",
+                        AttrSpec::with_value(Value::Enum("expression".into())),
+                    )?;
+                    set_attr(
+                        &ex,
+                        "amount",
+                        expr(
+                            Value::Float(100.0),
+                            "Math.sin(time * 4 + textIndex / textTotal * 6) * 50 + 50",
+                        ),
+                    )?;
+                    continue;
+                }
+                if set == Set::None {
+                    set_attr(&l, "transform:rotation", rotation)?;
+                    continue;
+                }
                 if set == Set::Controls {
                     set_attr(
                         &l,
@@ -181,10 +230,12 @@ fn main() {
         ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
         ("mixed", Set::Mixed, 6),
         ("controls (unanimated control layer)", Set::Controls, 3),
+        ("text (counter, Expression Selector)", Set::Text, 2),
+        ("no expressions (the rest of the frame)", Set::None, 0),
     ] {
         let stage = build(layers, set);
         let comp = p(MAIN);
-        for compiled in [false, true] {
+        for (mode, compiled) in [("JavaScript", false), ("compiled", true)] {
             bae_anim::set_compiled_expressions(compiled);
             let mut ev = Evaluator::new();
             let t = Instant::now();
@@ -203,11 +254,10 @@ fn main() {
             let exprs = (layers - 1) * per_layer;
             let p50 = times[times.len() / 2];
             println!(
-                "{name}, {}: {exprs} expressions, first frame {:.1} ms, then p50 {p50:.3} ms p95 {:.3} ms per frame ({:.2} µs per expression)",
-                if compiled { "compiled" } else { "JavaScript" },
+                "{name}, {mode}: {exprs} expressions, first frame {:.1} ms, then p50 {p50:.3} ms p95 {:.3} ms per frame ({:.2} µs per expression)",
                 ms(first),
                 times[times.len() * 95 / 100],
-                p50 * 1e3 / exprs as f64,
+                p50 * 1e3 / exprs.max(1) as f64,
             );
         }
     }

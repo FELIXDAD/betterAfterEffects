@@ -737,8 +737,167 @@ __TextGroup.prototype = {
       Object.defineProperty(s, k, { get: function () { return p[k]; } });
     });
     return s;
+  },  // AE 25: a text animator by name or 1-based index.
+  animator: function (which) {
+    var info = __h.textAnimator(this.__c, this.__l, which);
+    if (info == null) {
+      if (typeof which === "number") throw new Error("index out of range");
+      throw __noMember(which, "Group");
+    }
+    return new __TextAnimator(this.__c, this.__l, info);
   },
 };
+
+// ---- text animators and selectors (AE: text.animator("A").selector("R").start) ----
+// Expression name → attribute, display name and match name (call syntax).
+var __ANIMATOR_PROPS = {
+  anchorPoint: ["animator:anchor_point", "Anchor Point", "ADBE Text Anchor Point 3D"],
+  position: ["animator:position", "Position", "ADBE Text Position 3D"],
+  scale: ["animator:scale", "Scale", "ADBE Text Scale 3D"],
+  skew: ["animator:skew", "Skew", "ADBE Text Skew"],
+  skewAxis: ["animator:skew_axis", "Skew Axis", "ADBE Text Skew Axis"],
+  xRotation: ["animator:rotation_x", "X Rotation", "ADBE Text Rotation X"],
+  yRotation: ["animator:rotation_y", "Y Rotation", "ADBE Text Rotation Y"],
+  rotation: ["animator:rotation", "Rotation", "ADBE Text Rotation"],
+  zRotation: ["animator:rotation", "Z Rotation", "ADBE Text Rotation"],
+  opacity: ["animator:opacity", "Opacity", "ADBE Text Opacity"],
+  fillColor: ["animator:fill_color", "Fill Color", "ADBE Text Fill Color"],
+  fillHue: ["animator:fill_hue", "Fill Hue", "ADBE Text Fill Hue"],
+  fillSaturation: ["animator:fill_saturation", "Fill Saturation", "ADBE Text Fill Saturation"],
+  fillBrightness: ["animator:fill_brightness", "Fill Brightness", "ADBE Text Fill Brightness"],
+  fillOpacity: ["animator:fill_opacity", "Fill Opacity", "ADBE Text Fill Opacity"],
+  strokeColor: ["animator:stroke_color", "Stroke Color", "ADBE Text Stroke Color"],
+  strokeHue: ["animator:stroke_hue", "Stroke Hue", "ADBE Text Stroke Hue"],
+  strokeSaturation: ["animator:stroke_saturation", "Stroke Saturation", "ADBE Text Stroke Saturation"],
+  strokeBrightness: ["animator:stroke_brightness", "Stroke Brightness", "ADBE Text Stroke Brightness"],
+  strokeOpacity: ["animator:stroke_opacity", "Stroke Opacity", "ADBE Text Stroke Opacity"],
+  strokeWidth: ["animator:stroke_width", "Stroke Width", "ADBE Text Stroke Width"],
+  trackingAmount: ["animator:tracking", "Tracking Amount", "ADBE Text Tracking Amount"],
+  lineAnchor: ["animator:line_anchor", "Line Anchor", "ADBE Text Line Anchor"],
+  lineSpacing: ["animator:line_spacing", "Line Spacing", "ADBE Text Line Spacing"],
+  characterValue: ["animator:character_value", "Character Value", "ADBE Text Character Value"],
+  characterOffset: ["animator:character_offset", "Character Offset", "ADBE Text Character Offset"],
+  blur: ["animator:blur", "Blur", "ADBE Text Blur"],
+};
+var __SELECTOR_PROPS = {
+  range: {
+    start: ["start", "Start", "ADBE Text Percent Start"],
+    end: ["end", "End", "ADBE Text Percent End"],
+    offset: ["offset", "Offset", "ADBE Text Percent Offset"],
+  },
+  wiggly: {
+    mode: ["mode", "Mode", "ADBE Text Selector Mode"],
+    maxAmount: ["max_amount", "Max Amount", "ADBE Text Wiggly Max Amount"],
+    minAmount: ["min_amount", "Min Amount", "ADBE Text Wiggly Min Amount"],
+    basedOn: ["based_on", "Based On", "ADBE Text Range Type2"],
+    wigglesSecond: ["wiggles_per_second", "Wiggles/Second", "ADBE Text Temporal Freq"],
+    correlation: ["correlation", "Correlation", "ADBE Text Character Correlation"],
+    temporalPhase: ["temporal_phase", "Temporal Phase", "ADBE Text Temporal Phase"],
+    spatialPhase: ["spatial_phase", "Spatial Phase", "ADBE Text Spatial Phase"],
+    lockDimensions: ["lock_dimensions", "Lock Dimensions", "ADBE Text Wiggly Lock Dim"],
+    randomSeed: ["random_seed", "Random Seed", "ADBE Text Wiggly Random Seed"],
+  },
+  expression: {
+    basedOn: ["based_on", "Based On", "ADBE Text Range Type2"],
+    amount: ["expression_amount", "Amount", "ADBE Text Expressible Amount"],
+  },
+};
+var __ADVANCED_PROPS = {
+  units: ["units", "Units", "ADBE Text Range Units"],
+  basedOn: ["based_on", "Based On", "ADBE Text Range Type2"],
+  mode: ["mode", "Mode", "ADBE Text Selector Mode"],
+  amount: ["amount", "Amount", "ADBE Text Selector Max Amount"],
+  shape: ["shape", "Shape", "ADBE Text Range Shape"],
+  smoothness: ["smoothness", "Smoothness", "ADBE Text Selector Smoothness"],
+  easeHigh: ["ease_high", "Ease High", "ADBE Text Levels Max Ease"],
+  easeLow: ["ease_low", "Ease Low", "ADBE Text Levels Min Ease"],
+  randomizeOrder: ["randomize_order", "Randomize Order", "ADBE Text Randomize Order"],
+  randomSeed: ["random_seed", "Random Seed", "ADBE Text Random Seed"],
+};
+// A property group of `table`'s properties: members by expression name (absent
+// ones are undefined, as in AE's JavaScript engine), calls by display or
+// match name.
+function __namedGroup(name, table, get) {
+  var g = __callableGroup(name, function (which) {
+    for (var k in table) {
+      if (table[k][1] === which || table[k][2] === which) {
+        var p = get(k);
+        if (p !== undefined) return p;
+      }
+    }
+    throw __noMember(which, "Group");
+  });
+  Object.keys(table).forEach(function (k) {
+    Object.defineProperty(g, k, { get: function () { return get(k); } });
+  });
+  return g;
+}
+function __TextAnimator(c, l, info) {
+  this.__c = c; this.__l = l; this.__p = info.path; this.__attrs = info.attrs;
+  this.name = info.name; this.propertyIndex = info.index;
+}
+__TextAnimator.prototype = {
+  toString: function () { return this.name; },
+  get property() {
+    var a = this;
+    return __namedGroup("Properties", __ANIMATOR_PROPS, function (k) {
+      var attr = __ANIMATOR_PROPS[k][0];
+      return a.__attrs.indexOf(attr) >= 0 ? __prop(a.__c, a.__l, a.__p, attr) : undefined;
+    });
+  },
+  selector: function (which) {
+    var info = __h.textSelector(this.__c, this.__l, this.__p, which);
+    if (info == null) {
+      if (typeof which === "number") throw new Error("index out of range");
+      throw __noMember(which, "Group");
+    }
+    return new __TextSelector(this.__c, this.__l, info);
+  },
+};
+// Callable with a property's display or match name (AE: selector("R")("Start")).
+function __TextSelector(c, l, info) {
+  function sel(which) {
+    var table = __SELECTOR_PROPS[sel.__t] || {};
+    for (var k in table) {
+      if (table[k][1] === which || table[k][2] === which) return sel.__get(table, k);
+    }
+    if (sel.__t === "range" && (which === "Advanced" || which === "ADBE Text Range Advanced")) {
+      return sel.advanced;
+    }
+    throw __noMember(which, "Group");
+  }
+  Object.setPrototypeOf(sel, __TextSelector.prototype);
+  sel.__c = c; sel.__l = l; sel.__p = info.path; sel.__t = info.type;
+  Object.defineProperty(sel, "name", { value: info.name });
+  sel.propertyIndex = info.index;
+  return sel;
+}
+__TextSelector.prototype = {
+  toString: function () { return this.name; },
+  __get: function (table, k) {
+    var e = table[k];
+    return e ? __prop(this.__c, this.__l, this.__p, e[0]) : undefined;
+  },
+  // A Range Selector's Advanced group; Smoothness only for the Square shape (AE).
+  get advanced() {
+    if (this.__t !== "range") return undefined;
+    var s = this;
+    return __namedGroup("Advanced", __ADVANCED_PROPS, function (k) {
+      if (k === "smoothness" && s.__get(__ADVANCED_PROPS, "shape").value !== 1) return undefined;
+      return s.__get(__ADVANCED_PROPS, k);
+    });
+  },
+};
+(function () {
+  var names = {};
+  for (var t in __SELECTOR_PROPS) for (var k in __SELECTOR_PROPS[t]) names[k] = true;
+  Object.keys(names).forEach(function (k) {
+    Object.defineProperty(__TextSelector.prototype, k, {
+      get: function () { return this.__get(__SELECTOR_PROPS[this.__t] || {}, k); },
+    });
+  });
+})();
+
 
 // A text style: what the text uses (`__f`, from the host) plus the `set…`
 // calls made on it (`__c`), each returning a new style.

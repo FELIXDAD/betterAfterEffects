@@ -446,6 +446,16 @@ pub struct VideoInfo {
     pub color: ColorInfo,
     /// Alpha interpretation.
     pub alpha: AlphaMode,
+    /// The file does not say whether its alpha is straight or premultiplied
+    /// (AE 26: a TIFF without `ExtraSamples` or tagged unspecified).
+    /// `alpha` is then Straight, what AE assumes when nobody is asked; File ▸
+    /// Import follows Preferences ▸ Import ▸ Interpret Unlabeled Alpha As.
+    #[serde(default)]
+    pub alpha_unlabeled: bool,
+    /// The matte colour of premultiplied alpha, when the file names one
+    /// (Adobe's QuickTime `ALFA` label); black otherwise.
+    #[serde(default)]
+    pub matte: [u8; 3],
     /// Codec / compression name (`"png"`, `"h264"`, `"prores4444"`, `"exr/piz"` …).
     pub codec: String,
 }
@@ -557,6 +567,10 @@ impl MediaInfo {
             if let Some(alpha) = alpha {
                 attrs.push(("alpha_mode", Value::Enum(alpha.into())));
             }
+            if video.alpha == AlphaMode::Premultiplied && video.matte != [0; 3] {
+                let [r, g, b] = video.matte.map(|c| f64::from(c) / 255.0);
+                attrs.push(("premultiply_color", Value::Color([r, g, b, 1.0])));
+            }
         }
         if self.video.is_none()
             && let Some(track) = self.audio.first()
@@ -641,6 +655,8 @@ mod tests {
                 sample_type: SampleType::Half,
                 color: ColorInfo::linear_bt709(),
                 alpha: AlphaMode::Premultiplied,
+                alpha_unlabeled: false,
+                matte: [0; 3],
                 codec: "exr/piz".into(),
             }),
             audio: Vec::new(),
@@ -693,6 +709,8 @@ mod tests {
             sample_type: SampleType::UInt,
             color: ColorInfo::srgb(),
             alpha: AlphaMode::Straight,
+            alpha_unlabeled: false,
+            matte: [0; 3],
             codec: "png".into(),
         };
         assert_eq!(info.duration(), Some(Time::from_flicks(2 * 705_600_000)));

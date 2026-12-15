@@ -360,6 +360,81 @@ fn scene() -> Stage {
                     "transform:point_of_interest",
                     Value::Vec3([960.0, 540.0, 0.0]),
                 );
+
+            // Text animators and selectors (`text.animator(…)`).
+            let kin = b.layer(MAIN, "Kinetic", "text");
+            b.set(
+                &kin,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Kinetic", "ArialMT", 50.0))),
+            );
+            let animators = format!("{kin}/animators");
+            let a1 = format!("{animators}/a1");
+            b.prim(&animators, PrimType::FOLDER)
+                .prim(&a1, PrimType::TEXT_ANIMATOR)
+                .set(&a1, "name", "A1")
+                .set(&a1, "animator:anchor_point", Value::Vec3([1.0, 2.0, 0.0]))
+                .set(&a1, "animator:position", Value::Vec3([10.0, 20.0, 0.0]))
+                .set(&a1, "animator:scale", Value::Vec3([120.0, 80.0, 100.0]))
+                .set(&a1, "animator:skew", 10.0)
+                .set(&a1, "animator:skew_axis", 45.0)
+                .set(&a1, "animator:rotation", 30.0)
+                .set(&a1, "animator:opacity", 50.0)
+                .set(
+                    &a1,
+                    "animator:fill_color",
+                    Value::Color([0.0, 1.0, 0.0, 1.0]),
+                )
+                .set(&a1, "animator:fill_hue", 90.0)
+                .set(&a1, "animator:stroke_width", 3.0)
+                .set(&a1, "animator:tracking", 5.0)
+                .set(&a1, "animator:line_anchor", 50.0)
+                .set(&a1, "animator:line_spacing", Value::Vec2([4.0, 5.0]))
+                .set(&a1, "animator:character_offset", 2.0)
+                .set(&a1, "animator:blur", Value::Vec2([6.0, 7.0]));
+            let r1 = format!("{a1}/r1");
+            b.prim(&r1, PrimType::TEXT_SELECTOR)
+                .set(&r1, "name", "R1")
+                .set(&r1, "start", 10.0)
+                .set(&r1, "end", 80.0)
+                .set(&r1, "offset", 5.0)
+                .set(&r1, "based_on", Value::Enum("words".into()))
+                .set(&r1, "mode", Value::Enum("subtract".into()))
+                .set(&r1, "amount", 70.0)
+                .set(&r1, "shape", Value::Enum("ramp_up".into()))
+                .set(&r1, "ease_high", 20.0)
+                .set(&r1, "ease_low", 30.0)
+                .set(&r1, "randomize_order", true)
+                .set(&r1, "random_seed", Value::Int(7));
+            let w1 = format!("{a1}/w1");
+            b.prim(&w1, PrimType::TEXT_SELECTOR)
+                .set(&w1, "name", "W1")
+                .set(&w1, "selector_type", Value::Enum("wiggly".into()))
+                .set(&w1, "max_amount", 60.0)
+                .set(&w1, "min_amount", -40.0)
+                .set(&w1, "wiggles_per_second", 3.0)
+                .set(&w1, "correlation", 25.0)
+                .set(&w1, "temporal_phase", 15.0)
+                .set(&w1, "spatial_phase", 35.0)
+                .set(&w1, "lock_dimensions", true)
+                .set(&w1, "random_seed", Value::Int(9));
+            let e1 = format!("{a1}/e1");
+            b.prim(&e1, PrimType::TEXT_SELECTOR)
+                .set(&e1, "name", "E1")
+                .set(&e1, "selector_type", Value::Enum("expression".into()))
+                .spec(
+                    &e1,
+                    "expression_amount",
+                    AttrSpec {
+                        value: Some(Value::Vec3([100.0, 100.0, 100.0])),
+                        expression: Some(Expression::new("selectorValue * textIndex / textTotal")),
+                        ..Default::default()
+                    },
+                );
+            let a2 = format!("{animators}/a2");
+            b.prim(&a2, PrimType::TEXT_ANIMATOR)
+                .set(&a2, "name", "A2")
+                .set(&a2, "animator:opacity", 25.0);
             Ok::<_, bae_model::ModelError>(())
         })
         .unwrap();
@@ -657,8 +732,8 @@ fn write_doc(rows: &[(Case, String, String, String, String)]) {
 }
 
 /// Every case the Rust path compiles gives what JavaScript gives (values and
-/// errors) on a number and a vector property: the compiled path never
-/// changes a result, including where AE's engines differ.
+/// errors) on a number, a vector and the Source Text property: the compiled
+/// path never changes a result, including where AE's engines differ.
 #[test]
 fn compiled_expressions_match_javascript() {
     bae_anim::set_effect_params(std::sync::Arc::new(BlurParams));
@@ -679,6 +754,7 @@ fn compiled_expressions_match_javascript() {
                 for (attr, v) in [
                     ("transform:rotation", Value::Float(10.0)),
                     ("transform:position", Value::Vec3([100.0, 200.0, 0.0])),
+                    ("text:source", probe_doc()),
                 ] {
                     B(tx).spec(
                         PROBE,
@@ -705,18 +781,23 @@ fn compiled_expressions_match_javascript() {
             let mut errors: Vec<String> = comp
                 .errors
                 .iter()
-                .filter(|e| e.prim.as_str() == PROBE && e.attr.starts_with("transform:"))
+                .filter(|e| {
+                    e.prim.as_str() == PROBE
+                        && (e.attr.starts_with("transform:") || e.attr == "text:source")
+                })
                 .map(|e| format!("{}: {}", e.attr, e.message))
                 .collect();
             errors.sort();
             let t = &probe.transform;
-            (t.rotation.z, t.position.to_array(), errors)
+            let text = probe.text.as_ref().map(|d| d.text.clone());
+            (t.rotation.z, t.position.to_array(), errors, text)
         };
         let (js, fast) = (run(false), run(true));
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || a == b;
         let same = close(js.0, fast.0)
             && js.1.iter().zip(fast.1).all(|(a, b)| close(*a, b))
-            && js.2 == fast.2;
+            && js.2 == fast.2
+            && js.3 == fast.3;
         if !same {
             diffs.push(format!(
                 "{} ({}): js {js:?} | compiled {fast:?}",

@@ -9,8 +9,8 @@ use bae_model::{
 use bae_sync::history::diff;
 use bae_sync::{
     AutoSnapshots, ClientId, ConflictKind, DocKey, DocSet, History, Line, Lines, MemoryTransport,
-    Message, Prefer, ProjectDocs, ProjectVersion, SessionConfig, SyncSession, Transport,
-    apply_merge, fork, prepare_merge,
+    MergeChoices, Message, Prefer, ProjectDocs, ProjectVersion, SessionConfig, SyncSession,
+    Transport, apply_merge, fork, prepare_merge,
 };
 use common::*;
 
@@ -314,7 +314,7 @@ fn branches_are_saved_and_loaded() {
     proj.edit(set(&layer("title"), "opacity", 30.0));
     proj.switch(&Line::Main);
     proj.lines
-        .save(dir.path(), &proj.line, &proj.stage)
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage)
         .unwrap();
     proj.history.save(dir.path()).unwrap();
 
@@ -343,7 +343,7 @@ fn branches_are_saved_and_loaded() {
         .unwrap();
     assert_eq!(r.removed, std::slice::from_ref(gone));
     proj.lines
-        .save(dir.path(), &proj.line, &proj.stage)
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage)
         .unwrap();
     assert!(!dir.path().join("branches").join(gone.as_str()).exists());
     assert!(
@@ -839,4 +839,49 @@ fn a_deleted_branch_stops_syncing() {
     assert_eq!(net.a.line, Line::Main);
     assert!(!net.a.docs().doc_keys().contains(&doc));
     assert!(!net.b.docs().doc_keys().contains(&doc));
+}
+
+#[test]
+fn each_conflict_can_keep_its_own_side() {
+    let mut proj = Project::new(base(), "alice");
+    let line = proj.branch("A");
+    proj.edit(set(&layer("title"), "opacity", 20.0));
+    proj.edit(set(&layer("logo"), "opacity", 20.0));
+    proj.switch(&Line::Main);
+    proj.edit(set(&layer("title"), "opacity", 80.0));
+    proj.edit(set(&layer("logo"), "opacity", 80.0));
+    let theirs = proj.lines.snapshot_reader(&line, &proj.history).unwrap()().unwrap();
+    let first = prepare_merge(&theirs, &line, &proj.stage, Prefer::Source, &proj.who, "m").unwrap();
+    let logo = first
+        .report
+        .conflicts
+        .iter()
+        .find(|c| c.path == layer("logo"))
+        .expect("the logo's conflict")
+        .id();
+    // The logo keeps the main line's value; the rest the branch's.
+    let choices = MergeChoices {
+        prefer: Prefer::Source,
+        each: vec![(logo, Prefer::Target)],
+    };
+    let prepared = prepare_merge(&theirs, &line, &proj.stage, choices, &proj.who, "m").unwrap();
+    let kept: Vec<(PrimPath, Prefer)> = prepared
+        .report
+        .conflicts
+        .iter()
+        .map(|c| (c.path.clone(), c.kept))
+        .collect();
+    assert!(kept.contains(&(layer("logo"), Prefer::Target)), "{kept:?}");
+    assert!(kept.contains(&(layer("title"), Prefer::Source)), "{kept:?}");
+    apply_merge(
+        &mut proj.stage,
+        &Line::Main,
+        &mut proj.history,
+        prepared,
+        &proj.who,
+        "Before merging",
+    )
+    .unwrap();
+    assert_eq!(value(&proj.stage, &layer("title"), "opacity"), f(20.0));
+    assert_eq!(value(&proj.stage, &layer("logo"), "opacity"), f(80.0));
 }

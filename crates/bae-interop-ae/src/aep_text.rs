@@ -215,6 +215,15 @@ const JUSTIFICATIONS: &[&str] = &[
 pub(crate) fn documents(
     btdk: &[u8],
 ) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
+    current_documents(btdk).or_else(|e| {
+        legacy_documents(btdk)
+            .map(|docs| (docs, Vec::new()))
+            .ok_or(e)
+    })
+}
+
+/// AE's text engine data with numbered keys (AE CS6 on).
+fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
     let root = parse(btdk).ok_or("text engine data")?;
     let fonts: Vec<&str> = root
         .at(&["0", "1", "0"])
@@ -424,6 +433,58 @@ fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
         space_after: num("5"),
         ..ParagraphStyle::default()
     }
+}
+
+/// The text engine data AE's older presets keep (named keys:
+/// `DocumentObjects ▸ TextObjects`, one per Source Text key): each text
+/// with its first style.
+fn legacy_documents(btdk: &[u8]) -> Option<Vec<TextDocument>> {
+    use effectcraft_psd::engine_data::{self, EValue};
+    // Its keys are not wrapped in a dictionary.
+    let engine = engine_data::parse(&[b"<<", btdk, b">>"].concat());
+    let Some(EValue::Array(objects)) = engine.path("DocumentObjects/TextObjects") else {
+        return None;
+    };
+    let document = |object: &EValue| -> Option<TextDocument> {
+        let model = object.get("Model")?;
+        let Some(EValue::Str(raw)) = model.get("Text") else {
+            return None;
+        };
+        let features = model.path("StyleRun/RunArray/0/RunData/StyleSheet/Features")?;
+        let num = |k: &str| features.get(k).and_then(EValue::num);
+        let flag = |k: &str| features.get(k) == Some(&EValue::Bool(true));
+        let font = num("Font").and_then(|i| {
+            let at = format!("DocumentResources/FontSet/Resources/{i}/Resource/Identifier/Name");
+            match engine.path(&at)? {
+                EValue::Str(name) => Some(name.clone()),
+                _ => None,
+            }
+        })?;
+        let text = raw.strip_suffix('\r').unwrap_or(raw);
+        let mut d = TextDocument::new(text, font, num("FontSize")?);
+        if let Some(EValue::Array(argb)) = features.path("FillColor/Color/Values")
+            && let [_, r, g, b] = argb.as_slice()
+        {
+            d.style.fill_color = [r.num()?, g.num()?, b.num()?, 1.0];
+        }
+        d.style.tracking = num("Tracking").unwrap_or_default();
+        if !flag("AutoLeading") {
+            d.style.leading = num("Leading");
+        }
+        d.style.faux_bold = flag("FauxBold");
+        d.style.faux_italic = flag("FauxItalic");
+        let justification = model
+            .path("ParagraphRun/RunArray/0/RunData/ParagraphSheet/Features/Justification")
+            .and_then(EValue::num);
+        d.paragraph.justification = match justification {
+            Some(1.0) => "right",
+            Some(2.0) => "center",
+            _ => "left",
+        }
+        .into();
+        Some(d)
+    };
+    objects.iter().map(document).collect()
 }
 
 #[cfg(test)]
