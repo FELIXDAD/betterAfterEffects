@@ -5,6 +5,41 @@
 (function (BAE) {
   "use strict";
 
+  // CEP's pages are file: pages, so with --allow-file-access-from-files
+  // they read other files by file: URL (XHR, fetch). BAE's pages are not:
+  // such URLs are read through BAE instead.
+  if (BAE.fileAccess) {
+    var fileUrl = function (url) {
+      var match = /^file:(\/\/[^?#]*)/i.exec(String(url));
+      if (!match) {
+        return null;
+      }
+      var path = match[1];
+      if (path.indexOf("///") === 0) {
+        path = path.substring(2);
+        if (/^\/[A-Za-z]:/.test(path)) {
+          path = path.substring(1);
+        }
+      }
+      try {
+        path = decodeURIComponent(path);
+      } catch (error) {}
+      return BAE.hostOrigin + "/__file/" + encodeURIComponent(path);
+    };
+    var open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      var args = Array.prototype.slice.call(arguments);
+      args[1] = fileUrl(url) || url;
+      return open.apply(this, args);
+    };
+    var fetchUrl = window.fetch;
+    window.fetch = function (input, init) {
+      var url = typeof input === "string" ? input : input && input.url;
+      var local = fileUrl(url);
+      return fetchUrl.call(window, local || input, init);
+    };
+  }
+
   function host(path, args) {
     var xhr = new XMLHttpRequest();
     xhr.open("POST", BAE.hostOrigin + "/__host/" + path, false);

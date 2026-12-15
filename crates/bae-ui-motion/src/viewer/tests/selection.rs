@@ -833,3 +833,42 @@ fn alt_dragging_a_group_moves_a_copy() {
     h.stage.undo(&h.author).unwrap();
     assert_eq!(h.contents(&layer), [group]);
 }
+
+/// AE 26.2: dragging the anchor point with the Pan Behind tool reports
+/// "Position Delta (with Anchor Point):" in the Info panel, and it stays.
+#[test]
+fn pan_behind_anchor_drags_report_the_position_delta() {
+    let mut h = H::new();
+    let a = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&a]);
+    h.tools().lock().set(Tool::PanBehind);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = h.drag((320.0, 180.0), (350.0, 200.0), Modifiers::NONE);
+    h.apply(&r);
+    let (layers, note) = h.session().lock().info.note.clone().expect("a note");
+    assert_eq!(layers, [a]);
+    assert_eq!(
+        note,
+        "Position Delta (with Anchor Point):\nPosition: 30.0, 20.0"
+    );
+}
+
+/// AE 26.2: with Shift the Hand tool pans 11 times as far as the pointer.
+#[test]
+fn shift_makes_the_hand_tool_pan_faster() {
+    let mut h = H::new();
+    h.viewer.zoom = Some(1.0);
+    h.tools().lock().set(Tool::Hand);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let pan = |h: &H| h.viewer.pan;
+    let before = pan(&h);
+    h.drag((300.0, 200.0), (310.0, 200.0), Modifiers::NONE);
+    let plain = pan(&h) - before;
+    let before = pan(&h);
+    h.drag((300.0, 200.0), (310.0, 200.0), Modifiers::SHIFT);
+    let fast = pan(&h) - before;
+    assert!(
+        plain.x > 0.0 && (fast.x / plain.x - 11.0).abs() < 0.2,
+        "{plain:?} {fast:?}"
+    );
+}

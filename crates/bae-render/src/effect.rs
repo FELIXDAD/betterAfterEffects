@@ -45,6 +45,32 @@ impl<'a> EffectValues<'a> {
     }
 }
 
+/// A layer of the comp an effect's layer is in, as AE's layer queries see
+/// it ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLayer {
+    /// The `Layer` prim.
+    pub path: PrimPath,
+    /// Comp time of its time 0.
+    pub start_time: Time,
+    /// Its in point (comp time).
+    pub in_point: Time,
+    /// After its last frame (comp time).
+    pub out_point: Time,
+    /// Comp-time seconds per layer-time second.
+    pub time_scale: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Layer pixels to comp pixels at the frame's time.
+    pub world: glam::DMat4,
+    /// Its effects in stack order: the prim and the effect ID.
+    pub effects: Vec<(PrimPath, String)>,
+}
+
 /// Composition projection and lighting for effects with an internal 3D scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectScene {
@@ -259,6 +285,9 @@ pub struct EffectParams<'a> {
     pub comp_background: [f32; 4],
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
+    /// The layers of the comp the effect's layer is in, top first; empty
+    /// unless [`Effect::uses_comp_layers`].
+    pub comp_layers: &'a [SceneLayer],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
     /// The layer's placement (its pixels to comp pixels) at each
@@ -330,6 +359,7 @@ impl<'a> EffectParams<'a> {
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
+            comp_layers: &[],
             history: &[],
             history_worlds: &[],
             ahead: &[],
@@ -518,6 +548,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Reads the comp's layer list ([`EffectParams::comp_layers`]): AE
+    /// plug-ins that look other layers up through AEGP.
+    fn uses_comp_layers(&self) -> bool {
+        false
+    }
+
     /// Shades with the comp's lights (AE Lights): its scene carries them
     /// ([`EffectScene::lights`]); only asked when [`Self::uses_scene`].
     fn scene_lights(&self, _params: &EffectParams<'_>) -> bool {
@@ -548,6 +584,15 @@ pub trait Effect: Send + Sync {
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
+    }
+
+    /// Whether the output changes with time by itself, beyond its evaluated
+    /// parameters and inputs (noise that evolves, a wave that travels, a
+    /// simulation). An effect that does not is drawn once and its picture
+    /// reused at every time its parameters and input stay the same (the
+    /// layered preview cache). Default: it does.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        true
     }
 
     /// Other layers this instance reads (scheduled before it). Default: none.

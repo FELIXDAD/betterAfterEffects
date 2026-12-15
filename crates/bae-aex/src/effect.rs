@@ -1,5 +1,6 @@
-//! An AE effect as a BAE render effect (spec §2.6): each frame is read back,
-//! rendered by the plug-in in its runner process, and uploaded again.
+//! An AE effect as a BAE render effect (spec §2.6): the GPU writes each
+//! frame as AE pixels straight into the runner's frame memory, the plug-in
+//! renders it in its runner process, and the GPU reads the output from there.
 //!
 //! A plug-in that crashes or hangs takes only its runner down: the frame
 //! passes its input through, the user is told, and the runner starts again
@@ -7,15 +8,15 @@
 //! the session, as AE does.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, OtherFrame, PreRendered,
-    Rect, Runner, RunnerError,
+    CompLayer, Depth, Frame, FrameLayout, FrameMemory, FrameTime, IDENTITY, LayerInfo, LayerKind,
+    LayerRender, LayerTime, OtherFrame, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
-use bae_gpu::transfer::{self, MappedReadback, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
@@ -24,7 +25,7 @@ use bae_render::source::texels_for;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
 
-use crate::convert;
+use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -44,11 +45,60 @@ pub struct Plugin {
     ahead: Mutex<Ahead>,
 }
 
+/// A runner's frame memory as a GPU buffer, and which memory it is.
+type MemoryBuffer = Option<(u64, FrameBuffers)>;
+
 #[derive(Default)]
 struct State {
     runner: Option<Runner>,
+    /// The runner's frame memory on the GPU (it goes with the runner).
+    memory: MemoryBuffer,
     crashes: Vec<Instant>,
     disabled: bool,
+    /// The runner's plug-in asked for idle time (AEGP idle hooks).
+    idle: bool,
+    /// The active comp and project stamp its idle hooks last saw.
+    idled: Option<(Option<u32>, u64)>,
+}
+
+/// The plug-ins of the registered effects (for idle time).
+static PLUGINS: Mutex<Vec<std::sync::Weak<Plugin>>> = Mutex::new(Vec::new());
+
+/// Idle time for registered plug-ins (AEGP idle hooks): those whose runner
+/// asked for it get it when the active comp or the project changed since
+/// they last had it. A plug-in busy rendering gets it on a later call, so
+/// this never waits for a render. `script` runs the scripts their hooks ask
+/// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
+/// result as text or the error, and the project's stamp after it.
+pub fn idle(
+    active_comp: Option<&PrimPath>,
+    stamp: u64,
+    script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
+) {
+    let comp = active_comp.map(layer_id);
+    let plugins: Vec<Arc<Plugin>> = PLUGINS
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .collect();
+    for plugin in plugins {
+        let Some(mut state) = plugin.state.try_lock() else {
+            continue;
+        };
+        if !state.idle || state.idled == Some((comp, stamp)) {
+            continue;
+        }
+        let Some(runner) = state.runner.as_mut().filter(|r| r.alive()) else {
+            continue;
+        };
+        match runner.idle(comp, stamp, &mut |source| script(&plugin.name, source)) {
+            Ok(after) => state.idled = Some((comp, after)),
+            Err(e) => {
+                tracing::warn!("{}: idle time: {e}", plugin.name);
+                state.idled = Some((comp, stamp));
+            }
+        }
+    }
 }
 
 /// Frames of an MFR-safe plug-in rendered ahead of their time (export, RAM
@@ -56,7 +106,7 @@ struct State {
 #[derive(Default)]
 struct Ahead {
     /// Runners free to take a frame.
-    idle: Vec<Runner>,
+    idle: Vec<(Runner, MemoryBuffer)>,
     /// Runners started, idle or rendering.
     runners: usize,
     /// Frames being rendered or rendered.
@@ -78,12 +128,14 @@ struct AheadFrame {
     frame: Frame,
     /// What it covers, in layer pixels at the render scale.
     output: IRect,
+    /// Where its output is in its runner's frame memory.
+    at: u64,
     job: std::thread::JoinHandle<Rendered>,
 }
 
-/// A frame rendered ahead, done: the runner back (`None`: it died) and the
-/// output's pixels in the working format.
-type Rendered = (Option<Runner>, Result<Vec<u8>, String>);
+/// A frame rendered ahead, done: the runner back (`None`: it died), its
+/// output still in the runner's frame memory until the frame is taken.
+type Rendered = (Option<(Runner, MemoryBuffer)>, Result<(), String>);
 
 /// Runners an MFR-safe plug-in renders frames in at once: half the cores,
 /// one per 8 GiB of memory, at most four, with the frames in flight (input
@@ -117,6 +169,13 @@ impl Plugin {
         }
     }
 
+    /// Gives `plugin` idle time when its runner asks for it ([`idle`]).
+    pub fn track(plugin: &Arc<Plugin>) {
+        let mut plugins = PLUGINS.lock();
+        plugins.retain(|p| p.strong_count() > 0);
+        plugins.push(Arc::downgrade(plugin));
+    }
+
     fn notice(&self, kind: NoticeKind, detail: String) {
         self.notices.post(Notice {
             kind,
@@ -131,23 +190,37 @@ impl Plugin {
         &self,
         call: impl FnOnce(&mut Runner) -> Result<T, RunnerError>,
     ) -> Result<T, String> {
+        self.with_served(|r, _| call(r))
+    }
+
+    /// [`Self::with_runner`], with the runner's frame memory on the GPU.
+    fn with_served<T>(
+        &self,
+        call: impl FnOnce(&mut Runner, &mut MemoryBuffer) -> Result<T, RunnerError>,
+    ) -> Result<T, String> {
         let mut state = self.state.lock();
         if state.disabled {
             return Err("disabled".into());
         }
         if state.runner.as_ref().is_none_or(|r| !r.alive()) {
             let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
-            if let Err(e) = runner.load(&self.path, self.effect) {
-                state.disabled = true;
-                self.notice(NoticeKind::LoadFailed, e.to_string());
-                return Err(e.to_string());
+            match runner.load(&self.path, self.effect) {
+                Ok(info) => (state.idle, state.idled) = (info.idle, None),
+                Err(e) => {
+                    state.disabled = true;
+                    self.notice(NoticeKind::LoadFailed, e.to_string());
+                    return Err(e.to_string());
+                }
             }
             state.runner = Some(runner);
+            state.memory = None;
         }
-        match call(state.runner.as_mut().unwrap()) {
+        let state = &mut *state;
+        match call(state.runner.as_mut().unwrap(), &mut state.memory) {
             Ok(v) => Ok(v),
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
+                state.memory = None;
                 let now = Instant::now();
                 state
                     .crashes
@@ -169,7 +242,7 @@ impl Plugin {
     }
     /// A runner for a frame rendered ahead: an idle one, or a new one while
     /// there are fewer than `pool`.
-    fn ahead_runner(&self, pool: usize) -> Option<Runner> {
+    fn ahead_runner(&self, pool: usize) -> Option<(Runner, MemoryBuffer)> {
         let mut ahead = self.ahead.lock();
         if let Some(runner) = ahead.idle.pop() {
             return Some(runner);
@@ -184,7 +257,7 @@ impl Plugin {
         match started {
             Ok(runner) => {
                 ahead.runners += 1;
-                Some(runner)
+                Some((runner, None))
             }
             Err(e) => {
                 tracing::debug!("{}: no runner to render ahead: {e}", self.name);
@@ -194,7 +267,7 @@ impl Plugin {
     }
 
     /// Gives a frame rendered ahead's runner back.
-    fn give_back(ahead: &mut Ahead, runner: Option<Runner>) {
+    fn give_back(ahead: &mut Ahead, runner: Option<(Runner, MemoryBuffer)>) {
         match runner {
             Some(r) => ahead.idle.push(r),
             None => ahead.runners -= 1,
@@ -319,12 +392,7 @@ impl AexEffect {
                     .scene
                     .map_or(IDENTITY, |s| s.world.to_cols_array_2d()),
             ),
-            kind: match params.layer_kind {
-                bae_render::effect::LayerKind::Av => LayerKind::Av,
-                bae_render::effect::LayerKind::Text => LayerKind::Text,
-                bae_render::effect::LayerKind::Shape => LayerKind::Shape,
-                bae_render::effect::LayerKind::Model => LayerKind::Model,
-            },
+            kind: kind_of(params.layer_kind),
             id: params
                 .effect
                 .path
@@ -391,8 +459,57 @@ impl AexEffect {
             linear: params.linear,
         };
         let values = self.values(params, 1.0 / params.scale);
-        self.plugin
-            .with_runner(|r| r.bounds(params.seed, Self::at(params), &values, frame))
+        self.plugin.with_runner(|r| {
+            r.bounds(
+                params.seed,
+                Self::at(params),
+                &values,
+                frame,
+                &Self::comp(params, true),
+            )
+        })
+    }
+
+    /// The layers of the effect's comp, as AEGP's layer queries see them;
+    /// `placed`: with where they are (not for frames rendered ahead).
+    fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
+        params
+            .comp_layers
+            .iter()
+            .map(|l| CompLayer {
+                id: layer_id(&l.path),
+                start: l.start_time.as_seconds(),
+                in_point: l.in_point.as_seconds(),
+                out_point: l.out_point.as_seconds(),
+                stretch: l.time_scale,
+                adjustment: l.adjustment,
+                three_d: l.three_d,
+                kind: kind_of(l.kind),
+                to_world: placed.then(|| l.world.to_cols_array_2d()),
+                effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
+            })
+            .collect()
+    }
+
+    /// What BAE renders for a layer render the plug-in asks for: the
+    /// layer with its masks and first effects at that comp time.
+    fn render_dependency(params: &EffectParams<'_>, r: LayerRender) -> Option<LayerDependency> {
+        let layer = params
+            .comp_layers
+            .iter()
+            .find(|l| layer_id(&l.path) == r.layer)?;
+        let stage = match layer.effects.get(r.effects as usize) {
+            Some((effect, _)) => LayerStage::BeforeEffect {
+                effect: effect.clone(),
+                native_motion_blur: true,
+            },
+            None => LayerStage::EffectsAndMasks,
+        };
+        Some(LayerDependency {
+            layer: layer.path.clone(),
+            time: Time::from_seconds(r.time.seconds()),
+            stage,
+        })
     }
 
     /// The effect's own layer before it, at layer time `t`.
@@ -477,6 +594,10 @@ impl AexEffect {
         self.plugin.drop_unwanted(&params.effect.path, &window);
         let times = self.ahead_times(params);
         let pool = pool_size(self.frame_bytes(params));
+        let passes = FramePasses::get(ctx.gpu);
+        // Each frame's input goes into its runner's frame memory on the GPU;
+        // the runners start once all of it is there.
+        let mut started = Vec::new();
         for t in times {
             let image = Self::before_at(params, t).and_then(|d| ctx.effect_layer(&d).cloned());
             let Some(i) = params.history.iter().position(|(h, _)| *h == t) else {
@@ -517,7 +638,7 @@ impl AexEffect {
             );
             let out = if self.caps.smart_render {
                 match self.pre_render(&p, input, None) {
-                    Ok(pre) if pre.times.is_empty() => IRect::new(
+                    Ok(pre) if pre.times.is_empty() && pre.renders.is_empty() => IRect::new(
                         pre.bounds.left,
                         pre.bounds.top,
                         pre.bounds.right,
@@ -545,35 +666,70 @@ impl AexEffect {
                 linear: p.linear,
             };
             let values = self.values(&p, s);
-            let Some(mut runner) = self.plugin.ahead_runner(pool) else {
+            let Some((mut runner, mut memory)) = self.plugin.ahead_runner(pool) else {
                 break;
             };
-            let pixels = match Self::read_back(ctx, &image, depth) {
-                Ok(back) => back.pixels,
-                Err(e) => {
-                    Plugin::give_back(&mut self.plugin.ahead.lock(), Some(runner));
-                    return Err(e);
-                }
-            };
-            let (seed, at, format) = (p.seed, Self::at(&p), image.texture.format());
+            let layout = FrameLayout::new(&frame, &[]);
+            let (frames, frame_memory) =
+                match memory_buffer(ctx, &mut runner, &mut memory, layout.len) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        Plugin::give_back(&mut self.plugin.ahead.lock(), Some((runner, memory)));
+                        return Err(e.to_string());
+                    }
+                };
+            let alpha = image.alpha;
+            passes.to_ae(
+                ctx.gpu,
+                ctx.encoder,
+                &image.texture,
+                [0, 0],
+                [w, h],
+                alpha,
+                depth,
+                frames.target(),
+                layout.input.start as u64,
+            );
+            frames.record_written(ctx.encoder, 0..layout.output.start);
+            started.push((
+                t,
+                values,
+                frame,
+                out,
+                layout,
+                runner,
+                memory,
+                (frames, frame_memory),
+                p.seed,
+                Self::at(&p),
+                Self::comp(&p, false),
+            ));
+        }
+        if started.is_empty() {
+            return Ok(());
+        }
+        flush(ctx)?;
+        for (
+            t,
+            values,
+            frame,
+            out,
+            layout,
+            mut runner,
+            memory,
+            (frames, frame_memory),
+            seed,
+            at,
+            comp,
+        ) in started
+        {
+            frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
             let job = std::thread::spawn(move || {
                 let result = runner
-                    .render_with(
-                        seed,
-                        at,
-                        &job_values,
-                        frame,
-                        |m| m.copy_from_slice(&pixels),
-                        &[],
-                    )
-                    .map(|px| {
-                        let mut upload = Vec::new();
-                        convert::from_frame(px, depth, [ow, oh], format, &mut upload);
-                        upload
-                    })
+                    .render_in_place(seed, at, &job_values, frame, &[], &comp)
                     .map_err(|e| e.to_string());
-                let runner = if runner.alive() { Some(runner) } else { None };
+                let runner = runner.alive().then_some((runner, memory));
                 (runner, result)
             });
             self.plugin.ahead.lock().frames.push(AheadFrame {
@@ -582,6 +738,7 @@ impl AexEffect {
                 values,
                 frame,
                 output: out,
+                at: layout.output.start as u64,
                 job,
             });
         }
@@ -589,39 +746,48 @@ impl AexEffect {
     }
 
     /// This frame if it was rendered ahead with the same parameters, input
-    /// and layer, covering `out`: what it covers and its pixels.
+    /// and layer, covering `out`: what it covers, its output read into a new
+    /// image (on the GPU, from the runner's frame memory).
     fn take_ahead(
         &self,
+        ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         values: &[ParamValue],
         frame: &Frame,
         out: IRect,
-    ) -> Option<(IRect, Vec<u8>)> {
+    ) -> Result<Option<GpuImage>, String> {
         let mut ahead = self.plugin.ahead.lock();
-        let i = ahead
+        let Some(i) = ahead
             .frames
             .iter()
-            .position(|f| f.effect == params.effect.path && f.time == params.comp_time)?;
+            .position(|f| f.effect == params.effect.path && f.time == params.comp_time)
+        else {
+            return Ok(None);
+        };
         let f = ahead.frames.swap_remove(i);
         let (runner, result) = f
             .job
             .join()
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
-        Plugin::give_back(&mut ahead, runner);
         let expected = Frame {
             output: f.frame.output,
             ..*frame
         };
         let why = match &result {
             Err(e) => format!("the plug-in failed: {e}"),
-            Ok(_) if f.values != values => "its parameters changed".into(),
-            Ok(_) if f.frame != expected => "its input or layer changed".into(),
-            Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
-            Ok(_) => String::new(),
+            Ok(()) if f.values != values => "its parameters changed".into(),
+            Ok(()) if f.frame != expected => "its input or layer changed".into(),
+            Ok(()) if !f.output.contains(&out) => "it covers less than asked".into(),
+            Ok(()) => String::new(),
         };
         let at = f.time.as_seconds();
-        match result {
-            Ok(pixels) if why.is_empty() => {
+        let mut runner = runner;
+        let frames = runner.as_mut().and_then(|(r, m)| {
+            let frames = m.as_ref().map(|(_, b)| b.clone())?;
+            Some((frames, r.frame_memory(0).ok()?))
+        });
+        let taken = match (result, frames) {
+            (Ok(()), Some((frames, frame_memory))) if why.is_empty() => {
                 ahead.used += 1;
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead used ({} used, {} discarded)",
@@ -629,9 +795,18 @@ impl AexEffect {
                     ahead.used,
                     ahead.discarded
                 );
-                Some((f.output, pixels))
+                let image = self.read_output(
+                    ctx,
+                    &frames,
+                    frame_memory,
+                    f.at,
+                    frame.depth,
+                    f.output,
+                    f.frame,
+                );
+                Some(image)
             }
-            result => {
+            (result, _) => {
                 ahead.discarded += 1;
                 ahead.off |= result.is_err();
                 tracing::debug!(
@@ -642,27 +817,9 @@ impl AexEffect {
                 );
                 None
             }
-        }
-    }
-
-    /// `image`'s texels copied back from the GPU.
-    fn map_back(ctx: &mut EncodeContext<'_>, image: &GpuImage) -> Result<MappedReadback, String> {
-        let [w, h] = image.texel_size();
-        let gpu = ctx.gpu.clone();
-        let readback =
-            TextureReadback::record_reusing(&gpu, ctx.encoder, &image.texture, region(w, h), None)
-                .map_err(|e| format!("readback: {e}"))?;
-        let fresh = gpu
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("bae.aex-effect"),
-            });
-        let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
-        gpu.queue().submit([recorded.finish()]);
-        readback
-            .map()
-            .wait_mapped(&gpu)
-            .map_err(|e| format!("readback: {e}"))
+        };
+        Plugin::give_back(&mut ahead, runner);
+        taken.transpose()
     }
 
     /// Where `image` starts in AE's layer pixels.
@@ -671,25 +828,38 @@ impl AexEffect {
         [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32)
     }
 
-    /// `image` as an AE frame.
-    fn read_back(
+    /// A frame's output in the frame memory from byte `at` (AE pixels,
+    /// covering `out` in layer pixels) read into a new image on the GPU.
+    #[allow(clippy::too_many_arguments)]
+    fn read_output(
+        &self,
         ctx: &mut EncodeContext<'_>,
-        image: &GpuImage,
+        frames: &FrameBuffers,
+        memory: FrameMemory,
+        at: u64,
         depth: Depth,
-    ) -> Result<ReadBack, String> {
-        let [w, h] = image.texel_size();
-        let mut frame = vec![0; w as usize * h as usize * depth.pixel_bytes()];
-        let format = image.texture.format();
-        Self::map_back(ctx, image)?
-            .with_rows(|rows, stride| {
-                convert::to_frame(rows, stride, format, image.alpha, [w, h], depth, &mut frame);
-            })
-            .map_err(|e| format!("readback: {e}"))?;
-        Ok(ReadBack {
-            pixels: frame,
-            size: [w, h],
-            origin: Self::origin(image),
-        })
+        out: IRect,
+        frame: Frame,
+    ) -> Result<GpuImage, String> {
+        let s = 1.0 / frame.scale;
+        let mut image = ctx
+            .allocate(space_rect(out, s), s)
+            .map_err(|e| e.to_string())?;
+        let size = image.texel_size();
+        let len = size[0] as usize * size[1] as usize * depth.pixel_bytes();
+        frames.fetch(ctx.gpu, ctx.encoder, memory, at as usize..at as usize + len)?;
+        FramePasses::get(ctx.gpu).from_ae(
+            ctx.gpu,
+            ctx.encoder,
+            frames.target(),
+            at,
+            size,
+            depth,
+            &image.texture,
+            [0, 0],
+        );
+        image.alpha = ImageAlpha::Premultiplied;
+        Ok(image)
     }
 
     fn render_cpu(
@@ -702,10 +872,6 @@ impl AexEffect {
         let [w, h] = input.texel_size();
         if w == 0 || h == 0 || output_roi.is_empty() {
             return Ok(input.clone());
-        }
-        let working = input.texture.format();
-        if !convert::supported(working) {
-            return Err(format!("working format {working:?} is not supported"));
         }
         let depth = self.depth(params);
         if let Err(e) = self.render_ahead(ctx, params, depth) {
@@ -744,98 +910,155 @@ impl AexEffect {
             linear: params.linear,
         };
         let values = self.values(params, s);
-        if let Some((covered, upload)) = self.take_ahead(params, &values, &frame, out) {
-            let mut image = ctx
-                .allocate(space_rect(covered, s), s)
-                .map_err(|e| e.to_string())?;
-            let [cw, ch] = image.texel_size();
-            transfer::upload_texture(&ctx.gpu.clone(), &image.texture, region(cw, ch), &upload)
-                .map_err(|e| format!("output upload: {e}"))?;
-            image.alpha = ImageAlpha::Premultiplied;
+        if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
             return Ok(image);
         }
-        let mapped = Self::map_back(ctx, input)?;
-        // The layer at the other times the plug-in asks for, which BAE
-        // rendered for it (`layer_dependencies`).
-        let mut others = Vec::new();
-        // The layers its layer parameters are set to, at this time.
+        // The other layers the plug-in reads, which BAE rendered for it
+        // (`layer_dependencies`): those its layer parameters are set to,
+        // the layer renders it asks for, its own layer at other times.
+        let mut others: Vec<(OtherFrame, GpuImage)> = Vec::new();
         let now = Self::at(params);
+        let other = |at: LayerTime, param: u32, render: Option<LayerRender>, image: GpuImage| {
+            let [w, h] = image.texel_size();
+            let o = OtherFrame {
+                at,
+                param,
+                render,
+                width: w,
+                height: h,
+                origin: Self::origin(&image),
+            };
+            (o, image)
+        };
         for (param, dep) in self.param_layers(params) {
             let Some(image) = ctx.effect_layer(&dep).cloned() else {
                 continue;
             };
-            let back = Self::read_back(ctx, &image, depth)?;
-            others.push((
-                OtherFrame {
-                    at: LayerTime {
-                        time: now.time,
-                        scale: now.scale,
-                    },
-                    param,
-                    width: back.size[0],
-                    height: back.size[1],
-                    origin: back.origin,
-                },
-                back.pixels,
-            ));
+            let at = LayerTime {
+                time: now.time,
+                scale: now.scale,
+            };
+            others.push(other(at, param, None, image));
         }
         if self.caps.smart_render {
-            for t in self.pre_render(params, input_rect, None)?.times {
+            let pre = self.pre_render(params, input_rect, None)?;
+            for r in pre.renders {
+                let image = Self::render_dependency(params, r)
+                    .and_then(|d| ctx.effect_layer(&d).cloned())
+                    .ok_or_else(|| format!("layer {} was not rendered", r.layer))?;
+                others.push(other(r.time, 0, Some(r), image));
+            }
+            for t in pre.times {
                 let image = Self::layer_at(params, t)
                     .and_then(|d| ctx.effect_layer(&d).cloned())
                     .ok_or_else(|| format!("the layer at {} s was not rendered", t.seconds()))?;
-                let back = Self::read_back(ctx, &image, depth)?;
-                others.push((
-                    OtherFrame {
-                        at: t,
-                        param: 0,
-                        width: back.size[0],
-                        height: back.size[1],
-                        origin: back.origin,
-                    },
-                    back.pixels,
-                ));
+                others.push(other(t, 0, None, image));
             }
         }
-        let mut image = ctx.allocate(space, s).map_err(|e| e.to_string())?;
-        let others: Vec<(OtherFrame, &[u8])> =
-            others.iter().map(|(o, p)| (*o, p.as_slice())).collect();
-        let (alpha, out_format) = (input.alpha, image.texture.format());
-        // The input is converted straight into the frame memory, the output
-        // straight out of it.
-        let upload = mapped
-            .with_rows(|rows, stride| {
-                self.plugin.with_runner(|r| {
-                    r.render_with(
-                        params.seed,
-                        Self::at(params),
-                        &values,
-                        frame,
-                        |m| convert::to_frame(rows, stride, working, alpha, [w, h], depth, m),
-                        &others,
-                    )
-                    .map(|pixels| {
-                        let mut upload = Vec::new();
-                        convert::from_frame(pixels, depth, [ow, oh], out_format, &mut upload);
-                        upload
-                    })
-                })
-            })
-            .map_err(|e| format!("readback: {e}"))??;
-        transfer::upload_texture(&ctx.gpu.clone(), &image.texture, region(ow, oh), &upload)
-            .map_err(|e| format!("output upload: {e}"))?;
-        image.alpha = ImageAlpha::Premultiplied;
-        Ok(image)
+        let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
+        let layout = FrameLayout::new(&frame, &meta);
+        let comp = Self::comp(params, true);
+        let passes = FramePasses::get(ctx.gpu);
+        let (frames, frame_memory) = self.plugin.with_served(|runner, memory| {
+            let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
+            // The frame's pixels into the frame memory, on the GPU; the
+            // plug-in renders once they are there.
+            passes.to_ae(
+                ctx.gpu,
+                ctx.encoder,
+                &input.texture,
+                [0, 0],
+                [w, h],
+                input.alpha,
+                depth,
+                frames.target(),
+                layout.input.start as u64,
+            );
+            for ((o, image), r) in others.iter().zip(&layout.others) {
+                passes.to_ae(
+                    ctx.gpu,
+                    ctx.encoder,
+                    &image.texture,
+                    [0, 0],
+                    [o.width, o.height],
+                    image.alpha,
+                    depth,
+                    frames.target(),
+                    r.start as u64,
+                );
+            }
+            frames.record_written(ctx.encoder, 0..layout.output.start);
+            flush(ctx).map_err(RunnerError::Failed)?;
+            frames
+                .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
+                .map_err(RunnerError::Failed)?;
+            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp)?;
+            Ok((frames, frame_memory))
+        })?;
+        self.read_output(
+            ctx,
+            &frames,
+            frame_memory,
+            layout.output.start as u64,
+            depth,
+            out,
+            frame,
+        )
     }
 }
 
-/// An image read back as an AE frame.
-struct ReadBack {
-    pixels: Vec<u8>,
-    /// Texels across and down.
-    size: [u32; 2],
-    /// Where it starts in AE's layer pixels.
-    origin: [i32; 2],
+/// Submits what `ctx` recorded so far and waits for the GPU to finish it
+/// (before the plug-in reads what the GPU wrote).
+fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
+    let fresh = ctx
+        .gpu
+        .device()
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bae.aex-effect"),
+        });
+    let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
+    let index = ctx.gpu.queue().submit([recorded.finish()]);
+    ctx.gpu
+        .device()
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(index),
+            timeout: None,
+        })
+        .map(drop)
+        .map_err(|e| format!("waiting for the GPU: {e}"))
+}
+
+/// The runner's frame memory, at least `len` bytes, and its buffers on the
+/// GPU (made again with the memory). Before the memory is made anew, the
+/// GPU finishes what reads the old one.
+fn memory_buffer(
+    ctx: &mut EncodeContext<'_>,
+    runner: &mut Runner,
+    cache: &mut MemoryBuffer,
+    len: usize,
+) -> Result<(FrameBuffers, FrameMemory), RunnerError> {
+    if cache.is_some() && runner.frame_memory_len() < len {
+        flush(ctx).map_err(RunnerError::Failed)?;
+        *cache = None;
+    }
+    let memory = runner.frame_memory(len)?;
+    if let Some((id, frames)) = cache
+        && *id == memory.id
+    {
+        return Ok((frames.clone(), memory));
+    }
+    let frames = FrameBuffers::new(ctx.gpu, memory).map_err(RunnerError::Failed)?;
+    *cache = Some((memory.id, frames.clone()));
+    Ok((frames, memory))
+}
+
+fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
+    match kind {
+        bae_render::effect::LayerKind::Av => LayerKind::Av,
+        bae_render::effect::LayerKind::Text => LayerKind::Text,
+        bae_render::effect::LayerKind::Shape => LayerKind::Shape,
+        bae_render::effect::LayerKind::Model => LayerKind::Model,
+    }
 }
 
 /// An AE layer id for `layer`: its path's hash, the same in every frame (0
@@ -856,19 +1079,6 @@ fn space_rect(out: IRect, s: f64) -> IRect {
         (f64::from(out.x1) * s).round() as i32,
         (f64::from(out.y1) * s).round() as i32,
     )
-}
-
-/// `width × height` texels at the corner of a texture.
-fn region(width: u32, height: u32) -> TextureRegion {
-    TextureRegion {
-        mip_level: 0,
-        origin: wgpu::Origin3d::ZERO,
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    }
 }
 
 impl Effect for AexEffect {
@@ -895,6 +1105,11 @@ impl Effect for AexEffect {
     /// Plug-ins may ask where their layer is (AEGP_GetLayerToWorldXform):
     /// the scene carries its matrix.
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
+    }
+
+    /// Plug-ins may look other layers up and render them through AEGP.
+    fn uses_comp_layers(&self) -> bool {
         true
     }
 
@@ -925,6 +1140,11 @@ impl Effect for AexEffect {
                 .times
                 .into_iter()
                 .filter_map(|t| Self::layer_at(params, t))
+                .chain(
+                    p.renders
+                        .into_iter()
+                        .filter_map(|r| Self::render_dependency(params, r)),
+                )
                 .collect(),
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);

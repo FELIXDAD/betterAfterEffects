@@ -120,7 +120,7 @@ color.hexToRgb.alpha	[1,0.501961,0,0.501961]
 color.hexToRgb.short	[0,0.058824,0.501961,1]	
 color.hexToRgb.bad	ERR: Bad argument: Bad argument	
 color.hexToRgb.partial	ERR: Bad argument: Bad argument	
-color.hexToRgb.empty	[0.129412,0,0,1]	
+color.hexToRgb.empty	[0.243137,0,0,1]	
 color.hexToRgb.number	ERR: Bad argument: Bad argument	
 color.hslToRgb.negative	[1,0,0,1]	
 color.hslToRgb.over	[0,1,1,1]	
@@ -135,7 +135,7 @@ math.round.half	0
 math.atan2	0.785398	
 math.max.empty	-Infinity	
 math.min.array	NaN	
-comp.numLayers	8	
+comp.numLayers	9	
 comp.width	1920	
 comp.height	1080	
 comp.duration	10	
@@ -404,6 +404,72 @@ project.linearBlending	false
 text.sourceText	<object Source Text>	
 text.sourceText.value	"Hello World"	
 text.sourceText.length	11	
+text.animator.group	<object A1>	
+text.animator.name	"A1"	
+text.animator.byIndex	"A2"	
+text.animator.propertyIndex	2	
+text.animator.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.animator.outOfRange	ERR: Bad argument: index out of range	
+text.animator.none	ERR: Bad argument: index out of range	
+text.animator.property	<object Properties>	
+text.animator.anchorPoint	[1,2]	
+text.animator.position	[10,20]	
+text.animator.scale	[120,80]	
+text.animator.skew	10	
+text.animator.skewAxis	45	
+text.animator.rotation	30	
+text.animator.zRotation	30	
+text.animator.opacity	50	
+text.animator.fillColor	[0,1,0,1]	
+text.animator.fillHue	90	
+text.animator.strokeWidth	3	
+text.animator.tracking	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘tracking’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.animator.trackingAmount	5	
+text.animator.lineAnchor	50	
+text.animator.lineSpacing	[4,5]	
+text.animator.characterOffset	2	
+text.animator.blur	[6,7]	
+text.animator.strokeColor	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘strokeColor’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.animator.position.valueAtTime	[10,20]	
+text.animator.position.index	20	
+text.animator.arithmetic	31	
+text.animator.absent	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘position’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.animator.a2opacity	25	
+text.animator.callName	<object Position>	
+text.animator.callMatch	[10,20]	
+text.selector.group	<object R1>	
+text.selector.name	"R1"	
+text.selector.byIndex	"W1"	
+text.selector.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.selector.start	10	
+text.selector.end	80	
+text.selector.offset	5	
+text.selector.startValueAtTime	10	
+text.selector.advanced	<object Advanced>	
+text.selector.advanced.units	1	
+text.selector.advanced.basedOn	3	
+text.selector.advanced.mode	2	
+text.selector.advanced.amount	70	
+text.selector.advanced.shape	2	
+text.selector.advanced.smoothness	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘smoothness’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.selector.advanced.easeHigh	20	
+text.selector.advanced.easeLow	30	
+text.selector.advanced.randomizeOrder	1	
+text.selector.advanced.randomSeed	7	
+text.wiggly.mode	1	
+text.wiggly.maxAmount	60	
+text.wiggly.minAmount	-40	
+text.wiggly.basedOn	1	
+text.wiggly.wigglesSecond	3	
+text.wiggly.wigglesPerSecond	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘wigglesPerSecond’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.wiggly.correlation	25	
+text.wiggly.temporalPhase	15	
+text.wiggly.spatialPhase	35	
+text.wiggly.lockDimensions	1	
+text.wiggly.randomSeed	9	
+text.expressionSelector.amount	[100,100,100]	
+text.expressionSelector.basedOn	1	
+text.selector.callStart	10	
 text.sourceText.string	"Hello World!"	
 text.value	"x!"	
 text.style.font	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
@@ -526,3 +592,39 @@ key.arith	[101,201]
 !raw.destructure	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
 !raw.class	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Illegal use of reserved word /  / 
 !raw.letTop	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 
+err.activeCamera.none	ERR: No active camera at time 00:00:00:15	
+err.comp.marker.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.comp.marker.missing	ERR: Bad method arguments: No marker named 'nope'	
+err.marker.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.marker.nearestKey.none	ERR: Bad method arguments: This property has no keyframes	
+err.propertyGroup.range	ERR: Bad method arguments: countUp argument to propertyGroup() must be between 1 and 2 inclusive	
+err.points.notPath	ERR: Function thisComp.layer().position.points is undefined	
+err.createPath.empty	ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.tangents	ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.notArray	ERR: Bad method arguments: createPath requires an array as the first parameter	
+err.noise.4	ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3	
+err.noise.5	ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3	
+err.layer.text.source	ERR: this layer has no source	
+err.null.source	"Null 1"	
+err.key.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.random.args	1.977541	
+err.cross.dim	ERR: Bad argument: argument to cross() must be either 2d or 3d	
+err.layer.args	ERR: Bad method arguments: layer() requires 1 or 2 arguments	
+err.index.stream	ERR: Bad argument: index 5 out of range for stream of dimension 2	
+err.speed.color	0	
+noise.1d	-0.226439	
+noise.1d.negative	0.440299	
+noise.1d.large	-0.0691	
+noise.1d.time	0.144601	
+noise.2d	0.919361	
+noise.3d	-0.205683	
+noise.3d.negative	-0.105764	
+noise.property	0.013206	
+random.range.two	0	
+random.range.vector	[0,0]	
+random.range.vectors	[0,0]	
+random.lcg	0	
+random.default.seed	0	
+random.timeless.zero	0	
+gaussRandom.separate	0	
+gaussRandom.range	0	

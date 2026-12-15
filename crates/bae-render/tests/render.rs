@@ -444,6 +444,45 @@ fn precomps_half_resolution_roi_and_cache() {
     assert_eq!(r.cached_frames(&p("/comps/main")), vec![Time::ZERO]);
 }
 
+/// AE's Best-quality minification (measured in AE 26.2.1 from 10 to 80 %, off
+/// the pixel grid, rotated, anisotropic): each pixel averages the source over
+/// a box of 1 / scale texels around its centre, texels weighted by the area
+/// it covers. One-pixel stripes nested at 80 % show it: a grid of taps cannot.
+#[test]
+fn minified_layers_average_the_area_under_each_pixel() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut inner = RenderComp::new(p("/comps/inner"), 40, 40);
+    for i in 0..20 {
+        let mut column = solid(&format!("c{i}"), [1.0; 4], [1, 40], [f64::from(2 * i), 0.0]);
+        column.path = p(&format!("/comps/inner/layers/c{i}"));
+        inner.layers.push(column);
+    }
+    let mut comp = RenderComp::new(p("/comps/main"), 64, 64);
+    let mut pre = RenderLayer::new(
+        p("/comps/main/layers/pre"),
+        LayerContent::Comp(Arc::new(inner)),
+    );
+    let (at, scale) = (10.3, 0.8);
+    pre.transform = DAffine2::from_translation(DVec2::new(at, 10.0))
+        * DAffine2::from_scale(DVec2::splat(scale));
+    comp.layers.push(pre);
+    let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+    for x in 12..40u32 {
+        let u = (f64::from(x) + 0.5 - at) / scale;
+        let (a, b) = (u - 0.5 / scale, u + 0.5 / scale);
+        let white: f64 = (0..20)
+            .map(|i| (b.min(f64::from(2 * i + 1)) - a.max(f64::from(2 * i))).max(0.0))
+            .sum();
+        let alpha = (255.0 * white * scale).round() as u8;
+        let got = img.px(x, 20);
+        assert!(
+            close(got, [255, 255, 255, alpha], 1),
+            "x {x}: {got:?}, AE {alpha}"
+        );
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn footage_png_is_sampled_with_straight_alpha_premultiplied() {

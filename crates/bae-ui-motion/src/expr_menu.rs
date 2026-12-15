@@ -40,7 +40,7 @@ pub(crate) fn inline_error(
         .expr_errors
         .iter()
         .find(|e| e.prim == *path && e.attr == attr)
-        .map(|e| e.message.clone())
+        .map(|e| crate::viewer::errors::message(&e.message))
 }
 
 /// One row of the editor, with the complete diagnostic available on hover.

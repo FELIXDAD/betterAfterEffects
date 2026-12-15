@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use bae_aex_host::ipc::{EffectInfo, Runner};
+use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
 use bae_aex_host::scan::{Installed, scan};
 use bae_app::Owner;
@@ -34,6 +34,11 @@ struct CachedFile {
 struct Cache {
     runner: (u64, u64),
     files: BTreeMap<PathBuf, CachedFile>,
+    /// Plug-in files that crashed the runner when described, and their
+    /// stamp then: not described again (by any runner build) until the
+    /// file changes.
+    #[serde(default)]
+    crashed: BTreeMap<PathBuf, (u64, u64)>,
 }
 
 /// Size and modification time (ns) of a plug-in file or bundle.
@@ -84,14 +89,19 @@ pub fn register_installed(
         ..Registered::default()
     };
     let runner = stamp(runner_exe);
-    let mut cache = std::fs::read(cache_file)
+    let mut cache = match std::fs::read(cache_file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
-        .filter(|c| c.runner == runner)
-        .unwrap_or(Cache {
+    {
+        Some(c) if c.runner == runner => c,
+        // Another runner build describes again, but for the files that
+        // crashed it.
+        found => Cache {
             runner,
             files: BTreeMap::new(),
-        });
+            crashed: found.map(|c| c.crashed).unwrap_or_default(),
+        },
+    };
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
@@ -101,9 +111,18 @@ pub fn register_installed(
         let stamp = stamp(&path);
         let described = match cache.files.get(&path) {
             Some(c) if c.stamp == stamp => c.effects.clone(),
+            _ if cache.crashed.get(&path) == Some(&stamp) => vec![Err(format!(
+                "{}: it crashed when described; tried again when the file changes",
+                path.display()
+            ))],
             _ => {
-                let effects = Runner::start(runner_exe)
-                    .and_then(|mut r| r.describe(&path))
+                let described = Runner::start(runner_exe).and_then(|mut r| r.describe(&path));
+                if matches!(described, Err(RunnerError::Crashed(_))) {
+                    cache.crashed.insert(path.clone(), stamp);
+                } else {
+                    cache.crashed.remove(&path);
+                }
+                let effects = described
                     .unwrap_or_else(|e| vec![Err(e.to_string())])
                     .into_iter()
                     .map(|r| r.map_err(|e| format!("{}: {e}", path.display())))
@@ -185,6 +204,7 @@ fn register(
         runner_exe.to_owned(),
         notices.clone(),
     ));
+    Plugin::track(&plugin);
     let effect: Arc<dyn Effect> = Arc::new(AexEffect::new(
         def.clone(),
         plugin,

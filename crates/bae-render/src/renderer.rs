@@ -18,9 +18,11 @@ use crate::geom::IRect;
 use crate::gpu::Pipelines;
 use crate::graph::{self, RenderGraph, SourceResolver};
 use crate::input::{CustomContent, FootageRef, RenderComp};
+use crate::layer_cache::LayerCache;
 use crate::pool::{PoolStats, TexturePool};
 use crate::request::{RenderRequest, WorkFormat};
 use crate::source::{GpuImage, LayerSource, SourceProviders};
+use std::hash::BuildHasher;
 
 /// Renderer settings.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +33,9 @@ pub struct RendererConfig {
     pub frame_cache_bytes: u64,
     /// Idle bytes the texture pool keeps for reuse.
     pub pool_idle_bytes: u64,
+    /// Keep what layers and composites rendered in the GPU's layered cache
+    /// ([`crate::layer_cache`]) and draw only what changed.
+    pub layer_cache: bool,
 }
 
 impl Default for RendererConfig {
@@ -40,6 +45,7 @@ impl Default for RendererConfig {
         Self {
             frame_cache_bytes: 256 << 20,
             pool_idle_bytes: 128 << 20,
+            layer_cache: true,
         }
     }
 }
@@ -91,6 +97,10 @@ pub struct RenderedFrame {
     /// a frame or two earlier), when the device has timestamp queries inside
     /// encoders; empty otherwise.
     pub layer_gpu_times: Vec<(PrimPath, Duration)>,
+    /// The frame's content key as drawn ([`crate::layer_cache`]): the same
+    /// key, the same picture. `None` when it cannot tell (lit 3D layers,
+    /// feedback effects) or nothing was keyed.
+    pub content_key: Option<u64>,
 }
 
 /// How [`Renderer::read_rgba8`] treats alpha.
@@ -355,6 +365,11 @@ pub struct Renderer {
     readback_target: Option<OutputTarget>,
     mask_buffers: MaskBuffers,
     frames: FrameCache<GpuImage>,
+    /// The layered cache this renderer shares with the others on its GPU.
+    layers: Option<LayerCache>,
+    /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
+    /// an edit that changed nothing drawn finds the frame again.
+    roots: rustc_hash::FxHashMap<FrameKey, u64>,
     footage: FootageCache,
     /// AE's colour bars for footage that is missing or cannot be read.
     placeholders: Placeholders,
@@ -500,6 +515,8 @@ impl Renderer {
             readback_target: None,
             mask_buffers: MaskBuffers::default(),
             frames: FrameCache::shared(config.frame_cache_bytes),
+            layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
+            roots: Default::default(),
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -568,6 +585,7 @@ impl Renderer {
         let changed = self.effects.sync(registry);
         if changed {
             self.frames.clear();
+            self.clear_layers();
         }
         changed
     }
@@ -576,6 +594,7 @@ impl Renderer {
     pub fn providers_mut(&mut self) -> &mut SourceProviders {
         // Colour bars drawn without a name provider get one.
         self.placeholders.clear();
+        self.clear_layers();
         &mut self.providers
     }
 
@@ -609,6 +628,7 @@ impl Renderer {
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {
         self.footage.set_library(library);
         self.frames.clear();
+        self.clear_layers();
     }
 
     /// The media library footage is decoded through: the one given to
@@ -632,6 +652,20 @@ impl Renderer {
     pub fn reload_footage(&mut self) {
         self.footage.clear();
         self.frames.clear();
+        self.clear_layers();
+    }
+
+    /// The layered cache this renderer uses (`None`: off,
+    /// [`RendererConfig::layer_cache`]).
+    pub fn layer_cache(&self) -> Option<&LayerCache> {
+        self.layers.as_ref()
+    }
+
+    /// Drops the layered cache (what its keys stand for changed).
+    fn clear_layers(&self) {
+        if let Some(layers) = &self.layers {
+            layers.clear();
+        }
     }
 
     /// The working format actually used for `request` (RGBA32F falls back to
@@ -684,6 +718,44 @@ impl Renderer {
         Ok((frame, target.expect("display output requested")))
     }
 
+    /// Content keys of `graph`'s nodes under `request`
+    /// ([`crate::layer_cache::content_keys`]).
+    fn content_keys(&self, graph: &RenderGraph, request: &RenderRequest) -> Vec<Option<u64>> {
+        let salt = rustc_hash::FxBuildHasher.hash_one((
+            self.work_format(request),
+            graph.depth,
+            graph.blend_gamma.map(f32::to_bits),
+            RenderRequest {
+                roi: None,
+                ..*request
+            }
+            .fingerprint(),
+        ));
+        crate::layer_cache::content_keys(graph, salt)
+    }
+
+    /// The content key `comp` would be drawn with under `request`
+    /// ([`RenderedFrame::content_key`]), planned without drawing anything: a
+    /// frame kept through an edit is the same picture when its key is.
+    pub fn content_key(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn crate::graph::CompFrames>,
+    ) -> Result<Option<u64>, RenderError> {
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
+        if graph.incomplete {
+            return Ok(None);
+        }
+        Ok(self.content_keys(&graph, request)[graph.output.index()])
+    }
+
     /// While GPU memory is over BAE's limit the frame cache and the idle
     /// textures shrink (`bae_media::memory::cache_scale`), and grow back
     /// with it.
@@ -697,6 +769,9 @@ impl Renderer {
             }
             self.memory_epoch = epoch;
             self.frames.fit();
+            if let Some(layers) = &self.layers {
+                layers.fit();
+            }
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
             if bae_media::memory::under_pressure() {
@@ -740,6 +815,7 @@ impl Renderer {
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
+                    content_key: self.roots.get(key).copied(),
                 },
                 output,
             ));
@@ -758,6 +834,39 @@ impl Renderer {
         let build = started.elapsed();
 
         let format = self.work_format(request);
+        // Content keys of the graph's nodes: what the layered cache finds,
+        // and the frame as drawn.
+        let keys =
+            (self.layers.is_some() || lookup.is_some()).then(|| self.content_keys(&graph, request));
+        let root = keys.as_ref().and_then(|k| k[graph.output.index()]);
+        // Nothing drawn changed (an empty or invisible layer added, a hidden
+        // one edited): the cached frame is the same picture.
+        if let (Some((key, hash)), Some(root)) = (&lookup, root)
+            && self.roots.get(key) == Some(&root)
+            && let Some(image) = self.frames.get(key).cloned()
+        {
+            self.frames.set_content_hash(key, *hash);
+            let output = output.map(|out| self.submit_output(&image, out, false));
+            return Ok((
+                RenderedFrame {
+                    image,
+                    comp: comp.path.clone(),
+                    time: comp.time,
+                    from_cache: true,
+                    stats: FrameStats {
+                        nodes: graph.nodes.len(),
+                        build,
+                        ..FrameStats::default()
+                    },
+                    warnings,
+                    incomplete: false,
+                    layer_times: Vec::new(),
+                    layer_gpu_times: Vec::new(),
+                    content_key: Some(root),
+                },
+                output,
+            ));
+        }
         if request.format == WorkFormat::Rgba32Float && format != wgpu::TextureFormat::Rgba32Float {
             warnings.push("RGBA32F is not filterable/blendable on this GPU; using RGBA16F".into());
         }
@@ -782,6 +891,15 @@ impl Renderer {
             &graph,
             format,
             tiles,
+            self.layers
+                .as_ref()
+                .zip(keys.as_deref())
+                .map(|(cache, keys)| crate::layer_cache::LayerLookup {
+                    cache,
+                    keys,
+                    // The frame cache keeps the frame itself.
+                    keep_output: lookup.is_none(),
+                }),
             &mut self.shadow_maps,
             crate::exec::Timing {
                 cpu: self.layer_times,
@@ -808,6 +926,9 @@ impl Renderer {
             && image.byte_size() <= self.frames.stats().budget
             && let Some((key, hash)) = lookup
         {
+            if let Some(root) = root {
+                self.roots.insert(key.clone(), root);
+            }
             self.frames.insert(
                 key,
                 image.clone(),
@@ -815,6 +936,11 @@ impl Renderer {
                 comp.dependencies(),
                 hash,
             );
+            // Keys of frames the cache no longer holds.
+            if self.roots.len() > 2 * self.frames.stats().entries + 64 {
+                let frames = &self.frames;
+                self.roots.retain(|key, _| frames.contains(key));
+            }
         }
         for w in &warnings {
             tracing::debug!(comp = %comp.path, "{w}");
@@ -837,6 +963,7 @@ impl Renderer {
                 incomplete,
                 layer_times: layer_times(&graph, &executed.node_times),
                 layer_gpu_times: self.gpu_times.clone(),
+                content_key: root.filter(|_| !incomplete),
             },
             output,
         ))
@@ -986,6 +1113,7 @@ impl Renderer {
                 &mut self.mask_buffers,
                 &graph,
                 format,
+                None,
                 None,
                 &mut self.shadow_maps,
                 crate::exec::Timing {

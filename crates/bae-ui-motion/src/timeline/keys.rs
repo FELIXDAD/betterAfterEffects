@@ -256,6 +256,19 @@ impl TimelinePanel {
                     let keys = clicked_set(&selected_keys, &kr);
                     let edits = click_conversion(k, &keys, mods.alt);
                     cx.invoke_with("key.edit", json!({ "edits": edits }));
+                } else if mods.alt && !mods.shift {
+                    // AE: Alt/Option-click two keyframes: the Info panel shows
+                    // the duration between them; the selection stays.
+                    if let Some(prev) = self.alt_clicked_key.replace(ct)
+                        && prev != ct
+                    {
+                        let mut s = session.lock();
+                        let d = common::duration_code(info, Time((ct.0 - prev.0).abs()));
+                        s.info.note = Some((
+                            s.selected_layers.clone(),
+                            format!("{}\n{d}", tr("Duration between keyframes:")),
+                        ));
+                    }
                 } else {
                     let mut s = session.lock();
                     if mods.shift {
