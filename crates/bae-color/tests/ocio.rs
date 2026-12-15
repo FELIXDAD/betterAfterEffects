@@ -2,6 +2,9 @@
 //! (tools/gen_ocio_vectors.py): the ACES configs shipped with OCIO and a
 //! hand-written config that uses every supported transform and LUT format.
 
+#[path = "../tools/ae_ocio.rs"]
+mod ae_ocio;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -142,20 +145,22 @@ fn aces_cg_config_v13_matches_ocio() {
 }
 
 /// The configs After Effects 2026 ships (its OCIO engine uses exactly these),
-/// read in place from the AE bundle; skipped when AE is not installed.
+/// read in place from the AE installation; skipped when AE is not installed.
 fn ae_config(key: &str) -> Option<Report> {
     let text = std::fs::read_to_string(data_dir().join("vectors.json")).unwrap();
     let data: Value = serde_json::from_str(&text).unwrap();
-    let rel = data["ae_configs"][key].as_str()?;
-    let path = PathBuf::from(AE_OCIO).join(rel);
-    if !path.exists() || data["configs"][key].is_null() {
-        eprintln!("skipping {key}: After Effects 2026 not installed");
+    let rel = data["ae_configs"][key].as_str().expect("AE config path");
+    let path = ae_ocio::directory().join(rel);
+    if !path.try_exists().unwrap() {
+        eprintln!("skipping {key}: missing {}", path.display());
         return None;
     }
+    assert!(
+        !data["configs"][key].is_null(),
+        "no reference vectors for {key}"
+    );
     Some(run_at(key, &path, 1e-4))
 }
-
-const AE_OCIO: &str = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/Resources/OpenColorIO-Configs";
 
 #[test]
 fn after_effects_aces13_configs_match_ocio() {
