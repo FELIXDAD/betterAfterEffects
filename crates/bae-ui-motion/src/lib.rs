@@ -43,6 +43,7 @@ mod expr_menu;
 mod flowchart;
 pub mod footage_panel;
 mod footage_status;
+mod frame_cost;
 mod gpu_preview;
 mod graph;
 mod i18n;
@@ -92,6 +93,7 @@ use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind}
 pub use ae_panels::character::installed_fonts_changed;
 pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
+pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
 pub use project::ProjectPanel;

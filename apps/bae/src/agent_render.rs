@@ -50,6 +50,7 @@ struct Cached {
     sources: u64,
     renderer: Renderer,
     evaluator: AnimEvaluator,
+    revision: u64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -120,9 +121,22 @@ impl GpuFrames {
         }
     }
 
+    fn evaluator(&self) -> AnimEvaluator {
+        let evaluator = AnimEvaluator::new(None);
+        match &self.assets {
+            Some(assets) => evaluator.with_assets(assets.clone()),
+            None => evaluator,
+        }
+    }
+
     /// The renderer for `gpu`, made again after a device change or when layer
     /// sources were added.
-    fn cached<'a>(&self, slot: &'a mut Option<Cached>, gpu: Arc<GpuContext>) -> &'a mut Cached {
+    fn cached<'a>(
+        &self,
+        slot: &'a mut Option<Cached>,
+        gpu: Arc<GpuContext>,
+        revision: u64,
+    ) -> &'a mut Cached {
         let sources = self.sources.generation();
         if slot
             .as_ref()
@@ -144,18 +158,22 @@ impl GpuFrames {
             if let Some(media) = &self.media {
                 renderer.set_media_library(media.clone());
             }
-            let evaluator = match &self.assets {
-                Some(assets) => AnimEvaluator::new(None).with_assets(assets.clone()),
-                None => AnimEvaluator::new(None),
-            };
             *slot = Some(Cached {
                 gpu,
                 sources,
                 renderer,
-                evaluator,
+                evaluator: self.evaluator(),
+                revision,
             });
         }
-        slot.as_mut().expect("made above")
+        let cached = slot.as_mut().expect("made above");
+        // MCP snapshots have no shared event stream. Compiled comps are
+        // reusable only within one snapshot (e.g. a contact sheet).
+        if cached.revision != revision {
+            cached.evaluator = self.evaluator();
+            cached.revision = revision;
+        }
+        cached
     }
 
     fn draw(
@@ -173,7 +191,7 @@ impl GpuFrames {
             renderer,
             evaluator,
             ..
-        } = self.cached(&mut slot, gpu);
+        } = self.cached(&mut slot, gpu, stage.revision());
         renderer.sync_effects(&self.effects);
         evaluator.set_nested_switches(
             self.prefs
@@ -334,5 +352,23 @@ mod tests {
         // Outside it the comp background shows, opaque.
         assert_eq!(image.pixel(0, 0)[3], 255);
         assert!(image.pixel(0, 0)[0] < 100);
+
+        // The next MCP snapshot may reuse all paths with different content.
+        let mut scene = bae_render::fixture::SceneBuilder::new();
+        let comp = scene
+            .comp(
+                "warm",
+                16,
+                16,
+                FrameRate::new(30, 1),
+                Time::from_seconds(1.0),
+            )
+            .unwrap();
+        assert_eq!(comp, req.comp);
+        scene
+            .solid_layer(&comp, "solid", [0.0, 0.0, 1.0, 1.0], [8, 8], [4.0, 4.0])
+            .unwrap();
+        let updated = frames.render(&scene.into_stage(), &req).unwrap();
+        assert_eq!(updated.pixel(4, 4), [0, 0, 255, 255]);
     }
 }

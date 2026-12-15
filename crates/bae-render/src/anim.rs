@@ -744,7 +744,13 @@ impl AnimEvaluator {
         if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
             timing.start_time = timing.comp_time(start);
         }
-        let count = (duration * f64::from(RATE)).round().max(1.0) as usize;
+        // AE's waveform reads the whole samples within the duration.
+        let count = if spectrum {
+            (duration * f64::from(RATE)).round()
+        } else {
+            (duration * f64::from(RATE)).floor()
+        }
+        .max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
             match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
                 Ok(Some(source)) => {

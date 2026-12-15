@@ -179,6 +179,30 @@ impl SurfaceColorInfo {
     }
 }
 
+/// The format and color space for `color`: the display's best extended
+/// range in HDR when it has one, else `sdr`.
+fn output_of(
+    color: SurfaceColorPreference,
+    info: &SurfaceColorInfo,
+    sdr: wgpu::TextureFormat,
+) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace) {
+    match (color, info.best_hdr) {
+        (SurfaceColorPreference::Hdr, Some(best)) => best,
+        _ => (sdr, wgpu::SurfaceColorSpace::Auto),
+    }
+}
+
+/// The other sRGB variant of `format`, as a view format.
+fn view_formats_of(format: wgpu::TextureFormat) -> Vec<wgpu::TextureFormat> {
+    if format.is_srgb() {
+        vec![format.remove_srgb_suffix()]
+    } else if format.add_srgb_suffix() != format {
+        vec![format.add_srgb_suffix()]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Picks the SDR swapchain format: 8-bit non-sRGB, BGRA preferred (native on
 /// both Metal and D3D12), else whatever the surface prefers.
 pub fn pick_sdr_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
@@ -197,6 +221,9 @@ pub struct WindowSurface {
     config: wgpu::SurfaceConfiguration,
     options: SurfaceOptions,
     color: SurfaceColorInfo,
+    /// The SDR format of this surface (what [`SurfaceColorPreference::Sdr`]
+    /// configures).
+    sdr_format: wgpu::TextureFormat,
     /// `false` while the window has zero area (minimized).
     configured: bool,
     /// The last configure failed (see [`WindowSurface::reconfigure`]).
@@ -233,21 +260,9 @@ impl WindowSurface {
             ));
         }
         let color = SurfaceColorInfo::query(&surface, ctx.adapter());
-        let (format, color_space) = match (options.color, color.best_hdr) {
-            (SurfaceColorPreference::Hdr, Some(best)) => best,
-            _ => (
-                pick_sdr_format(&caps.formats)
-                    .ok_or_else(|| GpuError::SurfaceUnsupported(ctx.adapter_info().name.clone()))?,
-                wgpu::SurfaceColorSpace::Auto,
-            ),
-        };
-        let view_formats = if format.is_srgb() {
-            vec![format.remove_srgb_suffix()]
-        } else if format.add_srgb_suffix() != format {
-            vec![format.add_srgb_suffix()]
-        } else {
-            Vec::new()
-        };
+        let sdr_format = pick_sdr_format(&caps.formats)
+            .ok_or_else(|| GpuError::SurfaceUnsupported(ctx.adapter_info().name.clone()))?;
+        let (format, color_space) = output_of(options.color, &color, sdr_format);
         let alpha_mode = [
             wgpu::CompositeAlphaMode::Opaque,
             wgpu::CompositeAlphaMode::Auto,
@@ -264,7 +279,7 @@ impl WindowSurface {
             present_mode: options.present_mode.pick(&caps.present_modes),
             desired_maximum_frame_latency: options.frame_latency.clamp(1, 3),
             alpha_mode,
-            view_formats,
+            view_formats: view_formats_of(format),
         };
         let mut this = Self {
             ctx: ctx.clone(),
@@ -272,6 +287,7 @@ impl WindowSurface {
             config,
             options,
             color,
+            sdr_format,
             configured: false,
             unconfigured: false,
             live_resize: false,
@@ -299,6 +315,31 @@ impl WindowSurface {
     /// Swapchain format (render targets drawing into the frame must use it).
     pub fn format(&self) -> wgpu::TextureFormat {
         self.config.format
+    }
+
+    /// The format SDR output uses on this surface (the UI's, also while the
+    /// surface is in HDR).
+    pub fn sdr_format(&self) -> wgpu::TextureFormat {
+        self.sdr_format
+    }
+
+    /// The configured color space: extended (EDR / scRGB) in HDR.
+    pub fn color_space(&self) -> wgpu::SurfaceColorSpace {
+        self.config.color_space
+    }
+
+    /// Switches between SDR and the display's extended range (Preferences ▸
+    /// Video ▸ Enable HDR Previews); stays SDR where the display has none.
+    pub fn set_color(&mut self, color: SurfaceColorPreference) {
+        if self.options.color == color {
+            return;
+        }
+        self.options.color = color;
+        let (format, color_space) = output_of(color, &self.color, self.sdr_format);
+        self.config.format = format;
+        self.config.color_space = color_space;
+        self.config.view_formats = view_formats_of(format);
+        self.reconfigure();
     }
 
     /// Size in physical pixels.

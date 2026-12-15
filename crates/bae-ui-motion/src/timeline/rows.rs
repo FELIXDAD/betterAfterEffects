@@ -893,6 +893,49 @@ impl TimelinePanel {
                     s.selected_layers = vec![layer.clone()];
                     s.sync_effects_from_groups();
                 }
+                // Right-click: AE selects the row; a mask gets the
+                // composition menu (Rename renames the mask), shape contents
+                // Layer ▸ Mask and Shape Path (AE 26.2).
+                let item = crate::session::group_prim(id).filter(|p| stage.has_prim(p));
+                let is = |t: &bae_model::PrimType| {
+                    item.as_ref()
+                        .and_then(|p| stage.prim(p))
+                        .is_some_and(|v| v.is_a(t))
+                };
+                let mask = is(&bae_model::PrimType::MASK);
+                let shape_item = item.as_ref().is_some_and(|p| {
+                    p.as_str()
+                        .starts_with(&format!("{layer}/{}/", query::CONTENTS))
+                });
+                if name.secondary_clicked() && (mask || shape_item) && !selected {
+                    let mut s = session.lock();
+                    s.selected_groups = vec![id.clone()];
+                    s.selected_layers = vec![layer.clone()];
+                    s.selected_props.clear();
+                    s.selected_keys.clear();
+                }
+                if query::locked_layer_of(stage, layer).is_none() && !mask_locked {
+                    if mask {
+                        let mut chosen = None;
+                        crate::common::context_menu(&name, &mut |ui| {
+                            chosen = crate::context_menu::show(
+                                ui,
+                                cx,
+                                crate::context_menu::TIMELINE_BLANK,
+                            );
+                        });
+                        if chosen == Some("Rename")
+                            && let Some(p) = &item
+                        {
+                            self.rename_group =
+                                Some((id.clone(), query::display_name_of(stage, p)));
+                        }
+                    } else if shape_item {
+                        crate::common::context_menu(&name, &mut |ui| {
+                            menus::shape_content_menu(ui, cx);
+                        });
+                    }
+                }
                 if self.rename_group.as_ref().is_some_and(|(g, _)| g == id) {
                     let field = Rect::from_min_max(
                         pos2(x + 12.0, rect.top() + 1.0),
@@ -1726,12 +1769,7 @@ impl TimelinePanel {
         if r.lost_focus() || keypad {
             self.expr_edit = None;
             self.expr_caret = None;
-            if buf != expr.source {
-                cx.invoke_with(
-                    "attr.set_expression",
-                    json!({"path": path, "attr": attr, "source": buf, "enabled": expr.enabled}),
-                );
-            }
+            crate::expr_menu::finish_edit(ui, cx, path, attr, &expr, buf);
         }
     }
 

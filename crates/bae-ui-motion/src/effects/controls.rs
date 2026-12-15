@@ -996,6 +996,43 @@ fn param_row(
             return;
         }
     }
+    // Hue/Saturation's Channel Control and Levels' Channel show the chosen
+    // range's or channel's values (AE keeps every one's in the effect data).
+    if let Some((selector, data_id, shown_ids)) = bae_effects::stored_channels(&def.match_name)
+        && param.id == selector
+        && let Edit::Commit(Value::Int(to)) = &edit
+    {
+        let mut get = |id: u32| {
+            common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        };
+        let from = get(selector).and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let data = match get(data_id) {
+            Some(Value::Bytes(b)) => Some(b),
+            _ => None,
+        };
+        let shown: Vec<f64> = shown_ids
+            .clone()
+            .map(|id| get(id).and_then(|v| v.as_f64()).unwrap_or(0.0))
+            .collect();
+        if let Some((bytes, values)) = bae_effects::switch_stored_channel(
+            &def.match_name,
+            data.as_deref(),
+            from.max(1.0) as usize,
+            &shown,
+            (*to).max(1) as usize,
+        ) {
+            let time = query::to_key_time(stage, effect, now);
+            let mut edits = vec![(selector, Value::Int(*to)), (data_id, Value::Bytes(bytes))];
+            edits.extend(shown_ids.zip(values.into_iter().map(Value::Float)));
+            let edits: Vec<_> = edits
+                .into_iter()
+                .map(|(id, value)| json!({"path": effect, "attr": param_attr(id), "time": time, "value": value}))
+                .collect();
+            cx.invoke_with("attr.set_many", json!({"edits": edits}));
+            return;
+        }
+    }
     common::apply_edit(cx, session, effect, &attr, now, edit);
 }
 
