@@ -874,15 +874,18 @@ fn shape_paragraph(
             StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(AUTO_LEADING as f32)),
             range.clone(),
         );
-        let features = match (
-            individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures,
-            style.small_caps,
-        ) {
-            (true, true) => Some(r#""liga" 0, "clig" 0, "dlig" 0, "smcp" 1"#),
-            (true, false) => Some(r#""liga" 0, "clig" 0, "dlig" 0"#),
-            (false, true) => Some(r#""smcp" 1"#),
-            _ => None,
-        };
+        let mut tags: Vec<&str> = Vec::new();
+        if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
+            tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
+        }
+        if style.small_caps {
+            tags.push(r#""smcp" 1"#);
+        }
+        // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
+        if style.auto_kern == bae_model::AutoKern::None {
+            tags.push(r#""kern" 0"#);
+        }
+        let features = (!tags.is_empty()).then(|| tags.join(", "));
         if out.vertical() {
             // Apply vertical substitutions only to upright spans. A combined
             // cell still shapes with the normal horizontal font features.
@@ -896,17 +899,17 @@ fn shape_paragraph(
                 let end = spans.peek().map_or(range.len(), |(i, _)| *i);
                 let span = range.start + start..range.start + end;
                 if upright {
-                    let tags = match features {
+                    let tags = match &features {
                         Some(f) => format!(r#"{f}, "vert" 1, "vrt2" 1"#),
                         None => r#""vert" 1, "vrt2" 1"#.into(),
                     };
                     builder.push(StyleProperty::FontFeatures(tags.as_str().into()), span);
-                } else if let Some(f) = features {
-                    builder.push(StyleProperty::FontFeatures(f.into()), span);
+                } else if let Some(f) = &features {
+                    builder.push(StyleProperty::FontFeatures(f.as_str().into()), span);
                 }
             }
-        } else if let Some(f) = features {
-            builder.push(StyleProperty::FontFeatures(f.into()), range);
+        } else if let Some(f) = &features {
+            builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
         }
     }
     // Variable font axes animated per character (Animate Text > Variable

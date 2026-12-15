@@ -86,6 +86,8 @@ struct Shared {
     /// Project versions restored and updated (tests count them).
     restored: AtomicU64,
     updated: AtomicU64,
+    /// Each shown frame's render time, GPU included.
+    cost: crate::frame_cost::FrameCost,
 }
 
 pub(crate) struct LivePreview {
@@ -151,6 +153,11 @@ impl LivePreview {
             self.shared.restored.load(Ordering::Relaxed),
             self.shared.updated.load(Ordering::Relaxed),
         )
+    }
+
+    /// The render times of its frames.
+    pub(crate) fn cost(&self) -> &crate::frame_cost::FrameCost {
+        &self.shared.cost
     }
 
     /// The newest frame finished since the last call.
@@ -224,6 +231,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         if engine.anim.audio_preparation_pending() {
             continue;
         }
+        let started = std::time::Instant::now();
         let rendered = engine.render(
             &stage,
             &rc,
@@ -260,6 +268,9 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         // comp shows fewer values, it does not fall behind the pointer.
         if engine.renderer.wait_idle().is_err() {
             continue;
+        }
+        if frame.source.is_some() {
+            shared.cost.record(job.resolution, started.elapsed());
         }
         shared.state.lock().unwrap().done = Some(frame);
         bae_gpu::warm_up::request_redraw();

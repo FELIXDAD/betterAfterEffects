@@ -556,3 +556,31 @@ fn paint_menu_turns_fills_off_or_into_gradients() {
         .is_err()
     );
 }
+
+/// AE: Alt-dragging a shape group's box duplicates it; the copy (next to the
+/// original) takes the drag's values, the original stays; one undo step.
+#[test]
+fn duplicating_content_can_give_the_copies_new_values() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let group = p(out["group"].as_str().unwrap());
+    let before = fx.value(&group, "transform:position");
+    let out = fx.run(
+        "content.duplicate",
+        json!({"prims": [group], "edits": [
+            {"path": group, "attr": "transform:position", "time": 0, "value": {"type": "vec2", "value": [30.0, 40.0]}}
+        ]}),
+    );
+    let copy = p(out["prims"][0].as_str().unwrap());
+    assert_eq!(fx.value(&group, "transform:position"), before);
+    assert_eq!(
+        fx.value(&copy, "transform:position"),
+        Some(Value::Vec2([30.0, 40.0]))
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(!fx.stage.has_prim(&copy));
+}

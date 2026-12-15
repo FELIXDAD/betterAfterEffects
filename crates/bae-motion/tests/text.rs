@@ -262,3 +262,43 @@ fn new_text_takes_the_panel_settings_and_reset_character_keeps_paragraphs() {
     assert_eq!(doc.paragraph.justification, "right");
     assert_eq!(doc.text, "12");
 }
+
+/// AE's Convert to Point Text / Convert to Paragraph Text: one step each;
+/// to point text the box goes, the replacements apply and the Anchor Point
+/// moves; to paragraph text the box comes back, nothing else changes.
+#[test]
+fn converting_between_point_and_paragraph_text() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "text.create",
+        json!({"comp": comp, "text": "aa bb cc", "position": [100.0, 100.0], "box_size": [200.0, 100.0]}),
+    );
+    let layer = p(&out["path"]);
+    fx.run(
+        "text.convert_kind",
+        json!({"layer": layer, "anchor_point": [100.0, 40.0, 0.0],
+               "edits": [{"range": {"start": 5, "end": 8}, "text": "\r"}, {"range": {"start": 2, "end": 3}, "text": "\r"}]}),
+    );
+    let d = fx.doc(&layer);
+    assert_eq!(d.text, "aa\rbb\r");
+    assert_eq!((d.box_position, d.box_size), (None, None));
+    assert_eq!(
+        fx.v3(&layer, "transform:anchor_point"),
+        Some(Value::Vec3([100.0, 40.0, 0.0]))
+    );
+    fx.run(
+        "text.convert_kind",
+        json!({"layer": layer, "text_box": [[0.0, -50.0], [120.0, 140.0]]}),
+    );
+    let d = fx.doc(&layer);
+    assert_eq!(d.text, "aa\rbb\r");
+    assert_eq!(
+        (d.box_position, d.box_size),
+        (Some([0.0, -50.0]), Some([120.0, 140.0]))
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(fx.doc(&layer).text, "aa bb cc");
+    assert_eq!(fx.doc(&layer).box_size, Some([200.0, 100.0]));
+}
