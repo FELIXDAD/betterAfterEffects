@@ -657,8 +657,8 @@ fn write_doc(rows: &[(Case, String, String, String, String)]) {
 }
 
 /// Every case the Rust path compiles gives what JavaScript gives (values and
-/// errors) on a number and a vector property: the compiled path never
-/// changes a result, including where AE's engines differ.
+/// errors) on a number, a vector and the Source Text property: the compiled
+/// path never changes a result, including where AE's engines differ.
 #[test]
 fn compiled_expressions_match_javascript() {
     bae_anim::set_effect_params(std::sync::Arc::new(BlurParams));
@@ -679,6 +679,7 @@ fn compiled_expressions_match_javascript() {
                 for (attr, v) in [
                     ("transform:rotation", Value::Float(10.0)),
                     ("transform:position", Value::Vec3([100.0, 200.0, 0.0])),
+                    ("text:source", probe_doc()),
                 ] {
                     B(tx).spec(
                         PROBE,
@@ -705,18 +706,23 @@ fn compiled_expressions_match_javascript() {
             let mut errors: Vec<String> = comp
                 .errors
                 .iter()
-                .filter(|e| e.prim.as_str() == PROBE && e.attr.starts_with("transform:"))
+                .filter(|e| {
+                    e.prim.as_str() == PROBE
+                        && (e.attr.starts_with("transform:") || e.attr == "text:source")
+                })
                 .map(|e| format!("{}: {}", e.attr, e.message))
                 .collect();
             errors.sort();
             let t = &probe.transform;
-            (t.rotation.z, t.position.to_array(), errors)
+            let text = probe.text.as_ref().map(|d| d.text.clone());
+            (t.rotation.z, t.position.to_array(), errors, text)
         };
         let (js, fast) = (run(false), run(true));
         let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || a == b;
         let same = close(js.0, fast.0)
             && js.1.iter().zip(fast.1).all(|(a, b)| close(*a, b))
-            && js.2 == fast.2;
+            && js.2 == fast.2
+            && js.3 == fast.3;
         if !same {
             diffs.push(format!(
                 "{} ({}): js {js:?} | compiled {fast:?}",

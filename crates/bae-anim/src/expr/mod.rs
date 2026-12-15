@@ -485,6 +485,11 @@ pub(crate) fn evaluate_selector(
     if SCOPE.with(|s| s.borrow().is_none()) {
         return None;
     }
+    if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled())
+        && let Some(v) = eval_fast_selector(f, cx, e, index, total, selector_value)
+    {
+        return Some(v);
+    }
     let func = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
@@ -532,6 +537,40 @@ pub(crate) fn evaluate_selector(
             None
         }
     }
+}
+
+/// [`evaluate_selector`] through the fast path: no stack entry, as the JS
+/// path; `random` seeded per text unit.
+fn eval_fast_selector(
+    f: &fast::Fast,
+    cx: &Cx<'_, '_>,
+    e: &ExprProp,
+    index: usize,
+    total: usize,
+    selector_value: [f64; 3],
+) -> Option<[f64; 3]> {
+    let comp = scope_comp(cx.comp)?;
+    let layer = comp.layers.get(cx.layer)?;
+    let env = FastEnv {
+        cx,
+        e,
+        layer,
+        tick: comp.frame_rate.frame_duration().as_seconds() / 1024.0,
+        flat: false,
+        seed: e.seed,
+        selector: Some(((index + 1) as f64, total as f64, selector_value)),
+        rng: fast::hash(e.seed, index as u32),
+    };
+    let c = match f.eval(&env)?.0 {
+        fast::Out::Nums(c) => c,
+        fast::Out::Bool(b) => smallvec::smallvec![f64::from(u8::from(b))],
+        fast::Out::Str(_) => return None,
+    };
+    if c.is_empty() || c.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
+    Some([at(0), at(1), at(2)])
 }
 
 /// `v` clamped to the property's range (Opacity), as after interpolation.
@@ -582,6 +621,10 @@ struct FastEnv<'a, 'b, 'js> {
     /// A 2D layer's Position, Anchor Point or Scale: two components in JS.
     flat: bool,
     seed: u32,
+    /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
+    selector: Option<(f64, f64, [f64; 3])>,
+    /// What `random` is seeded from.
+    rng: u32,
 }
 
 impl FastEnv<'_, '_, '_> {
@@ -788,6 +831,38 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         self.e.base.curve().is_some()
     }
 
+    fn pre_text(&self, t: f64) -> Option<String> {
+        let ct = Time::from_seconds(self.grid(t));
+        self.note(Some(ct));
+        let cx = Cx {
+            ct,
+            lt: self.layer.timing.layer_time(ct),
+            ..*self.cx
+        };
+        match self.e.base.sample(&cx) {
+            Value::TextDocument(doc) => Some(doc.text),
+            _ => None,
+        }
+    }
+
+    fn text(&self, p: &fast::PropRef, t: f64) -> Option<(String, bool)> {
+        let comp = scope_comp(p.comp)?;
+        comp.layers.get(p.layer)?;
+        let (prim, attr) = (p.prim_str(), p.attr.as_str());
+        match read_prop_settled(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)? {
+            (Value::TextDocument(doc), settled) => Some((doc.text, settled)),
+            _ => None,
+        }
+    }
+
+    fn selector(&self) -> Option<(f64, f64, [f64; 3])> {
+        self.selector
+    }
+
+    fn rng_seed(&self) -> u32 {
+        self.rng
+    }
+
     fn prop(&self, p: &fast::PropRef, t: f64) -> Option<(fast::Nums, bool)> {
         let comp = scope_comp(p.comp)?;
         let layer = comp.layers.get(p.layer)?;
@@ -823,8 +898,42 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
             && e.prim == layer.path
             && matches!(&*e.attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE),
         seed: e.seed,
+        selector: None,
+        rng: e.seed,
     };
-    let (comps, steady) = f.eval(&env)?;
+    let (out, steady) = f.eval(&env)?;
+    // A result on text, a string elsewhere: as `to_value` takes them.
+    let comps = match (out, pre) {
+        (fast::Out::Str(s), Value::TextDocument(doc)) => {
+            let mut doc = doc.clone();
+            doc.set_text(&s);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Str(s), Value::String(_)) => {
+            return Some((Value::String(s.to_string()), steady));
+        }
+        (fast::Out::Str(s), Value::Float(_)) => {
+            let x = s.trim().parse::<f64>().ok()?;
+            return Some((Value::Float(x), steady));
+        }
+        (fast::Out::Str(_), _) => return None,
+        (out, Value::TextDocument(doc)) => {
+            let text = match out {
+                fast::Out::Bool(b) => b.to_string(),
+                fast::Out::Nums(n) => n
+                    .iter()
+                    .map(|x| fast::number_to_string(*x))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                fast::Out::Str(s) => s.to_string(),
+            };
+            let mut doc = doc.clone();
+            doc.set_text(&text);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Bool(b), _) => smallvec::smallvec![f64::from(u8::from(b))],
+        (fast::Out::Nums(n), _) => n,
+    };
     // Errors (non-finite results) are reported by the JS path.
     if comps.iter().any(|v| !v.is_finite()) {
         return None;
@@ -1830,11 +1939,7 @@ fn text_style<'js>(
 
 fn js_display(v: &rquickjs::Value<'_>) -> String {
     if let Some(n) = v.as_number() {
-        let mut s = format!("{n}");
-        if s.ends_with(".0") {
-            s.truncate(s.len() - 2);
-        }
-        return s;
+        return fast::number_to_string(n);
     }
     if let Some(b) = v.as_bool() {
         return b.to_string();

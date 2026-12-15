@@ -17,7 +17,12 @@
 //! - `Math.*`, `linear` / `ease` / `easeIn` / `easeOut`, `clamp`, `length`,
 //!   `add` / `sub` / `mul` / `div`, `degreesToRadians` / `radiansToDegrees`,
 //!   `random` / `gaussRandom` / `seedRandom`, and `wiggle` and the
-//!   `loopIn` / `loopOut` family on the property itself.
+//!   `loopIn` / `loopOut` family on the property itself;
+//! - text: strings and concatenation, numbers as JavaScript writes them,
+//!   `toFixed`, `toString`, `String(…)`, `length` and the common string
+//!   methods (UTF-16 indices), `text.sourceText` of any layer, results on
+//!   Source Text; in Expression Selectors `textIndex`, `textTotal` and
+//!   `selectorValue`.
 //!
 //! Only syntax both of AE's expression engines read (ES3: no `let`, arrow
 //! functions, templates …) compiles, so a legacy ExtendScript project gets
@@ -70,6 +75,10 @@ enum Expr {
     ThisLayer,
     ThisComp,
     ThisProperty,
+    /// An Expression Selector's `textIndex`, `textTotal`, `selectorValue`.
+    TextIndex,
+    TextTotal,
+    SelectorValue,
     Arr(Vec<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
@@ -129,6 +138,8 @@ enum Fun {
     GaussRandom,
     SeedRandom,
     Noise,
+    /// `String(x)`.
+    Str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -174,6 +185,11 @@ enum Member {
     /// A keyframe's time.
     Time,
     PixelAspect,
+    /// A layer's `text` group, its `sourceText`.
+    Text,
+    SourceText,
+    /// A string's or array's `length`.
+    Length,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,6 +203,36 @@ enum Method {
     /// The space conversion `__h.xform` numbers (0 toComp … 8
     /// fromCompToSurface).
     Xform(u8),
+    /// A number's or string's method.
+    Str(StrFn),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StrFn {
+    ToFixed,
+    ToString,
+    CharAt,
+    Substr,
+    Substring,
+    Slice,
+    IndexOf,
+    ToUpperCase,
+    ToLowerCase,
+}
+
+fn str_fn(name: &str) -> Option<StrFn> {
+    Some(match name {
+        "toFixed" => StrFn::ToFixed,
+        "toString" => StrFn::ToString,
+        "charAt" => StrFn::CharAt,
+        "substr" => StrFn::Substr,
+        "substring" => StrFn::Substring,
+        "slice" => StrFn::Slice,
+        "indexOf" => StrFn::IndexOf,
+        "toUpperCase" => StrFn::ToUpperCase,
+        "toLowerCase" => StrFn::ToLowerCase,
+        _ => return None,
+    })
 }
 
 /// The space conversions by name and `__h.xform`'s number.
@@ -404,6 +450,15 @@ pub(crate) enum V {
     Shape(usize, usize, Arc<ShapeItem>),
     /// A shape group's transform (its group's path).
     ShapeTransform(usize, usize, PrimPath),
+    /// A layer's `text` group.
+    TextGroup(usize, usize),
+}
+
+/// An expression's result as JavaScript ends it (`__val` of the wrapper).
+pub(crate) enum Out {
+    Nums(Nums),
+    Bool(bool),
+    Str(Arc<str>),
 }
 
 /// What an expression reads, exactly as the JS host functions give it.
@@ -435,6 +490,18 @@ pub(crate) trait Env {
     fn prop(&self, p: &PropRef, t: f64) -> Option<(Nums, bool)>;
     /// The expression's own property has keyframes.
     fn own_animated(&self) -> bool;
+    /// The own property's text before its expression at `t`, when it is
+    /// Source Text.
+    fn pre_text(&self, t: f64) -> Option<String>;
+    /// A Source Text property's text (after its expression) at `t`, and
+    /// whether it is the same at every time.
+    fn text(&self, p: &PropRef, t: f64) -> Option<(String, bool)>;
+    /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
+    fn selector(&self) -> Option<(f64, f64, [f64; 3])>;
+    /// The seed `random` starts from (a selector's is per text unit).
+    fn rng_seed(&self) -> u32 {
+        self.seed()
+    }
     /// A property's random seed (`wiggle` of another property).
     fn seed_of(&self, p: &PropRef) -> u32;
     /// An item of the layer's Contents (`parent` empty) or of a group's.
@@ -486,14 +553,14 @@ impl Fast {
     /// The result's components, and whether it is the same at every time
     /// (it read nothing changing with time); `None` when JS has to evaluate
     /// it.
-    pub(crate) fn eval(&self, env: &dyn Env) -> Option<(Nums, bool)> {
+    pub(crate) fn eval(&self, env: &dyn Env) -> Option<(Out, bool)> {
         let mut run = Run {
             env,
             locals: smallvec![V::Undef; self.slots],
             completion: V::Undef,
             steady: std::cell::Cell::new(true),
             rng: Rng {
-                base: env.seed(),
+                base: env.rng_seed(),
                 ..Rng::default()
             },
         };
@@ -501,9 +568,10 @@ impl Fast {
         // `__val(r)` of the wrapper, then the JS result's numbers.
         let result = std::mem::replace(&mut run.completion, V::Undef);
         let out = match run.val(result)? {
-            V::N(n) => smallvec![n],
-            V::B(b) => smallvec![f64::from(u8::from(b))],
-            V::A(a) => a,
+            V::N(n) => Out::Nums(smallvec![n]),
+            V::B(b) => Out::Bool(b),
+            V::A(a) => Out::Nums(a),
+            V::S(s) => Out::Str(s),
             _ => return None,
         };
         Some((out, run.steady.get()))
@@ -515,7 +583,17 @@ impl Fast {
 fn reserved(name: &str) -> bool {
     matches!(
         name,
-        "time" | "value" | "thisLayer" | "thisComp" | "thisProperty" | "Math" | "true" | "false"
+        "time"
+            | "value"
+            | "thisLayer"
+            | "thisComp"
+            | "thisProperty"
+            | "Math"
+            | "true"
+            | "false"
+            | "textIndex"
+            | "textTotal"
+            | "selectorValue"
     ) || function(name).is_some()
         || super::is_ae_name(name)
 }
@@ -1225,7 +1303,10 @@ impl Resolver {
                             "key" => Method::Key,
                             "content" => Method::Content,
                             "wiggle" => Method::Wiggle,
-                            n => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
+                            n => match str_fn(n) {
+                                Some(f) => Method::Str(f),
+                                None => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
+                            },
                         };
                         self.reads_others = true;
                         Expr::Method(self.boxed(*obj)?, method, args)
@@ -1247,6 +1328,13 @@ impl Resolver {
             "time" => Expr::Time,
             "value" => Expr::Value,
             "thisProperty" => Expr::ThisProperty,
+            "textIndex" => Expr::TextIndex,
+            "textTotal" => Expr::TextTotal,
+            "selectorValue" => Expr::SelectorValue,
+            "text" => {
+                self.reads_others = true;
+                Expr::Member(Box::new(Expr::ThisLayer), Member::Text)
+            }
             "thisLayer" => {
                 self.reads_others = true;
                 Expr::ThisLayer
@@ -1287,6 +1375,9 @@ fn member(name: &str) -> Option<Member> {
         "numKeys" => Member::NumKeys,
         "time" => Member::Time,
         "pixelAspect" => Member::PixelAspect,
+        "text" => Member::Text,
+        "sourceText" => Member::SourceText,
+        "length" => Member::Length,
         _ => Member::Named(named(name)?),
     })
 }
@@ -1314,6 +1405,7 @@ fn function(name: &str) -> Option<Fun> {
         "gaussRandom" => Fun::GaussRandom,
         "seedRandom" => Fun::SeedRandom,
         "noise" => Fun::Noise,
+        "String" => Fun::Str,
         _ => return None,
     })
 }
@@ -1440,6 +1532,13 @@ impl Run<'_> {
 
     /// A property's value at `t`, noting whether it changes with time.
     fn read(&self, p: &PropRef, t: f64) -> Option<V> {
+        if p.attr.as_str() == "text:source" {
+            let (s, steady) = self.env.text(p, t)?;
+            if !steady {
+                self.unsteady();
+            }
+            return Some(V::S(Arc::from(s)));
+        }
         let (v, steady) = self.env.prop(p, t)?;
         if !steady {
             self.unsteady();
@@ -1452,7 +1551,10 @@ impl Run<'_> {
         if self.env.own_animated() {
             self.unsteady();
         }
-        unwrap(self.env.pre(t))
+        match self.env.pre_text(t) {
+            Some(s) => V::S(Arc::from(s)),
+            None => unwrap(self.env.pre(t)),
+        }
     }
 
     /// `__uniform`: the next LCG state over `u32::MAX`.
@@ -1593,6 +1695,9 @@ impl Run<'_> {
             }
             Expr::ThisComp => V::Comp(env.here().0),
             Expr::ThisProperty => V::Own,
+            Expr::TextIndex => V::N(env.selector()?.0),
+            Expr::TextTotal => V::N(env.selector()?.1),
+            Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
             Expr::Arr(items) => V::A(self.nums(items)?),
             Expr::Neg(a) => {
                 let v = self.eval(a)?;
@@ -1605,6 +1710,18 @@ impl Run<'_> {
             Expr::Not(a) => V::B(!truthy(&self.eval(a)?)),
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.eval(a)?, self.eval(b)?);
+                let (a, b) = (self.val(a)?, self.val(b)?);
+                // `$bm_sum` of a string: concatenation.
+                if matches!(a, V::S(_)) || matches!(b, V::S(_)) {
+                    if *op != Op::Add {
+                        return None;
+                    }
+                    return Some(V::S(Arc::from(format!(
+                        "{}{}",
+                        js_string(&a)?,
+                        js_string(&b)?
+                    ))));
+                }
                 bin(*op, self.operand(a)?, self.operand(b)?)?
             }
             Expr::Cmp(op, a, b) => {
@@ -1713,6 +1830,21 @@ impl Run<'_> {
                             _ => return None,
                         }
                     }
+                    (Method::Str(f), obj) => {
+                        // A property's own methods: `toString` (its value's),
+                        // and Source Text's string methods; numbers' methods
+                        // are not a property's.
+                        let text = matches!(&obj, V::Prop(p) if p.attr.as_str() == "text:source");
+                        let obj = match obj {
+                            V::Prop(_) | V::Own if *f != StrFn::ToString && !text => return None,
+                            v => self.val(v)?,
+                        };
+                        let args = args
+                            .iter()
+                            .map(|a| self.eval(a))
+                            .collect::<Option<Vec<V>>>()?;
+                        string_method(*f, obj, &args)?
+                    }
                     (Method::ValueAtTime, p @ (V::Prop(_) | V::Own)) => {
                         let [t] = &self.nums(args)?[..] else {
                             return None;
@@ -1789,12 +1921,23 @@ impl Run<'_> {
                     bin(op, a, b)?
                 }
                 Fun::Div => {
+                    // div() refuses a division by zero (AE's error); `/` does not.
                     let [a, b] = <[V; 2]>::try_from(self.operands(args)?).ok()?;
-                    bin(Op::Div, a, b)?
+                    match bin(Op::Div, a, b)? {
+                        V::N(x) if !x.is_finite() => return None,
+                        v => v,
+                    }
                 }
                 Fun::Random | Fun::GaussRandom => {
                     let args = self.operands(args)?;
                     self.draw(*fun == Fun::GaussRandom, args)?
+                }
+                Fun::Str => {
+                    let [x] = &args[..] else {
+                        return None;
+                    };
+                    let x = self.eval(x)?;
+                    V::S(Arc::from(js_string(&self.val(x)?)?))
                 }
                 Fun::Noise => {
                     let [x] = &self.nums(args)?[..] else {
@@ -1860,6 +2003,22 @@ impl Run<'_> {
                 V::ShapeTransform(c, l, item.path.clone())
             }
             (V::Shape(_, _, item), Member::Name) => V::S(item.name.clone()),
+            (V::Layer(c, l), Member::Text) => V::TextGroup(c, l),
+            (V::TextGroup(c, l), Member::SourceText) => V::Prop(PropRef {
+                comp: c,
+                layer: l,
+                prim: None,
+                attr: Attr::Static("text:source"),
+            }),
+            (v @ (V::S(_) | V::A(_) | V::Prop(_) | V::Own), Member::Length) => {
+                match self.val(v)? {
+                    V::S(s) => V::N(s.encode_utf16().count() as f64),
+                    V::A(a) => V::N(a.len() as f64),
+                    // A property's `length` is 1 unless its value is a vector.
+                    V::N(_) | V::B(_) => V::N(1.0),
+                    _ => return None,
+                }
+            }
             (V::Layer(c, l), Member::Transform) => V::Transform(c, l),
             (V::Layer(_, l), Member::Index) => V::N((l + 1) as f64),
             (V::Layer(c, l), Member::Name) => V::S(env.layer_name(c, l)?),
@@ -1889,6 +2048,7 @@ impl Run<'_> {
             (V::Key(_, value, _), Member::Value) => unwrap(value),
             (V::Key(_, _, i), Member::Index) => V::N(i as f64),
             (V::Prop(p), Member::Value) => self.read(&p, env.now())?,
+            (V::S(_) | V::N(_), Member::Value) => return None,
             (V::Own, Member::Value) => self.own(env.now()),
             (V::Comp(c), m) => {
                 let f = env.comp_facts(c)?;
@@ -1942,6 +2102,16 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
     };
     Some(match op {
         Cmp::Lt | Cmp::Le | Cmp::Gt | Cmp::Ge => {
+            if let (V::S(x), V::S(y)) = (a, b) {
+                // UTF-16 code units, as JavaScript compares strings.
+                let order = x.encode_utf16().cmp(y.encode_utf16());
+                return Some(match op {
+                    Cmp::Lt => order.is_lt(),
+                    Cmp::Le => order.is_le(),
+                    Cmp::Gt => order.is_gt(),
+                    _ => order.is_ge(),
+                });
+            }
             let (x, y) = (n(a)?, n(b)?);
             match op {
                 Cmp::Lt => x < y,
@@ -2061,6 +2231,189 @@ fn clamp(v: V, lo: V, hi: V) -> Option<V> {
             .map(|i| bound(at(&v, i), at(&lo, i), at(&hi, i)))
             .collect(),
     ))
+}
+
+/// `ToString` of a primitive as JavaScript writes it (`None`: an object or
+/// vector, which the engines write differently).
+fn js_string(v: &V) -> Option<String> {
+    Some(match v {
+        V::S(s) => s.to_string(),
+        V::N(n) => number_to_string(*n),
+        V::B(b) => b.to_string(),
+        _ => return None,
+    })
+}
+
+/// `Number.prototype.toString()`: the shortest digits that read back as `x`,
+/// in decimal from 1e-6 up to 1e21, else in exponent form.
+pub(crate) fn number_to_string(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    if x == 0.0 {
+        return "0".into();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    if x < 0.0 {
+        return format!("-{}", number_to_string(-x));
+    }
+    // Rust writes the shortest round-trip digits too: d.ddde±k.
+    let e = format!("{x:e}");
+    let (mantissa, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let k = digits.len() as i32;
+    let n = exp + 1;
+    if k <= n && n <= 21 {
+        format!("{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", "0".repeat((-n) as usize))
+    } else {
+        let sign = if n > 0 { '+' } else { '-' };
+        let e = (n - 1).abs();
+        if k == 1 {
+            format!("{digits}e{sign}{e}")
+        } else {
+            format!("{}.{}e{sign}{e}", &digits[..1], &digits[1..])
+        }
+    }
+}
+
+/// `Number.prototype.toFixed(digits)`: rounded to the nearest, an exact
+/// half away from zero (JavaScript takes the larger `n`).
+fn to_fixed(x: f64, digits: f64) -> Option<String> {
+    let f = digits.trunc();
+    if !(0.0..=100.0).contains(&f) {
+        return None;
+    }
+    let f = f as usize;
+    if x.is_nan() {
+        return Some("NaN".into());
+    }
+    if x.abs() >= 1e21 {
+        return Some(number_to_string(x));
+    }
+    let sign = if x < 0.0 { "-" } else { "" };
+    let a = x.abs();
+    let scaled = a * 10f64.powi(f as i32);
+    let near_half = (scaled.fract() - 0.5).abs() < 1e-6;
+    let body = if near_half {
+        // Exactly a half? The exact decimal expansion says.
+        let exact = format!("{a:.1100}");
+        let (int, frac) = exact.split_once('.').unwrap_or((&exact, ""));
+        let rest = &frac[f..];
+        if rest.starts_with('5') && rest[1..].bytes().all(|b| b == b'0') {
+            let mut kept: Vec<u8> = format!("{int}{}", &frac[..f]).into_bytes();
+            let mut i = kept.len();
+            loop {
+                if i == 0 {
+                    kept.insert(0, b'1');
+                    break;
+                }
+                i -= 1;
+                if kept[i] == b'9' {
+                    kept[i] = b'0';
+                } else {
+                    kept[i] += 1;
+                    break;
+                }
+            }
+            let kept = String::from_utf8(kept).ok()?;
+            let split = kept.len() - f;
+            if f == 0 {
+                kept
+            } else {
+                format!("{}.{}", &kept[..split], &kept[split..])
+            }
+        } else {
+            format!("{a:.f$}")
+        }
+    } else {
+        format!("{a:.f$}")
+    };
+    Some(format!("{sign}{body}"))
+}
+
+/// A string's UTF-16 code units (JavaScript's indices).
+fn units(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn from_units(u: &[u16]) -> Option<Arc<str>> {
+    String::from_utf16(u).ok().map(Arc::from)
+}
+
+/// JavaScript's `ToIntegerOrInfinity` of an argument (`undefined` is 0).
+fn int_arg(args: &[V], i: usize, default: f64) -> Option<f64> {
+    match args.get(i) {
+        None => Some(default),
+        Some(V::N(n)) if n.is_nan() => Some(0.0),
+        Some(V::N(n)) => Some(n.trunc()),
+        Some(_) => None,
+    }
+}
+
+/// A number's or string's method.
+fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
+    let clamp = |x: f64, len: usize| x.max(0.0).min(len as f64) as usize;
+    let rel = |x: f64, len: usize| {
+        if x < 0.0 {
+            (len as f64 + x).max(0.0) as usize
+        } else {
+            x.min(len as f64) as usize
+        }
+    };
+    Some(match (f, obj) {
+        (StrFn::ToFixed, V::N(x)) => V::S(Arc::from(to_fixed(x, int_arg(args, 0, 0.0)?)?)),
+        (StrFn::ToString, v @ (V::N(_) | V::B(_) | V::S(_))) if args.is_empty() => {
+            V::S(Arc::from(js_string(&v)?))
+        }
+        (StrFn::ToUpperCase, V::S(s)) => V::S(Arc::from(s.to_uppercase())),
+        (StrFn::ToLowerCase, V::S(s)) => V::S(Arc::from(s.to_lowercase())),
+        (StrFn::CharAt, V::S(s)) => {
+            let u = units(&s);
+            let i = int_arg(args, 0, 0.0)?;
+            if i < 0.0 || i >= u.len() as f64 {
+                V::S(Arc::from(""))
+            } else {
+                V::S(from_units(&u[i as usize..i as usize + 1])?)
+            }
+        }
+        (StrFn::Substring, V::S(s)) => {
+            let u = units(&s);
+            let a = clamp(int_arg(args, 0, 0.0)?, u.len());
+            let b = clamp(int_arg(args, 1, u.len() as f64)?, u.len());
+            V::S(from_units(&u[a.min(b)..a.max(b)])?)
+        }
+        (StrFn::Slice, V::S(s)) => {
+            let u = units(&s);
+            let a = rel(int_arg(args, 0, 0.0)?, u.len());
+            let b = rel(int_arg(args, 1, u.len() as f64)?, u.len());
+            V::S(from_units(if a < b { &u[a..b] } else { &[] })?)
+        }
+        (StrFn::Substr, V::S(s)) => {
+            let u = units(&s);
+            let a = rel(int_arg(args, 0, 0.0)?, u.len());
+            let n = int_arg(args, 1, f64::INFINITY)?.max(0.0);
+            let b = (a as f64 + n).min(u.len() as f64) as usize;
+            V::S(from_units(&u[a..b.max(a)])?)
+        }
+        (StrFn::IndexOf, V::S(s)) => {
+            let V::S(needle) = args.first()? else {
+                return None;
+            };
+            let (u, n) = (units(&s), units(needle));
+            let from = clamp(int_arg(args, 1, 0.0)?, u.len());
+            let found = (from..=u.len().saturating_sub(n.len()))
+                .find(|&i| i + n.len() <= u.len() && u[i..i + n.len()] == n[..]);
+            V::N(found.map_or(-1.0, |i| i as f64))
+        }
+        _ => return None,
+    })
 }
 
 /// `__numberSeed`: an int32 as itself, any other number by its bits.
