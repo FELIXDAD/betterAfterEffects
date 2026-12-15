@@ -142,7 +142,7 @@ wgpu v30.0.2
 
 | crate | 版本 | features | 使用方 | 版本原因 |
 |---|---|---|---|---|
-| loro | 1.18.0 | 默认（`counter`） | 02、09 | 1.21.1 已发布，未升级（1.19–1.21 对 mergeable 子容器只有正确性修复）。loro-common 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/loro-common`（1.18.0，mergeable 标记的 CRC-32 查表、名字扫描逐字节：结果和快照/更新字节不变，导入 .aep 快约 19%；见 `vendor/loro-common/BAE-PATCH.md`）；升级 loro 时按那里的步骤重新打补丁，并重新生成 `crates/bae-model/tests/loro_bytes.rs` 的哈希 |
+| loro | 1.18.0 | 默认（`counter`） | 02、09 | 1.21.1 已发布，未升级（1.19–1.21 对 mergeable 子容器只有正确性修复）。loro-common 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/loro-common`（1.18.0，mergeable 标记的 CRC-32 查表、名字扫描逐字节、按驻留名字记忆解析和校验结果：结果和快照/更新字节不变，导入 .aep 从约 540 ms 到约 310 ms；见 `vendor/loro-common/BAE-PATCH.md`）；升级 loro 时按那里的步骤重新打补丁，并重新生成 `crates/bae-model/tests/loro_bytes.rs` 的哈希 |
 | rquickjs | 0.14.0 | 默认（`std`） | 03、19 | 最新 |
 
 ### 序列化、错误、日志、命令行

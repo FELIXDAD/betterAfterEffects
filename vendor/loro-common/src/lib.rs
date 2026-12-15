@@ -309,8 +309,70 @@ fn mergeable_ancestor_name_bytes(payload: &str) -> usize {
     total
 }
 
+// BAE patch: per-thread memos of results that depend only on a mergeable
+// container's (interned) name, keyed by the name's address. Each entry keeps a
+// clone of the name, so the address cannot belong to another string while the
+// entry exists. Loro re-parses the names of every mergeable ancestor for each
+// operation it applies; with these it reads them once.
+mod memo {
+    use std::cell::RefCell;
+
+    use rustc_hash::FxHashMap;
+
+    use crate::InternalString;
+
+    /// Entries kept per memo before it starts over.
+    const LIMIT: usize = 1 << 14;
+
+    pub(crate) struct Memo<T>(RefCell<FxHashMap<usize, (InternalString, T)>>);
+
+    impl<T: Clone> Memo<T> {
+        pub(crate) fn new() -> Self {
+            Memo(RefCell::new(FxHashMap::default()))
+        }
+
+        /// `compute(name)` for `name`, remembered when the name is interned.
+        pub(crate) fn get(&self, name: &InternalString, compute: impl FnOnce() -> T) -> T {
+            let Some(address) = name.interned_address() else {
+                return compute();
+            };
+            if let Some((_, value)) = self.0.borrow().get(&address) {
+                return value.clone();
+            }
+            let value = compute();
+            let mut map = self.0.borrow_mut();
+            if map.len() >= LIMIT {
+                map.clear();
+            }
+            map.insert(address, (name.clone(), value.clone()));
+            value
+        }
+    }
+}
+
+thread_local! {
+    static MERGEABLE_PARENT: memo::Memo<bool> = memo::Memo::new();
+    static PARSED_MERGEABLE: memo::Memo<Option<(ContainerID, String)>> = memo::Memo::new();
+    static PAYLOAD_VALID: memo::Memo<bool> = memo::Memo::new();
+    static MARKER_HEAD: memo::Memo<u32> = memo::Memo::new();
+}
+
 /// Whether `new_mergeable(parent, ..)` yields a valid mergeable container ID.
 fn can_be_mergeable_parent(parent: &ContainerID) -> bool {
+    if let ContainerID::Root {
+        name,
+        container_type: ContainerType::Map,
+    } = parent
+    {
+        if name.starts_with(MERGEABLE_NAMESPACE_PREFIX) {
+            return MERGEABLE_PARENT
+                .with(|memo| memo.get(name, || can_be_mergeable_parent_uncached(parent)));
+        }
+    }
+    can_be_mergeable_parent_uncached(parent)
+}
+
+fn can_be_mergeable_parent_uncached(parent: &ContainerID) -> bool {
     match parent {
         ContainerID::Root {
             name,
@@ -415,8 +477,10 @@ fn mergeable_payload_for_parent(parent: &ContainerID) -> Option<&str> {
         return None;
     };
     let payload = name.as_str().strip_prefix(MERGEABLE_NAMESPACE_PREFIX)?;
-    validate_mergeable_payload(payload)?;
-    Some(payload)
+    // BAE patch: validated once per name (see `memo`).
+    PAYLOAD_VALID
+        .with(|memo| memo.get(name, || validate_mergeable_payload(payload).is_some()))
+        .then_some(payload)
 }
 
 fn push_mergeable_parent(out: &mut String, parent: &ContainerID) {
@@ -532,13 +596,27 @@ pub fn translate_mergeable_marker_value(
 }
 
 fn mergeable_marker_crc24(parent: &ContainerID, key: &str, kind: ContainerType) -> [u8; 3] {
-    let mut input = Vec::new();
-    input.extend_from_slice(MERGEABLE_MARKER_CRC_DOMAIN);
-    write_len_prefixed_segment(&mut input, &parent.to_bytes());
-    write_len_prefixed_segment(&mut input, key.as_bytes());
-    input.push(kind.to_u8());
+    // BAE patch: the CRC runs over the domain and the parent first, then the
+    // key and kind; the register after the parent part is remembered per
+    // parent map name (see `memo`), so only the short tail is computed again.
+    let head = || {
+        let mut input = Vec::new();
+        input.extend_from_slice(MERGEABLE_MARKER_CRC_DOMAIN);
+        write_len_prefixed_segment(&mut input, &parent.to_bytes());
+        crc32_update(0xffff_ffff, &input)
+    };
+    let state = match parent {
+        ContainerID::Root {
+            name,
+            container_type: ContainerType::Map,
+        } => MARKER_HEAD.with(|memo| memo.get(name, head)),
+        _ => head(),
+    };
+    let mut tail = Vec::with_capacity(key.len() + 10);
+    write_len_prefixed_segment(&mut tail, key.as_bytes());
+    tail.push(kind.to_u8());
 
-    let crc = crc32(&input) & 0x00ff_ffff;
+    let crc = !crc32_update(state, &tail) & 0x00ff_ffff;
     [
         ((crc >> 16) & 0xff) as u8,
         ((crc >> 8) & 0xff) as u8,
@@ -566,12 +644,18 @@ const CRC32_TABLE: [u32; 256] = {
     table
 };
 
+#[cfg(test)]
 fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = 0xffff_ffff_u32;
+    !crc32_update(0xffff_ffff, bytes)
+}
+
+/// The CRC-32 register after `bytes`, from `crc` (start: `0xffff_ffff`; the
+/// checksum is the register inverted).
+fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc = (crc >> 8) ^ CRC32_TABLE[((crc ^ u32::from(byte)) & 0xff) as usize];
     }
-    !crc
+    crc
 }
 
 impl CompactId {
@@ -1176,10 +1260,11 @@ mod container {
             let Self::Root { name, .. } = self else {
                 return false;
             };
-            name.as_str()
-                .strip_prefix(MERGEABLE_NAMESPACE_PREFIX)
-                .and_then(validate_mergeable_payload)
-                .is_some()
+            let Some(payload) = name.as_str().strip_prefix(MERGEABLE_NAMESPACE_PREFIX) else {
+                return false;
+            };
+            // BAE patch: validated once per name (see `memo`).
+            PAYLOAD_VALID.with(|memo| memo.get(name, || validate_mergeable_payload(payload).is_some()))
         }
 
         /// Decode a mergeable container ID back into its `(parent, key, container_type)` components.
@@ -1196,7 +1281,9 @@ mod container {
                 return None;
             };
             let payload = name.strip_prefix(MERGEABLE_NAMESPACE_PREFIX)?;
-            let (parent, key) = parse_mergeable_payload(payload)?;
+            // BAE patch: parsed once per name (see `memo`).
+            let (parent, key) = PARSED_MERGEABLE
+                .with(|memo| memo.get(name, || parse_mergeable_payload(payload)))?;
             Some((parent, key, *container_type))
         }
     }
