@@ -6,13 +6,14 @@
 //! waiting for command buffers): 60 moving text layers took 90% of a frame.
 //! Batched, the frame's rasters are packed into atlases, each clipped to its
 //! own slot, and every atlas is one Vello render; each slot is then copied to
-//! a texture of its own (the image a source hands out is never written again)
+//! a texture of its own (the image a source hands out is never written again:
+//! the renderer's pool reuses a texture only once every image of it is gone)
 //! and remembered in the source's [`RenderMemo`], where its `render` finds it.
 
 use std::sync::Arc;
 
 use bae_gpu::{GpuContext, wgpu};
-use bae_render::{FrameBatch, GpuImage, IRect, ImageAlpha};
+use bae_render::{BatchTarget, FrameBatch, IRect, ImageAlpha};
 use kurbo::{Affine, Rect};
 use vello::peniko;
 
@@ -124,7 +125,8 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
 }
 
 impl FrameBatch for VectorBatch {
-    fn flush(&mut self, gpu: &Arc<GpuContext>) {
+    fn flush(&mut self, target: &mut BatchTarget<'_>) {
+        let gpu = &target.gpu().clone();
         let jobs = std::mem::take(&mut self.jobs);
         if jobs.is_empty() {
             return;
@@ -151,9 +153,19 @@ impl FrameBatch for VectorBatch {
                 job.draw.encode(&mut scene, to_texels, viewport);
                 scene.pop_layer();
             }
-            let Ok(texture) = renderer.render(gpu, &scene, atlas.size[0], atlas.size[1]) else {
+            // Atlases and rasters come from the renderer's texture pool: the
+            // next frame reuses them instead of making new textures.
+            let [w, h] = atlas.size;
+            let Ok(texture) = target.allocate(VELLO_FORMAT, IRect::from_size(w, h), 1.0, [w, h])
+            else {
                 continue;
             };
+            if renderer
+                .render_into(gpu, &scene, &texture.view, w, h)
+                .is_err()
+            {
+                continue;
+            }
             let mut encoder =
                 gpu.device()
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -167,21 +179,14 @@ impl FrameBatch for VectorBatch {
                     height: job.size[1],
                     depth_or_array_layers: 1,
                 };
-                let own = gpu.device().create_texture(&wgpu::TextureDescriptor {
-                    label: Some("bae-vector"),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: VELLO_FORMAT,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
+                let Ok(mut own) = target.allocate(VELLO_FORMAT, job.roi, 1.0 / job.scale, job.size)
+                else {
+                    continue;
+                };
+                own.alpha = ImageAlpha::Straight;
                 encoder.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
+                        texture: &texture.texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d {
                             x: slot.at[0],
@@ -191,18 +196,14 @@ impl FrameBatch for VectorBatch {
                         aspect: wgpu::TextureAspect::All,
                     },
                     wgpu::TexelCopyTextureInfo {
-                        texture: &own,
+                        texture: &own.texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
                         aspect: wgpu::TextureAspect::All,
                     },
                     size,
                 );
-                let view = own.create_view(&wgpu::TextureViewDescriptor::default());
-                images.push((
-                    slot.job,
-                    GpuImage::new(own, view, job.roi, ImageAlpha::Straight, 1.0 / job.scale),
-                ));
+                images.push((slot.job, own));
             }
             gpu.queue().submit([encoder.finish()]);
             for (i, image) in images {

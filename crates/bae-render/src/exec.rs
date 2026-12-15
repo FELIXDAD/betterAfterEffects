@@ -328,7 +328,7 @@ pub(crate) fn execute(
             src.source.batch(&mut batches, &src.request);
         }
     }
-    batches.flush();
+    batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
