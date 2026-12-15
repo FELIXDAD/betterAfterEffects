@@ -32,6 +32,13 @@ use crate::util::{child, composed_tree, create, ensure_unlocked, fail, set, writ
 pub const EFFECTS_FOLDER: &str = "effects";
 
 /// The effect instances of `layer`, in stack order (top first).
+/// The attribute holding an effect instance's own slider range for its
+/// parameter `id` (AE: Edit Value… ▸ Slider Range), a `Vec2` of the slider's
+/// ends; without it the definition's range applies.
+pub fn slider_range_attr(id: u32) -> String {
+    format!("slider_range:{id:04}")
+}
+
 pub fn effects_of(stage: &Stage, layer: &PrimPath) -> Vec<PrimPath> {
     let Ok(folder) = layer.child(EFFECTS_FOLDER) else {
         return Vec::new();
@@ -176,6 +183,20 @@ pub struct ApplyPresetParams {
     pub effects: Vec<PresetEffect>,
     #[serde(default)]
     pub time: Time,
+    /// With no `layers`: a new layer in this comp, named after the preset,
+    /// takes it (AE: a preset double-clicked with no layer selected).
+    #[serde(default)]
+    pub new_layer: Option<NewPresetLayer>,
+}
+
+/// The layer [`ApplyPreset`] makes for a preset applied with no layer: a
+/// text layer for a preset with text properties (AE), else a comp-size solid.
+#[derive(Deserialize, JsonSchema)]
+pub struct NewPresetLayer {
+    pub comp: PrimPath,
+    pub name: String,
+    #[serde(default)]
+    pub text: bool,
 }
 
 impl bae_model::Command for ApplyPreset {
@@ -188,13 +209,21 @@ impl bae_model::Command for ApplyPreset {
     fn run(
         &self,
         tx: &mut Transaction<'_>,
-        p: Self::Params,
+        mut p: Self::Params,
     ) -> Result<EffectsOutput, CommandError> {
-        if p.layers.is_empty() {
-            return Err(fail("no layers given"));
-        }
         if p.effects.is_empty() {
             return Err(fail("the preset has no effects"));
+        }
+        if p.layers.is_empty() {
+            let Some(new) = &p.new_layer else {
+                return Err(fail("no layers given"));
+            };
+            let kind = if new.text { "text" } else { "solid" };
+            let params = serde_json::from_value(serde_json::json!({
+                "comp": new.comp, "kind": kind, "name": new.name,
+            }))
+            .map_err(|e| fail(e.to_string()))?;
+            p.layers = vec![crate::layer::CreateLayer.run(tx, params)?.path];
         }
         let defs: Vec<_> = p
             .effects

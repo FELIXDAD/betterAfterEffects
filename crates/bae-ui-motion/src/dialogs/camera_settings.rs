@@ -11,12 +11,14 @@ use bae_model::{PrimPath, Stage, Time};
 use bae_motion::camera::lens::{self, Measure};
 use bae_motion::query;
 use bae_ui::dialog::{self, Outcome};
+use bae_ui::theme::color;
 use bae_ui::{PanelContext, tr};
-use egui::{Id, Ui};
+use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, vec2};
 use serde_json::json;
 
 use super::SharedDialogs;
 use super::fields;
+use super::live::{Commands, LivePreview};
 use crate::session::SharedSession;
 use bae_ui::widgets::menu_dropdown;
 
@@ -76,6 +78,9 @@ pub struct CameraSettings {
     pub units: FilmUnits,
     pub measure: Measure,
     name_focused: bool,
+    /// Edit: Preview (on when the dialog opens, AE) and what it shows.
+    pub preview: bool,
+    live: LivePreview,
 }
 
 impl CameraSettings {
@@ -109,6 +114,8 @@ impl CameraSettings {
             units: memory.units,
             measure: memory.measure,
             name_focused: false,
+            preview: false,
+            live: LivePreview::default(),
         })
     }
 
@@ -156,6 +163,8 @@ impl CameraSettings {
             units: FilmUnits::default(),
             measure: Measure::default(),
             name_focused: false,
+            preview: true,
+            live: LivePreview::default(),
         })
     }
 
@@ -179,13 +188,47 @@ impl CameraSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview && !self.is_new() {
+                    self.live.show(cx, self.edit_commands());
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
             }
         }
+    }
+
+    /// Edit: the command that sets what changed, at the dialog's time.
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            layer,
+            initial,
+            time,
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let v = &self.values;
+        let mut params = changed(&Self::settings(v), &Self::settings(initial));
+        let name = v.name.trim();
+        if name != initial.name.trim() && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        if params.as_object().is_none_or(|m| m.is_empty()) {
+            return Vec::new();
+        }
+        params["layer"] = json!(layer);
+        params["time"] = json!(time);
+        vec![("camera.set_settings", params)]
     }
 
     fn settings(v: &CameraValues) -> serde_json::Value {
@@ -199,7 +242,12 @@ impl CameraSettings {
         })
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
         let v = &self.values;
         let name = v.name.trim().to_owned();
         match &self.target {
@@ -217,37 +265,40 @@ impl CameraSettings {
                 d.camera.units = self.units;
                 d.camera.measure = self.measure;
             }
-            Target::Edit {
-                layer,
-                initial,
-                time,
-            } => {
-                let mut params = changed(&Self::settings(v), &Self::settings(initial));
-                if name != initial.name.trim() {
-                    params["name"] = json!(name);
-                }
-                if params.as_object().is_some_and(|m| !m.is_empty()) {
-                    params["layer"] = json!(layer);
-                    params["time"] = json!(time);
-                    cx.invoke_with("camera.set_settings", params);
-                }
+            Target::Edit { .. } => {
+                let commands = self.edit_commands();
+                self.live.finish(cx, commands);
             }
         }
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        const LW: f32 = 112.0;
-        ui.set_width(460.0);
+        let (panel, _) = ui.allocate_exact_size(PANEL, Sense::hover());
+        // Whole points, so the 1 pt lines stay crisp wherever the window is.
+        let origin = panel.min.round();
+        let at = move |x: f32, y: f32| origin + vec2(x - 20.0, y - 52.0);
+        ui.painter().rect_stroke(
+            Rect::from_min_size(origin, PANEL),
+            4.0,
+            Stroke::new(1.0, PANEL_BORDER),
+            egui::StrokeKind::Inside,
+        );
+        diagram(ui.painter(), &at);
         let (w, h) = self.size;
         let dim = lens::dim(w, h, self.measure);
         let wf = f64::from(w);
         // Every length is shown in the chosen units at 72 pixels per inch (AE:
         // a 3555.56 px zoom reads 1254.32 mm); film size and focal length are
         // millimeters of film.
-        let (per_px, unit) = match self.units {
-            FilmUnits::Pixels => (1.0, tr("pixels")),
-            FilmUnits::Inches => (1.0 / 72.0, tr("inches")),
-            FilmUnits::Millimeters => (25.4 / 72.0, tr("millimeters")),
+        let per_px = match self.units {
+            FilmUnits::Pixels => 1.0,
+            FilmUnits::Inches => 1.0 / 72.0,
+            FilmUnits::Millimeters => 25.4 / 72.0,
+        };
+        let short = match self.units {
+            FilmUnits::Pixels => tr("px"),
+            FilmUnits::Inches => tr("in"),
+            FilmUnits::Millimeters => tr("mm"),
         };
         let per_mm = per_px * 72.0 / 25.4;
         let lock = self.lock_to_zoom;
@@ -258,7 +309,22 @@ impl CameraSettings {
                 v.focus_distance = v.zoom;
             }
         };
-        dialog::row(ui, LW, tr("Type:"), |ui| {
+        let painter = ui.painter().clone();
+        let label = |x: f32, y: f32, text: &str, enabled: bool| {
+            painter.text(
+                at(x, y),
+                egui::Align2::RIGHT_CENTER,
+                text,
+                bae_ui::theme::body(),
+                if enabled {
+                    color::TEXT
+                } else {
+                    dialog::TEXT_DISABLED
+                },
+            );
+        };
+        label(155.0, 77.0, tr("Type:"), true);
+        place(ui, at(161.0, 77.0), 150.0, |ui| {
             let types = [
                 ("one_node", "One-Node Camera"),
                 ("two_node", "Two-Node Camera"),
@@ -274,18 +340,19 @@ impl CameraSettings {
                 id.with("type"),
                 tr(types[current].1),
                 &items,
-                180.0,
+                150.0,
                 tr("Type"),
             ) {
                 v.camera_type = types[i].0.into();
             }
         });
-        dialog::row(ui, LW, tr("Name:"), |ui| {
+        label(417.0, 77.0, tr("Name:"), true);
+        place(ui, at(423.0, 77.0), 186.0, |ui| {
             fields::name_field(
                 ui,
                 id.with("name"),
                 &mut v.name,
-                240.0,
+                186.0,
                 tr("Name"),
                 &mut self.name_focused,
             );
@@ -299,7 +366,8 @@ impl CameraSettings {
                     .position(|(_, f)| (focal - f).abs() < 0.005)
             })
             .flatten();
-        dialog::row(ui, LW, tr("Preset:"), |ui| {
+        label(418.0, 108.0, tr("Preset:"), true);
+        place(ui, at(425.0, 108.0), 190.0, |ui| {
             let mut items: Vec<Option<String>> = vec![Some(tr("Custom").to_owned()), None];
             items.extend(lens::PRESETS.iter().map(|(n, _)| Some((*n).to_owned())));
             let label =
@@ -312,89 +380,111 @@ impl CameraSettings {
                 self.film_h = lens::FILM_SIZE;
                 set_zoom(v, lens::zoom(lens::PRESETS[i - 2].1, lens::FILM_SIZE, wf));
             }
+            ui.add_space(8.0);
             // Saving and deleting presets are not implemented yet: greyed.
             super::comp_settings::preset_buttons(ui);
         });
-        ui.add_space(4.0);
         let measured_film = self.film_h * dim / wf;
-        dialog::row(ui, LW, tr("Zoom:"), |ui| {
+        // The values set into the diagram: "Label: value unit", the value at
+        // AE's x.
+        label(467.0, 160.5, tr("Zoom:"), true);
+        place(ui, at(474.0, 160.5), 120.0, |ui| {
             let mut z = v.zoom * per_px;
-            if fields::number(ui, &mut z, per_px..=1.0e6, 2, unit, tr("Zoom")).changed() {
+            if hot(ui, &mut z, per_px..=1.0e6, 2, short, tr("Zoom")).changed() {
                 set_zoom(v, z / per_px);
             }
         });
-        dialog::row(ui, LW, tr("Film Size:"), |ui| {
+        label(187.0, 239.0, tr("Film Size:"), true);
+        place(ui, at(194.0, 239.0), 100.0, |ui| {
             let mut f = measured_film * per_mm;
-            if fields::number(ui, &mut f, 0.01..=1.0e5, 2, unit, tr("Film Size")).changed() {
+            if hot(ui, &mut f, 0.01..=1.0e5, 2, short, tr("Film Size")).changed() {
                 // The focal length stays; the zoom follows the film.
                 let film_h = (f / per_mm) * wf / dim;
                 set_zoom(v, lens::zoom(focal, film_h, wf));
                 self.film_h = film_h;
             }
         });
-        dialog::row(ui, LW, tr("Angle of View:"), |ui| {
+        label(499.0, 239.0, tr("Angle of View:"), true);
+        place(ui, at(506.0, 239.0), 80.0, |ui| {
             let mut aov = lens::angle_of_view(v.zoom, dim);
-            if fields::number(ui, &mut aov, 0.01..=179.99, 2, "°", tr("Angle of View")).changed() {
+            if hot(ui, &mut aov, 0.01..=179.99, 2, "°", tr("Angle of View")).changed() {
                 set_zoom(v, lens::zoom_from_angle(aov, dim));
             }
         });
-        dialog::row(ui, LW, tr("Comp Size"), |ui| {
-            ui.label(
-                egui::RichText::new(format!("{:.2} {unit}", dim * per_px))
-                    .color(bae_ui::theme::color::TEXT_DIM),
+        for (y, text) in [
+            (233.0, tr("Comp Size").to_owned()),
+            (248.0, format!("{:.2} {short}", dim * per_px)),
+        ] {
+            painter.text(
+                at(642.0, y),
+                egui::Align2::CENTER_CENTER,
+                text,
+                bae_ui::theme::body(),
+                color::TEXT,
             );
-        });
-        dialog::row(ui, LW, tr("Focal Length:"), |ui| {
+        }
+        label(227.0, 327.0, tr("Focal Length:"), true);
+        place(ui, at(234.0, 327.0), 76.0, |ui| {
             let mut f = focal * per_mm;
-            if fields::number(ui, &mut f, 0.01..=1.0e6, 2, unit, tr("Focal Length")).changed() {
+            if hot(ui, &mut f, 0.01..=1.0e6, 2, short, tr("Focal Length")).changed() {
                 set_zoom(v, lens::zoom(f / per_mm, self.film_h, wf));
             }
         });
-        ui.add_space(4.0);
-        bae_ui::widgets::checkbox(ui, &mut v.depth_of_field, tr("Enable Depth of Field"));
-        ui.add_enabled_ui(v.depth_of_field, |ui| {
-            dialog::row(ui, LW, tr("Focus Distance:"), |ui| {
-                ui.add_enabled_ui(!self.lock_to_zoom, |ui| {
-                    let mut f = v.focus_distance * per_px;
-                    if fields::number(ui, &mut f, 0.0..=1.0e6, 2, unit, tr("Focus Distance"))
-                        .changed()
-                    {
-                        v.focus_distance = f / per_px;
-                    }
-                });
-                ui.add_space(16.0);
-                if bae_ui::widgets::checkbox(ui, &mut self.lock_to_zoom, tr("Lock to Zoom"))
-                    .changed()
-                    && self.lock_to_zoom
-                {
-                    v.focus_distance = v.zoom;
+        place(ui, at(357.0, 308.0), 200.0, |ui| {
+            bae_ui::widgets::checkbox(ui, &mut v.depth_of_field, tr("Enable Depth of Field"));
+        });
+        let dof = v.depth_of_field;
+        // Lock to Zoom stays available with depth of field off (AE).
+        let focus_on = dof && !self.lock_to_zoom;
+        label(467.0, 327.0, tr("Focus Distance:"), focus_on);
+        place(ui, at(474.0, 327.0), 100.0, |ui| {
+            ui.add_enabled_ui(focus_on, |ui| {
+                let mut f = v.focus_distance * per_px;
+                if hot(ui, &mut f, 0.0..=1.0e6, 2, short, tr("Focus Distance")).changed() {
+                    v.focus_distance = f / per_px;
                 }
             });
-            dialog::row(ui, LW, tr("Aperture:"), |ui| {
+        });
+        place(ui, at(389.0, 347.0), 160.0, |ui| {
+            if bae_ui::widgets::checkbox(ui, &mut self.lock_to_zoom, tr("Lock to Zoom")).changed()
+                && self.lock_to_zoom
+            {
+                v.focus_distance = v.zoom;
+            }
+        });
+        label(467.0, 366.0, tr("Aperture:"), dof);
+        place(ui, at(474.0, 366.0), 120.0, |ui| {
+            ui.add_enabled_ui(dof, |ui| {
                 let mut a = v.aperture * per_px;
-                if fields::number(ui, &mut a, 0.0..=1.0e6, 2, unit, tr("Aperture")).changed() {
+                if hot(ui, &mut a, 0.0..=1.0e6, 2, short, tr("Aperture")).changed() {
                     v.aperture = a / per_px;
                 }
             });
-            dialog::row(ui, LW, tr("F-Stop:"), |ui| {
+        });
+        label(467.0, 387.0, tr("F-Stop:"), dof);
+        place(ui, at(474.0, 387.0), 120.0, |ui| {
+            ui.add_enabled_ui(dof, |ui| {
                 let mut s = if v.aperture > 0.0 {
                     lens::f_stop(focal, v.aperture)
                 } else {
                     0.0
                 };
-                if fields::number(ui, &mut s, 0.01..=1.0e6, 2, "", tr("F-Stop")).changed() {
+                if hot(ui, &mut s, 0.01..=1.0e6, 1, "", tr("F-Stop")).changed() {
                     v.aperture = lens::aperture(focal, s);
                 }
             });
-            dialog::row(ui, LW, tr("Blur Level:"), |ui| {
+        });
+        label(467.0, 408.0, tr("Blur Level:"), dof);
+        place(ui, at(474.0, 408.0), 120.0, |ui| {
+            ui.add_enabled_ui(dof, |ui| {
                 let mut b = v.blur_level;
-                if fields::number(ui, &mut b, 0.0..=10000.0, 0, "%", tr("Blur Level")).changed() {
+                if hot(ui, &mut b, 0.0..=10000.0, 1, "%", tr("Blur Level")).changed() {
                     v.blur_level = b;
                 }
             });
         });
-        ui.add_space(4.0);
-        dialog::row(ui, LW, tr("Units:"), |ui| {
+        label(181.0, 382.0, tr("Units:"), true);
+        place(ui, at(188.0, 382.0), 122.0, |ui| {
             let all = [
                 (FilmUnits::Pixels, "pixels"),
                 (FilmUnits::Inches, "inches"),
@@ -414,7 +504,8 @@ impl CameraSettings {
                 self.units = all[i].0;
             }
         });
-        dialog::row(ui, LW, tr("Measure Film Size:"), |ui| {
+        label(181.0, 410.0, tr("Measure Film Size:"), true);
+        place(ui, at(188.0, 410.0), 122.0, |ui| {
             let all = [
                 (Measure::Horizontally, "Horizontally"),
                 (Measure::Vertically, "Vertically"),
@@ -432,21 +523,239 @@ impl CameraSettings {
                 id.with("measure"),
                 tr(all[current].1),
                 &items,
-                140.0,
+                122.0,
                 tr("Measure Film Size"),
             ) {
                 self.measure = all[i].0;
             }
         });
-        // AE 25+: a camera matching the viewer's current view; BAE's viewer has
-        // no 3D views yet, so it is shown greyed.
-        let mut from_view = false;
-        ui.add_enabled_ui(false, |ui| {
-            bae_ui::widgets::checkbox(ui, &mut from_view, tr("Create Camera From Current View"));
+        ui.add_space(14.0);
+        let ok_enabled = !self.values.name.trim().is_empty();
+        let mut out = Outcome::None;
+        ui.horizontal(|ui| {
+            // New: AE 25+'s camera matching the viewer's current view (BAE's
+            // viewer has no 3D views yet: greyed). Edit: Preview.
+            if self.is_new() {
+                ui.add_enabled_ui(false, |ui| {
+                    let mut from_view = false;
+                    bae_ui::widgets::checkbox(
+                        ui,
+                        &mut from_view,
+                        tr("Create Camera From Current View"),
+                    );
+                });
+            } else {
+                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                out = dialog::buttons(ui, ok_enabled);
+            });
         });
-        ui.add_space(4.0);
-        dialog::buttons(ui, !self.values.name.trim().is_empty())
+        out
     }
+}
+
+/// The panel AE draws its camera diagram in, inside the dialog's margins (AE
+/// 26's window is 730 × 499 pt; the panel's top left is at (20, 52) there, and
+/// every position below is measured in that window).
+const PANEL: egui::Vec2 = vec2(690.0, 388.0);
+const PANEL_BORDER: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
+/// The camera and the hollow measure arrows.
+const INK: Color32 = Color32::from_rgb(0x8d, 0x8d, 0x8d);
+/// The rays, the lens axis and the measure ticks.
+const RAY: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
+
+/// A value set into the diagram: hot text sized to the number, no underline,
+/// grey while disabled (AE), then its unit.
+fn hot(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+) -> egui::Response {
+    let tint = if ui.is_enabled() {
+        color::ACCENT
+    } else {
+        color::TEXT
+    };
+    let r = ui.add(
+        bae_ui::widgets::HotNumber::new(value)
+            .range(range)
+            .decimals(decimals)
+            .tint(tint)
+            .label(label),
+    );
+    if !unit.is_empty() {
+        ui.label(egui::RichText::new(unit).color(color::TEXT));
+    }
+    r
+}
+
+/// Controls in a row `width` pt wide whose left edge is at `left`'s x, centered
+/// on its y.
+fn place(ui: &mut Ui, left: Pos2, width: f32, add: impl FnOnce(&mut Ui)) {
+    let rect = Rect::from_min_size(left - vec2(0.0, 11.0), vec2(width, 22.0));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing = vec2(4.0, 0.0);
+    add(&mut child);
+}
+
+/// AE's camera diagram: the camera with its film plane, the rays through the
+/// lens to the comp, and the measure arrows the values sit on.
+fn diagram(p: &egui::Painter, at: &dyn Fn(f32, f32) -> Pos2) {
+    let ink = Stroke::new(1.0, INK);
+    let ray = Stroke::new(1.0, RAY);
+    let seg = |a: (f32, f32), b: (f32, f32)| {
+        p.line_segment([at(a.0, a.1), at(b.0, b.1)], ray);
+    };
+    // The body: two reels on top, the lens in front.
+    let (r, cy, lx, rx, top) = (46.0_f32, 146.0_f32, 121.7_f32, 206.3_f32, 183.0_f32);
+    let mid = (lx + rx) / 2.0;
+    let foot = (r * r - (top - cy).powi(2)).sqrt();
+    let cusp = cy - (r * r - (mid - lx).powi(2)).sqrt();
+    let mut outline: Vec<Pos2> = [
+        (lx - foot, top),
+        (66.0, top),
+        (66.0, 291.0),
+        (262.0, 291.0),
+        (262.0, 260.0),
+        (270.0, 260.0),
+        (270.0, 265.0),
+        (319.0, 265.0),
+        (319.0, 260.0),
+        (328.0, 260.0),
+        (328.0, 267.0),
+        (334.0, 271.0),
+        (344.0, 271.0),
+        (344.0, 202.0),
+        (334.0, 202.0),
+        (328.0, 206.0),
+        (328.0, 213.0),
+        (319.0, 213.0),
+        (319.0, 208.0),
+        (270.0, 208.0),
+        (270.0, 213.0),
+        (262.0, 213.0),
+        (262.0, top),
+    ]
+    .iter()
+    .map(|&(x, y)| at(x, y))
+    .collect();
+    let mut arc = |cx: f32, from: f32, to: f32| {
+        const STEPS: usize = 40;
+        for i in 0..=STEPS {
+            let a = from + (to - from) * i as f32 / STEPS as f32;
+            outline.push(at(cx + r * a.cos(), cy + r * a.sin()));
+        }
+    };
+    // Up the front reel to the cusp, then over the back reel to the body.
+    arc(rx, (top - cy).atan2(foot), (cusp - cy).atan2(mid - rx));
+    arc(
+        lx,
+        (cusp - cy).atan2(mid - lx),
+        (top - cy).atan2(-foot) - std::f32::consts::TAU,
+    );
+    let body = Stroke::new(2.0, INK);
+    p.add(egui::Shape::closed_line(outline, body));
+    p.add(egui::Shape::closed_line(
+        vec![at(164.0, 165.0), at(177.5, 183.5), at(150.5, 183.5)],
+        body,
+    ));
+    // Film plane, lens axis and comp plane, open where the arrows are.
+    let axis = (310.5, 236.0);
+    seg((102.5, 191.0), (102.5, 220.0));
+    seg((102.5, 252.0), (102.5, 280.0));
+    seg((310.5, 152.0), (310.5, 224.0));
+    seg((310.5, 247.0), (310.5, 336.0));
+    seg((606.5, 178.0), (606.5, 219.0));
+    seg((606.5, 256.0), (606.5, 294.0));
+    // Rays from the film through the lens to the comp.
+    for (a, b) in [
+        ((103.0, 191.0), axis),
+        ((103.0, 280.0), axis),
+        (axis, (605.0, 178.0)),
+        (axis, (605.0, 294.0)),
+    ] {
+        seg(a, b);
+    }
+    p.circle(at(axis.0, axis.1), 3.5, dialog::DIALOG_BG, ray);
+    p.circle_filled(at(axis.0, axis.1), 1.0, RAY);
+    // The focus plane, dashed.
+    let mut y = 186.0;
+    while y < 288.5 {
+        seg((574.5, y), (574.5, (y + 10.0).min(288.5)));
+        y += 13.0;
+    }
+    // Ticks at the measured ends.
+    for (a, b) in [
+        ((73.0, 190.5), (97.0, 190.5)),
+        ((73.0, 281.0), (97.0, 281.0)),
+        ((624.0, 178.5), (648.0, 178.5)),
+        ((624.0, 294.0), (648.0, 294.0)),
+        ((606.5, 152.0), (606.5, 168.0)),
+        ((102.5, 317.0), (102.5, 337.0)),
+        ((574.5, 319.0), (574.5, 335.0)),
+    ] {
+        seg(a, b);
+    }
+    // Hollow arrows: Zoom, Focal Length and Focus Distance (both ways), Film
+    // Size, Angle of View and Comp Size (up and down, open between).
+    let both = |a: (f32, f32), b: (f32, f32)| {
+        p.add(egui::Shape::closed_line(
+            hollow_arrow(at(a.0, a.1), at(b.0, b.1), 9.0, 13.0, 15.0, true),
+            ink,
+        ));
+    };
+    both((312.0, 160.5), (605.0, 160.5));
+    both((103.5, 327.0), (310.0, 327.0));
+    both((311.0, 327.0), (574.0, 327.0));
+    for (x, up, down, head) in [
+        (85.5, (220.5, 191.5), (250.5, 280.5), 6.0),
+        (492.5, (223.5, 203.0), (248.5, 269.5), 6.5),
+        (636.5, (220.0, 180.0), (259.5, 292.5), 7.0),
+    ] {
+        for (tail, tip) in [up, down] {
+            p.add(egui::Shape::closed_line(
+                hollow_arrow(at(x, tail), at(x, tip), 4.5, head, 8.0, false),
+                ink,
+            ));
+        }
+    }
+}
+
+/// The outline of a hollow arrow from `tail` to `tip`: a shaft `shaft` pt to
+/// each side of the line, a head `head` pt to each side and `len` long, at
+/// both ends when `both`.
+fn hollow_arrow(tail: Pos2, tip: Pos2, shaft: f32, head: f32, len: f32, both: bool) -> Vec<Pos2> {
+    let d = (tip - tail).normalized();
+    let n = d.rot90();
+    let back = tip - d * len;
+    let mut out = vec![
+        back + n * shaft,
+        back + n * head,
+        tip,
+        back - n * head,
+        back - n * shaft,
+    ];
+    if both {
+        let front = tail + d * len;
+        out.extend([
+            front - n * shaft,
+            front - n * head,
+            tail,
+            front + n * head,
+            front + n * shaft,
+        ]);
+    } else {
+        out.extend([tail - n * shaft, tail + n * shaft]);
+    }
+    out
 }
 
 /// The entries of `new` that differ from `old` (both JSON objects).
@@ -504,4 +813,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Horizontally",
     "Vertically",
     "Diagonally",
+    "Preview",
+    "px",
+    "in",
+    "mm",
 ];

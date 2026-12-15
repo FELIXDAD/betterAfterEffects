@@ -2357,10 +2357,16 @@ impl Panel for CompositionViewer {
         // layer is outlined in its label color (AE 26: its box, two lines
         // from the bottom corners to the middle of the top edge, its anchor
         // point); a drop applies it.
-        if let Some(fx) = resp.dnd_hover_payload::<crate::effects::EffectDrag>()
-            && let Some(p) = dnd_pointer
-            && let Some(layer) = select_tool::hit_layer(cx.stage, &comp, &view, p)
-        {
+        let dragged = resp.dnd_hover_payload::<crate::effects::EffectDrag>();
+        let target = dragged
+            .as_ref()
+            .and(dnd_pointer)
+            .and_then(|p| select_tool::hit_layer(cx.stage, &comp, &view, p));
+        // AE: the Info panel names the layer under the pointer.
+        if session.lock().info.drop_target != target {
+            session.lock().info.drop_target = target.clone();
+        }
+        if let (Some(fx), Some(layer)) = (dragged, target) {
             crate::drag_feedback::accept(ui.ctx());
             if let Some(l) = comp.layer(&layer) {
                 let c = self.prefs.handle_color(layer_label_color(cx.stage, &layer));
