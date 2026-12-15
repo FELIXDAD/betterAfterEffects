@@ -35,8 +35,9 @@ fn keys_unique_and_defaults_valid() {
     // a name; buttons, notes, the device table and the preview hold none) + 4 hidden
     // (one is BAE's MCP endpoint switch), Language, GPU preview cache, the two
     // conformed-media folder paths, AE 26.2's Show Tip of the Day, BAE's
-    // Maximum GPU Memory Usage and the name collaborators see.
-    assert_eq!(schema::all().len(), 216);
+    // Maximum GPU Memory Usage, the name collaborators see and the three
+    // automatic snapshot settings.
+    assert_eq!(schema::all().len(), 219);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();
