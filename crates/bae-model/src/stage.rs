@@ -93,6 +93,8 @@ pub struct Stage {
     /// Same-project references `(referencing prim, target prim)`, rebuilt lazily
     /// after structural changes; used to report changes at referencing paths.
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
+    /// The layers' AE ids as resolved at a revision ([`Stage::ae_ids`]).
+    ae_ids: std::sync::Mutex<Option<(u64, std::sync::Arc<FxHashMap<PrimPath, i64>>)>>,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -201,6 +203,7 @@ impl Stage {
             next_subscription: 0,
             externals: FxHashMap::default(),
             ref_index: None,
+            ae_ids: std::sync::Mutex::new(None),
         })
     }
 
@@ -710,7 +713,72 @@ pub struct Transaction<'s> {
 }
 
 /// The attribute holding a layer's AE id (`Layer.id`, `AEGP_GetLayerID`).
+/// Only what BAE shows outside (scripts, plug-ins, .aep files) uses it;
+/// BAE itself refers to layers by path.
 pub const AE_ID: &str = "ae_id";
+
+impl Stage {
+    /// Layer `path`'s AE id as scripts and plug-ins see it ([`Stage::ae_ids`]).
+    pub fn ae_id(&self, path: &PrimPath) -> Option<i64> {
+        self.ae_ids().get(path).copied()
+    }
+
+    /// The layers' AE ids as scripts and plug-ins see them: the stored
+    /// [`AE_ID`], except where layers made on two machines at once carry
+    /// the same one after a merge. Then the layer whose node is older
+    /// (node counter, then peer) keeps it, and the others take the ids
+    /// after the largest, in that order: the same on every machine, with
+    /// no edit.
+    pub fn ae_ids(&self) -> std::sync::Arc<FxHashMap<PrimPath, i64>> {
+        let mut cache = self.ae_ids.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((revision, ids)) = cache.as_ref()
+            && *revision == self.revision
+        {
+            return ids.clone();
+        }
+        let ids = std::sync::Arc::new(self.resolve_ae_ids());
+        *cache = Some((self.revision, ids.clone()));
+        ids
+    }
+
+    fn resolve_ae_ids(&self) -> FxHashMap<PrimPath, i64> {
+        let mut stored: Vec<(i64, (i32, u64), PrimPath)> = self
+            .traverse()
+            .into_iter()
+            .filter_map(|path| {
+                let prim = self.prim(&path)?;
+                if !prim.is_a(&PrimType::LAYER) {
+                    return None;
+                }
+                let id = match prim.value(AE_ID) {
+                    Some(Value::Int(id)) if *id > 0 => *id,
+                    _ => return None,
+                };
+                let node = self.sublayers().find_map(|s| s.node_id(&path))?;
+                Some((id, (node.counter, node.peer), path))
+            })
+            .collect();
+        stored.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        let mut next = stored.last().map_or(0, |s| s.0);
+        let mut ids = FxHashMap::default();
+        let mut taken: Option<i64> = None;
+        let mut again = Vec::new();
+        for (id, node, path) in stored {
+            if taken == Some(id) {
+                again.push((node, path));
+            } else {
+                taken = Some(id);
+                ids.insert(path, id);
+            }
+        }
+        again.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, path) in again {
+            next += 1;
+            ids.insert(path, next);
+        }
+        ids
+    }
+}
 
 impl Transaction<'_> {
     /// AE's layer ids: each layer this step made (or brought back) without
@@ -750,7 +818,12 @@ impl Transaction<'_> {
         if new.is_empty() {
             return Ok(());
         }
-        let mut used: rustc_hash::FxHashSet<i64> = old.iter().filter_map(&id_of).collect();
+        // Not cached: the step's own edits are half applied.
+        let resolved = stage.resolve_ae_ids();
+        let mut used: rustc_hash::FxHashSet<i64> = old
+            .iter()
+            .filter_map(|p| resolved.get(p).copied())
+            .collect();
         let mut next = used.iter().copied().max().unwrap_or(0);
         // Only layers made where this step writes (not ones it composes in
         // from another sublayer or a reference).
