@@ -122,7 +122,7 @@ fn magnification_preferences_change_wheel_zoom() {
     use crate::viewer::Magnification;
     let smooth = Magnification::default();
     let mut rest = 0.0;
-    assert!((smooth.wheel_zoom(1.0, 1.0, &mut rest) - 1.125).abs() < 1e-6);
+    assert!((smooth.wheel_zoom(1.0, 1.0, 1.0, &mut rest) - 1.125).abs() < 1e-6);
     assert!(smooth.follows_pointer(false) && !smooth.follows_pointer(true));
     // Legacy steps through the zoom menu's levels, whole notches at a time.
     let legacy = Magnification {
@@ -130,11 +130,11 @@ fn magnification_preferences_change_wheel_zoom() {
         centered: true,
         trackpad_zooms: false,
     };
-    assert_eq!(legacy.wheel_zoom(1.0, 1.0, &mut rest), 2.0);
-    assert_eq!(legacy.wheel_zoom(1.0, -2.0, &mut rest), 0.25);
-    assert_eq!(legacy.wheel_zoom(0.7, 1.0, &mut rest), 1.0);
-    assert_eq!(legacy.wheel_zoom(1.0, 0.6, &mut rest), 1.0);
-    assert_eq!(legacy.wheel_zoom(1.0, 0.6, &mut rest), 2.0);
+    assert_eq!(legacy.wheel_zoom(1.0, 1.0, 1.0, &mut rest), 2.0);
+    assert_eq!(legacy.wheel_zoom(1.0, -2.0, 1.0, &mut rest), 0.25);
+    assert_eq!(legacy.wheel_zoom(0.7, 1.0, 1.0, &mut rest), 1.0);
+    assert_eq!(legacy.wheel_zoom(1.0, 0.6, 1.0, &mut rest), 1.0);
+    assert_eq!(legacy.wheel_zoom(1.0, 0.6, 1.0, &mut rest), 2.0);
     assert!(!legacy.follows_pointer(false) && legacy.follows_pointer(true));
 }
 
@@ -161,4 +161,53 @@ fn typing_a_magnification_sets_it() {
         Modifiers::NONE,
     );
     assert_eq!(h.viewer.zoom, Some(1.5));
+}
+
+/// AE 26.2: Shift makes the wheel zoom twice as fast, Cmd/Ctrl half as fast
+/// (±25 % and ±6.25 % a notch); a Zoom tool drag zooms to the area dragged
+/// around, centred.
+#[test]
+fn wheel_modifiers_set_the_zoom_speed_and_zoom_drags_zoom_to_an_area() {
+    let mut h = H::new();
+    let at = h.screen(100.0, 100.0);
+    let wheel = |m: Modifiers| Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 1.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: m,
+    };
+    for (m, factor) in [(Modifiers::SHIFT, 1.25), (Modifiers::COMMAND, 1.0625)] {
+        let before = h.viewer.last_view.unwrap().scale;
+        h.move_to(at, m, vec![wheel(m)]);
+        h.frame(Vec::new(), Modifiers::NONE);
+        let after = h.viewer.last_view.unwrap().scale;
+        assert!(
+            (after / before - factor).abs() < 1e-3,
+            "{m:?}: {before} → {after}"
+        );
+    }
+    // Zoom tool: drag around comp (100, 100)–(200, 150).
+    h.viewer.zoom = Some(1.0);
+    h.viewer.pan = egui::Vec2::ZERO;
+    h.tools().lock().set(Tool::Zoom);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let before = h.viewer.last_view.unwrap();
+    let r = egui::Rect::from_two_pos(h.screen(100.0, 100.0), h.screen(200.0, 150.0));
+    h.drag((100.0, 100.0), (200.0, 150.0), Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let v = h.viewer.last_view.unwrap();
+    let area = h.viewer.last_area.unwrap();
+    let want = ((area.width() - 8.0) / r.width()).min((area.height() - 8.0) / r.height());
+    assert!(
+        (v.scale / before.scale - want).abs() < 1e-3,
+        "{} → {}",
+        before.scale,
+        v.scale
+    );
+    let centre = v.to_screen(DVec2::new(150.0, 125.0));
+    assert!(
+        centre.distance(area.center()) < 1.0,
+        "{centre:?} {:?}",
+        area.center()
+    );
 }

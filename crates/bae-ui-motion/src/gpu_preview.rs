@@ -292,6 +292,8 @@ pub(crate) struct GpuPreview {
     direct_source: Option<bae_render::GpuImage>,
     sampled: Option<(PixelKey, [u8; 4])>,
     pending_pixel: Option<(PixelKey, bae_gpu::transfer::PendingReadback)>,
+    /// A paint eyedropper reading: its first texel and size, the frame.
+    pending_sample: Option<((u32, u32, u32, u64), bae_gpu::transfer::PendingReadback)>,
     /// How the viewer shows the frame (Show Channel, Exposure).
     pub display: bae_render::Display,
     /// Region of interest (comp pixels): only it is rendered.
@@ -335,6 +337,8 @@ pub(crate) struct GpuPreview {
     samples: Arc<bae_anim::ImageSamples>,
     /// The last frame held the previous image back for missing samples.
     waiting: bool,
+    /// The render times of the frames rendered here.
+    cost: crate::frame_cost::FrameCost,
 }
 
 type PixelKey = (u32, u32, u64);
@@ -390,6 +394,7 @@ impl GpuPreview {
             direct_source: None,
             sampled: None,
             pending_pixel: None,
+            pending_sample: None,
             display: bae_render::Display::default(),
             roi: None,
             last_view: None,
@@ -408,6 +413,7 @@ impl GpuPreview {
             live_generation: 0,
             samples,
             waiting: false,
+            cost: Default::default(),
         }
     }
 
@@ -596,6 +602,7 @@ impl GpuPreview {
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_size = self.target.as_ref().map(OutputTarget::size);
+            let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
                 &rc,
@@ -610,10 +617,11 @@ impl GpuPreview {
                     return None;
                 }
             };
-            if let Some(elapsed) = self.engine.render_time.take()
-                && let Some(session) = resources.get::<crate::session::SharedSession>()
-            {
-                session.lock().frame_render_time = Some(elapsed);
+            if let Some(elapsed) = self.engine.render_time.take() {
+                self.cost.record_when_done(&self.gpu, resolution, started);
+                if let Some(session) = resources.get::<crate::session::SharedSession>() {
+                    session.lock().frame_render_time = Some(elapsed);
+                }
             }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
@@ -867,6 +875,19 @@ impl GpuPreview {
         }
     }
 
+    /// The newest render time reported since the last call, from the live
+    /// renderer, the background renderer or this one.
+    pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
+        [
+            self.cost.take(),
+            self.playback.cost().take(),
+            self.live.cost().take(),
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|c| c.at)
+    }
+
     /// Once the background renderer has restored the project, the live
     /// renderer restores it too (on its thread) and follows later edits,
     /// and renders a frame of each comp unseen: the first drag renders at
@@ -1026,6 +1047,96 @@ impl GpuPreview {
             handle: self.registry.display_handle(self.id)?,
             rect,
         })
+    }
+
+    /// The straight 8-bit RGBA average of the `n` × `n` texels of the
+    /// published frame around comp point `p` (AE's paint eyedropper: 1, or 4
+    /// with Ctrl/Cmd); `None` until that reading has arrived (a redraw is
+    /// requested meanwhile).
+    pub fn sample(&mut self, p: [f64; 2], n: u32, repaint: &egui::Context) -> Option<[u8; 4]> {
+        let (texture, rect) = match &self.cached {
+            Some((texture, rect, _)) => (texture, *rect),
+            None => (self.target.as_ref()?.view().texture(), self.rect?),
+        };
+        let (w, h) = (texture.width(), texture.height());
+        let n = n.clamp(1, w.min(h).max(1));
+        let (rw, rh) = (f64::from(rect.x1 - rect.x0), f64::from(rect.y1 - rect.y0));
+        if rw <= 0.0 || rh <= 0.0 {
+            return None;
+        }
+        let at = |v: f64, size: u32| (v * f64::from(size)).max(0.0) as u32;
+        let x = at((p[0] - f64::from(rect.x0)) / rw, w);
+        let y = at((p[1] - f64::from(rect.y0)) / rh, h);
+        let key = (
+            x.saturating_sub(n / 2).min(w - n),
+            y.saturating_sub(n / 2).min(h - n),
+            n,
+            self.last
+                .map_or(0, |k| k.0 ^ u64::from(k.2[0]) ^ (u64::from(k.2[1]) << 32)),
+        );
+        if let Some((k, pending)) = &self.pending_sample {
+            self.gpu.poll();
+            let k = *k;
+            if let Some(result) = pending.try_finish() {
+                self.pending_sample = None;
+                if k == key
+                    && let Ok(image) = result
+                {
+                    let mut sum = [0u32; 4];
+                    for j in 0..n {
+                        for i in 0..n {
+                            for (s, c) in sum.iter_mut().zip(image.pixel(i, j)) {
+                                *s += u32::from(*c);
+                            }
+                        }
+                    }
+                    let count = n * n;
+                    let a = (sum[3] + count / 2) / count;
+                    // Premultiplied in the frame: straight colour of the average.
+                    let straight = |s: u32| {
+                        ((s + count / 2) / count * 255 + a / 2)
+                            .checked_div(a)
+                            .unwrap_or(0)
+                            .min(255) as u8
+                    };
+                    return Some([
+                        straight(sum[0]),
+                        straight(sum[1]),
+                        straight(sum[2]),
+                        a as u8,
+                    ]);
+                }
+            } else {
+                repaint.request_repaint_after(std::time::Duration::from_millis(8));
+                return None;
+            }
+        }
+        let region = bae_gpu::transfer::TextureRegion {
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: key.0,
+                y: key.1,
+                z: 0,
+            },
+            size: wgpu::Extent3d {
+                width: n,
+                height: n,
+                depth_or_array_layers: 1,
+            },
+        };
+        let mut encoder =
+            self.gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("bae-ui-motion.paint-sample"),
+                });
+        let readback =
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, texture, region)
+                .ok()?;
+        self.gpu.queue().submit([encoder.finish()]);
+        self.pending_sample = Some((key, readback.map()));
+        repaint.request_repaint_after(std::time::Duration::from_millis(8));
+        None
     }
 
     /// Straight (unpremultiplied) 8-bit RGBA of the published frame at comp
