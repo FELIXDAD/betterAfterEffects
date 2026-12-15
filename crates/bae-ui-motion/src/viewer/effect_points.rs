@@ -144,6 +144,9 @@ pub(crate) fn frame(
             cursor: None,
         };
     }
+    if let Some(hit) = place_point(ui, resp, cx, session, comp, view, now) {
+        return hit;
+    }
     if tool == Tool::Selection
         && let Some(hit) = crypto_pick(ui, resp, cx, session, comp, view, now)
     {
@@ -213,6 +216,55 @@ pub(crate) fn frame(
         out.cursor = Some(CursorIcon::Move);
     }
     out
+}
+
+/// A Point parameter's crosshair button is on (Effect Controls): the next
+/// click puts the point under the pointer (in its layer's space); Escape
+/// turns it off.
+fn place_point(
+    ui: &Ui,
+    resp: &Response,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    comp: &EvaluatedComp,
+    view: &View,
+    now: Time,
+) -> Option<PointsFrame> {
+    let (effect, id) = session.lock().point_pick.clone()?;
+    let (layer, instance) = comp
+        .layers
+        .iter()
+        .find_map(|l| l.effects.iter().find(|e| e.path == effect).map(|e| (l, e)))?;
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        session.lock().point_pick = None;
+        return None;
+    }
+    if let Some(p) = resp.hover_pos()
+        && ui.input(|i| i.pointer.primary_pressed())
+    {
+        let c = view.to_comp(p);
+        let l = layer
+            .world_matrix
+            .inverse()
+            .transform_point3(DVec3::new(c.x, c.y, 0.0));
+        let value = match instance.param(id) {
+            Some(Value::Vec3([_, _, z])) => Value::Vec3([l.x, l.y, *z]),
+            _ => Value::Vec2([l.x, l.y]),
+        };
+        common::apply_edit(
+            cx,
+            session,
+            &effect,
+            &param_attr(id),
+            now,
+            Edit::Commit(value),
+        );
+        session.lock().point_pick = None;
+    }
+    Some(PointsFrame {
+        owns: true,
+        cursor: Some(CursorIcon::Crosshair),
+    })
 }
 
 /// Pick the first-ranked ID from the displayed frame, then store that ID in

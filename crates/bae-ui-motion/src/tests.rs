@@ -46,6 +46,11 @@ impl Harness {
     }
 
     fn exec(&mut self, inv: &Invocation) {
+        if inv.id == bae_ui::action::ids::REVERT_PREVIEW {
+            let group = bae_model::take_undo_group(&mut inv.params.clone());
+            self.stage.revert_group(&self.author, group.unwrap());
+            return;
+        }
         let params = if inv.params.is_null() {
             json!({})
         } else {
@@ -2433,6 +2438,8 @@ fn camera_and_light_settings_dialogs() {
         };
         assert!(!l.is_new());
         assert_eq!(l.values.intensity, 80.0);
+        // Without Preview: OK runs the change.
+        l.preview = false;
         l.values.intensity = 120.0;
     }
     let r = h.answer_dialog(egui::Key::Enter);
@@ -2458,12 +2465,75 @@ fn camera_and_light_settings_dialogs() {
             panic!("Camera Settings is not open");
         };
         assert!(!c.is_new());
+        // Without Preview: OK runs the change (camera_settings_preview_live).
+        c.preview = false;
         c.values.zoom = 1000.0;
     }
     let r = h.answer_dialog(egui::Key::Enter);
     assert_eq!(r.invocations[0].id, "camera.set_settings");
     h.apply(r);
     assert_eq!(value(&h, &cam, "camera:zoom"), Some(Value::Float(1000.0)));
+}
+
+/// Camera Settings with Preview (on when it opens, AE): the project shows a
+/// changed value at once; Cancel takes it back with nothing to redo; OK keeps
+/// what the preview applied as the dialog's one undo step.
+#[test]
+fn camera_settings_preview_live() {
+    use crate::dialogs::Dialog;
+    let mut h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    let r = h.new_comp_requests(&mut viewer);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let comp = h.session().lock().active_comp.clone().expect("opened");
+    let new = Invocation::with_params(crate::actions::ids::NEW_LAYER, json!({"kind": "camera"}));
+    h.action(&mut viewer, new);
+    let r = h.answer_dialog(egui::Key::Enter);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let cam = query::comp_layers(&h.stage, &comp)[0].clone();
+    let zoom = |h: &Harness| query::static_value(&h.stage.prim(&cam).unwrap(), "camera:zoom");
+    let before = zoom(&h);
+    let undo_label = h.stage.undo_label(&h.author).map(str::to_owned);
+    let settings = || Invocation::new(crate::actions::ids::LAYER_SETTINGS);
+    let set_zoom = |h: &Harness, z: f64| {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(Dialog::CameraSettings(c)) = d.open.as_mut() else {
+            panic!("Camera Settings is not open");
+        };
+        assert!(c.preview, "Preview is on");
+        c.values.zoom = z;
+    };
+    h.session().lock().selected_layers = vec![cam.clone()];
+    h.action(&mut viewer, settings());
+    set_zoom(&h, 1000.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert_eq!(zoom(&h), Some(Value::Float(1000.0)), "previewed");
+    set_zoom(&h, 1200.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert_eq!(zoom(&h), Some(Value::Float(1200.0)));
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(zoom(&h), before, "Cancel takes the preview back");
+    assert!(!h.stage.can_redo(&h.author));
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo_label);
+    // OK after a preview: nothing more to run; one step to undo.
+    h.action(&mut viewer, settings());
+    set_zoom(&h, 900.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    set_zoom(&h, 950.0);
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert_eq!(zoom(&h), Some(Value::Float(950.0)));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(zoom(&h), before, "one undo step");
 }
 
 #[test]
@@ -4217,6 +4287,26 @@ fn transform_value_dialogs_set_every_selected_layer() {
     // Orientation is for 3D layers only.
     h.action(&mut viewer, open("orientation"));
     assert!(!h.dialogs().is_open());
+    // Preview (on): the layers show a typed value at once; Cancel takes it
+    // back with nothing to redo.
+    h.apply(r);
+    let opacity =
+        |h: &Harness| query::static_value(&h.stage.prim(&solid).unwrap(), "transform:opacity");
+    let before = opacity(&h);
+    h.action(&mut viewer, open("opacity"));
+    let first = h.dialog_frame(Vec::new());
+    assert!(
+        first.invocations.is_empty(),
+        "the opening values show nothing new"
+    );
+    h.dialog_frame(vec![egui::Event::Text("40".into())]);
+    let r = h.dialog_frame(vec![key(egui::Key::Tab)]);
+    h.apply(r);
+    assert_eq!(opacity(&h), Some(Value::Float(40.0)), "previewed");
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(opacity(&h), before, "Cancel takes the preview back");
+    assert!(!h.stage.can_redo(&h.author));
 }
 
 /// Layer ▸ Mask: New Mask fills the layer, Mask Feather… and Inverted change

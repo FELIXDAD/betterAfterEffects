@@ -164,6 +164,18 @@ pub trait ScriptApplication: Send + Sync {
         operation: &str,
         args: &serde_json::Value,
     ) -> Result<serde_json::Value, String>;
+
+    /// Draws the layers whose pixels `sampleImage` asked for while a script
+    /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
+    /// and stores them in `samples`: the app's renderer serves them as it
+    /// does for the viewer and the render queue.
+    fn render_samples(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        samples: &Arc<bae_anim::ImageSamples>,
+    ) -> Result<(), String>;
 }
 
 /// An exported function of an installed ES module.

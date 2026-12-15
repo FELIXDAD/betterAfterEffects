@@ -12,20 +12,20 @@ const faces = [
 ];
 
 function attr(obj, key, type, value) {
-  call("attr.set", { path: obj.id, attr: key, value: { type, value } });
+  call("attr.set", { path: obj.primPath, attr: key, value: { type, value } });
 }
 function read(obj, key) {
-  return new Property(obj.id, key, key).valueAtTime(0, true);
+  return new Property(obj.primPath, key, key).valueAtTime(0, true);
 }
 function tag(obj, role, master) {
   attr(obj, "vr:role", "string", role);
-  if (master) attr(obj, "vr:master", "prim_ref", master.id);
+  if (master) attr(obj, "vr:master", "prim_ref", master.primPath);
 }
 function members(master, role) {
   const found = [];
   for (let i = 1; i <= app.project.numItems; i++) {
     const item = app.project.item(i);
-    if (item instanceof CompItem && read(item, "vr:master") === master.id && read(item, "vr:role") === role)
+    if (item instanceof CompItem && read(item, "vr:master") === master.primPath && read(item, "vr:role") === role)
       found.push(item);
   }
   return found;
@@ -103,19 +103,19 @@ function editComp(master, role, args) {
 // Cross layout matches the VR Converter's 4:3 cubemap. Each face remains an editable comp.
 function cube(master, scene, width, extract) {
   const role = extract ? "cubemap" : "sceneCube";
-  let atlas = members(master, role).find((c) => read(c, "vr:scene") === scene.id);
+  let atlas = members(master, role).find((c) => read(c, "vr:scene") === scene.primPath);
   if (!atlas) {
     atlas = newComp(master, scene.name + " - Cubemap", role, width * 4, width * 3);
-    attr(atlas, "vr:scene", "prim_ref", scene.id);
+    attr(atlas, "vr:scene", "prim_ref", scene.primPath);
   }
   atlas.width = width * 4;
   atlas.height = width * 3;
-  const existing = members(master, "face").filter((c) => read(c, "vr:atlas") === atlas.id);
+  const existing = members(master, "face").filter((c) => read(c, "vr:atlas") === atlas.primPath);
   const original = [];
   if (!extract) {
     for (let i = 1; i <= scene.numLayers; i++) {
       const layer = scene.layer(i);
-      if (!(layer instanceof CameraLayer) && !read(layer, "guide")) original.push(layer.id);
+      if (!(layer instanceof CameraLayer) && !read(layer, "guide")) original.push(layer.primPath);
     }
   }
   let rig = atlas.layer("VR Master Camera");
@@ -141,7 +141,7 @@ function cube(master, scene, width, extract) {
     let face = existing.find((c) => read(c, "vr:face") === name);
     if (!face) {
       face = newComp(master, scene.name + " - " + name, "face", width, width);
-      attr(face, "vr:atlas", "prim_ref", atlas.id);
+      attr(face, "vr:atlas", "prim_ref", atlas.primPath);
       attr(face, "vr:face", "string", name);
       const tile = place(atlas, face, width * col, width * row);
       tag(tile, name);
@@ -200,7 +200,7 @@ function cube(master, scene, width, extract) {
       fx("Projection Tilt (X axis)").expression =
         "-thisComp.layer(" + JSON.stringify(cam.name) + ").orientation[0]";
     } else if (original.length) {
-      const copies = bae.copyLayersToComp(original, face.id);
+      const copies = bae.copyLayersToComp(original, face.primPath);
       for (let i = 0; i < copies.length; i++) {
         const layer = app.project.layerByPath(copies[i]);
         layer.name = app.project.layerByPath(original[i]).name;
@@ -282,7 +282,7 @@ export function edit(args) {
       ctrl.position.setValue(pos);
       cam.parent = ctrl;
     }
-    return comp.id;
+    return comp.primPath;
   }
   const master = app.project.itemByID(args.master);
   if (!(master instanceof CompItem)) throw new Error("Choose a composition.");
@@ -293,28 +293,28 @@ export function edit(args) {
       panorama = newComp(master, master.name + " - Panorama", "panorama", out.width, Math.round(out.width / 2));
       updatePanorama(panorama, out, out.width, read(out, "vr:format"));
     }
-    return cube(master, panorama, width, true).id;
+    return cube(master, panorama, width, true).primPath;
   }
-  if (args.action === "output") return output(master, args).id;
+  if (args.action === "output") return output(master, args).primPath;
   if (args.action === "delete") {
     const edit = app.project.itemByID(args.edit);
-    if (!["edit2d", "edit3d"].includes(read(edit, "vr:role")) || read(edit, "vr:master") !== master.id)
+    if (!["edit2d", "edit3d"].includes(read(edit, "vr:role")) || read(edit, "vr:master") !== master.primPath)
       throw new Error("Choose a VR edit.");
-    const remove = [edit.id];
-    for (const atlas of members(master, "sceneCube").filter((c) => read(c, "vr:scene") === edit.id)) {
+    const remove = [edit.primPath];
+    for (const atlas of members(master, "sceneCube").filter((c) => read(c, "vr:scene") === edit.primPath)) {
       remove.push(
-        atlas.id,
+        atlas.primPath,
         ...members(master, "face")
-          .filter((c) => read(c, "vr:atlas") === atlas.id)
-          .map((c) => c.id),
+          .filter((c) => read(c, "vr:atlas") === atlas.primPath)
+          .map((c) => c.primPath),
       );
     }
     call("item.delete", { paths: remove });
-    return output(master, {}).id;
+    return output(master, {}).primPath;
   }
   if (args.action === "properties") {
     const edit = app.project.itemByID(args.edit);
-    if (read(edit, "vr:master") !== master.id) throw new Error("Edit belongs to another VR environment.");
+    if (read(edit, "vr:master") !== master.primPath) throw new Error("Edit belongs to another VR environment.");
     const aspect = args.aspect ?? 3;
     edit.width = width;
     edit.height = Math.round(width / ratios[aspect]);
@@ -331,10 +331,10 @@ export function edit(args) {
       fx("Projection Tilt (X axis)").setValue(args.tilt);
     }
     output(master, {});
-    return edit.id;
+    return edit.primPath;
   }
   if (!["edit2d", "edit3d"].includes(args.action)) throw new Error("Unknown VR edit.");
   const result = editComp(master, args.action, { ...args, width });
   output(master, {});
-  return result.id;
+  return result.primPath;
 }
