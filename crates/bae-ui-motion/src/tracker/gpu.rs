@@ -40,6 +40,8 @@ impl WarmUp for TrackingGpu {
                 RendererConfig {
                     frame_cache_bytes: 0,
                     pool_idle_bytes: 32 << 20,
+                    // Tracking reads each frame once.
+                    layer_cache: false,
                 },
             )),
         };

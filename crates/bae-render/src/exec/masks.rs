@@ -115,6 +115,7 @@ pub(super) fn encode(
     pool: &mut TexturePool,
     buffers: &mut MaskBuffers,
     graph: &RenderGraph,
+    needed: &[bool],
 ) -> Result<Vec<Option<MaskOut>>, RenderError> {
     let mut outs: Vec<Option<MaskOut>> = vec![None; graph.nodes.len()];
     let nodes: Vec<(usize, &MaskNode)> = graph
@@ -122,7 +123,7 @@ pub(super) fn encode(
         .iter()
         .enumerate()
         .filter_map(|(i, n)| match &n.kind {
-            NodeKind::Mask(m) if !m.rasters.is_empty() => Some((i, m)),
+            NodeKind::Mask(m) if !m.rasters.is_empty() && needed[i] => Some((i, m)),
             _ => None,
         })
         .collect();

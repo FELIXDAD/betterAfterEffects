@@ -1,0 +1,430 @@
+//! Layered preview cache: what graph nodes rendered (a layer after its masks
+//! and effects, a nested comp, a track matte, a whole composite), kept on the
+//! GPU across frames and edits and found again by content.
+//!
+//! A node's content key covers everything its pixels are made from: its own
+//! inputs (evaluated parameters, transform, opacity, blend mode, source
+//! identity and time, region and resolution) and the content keys of the
+//! nodes it reads, so a key changes exactly when the pixels do. Editing one
+//! layer changes the keys of that layer's nodes and of the composites that
+//! draw it; every other layer is found in the cache and the frame is only
+//! composited again. An edit that draws nothing new (an empty layer, a layer
+//! at 0 % opacity, off screen or switched off) adds no draw, so the composite
+//! keeps its key and the frame is not rendered at all. Track mattes,
+//! adjustment layers, parenting, expressions and pre-comps reach only the
+//! nodes that read them, through these keys.
+//!
+//! One cache serves every renderer on a GPU (viewers, playback, live drags,
+//! idle caching). Its textures count against the budget of all rendered
+//! frames (`bae_media::memory::rendered`), take at most [`LAYER_SHARE`] of it,
+//! shrink with it under GPU memory pressure, and the least recently used go
+//! first. Nothing is copied back to system memory: a dropped layer is drawn
+//! again when needed (the finished frames keep their RAM preview cache).
+
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Weak};
+
+use bae_gpu::GpuContext;
+use parking_lot::Mutex;
+use rustc_hash::{FxHashMap, FxHasher};
+
+use crate::GpuImage;
+use crate::graph::{LayerOp, NodeKind, OpInput, RenderGraph};
+
+/// Share of the rendered-frame budget the layer cache may hold (the rest is
+/// left to the frame caches of viewers and playback).
+pub const LAYER_SHARE: f64 = 0.75;
+
+/// Content key of every node of `graph` (by node index), `None` where the
+/// pixels depend on something the key does not cover (a feedback effect's
+/// history, 3D model and lighting passes) and for whatever reads such a node.
+/// `salt` covers what is the same for the whole graph (working format, bit
+/// depth, blending gamma, request).
+pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
+    let tainted = crate::exec::feedback_taint(graph);
+    let mut keys: Vec<Option<u64>> = Vec::with_capacity(graph.nodes.len());
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let key = (!tainted[index])
+            .then(|| {
+                let mut h = FxHasher::default();
+                salt.hash(&mut h);
+                node.rect.hash(&mut h);
+                node.pixel_scale.to_bits().hash(&mut h);
+                match &node.kind {
+                    // The builder's keys of these cover all they are made of.
+                    NodeKind::Source(_) | NodeKind::Mask(_) => {
+                        (node.kind.name(), node.key).hash(&mut h);
+                    }
+                    NodeKind::Fill(fill) => {
+                        "fill".hash(&mut h);
+                        fill.color.map(f32::to_bits).hash(&mut h);
+                        rect_bits(&fill.rect).hash(&mut h);
+                    }
+                    // Their own settings are in the builder's key; what they
+                    // read is added below.
+                    NodeKind::Effect(_) | NodeKind::Mix(_) => {
+                        (node.kind.name(), node.key).hash(&mut h);
+                        let mut complete = true;
+                        node.kind.for_each_input(|id| match keys[id.index()] {
+                            Some(k) => k.hash(&mut h),
+                            None => complete = false,
+                        });
+                        if !complete {
+                            return None;
+                        }
+                    }
+                    NodeKind::Composite(c) => {
+                        "composite".hash(&mut h);
+                        c.clamp.hash(&mut h);
+                        for op in &c.ops {
+                            hash_op(op, &keys, &mut h)?;
+                        }
+                    }
+                    NodeKind::DepthBlur(_)
+                    | NodeKind::Mesh(_)
+                    | NodeKind::Sky(_)
+                    | NodeKind::ShadowMap(_) => return None,
+                }
+                Some(h.finish())
+            })
+            .flatten();
+        keys.push(key);
+    }
+    keys
+}
+
+/// Hashes one layer draw: its input's content key and every setting of the
+/// draw. `None` for draws lit by the comp's lights or cut by 3D models.
+fn hash_op(op: &LayerOp, keys: &[Option<u64>], h: &mut FxHasher) -> Option<()> {
+    if op.lighting.is_some() || op.occlusion.is_some() {
+        return None;
+    }
+    match &op.input {
+        OpInput::Solid { color, rect } => {
+            color.map(f32::to_bits).hash(h);
+            rect_bits(rect).hash(h);
+        }
+        OpInput::Image(id) => keys[id.index()]?.hash(h),
+    }
+    op.transform.to_cols_array().map(f64::to_bits).hash(h);
+    op.opacity.to_bits().hash(h);
+    op.blend.hash(h);
+    op.dissolve_seed.hash(h);
+    op.quality.hash(h);
+    op.bicubic.hash(h);
+    op.preserve_transparency.hash(h);
+    if let Some(matte) = &op.matte {
+        keys[matte.node.index()]?.hash(h);
+        matte.mode.hash(h);
+    }
+    if let Some(mask) = &op.mask {
+        keys[mask.node.index()]?.hash(h);
+        mask.value.map(f32::to_bits).hash(h);
+    }
+    op.bounds.hash(h);
+    rect_bits(&op.content).hash(h);
+    if let Some(p) = &op.projection {
+        p.0.to_cols_array().map(f64::to_bits).hash(h);
+    }
+    if let Some(samples) = &op.motion {
+        for s in samples.iter() {
+            s.0.to_cols_array().map(f64::to_bits).hash(h);
+        }
+    }
+    for clip in &op.clips {
+        clip.map(f64::to_bits).hash(h);
+    }
+    Some(())
+}
+
+fn rect_bits(r: &crate::geom::Rect) -> [u64; 4] {
+    [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits)
+}
+
+/// Whether the cache keeps what a node of this kind rendered: layers after
+/// their effects, composites (nested comps, mattes, the frame itself) and
+/// adjustment mixes. Sources keep their own caches (decoded footage,
+/// rasterized vectors), solids and masks are cheap to draw again.
+pub(crate) fn keeps(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Effect(_) | NodeKind::Composite(_) | NodeKind::Mix(_)
+    )
+}
+
+/// Statistics of a [`LayerCache`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerCacheStats {
+    /// Images stored.
+    pub entries: usize,
+    /// Bytes stored.
+    pub bytes: u64,
+    /// Lookups that found an image.
+    pub hits: u64,
+    /// Lookups that did not.
+    pub misses: u64,
+    /// Images dropped to stay within the budget.
+    pub evicted: u64,
+}
+
+struct Entry {
+    image: GpuImage,
+    bytes: u64,
+    last_used: u64,
+}
+
+#[derive(Default)]
+struct Inner {
+    entries: FxHashMap<u64, Entry>,
+    clock: u64,
+    stats: LayerCacheStats,
+    /// Bytes counted in the shared budget.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    counted: u64,
+}
+
+/// The layered cache of one GPU (see the module docs). Clones share it.
+#[derive(Clone)]
+pub struct LayerCache(Arc<Mutex<Inner>>);
+
+impl std::fmt::Debug for LayerCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LayerCache").field(&self.stats()).finish()
+    }
+}
+
+impl LayerCache {
+    /// The cache every renderer on `gpu` shares (made with the first, gone
+    /// with the last).
+    pub fn shared(gpu: &Arc<GpuContext>) -> Self {
+        type Shared = (Weak<GpuContext>, Weak<Mutex<Inner>>);
+        static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+        let mut shared = SHARED.lock();
+        shared.retain(|(ctx, cache)| ctx.strong_count() > 0 && cache.strong_count() > 0);
+        if let Some(cache) = shared
+            .iter()
+            .find(|(ctx, _)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)))
+            .and_then(|(_, cache)| cache.upgrade())
+        {
+            return Self(cache);
+        }
+        let cache = Arc::new(Mutex::new(Inner::default()));
+        shared.push((Arc::downgrade(gpu), Arc::downgrade(&cache)));
+        Self(cache)
+    }
+
+    /// The image stored under `key`.
+    pub fn get(&self, key: u64) -> Option<GpuImage> {
+        let mut inner = self.0.lock();
+        inner.clock += 1;
+        let clock = inner.clock;
+        match inner.entries.get_mut(&key) {
+            Some(entry) => {
+                entry.last_used = clock;
+                let image = entry.image.clone();
+                inner.stats.hits += 1;
+                Some(image)
+            }
+            None => {
+                inner.stats.misses += 1;
+                None
+            }
+        }
+    }
+
+    /// Whether an image is stored under `key` (no statistics, no LRU touch).
+    pub fn contains(&self, key: u64) -> bool {
+        self.0.lock().entries.contains_key(&key)
+    }
+
+    /// Stores `images` (rendered and submitted), dropping the least recently
+    /// used to make room. An image that does not fit is not kept.
+    pub fn insert(&self, images: impl IntoIterator<Item = (u64, GpuImage)>) {
+        let mut inner = self.0.lock();
+        let capacity = capacity();
+        for (key, image) in images {
+            let bytes = image.byte_size();
+            inner.clock += 1;
+            let clock = inner.clock;
+            if let Some(entry) = inner.entries.get_mut(&key) {
+                entry.last_used = clock;
+                continue;
+            }
+            if bytes > capacity {
+                continue;
+            }
+            while inner.stats.bytes + bytes > capacity && inner.evict_one() {}
+            if !inner.reserve(bytes) {
+                continue;
+            }
+            inner.stats.bytes += bytes;
+            inner.entries.insert(
+                key,
+                Entry {
+                    image,
+                    bytes,
+                    last_used: clock,
+                },
+            );
+        }
+        inner.stats.entries = inner.entries.len();
+    }
+
+    /// Drops the least recently used until `bytes` more fit: a frame's new
+    /// images wait for its submission, and the cache with them stays within
+    /// its share.
+    pub(crate) fn make_room(&self, bytes: u64) {
+        let mut inner = self.0.lock();
+        let capacity = capacity();
+        while inner.stats.bytes + bytes > capacity && inner.evict_one() {}
+        inner.stats.entries = inner.entries.len();
+    }
+
+    /// Drops the least recently used down to the current budget (after GPU
+    /// memory pressure changed it).
+    pub fn fit(&self) {
+        let mut inner = self.0.lock();
+        let capacity = capacity();
+        while inner.stats.bytes > capacity && inner.evict_one() {}
+        inner.stats.entries = inner.entries.len();
+    }
+
+    /// Drops everything (effects or sources changed what keys mean).
+    pub fn clear(&self) {
+        let mut inner = self.0.lock();
+        inner.entries.clear();
+        inner.stats.bytes = 0;
+        inner.stats.entries = 0;
+        inner.account();
+    }
+
+    /// Statistics.
+    pub fn stats(&self) -> LayerCacheStats {
+        self.0.lock().stats
+    }
+}
+
+/// The bytes the layer cache may hold now.
+pub(crate) fn capacity() -> u64 {
+    #[cfg(feature = "media")]
+    {
+        let shared = bae_media::memory::rendered();
+        (shared.limit(shared.budget()) as f64 * LAYER_SHARE) as u64
+    }
+    #[cfg(not(feature = "media"))]
+    {
+        (crate::RendererConfig::default().frame_cache_bytes as f64 * LAYER_SHARE) as u64
+    }
+}
+
+impl Inner {
+    /// Drops the least recently used image; `false` when empty.
+    fn evict_one(&mut self) -> bool {
+        let Some((&key, _)) = self.entries.iter().min_by_key(|(_, e)| e.last_used) else {
+            return false;
+        };
+        let entry = self.entries.remove(&key).expect("found");
+        self.stats.bytes -= entry.bytes;
+        self.stats.evicted += 1;
+        self.account();
+        true
+    }
+
+    /// Claims `bytes` in the shared budget, dropping the least recently used
+    /// while the other caches leave too little; `false` when they cannot fit.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
+    fn reserve(&mut self, bytes: u64) -> bool {
+        #[cfg(feature = "media")]
+        {
+            let shared = bae_media::memory::rendered();
+            while !shared.try_add(bytes) {
+                if !self.evict_one() {
+                    return false;
+                }
+            }
+            self.counted += bytes;
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = bytes;
+        true
+    }
+
+    /// Gives back to the shared budget what is no longer stored.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
+    fn account(&mut self) {
+        #[cfg(feature = "media")]
+        if self.counted > self.stats.bytes {
+            bae_media::memory::rendered().remove(self.counted - self.stats.bytes);
+            self.counted = self.stats.bytes;
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.stats.bytes = 0;
+        self.account();
+    }
+}
+
+/// The layered cache and the content keys of a graph's nodes, for one frame.
+pub(crate) struct LayerLookup<'a> {
+    pub cache: &'a LayerCache,
+    pub keys: &'a [Option<u64>],
+    /// Keep the frame itself too (not when a frame cache keeps it).
+    pub keep_output: bool,
+}
+
+impl LayerLookup<'_> {
+    /// Finds the nodes the frame needs in the cache, from the output down: a
+    /// node found there is not drawn, nor is anything only it reads
+    /// (`needed` is cleared for those). Returns the images found, by node.
+    pub(crate) fn find(&self, graph: &RenderGraph, needed: &mut [bool]) -> Vec<Option<GpuImage>> {
+        let n = graph.nodes.len();
+        let mut hits = vec![None; n];
+        let mut live = vec![false; n];
+        live[graph.output.index()] = true;
+        for index in (0..n).rev() {
+            let node = &graph.nodes[index];
+            // Kinds also read in other ways than as inputs always run.
+            let prunable = matches!(
+                node.kind,
+                NodeKind::Source(_)
+                    | NodeKind::Fill(_)
+                    | NodeKind::Effect(_)
+                    | NodeKind::Composite(_)
+                    | NodeKind::Mask(_)
+                    | NodeKind::Mix(_)
+            );
+            if !needed[index] || (prunable && !live[index]) {
+                continue;
+            }
+            live[index] = true;
+            if keeps(&node.kind)
+                && let Some(key) = self.keys[index]
+                && let Some(image) = self.cache.get(key)
+            {
+                hits[index] = Some(image);
+                continue;
+            }
+            node.kind.for_each_input(|id| live[id.index()] = true);
+            // Lit layers read their shadow maps and the casters' pictures.
+            if let NodeKind::Composite(c) = &node.kind {
+                for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
+                    if let Some(map) = lighting.shadow_map {
+                        live[map.index()] = true;
+                    }
+                    for caster in lighting.casters.iter() {
+                        if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                            live[id.index()] = true;
+                        }
+                    }
+                }
+            }
+        }
+        for (need, live) in needed.iter_mut().zip(live) {
+            *need &= live;
+        }
+        hits
+    }
+}

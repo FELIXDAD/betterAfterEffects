@@ -11,7 +11,7 @@ fn playhead_has_priority_after_preview_stops() {
         return;
     };
     let mut h = super::Harness::new();
-    let (path, _, shape) = h.comp_with_layers();
+    let (path, solid, shape) = h.comp_with_layers();
     h.run(
         "attr.set_expression",
         serde_json::json!({"path":shape, "attr":"transform:rotation", "source":"time*1000"}),
@@ -60,7 +60,10 @@ fn playhead_has_priority_after_preview_stops() {
     assert_eq!(get(&mut worker, &h, 0, range, false), first);
     h.run("comp.create", serde_json::json!({"name":"Unrelated"}));
     assert_eq!(get(&mut worker, &h, 0, range, false), first);
+    // The viewer paints the background colour: the frame stays.
     h.run("attr.set",serde_json::json!({"path":path,"attr":"bg_color","value":bae_model::Value::Color([0.1,0.2,0.3,1.0])}));
+    assert_eq!(get(&mut worker, &h, 0, range, false), first);
+    h.run("attr.set",serde_json::json!({"path":solid,"attr":"transform:opacity","value":bae_model::Value::Float(50.0)}));
     assert_ne!(get(&mut worker, &h, 0, range, false), first);
     get(&mut worker, &h, 7, range, false);
     let short = TimeRange::new(rate.frame_to_time(5), rate.frame_to_time(8));

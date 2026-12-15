@@ -73,7 +73,9 @@ fn stopped_emitter_keeps_birth_position_and_lifespan_on_seek() {
             .read_rgba8(&frame, OutputAlpha::Premultiplied)
             .unwrap()
             .data;
-        (data, renderer.frame_cache().stats().hits)
+        // Shared through the frame cache's surfaces or the layered cache.
+        let layers = renderer.layer_cache().map_or(0, |c| c.stats().hits);
+        (data, renderer.frame_cache().stats().hits + layers)
     };
     let alive = render(0.8, None).0;
     let visible: Vec<_> = alive

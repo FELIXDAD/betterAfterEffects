@@ -175,6 +175,10 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
 }
 
 impl Effect for GaussianBlur {
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        false
+    }
+
     fn filters_transformed_vectors(&self) -> bool {
         true
     }
@@ -329,6 +333,10 @@ impl Default for BoxBlur {
 }
 
 impl Effect for BoxBlur {
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        false
+    }
+
     fn filters_transformed_vectors(&self) -> bool {
         true
     }

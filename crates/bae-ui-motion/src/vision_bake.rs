@@ -36,6 +36,8 @@ impl WarmUp for BakeRenderer {
             RendererConfig {
                 frame_cache_bytes: 0,
                 pool_idle_bytes: 64 << 20,
+                // Analysis reads each frame once.
+                layer_cache: false,
             },
         );
         // Only worker threads render with it (freeze, fill, Auto-trace,
