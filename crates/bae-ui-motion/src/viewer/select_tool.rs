@@ -844,7 +844,17 @@ pub(super) fn frame(
                         path
                     }
                 };
-                state.path_drag = Some(PathDrag::new(paths[pi].clone(), h, &state.vertices, at));
+                let lines = super::guides::snap_lines(
+                    stage,
+                    info,
+                    &session.lock().view_options,
+                    &bae_ui::settings::GridGuides::current(cx.resources),
+                );
+                let reach = f64::from(transform::SNAP_DISTANCE / view.scale.max(1e-6));
+                state.path_drag = Some(
+                    PathDrag::new(paths[pi].clone(), h, &state.vertices, at)
+                        .with_lines(lines, reach),
+                );
             }
             Press::Handle(layer, handle) => {
                 if let Some(bounds) = comp.layer(&layer).and_then(render::layer_bounds) {

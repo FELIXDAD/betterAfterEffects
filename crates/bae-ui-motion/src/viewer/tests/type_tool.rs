@@ -113,6 +113,15 @@ fn type_tool_drag_makes_paragraph_text() {
     let r = h.drag((100.0, 50.0), (300.0, 150.0), Modifiers::NONE);
     assert!(r.invocations.is_empty());
     h.type_text(vec![Event::Text("Box".into())]);
+    // AE: Shift+Return breaks the line inside the paragraph (a soft return).
+    h.type_text(vec![Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::SHIFT,
+    }]);
+    h.type_text(vec![Event::Text("es".into())]);
     // Switching tools commits too.
     h.tools().lock().set(Tool::Selection);
     let r = h.frame(Vec::new(), Modifiers::NONE);
@@ -122,6 +131,7 @@ fn type_tool_drag_makes_paragraph_text() {
     h.apply(&r);
     let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
     let d = h.doc(&layer);
+    assert_eq!(d.text, "Box\u{3}es");
     assert_eq!(d.box_size, Some([200.0, 100.0]));
     // AE 26: the layer sits at the box's center, the box offset by half.
     assert_eq!(d.box_position, Some([-100.0, -50.0]));
