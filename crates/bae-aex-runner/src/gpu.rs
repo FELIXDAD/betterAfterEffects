@@ -8,11 +8,7 @@ use std::sync::{Mutex, OnceLock};
 
 use after_effects_sys as ae;
 
-/// Whether plug-ins render on the GPU (`BAE_AEX_GPU=1`).
-pub(crate) fn enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("BAE_AEX_GPU").is_some_and(|v| v == "1"))
-}
+pub(crate) use bae_aex_host::gpu_enabled as enabled;
 
 /// The runner's GPU device, opened on first use; `None` without one (the
 /// reason is logged once).
