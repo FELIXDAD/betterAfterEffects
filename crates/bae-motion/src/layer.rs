@@ -749,6 +749,22 @@ pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> St
         .expect("unbounded")
 }
 
+/// The name of a duplicated or pasted copy of a layer named `name` whose
+/// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
+/// after its source keeps the name; any other gets the next number.
+fn copy_name(stage: &Stage, folder: &PrimPath, name: &str, source: Option<&PrimPath>) -> String {
+    if source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name) {
+        return name.to_owned();
+    }
+    duplicate_name(stage, folder, name)
+}
+
+fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
+    stage
+        .prim(layer)
+        .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
+}
+
 /// Duplicate `layer` directly above itself; returns the new path.
 fn duplicate_layer(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<PrimPath, CommandError> {
     duplicate_layer_at(tx, layer, false)
@@ -763,7 +779,7 @@ pub(crate) fn duplicate_layer_at(
     let stage = tx.stage();
     let folder = layer.parent().ok_or(ModelError::RootNotEditable)?;
     let name = query::display_name_of(stage, layer);
-    let new_name = duplicate_name(stage, &folder, &name);
+    let new_name = copy_name(stage, &folder, &name, source_of(stage, layer).as_ref());
     let new_path = child(
         &folder,
         &query::unique_child_name(stage, &folder, &new_name),
@@ -854,9 +870,19 @@ impl Command for PasteLayers {
                     _ => None,
                 })
                 .unwrap_or_else(|| c.path.name().to_owned());
-            let mut new_name = duplicate_name(stage, &folder, &name);
-            // Names already given in this paste count as taken.
-            while names.iter().any(|(_, n)| *n == new_name) {
+            let source = c
+                .tree
+                .spec
+                .attrs
+                .get("source")
+                .and_then(|a| a.value.as_ref())
+                .and_then(Value::as_prim_ref);
+            let kept = source
+                .is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
+            let mut new_name = copy_name(stage, &folder, &name, source);
+            // Names already given in this paste count as taken (not a name
+            // kept from the source, which AE repeats).
+            while !kept && names.iter().any(|(_, n)| *n == new_name) {
                 new_name = format!("{new_name} 2");
             }
             let mut leaf = query::unique_child_name(stage, &folder, &new_name);
