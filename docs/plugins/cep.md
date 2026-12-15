@@ -19,7 +19,8 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 
 - `manifest.xml` 的 `<HostList>` 里要有 `AEFT`，版本范围包含 26.2（`[16.0,99.9]` 这种写法，方括号含端点，圆括号不含；只写一个版本表示最低版本）。
 - 扩展要签过名（有 `META-INF/signatures.xml`，Adobe 的 ZXPSignCmd 签的 XML 签名），而且签名对得上：
-  - 签名是它带的证书做的（RSA，按 XML 规范化 C14N 1.0 的内容核对）。和 CEP 一样，证书可以是 ZXPSignCmd 生成的自签名证书。
+  - 签名是它带的证书做的：RSA-SHA1，按 XML 规范化 C14N 1.0 的内容核对；新版 ZXPSignCmd 签名后才缩进文件，元素之间的空白不算。和 AE 26.2 一样（实测），RSA-SHA256 的签名不认，证书由谁签发都行，ZXPSignCmd 生成的自签名证书也可以。
+  - 证书在有效期内；过期了（或者还没到生效日期）的，签名要带时间戳（ZXPSignCmd 的 `-tsa`，XAdES 的 RFC 3161 时间戳），而且时间戳盖的是这份签名、时间在证书有效期内。AE 自带的扩展就是这样：证书 2025 年过期，靠签名时的时间戳照样加载。
   - 签名里的文件清单没被改过。
   - 清单里每个文件的摘要（SHA-256 或 SHA-1）都对得上，也没有多出没签名的文件。Finder 的 `.DS_Store`、资源管理器的 `Thumbs.db` 不算。
 
@@ -102,5 +103,5 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 ## 和 AE 的差别
 
 - 没有完整的 Node 运行时：内置模块只有上面这些替身，`http`、`https`、`net`、`zlib`、`stream` 等和原生插件不能用。
-- 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
+- 时间戳只核对它盖的是这份签名、时间在证书有效期内，不验证签发时间戳的机构；签名证书也不核对吊销状态。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

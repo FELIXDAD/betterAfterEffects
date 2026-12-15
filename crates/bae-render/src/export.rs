@@ -2035,6 +2035,53 @@ impl Run<'_> {
     }
 }
 
+/// Frames effects may render ahead of the one being rendered.
+const MAX_AHEAD: usize = 8;
+
+/// The export's other frames: the evaluator's, and the times it renders
+/// next ([`crate::graph::CompFrames::next_times`]).
+struct Ahead<'a> {
+    inner: crate::eval::EvaluatorFrames<'a>,
+    next: Vec<Time>,
+}
+
+impl crate::graph::CompFrames for Ahead<'_> {
+    fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
+        self.inner.animated_controls(effect, ids)
+    }
+
+    fn parameters_at(
+        &mut self,
+        effect: &crate::RenderEffect,
+        ids: &[u32],
+        frame: &crate::graph::EffectFrame,
+        times: &[Time],
+    ) -> Vec<crate::effect::ParameterSample> {
+        self.inner.parameters_at(effect, ids, frame, times)
+    }
+
+    fn scalar_track(
+        &mut self,
+        effect: &PrimPath,
+        id: u32,
+        frame: &crate::graph::EffectFrame,
+    ) -> Option<Arc<crate::effect::ScalarTrack>> {
+        self.inner.scalar_track(effect, id, frame)
+    }
+
+    fn comp_at(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<Option<crate::RenderComp>, RenderError> {
+        self.inner.comp_at(comp, time)
+    }
+
+    fn next_times(&self) -> &[Time] {
+        &self.next
+    }
+}
+
 /// Exports `job`: evaluates and renders each frame, reads it back
 /// asynchronously ([`ExportReadback`], [`READBACK_DEPTH`] in flight) and hands
 /// it to the encoder on its own thread (bae-media's sequence writer compresses
@@ -2114,10 +2161,18 @@ pub fn export_frames(
             }
             let eval = t0.elapsed();
             let t1 = Instant::now();
-            // Effects reading other frames evaluate them with the same evaluator.
-            let mut frames = crate::eval::EvaluatorFrames {
-                stage: job.stage,
-                evaluator: &mut *evaluator,
+            // Effects reading other frames evaluate them with the same
+            // evaluator; effects that render ahead see the frames to come.
+            let mut frames = Ahead {
+                inner: crate::eval::EvaluatorFrames {
+                    stage: job.stage,
+                    evaluator: &mut *evaluator,
+                },
+                next: job.times[index + 1..]
+                    .iter()
+                    .take(MAX_AHEAD)
+                    .map(|(_, t)| *t)
+                    .collect(),
             };
             let rendered = renderer
                 .render_frame_with(&rc, job.request, Some(&mut frames))

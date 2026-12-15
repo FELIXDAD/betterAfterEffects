@@ -5,6 +5,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // The layer menu's Select ▸ (the layers under the pointer).
     // Viewer
     ("Magnification", "放大率"),
+    (
+        "Refresh Disabled (release Caps Lock to refresh view)",
+        "已禁用刷新（要刷新视图，请释放 Caps Lock）",
+    ),
     ("Fit", "适合"),
     // The text menu (AE's MenuID 0296).
     ("Edit Text...", "编辑文本..."),
