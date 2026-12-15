@@ -727,6 +727,8 @@ pub struct RenderQueue {
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<[u32; 4]>,
     render_threads: Option<usize>,
+    /// Export ▸ Play Sound When Render Finishes, when the batch started.
+    sound_when_done: bool,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1565,6 +1567,7 @@ pub fn start(
         queue.sequence_files_per_folder = prefs
             .bool("export.segment_sequences_enabled")
             .then(|| prefs.int("export.segment_sequences_files").clamp(1, 99999) as usize);
+        queue.sound_when_done = prefs.bool("export.play_sound_when_render_finishes");
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
@@ -1691,9 +1694,13 @@ pub(crate) fn run_worker(
         q.set_status(job.id, status);
     }
     let mut q = queue.lock();
+    let finished = succeeded && completed == count;
     report(RenderEvent::Finished {
-        succeeded: succeeded && completed == count,
+        succeeded: finished,
     });
+    if finished && q.sound_when_done {
+        bae_platform::alert_sound();
+    }
     q.running = false;
     q.batch.clear();
     if let Some(ctx) = &q.repaint {
@@ -4550,6 +4557,35 @@ mod tests {
 
     fn gpu() -> Option<Arc<GpuContext>> {
         bae_gpu::testing::shared_context()
+    }
+
+    /// Export ▸ Play Sound When Render Finishes: the system's alert sound
+    /// once every item of the batch has rendered, none when it is off.
+    #[test]
+    fn a_finished_render_plays_the_alert_sound() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        for sound in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let queue = SharedRenderQueue::default();
+            {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                item.outputs[0].output = dir.path().join("f_####.png").to_string_lossy().into();
+                (item.start, item.end) = (0, 1);
+                q.sound_when_done = sound;
+                assert!(q.begin());
+            }
+            bae_platform::take_launches();
+            let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+            run_worker(&queue, &snapshot, gpu.clone(), &[], None, true, None);
+            let played = bae_platform::take_launches().contains(&bae_platform::Launch::Sound);
+            assert_eq!(played, sound);
+        }
     }
 
     /// The worker renders every queued item in order (PNG and TIFF), with

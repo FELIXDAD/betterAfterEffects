@@ -164,10 +164,12 @@ pub(crate) fn smart_zoom(ctx: &egui::Context) -> bool {
 /// viewer and the Layer panel share it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Wheel {
-    /// Pinch or Cmd/Ctrl+scroll (egui's zoom factor; 1 = none).
+    /// A trackpad pinch (its zoom factor; 1 = none).
     pub pinch: f32,
-    /// Wheel notches up (> 0) or down: zoom by AE's ×9/8 per notch.
+    /// Wheel notches up (> 0) or down: zoom by AE's ±12.5 % per notch.
     pub notches: f32,
+    /// How fast the notches zoom: Shift twice, Cmd/Ctrl half (AE 26.2).
+    pub rate: f32,
     /// Scrolling to pan (macOS trackpads, Shift+wheel), points.
     pub pan: Vec2,
     /// Alt/Option: zoom around the centre instead of the pointer.
@@ -203,17 +205,14 @@ impl Magnification {
         self.centered == alt
     }
 
-    /// The magnification after `notches` wheel notches (up > 0) from `mag`.
-    /// Legacy steps whole notches; `rest` carries the fraction between frames
-    /// (trackpads and high-resolution wheels).
-    pub(crate) fn wheel_zoom(self, mag: f32, notches: f32, rest: &mut f32) -> f32 {
+    /// The magnification after `notches` wheel notches (up > 0) from `mag`,
+    /// Smooth's change per notch times `rate`. Legacy steps whole notches;
+    /// `rest` carries the fraction between frames (trackpads and
+    /// high-resolution wheels).
+    pub(crate) fn wheel_zoom(self, mag: f32, notches: f32, rate: f32, rest: &mut f32) -> f32 {
         if !self.legacy {
             *rest = 0.0;
-            let step = if notches > 0.0 {
-                WHEEL_ZOOM_IN
-            } else {
-                WHEEL_ZOOM_OUT
-            };
+            let step = 1.0 + WHEEL_ZOOM_STEP * rate * notches.signum();
             return mag * step.powf(notches.abs());
         }
         *rest += notches;
@@ -233,14 +232,23 @@ impl Magnification {
 /// Linux high-resolution wheels report pixels).
 const POINTS_PER_NOTCH: f32 = 50.0;
 
-/// Read this frame's wheel input. A mouse wheel zooms; Shift+wheel scrolls
-/// sideways; pixel-precise scrolling pans on macOS (AE 25.3+ trackpads; it
-/// zooms with Trackpad Scroll: Zoom) and zooms elsewhere, where it comes from
+/// Read this frame's wheel input. A mouse wheel zooms, twice as fast with
+/// Shift and half as fast with Cmd/Ctrl (AE 26.2); pixel-precise scrolling
+/// pans on macOS (AE 25.3+ trackpads; it zooms with Trackpad Scroll: Zoom;
+/// Shift scrolls sideways) and zooms elsewhere, where it comes from
 /// high-resolution wheels (#571).
 pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
     ui.input(|i| {
         let mut w = Wheel {
-            pinch: i.zoom_delta(),
+            pinch: i
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Zoom(f) => Some(*f),
+                    _ => None,
+                })
+                .product(),
+            rate: 1.0,
             alt: i.modifiers.alt,
             ..Wheel::default()
         };
@@ -252,7 +260,21 @@ pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
                 ..
             } = e
             {
+                // A notch: with Shift macOS turns the wheel sideways.
+                let notch = if delta.y != 0.0 { delta.y } else { delta.x };
                 match unit {
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page
+                        if modifiers.shift || modifiers.command =>
+                    {
+                        w.rate = if modifiers.shift { 2.0 } else { 0.5 };
+                        let page = if *unit == egui::MouseWheelUnit::Page {
+                            4.0
+                        } else {
+                            1.0
+                        };
+                        w.notches += notch * page;
+                    }
+                    _ if modifiers.command => w.notches += notch / POINTS_PER_NOTCH,
                     _ if modifiers.shift => {
                         let lines = if *unit == egui::MouseWheelUnit::Point {
                             1.0
@@ -278,9 +300,8 @@ pub(crate) fn wheel(ui: &Ui, m: Magnification) -> Wheel {
     })
 }
 /// Magnification change per mouse-wheel notch, in and out (AE 26 Smooth Zoom:
-/// ×9/8 and ×7/8, R1).
-pub(crate) const WHEEL_ZOOM_IN: f32 = 9.0 / 8.0;
-pub(crate) const WHEEL_ZOOM_OUT: f32 = 7.0 / 8.0;
+/// ×9/8 and ×7/8, R1; Shift doubles it, Cmd/Ctrl halves it).
+pub(crate) const WHEEL_ZOOM_STEP: f32 = 1.0 / 8.0;
 
 #[derive(Default)]
 pub struct CompositionViewer {
@@ -299,6 +320,8 @@ pub struct CompositionViewer {
     fit_all: bool,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
     wheel_rest: f32,
+    /// A Zoom tool drag: where it started (screen).
+    zoom_drag: Option<Pos2>,
     pan: Vec2,
     /// Title/action safe and grid from the saved panel state, given to the
     /// session's view options on the first frame.
@@ -370,6 +393,9 @@ pub struct CompositionViewer {
     prefs: prefs::ViewerPrefs,
     /// Comp → screen mapping of the last frame.
     last_view: Option<View>,
+    /// The picture area of the last frame.
+    #[cfg(test)]
+    last_area: Option<Rect>,
     /// Motion paths of the selected layers (C).
     motion_path: motion_path::MotionPathState,
     /// Point controls of the selected effects.
@@ -1198,7 +1224,7 @@ impl Panel for CompositionViewer {
                         None
                     };
                     let (_, mag) = self.view(area, &info, ppp);
-                    let to = m.wheel_zoom(mag, w.notches, &mut self.wheel_rest);
+                    let to = m.wheel_zoom(mag, w.notches, w.rate, &mut self.wheel_rest);
                     if to != mag {
                         self.zoom_by(to / mag, around, area, &info, ppp);
                     }
@@ -1233,6 +1259,10 @@ impl Panel for CompositionViewer {
             mag = ppp * view.scale;
         }
         self.last_view = Some(view);
+        #[cfg(test)]
+        {
+            self.last_area = Some(area);
+        }
         if self.mag != mag {
             self.mag = mag;
             crate::tools::shared(cx.resources).lock().magnification = mag;
@@ -2180,6 +2210,25 @@ impl Panel for CompositionViewer {
         {
             let out = ui.input(|i| i.modifiers.alt);
             self.step_zoom_at(!out, pos, area, &info, ppp);
+        }
+        // AE: a Zoom tool drag zooms to the area dragged around.
+        if effective != Tool::Zoom {
+            self.zoom_drag = None;
+        } else if resp.drag_started_by(egui::PointerButton::Primary) {
+            self.zoom_drag = ui.input(|i| i.pointer.press_origin());
+        }
+        if let Some(o) = self.zoom_drag {
+            let r = Rect::from_two_pos(o, pointer.unwrap_or(o));
+            transform::paint_marquee(&painter, r);
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.zoom_drag = None;
+                if r.width() > 3.0 && r.height() > 3.0 {
+                    let factor =
+                        ((area.width() - 8.0) / r.width()).min((area.height() - 8.0) / r.height());
+                    self.zoom_by(factor, Some(r.center()), area, &info, ppp);
+                    self.pan += area.center() - r.center();
+                }
+            }
         }
         shape_tool::frame(
             &mut self.shape,
