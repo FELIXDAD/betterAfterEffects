@@ -153,6 +153,15 @@
     - 值按插件的 generate_key 对号，没有才调用 compute（在锁外算，算的时候也能用缓存）。
     - CheckoutCached 没有就报 A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING。
     - 收据持有值，交回后可以回收。超过 512 MiB 删掉最旧的、没人持有的值。注销类时全部删掉。
+- [x] 插件的图层参数（2026-12-09；Liquid Glass 的背景图层、置换图一类都要）：
+  - 图层参数设成别的图层时，值是那个图层的 id（`ParamValue::Layer`）。BAE 把那个图层（带遮罩和效果，AE 给插件的图层参数一直如此）在这一帧时间的像素随帧发过去（`OtherFrame::param`）。
+  - runner 里拿到这一层的方式：
+    - SmartFX 的 checkout_layer(参数序号) 拿到它；
+    - PF_CHECKOUT_PARAM 拿到带像素的图层定义；
+    - 参数流的值是它的 layer_id。
+  - 设成本图层、或没设且默认是“本图层”时，给效果的输入。
+  - 别的时间的图层参数像素还没有（会报出来）。有这种参数的插件暂不预读（MFR）。
+  - PF Channel Suite：BAE 的图层没有附加通道，数量给 0。SDK 的 Checkout 示例因此能跑。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

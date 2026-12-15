@@ -267,7 +267,7 @@ fn every_sample_renders_with_its_defaults() {
             let mut other_worlds: Vec<_> = times
                 .iter()
                 .zip(others.iter_mut())
-                .map(|(t, p)| (*t, world(p)))
+                .map(|(t, p)| (0, *t, world(p)))
                 .collect();
             if let Err(e) = module.render(
                 &mut instance,
@@ -426,7 +426,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             &now,
             &values,
             &mut world(&mut pixels),
-            &mut [(pre.times[0], world(&mut before))],
+            &mut [(0, pre.times[0], world(&mut before))],
             &mut world(&mut out),
         )
         .unwrap();
@@ -445,5 +445,56 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             .is_err_and(|e| e.to_string().contains("not rendered")),
         "{missing:?}"
     );
+    module.forget(instance);
+}
+
+/// The SDK's Checkout draws its layer parameter's layer in its top half and
+/// its input below: set to another layer, it gets that layer's pixels;
+/// left at "this layer", its own.
+#[test]
+fn layer_parameters_check_out_the_layer_they_are_set_to() {
+    let Some(plugin) = sample("Checkout") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let mut instance = module.instance().unwrap();
+    fn world(pixels: &mut [u8]) -> World<'_> {
+        World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        }
+    }
+    let red = [255u8, 255, 0, 0].repeat(8);
+    let mut layer = [255u8, 0, 255, 0].repeat(8);
+    for (values, mut others, top) in [
+        (
+            vec![ParamValue::Int(0), ParamValue::Layer(2)],
+            vec![(2, LayerTime { time: 0, scale: 30 }, world(&mut layer))],
+            [255, 0, 255, 0],
+        ),
+        (
+            vec![ParamValue::Int(0), ParamValue::None],
+            Vec::new(),
+            [255, 255, 0, 0],
+        ),
+    ] {
+        let mut pixels = red.clone();
+        let mut out = vec![0; pixels.len()];
+        module
+            .render(
+                &mut instance,
+                &WHEN,
+                &values,
+                &mut world(&mut pixels),
+                &mut others,
+                &mut world(&mut out),
+            )
+            .unwrap();
+        assert_eq!(&out[..4], &top, "{values:?}");
+        assert_eq!(&out[16..20], &[255, 255, 0, 0], "the input below");
+    }
     module.forget(instance);
 }

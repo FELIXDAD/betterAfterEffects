@@ -994,17 +994,20 @@ fn new_stream(index: Stream) -> ae::AEGP_StreamRefH {
     Box::into_raw(Box::new(index)).cast()
 }
 
-/// The parameter definition a stream reads, with the frame's value.
+/// The parameter definition a stream reads, with the frame's value, and
+/// the id of the layer a layer parameter is set to.
 ///
 /// # Safety
 /// `stream` is from `new_stream` and not disposed; called while the
 /// plug-in runs a command.
-unsafe fn stream_def<'a>(stream: ae::AEGP_StreamRefH) -> Option<(&'a ae::PF_ParamDef, &'a When)> {
+unsafe fn stream_def<'a>(
+    stream: ae::AEGP_StreamRefH,
+) -> Option<(&'a ae::PF_ParamDef, &'a When, Option<u32>)> {
     // SAFETY: as the caller accepts.
     let index = *unsafe { stream.cast::<Stream>().as_ref() }?;
     // SAFETY: as the caller accepts.
     let frame = unsafe { running() }?.frame.as_ref()?;
-    Some((frame.defs.get(index)?, &frame.when))
+    Some((frame.defs.get(index)?, &frame.when, frame.layer_id(index)))
 }
 
 /// AEGP_GetEffectNumParamStreams: the effect's parameters, the input layer
@@ -1089,7 +1092,7 @@ unsafe extern "C" fn stream_type(
 ) -> ae::A_Err {
     // SAFETY: as `stream_def` needs; `ty` is the plug-in's out value.
     match unsafe { (stream_def(stream), ty.as_mut()) } {
-        (Some((def, _)), Some(out)) => {
+        (Some((def, _, _)), Some(out)) => {
             let t = def.param_type;
             let one_d = [
                 ae::PF_Param_SLIDER,
@@ -1123,8 +1126,14 @@ unsafe extern "C" fn stream_type(
 }
 
 /// A parameter's value as a stream's, points in full-resolution layer
-/// pixels; `None` for kinds whose values are not given yet.
-fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal2> {
+/// pixels, a layer parameter's the id of `layer` (or of the effect's own
+/// when it defaults to it, else 0); `None` for kinds whose values are not
+/// given yet.
+fn stream_value(
+    def: &ae::PF_ParamDef,
+    when: &When,
+    layer: Option<u32>,
+) -> Option<ae::AEGP_StreamVal2> {
     let t = def.param_type;
     let fixed = |v: ae::PF_Fixed| f64::from(v) / 65536.0;
     let one = |v: f64| ae::AEGP_StreamVal2 { one_d: v };
@@ -1156,6 +1165,15 @@ fn stream_value(def: &ae::PF_ParamDef, when: &When) -> Option<ae::AEGP_StreamVal
                     y: fixed(u.td.y_value) / when.scale,
                 },
             },
+            x if x == ae::PF_Param_LAYER => ae::AEGP_StreamVal2 {
+                layer_id: match layer {
+                    Some(id) => id as ae::AEGP_LayerIDVal,
+                    None if u.ld.dephault == ae::PF_LayerDefault_MYSELF as ae::A_long => {
+                        when.layer.id as ae::AEGP_LayerIDVal
+                    }
+                    None => 0,
+                },
+            },
             x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
@@ -1178,7 +1196,7 @@ unsafe extern "C" fn new_stream_value(
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
     // SAFETY: as `stream_def` needs; `time` and `value` are the plug-in's.
-    let (Some((def, when)), Some(t), Some(out)) = (
+    let (Some((def, when, layer)), Some(t), Some(out)) = (
         unsafe { stream_def(stream) },
         unsafe { time.as_ref() },
         unsafe { value.as_mut() },
@@ -1189,7 +1207,7 @@ unsafe extern "C" fn new_stream_value(
         eprintln!("bae-aex-runner: a parameter's value at another time is not provided");
         return bad();
     }
-    let Some(val) = stream_value(def, when) else {
+    let Some(val) = stream_value(def, when, layer) else {
         eprintln!(
             "bae-aex-runner: the value of a parameter of type {} is not provided",
             def.param_type
@@ -2453,15 +2471,15 @@ mod tests {
             point.param_type = ae::PF_Param_POINT;
             point.u.td.x_value = 10 << 16;
             point.u.td.y_value = 3 << 15;
-            let v = stream_value(&point, &when).unwrap().two_d;
+            let v = stream_value(&point, &when, None).unwrap().two_d;
             assert_eq!((v.x, v.y), (20.0, 3.0));
             let mut slider: ae::PF_ParamDef = std::mem::zeroed();
             slider.param_type = ae::PF_Param_FLOAT_SLIDER;
             slider.u.fs_d.value = 0.25;
-            assert_eq!(stream_value(&slider, &when).unwrap().one_d, 0.25);
+            assert_eq!(stream_value(&slider, &when, None).unwrap().one_d, 0.25);
             let mut group: ae::PF_ParamDef = std::mem::zeroed();
             group.param_type = ae::PF_Param_GROUP_START;
-            assert!(stream_value(&group, &when).is_none());
+            assert!(stream_value(&group, &when, None).is_none());
         }
     }
 

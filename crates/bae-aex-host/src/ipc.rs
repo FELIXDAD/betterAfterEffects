@@ -173,12 +173,16 @@ impl LayerTime {
     }
 }
 
-/// The effect's layer at another time (a SmartFX checkout at that time),
-/// rows of pixels after the input's in the frame memory.
+/// A layer besides the input, rows of pixels after the input's in the
+/// frame memory: the effect's own layer at another time (a SmartFX checkout
+/// then), or the layer a layer parameter is set to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OtherFrame {
-    /// When, as the plug-in asked.
+    /// When, as the plug-in asked (in the effect's layer time).
     pub at: LayerTime,
+    /// The layer parameter whose layer it is; 0 for the effect's own layer.
+    #[serde(default)]
+    pub param: u32,
     /// Pixels across.
     pub width: u32,
     /// Rows.

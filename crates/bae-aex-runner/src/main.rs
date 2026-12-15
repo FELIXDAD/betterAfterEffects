@@ -255,6 +255,7 @@ fn try_cli(path: &Path) -> u8 {
                         .zip(other_pixels.iter_mut())
                         .map(|(t, p)| {
                             (
+                                0,
                                 *t,
                                 World {
                                     width: 64,
@@ -441,6 +442,7 @@ impl State {
                         let (pixels, after) = rest.split_at_mut(o.len(frame.depth));
                         rest = after;
                         other_worlds.push((
+                            o.param,
                             o.at,
                             World {
                                 width: o.width,
