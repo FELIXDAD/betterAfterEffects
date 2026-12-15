@@ -113,6 +113,14 @@ pub(crate) fn draft_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> 
         .unwrap_or(false)
 }
 
+/// The comp renders 3D with Advanced 3D.
+pub(crate) fn advanced_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("renderer"))
+        .is_some_and(|v| v.as_str() == Some("advanced_3d"))
+}
+
 /// Turn `comp`'s Draft 3D on or off (one undo step, like the Timeline's
 /// comp switch).
 pub(crate) fn toggle_draft_3d(cx: &mut bae_ui::PanelContext<'_>, comp: &bae_model::PrimPath) {
