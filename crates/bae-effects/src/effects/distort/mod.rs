@@ -161,6 +161,11 @@ impl Distortion {
 }
 
 impl Effect for Distortion {
+    /// Wave Warp and Ripple travel at their wave speed.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        matches!(self.kind, Kind::WaveWarp | Kind::Ripple)
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

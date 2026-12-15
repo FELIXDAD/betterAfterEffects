@@ -524,9 +524,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Where Keyboard Shortcuts keeps its presets (acceptance tests, macOS run:
-    /// a temporary folder).
-    #[cfg(all(test, target_os = "macos"))]
+    /// Use a temporary presets folder for shortcut acceptance tests.
+    #[cfg(all(test, any(target_os = "macos", windows)))]
     pub fn set_shortcut_presets_dir(&mut self, dir: Option<std::path::PathBuf>) {
         self.workbench.set_shortcut_presets_dir(dir);
     }
@@ -567,6 +566,15 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        // Preferences ▸ Appearance ▸ Use System Color Picker.
+        bae_ui::color_picker::set_system_picker(
+            ui.ctx(),
+            self.prefs
+                .current()
+                .bool("appearance.use_system_color_picker")
+                .then(crate::shell::system_color::picker)
+                .flatten(),
+        );
         // egui uses these timings for hover tips on both enabled and disabled controls.
         let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
         let interaction = &ui.ctx().global_style().interaction;

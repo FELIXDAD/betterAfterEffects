@@ -147,8 +147,8 @@ pub use content::{
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
 pub use import::{
-    ImportFile, ImportItems, ImportOutput, NewItem, NewItemKind, ReloadFiles, ReloadItem,
-    ReplaceFile,
+    FootageMarker, ImportFile, ImportItems, ImportOutput, NewItem, NewItemKind, ReloadFiles,
+    ReloadItem, ReplaceFile,
 };
 pub use interpret::InterpretFootage;
 pub use keys::{

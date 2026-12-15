@@ -93,16 +93,22 @@ impl AudioWindows {
     }
 }
 
+/// AE's Audio Waveform samples: the window's sample intervals cut into
+/// `points` equal blocks, each block's lowest and highest value (`[min, max]`
+/// per block, its last sample shared with the next block).
 pub fn waveform(pcm: &[f32], points: usize) -> Vec<f64> {
+    let last = pcm.len().saturating_sub(1);
     (0..points)
-        .map(|i| {
+        .flat_map(|j| {
             if pcm.is_empty() {
-                return 0.0;
+                return [0.0; 2];
             }
-            let p = i as f64 * (pcm.len() - 1) as f64 / points.saturating_sub(1).max(1) as f64;
-            let k = p.floor() as usize;
-            f64::from(pcm[k])
-                + (f64::from(pcm[(k + 1).min(pcm.len() - 1)]) - f64::from(pcm[k])) * p.fract()
+            let a = j * last / points;
+            let b = ((j + 1) * last / points).max(a);
+            let block = &pcm[a..=b];
+            let lo = block.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = block.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            [f64::from(lo), f64::from(hi)]
         })
         .collect()
 }
@@ -246,6 +252,14 @@ mod tests {
             let height = bands[band] * 480.0;
             assert!((height - ae).abs() < 0.4, "band {band}: {height} (AE {ae})");
         }
+    }
+
+    /// Waveform blocks split the sample intervals; neighbours share their
+    /// boundary sample.
+    #[test]
+    fn waveform_blocks_keep_their_extremes() {
+        let pcm = [0.0, 0.5, -0.5, 0.25, 1.0];
+        assert_eq!(waveform(&pcm, 2), vec![-0.5, 0.5, -0.5, 1.0]);
     }
 
     /// Windows longer than one FFT are added up block by block.

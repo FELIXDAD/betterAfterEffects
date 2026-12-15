@@ -68,6 +68,41 @@ fn default_base_name(kind: LayerKind) -> &'static str {
     }
 }
 
+/// A solid item in the project's Solids folder (made on first use).
+fn add_solid(
+    tx: &mut Transaction<'_>,
+    (folder_name, folder_label): (Option<&str>, Option<i64>),
+    name: &str,
+    [w, h]: [u32; 2],
+    color: [f64; 4],
+    pixel_aspect: f64,
+) -> Result<PrimPath, CommandError> {
+    let solids = PrimPath::new(SOLIDS_FOLDER).expect("valid");
+    if !tx.stage().has_prim(&solids) {
+        ensure_folder(tx, &solids)?;
+        if let Some(name) = folder_name.filter(|n| !n.trim().is_empty()) {
+            set(tx, &solids, "name", Value::String(name.to_owned()))?;
+        }
+        if let Some(label) = folder_label.filter(|l| (0..=16).contains(l)) {
+            set(tx, &solids, "label", Value::Int(label))?;
+        }
+    }
+    let asset = child(
+        &solids,
+        &query::unique_child_name(tx.stage(), &solids, name),
+    )?;
+    create(tx, &asset, PrimType::ASSET, None)?;
+    set(tx, &asset, "name", Value::String(name.to_owned()))?;
+    set(tx, &asset, "kind", Value::Enum("solid".into()))?;
+    set(tx, &asset, "solid_color", Value::Color(color))?;
+    set(tx, &asset, "width", Value::Int(i64::from(w)))?;
+    set(tx, &asset, "height", Value::Int(i64::from(h)))?;
+    if pixel_aspect != 1.0 {
+        set(tx, &asset, "pixel_aspect", Value::Float(pixel_aspect))?;
+    }
+    Ok(asset)
+}
+
 // ---------------------------------------------------------------------------
 
 pub struct CreateLayer;
@@ -87,6 +122,10 @@ pub struct NewLayerDefaults {
     /// Separate the final initial position into its component properties.
     #[serde(default)]
     pub separate_position: bool,
+    /// A footage layer copies its file's markers (default on: AE's Create
+    /// Layer Markers from Footage XMP Metadata).
+    #[serde(default)]
+    pub footage_markers: Option<bool>,
 }
 
 impl NewLayerDefaults {
@@ -334,34 +373,12 @@ impl Command for CreateLayer {
                 } else {
                     [0.5, 0.5, 0.5, 1.0]
                 });
-                let solids = PrimPath::new(SOLIDS_FOLDER).expect("valid");
-                if !tx.stage().has_prim(&solids) {
-                    ensure_folder(tx, &solids)?;
-                    if let Some(name) = p.solids_folder_name.filter(|name| !name.trim().is_empty())
-                    {
-                        set(tx, &solids, "name", Value::String(name))?;
-                    }
-                    if let Some(label) = p.solids_folder_label.filter(|l| (0..=16).contains(l)) {
-                        set(tx, &solids, "label", Value::Int(label))?;
-                    }
-                }
-                let asset = child(
-                    &solids,
-                    &query::unique_child_name(tx.stage(), &solids, &name),
-                )?;
-                create(tx, &asset, PrimType::ASSET, None)?;
-                set(tx, &asset, "name", Value::String(name.clone()))?;
-                set(tx, &asset, "kind", Value::Enum("solid".into()))?;
-                set(tx, &asset, "solid_color", Value::Color(color))?;
-                set(tx, &asset, "width", Value::Int(i64::from(sw)))?;
-                set(tx, &asset, "height", Value::Int(i64::from(sh)))?;
                 let par = p.pixel_aspect.unwrap_or(info.pixel_aspect);
                 if !(par.is_finite() && (0.01..=100.0).contains(&par)) {
                     return Err(fail("pixel aspect ratio must be between 0.01 and 100"));
                 }
-                if par != 1.0 {
-                    set(tx, &asset, "pixel_aspect", Value::Float(par))?;
-                }
+                let folder = (p.solids_folder_name.as_deref(), p.solids_folder_label);
+                let asset = add_solid(tx, folder, &name, [sw, sh], color, par)?;
                 set(tx, &path, "source", Value::PrimRef(asset))?;
                 anchor = [f64::from(sw) / 2.0, f64::from(sh) / 2.0];
                 if kind == LayerKind::Adjustment {
@@ -380,6 +397,15 @@ impl Command for CreateLayer {
                 set(tx, &path, "source", Value::PrimRef(src.clone()))?;
                 // Data footage: a data layer with the file's values (AE).
                 crate::data::add_streams(tx, &path, src)?;
+                // The file's markers (a footage item's, not a comp's: AE).
+                if p.defaults.footage_markers != Some(false)
+                    && tx
+                        .stage()
+                        .prim(src)
+                        .is_some_and(|v| v.is_a(&PrimType::ASSET))
+                {
+                    crate::markers::copy_source_markers(tx, &path, src)?;
+                }
                 anchor = if model {
                     [0.0, 0.0]
                 } else {
@@ -411,8 +437,19 @@ impl Command for CreateLayer {
             }
             LayerKind::Null => {
                 // AE 26: a 100x100 null anchored at its top-left corner, at 0%
-                // opacity (docs/reference/ae/interaction/layers-timeline-dnd).
+                // opacity (docs/reference/ae/interaction/layers-timeline-dnd),
+                // backed by a white 100x100 solid named like it in Solids
+                // (its `source` in expressions: "Null 1" after a rename too).
                 set(tx, &path, "transform:opacity", Value::Float(0.0))?;
+                let asset = add_solid(
+                    tx,
+                    (p.solids_folder_name.as_deref(), p.solids_folder_label),
+                    &name,
+                    [100, 100],
+                    [1.0, 1.0, 1.0, 1.0],
+                    info.pixel_aspect,
+                )?;
+                set(tx, &path, "source", Value::PrimRef(asset))?;
             }
             LayerKind::Text => {
                 let text = p.text.clone().filter(|t| !t.is_empty()).unwrap_or(name);

@@ -175,6 +175,8 @@ impl Drop for LivePreview {
 
 fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     let mut engine = RenderEngine::new(gpu, 0);
+    // Its frames are the viewer's while a value is dragged.
+    engine.extended = true;
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut scene: Option<(Arc<LiveScene>, Arc<Stage>)> = None;
@@ -239,6 +241,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             job.display,
             job.roi,
             target.take(),
+            None,
         );
         let Ok((out, source, _)) = rendered else {
             continue;

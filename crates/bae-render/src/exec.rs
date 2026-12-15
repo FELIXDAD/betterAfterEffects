@@ -250,6 +250,7 @@ pub(crate) fn execute(
     graph: &RenderGraph,
     format: wgpu::TextureFormat,
     mut tiles: Option<TileCache<'_>>,
+    layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
@@ -313,7 +314,20 @@ pub(crate) fn execute(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("bae-render.frame"),
     });
-    let needed = needed_nodes(graph, &pipelines.mesh());
+    let mut needed = needed_nodes(graph, &pipelines.mesh());
+    // Layers (and whole composites) drawn before: neither they nor what only
+    // they read are drawn again.
+    let mut hits = layers
+        .as_ref()
+        .map(|l| l.find(graph, &mut needed))
+        .unwrap_or_default();
+    // What this frame draws for the layered cache, kept until it is
+    // submitted (at most what the cache can hold).
+    let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
+    let mut fresh_bytes = 0;
+    let fresh_capacity = layers
+        .as_ref()
+        .map_or(0, |_| crate::layer_cache::capacity());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
@@ -354,7 +368,7 @@ pub(crate) fn execute(
         skipped_maps: Default::default(),
     };
     // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
+    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
@@ -384,17 +398,21 @@ pub(crate) fn execute(
             }
             _ => None,
         });
+        let hit = hits.get_mut(index).and_then(Option::take);
+        let from_layers = hit.is_some();
         // A feedback pass depends on cache residency of the preceding frame.
         // Re-encode one pass; never walk or regenerate the history.
-        let cached = surface_key
-            .as_ref()
-            .filter(|_| !tainted[index])
-            .and_then(|key| {
-                let frames = &mut tiles.as_mut()?.frames;
-                (frames.content_hash(key) == Some(node.key))
-                    .then(|| frames.get(key).cloned())
-                    .flatten()
-            });
+        let cached = hit.or_else(|| {
+            surface_key
+                .as_ref()
+                .filter(|_| !tainted[index])
+                .and_then(|key| {
+                    let frames = &mut tiles.as_mut()?.frames;
+                    (frames.content_hash(key) == Some(node.key))
+                        .then(|| frames.get(key).cloned())
+                        .flatten()
+                })
+        });
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -473,7 +491,7 @@ pub(crate) fn execute(
                     .iter()
                     .filter_map(|(m, id)| Some((m.clone(), outputs[id.index()].clone()?)))
                     .collect();
-                let mut params = fx.frame.params(&fx.instance);
+                let mut params = effect_params(fx, graph);
                 let previous = fx.feedback.as_ref().and_then(|path| {
                     let cache = tiles.as_mut()?;
                     let time = fx.frame.comp_time - fx.frame.time_step;
@@ -490,17 +508,6 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
-                params.scene = fx.scene.as_deref();
-                params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
-                params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
-                if let Some(samples) = &fx.samples {
-                    params.parameter_samples = &samples.parameter_samples;
-                    params.tracks = &samples.tracks;
-                    params.mask_paths = &samples.paths;
-                    params.history = &samples.history;
-                    params.history_worlds = &samples.history_worlds;
-                    params.ahead = &samples.ahead;
-                }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -782,6 +789,22 @@ pub(crate) fn execute(
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
         }
+        if !from_layers
+            && let Some(l) = &layers
+            && let Some(key) = l.keys[index]
+            && crate::layer_cache::keeps(&node.kind)
+            && (l.keep_output || index != graph.output.index())
+        {
+            fresh_bytes += image.byte_size();
+            fresh.push_back((key, image.clone()));
+            // The cache would drop the oldest first anyway.
+            while fresh_bytes > fresh_capacity
+                && let Some((_, old)) = fresh.pop_front()
+            {
+                fresh_bytes -= old.byte_size();
+            }
+            l.cache.make_room(fresh_bytes);
+        }
         // A tainted image has no identity: its key does not cover the history.
         if graph.time_dependent && intermediates.stats().budget > 0 && !tainted[index] {
             use std::hash::{Hash, Hasher};
@@ -846,6 +869,12 @@ pub(crate) fn execute(
     }
     if !graph.incomplete
         && !incomplete
+        && let Some(l) = &layers
+    {
+        l.cache.insert(fresh);
+    }
+    if !graph.incomplete
+        && !incomplete
         && let Some(cache) = tiles
     {
         for (key, hash, image, history) in surfaces {
@@ -874,7 +903,7 @@ pub(crate) fn execute(
 /// Nodes whose image depends on a feedback effect's earlier output: a feedback
 /// effect and whatever reads it. Their content key does not cover that history,
 /// so only they skip shared surfaces; the rest of the comp is still reused.
-fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
+pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
     let mut tainted = vec![false; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut taint = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
@@ -887,6 +916,29 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The parameters of an effect node (without the previous frame of a
+/// feedback effect).
+fn effect_params<'a>(
+    fx: &'a crate::graph::EffectNode,
+    graph: &RenderGraph,
+) -> crate::EffectParams<'a> {
+    let mut params = fx.frame.params(&fx.instance);
+    params.scene = fx.scene.as_deref();
+    params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
+    params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
+    if let Some(samples) = &fx.samples {
+        params.parameter_samples = &samples.parameter_samples;
+        params.tracks = &samples.tracks;
+        params.mask_paths = &samples.paths;
+        params.history = &samples.history;
+        params.history_worlds = &samples.history_worlds;
+        params.ahead = &samples.ahead;
+        params.parameter_keys = &samples.parameter_keys;
+        params.document = samples.document;
+    }
+    params
+}
+
 /// The order the nodes execute in: by dependency depth (one more than the
 /// deepest node a node reads), then by kind, so independent passes of one kind
 /// follow one another (the fills of every layer, the effects of many layers,
@@ -1802,8 +1854,8 @@ pub(crate) fn record_output_pass(
         multiview_mask: None,
     });
     match color {
-        // Viewer display colour management (RGBA8 targets only).
-        Some(c) if format == wgpu::TextureFormat::Rgba8Unorm => {
+        // Viewer display colour management (prepared for this format).
+        Some(c) if c.format == format => {
             pass.set_pipeline(&c.pipeline);
             pass.set_bind_group(1, &c.group, &[]);
         }

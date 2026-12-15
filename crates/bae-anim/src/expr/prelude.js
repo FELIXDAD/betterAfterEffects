@@ -5,8 +5,8 @@
 //   __h.vel(c, l, prim, attr, t, pre) -> number[]    AE velocity (see velocityAtTime)
 //   __h.keys(c, l, prim, attr) -> {time, value}[]   in composition-time order
 //   __h.layerIndex(c, nameOrIndex) -> number         0-based layer index or -1
-//   __h.layerInfo(c, l) -> object                    name, inPoint, outPoint, ...
-//   __h.compInfo(c) -> object                        name, width, height, ...
+//   __h.layerInfo(c, l) -> object                    path, name, inPoint, ... (__layerInfo)
+//   __h.compInfo(c) -> object                        name, width, height, ... (__compInfo)
 //   __h.compByName(name) -> number                   comp id or -1
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
@@ -66,18 +66,26 @@ function $bm_sub(a, b) {
   }
   return a - b;
 }
-function $bm_mul(a, b) {
+// AE's array operators report their errors without "Error: " (`[2,4] / 0`);
+// mul() and div() keep it.
+function __arithError(message, operator) {
+  var e = new Error(message);
+  if (operator) Object.defineProperty(e, "__bare", { value: true });
+  return e;
+}
+function __mul(a, b, operator) {
   a = __val(a); b = __val(b);
   if (__isNum(a) && __isNum(b)) return a * b;
   if (__isArr(a) && __isNum(b)) return a.map(function (x) { return x * b; });
   if (__isNum(a) && __isArr(b)) return b.map(function (x) { return a * x; });
   // Two vectors do not multiply (AE).
-  if (__isArr(a) && __isArr(b)) throw new Error("one argument to mul() must be a scalar");
+  if (__isArr(a) && __isArr(b)) throw __arithError("one argument to mul() must be a scalar", operator);
   return a * b;
 }
+function $bm_mul(a, b) { return __mul(a, b, true); }
 function $bm_div(a, b) {
   a = __val(a); b = __val(b);
-  if (__isArr(a) || __isArr(b)) return div(a, b);
+  if (__isArr(a) || __isArr(b)) return __div(a, b, true);
   return a / b;
 }
 // % is JavaScript's, also for vectors ([5,7] % 3 is NaN in AE).
@@ -94,17 +102,18 @@ function $bm_neg(a) {
 // ---- vector math ----
 function add(a, b) { return $bm_sum(a, b); }
 function sub(a, b) { return $bm_sub(a, b); }
-function mul(a, b) { return $bm_mul(a, b); }
+function mul(a, b) { return __mul(a, b, false); }
 // div() wants a scalar divisor and refuses a division by zero (AE).
-function div(a, b) {
+function __div(a, b, operator) {
   a = __val(a); b = __val(b);
-  if (__isArr(b)) throw new Error("second argument to div() must be a scalar");
+  if (__isArr(b)) throw __arithError("second argument to div() must be a scalar", operator);
   var r = __isArr(a) ? a.map(function (x) { return x / b; }) : a / b;
   if (__isArr(r) ? r.some(function (x) { return !isFinite(x); }) : !isFinite(r)) {
-    throw new Error("invalid numeric result (divide by zero?)");
+    throw __arithError("invalid numeric result (divide by zero?)", operator);
   }
   return r;
 }
+function div(a, b) { return __div(a, b, false); }
 function clamp(v, lo, hi) {
   v = __val(v); lo = __val(lo); hi = __val(hi);
   function bound(x, l, h) { return Math.min(Math.max(x, Math.min(l, h)), Math.max(l, h)); }
@@ -124,6 +133,9 @@ function dot(a, b) {
 }
 function cross(a, b) {
   a = __val(a); b = __val(b);
+  if (!(a.length === 2 || a.length === 3) || !(b.length === 2 || b.length === 3)) {
+    throw new Error("argument to cross() must be either 2d or 3d");
+  }
   var az = a.length > 2 ? a[2] : 0, bz = b.length > 2 ? b[2] : 0;
   return [a[1] * bz - az * b[1], az * b[0] - a[0] * bz, a[0] * b[1] - a[1] * b[0]];
 }
@@ -225,7 +237,7 @@ function hexToRgb(hex) {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, a];
 }
 
-// ---- deterministic random (per property, AE-like API; numbers differ from AE) ----
+// ---- deterministic random (AE's generator and ranges; the seed differs from AE's) ----
 function __Rng(seed) { this.s = seed >>> 0; }
 __Rng.prototype.next = function () {
   // AE 26 uniform draws are successive unsigned LCG states divided by UINT32_MAX.
@@ -239,7 +251,7 @@ function __hash(a, b) {
 }
 // The generator is seeded on the first random() of an evaluation (most
 // expressions draw none): null until then.
-var __rng = null, __rngBase = 1, __offset = 0, __timeless = false;
+var __rng = null, __gauss = null, __rngBase = 1, __offset = 0, __timeless = false;
 var __seedBits = new DataView(new ArrayBuffer(8));
 function __numberSeed(x) {
   if ((x | 0) === x) return x;
@@ -247,21 +259,26 @@ function __numberSeed(x) {
   return __hash(__seedBits.getUint32(0), __seedBits.getUint32(4));
 }
 function __offsetSeed(seed) { return __offset === 0 ? seed >>> 0 : __hash(seed, __offset); }
-function __resetRandom(seed) { __rngBase = seed >>> 0; __offset = 0; __timeless = false; __rng = null; }
+function __resetRandom(seed) { __rngBase = seed >>> 0; __offset = 0; __timeless = false; __rng = null; __gauss = null; }
 function __R() { if (__rng === null) __reseed(); return __rng; }
 function __reseed() {
   var tick = __timeless ? 0 : __numberSeed(__now);
-  __rng = new __Rng(__hash(__offsetSeed(__rngBase), tick));
+  var seed = __hash(__offsetSeed(__rngBase), tick);
+  __rng = new __Rng(seed);
+  // gaussRandom's own generator: AE's gaussRandom() leaves random()'s draws alone.
+  __gauss = new __Rng(__hash(seed, 0x6a09e667));
 }
 function seedRandom(seed, timeless) {
   __offset = __numberSeed(Number(__val(seed)));
   __timeless = !!timeless;
   __reseed();
 }
+// One bound: draw() × max; two: max + draw() × (min − max) (AE: random(10, 20)
+// is 20 − 10 × random()).
 function __drawRange(draw, a, b) {
   if (a === undefined) return draw();
   a = __val(a);
-  if (b === undefined) { b = a; a = 0; } else b = __val(b);
+  if (b === undefined) { b = a; a = 0; } else { var min = a; a = __val(b); b = min; }
   function component(v, i) { return __isArr(v) ? (i < v.length ? v[i] : 0) : v; }
   if (!__isArr(a) && !__isArr(b)) return a + draw() * (b - a);
   var result = new Array(Math.max(__isArr(a) ? a.length : 0, __isArr(b) ? b.length : 0));
@@ -272,41 +289,21 @@ function __drawRange(draw, a, b) {
   return result;
 }
 function __uniform() { return __R().next(); }
+// AE's bell curve: mean 0.5, standard deviation 0.25 (95% within 0–1).
 function __gaussian() {
-  // The central 90% of a standard normal lies within 1.64485 standard deviations.
-  return 0.5 + Math.sqrt(-2 * Math.log((__R().next() * 4294967295 + 1) / 4294967296)) * Math.cos(2 * Math.PI * __uniform()) / 3.2897072539;
+  if (__rng === null) __reseed();
+  __gauss.next(); var a = __gauss.s;
+  __gauss.next(); var b = __gauss.s;
+  return 0.5 + 0.25 * Math.sqrt(-2 * Math.log((a + 1) / 4294967296)) * Math.cos(2 * Math.PI * b / 4294967296);
 }
 function random(a, b) { return __drawRange(__uniform, a, b); }
 function gaussRandom(a, b) { return __drawRange(__gaussian, a, b); }
-// 1-D gradient noise in [-1, 1].
-function __grad(seed, i) { return (__hash(seed, i) / 4294967296) * 2 - 1; }
-function __noise1(seed, x) {
-  var i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);
-  var a = __grad(seed, i) * f, b = __grad(seed, i + 1) * (f - 1);
-  return (a + (b - a) * u) * 2;
-}
+// AE's noise (Rust: expr/noise.rs).
 function noise(v) {
   v = __val(v);
-  if (!__isArr(v)) return __noise1(12345, v);
-  if (v.length === 1) return __noise1(12345, v[0]);
-  if (v.length === 4) v = v.slice(0, 3);
-  // Interpolate the gradient at each lattice corner along each input axis.
-  var dims = v.length, cell = v.map(Math.floor);
-  if (dims !== 2 && dims !== 3) throw new Error("noise expects a number or an array of one to four components");
-  var f = v.map(function (x, i) { return x - cell[i]; });
-  var u = f.map(function (x) { return x * x * x * (x * (x * 6 - 15) + 10); });
-  var sum = 0;
-  for (var corner = 0; corner < (1 << dims); corner++) {
-    var h = 12345, weight = 1;
-    for (var i = 0; i < dims; i++) {
-      var high = (corner >> i) & 1;
-      h = __hash(h, cell[i] + high);
-      weight *= high ? u[i] : 1 - u[i];
-    }
-    var axis = (h >>> 1) % dims;
-    sum += weight * (h & 1 ? -1 : 1) * (f[axis] - ((corner >> axis) & 1));
-  }
-  return 2 * sum;
+  if (!__isArr(v)) v = [v];
+  if (v.length < 1 || v.length > 3) throw new Error("argument to noise() must be of dimension 1, 2, or 3");
+  return __h.noise(v);
 }
 
 // ---- time ----
@@ -314,7 +311,7 @@ function __compId() { return __env_c; }
 var __env_c = 0;
 function timeToFrames(t, fps, isDuration) {
   if (t === undefined || fps === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (t === undefined) t = __now + c.displayStartTime;
     if (fps === undefined) fps = 1 / c.frameDuration;
   }
@@ -324,7 +321,7 @@ function timeToFrames(t, fps, isDuration) {
   return isDuration && f > 0 ? Math.ceil(f) : Math.floor(f);
 }
 function framesToTime(frames, fps) {
-  if (fps === undefined) fps = 1 / __h.compInfo(__env_c).frameDuration;
+  if (fps === undefined) fps = 1 / __compInfo(__env_c).frameDuration;
   return __val(frames) / __val(fps);
 }
 function __pad(n, w) { var s = String(Math.floor(Math.abs(n))); while (s.length < w) s = "0" + s; return s; }
@@ -346,7 +343,7 @@ function timeToTimecode(t, timecodeBase, isDuration) {
 }
 function timeToCurrentFormat(t, fps, isDuration, ntscDropFrame) {
   if (fps === undefined || ntscDropFrame === undefined) {
-    var c = __h.compInfo(__env_c);
+    var c = __compInfo(__env_c);
     if (fps === undefined) fps = 1 / c.frameDuration;
     if (ntscDropFrame === undefined) ntscDropFrame = c.ntscDropFrame;
   }
@@ -385,6 +382,7 @@ function __dataPath(p) {
   return p.map(function (i) { return Number(i); });
 }
 Footage.prototype = {
+  toString: function () { return "[object Footage]"; },
   // Data-driven footage: JSON, CSV, TSV, mgJSON (AE 15+).
   __data: function () { if (!this.__fmt) throw new Error("Footage is not a data file"); },
   get sourceText() { this.__data(); return __h.dataText(this.name); },
@@ -410,13 +408,29 @@ function footage(name) {
 }
 
 // ---- evaluation entry (called from Rust) ----
-function __call(fn, c, l, prim, attr, t, seed) {
-  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveBase = __rngBase, saveOffset = __offset, saveTl = __timeless;
+// Comp and layer facts by comp id, for one scope (Rust calls __newScope when
+// another begins): they do not change while it lasts, and comp ids are the
+// scope's.
+var __comps = [], __layers = [];
+function __newScope() { __comps = []; __layers = []; }
+function __compInfo(c) { return __comps[c] || (__comps[c] = __h.compInfo(c)); }
+function __layerInfo(c, l) {
+  var layers = __layers[c];
+  if (layers === undefined) {
+    // Dense (QuickJS keeps such arrays fast): a slot per layer.
+    layers = __layers[c] = [];
+    for (var n = __compInfo(c).numLayers; layers.length < n;) layers.push(null);
+  }
+  return layers[l] || (layers[l] = __h.layerInfo(c, l));
+}
+function __call(fn, c, l, prim, attr, t, seed, v) {
+  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveGauss = __gauss, saveBase = __rngBase,
+    saveOffset = __offset, saveTl = __timeless;
   __now = t;
   __env_c = c;
   __resetRandom(seed);
   try {
-    var r = fn(c, l, prim, attr, t);
+    var r = fn(c, l, prim, attr, t, v);
     // A Source Text expression may end with a text style (AE 17.0+).
     if (r instanceof TextStyle) {
       var f = r.__f, edits = r.__edits;
@@ -436,7 +450,8 @@ function __call(fn, c, l, prim, attr, t, seed) {
     }
     return __val(r);
   } finally {
-    __now = saveNow; __env_c = saveC; __rng = saveRng; __rngBase = saveBase; __offset = saveOffset; __timeless = saveTl;
+    __now = saveNow; __env_c = saveC; __rng = saveRng; __gauss = saveGauss; __rngBase = saveBase;
+    __offset = saveOffset; __timeless = saveTl;
   }
 }
 
@@ -459,7 +474,7 @@ function __fixed(v) {
 function Property(c, l, p, a) { this.__c = c; this.__l = l; this.__p = p; this.__a = a; }
 function __prop(c, l, p, a) { return new Property(c, l, p, a); }
 // Time grid of AE's valueAtTime: 1/1024 of a frame (measured in AE 26 at 30 fps).
-function __tick() { return __h.compInfo(__env_c).frameDuration / 1024; }
+function __tick() { return __compInfo(__env_c).frameDuration / 1024; }
 function __q(t) { var k = __tick(); return Math.round(t / k) * k; }
 function __unwrap(r) { return typeof r === "string" || r.length !== 1 ? r : r[0]; }
 Property.prototype = {
@@ -537,7 +552,7 @@ Property.prototype = {
     if (ks.length === 0) throw new Error("This property has no keyframes");
     if (ks.length < 2) return this.__pre(t);
     var first, last;
-    var bounds = duration === 0 ? __h.layerInfo(this.__c, this.__l) : null;
+    var bounds = duration === 0 ? __layerInfo(this.__c, this.__l) : null;
     if (out) {
       last = ks[ks.length - 1].time;
       first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
@@ -594,8 +609,10 @@ Property.prototype.propertyGroup = function (countUp) {
   var n = countUp === undefined ? 1 : countUp;
   if (n === 0) return this;
   var g = this.__chain().groups[n - 1];
-  if (!g) throw new Error("Property group " + n + " is out of range");
-  var c = this.__c, l = this.__l, layer = new Layer(c, l);
+  if (!g) {
+    throw new Error("countUp argument to propertyGroup() must be between 1 and " + this.__chain().groups.length + " inclusive");
+  }
+  var c = this.__c, l = this.__l, layer = Layer(c, l);
   switch (g.kind) {
     case "layer": return layer;
     case "transform": var t = layer.transform; t.name = g.name; return t;
@@ -675,36 +692,43 @@ var __OPERATOR_PROPS = {
 
 // ---- paths (AE: mask paths, shape paths) ----
 Property.prototype.__path = function (t) {
-  var p = __h.prop(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, false);
-  if (!p || !p.__path) throw new Error("Property is not a path");
-  return p;
+  return __h.prop(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, false);
 };
-Property.prototype.points = function (t) { return this.__path(t).points; };
-Property.prototype.inTangents = function (t) { return this.__path(t).inTangents; };
-Property.prototype.outTangents = function (t) { return this.__path(t).outTangents; };
-Property.prototype.isClosed = function () { return this.__path(__now).closed; };
+// AE has these only on path properties (`position.points` is undefined).
+var __pathMethods = {
+  points: function (t) { return this.__path(t).points; },
+  inTangents: function (t) { return this.__path(t).inTangents; },
+  outTangents: function (t) { return this.__path(t).outTangents; },
+  isClosed: function () { return this.__path(__now).closed; },
+  // createPath(points = [[0,0], [100,0], [100,100], [0,100]], inTangents = [],
+  // outTangents = [], is_closed = true): a path a path expression can return.
+  createPath: function (points, inTangents, outTangents, isClosed) {
+    if (points === undefined) points = [[0, 0], [100, 0], [100, 100], [0, 100]];
+    points = __val(points);
+    var sizes = "createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size";
+    if (!__isArr(points)) throw new Error("createPath requires an array as the first parameter");
+    if (points.length < 1) throw new Error(sizes);
+    function tangents(v) {
+      v = v === undefined ? [] : __val(v);
+      if (v.length !== 0 && v.length !== points.length) throw new Error(sizes);
+      return v.length ? v : points.map(function () { return [0, 0]; });
+    }
+    return { __path: true, points: points, inTangents: tangents(inTangents),
+             outTangents: tangents(outTangents), closed: isClosed === undefined ? true : !!isClosed };
+  },
+};
 [["pointOnPath", 0], ["tangentOnPath", 1], ["normalOnPath", 2]].forEach(function (m) {
-  Property.prototype[m[0]] = function (percentage, t) {
+  __pathMethods[m[0]] = function (percentage, t) {
     return __h.pathAt(this.__c, this.__l, this.__p, this.__a,
       [percentage === undefined ? 0.5 : percentage, t === undefined ? __now : t, m[1]]);
   };
 });
-// createPath(points = [[0,0], [100,0], [100,100], [0,100]], inTangents = [],
-// outTangents = [], is_closed = true): a path a path expression can return.
-Property.prototype.createPath = function (points, inTangents, outTangents, isClosed) {
-  if (points === undefined) points = [[0, 0], [100, 0], [100, 100], [0, 100]];
-  points = __val(points);
-  if (!__isArr(points) || points.length < 1) throw new Error("createPath needs at least one point");
-  function tangents(v) {
-    v = v === undefined ? [] : __val(v);
-    if (v.length !== 0 && v.length !== points.length) {
-      throw new Error("Tangent array length must equal the number of points");
-    }
-    return v.length ? v : points.map(function () { return [0, 0]; });
-  }
-  return { __path: true, points: points, inTangents: tangents(inTangents),
-           outTangents: tangents(outTangents), closed: isClosed === undefined ? true : !!isClosed };
-};
+Object.keys(__pathMethods).forEach(function (name) {
+  var f = __pathMethods[name];
+  Object.defineProperty(Property.prototype, name, {
+    get: function () { return __h.isPath(this.__c, this.__l, this.__p, this.__a) ? f : undefined; },
+  });
+});
 
 // ---- text (AE: thisLayer.text.sourceText and the 17.0+ style API) ----
 Property.prototype.getStyleAt = function (charIndex, t) {
@@ -1026,8 +1050,10 @@ function __callableGroup(name, item) {
   Object.defineProperty(g, "name", { value: name });
   return g;
 }
+// A callable layer (`thisLayer("Effects")`), made without `new` (the object
+// `new` would make is not the layer) from an arrow (cheaper to create).
 function Layer(c, l) {
-  function layer(name) {
+  var layer = (name) => {
     var group = Object.prototype.hasOwnProperty.call(__layerGroups, name) ? __layerGroups[name] : undefined;
     switch (group) {
       case "transform": return __namedTransform(layer);
@@ -1037,17 +1063,16 @@ function Layer(c, l) {
       case undefined: throw __noMember(name, "Group");
       default: return layer[group];
     }
-  }
+  };
   delete layer.name; // Use the layer name getter on the prototype.
   Object.setPrototypeOf(layer, Layer.prototype);
   layer.__c = c;
   layer.__l = l;
-  layer.__i = null;
   return layer;
 }
 Layer.prototype = {
   // Layer facts are fetched on first use (most expressions need none).
-  get __info() { return this.__i || (this.__i = __h.layerInfo(this.__c, this.__l)); },
+  get __info() { return this.__i || (this.__i = __layerInfo(this.__c, this.__l)); },
   get __path() { return this.__info.path; },
   get name() { return this.__info.name; },
   toString: function () { return this.name; },
@@ -1059,7 +1084,7 @@ Layer.prototype = {
   get hasParent() { return this.__info.parent >= 0; },
   get parent() {
     if (this.__info.parent < 0) throw new Error("layer has no parent, can\u2019t use .parent");
-    return new Layer(this.__c, this.__info.parent);
+    return Layer(this.__c, this.__info.parent);
   },
   get enabled() { return this.__info.enabled; },
   get active() { return this.__info.enabled && __now >= Math.min(this.inPoint, this.outPoint) && __now < Math.max(this.inPoint, this.outPoint); },
@@ -1143,7 +1168,7 @@ Layer.prototype = {
       if (a == null) throw __noMember(param, "Group");
       if (effect.layerControl) {
         var index = __h.effectLayer(c, l, p, a, __now);
-        return index < 0 ? null : new Layer(c, index);
+        return index < 0 ? null : Layer(c, index);
       }
       return __prop(c, l, p, a);
     };
@@ -1264,7 +1289,7 @@ MarkerProperty.prototype = {
       throw new Error("No marker named '" + k + "'");
     }
     k = __val(k);
-    if (k < 1 || k > ks.length) throw new Error("Key index " + k + " out of range");
+    if (k < 1 || k > ks.length) throw new Error("This property has no keyframe number " + k);
     return ks[k - 1];
   },
   nearestKey: function (t) {
@@ -1273,7 +1298,7 @@ MarkerProperty.prototype = {
       var d = Math.abs(ks[i].time - t);
       if (d < bd) { bd = d; best = i; }
     }
-    if (best < 0) throw new Error("property has no keyframes");
+    if (best < 0) throw new Error("This property has no keyframes");
     return ks[best];
   },
 };
@@ -1296,7 +1321,7 @@ function Comp(c) { this.__c = c; this.__i = null; }
 Comp.prototype = {
   toString: function () { return "[object Comp]"; },
   get marker() { return new MarkerProperty(this.__c, -1); },
-  get __info() { return this.__i || (this.__i = __h.compInfo(this.__c)); },
+  get __info() { return this.__i || (this.__i = __compInfo(this.__c)); },
   get name() { return this.__info.name; },
   get width() { return this.__info.width; },
   get height() { return this.__info.height; },
@@ -1310,10 +1335,11 @@ Comp.prototype = {
   get shutterAngle() { return this.__info.shutterAngle; },
   get shutterPhase() { return this.__info.shutterPhase; },
   get activeCamera() {
-    if (this.__info.activeCamera < 0) throw new Error("Composition has no active camera");
-    return new Layer(this.__c, this.__info.activeCamera);
+    if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __compInfo(__env_c).frameDuration));
+    return Layer(this.__c, this.__info.activeCamera);
   },
   layer: function (nameOrIndex, relIndex) {
+    if (arguments.length < 1 || arguments.length > 2) throw new Error("layer() requires 1 or 2 arguments");
     if (nameOrIndex instanceof Layer) {
       return this.layer(nameOrIndex.index + (relIndex || 0));
     }
@@ -1323,7 +1349,7 @@ Comp.prototype = {
       if (typeof nameOrIndex === "number") throw new Error("layer index " + Math.floor(nameOrIndex) + " out of range");
       throw __missing("layer", nameOrIndex, true);
     }
-    return new Layer(this.__c, l);
+    return Layer(this.__c, l);
   },
 };
 

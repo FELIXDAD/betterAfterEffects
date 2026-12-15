@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    CompLayer, Depth, Frame, FrameLayout, FrameMemory, FrameTime, IDENTITY, LayerInfo, LayerKind,
-    LayerRender, LayerTime, OtherFrame, PreRendered, Rect, Runner, RunnerError,
+    Animation, CompLayer, Depth, Frame, FrameLayout, FrameMemory, FrameTime, IDENTITY, LayerInfo,
+    LayerKind, LayerRender, LayerTime, OtherFrame, ParamKey, ParamKeys, PreRendered, Rect, Runner,
+    RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::wgpu;
@@ -327,33 +328,69 @@ impl AexEffect {
     fn values(&self, params: &EffectParams<'_>, s: f64) -> Vec<ParamValue> {
         self.params
             .iter()
-            .map(|p| match (&p.kind, params.value(p.disk_id.0)) {
-                (ParamKind::IntSlider { .. }, Some(Value::Int(i))) => ParamValue::Int(*i as i32),
-                (
-                    ParamKind::FloatSlider { .. }
-                    | ParamKind::FixedSlider { .. }
-                    | ParamKind::Angle { .. },
-                    Some(Value::Float(f)),
-                ) => ParamValue::Float(*f),
-                (ParamKind::Checkbox { .. }, Some(Value::Bool(b))) => ParamValue::Bool(*b),
-                (ParamKind::Color { .. }, Some(Value::Color(c))) => ParamValue::Color(*c),
-                (ParamKind::Point { .. }, Some(Value::Vec2([x, y]))) => {
-                    ParamValue::Point([x / s, y / s])
-                }
-                (ParamKind::Point3D { .. }, Some(Value::Vec3([x, y, z]))) => {
-                    ParamValue::Point3([x / s, y / s, *z])
-                }
-                (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
-                (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
-                    ParamValue::Layer(layer_id(layer))
-                }
-                // Empty: the plug-in's own default (it was not flattened).
-                (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
-                    ParamValue::Arbitrary(flat.clone())
-                }
-                _ => ParamValue::None,
-            })
+            .map(|p| Self::value(p, params.value(p.disk_id.0), s))
             .collect()
+    }
+
+    /// The parameters over time (AE's Param Utils suite): the document
+    /// state and the animated ones' keyframes, valued as [`Self::values`].
+    fn animation(&self, params: &EffectParams<'_>) -> Animation {
+        let s = 1.0 / params.scale;
+        Animation {
+            document: params.document,
+            params: params
+                .parameter_keys
+                .iter()
+                .filter_map(|k| {
+                    let index = self.params.iter().position(|p| p.disk_id.0 == k.id)?;
+                    let p = &self.params[index];
+                    Some(ParamKeys {
+                        param: index as u32,
+                        keys: k
+                            .keys
+                            .iter()
+                            .map(|key| ParamKey {
+                                time: key.time.as_seconds(),
+                                value: Self::value(p, Some(&key.value), s),
+                                hold: key.hold,
+                            })
+                            .collect(),
+                        expression: k.expression,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// A parameter's value as the plug-in gets it (`s`: layer pixels per
+    /// BAE pixel at the render scale).
+    fn value(p: &ParamDescriptor, value: Option<&Value>, s: f64) -> ParamValue {
+        match (&p.kind, value) {
+            (ParamKind::IntSlider { .. }, Some(Value::Int(i))) => ParamValue::Int(*i as i32),
+            (
+                ParamKind::FloatSlider { .. }
+                | ParamKind::FixedSlider { .. }
+                | ParamKind::Angle { .. },
+                Some(Value::Float(f)),
+            ) => ParamValue::Float(*f),
+            (ParamKind::Checkbox { .. }, Some(Value::Bool(b))) => ParamValue::Bool(*b),
+            (ParamKind::Color { .. }, Some(Value::Color(c))) => ParamValue::Color(*c),
+            (ParamKind::Point { .. }, Some(Value::Vec2([x, y]))) => {
+                ParamValue::Point([x / s, y / s])
+            }
+            (ParamKind::Point3D { .. }, Some(Value::Vec3([x, y, z]))) => {
+                ParamValue::Point3([x / s, y / s, *z])
+            }
+            (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
+            (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
+                ParamValue::Layer(layer_id(layer))
+            }
+            // Empty: the plug-in's own default (it was not flattened).
+            (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
+                ParamValue::Arbitrary(flat.clone())
+            }
+            _ => ParamValue::None,
+        }
     }
 
     /// The project's depth, or the deepest below it the plug-in renders
@@ -466,6 +503,7 @@ impl AexEffect {
                 &values,
                 frame,
                 &Self::comp(params, true),
+                &self.animation(params),
             )
         })
     }
@@ -703,6 +741,7 @@ impl AexEffect {
                 p.seed,
                 Self::at(&p),
                 Self::comp(&p, false),
+                self.animation(&p),
             ));
         }
         if started.is_empty() {
@@ -721,13 +760,14 @@ impl AexEffect {
             seed,
             at,
             comp,
+            animation,
         ) in started
         {
             frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
             let job = std::thread::spawn(move || {
                 let result = runner
-                    .render_in_place(seed, at, &job_values, frame, &[], &comp)
+                    .render_in_place(seed, at, &job_values, frame, &[], &comp, &animation)
                     .map_err(|e| e.to_string());
                 let runner = runner.alive().then_some((runner, memory));
                 (runner, result)
@@ -992,7 +1032,15 @@ impl AexEffect {
             frames
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
-            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp)?;
+            runner.render_in_place(
+                params.seed,
+                now,
+                &values,
+                frame,
+                &meta,
+                &comp,
+                &self.animation(params),
+            )?;
             Ok((frames, frame_memory))
         })?;
         self.read_output(
@@ -1086,6 +1134,13 @@ impl Effect for AexEffect {
         &self.def
     }
 
+    /// AE's rule: a picture is reused across times unless the plug-in says
+    /// its output varies with more than its parameters (`NON_PARAM_VARY`)
+    /// or it reads other times (`WIDE_TIME_INPUT`).
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    }
+
     /// SmartFX effects say what they cover (SMART_PRE_RENDER), in the same
     /// layer pixels at the render scale as BAE's bounds.
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -1110,6 +1165,12 @@ impl Effect for AexEffect {
 
     /// Plug-ins may look other layers up and render them through AEGP.
     fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
+    /// Plug-ins may read keyframes and ask whether their inputs changed
+    /// (the Param Utils suite).
+    fn parameter_keys(&self) -> bool {
         true
     }
 

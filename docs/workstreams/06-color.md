@@ -39,6 +39,10 @@
 
 ## 进度
 
+**2026-12-15 · Windows（win-effects）**
+
+- AE 2026 的 OCIO 测试、色卡和参考向量工具在 Windows 读取 Program Files 下的安装配置。RTX 5090 D v2 上 bae-color 53 项通过，三个 AE 配置实际比较 362、13、36 次，最大误差 4.09e-6。未修改渲染公式。现有逆向 3D LUT 和 ADX 的支持范围不变。
+
 **2026-11-20**
 
 - PR 1 [interface]：`crates/bae-color` 公共接口与第一批实现，用法见 `crates/bae-color/README.md`。

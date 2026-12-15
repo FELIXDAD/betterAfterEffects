@@ -222,6 +222,41 @@ pub struct ParameterSample {
     pub values: Vec<(u32, Value)>,
 }
 
+/// A control's keyframes and whether an expression drives it, for an effect
+/// that tells plug-ins about them ([`Effect::parameter_keys`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterKeys {
+    /// The control.
+    pub id: u32,
+    /// Its keyframes in time order.
+    pub keys: Vec<ParameterKey>,
+    /// An expression drives it.
+    pub expression: bool,
+}
+
+/// One keyframe of a control.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterKey {
+    /// Layer time.
+    pub time: Time,
+    pub value: Value,
+    /// Its value holds until the next keyframe.
+    pub hold: bool,
+}
+
+impl ParameterKeys {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.id.hash(h);
+        self.expression.hash(h);
+        for k in &self.keys {
+            k.time.hash(h);
+            crate::input::hash_value(&k.value, h);
+            k.hold.hash(h);
+        }
+    }
+}
+
 /// What a layer holds, as AE's layer object types tell plug-ins.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LayerKind {
@@ -333,6 +368,13 @@ pub struct EffectParams<'a> {
     /// Stable per effect instance (hash of the effect prim path): seeds random
     /// generators so noise does not change between frames or renders.
     pub seed: u64,
+    /// Its controls' keyframes, for an effect that asks
+    /// ([`Effect::parameter_keys`]); only animated controls are listed.
+    pub parameter_keys: &'a [ParameterKeys],
+    /// The document state the frame comes from (`Stage::revision`; 0 when
+    /// not known), for an effect that asks ([`Effect::parameter_keys`]):
+    /// the same state, the same inputs at every time.
+    pub document: u64,
 }
 
 impl<'a> EffectParams<'a> {
@@ -376,6 +418,8 @@ impl<'a> EffectParams<'a> {
             shutter_phase: -90.0,
             motion_blur: false,
             seed: h.finish(),
+            parameter_keys: &[],
+            document: 0,
         }
     }
 }
@@ -565,6 +609,13 @@ pub trait Effect: Send + Sync {
         Vec::new()
     }
 
+    /// Whether it reads its controls' keyframes and the document state
+    /// ([`EffectParams::parameter_keys`], [`EffectParams::document`]), as
+    /// AE plug-ins can through the Param Utils suite. Default: no.
+    fn parameter_keys(&self) -> bool {
+        false
+    }
+
     /// Controls to sample at parameter_times. Empty selects all authored controls.
     fn parameter_ids(&self) -> &'static [u32] {
         &[]
@@ -583,6 +634,18 @@ pub trait Effect: Send + Sync {
 
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
+        false
+    }
+
+    /// Whether the output changes with time by itself, beyond its evaluated
+    /// parameters, its input and the layers it reads (noise that evolves on
+    /// its own, a seed that changes every frame, a wave that travels, a
+    /// simulation, a picture taken at another time). The others are drawn
+    /// once and their picture reused at every time their parameters and
+    /// inputs stay the same (the layered preview cache): animated parameters
+    /// and moving inputs already change what they are keyed by. Effect types
+    /// that read the time themselves must say so. Default: they do not.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
         false
     }
 

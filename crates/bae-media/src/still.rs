@@ -1,9 +1,9 @@
 //! Still-image formats: PNG (`png`), JPEG (`zune-jpeg`), WebP (`image`'s
-//! `image-webp`), TIFF (`tiff`) and OpenEXR (`exr`), all pure Rust.
+//! `image-webp`), TIFF (`tiff`), DPX and OpenEXR (`exr`), all pure Rust.
 //!
 //! Opening reads only the header (size, bit depth, color tags, alpha,
 //! timecode); pixels are decoded on each [`MediaSource::decode_cpu`] call into
-//! RGBA ([`PixelFormat::Rgba8`] / [`PixelFormat::Rgba16`] for PNG, JPEG, WebP;
+//! RGBA ([`PixelFormat::Rgba8`] / [`PixelFormat::Rgba16`] for integer samples;
 //! [`PixelFormat::Rgba16Float`] for EXR). Callers cache decoded frames with
 //! [`FrameCache`](crate::FrameCache).
 
@@ -14,7 +14,10 @@ use std::sync::Arc;
 
 use half::f16;
 
+mod dpx;
 mod openexr;
+
+pub use dpx::DpxFormat;
 
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{
@@ -31,6 +34,7 @@ enum StillCodec {
     Jpeg,
     WebP,
     Tiff,
+    Dpx(dpx::Image),
     Exr,
 }
 
@@ -78,6 +82,7 @@ impl MediaSource for StillSource {
             StillCodec::Jpeg => decode_jpeg(path)?,
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
+            StillCodec::Dpx(image) => image.decode(path, video)?,
             StillCodec::Exr => {
                 return openexr::decode(path, video, None).map(|(frame, _)| frame);
             }
@@ -113,7 +118,7 @@ impl MediaSource for StillSource {
     }
 }
 
-type Decoded = (u32, u32, PixelFormat, Vec<u8>);
+pub(crate) type Decoded = (u32, u32, PixelFormat, Vec<u8>);
 
 fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
     File::open(path)
@@ -251,7 +256,16 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
 }
 
 fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
-    let mut decoder = png::Decoder::new(open_file(path)?);
+    decode_png_from(open_file(path)?, path)
+}
+
+/// Decodes one PNG (a file, or a QuickTime `png ` sample of `path`) to RGBA,
+/// 8 or 16 bit.
+pub(crate) fn decode_png_from(
+    read: impl std::io::BufRead + std::io::Seek,
+    path: &Path,
+) -> Result<Decoded, MediaError> {
+    let mut decoder = png::Decoder::new(read);
     // Palette → RGB, tRNS → alpha, 1/2/4-bit → 8-bit; 16-bit stays 16-bit.
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder
@@ -822,6 +836,7 @@ pub(crate) fn formats() -> Vec<Arc<dyn MediaFormat>> {
         Arc::new(JpegFormat),
         Arc::new(WebpFormat),
         Arc::new(TiffFormat),
+        Arc::new(DpxFormat),
         Arc::new(ExrFormat),
     ]
 }

@@ -5,7 +5,8 @@
 //! cross-layer reference, statements with `Math`, another layer's
 //! `valueAtTime`); a third set reads a control layer's unanimated values
 //! (computed once). `BAE_BENCH_LAYERS` (default 100), `BAE_BENCH_FRAMES`
-//! (default 300 = 10 s).
+//! (default 300 = 10 s); `BAE_BENCH_EXPR` times that one expression on every
+//! layer's rotation instead.
 
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,8 @@ enum Set {
     Text,
     /// No expressions: the rest of a frame's evaluation.
     None,
+    /// `BAE_BENCH_EXPR` on every layer's rotation.
+    Custom,
 }
 
 fn build(layers: usize, set: Set) -> Stage {
@@ -138,6 +141,12 @@ fn build(layers: usize, set: Set) -> Stage {
                     set_attr(&l, "transform:rotation", rotation)?;
                     continue;
                 }
+                if set == Set::Custom {
+                    let src = std::env::var("BAE_BENCH_EXPR").unwrap_or_default();
+                    rotation.expression = Some(Expression::new(&src));
+                    set_attr(&l, "transform:rotation", rotation)?;
+                    continue;
+                }
                 if set == Set::Controls {
                     set_attr(
                         &l,
@@ -225,14 +234,19 @@ fn main() {
     };
     let layers = env("BAE_BENCH_LAYERS", 100);
     let frames = env("BAE_BENCH_FRAMES", 300);
-    for (name, set, per_layer) in [
-        ("simple (wiggle, loopOut, linear)", Set::Fast, 3),
-        ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
-        ("mixed", Set::Mixed, 6),
-        ("controls (unanimated control layer)", Set::Controls, 3),
-        ("text (counter, Expression Selector)", Set::Text, 2),
-        ("no expressions (the rest of the frame)", Set::None, 0),
-    ] {
+    let custom = std::env::var("BAE_BENCH_EXPR").ok();
+    let sets = match &custom {
+        Some(src) => vec![(src.as_str(), Set::Custom, 1)],
+        None => vec![
+            ("simple (wiggle, loopOut, linear)", Set::Fast, 3),
+            ("rig (layer refs, var + Math, valueAtTime)", Set::Js, 3),
+            ("mixed", Set::Mixed, 6),
+            ("controls (unanimated control layer)", Set::Controls, 3),
+            ("text (counter, Expression Selector)", Set::Text, 2),
+            ("no expressions (the rest of the frame)", Set::None, 0),
+        ],
+    };
+    for (name, set, per_layer) in sets {
         let stage = build(layers, set);
         let comp = p(MAIN);
         for (mode, compiled) in [("JavaScript", false), ("compiled", true)] {

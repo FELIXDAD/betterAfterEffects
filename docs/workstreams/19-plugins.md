@@ -140,6 +140,12 @@
 - 测试：`crates/bae-plugin/tests/native.rs`（会编译 C 插件、构建 `plugins/examples/duotone-rs`）、`tests/fixtures/crash/`
 - 应用：`apps/bae/src/shell/mod.rs` 的 `show_plugin_notices`，`apps/bae/src/ui/workspace.rs` 的 `plugin_notice`
 
+### Windows 声明式效果预热（2026-12-15）
+
+- win/declarative-warmup。预览首次遇到未编译的 WGSL 效果时，先返回 WarmingUp，后台编译完成后通知重绘。工程预热、预览、导出共用同一工作格式的编译结果。导出仍会等到编译完成。
+- Windows D3D12 独显实测 33 个效果。FXC 16 位、32 位浮点和 DXC 16 位浮点三组共 99 次冷调用都完成重绘，交互线程上的效果着色器编译次数为 0。未改着色器或像素容差。
+- 仍需在实机 Metal 上复核交互路径。对其他工作流无接口变更要求。
+
 ## 请求（其他工作流在这里留言）
 
 ### 20 interop/aex-compat → 19（2026-11-20）

@@ -79,9 +79,9 @@ prefs.bool(bae_prefs::keys::DEFAULT_SPATIAL_LINEAR);
 
 对照 AE 26 的 186 个可设置的项（按钮和只读显示不算），逐项查了两件事：默认值是否和 AE 一样，代码里是否读了这一项。
 
-- **生效**：173 项。代码在对应功能里读取这一项（`crates/bae-prefs` 以外，包括经由 `Preferences` 的访问函数读取的，比如标签颜色和名称、自动保存）。
+- **生效**：177 项。代码在对应功能里读取这一项（`crates/bae-prefs` 以外，包括经由 `Preferences` 的访问函数读取的，比如标签颜色和名称、自动保存）。
 - **不适用**：5 项。BAE 没有对应的功能，设置照 AE 显示，可以改也可以存。
-- **未接**：8 项。下面列了原因。
+- **未接**：4 项。下面列了原因。
 - **默认值**：全部和 AE 26 一致。macOS 的“使用系统快捷键”默认打开，和 macOS 版 AE 26.2.1 实测的一样（`docs/reference/ae/mac/shortcuts.md` 第 2.4 节）。R1 的数据是在 Windows 上读的，Windows 版没有这一项，所以记成了关闭；生成脚本里的 `DEFAULTS` 把它改回 Mac 的默认值。“最大磁盘缓存大小”和“为其他应用保留的内存”跟 AE 一样，按机器计算（`set_cache_free_space` / `set_installed_ram`），用户改过以后用用户的值。
 
 ### 未接
@@ -91,10 +91,6 @@ prefs.bool(bae_prefs::keys::DEFAULT_SPATIAL_LINEAR);
 | 预览 | 色彩管理品质（`previews.color_management_quality`） | 显示色彩管理现在总是逐像素精确计算，相当于“更准确”。 |
 | 外观 | 使用系统拾色器（`appearance.use_system_color_picker`） | 拾色器现在总是 AE 样式的。 |
 | 导出 | 渲染队列输出期间预览输出（`export.preview_output_during_render_queue`） | 渲染时，查看器还不显示正在输出的帧。 |
-| 导出 | 启用 ProRes 硬件加速编码（如果可用）（`export.enable_prores_hardware_encoding`） | ProRes 编码还没有硬件编码这条路。 |
-| 导出 | 仅拆分视频影片为（`export.segment_video_only_movies_enabled`） | 视频文件还不能按大小分段（图像序列的分段已经生效）。 |
-| 导出 | 影片拆分大小（`export.segment_video_only_movies_mb`） | 同上。 |
-| 磁盘 | 从素材 XMP 元数据创建图层标记（`disk.create_layer_markers_from_xmp`） | 还不读素材里的 XMP 标记。 |
 | 视频 | 启用扩展显示范围/高动态范围预览（可用时）（`video.enable_hdr_previews`） | 查看器还没有扩展显示范围（EDR / HDR）的输出。 |
 
 ### 不适用
@@ -129,11 +125,11 @@ prefs.bool(bae_prefs::keys::DEFAULT_SPATIAL_LINEAR);
 
 **导入**（`import`，11/11 生效）：不确定的媒体 NTSC、将未标记的 Alpha 解释为、通过拖动将多个项目导入为、有关替换的素材解释、静止素材初始长度、静止素材时长、每秒帧数、报告缺失帧、验证各个帧（较慢）、启用硬件加速解码（需要重新启动）、自动重新加载
 
-**导出**（`export`，5/9 生效）：使用默认文件名和文件夹、渲染队列输出期间预览输出（未接）、在渲染完成时播放声音、启用 ProRes 硬件加速编码（如果可用）（未接）、序列拆分为、序列拆分文件数、仅拆分视频影片为（未接）、影片拆分大小（未接）、将合成添加到渲染队列时自动启用通知
+**导出**（`export`，8/9 生效）：使用默认文件名和文件夹、渲染队列输出期间预览输出（未接）、在渲染完成时播放声音、启用 ProRes 硬件加速编码（如果可用）、序列拆分为、序列拆分文件数、仅拆分视频影片为、影片拆分大小、将合成添加到渲染队列时自动启用通知
 
 **音频**（`audio`，5/6 生效）：设备类型（不适用）、默认输出、等待时间、左侧、右侧、音频块持续时间
 
-**磁盘**（`disk`，4/6 生效）：启用磁盘缓存、最大磁盘缓存大小、启用从磁盘缓存预览、启用压缩帧（无损）、导入时将 XMP ID 写入文件（不适用）、从素材 XMP 元数据创建图层标记（未接）
+**磁盘**（`disk`，5/6 生效）：启用磁盘缓存、最大磁盘缓存大小、启用从磁盘缓存预览、启用压缩帧（无损）、导入时将 XMP ID 写入文件（不适用）、从素材 XMP 元数据创建图层标记
 
 **内存和 CPU**（`memory_cpu`，3/3 生效）：为其他应用程序保留的 RAM、启用多帧渲染、为其他应用程序保留 CPU
 

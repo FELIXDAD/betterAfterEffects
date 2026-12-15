@@ -201,7 +201,9 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
         );
         let galley = ui.painter().layout_job(job);
         let lift = PROP_ROW_H - height;
-        let text_top = row_top + (PROP_ROW_H - galley.size().y) / 2.0 - lift;
+        // A taller UI font can use up the first row's entire top inset.
+        // Keep both the title and the Reset hit target inside the panel.
+        let text_top = row_top + ((PROP_ROW_H - galley.size().y) / 2.0 - lift).max(0.0);
         let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x, height), Sense::hover());
         resp.labeled(egui::WidgetType::Label, title);
         let r = Rect::from_min_size(pos2(r.left(), text_top), galley.size());
@@ -759,9 +761,23 @@ impl Panel for PreviewPanel {
         // The options below the transport row show when the panel has room for
         // them (AE's Default workspace shows the transport row only).
         if ui.available_height() >= PREVIEW_OPTIONS_H {
-            egui::ScrollArea::vertical()
+            let options = egui::ScrollArea::vertical()
                 .id_salt("preview-options")
-                .show(ui, |ui| preview_options(ui, &session, info.as_ref()));
+                .show(ui, |ui| {
+                    preview_options(ui, &session, info.as_ref());
+                    ui.unique_id()
+                });
+            // egui exposes the bar but not the scrollable options.
+            ui.ctx().accesskit_node_builder(options.inner, |node| {
+                node.set_role(egui::accesskit::Role::ScrollView);
+                node.set_scroll_y(options.state.offset.y.into());
+                node.set_scroll_y_min(0.0);
+                node.set_scroll_y_max(
+                    (options.content_size.y - options.inner_rect.height())
+                        .max(0.0)
+                        .into(),
+                );
+            });
         }
     }
 }
