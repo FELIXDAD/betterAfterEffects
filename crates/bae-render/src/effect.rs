@@ -261,6 +261,14 @@ pub struct EffectParams<'a> {
     pub mask_paths: &'a [RenderMask],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
+    /// The layer's placement (its pixels to comp pixels) at each
+    /// [`Self::history`] time, for an effect with a scene
+    /// ([`Effect::uses_scene`]); empty otherwise.
+    pub history_worlds: &'a [glam::DMat4],
+    /// Comp times rendered next, in order (export, RAM preview), when the
+    /// effect is in the rendered comp at its time: an effect may start on
+    /// them now ([`crate::graph::CompFrames::next_times`]).
+    pub ahead: &'a [Time],
     /// Comp-time seconds per layer-time second (AE time stretch).
     pub layer_time_scale: f64,
     /// Resolution scale (0.5 at half resolution): pixel-sized parameters such as a
@@ -323,6 +331,8 @@ impl<'a> EffectParams<'a> {
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
             history: &[],
+            history_worlds: &[],
+            ahead: &[],
             layer_time_scale: 1.0,
             scale: 1.0,
             layer_bounds: IRect::EMPTY,

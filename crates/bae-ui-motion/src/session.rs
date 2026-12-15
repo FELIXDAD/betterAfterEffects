@@ -543,6 +543,9 @@ pub struct Session {
     /// The last effect clicked plainly or with Shift (the anchor after a
     /// Cmd-click takes one away, AE 26.2).
     effect_lead: Option<PrimPath>,
+    /// The Timeline group row (mask, shape item) last clicked without Shift:
+    /// where a Shift-click range starts.
+    pub(crate) group_anchor: Option<String>,
     /// The match name of the last applied effect (Effect ▸ Last Effect).
     pub(crate) last_effect: Option<String>,
     /// An effect's Point parameter whose crosshair button is on in Effect

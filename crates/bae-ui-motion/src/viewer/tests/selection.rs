@@ -350,6 +350,15 @@ fn hidden_mask_paths_have_no_vertices_to_pick() {
     h.session().lock().view_options.paths = true;
     h.click(370.0, 155.0, Modifiers::NONE);
     assert_eq!(h.viewer.select.vertices.indices, [0]);
+    // A locked mask's vertices cannot be picked either (AE).
+    let mask = h.children(&a.child("masks").unwrap())[0].clone();
+    h.run(
+        "attr.set",
+        json!({"path": mask, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    h.viewer.select.vertices.indices.clear();
+    h.click(370.0, 155.0, Modifiers::NONE);
+    assert!(h.viewer.select.vertices.indices.is_empty());
 }
 
 /// #400: double-clicking a parametric shape selects its group (AE): its box
