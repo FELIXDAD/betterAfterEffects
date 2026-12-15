@@ -722,6 +722,33 @@ impl MediaLibrary {
         Ok(hasher.finish())
     }
 
+    /// Ask idle decoders before picking a playhead to move or opening one.
+    /// Drop the session list lock before submitting a conversion.
+    #[cfg(windows)]
+    fn preroll_frame(
+        &self,
+        file: &OpenFile,
+        key: FrameKey,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<Option<GpuFrame>, MediaError> {
+        if file.info.kind == MediaKind::Movie {
+            let sessions = file.sessions.lock().clone();
+            for session in sessions {
+                if let Some(mut decoder) = session.decoder.try_lock()
+                    && let Some(frame) = decoder
+                        .preroll_frame(request, gpu)
+                        .inspect_err(|e| self.failed(&file.info.path, e))?
+                {
+                    session.used.store(self.now(), Ordering::Relaxed);
+                    self.cache.insert(key, frame.clone());
+                    return Ok(Some(frame));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// The GPU frame shown at footage time `time` (see [`Self::frame_index`]),
     /// from the cache or decoded. `request.index` is ignored.
     pub fn frame_at(
@@ -738,6 +765,10 @@ impl MediaLibrary {
         file.observe(request);
         let key = FrameKey::new(file.id, &request);
         if let Some(frame) = self.cache.get(&key) {
+            return Ok(frame);
+        }
+        #[cfg(windows)]
+        if let Some(frame) = self.preroll_frame(&file, key, &request, gpu)? {
             return Ok(frame);
         }
         let (session, _) = self
@@ -765,6 +796,12 @@ impl MediaLibrary {
         file.observe(request);
         let key = FrameKey::new(file.id, &request);
         let cached = self.cache.get(&key);
+        #[cfg(windows)]
+        if cached.is_none()
+            && let Some(frame) = self.preroll_frame(&file, key, &request, gpu)?
+        {
+            return Ok(frame);
+        }
         // A cached frame no decoder continues to (another playhead's) needs
         // no decoder of its own.
         let pick = if cached.is_some() {

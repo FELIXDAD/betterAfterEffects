@@ -15,6 +15,7 @@
 mod color;
 mod encode;
 mod platform;
+mod preroll;
 mod share;
 #[cfg(test)]
 mod tests;
@@ -114,6 +115,7 @@ struct Source {
     /// sample; half/full requests for this index share the native pixels.
     current: Option<(i64, IMFSample)>,
     shared_picture: Option<share::SharedFrame>,
+    preroll: preroll::Pictures,
     /// The decoder's output frames (NV12 / P010, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
@@ -267,6 +269,7 @@ impl Source {
                 next: Some(0),
                 current: None,
                 shared_picture: None,
+                preroll: preroll::Pictures::default(),
                 layout: YuvLayout {
                     width,
                     height,
@@ -360,33 +363,18 @@ impl Source {
             return Ok(None);
         }
         let _upload = timing::Timed::new(Stage::Upload);
-        // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
-        // `from_raw`) and the slice the frame is in.
-        let (texture, index, desc) = unsafe {
-            let Ok(dxgi) = sample.GetBufferByIndex(0)?.cast::<IMFDXGIBuffer>() else {
-                return Ok(None);
-            };
-            let mut raw = std::ptr::null_mut();
-            dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
-            let texture = ID3D11Texture2D::from_raw(raw);
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            texture.GetDesc(&mut desc);
-            (texture, dxgi.GetSubresourceIndex()?, desc)
+        let Some((texture, index)) = texture(sample, self.layout)? else {
+            return Ok(None);
         };
-        let format = if self.layout.bits > 8 {
-            DXGI_FORMAT_P010
-        } else {
-            DXGI_FORMAT_NV12
-        };
-        if desc.Format != format
-            || desc.Width < self.layout.width
-            || desc.Height < self.layout.height
-        {
-            return Err(MediaError::Unsupported(format!(
-                "decoder texture {:?} {}×{}, expected {format:?} of at least {}×{}",
-                desc.Format, desc.Width, desc.Height, self.layout.width, self.layout.height
-            )));
-        }
+        self.share_texture(gpu, &texture, index).map(Some)
+    }
+
+    fn share_texture(
+        &mut self,
+        gpu: &MediaGpu,
+        texture: &ID3D11Texture2D,
+        index: u32,
+    ) -> Result<share::SharedFrame, MediaError> {
         if self
             .shared
             .as_ref()
@@ -397,8 +385,7 @@ impl Source {
             self.shared = Some(share::SharedFrames::new(gpu, &device, self.layout)?);
         }
         let shared = self.shared.as_mut().unwrap();
-        let frame = shared.copy(gpu, &texture, index)?;
-        Ok(Some(frame))
+        shared.copy(gpu, texture, index)
     }
 
     fn convert_shared(
@@ -410,9 +397,18 @@ impl Source {
         if self.shared_picture.is_none() {
             self.shared_picture = self.copy_shared(sample, gpu)?;
         }
-        let Some(frame) = &self.shared_picture else {
-            return Ok(None);
-        };
+        self.shared_picture
+            .as_ref()
+            .map(|frame| self.convert_picture(frame, request, gpu))
+            .transpose()
+    }
+
+    fn convert_picture(
+        &self,
+        frame: &share::SharedFrame,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
         let video = self.info.video.as_ref().unwrap();
         let (converted, index) = gpu.convert_yuv_submitted(
             &YuvTextures {
@@ -428,7 +424,7 @@ impl Source {
             request,
         )?;
         frame.converted(gpu, index);
-        Ok(Some(converted))
+        Ok(converted)
     }
 
     /// Logs (once) how the reader decodes: its transforms and whether the
@@ -524,7 +520,15 @@ impl Source {
         }
     }
 
+    fn can_retain_preroll(&self, gpu: &MediaGpu) -> bool {
+        !self.share_failed && self.hardware && share::SharedFrames::supported(gpu, self.layout.bits)
+    }
+
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
+        self.read_picture(index, false)
+    }
+
+    fn read_picture(&mut self, index: i64, retain_preroll: bool) -> Result<IMFSample, MediaError> {
         check_index(&self.info, index)?;
         if let Some((frame, sample)) = &self.current
             && *frame == index
@@ -534,11 +538,12 @@ impl Source {
         self.current = None;
         self.shared_picture = None;
         let _timed = timing::Timed::new(Stage::Decode);
+        let mut saving = None;
         self.configure()?;
         let next = self.next.take();
         let seek = self.seek_target(next, index);
         // SAFETY: synchronous reads; MF seeks to the preceding keyframe. Discard
-        // preroll by presentation timestamp, keeping this reader for the next call.
+        // or retain earlier samples by presentation time, keeping this reader for the next call.
         unsafe {
             if let Some(target) = seek {
                 timing::note(timing::Event::Seek);
@@ -569,12 +574,20 @@ impl Source {
                 if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                     // The decoder found the stream's real coded size.
                     self.layout = output_layout(&self.reader)?;
+                    saving = None;
                 }
                 if let Some(sample) = sample {
-                    if frame_index(pts - self.start, self.rate) >= index {
+                    let n = frame_index(pts - self.start, self.rate);
+                    if n >= index {
                         self.next = Some(index + 1);
                         self.current = Some((index, sample.clone()));
                         return Ok(sample);
+                    }
+                    if retain_preroll
+                        && n >= 0
+                        && *saving.get_or_insert_with(|| self.preroll.begin(self.layout))
+                    {
+                        self.preroll.save(n, &sample, self.layout)?;
                     }
                     timing::note(timing::Event::Passed);
                 }
@@ -774,6 +787,27 @@ impl MediaSource for Source {
         })
     }
 
+    fn preroll_frame(
+        &mut self,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<Option<GpuFrame>, MediaError> {
+        if !self.can_retain_preroll(gpu) {
+            return Ok(None);
+        }
+        let Some(texture) = self.preroll.get(request.index, self.layout) else {
+            return Ok(None);
+        };
+        // The ring can reuse the slot of the current sample. Leave the reader
+        // and its physical cursor alone; re-share that sample if requested.
+        self.shared_picture = None;
+        let frame = {
+            let _upload = timing::Timed::new(Stage::Upload);
+            self.share_texture(gpu, &texture, 0)?
+        };
+        self.convert_picture(&frame, request, gpu).map(Some)
+    }
+
     /// Converts the decoder's NV12 / P010 frame on the GPU: straight from
     /// its D3D11 texture when it decoded on the GPU, else read back and
     /// uploaded (half or less of the RGB bytes, no CPU pixel loop).
@@ -782,7 +816,10 @@ impl MediaSource for Source {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let sample = self.sample(request.index)?;
+        if let Some(frame) = self.preroll_frame(request, gpu)? {
+            return Ok(frame);
+        }
+        let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
         self.report(&sample);
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {
@@ -794,6 +831,7 @@ impl MediaSource for Source {
                         "decoded frames cannot be shared with the renderer ({error}); reading them back"
                     );
                     self.share_failed = true;
+                    self.preroll = preroll::Pictures::default();
                     self.shared_picture = None;
                     self.shared = None;
                 }
@@ -811,4 +849,35 @@ impl MediaSource for Source {
             request,
         )
     }
+}
+
+fn texture(
+    sample: &IMFSample,
+    layout: YuvLayout,
+) -> Result<Option<(ID3D11Texture2D, u32)>, MediaError> {
+    // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
+    // `from_raw`) and the slice the frame is in.
+    let (texture, index, desc) = unsafe {
+        let Ok(dxgi) = sample.GetBufferByIndex(0)?.cast::<IMFDXGIBuffer>() else {
+            return Ok(None);
+        };
+        let mut raw = std::ptr::null_mut();
+        dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
+        let texture = ID3D11Texture2D::from_raw(raw);
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        texture.GetDesc(&mut desc);
+        (texture, dxgi.GetSubresourceIndex()?, desc)
+    };
+    let format = if layout.bits > 8 {
+        DXGI_FORMAT_P010
+    } else {
+        DXGI_FORMAT_NV12
+    };
+    if desc.Format != format || desc.Width < layout.width || desc.Height < layout.height {
+        return Err(MediaError::Unsupported(format!(
+            "decoder texture {:?} {}×{}, expected {format:?} of at least {}×{}",
+            desc.Format, desc.Width, desc.Height, layout.width, layout.height
+        )));
+    }
+    Ok(Some((texture, index)))
 }

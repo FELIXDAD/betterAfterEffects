@@ -152,6 +152,44 @@ fn seek_across_gops_and_resume_playback() {
 }
 
 #[test]
+fn dxva_preroll_rewinds_without_moving_the_playhead() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.decode_gpu(&FrameRequest::new(9), &gpu).unwrap();
+    assert_picture(&gpu.read_back(&first).unwrap(), 9);
+    if source.shared_picture.is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires DXVA sharing and available GPU memory");
+        return;
+    }
+    let before = timing::thread_events();
+    // Re-use the ring several times, including a different delivery, then
+    // request the original picture again and resume the physical reader.
+    for index in [8, 7, 6, 5, 4, 3, 8, 9, 10] {
+        let mut request = FrameRequest::new(index);
+        if index == 7 {
+            request.downscale = 2;
+        }
+        let frame = source.decode_gpu(&request, &gpu).unwrap();
+        let pixels = gpu.read_back(&frame).unwrap();
+        assert_eq!(pixels.width, 192 / u32::from(request.downscale));
+        assert_picture(&pixels, index);
+        assert_eq!(source.next, Some(if index == 10 { 11 } else { 10 }));
+    }
+    let after = timing::thread_events();
+    assert_eq!((after.seeks, after.passed), (before.seeks, before.passed));
+}
+
+#[test]
 fn encode_then_reopen_mp4() {
     if !hardware() {
         return;
