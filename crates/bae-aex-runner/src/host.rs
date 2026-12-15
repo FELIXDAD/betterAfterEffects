@@ -470,6 +470,9 @@ pub(crate) struct Call {
     sequence: ae::PF_Handle,
     /// The frame being rendered.
     pub(crate) frame: Option<FrameCall>,
+    /// The effect's layer during its sequence setup (AEGP finds it there
+    /// too, as in AE).
+    pub(crate) setup: Option<When>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
 }
@@ -527,14 +530,31 @@ impl Default for Call {
             options_button: None,
             sequence: std::ptr::null_mut(),
             frame: None,
+            setup: None,
             unsupported: None,
         }
     }
 }
 
+/// What `in_data` says of the effect's layer at `when`, in every command
+/// with a layer: the time base, the layer's duration (Sapphire counts its
+/// frames from it) and its size at full resolution (the SDK: not the
+/// input's, and not downsampled).
+fn layer_in_data(in_data: &mut ae::PF_InData, when: &When) {
+    let at = when.at;
+    in_data.time_step = at.step;
+    in_data.local_time_step = at.step;
+    in_data.time_scale = at.scale;
+    in_data.total_time =
+        ((when.layer.out_point - when.layer.in_point) * f64::from(at.scale)).round() as ae::A_long;
+    let [x0, y0, x1, y1] = when.layer.bounds;
+    in_data.width = (x1 - x0).round() as ae::A_long;
+    in_data.height = (y1 - y0).round() as ae::A_long;
+}
+
 /// When a frame is: its time, render scale (AE's downsample factor) and
 /// where the effect's layer is in its comp.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct When {
     pub at: FrameTime,
     pub scale: f64,
@@ -3189,15 +3209,27 @@ impl Module {
         Ok(out)
     }
 
-    /// A new instance of the effect (its sequence setup).
-    pub fn instance(&self) -> Result<Instance, Error> {
-        let out = self.command(
+    /// A new instance of the effect on the layer of `when` (its sequence
+    /// setup, given the layer's size and timing as AE gives them).
+    pub fn instance(&self, when: &When) -> Result<Instance, Error> {
+        let mut call = Call {
+            setup: Some(*when),
+            ..Call::default()
+        };
+        let mut in_data = self.in_data(&mut call);
+        layer_in_data(&mut in_data, when);
+        in_data.current_time = 0;
+        let out = self.run(
             ae::PF_Cmd_SEQUENCE_SETUP as u32,
             "SEQUENCE_SETUP",
-            &mut Call::default(),
+            &mut in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
         )?;
         Ok(Instance {
             sequence: out.sequence_data,
+            last_pre_render: None,
         })
     }
 
@@ -3324,21 +3356,14 @@ impl Module {
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
         let input = unsafe { (*call).frame.as_ref().unwrap().input };
+        layer_in_data(&mut in_data, &when);
         in_data.current_time = at.time;
-        in_data.time_step = at.step;
-        in_data.local_time_step = at.step;
-        in_data.time_scale = at.scale;
         let downsample = ae::PF_RationalScale {
             num: (scale * 65536.0).round() as i32,
             den: 65536,
         };
         in_data.downsample_x = downsample;
         in_data.downsample_y = downsample;
-        in_data.width = input.width;
-        in_data.height = input.height;
-        // The layer's duration (Sapphire counts its frames from it).
-        in_data.total_time = ((when.layer.out_point - when.layer.in_point) * f64::from(at.scale))
-            .round() as ae::A_long;
         // Where the layer's corner is in the input.
         in_data.pre_effect_source_origin_x = -input.origin_x;
         in_data.pre_effect_source_origin_y = -input.origin_y;
@@ -3362,7 +3387,7 @@ impl Module {
     #[allow(clippy::too_many_arguments)]
     pub fn bounds(
         &self,
-        instance: &Instance,
+        instance: &mut Instance,
         when: &When,
         values: &[ParamValue],
         input: Rect,
@@ -3377,6 +3402,20 @@ impl Module {
                 input: Some(input),
                 renders: Vec::new(),
             });
+        }
+        let r = asked.unwrap_or(input);
+        let key = PreRenderKey {
+            when: *when,
+            values: values.to_vec(),
+            input,
+            request: r,
+            depth,
+            comp: comp.to_vec(),
+        };
+        if let Some(last) = &instance.last_pre_render
+            && last.key == key
+        {
+            return Ok(last.rendered.clone());
         }
         let world = |pixels| World {
             width: input.width(),
@@ -3398,7 +3437,6 @@ impl Module {
         )?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, *when);
-        let r = asked.unwrap_or(input);
         let request = ae::PF_LRect {
             left: r.left,
             top: r.top,
@@ -3407,12 +3445,13 @@ impl Module {
         };
         let pre = self.pre_render(&mut in_data, request, depth, None);
         // SAFETY: the pre-render is over; `call` is live.
-        let (times, asked, renders) = unsafe { (*call).frame.as_mut() }
+        let (times, asked, renders, checkouts) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
                     std::mem::take(&mut f.wanted),
                     f.input_asked,
                     std::mem::take(&mut f.renders_wanted),
+                    std::mem::take(&mut f.checkouts),
                 )
             })
             .unwrap_or_default();
@@ -3423,7 +3462,7 @@ impl Module {
         } else {
             pre.result_rect
         };
-        Ok(PreRendered {
+        let rendered = PreRendered {
             bounds: Rect {
                 left: r.left,
                 top: r.top,
@@ -3438,7 +3477,19 @@ impl Module {
                 bottom: a.bottom,
             }),
             renders,
-        })
+        };
+        let own = rendered.times.is_empty()
+            && rendered.renders.is_empty()
+            && checkouts
+                .iter()
+                .all(|(_, c)| matches!(c, Checkout::Input | Checkout::Nothing));
+        instance.keep_pre_render(LastPreRender {
+            key,
+            rendered: rendered.clone(),
+            output: pre,
+            checkouts: own.then_some(checkouts),
+        });
+        Ok(rendered)
     }
 
     /// Renders `input` into `output` for `instance` with the parameter
@@ -3459,6 +3510,20 @@ impl Module {
         comp: &[CompLayer],
         output: &mut World<'_>,
     ) -> Result<(), Error> {
+        let world_rect = |w: &World<'_>| Rect {
+            left: w.origin[0],
+            top: w.origin[1],
+            right: w.origin[0] + w.width as i32,
+            bottom: w.origin[1] + w.height as i32,
+        };
+        let kept = instance.take_pre_render(&PreRenderKey {
+            when: *when,
+            values: values.to_vec(),
+            input: world_rect(input),
+            request: world_rect(output),
+            depth: input.depth,
+            comp: comp.to_vec(),
+        });
         let mut call = self.frame_call(
             instance, *when, values, input, others, renders, comp, output,
         )?;
@@ -3472,16 +3537,19 @@ impl Module {
         let rendered = if self.smart() {
             // AE's GPU worlds are 32-bit float: only float frames.
             let gpu = (input.depth == Depth::Float).then(|| self.gpu()).flatten();
-            match self.smart_render(&mut in_data, frame, input.depth, gpu) {
+            match self.smart_render(&mut in_data, frame, input.depth, gpu, kept) {
                 Err(e) if gpu.is_some() => {
                     eprintln!("bae-aex-runner: the GPU render failed ({e}); rendering on the CPU");
                     // SAFETY: `frame` is the live call's frame.
                     unsafe { (*frame).checkouts.clear() };
-                    self.smart_render(&mut in_data, frame, input.depth, None)
+                    self.smart_render(&mut in_data, frame, input.depth, None, None)
                 }
                 rendered => rendered,
             }
         } else {
+            if let Some(kept) = kept {
+                delete_pre_render(&kept.output);
+            }
             self.render_frame(&mut in_data, frame)
         };
         self.end_frame(call, rendered)
@@ -3572,15 +3640,17 @@ impl Module {
         Ok(output)
     }
 
-    /// A SmartFX render of the output world's rect: SMART_PRE_RENDER, the
-    /// input layer checked out whole, SMART_RENDER of the part the plug-in
-    /// said it renders; the rest of the output is transparent.
+    /// A SmartFX render of the output world's rect: SMART_PRE_RENDER (or
+    /// the `kept` one asked the same on the CPU), the input layer checked
+    /// out whole, SMART_RENDER of the part the plug-in said it renders; the
+    /// rest of the output is transparent.
     fn smart_render(
         &self,
         in_data: &mut ae::PF_InData,
         frame: *mut FrameCall,
         depth: Depth,
         gpu: Option<&GpuSetup>,
+        kept: Option<LastPreRender>,
     ) -> Result<(), Error> {
         // SAFETY: `frame` is the live call's frame.
         let target = unsafe { (*frame).output };
@@ -3590,7 +3660,23 @@ impl Module {
             right: target.origin_x + target.width,
             bottom: target.origin_y + target.height,
         };
-        let pre = self.pre_render(in_data, wanted, depth, gpu)?;
+        let pre = match kept {
+            Some(LastPreRender {
+                output,
+                checkouts: Some(checkouts),
+                ..
+            }) if gpu.is_none() => {
+                // SAFETY: `frame` is the live call's frame.
+                unsafe { (*frame).checkouts = checkouts };
+                output
+            }
+            kept => {
+                if let Some(kept) = kept {
+                    delete_pre_render(&kept.output);
+                }
+                self.pre_render(in_data, wanted, depth, gpu)?
+            }
+        };
         // It renders on the GPU when it says it can.
         let gpu = gpu
             .filter(|_| pre.flags as u32 & ae::PF_RenderOutputFlag_GPU_RENDER_POSSIBLE as u32 != 0);
@@ -3836,6 +3922,9 @@ impl Module {
 
     /// `instance` is no longer used (its sequence setdown).
     pub fn forget(&self, instance: Instance) {
+        if let Some(last) = &instance.last_pre_render {
+            delete_pre_render(&last.output);
+        }
         let mut call = Call::default();
         let mut in_data = self.in_data(&mut call);
         in_data.sequence_data = instance.sequence;
@@ -4039,6 +4128,49 @@ impl World<'_> {
 /// One use of the effect on a layer: its sequence data.
 pub struct Instance {
     sequence: ae::PF_Handle,
+    /// Its last SMART_PRE_RENDER, answering the next one with the same
+    /// inputs: AE pre-renders a frame once, where BAE asks for its bounds,
+    /// the layers it needs and then renders it.
+    last_pre_render: Option<LastPreRender>,
+}
+
+impl Instance {
+    /// Keeps `last` (letting the plug-in delete the one it replaces).
+    fn keep_pre_render(&mut self, last: LastPreRender) {
+        if let Some(old) = self.last_pre_render.replace(last) {
+            delete_pre_render(&old.output);
+        }
+    }
+
+    /// The kept pre-render, if a render with `key` may use it as is.
+    fn take_pre_render(&mut self, key: &PreRenderKey) -> Option<LastPreRender> {
+        self.last_pre_render
+            .take_if(|last| last.checkouts.is_some() && last.key == *key)
+    }
+}
+
+/// A SMART_PRE_RENDER kept by its instance.
+struct LastPreRender {
+    key: PreRenderKey,
+    rendered: PreRendered,
+    /// Its output, with the plug-in's pre-render data (deleted when it is
+    /// replaced, used or forgotten).
+    output: ae::PF_PreRenderOutput,
+    /// Its checkouts, when they were all of the input now: no other time,
+    /// layer or layer render, which a render has and a bounds call has
+    /// not. Only then may a render use it.
+    checkouts: Option<Vec<(ae::A_long, Checkout)>>,
+}
+
+/// Everything a SMART_PRE_RENDER is asked with.
+#[derive(PartialEq)]
+struct PreRenderKey {
+    when: When,
+    values: Vec<ParamValue>,
+    input: Rect,
+    request: Rect,
+    depth: Depth,
+    comp: Vec<CompLayer>,
 }
 
 fn fixed(v: f64) -> ae::PF_Fixed {
