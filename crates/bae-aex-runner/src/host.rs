@@ -19,7 +19,7 @@ use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
-    CompLayer, Depth, FrameTime, LayerInfo, LayerRender, LayerTime, PreRendered, Rect,
+    Animation, CompLayer, Depth, FrameTime, LayerInfo, LayerRender, LayerTime, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -380,6 +380,12 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFANSISuite && version == ae::kPFANSISuiteVersion1 as i32 => {
             Some((&raw const ANSI_SUITE).cast())
         }
+        n if n == ae::kPFParamUtilsSuite && version == ae::kPFParamUtilsSuiteVersion1 as i32 => {
+            Some((&raw const crate::param_utils::PARAM_UTILS_SUITE1).cast())
+        }
+        n if n == ae::kPFParamUtilsSuite && version == ae::kPFParamUtilsSuiteVersion3 as i32 => {
+            Some((&raw const crate::param_utils::PARAM_UTILS_SUITE3).cast())
+        }
         _ => None,
     };
     let found = found.or_else(|| crate::aegp::suite(name, version));
@@ -491,6 +497,9 @@ impl Call {
         let mut call = Call {
             frame: Some(FrameCall {
                 when,
+                instance: 0,
+                animation: Animation::default(),
+                values: Vec::new(),
                 defs: Vec::new(),
                 input: input.layer(),
                 // SAFETY: all-zero is a valid PF_EffectWorld.
@@ -580,6 +589,12 @@ impl When {
 /// A frame being rendered: what the checkout callbacks hand out.
 pub(crate) struct FrameCall {
     pub(crate) when: When,
+    /// BAE's id for the instance (`Instance::id`).
+    pub(crate) instance: u64,
+    /// The parameters over time.
+    pub(crate) animation: Animation,
+    /// The parameters' values now (the input layer left out).
+    pub(crate) values: Vec<ParamValue>,
     /// Parameter definitions with the frame's values, the input layer first.
     pub(crate) defs: Vec<ae::PF_ParamDef>,
     pub(crate) input: ae::PF_EffectWorld,
@@ -591,7 +606,7 @@ pub(crate) struct FrameCall {
     /// parameter), when, and the pixels.
     others: Vec<(u32, LayerTime, ae::PF_EffectWorld)>,
     /// Layer parameters set to a layer: the parameter and the layer's id.
-    layer_ids: Vec<(usize, u32)>,
+    pub(crate) layer_ids: Vec<(usize, u32)>,
     /// What of the input the plug-in checked out (SMART_PRE_RENDER).
     input_asked: Option<ae::PF_LRect>,
     /// Other times of the layer asked for that BAE did not send.
@@ -2213,10 +2228,10 @@ static FILL_MATTE_SUITE: std::sync::LazyLock<ae::PF_FillMatteSuite2> =
         fill: Some(fill8),
         fill16: Some(fill16),
         fill_float: Some(fill_float),
-        premultiply: missing!(FillMatteSuite.premultiply),
-        premultiply_color: missing!(FillMatteSuite.premultiply_color),
-        premultiply_color16: missing!(FillMatteSuite.premultiply_color16),
-        premultiply_color_float: missing!(FillMatteSuite.premultiply_color_float),
+        premultiply: Some(premultiply),
+        premultiply_color: Some(premultiply_color8),
+        premultiply_color16: Some(premultiply_color16),
+        premultiply_color_float: Some(premultiply_color_float),
     });
 
 /// The point's offset, `[0, 0]` when null.
@@ -2546,27 +2561,96 @@ unsafe extern "C" fn premultiply(
     forward: ae::A_long,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
-    // SAFETY: the plug-in passes a world the host gave it.
-    let Some(world) = (unsafe { world.as_ref() }) else {
+    // SAFETY: the plug-in passes a world the host gave it, both ways.
+    unsafe { premultiply_with(world, [0.0; 3], forward != 0, world) }
+}
+
+/// `src` premultiplied with matte colour `matte` into `dst` (`forward`:
+/// c·a + matte·(1 − a)), or back to straight colour.
+///
+/// # Safety
+/// `src` and `dst` are null or worlds of the same depth (they may be one).
+unsafe fn premultiply_with(
+    src: *mut ae::PF_EffectWorld,
+    matte: [f32; 3],
+    forward: bool,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: as the caller accepts.
+    let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
-    for y in 0..world.height {
-        for x in 0..world.width {
-            // SAFETY: (x, y) is inside the world.
+    for y in 0..src.height.min(dst.height) {
+        for x in 0..src.width.min(dst.width) {
+            // SAFETY: (x, y) is inside both worlds.
             unsafe {
-                let [a, r, g, b] = load_pixel(world, x, y);
-                let f = if forward != 0 {
-                    a
-                } else if a > 0.0 {
-                    1.0 / a
-                } else {
-                    0.0
-                };
-                store_pixel(world, x, y, [a, r * f, g * f, b * f]);
+                let [a, r, g, b] = load_pixel(src, x, y);
+                let rgb = [r, g, b];
+                let c: [f32; 3] = std::array::from_fn(|k| {
+                    let m = matte[k] * (1.0 - a);
+                    if forward {
+                        rgb[k] * a + m
+                    } else if a > 0.0 {
+                        (rgb[k] - m) / a
+                    } else {
+                        0.0
+                    }
+                });
+                store_pixel(dst, x, y, [a, c[0], c[1], c[2]]);
             }
         }
     }
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// PF_PREMULTIPLY_COLOR and the Fill Matte suite's premultiply_color.
+unsafe extern "C" fn premultiply_color8(
+    _: ae::PF_ProgPtr,
+    src: *mut ae::PF_EffectWorld,
+    color: *const ae::PF_Pixel,
+    forward: ae::A_long,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let Some(c) = (unsafe { color.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    let matte = [c.red, c.green, c.blue].map(|v| f32::from(v) / 255.0);
+    // SAFETY: the plug-in's worlds.
+    unsafe { premultiply_with(src, matte, forward != 0, dst) }
+}
+
+/// PF_PREMULTIPLY_COLOR16 and the Fill Matte suite's premultiply_color16.
+unsafe extern "C" fn premultiply_color16(
+    _: ae::PF_ProgPtr,
+    src: *mut ae::PF_EffectWorld,
+    color: *const ae::PF_Pixel16,
+    forward: ae::A_long,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let Some(c) = (unsafe { color.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    let matte = [c.red, c.green, c.blue].map(|v| f32::from(v) / 32768.0);
+    // SAFETY: the plug-in's worlds.
+    unsafe { premultiply_with(src, matte, forward != 0, dst) }
+}
+
+/// The Fill Matte suite's premultiply_color_float.
+unsafe extern "C" fn premultiply_color_float(
+    _: ae::PF_ProgPtr,
+    src: *mut ae::PF_EffectWorld,
+    color: *const ae::PF_PixelFloat,
+    forward: ae::A_long,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let Some(c) = (unsafe { color.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: the plug-in's worlds.
+    unsafe { premultiply_with(src, [c.red, c.green, c.blue], forward != 0, dst) }
 }
 
 /// PF_GET_PIXEL_DATA8 / 16: a world's pixels, when they are that deep.
@@ -2800,7 +2884,7 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = Some(premultiply);
-    u.premultiply_color = missing!(premultiply_color);
+    u.premultiply_color = Some(premultiply_color8);
     u.iterate_origin = Some(iterate_origin8);
     u.iterate_lut = Some(iterate_lut);
     u.transfer_rect = Some(transfer_rect);
@@ -2813,7 +2897,7 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.subpixel_sample16 = Some(subpixel_sample16);
     u.area_sample16 = Some(area_sample16);
     u.fill16 = Some(fill16);
-    u.premultiply_color16 = missing!(premultiply_color16);
+    u.premultiply_color16 = Some(premultiply_color16);
     u.iterate_origin16 = Some(iterate_origin16);
     u.iterate_origin_non_clip_src16 = Some(iterate_origin_non_clip16);
     u.get_pixel_data8 = Some(pixel_data8);
@@ -3208,9 +3292,9 @@ impl Module {
         Ok(out)
     }
 
-    /// A new instance of the effect on the layer of `when` (its sequence
-    /// setup, given the layer's size and timing as AE gives them).
-    pub fn instance(&self, when: &When) -> Result<Instance, Error> {
+    /// A new instance of the effect, BAE's `id`, on the layer of `when` (its
+    /// sequence setup, given the layer's size and timing as AE gives them).
+    pub fn instance(&self, id: u64, when: &When) -> Result<Instance, Error> {
         let mut call = Call {
             setup_layer: Some(*when),
             ..Call::default()
@@ -3227,6 +3311,7 @@ impl Module {
             std::ptr::null_mut(),
         )?;
         Ok(Instance {
+            id,
             sequence: out.sequence_data,
             last_pre_render: None,
         })
@@ -3244,6 +3329,7 @@ impl Module {
         others: &mut [(u32, LayerTime, World<'_>)],
         renders: &mut [(LayerRender, World<'_>)],
         comp: &[CompLayer],
+        animation: &Animation,
         output: &mut World<'_>,
     ) -> Result<Call, Error> {
         let mut defs = self.params.clone();
@@ -3310,6 +3396,9 @@ impl Module {
             sequence: instance.sequence,
             frame: Some(FrameCall {
                 when,
+                instance: instance.id,
+                animation: animation.clone(),
+                values: values.to_vec(),
                 defs,
                 input: input.layer(),
                 output: output.layer(),
@@ -3356,6 +3445,11 @@ impl Module {
         // SAFETY: the caller's call has its frame.
         let input = unsafe { (*call).frame.as_ref().unwrap().input };
         layer_in_data(&mut in_data, &when);
+        // An effect rendered on its own: its input is the layer.
+        if in_data.width <= 0 || in_data.height <= 0 {
+            in_data.width = (f64::from(input.width) / scale).round() as ae::A_long;
+            in_data.height = (f64::from(input.height) / scale).round() as ae::A_long;
+        }
         in_data.current_time = at.time;
         let downsample = ae::PF_RationalScale {
             num: (scale * 65536.0).round() as i32,
@@ -3393,6 +3487,7 @@ impl Module {
         asked: Option<Rect>,
         depth: Depth,
         comp: &[CompLayer],
+        animation: &Animation,
     ) -> Result<PreRendered, Error> {
         if !self.smart() {
             return Ok(PreRendered {
@@ -3406,6 +3501,7 @@ impl Module {
         let key = PreRenderKey {
             when: *when,
             values: values.to_vec(),
+            animation: animation.clone(),
             input,
             request: r,
             depth,
@@ -3432,6 +3528,7 @@ impl Module {
             &mut [],
             &mut [],
             comp,
+            animation,
             &mut world(&mut b),
         )?;
         let call = &raw mut call;
@@ -3507,6 +3604,7 @@ impl Module {
         others: &mut [(u32, LayerTime, World<'_>)],
         renders: &mut [(LayerRender, World<'_>)],
         comp: &[CompLayer],
+        animation: &Animation,
         output: &mut World<'_>,
     ) -> Result<(), Error> {
         let world_rect = |w: &World<'_>| Rect {
@@ -3518,13 +3616,14 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
+            animation: animation.clone(),
             input: world_rect(input),
             request: world_rect(output),
             depth: input.depth,
             comp: comp.to_vec(),
         });
         let mut call = self.frame_call(
-            instance, *when, values, input, others, renders, comp, output,
+            instance, *when, values, input, others, renders, comp, animation, output,
         )?;
         if let Some(frame) = call.frame.as_mut() {
             frame.rendering = true;
@@ -4126,6 +4225,8 @@ impl World<'_> {
 
 /// One use of the effect on a layer: its sequence data.
 pub struct Instance {
+    /// BAE's id for this use of the effect.
+    pub(crate) id: u64,
     sequence: ae::PF_Handle,
     /// Its last SMART_PRE_RENDER, answering the next one with the same
     /// inputs: AE pre-renders a frame once, where BAE asks for its bounds,
@@ -4166,6 +4267,7 @@ struct LastPreRender {
 struct PreRenderKey {
     when: When,
     values: Vec<ParamValue>,
+    animation: Animation,
     input: Rect,
     request: Rect,
     depth: Depth,
@@ -4181,7 +4283,7 @@ fn unfixed(v: ae::PF_Fixed) -> f64 {
 }
 
 /// Puts `value` into a parameter definition.
-fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
+pub(crate) fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
     let t = def.param_type;
     // Each arm writes the union member of the definition's type.
     {
@@ -4349,6 +4451,40 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A float pixel at half alpha, premultiplied with a red matte and
+    /// back: c·a + red·(1 − a), then the straight colour again.
+    #[test]
+    fn premultiply_with_a_matte_colour() {
+        // SAFETY: all-zero is a valid world; `make_world` fills it.
+        let mut w: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(1, 1, ARGB128, &mut w);
+        let red = ae::PF_PixelFloat {
+            alpha: 1.0,
+            red: 1.0,
+            green: 0.0,
+            blue: 0.0,
+        };
+        // SAFETY: the pixel is inside the world; the world is freed once.
+        unsafe {
+            store_pixel(&w, 0, 0, [0.5, 0.2, 0.4, 0.6]);
+            let world = &raw mut w;
+            assert_eq!(
+                premultiply_color_float(std::ptr::null_mut(), world, &red, 1, world),
+                0
+            );
+            assert_eq!(load_pixel(&w, 0, 0), [0.5, 0.6, 0.2, 0.3]);
+            assert_eq!(
+                premultiply_color_float(std::ptr::null_mut(), world, &red, 0, world),
+                0
+            );
+            let back = load_pixel(&w, 0, 0);
+            for (v, want) in back.iter().zip([0.5, 0.2, 0.4, 0.6]) {
+                assert!((v - want).abs() < 1e-6, "{back:?}");
+            }
+            free_world(world);
+        }
+    }
 
     /// An 8-bit world, one row: black, then white (both opaque).
     fn black_white() -> ae::PF_EffectWorld {
