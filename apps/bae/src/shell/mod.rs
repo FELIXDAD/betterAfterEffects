@@ -1382,7 +1382,10 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
-        self.request_redraw();
+        // At most one frame per AGENT_REDRAW while calls keep coming: a redraw
+        // per call made every call wait for the display's refresh (vsync,
+        // 16.7 ms at 60 Hz) before the next one ran.
+        self.schedule_repaint(AGENT_REDRAW);
     }
 
     /// The UI language changed (Preferences > Appearance > Language, also while
@@ -2626,6 +2629,9 @@ fn double_click_distance() -> Option<f32> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 /// Files opened from outside (Finder, Explorer, a later launch): the first
 /// project opens, else every file is imported.
+/// How often the window redraws while agents' tool calls run.
+const AGENT_REDRAW: Duration = Duration::from_millis(33);
+
 pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
