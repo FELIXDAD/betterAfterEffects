@@ -627,3 +627,81 @@ fn paragraph_box_handles_resize_the_box() {
     assert_eq!(p["position"], json!([-110.0, -50.0]));
     assert_eq!(p["size"], json!([270.0, 100.0]));
 }
+
+/// AE 26.2's text menu (Type tool, right-click on a text layer): Convert to
+/// Paragraph Text keeps Position and Anchor Point and boxes the text (the
+/// longest line + 21.5 px, its lines + 1.35 em, the top at the first line's
+/// ascent); Convert to Point Text ends every wrapped line with a return,
+/// drops what did not fit and moves the Anchor Point so nothing moves.
+#[test]
+fn the_text_menu_converts_point_and_paragraph_text() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello world\rSecond", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&layer);
+    let layout = h.layout(&doc);
+    let size = doc.style.font_size;
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.select(&[&layer]);
+    h.right_click(110.0, 180.0);
+    assert!(h.labeled("Convert to Point Text").is_none());
+    let r = h.choose("Convert to Paragraph Text");
+    let p = one(&r, "text.convert_kind");
+    let longest = layout.lines.iter().map(|l| l.width).fold(0.0, f64::max);
+    let w = (longest + 21.5).ceil();
+    let span = layout.lines[1].baseline - layout.lines[0].baseline;
+    assert_eq!(
+        p["text_box"],
+        json!([
+            [0.0, -layout.lines[0].ascent],
+            [w, (span + 1.35 * size).ceil()]
+        ])
+    );
+    h.apply(&r);
+    let d = h.doc(&layer);
+    assert!(d.box_size.is_some());
+    assert!(close3(h.v3(&layer, "transform:anchor_point"), [0.0; 3]));
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [100.0, 200.0, 0.0]
+    ));
+    // A narrow box: the text wraps and part of it does not fit.
+    let narrow = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "aa bb cc dd ee ff gg hh ii jj kk ll mm nn",
+                   "position": [400.0, 200.0], "box_size": [200.0, 300.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&narrow);
+    let layout = h.layout(&doc);
+    let lines: Vec<String> = layout
+        .lines
+        .iter()
+        .map(|l| {
+            let cs = &layout.chars[l.chars.clone()];
+            let (a, b) = (cs[0].source.start, cs.last().unwrap().source.end);
+            doc.text
+                .chars()
+                .skip(a)
+                .take(b - a)
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect();
+    assert!(lines.len() > 1, "{lines:?}");
+    let (edits, origin) = super::super::text_convert::point_text(&doc, &layout);
+    let mut converted = doc.clone();
+    for e in &edits {
+        converted.replace_range(e.range.clone(), &e.text);
+    }
+    assert_eq!(converted.text, format!("{}\r", lines.join("\r")));
+    let b = doc.box_position.unwrap();
+    assert_eq!(origin, [b[0], layout.lines[0].baseline]);
+}

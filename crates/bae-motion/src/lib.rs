@@ -176,7 +176,8 @@ pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
 pub use text::{
-    ConvertTextOrientation, CreateText, SetText, SetTextBox, SetTextStyle, TextStyleChange,
+    ConvertTextKind, ConvertTextOrientation, CreateText, SetText, SetTextBox, SetTextStyle,
+    TextStyleChange,
 };
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
@@ -293,6 +294,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(project_settings::SetMetadata),
         r.register(SetText),
         r.register(SetTextBox),
+        r.register(ConvertTextKind),
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),

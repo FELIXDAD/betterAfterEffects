@@ -13,7 +13,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // The text menu (AE's MenuID 0296).
     ("Edit Text...", "编辑文本..."),
     ("Show Text Panels", "显示文字面板"),
-    ("Reveal Source Text in Timeline", "在时间轴中显示源文字"),
+    ("Reveal Source Text In Timeline", "在时间轴中显示源文字"),
+    ("Convert to Paragraph Text", "转换为段落文本"),
+    ("Convert to Point Text", "转换为点文本"),
+    ("Convert Text", "转换文本"),
     ("Resolution", "分辨率"),
     ("Full", "完整"),
     ("Half", "二分之一"),
