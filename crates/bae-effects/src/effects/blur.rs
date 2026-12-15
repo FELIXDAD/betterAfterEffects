@@ -1,7 +1,7 @@
 //! Gaussian Blur (AE-FX-300/301) and Fast Box Blur (AE-FX-302/303).
 
 use bae_model::EffectDef;
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{BatchJob, Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
 use crate::blur::{self, Edge};
 use crate::catalog::DefBuilder;
@@ -207,23 +207,84 @@ impl Effect for GaussianBlur {
     ) -> Result<GpuImage, RenderError> {
         self.encode(ctx, params, input, output_roi)
     }
+
+    /// Many instances in one frame (nested comps): recorded together, one
+    /// dispatch per step for all of them after the first.
+    fn batches(&self) -> bool {
+        true
+    }
+
+    fn render_batch(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        jobs: &[BatchJob<'_>],
+    ) -> Result<Vec<GpuImage>, RenderError> {
+        let mut out = Vec::with_capacity(jobs.len());
+        let mut planned = Vec::new();
+        for (i, job) in jobs.iter().enumerate() {
+            match self.plan(ctx, &job.params, job.input, job.output_roi)? {
+                Ok(p) => {
+                    planned.push((i, p));
+                    out.push(None);
+                }
+                Err(same) => out.push(Some(same)),
+            }
+        }
+        let plans: Vec<_> = planned.iter().map(|(_, p)| (&p.plan, &p.source)).collect();
+        let images = blur::encode_batch(ctx, &plans)?;
+        for ((i, p), image) in planned.iter().zip(images) {
+            out[*i] = Some(p.finish(image));
+        }
+        Ok(out.into_iter().flatten().collect())
+    }
 }
 
-impl TargetEffect for GaussianBlur {
-    fn encode(
+/// A Gaussian Blur instance ready to record: its plan on the input's texels
+/// and how to place the result.
+struct Planned {
+    plan: blur::Plan,
+    source: GpuImage,
+    /// The output rect in the input's texel grid.
+    out: IRect,
+    /// The input's origin in pixels and in texels.
+    origin: [i32; 2],
+    texel0: [i32; 2],
+    texel: f64,
+    /// Repeat Edge Pixels: the result stays inside the input.
+    inside: Option<IRect>,
+}
+
+impl Planned {
+    fn finish(&self, mut image: GpuImage) -> GpuImage {
+        let [x, y] = self.texel0;
+        let px = |v: i32| self.origin[0] + (f64::from(v - x) * self.texel).round() as i32;
+        let py = |v: i32| self.origin[1] + (f64::from(v - y) * self.texel).round() as i32;
+        let out = self.out;
+        image.rect = IRect::new(px(out.x0), py(out.y0), px(out.x1), py(out.y1));
+        if let Some(input) = self.inside {
+            image.rect = image.rect.intersect(&input);
+        }
+        image.pixel_scale = self.texel;
+        image
+    }
+}
+
+impl GaussianBlur {
+    /// The plan for one instance, or the input itself when it stays as is.
+    fn plan(
         &self,
         target: &mut dyn EffectTarget,
         params: &EffectParams<'_>,
         input: &GpuImage,
         output_roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
+    ) -> Result<Result<Planned, GpuImage>, RenderError> {
         let (sigma, edge) = self.setup(params);
         let grid = super::image_grid::grid_scale(params, input);
         let texel = input.pixel_scale;
         let sigma = sigma.map(|s| s * grid / texel);
         let taps = sigma.map(blur::radius);
         if taps == [0, 0] || output_roi.is_empty() {
-            return Ok(input.clone());
+            return Ok(Err(input.clone()));
         }
         // The convolution indexes source texels. Keep the sampling phase of a
         // cropped input when its layer origin falls between grid coordinates.
@@ -243,22 +304,37 @@ impl TargetEffect for GaussianBlur {
         );
         let out = roi.intersect(&grown(source.rect, taps, edge));
         if out.is_empty() {
-            return Ok(input.clone());
+            return Ok(Err(input.clone()));
         }
         let source = crate::common::premultiplied(target, &source)?;
         let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
         if !self.legacy {
             plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
         }
-        let mut image = plan.encode(target, &source)?;
-        let px = |v: i32| origin[0] + (f64::from(v - x) * texel).round() as i32;
-        let py = |v: i32| origin[1] + (f64::from(v - y) * texel).round() as i32;
-        image.rect = IRect::new(px(out.x0), py(out.y0), px(out.x1), py(out.y1));
-        if edge == Edge::Repeat {
-            image.rect = image.rect.intersect(&input.rect);
+        Ok(Ok(Planned {
+            plan,
+            source,
+            out,
+            origin,
+            texel0: [x, y],
+            texel,
+            inside: (edge == Edge::Repeat).then_some(input.rect),
+        }))
+    }
+}
+
+impl TargetEffect for GaussianBlur {
+    fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        match self.plan(target, params, input, output_roi)? {
+            Ok(p) => Ok(p.finish(p.plan.encode(target, &p.source)?)),
+            Err(same) => Ok(same),
         }
-        image.pixel_scale = texel;
-        Ok(image)
     }
 }
 

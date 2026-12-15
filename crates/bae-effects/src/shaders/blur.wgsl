@@ -14,9 +14,40 @@
 // its result raised to `store_gamma` (AE's Gaussian Blur blurs in linear light
 // in non-linear projects).
 
-@group(0) @binding(0) var<uniform> u: Params;
+@group(0) @binding(0) var<uniform> one: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<WORKING_FORMAT, write>;
+// Batched dispatches (one per step for many instances whose images share the
+// source and destination textures): each instance's parameters, and its
+// (first workgroup, workgroups along x, workgroups along y), in order.
+@group(0) @binding(3) var<storage, read> batch: array<Params>;
+@group(0) @binding(4) var<storage, read> table: array<vec4<u32>>;
+
+// The parameters of the call or of this workgroup's instance.
+var<private> u: Params;
+
+// This workgroup's instance in a batched dispatch (`u` set to its
+// parameters): its workgroup id there, z = 1 past the last instance.
+fn batch_enter(wg: vec3<u32>) -> vec3<u32> {
+    let linear = wg.y * 65535u + wg.x;
+    var lo = 0u;
+    var hi = arrayLength(&table);
+    while (hi - lo > 1u) {
+        let mid = (lo + hi) / 2u;
+        if (table[mid].x <= linear) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let e = table[lo];
+    let local = linear - e.x;
+    if (local >= e.y * e.z) {
+        return vec3<u32>(0u, 0u, 1u);
+    }
+    u = batch[lo];
+    return vec3<u32>(local % e.y, local / e.y, 0u);
+}
 
 struct Params {
     src_rect: vec4<i32>,
@@ -128,6 +159,25 @@ fn conv_line(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
+    u = one;
+    conv_line_at(wg, lid);
+}
+
+@compute @workgroup_size(32, 4, 1)
+fn conv_line_batch(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let local = batch_enter(wg);
+    if (local.z != 0u) {
+        return;
+    }
+    conv_line_at(local, lid);
+}
+
+// `u` is not uniform to the analysis (a private copy): nothing before the
+// barrier branches on it.
+fn conv_line_at(wg: vec3<u32>, lid: vec3<u32>) {
     let r = clamp(u.radius, 0, MAX_TAPS);
     let la = i32(lid.x);
     let lc = i32(lid.y);
@@ -143,8 +193,10 @@ fn conv_line(
         step = vec2<i32>(0, 1);
     }
     let row = lc * LINE;
-    for (var k = la; k < TA + 2 * r; k = k + 32) {
-        line_cache[row + k] = load_src(origin + step * (k - r));
+    for (var k = la; k < LINE; k = k + 32) {
+        if (k < TA + 2 * r) {
+            line_cache[row + k] = load_src(origin + step * (k - r));
+        }
     }
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
@@ -202,7 +254,23 @@ fn conv_line(
 
 @compute @workgroup_size(8, 8, 1)
 fn downsample(@builtin(global_invocation_id) id: vec3<u32>) {
-    let t = u.dst_rect.xy + vec2<i32>(id.xy);
+    u = one;
+    downsample_at(id.xy);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn downsample_batch(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let local = batch_enter(wg);
+    if (local.z == 0u) {
+        downsample_at(local.xy * 8u + lid.xy);
+    }
+}
+
+fn downsample_at(id: vec2<u32>) {
+    let t = u.dst_rect.xy + vec2<i32>(id);
     if (any(t >= u.dst_rect.zw)) {
         return;
     }
@@ -248,7 +316,23 @@ fn downsample(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 1)
 fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
-    let p = u.dst_rect.xy + vec2<i32>(id.xy);
+    u = one;
+    upsample_at(id.xy);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn upsample_batch(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let local = batch_enter(wg);
+    if (local.z == 0u) {
+        upsample_at(local.xy * 8u + lid.xy);
+    }
+}
+
+fn upsample_at(id: vec2<u32>) {
+    let p = u.dst_rect.xy + vec2<i32>(id);
     if (any(p >= u.dst_rect.zw)) {
         return;
     }
@@ -284,6 +368,22 @@ fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
 
 @compute @workgroup_size(64, 1, 1)
 fn box_line(@builtin(global_invocation_id) id: vec3<u32>) {
+    u = one;
+    box_line_at(id.xy);
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn box_line_batch(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let local = batch_enter(wg);
+    if (local.z == 0u) {
+        box_line_at(vec2<u32>(local.x * 64u + lid.x, local.y));
+    }
+}
+
+fn box_line_at(id: vec2<u32>) {
     let step = axis_step();
     let across = select(u.dst_rect.x, u.dst_rect.y, u.axis == 0u) + i32(id.x);
     let across_end = select(u.dst_rect.z, u.dst_rect.w, u.axis == 0u);
