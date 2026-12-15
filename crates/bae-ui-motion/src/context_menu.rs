@@ -121,6 +121,18 @@ pub(crate) fn show_with(
     show_item(ui, cx, entries, off, ANY)
 }
 
+/// [`show_with`] with a radio dot before the [`Entry::Own`] items titled in
+/// `marked` (AE: the text menu's current direction).
+pub(crate) fn show_marked(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    entries: &'static [Entry],
+    off: &[&str],
+    marked: &[&str],
+) -> Option<&'static str> {
+    show_entries(ui, cx, entries, off, marked, ANY)
+}
+
 /// [`show_with`] for a Project item of `kind` ([`COMP`] …): [`Entry::Only`]
 /// entries for other kinds are greyed.
 pub(crate) fn show_item(
@@ -130,13 +142,25 @@ pub(crate) fn show_item(
     off: &[&str],
     kind: u8,
 ) -> Option<&'static str> {
+    show_entries(ui, cx, entries, off, &[], kind)
+}
+
+fn show_entries(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    entries: &'static [Entry],
+    off: &[&str],
+    marked: &[&str],
+    kind: u8,
+) -> Option<&'static str> {
     let mut chosen = None;
     for e in entries {
         match *e {
             Only(kinds, entry) => {
                 let one = std::slice::from_ref(entry);
-                let r =
-                    ui.add_enabled_ui(kinds & kind != 0, |ui| show_item(ui, cx, one, off, kind));
+                let r = ui.add_enabled_ui(kinds & kind != 0, |ui| {
+                    show_entries(ui, cx, one, off, marked, kind)
+                });
                 chosen = chosen.or(r.inner);
             }
             RevealProject => {
@@ -177,13 +201,16 @@ pub(crate) fn show_item(
                 ui.add_enabled_ui(false, |ui| common::submenu(ui, tr(title), &mut |_| {}));
             }
             Sub(title, list) => common::submenu(ui, tr(title), &mut |ui| {
-                chosen = chosen.or(show_item(ui, cx, list, off, kind));
+                chosen = chosen.or(show_entries(ui, cx, list, off, marked, kind));
             }),
             Own(title) => {
-                if ui
-                    .add_enabled(!off.contains(&title), egui::Button::new(tr(title)))
-                    .clicked()
-                {
+                let r = ui.add_enabled(!off.contains(&title), egui::Button::new(tr(title)));
+                if marked.contains(&title) {
+                    let c = r.rect.left_center() + egui::vec2(-1.0, 0.0);
+                    ui.painter()
+                        .circle_filled(c, 2.5, ui.visuals().text_color());
+                }
+                if r.clicked() {
                     chosen = Some(title);
                     ui.close();
                 }
@@ -225,21 +252,36 @@ pub(crate) const VIEWER_BLANK: &[Entry] = &[
 ];
 
 /// Composition panel, right-click on a text layer with a Type tool (AE's text
-/// menu, MenuID 0296): editing, the animators, the writing direction, the
-/// text panels.
-pub(crate) const VIEWER_TEXT: &[Entry] = &[
-    Own("Edit Text..."),
-    Sep,
-    Menu("Animation/Animate Text"),
-    Menu("Animation/Add Text Selector"),
-    Menu("Animation/Remove All Text Animators"),
-    Sep,
-    Own("Horizontal"),
-    Own("Vertical"),
-    Sep,
-    Own("Show Text Panels"),
-    Own("Reveal Source Text in Timeline"),
-];
+/// menu, MenuID 0296, measured in AE 26.2.1): editing, outlines, the
+/// animators, point / paragraph text, the writing direction (the current one
+/// dotted), the text panels.
+macro_rules! viewer_text {
+    ($convert:literal) => {
+        &[
+            Own("Edit Text..."),
+            Menu("Edit/Paste Text Formatting Only"),
+            Sep,
+            Menu("Layer/Create/Create Shapes from Text"),
+            Menu("Layer/Create/Create Masks from Text"),
+            Sep,
+            Menu("Animation/Animate Text"),
+            Menu("Animation/Add Text Selector"),
+            Menu("Animation/Remove All Text Animators"),
+            Sep,
+            Own($convert),
+            Sep,
+            Own("Horizontal"),
+            Own("Vertical"),
+            Sep,
+            Own("Show Text Panels"),
+            Own("Reveal Source Text In Timeline"),
+        ]
+    };
+}
+/// [`viewer_text!`] for point text.
+pub(crate) const VIEWER_TEXT: &[Entry] = viewer_text!("Convert to Paragraph Text");
+/// [`viewer_text!`] for paragraph text.
+pub(crate) const VIEWER_TEXT_BOX: &[Entry] = viewer_text!("Convert to Point Text");
 
 /// Right-click on a layer, in the Composition panel and the Timeline (AE 26 on
 /// the Mac shows the same menu in both). The Composition panel greys Rename and

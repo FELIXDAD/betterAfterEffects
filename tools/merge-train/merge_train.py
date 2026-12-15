@@ -357,6 +357,11 @@ def send(leader_or_addr, subject, body, msg_type="status", priority=None, on=Non
     if not mutate("send %s%s: %s" % (addr, " on " + on if on else "", subject)):
         return
     rc, out, err = sh(cmd, check=False)
+    if rc != 0 and msg_type != "status" and "sender_not_assignee" in (err or out):
+        # Orca only lets a Dispatch's own worker send escalations; the train is not one,
+        # so the pause notice went nowhere for a day (12-14). Resend it as status.
+        cmd[cmd.index("--type") + 1] = "status"
+        rc, out, err = sh(cmd, check=False)
     if rc != 0:
         log("orca send to %s failed: %s" % (addr, (err or out).strip()[:300]), "orca")
 

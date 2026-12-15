@@ -520,3 +520,188 @@ fn multiple_clicks_select_words_lines_paragraphs_and_all() {
         .to_owned();
     assert!(text.starts_with("Hello Xworld"), "{text:?}");
 }
+
+/// AE: while text is edited, a drag away from it (or with Cmd/Ctrl) moves the
+/// layer and editing goes on.
+#[test]
+fn dragging_away_from_edited_text_moves_the_layer() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(101.0, 180.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let r = h.drag((400.0, 300.0), (450.0, 320.0), Modifiers::NONE);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [150.0, 220.0, 0.0]
+    ));
+    assert_eq!(
+        h.viewer.type_tool.edited_layer(),
+        Some(&layer),
+        "still editing"
+    );
+    // Cmd/Ctrl: over the text too.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let cmd = Modifiers::COMMAND;
+    let (a, b) = (h.screen(160.0, 200.0), h.screen(170.0, 200.0));
+    h.move_to(a, cmd, Vec::new());
+    h.pointer_button(a, true, cmd);
+    for i in 1..=4 {
+        h.move_to(a + (b - a) * (i as f32 / 4.0), cmd, Vec::new());
+    }
+    let r = h.pointer_button(b, false, cmd);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [160.0, 220.0, 0.0]
+    ));
+    h.type_text(vec![Event::Text("!".into())]);
+    let r = h.commit_text();
+    assert!(
+        one(&r, "text.set_text")["text"]
+            .as_str()
+            .unwrap()
+            .contains('!')
+    );
+}
+
+/// AE: a paragraph text's box has handles while it is edited: a drag
+/// resizes the box from the opposite side (the text reflows), with Cmd/Ctrl
+/// about its middle; one `text.set_box` per drag.
+#[test]
+fn paragraph_box_handles_resize_the_box() {
+    let mut h = H::new();
+    h.fonts();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.drag((100.0, 50.0), (300.0, 150.0), Modifiers::NONE);
+    h.type_text(vec![Event::Text("Box".into())]);
+    let r = h.commit_text();
+    h.apply(&r);
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(110.0, 70.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    // The right edge's handle, 50 px to the right.
+    let r = h.drag((300.0, 100.0), (350.0, 100.0), Modifiers::NONE);
+    let p = one(&r, "text.set_box");
+    assert_eq!(p["position"], json!([-100.0, -50.0]));
+    assert_eq!(p["size"], json!([250.0, 100.0]));
+    h.apply(&r);
+    let d = h.doc(&layer);
+    assert_eq!(d.box_size, Some([250.0, 100.0]));
+    assert_eq!(
+        h.viewer.type_tool.edited_layer(),
+        Some(&layer),
+        "still editing"
+    );
+    // Cmd/Ctrl on the left edge: about the middle.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let cmd = Modifiers::COMMAND;
+    let (a, b) = (h.screen(100.0, 100.0), h.screen(90.0, 100.0));
+    h.move_to(a, cmd, Vec::new());
+    h.pointer_button(a, true, cmd);
+    for i in 1..=4 {
+        h.move_to(a + (b - a) * (i as f32 / 4.0), cmd, Vec::new());
+    }
+    let r = h.pointer_button(b, false, cmd);
+    let p = one(&r, "text.set_box");
+    assert_eq!(p["position"], json!([-110.0, -50.0]));
+    assert_eq!(p["size"], json!([270.0, 100.0]));
+}
+
+/// AE 26.2's text menu (Type tool, right-click on a text layer): Convert to
+/// Paragraph Text keeps Position and Anchor Point and boxes the text (the
+/// longest line + 21.5 px, its lines + 1.35 em, the top at the first line's
+/// ascent); Convert to Point Text ends every wrapped line with a return,
+/// drops what did not fit and moves the Anchor Point so nothing moves.
+#[test]
+fn the_text_menu_converts_point_and_paragraph_text() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello world\rSecond", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&layer);
+    let layout = h.layout(&doc);
+    let size = doc.style.font_size;
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.select(&[&layer]);
+    h.right_click(110.0, 180.0);
+    assert!(h.labeled("Convert to Point Text").is_none());
+    let r = h.choose("Convert to Paragraph Text");
+    let p = one(&r, "text.convert_kind");
+    let longest = layout.lines.iter().map(|l| l.width).fold(0.0, f64::max);
+    let w = (longest + 21.5).ceil();
+    let span = layout.lines[1].baseline - layout.lines[0].baseline;
+    assert_eq!(
+        p["text_box"],
+        json!([
+            [0.0, -layout.lines[0].ascent],
+            [w, (span + 1.35 * size).ceil()]
+        ])
+    );
+    h.apply(&r);
+    let d = h.doc(&layer);
+    assert!(d.box_size.is_some());
+    assert!(close3(h.v3(&layer, "transform:anchor_point"), [0.0; 3]));
+    assert!(close3(
+        h.v3(&layer, "transform:position"),
+        [100.0, 200.0, 0.0]
+    ));
+    // A narrow box: the text wraps and part of it does not fit.
+    let narrow = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "aa bb cc dd ee ff gg hh ii jj kk ll mm nn",
+                   "position": [400.0, 200.0], "box_size": [200.0, 300.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&narrow);
+    let layout = h.layout(&doc);
+    let lines: Vec<String> = layout
+        .lines
+        .iter()
+        .map(|l| {
+            let cs = &layout.chars[l.chars.clone()];
+            let (a, b) = (cs[0].source.start, cs.last().unwrap().source.end);
+            doc.text
+                .chars()
+                .skip(a)
+                .take(b - a)
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect();
+    assert!(lines.len() > 1, "{lines:?}");
+    let (edits, origin) = super::super::text_convert::point_text(&doc, &layout);
+    let mut converted = doc.clone();
+    for e in &edits {
+        converted.replace_range(e.range.clone(), &e.text);
+    }
+    assert_eq!(converted.text, format!("{}\r", lines.join("\r")));
+    let b = doc.box_position.unwrap();
+    assert_eq!(origin, [b[0], layout.lines[0].baseline]);
+}
