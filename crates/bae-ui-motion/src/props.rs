@@ -722,7 +722,10 @@ fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
                         "random_seed",
                     ]),
                 ),
-                "expression" => ("Expression Selector", props(&["based_on", "amount"])),
+                "expression" => (
+                    "Expression Selector",
+                    props(&["based_on", "expression_amount"]),
+                ),
                 _ => (
                     "Range Selector",
                     vec![
@@ -834,7 +837,7 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             }
             Some(Node::Group {
                 id: format!("{layer}#{e}"),
-                label: crate::effects::instance_name(stage, &e),
+                label: crate::effects::shown_name(stage, &e),
                 children,
             })
         })
@@ -1083,7 +1086,12 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
         && list.iter().all(|a| {
             matches!(
                 a.as_str(),
-                "effects" | "masks" | "mask_path" | "mask_feather" | "audio:waveform"
+                "effects"
+                    | "missing_effects"
+                    | "masks"
+                    | "mask_path"
+                    | "mask_feather"
+                    | "audio:waveform"
             )
         })
     {

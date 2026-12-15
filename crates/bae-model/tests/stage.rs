@@ -851,3 +851,37 @@ fn an_undo_group_joins_transactions_into_one_step() {
     set(&mut stage, None, Some("Named"), 70.0);
     assert_eq!(stage.undo_label(&a), Some("Named"));
 }
+
+/// A dialog's live preview: commands with the `undo_group` parameter are one
+/// step; reverting the group (Cancel) restores the project and leaves nothing
+/// to redo, and does nothing when the last step is another one.
+#[test]
+fn a_reverted_undo_group_leaves_nothing_to_redo() {
+    use bae_model::UNDO_GROUP;
+    use bae_model::UndoGroup;
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let a = author("user:a");
+    let before = stage.undo_label(&a).map(str::to_owned);
+    let preview = UndoGroup::new();
+    for v in [10.0, 20.0, 30.0] {
+        let mut params = json!({"path": "/comps/main/layers/title", "attr": "opacity", "value": {"type": "float", "value": v}});
+        params[UNDO_GROUP] = json!(preview);
+        reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+    }
+    assert!(
+        stage.revert_group(&a, UndoGroup::new()).is_none(),
+        "another group"
+    );
+    stage.revert_group(&a, preview).unwrap();
+    assert_eq!(
+        float(&stage, "/comps/main/layers/title", "opacity"),
+        Some(100.0)
+    );
+    assert!(!stage.can_redo(&a));
+    assert_eq!(stage.undo_label(&a).map(str::to_owned), before);
+    assert!(
+        stage.revert_group(&a, preview).is_none(),
+        "already reverted"
+    );
+}

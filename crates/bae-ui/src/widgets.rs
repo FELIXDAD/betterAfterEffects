@@ -887,6 +887,71 @@ pub(crate) fn dropdown_with_source(
 /// Narrowest open dropdown menu.
 const DROPDOWN_MENU_WIDTH: f32 = 160.0;
 
+/// AE's value slider (Effect Controls' twirled-open sliders, Edit Value…): a
+/// thin line across `rect` broken around a ring knob at `value` within
+/// `range`. Dragging or clicking moves the value along the line (within the
+/// range); a value outside it shows the knob at that end. `label` names it for
+/// screen readers.
+pub fn ae_slider(
+    ui: &mut Ui,
+    rect: Rect,
+    value: &mut f64,
+    range: RangeInclusive<f64>,
+    label: &str,
+) -> Response {
+    // Measured in AE 26 at 100 %.
+    const RADIUS: f32 = 6.5;
+    const GAP: f32 = 3.5;
+    const LINE: Color32 = Color32::from_rgb(0x5f, 0x5f, 0x5f);
+    const KNOB: Color32 = Color32::from_rgb(0xc8, 0xc8, 0xc8);
+    let (min, max) = (*range.start(), *range.end());
+    let left = rect.left() + RADIUS;
+    let width = (rect.width() - 2.0 * RADIUS).max(1.0);
+    let id = ui
+        .id()
+        .with(("ae_slider", rect.min.x.to_bits(), rect.min.y.to_bits()));
+    let mut resp = ui.interact(rect, id, Sense::click_and_drag());
+    if let Some(p) = resp.interact_pointer_pos()
+        && resp.is_pointer_button_down_on()
+        && max > min
+    {
+        let t = f64::from(((p.x - left) / width).clamp(0.0, 1.0));
+        let v = min + t * (max - min);
+        if v != *value {
+            *value = v;
+            resp.mark_changed();
+        }
+    }
+    let t = if max > min {
+        ((*value - min) / (max - min)).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let y = rect.center().y;
+    let knob = pos2(left + t * width, y);
+    let line = egui::Stroke::new(
+        1.5,
+        if ui.is_enabled() {
+            LINE
+        } else {
+            LINE.gamma_multiply(0.6)
+        },
+    );
+    let p = ui.painter();
+    if knob.x - RADIUS - GAP > rect.left() {
+        p.line_segment([pos2(rect.left(), y), pos2(knob.x - RADIUS - GAP, y)], line);
+    }
+    if knob.x + RADIUS + GAP < rect.right() {
+        p.line_segment(
+            [pos2(knob.x + RADIUS + GAP, y), pos2(rect.right(), y)],
+            line,
+        );
+    }
+    let ring = if ui.is_enabled() { KNOB } else { LINE };
+    p.circle_stroke(knob, RADIUS - 1.0, egui::Stroke::new(2.0, ring));
+    resp.labeled_value(egui::WidgetType::Slider, label, &format!("{value}"))
+}
+
 /// A dropdown showing `current`, which need not be one of `items` (a preset
 /// menu showing "Custom"): `None` items are separators. Returns the picked
 /// index.
