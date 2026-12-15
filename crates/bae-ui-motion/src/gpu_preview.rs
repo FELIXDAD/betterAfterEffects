@@ -94,6 +94,8 @@ pub(super) struct RenderEngine {
     /// How long the last frame rendered (not from the cache) took: AE's
     /// Frame Render Time under the Timeline.
     pub(super) render_time: Option<std::time::Duration>,
+    /// The last frame's content key ([`bae_render::RenderedFrame::content_key`]).
+    pub(super) content_key: Option<u64>,
     /// The display transform set on the renderer (its key).
     color: u64,
     /// The comp times rendered after this frame, in order (RAM preview,
@@ -110,11 +112,13 @@ impl RenderEngine {
                 RendererConfig {
                     frame_cache_bytes: cache,
                     pool_idle_bytes: 128 << 20,
+                    layer_cache: true,
                 },
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
             layer_times: None,
             render_time: None,
+            content_key: None,
             color: 0,
             ahead: Vec::new(),
         }
@@ -146,6 +150,7 @@ impl RenderEngine {
     /// frame's size) and its floating-point image, `None` when the frame is incomplete
     /// (something still warming up: not shown, and `reuse` comes back
     /// untouched).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render(
         &mut self,
         stage: &Stage,
@@ -154,6 +159,7 @@ impl RenderEngine {
         display: bae_render::Display,
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
+        shown: Option<u64>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
         let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
@@ -163,23 +169,7 @@ impl RenderEngine {
             self.renderer.set_display_transform(transform.as_deref());
             self.color = color;
         }
-        let [x, y] = resolution.map(|n| n.max(1));
-        let region = IRect::from_size(rc.width, rc.height);
-        let region = roi.map_or(region, |r| r.intersect(&region));
-        let sampled = (x != y).then(|| bae_render::DisplayGrid::new(region, [x, y]));
-        let request = RenderRequest {
-            resolution: match x.min(y) {
-                0 | 1 => Resolution::Full,
-                2 => Resolution::Half,
-                3 => Resolution::Third,
-                4 => Resolution::Quarter,
-                n => Resolution::Custom(n),
-            },
-            purpose: RenderPurpose::Preview,
-            roi: sampled.map(|s| s.rect()).or(roi),
-            depth: crate::project::render_depth(stage),
-            ..RenderRequest::full()
-        };
+        let (request, sampled) = Self::request(stage, rc, resolution, roi);
         let mut frames = SampledFrames {
             sampled: false,
             inner: bae_render::eval::EvaluatorFrames {
@@ -190,12 +180,13 @@ impl RenderEngine {
         };
         let (frame, target) = if display == bae_render::Display::default() && sampled.is_none() {
             // The frame and its 8-bit conversion in one GPU submission.
-            self.renderer.render_frame_output(
+            self.renderer.render_frame_output_over(
                 rc,
                 &request,
                 Some(&mut frames),
                 OutputAlpha::Premultiplied,
                 reuse,
+                shown,
             )?
         } else {
             // Show Channel / Exposure: the conversion applies them.
@@ -214,10 +205,62 @@ impl RenderEngine {
         if !frame.from_cache {
             self.render_time = Some(started.elapsed());
         }
+        self.content_key = frame.content_key;
         self.layer_times = (!frame.from_cache).then(|| (frame.comp.clone(), frame.layer_times));
         self.channels = ChannelFrame::from_comp(&self.renderer, rc);
         let source = (!frame.incomplete).then_some(frame.image);
         Ok((target, source, frames.sampled))
+    }
+
+    /// What [`Self::render`] draws `rc` with at `resolution` (sampled on a
+    /// display grid when the two factors differ).
+    fn request(
+        stage: &Stage,
+        rc: &bae_render::RenderComp,
+        resolution: [u32; 2],
+        roi: Option<IRect>,
+    ) -> (RenderRequest, Option<bae_render::DisplayGrid>) {
+        let [x, y] = resolution.map(|n| n.max(1));
+        let region = IRect::from_size(rc.width, rc.height);
+        let region = roi.map_or(region, |r| r.intersect(&region));
+        let sampled = (x != y).then(|| bae_render::DisplayGrid::new(region, [x, y]));
+        let request = RenderRequest {
+            resolution: match x.min(y) {
+                0 | 1 => Resolution::Full,
+                2 => Resolution::Half,
+                3 => Resolution::Third,
+                4 => Resolution::Quarter,
+                n => Resolution::Custom(n),
+            },
+            purpose: RenderPurpose::Preview,
+            roi: sampled.map(|s| s.rect()).or(roi),
+            depth: crate::project::render_depth(stage),
+            ..RenderRequest::full()
+        };
+        (request, sampled)
+    }
+
+    /// The content key [`Self::render`] would draw `rc` with at
+    /// `resolution`, found without drawing (`None`: it cannot tell).
+    pub(super) fn content_key(
+        &mut self,
+        stage: &Stage,
+        rc: &bae_render::RenderComp,
+        resolution: [u32; 2],
+    ) -> Option<u64> {
+        let (request, _) = Self::request(stage, rc, resolution, None);
+        let mut frames = SampledFrames {
+            sampled: false,
+            inner: bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut self.anim,
+            },
+            ahead: &self.ahead,
+        };
+        self.renderer
+            .content_key(rc, &request, Some(&mut frames))
+            .ok()
+            .flatten()
     }
 }
 
@@ -302,6 +345,9 @@ pub(crate) struct GpuPreview {
     last_view: Option<(bae_render::Display, Option<IRect>)>,
     /// The display transform of the published frame (its key).
     color: u64,
+    /// Content key of the frame `target` holds as converted for `last_view`
+    /// and `color`: an edit that leaves it the same picture keeps it.
+    shown: Option<u64>,
     /// Snapshots 1–4 (AE's Take Snapshot): a published frame.
     snapshots: [Option<(wgpu::Texture, IRect, Option<Hold>)>; 4],
     /// The registry shows `target`'s view (not a snapshot).
@@ -337,6 +383,8 @@ pub(crate) struct GpuPreview {
     samples: Arc<bae_anim::ImageSamples>,
     /// The last frame held the previous image back for missing samples.
     waiting: bool,
+    /// The render times of the frames rendered here.
+    cost: crate::frame_cost::FrameCost,
 }
 
 type PixelKey = (u32, u32, u64);
@@ -396,6 +444,7 @@ impl GpuPreview {
             display: bae_render::Display::default(),
             roi: None,
             last_view: None,
+            shown: None,
             color: 0,
             snapshots: Default::default(),
             target_shown: false,
@@ -411,6 +460,7 @@ impl GpuPreview {
             live_generation: 0,
             samples,
             waiting: false,
+            cost: Default::default(),
         }
     }
 
@@ -591,14 +641,17 @@ impl GpuPreview {
         if color != self.color {
             self.color = color;
             self.last = None;
+            self.shown = None;
         }
         let key = (self.engine.renderer.content_hash(&rc), rc.time, resolution);
         let view = (self.display, self.roi);
         self.live_sent = None;
         if self.last != Some(key) || self.last_view != Some(view) {
+            let shown = self.shown.filter(|_| self.last_view == Some(view));
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_size = self.target.as_ref().map(OutputTarget::size);
+            let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
                 &rc,
@@ -606,6 +659,7 @@ impl GpuPreview {
                 self.display,
                 self.roi,
                 self.target.take(),
+                shown,
             ) {
                 Ok(rendered) => rendered,
                 Err(e) => {
@@ -613,10 +667,11 @@ impl GpuPreview {
                     return None;
                 }
             };
-            if let Some(elapsed) = self.engine.render_time.take()
-                && let Some(session) = resources.get::<crate::session::SharedSession>()
-            {
-                session.lock().frame_render_time = Some(elapsed);
+            if let Some(elapsed) = self.engine.render_time.take() {
+                self.cost.record_when_done(&self.gpu, resolution, started);
+                if let Some(session) = resources.get::<crate::session::SharedSession>() {
+                    session.lock().frame_render_time = Some(elapsed);
+                }
             }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
@@ -663,6 +718,7 @@ impl GpuPreview {
                 session.lock().channel_frame = self.engine.channels.clone();
             }
             self.last = Some(key);
+            self.shown = self.engine.content_key;
             self.rect = Some(target.rect());
             self.direct_source = Some(source);
             self.target = Some(target);
@@ -868,6 +924,19 @@ impl GpuPreview {
                 scene
             }
         }
+    }
+
+    /// The newest render time reported since the last call, from the live
+    /// renderer, the background renderer or this one.
+    pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
+        [
+            self.cost.take(),
+            self.playback.cost().take(),
+            self.live.cost().take(),
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|c| c.at)
     }
 
     /// Once the background renderer has restored the project, the live

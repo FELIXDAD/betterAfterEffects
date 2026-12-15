@@ -72,7 +72,13 @@ fn previews_from_disk(ram: bool) {
     h.resources.insert(prefs);
     h.resources.insert(gpu);
     h.resources.insert(cache.clone());
-    h.layer("solid");
+    // Frames that differ: a still frame comes from the layered cache at once
+    // and is not worth storing.
+    let solid = h.layer("solid");
+    h.run(
+        "attr.set_expression",
+        json!({"path": solid, "attr": "transform:rotation", "source": "time*1000"}),
+    );
     // Only a bound for a hang: every wait below is for a condition.
     let deadline = Instant::now() + Duration::from_secs(60);
     while !cache.enabled() {

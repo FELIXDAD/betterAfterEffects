@@ -43,6 +43,7 @@ mod expr_menu;
 mod flowchart;
 pub mod footage_panel;
 mod footage_status;
+mod frame_cost;
 mod gpu_preview;
 mod graph;
 mod i18n;

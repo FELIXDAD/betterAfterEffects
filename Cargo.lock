@@ -551,6 +551,7 @@ dependencies = [
  "bae-cep",
  "bae-effects",
  "bae-gpu",
+ "bae-hub",
  "bae-interop-ae",
  "bae-interop-ai",
  "bae-media",
@@ -667,6 +668,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
+ "smallvec",
  "thiserror 2.0.21",
 ]
 
@@ -810,6 +812,7 @@ version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-model",
+ "effectcraft-psd",
  "flate2",
  "schemars",
  "serde",

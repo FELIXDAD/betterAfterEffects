@@ -357,6 +357,11 @@ def send(leader_or_addr, subject, body, msg_type="status", priority=None, on=Non
     if not mutate("send %s%s: %s" % (addr, " on " + on if on else "", subject)):
         return
     rc, out, err = sh(cmd, check=False)
+    if rc != 0 and msg_type != "status" and "sender_not_assignee" in (err or out):
+        # Orca only lets a Dispatch's own worker send escalations; the train is not one,
+        # so the pause notice went nowhere for a day (12-14). Resend it as status.
+        cmd[cmd.index("--type") + 1] = "status"
+        rc, out, err = sh(cmd, check=False)
     if rc != 0:
         log("orca send to %s failed: %s" % (addr, (err or out).strip()[:300]), "orca")
 
@@ -1383,7 +1388,14 @@ def build_board(st, old_body):
     L = [BOARD_MARKER, "# %s" % CFG["board"]["title"], "",
          "更新于 %s（每 10 分钟自动改写，数据来自 GitHub 和 orca）· %s `%s` CI %s"
          % (dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"), CFG["base"], dev_sha, dev_icon),
-         "", "只改下面“交接快照”一节；其他部分会被脚本覆盖。", ""]
+         ""]
+
+    # the leader's plain-language summary comes first; the generated detail is folded
+    snap = "\n（领导每一轮在这里写：各部分做到哪了、谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
+    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
+        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
+    L += ["## 进度总览", "", HANDOFF_START + snap + HANDOFF_END, "",
+          "<details><summary>技术明细（合并队列、各 Agent、PR，脚本每 10 分钟自动改写）</summary>", ""]
 
     # merge queue
     L += ["## 合并队列", ""]
@@ -1450,11 +1462,7 @@ def build_board(st, old_body):
                 p["number"], cell(p["title"], 50), p["headRefName"], "Draft" if p["isDraft"] else "Ready",
                 ci_summary(p), blocked_reason(p)))
 
-    # handoff snapshot, preserved verbatim
-    snap = "\n（领导每一轮在这里写：谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
-    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
-        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
-    L += ["", "## 交接快照", "", HANDOFF_START + snap + HANDOFF_END, ""]
+    L += ["", "</details>", ""]
     return "\n".join(L)
 
 

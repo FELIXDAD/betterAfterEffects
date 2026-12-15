@@ -250,6 +250,7 @@ pub(crate) fn execute(
     graph: &RenderGraph,
     format: wgpu::TextureFormat,
     mut tiles: Option<TileCache<'_>>,
+    layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
@@ -313,13 +314,35 @@ pub(crate) fn execute(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("bae-render.frame"),
     });
-    let needed = needed_nodes(graph, &pipelines.mesh());
+    let mut needed = needed_nodes(graph, &pipelines.mesh());
+    // Layers (and whole composites) drawn before: neither they nor what only
+    // they read are drawn again.
+    let mut hits = layers
+        .as_ref()
+        .map(|l| l.find(graph, &mut needed))
+        .unwrap_or_default();
+    // What this frame draws for the layered cache, kept until it is
+    // submitted (at most what the cache can hold).
+    let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
+    let mut fresh_bytes = 0;
+    let fresh_capacity = layers
+        .as_ref()
+        .map_or(0, |_| crate::layer_cache::capacity());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
             src.source.prefetch(&src.request);
         }
     }
+    // Work the sources share (vector rasters drawn in one pass), before the
+    // first of them renders.
+    let mut batches = crate::source::FrameBatches::new(gpu.clone());
+    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+        if let NodeKind::Source(src) = &node.kind {
+            src.source.batch(&mut batches, &src.request);
+        }
+    }
+    batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
@@ -345,18 +368,20 @@ pub(crate) fn execute(
         skipped_maps: Default::default(),
     };
     // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
+    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
-    let mut node_times = Vec::with_capacity(if timed { graph.nodes.len() } else { 0 });
-    for (index, node) in graph.nodes.iter().enumerate() {
+    let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
+    let order = schedule(graph);
+    for (position, &index) in order.iter().enumerate() {
+        let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
-            t.write(&mut encoder, index);
+            t.write(&mut encoder, position);
         }
         if !needed[index] {
             if let Some(started) = started {
-                node_times.push(started.elapsed());
+                node_times[index] = started.elapsed();
             }
             continue;
         }
@@ -373,17 +398,21 @@ pub(crate) fn execute(
             }
             _ => None,
         });
+        let hit = hits.get_mut(index).and_then(Option::take);
+        let from_layers = hit.is_some();
         // A feedback pass depends on cache residency of the preceding frame.
         // Re-encode one pass; never walk or regenerate the history.
-        let cached = surface_key
-            .as_ref()
-            .filter(|_| !tainted[index])
-            .and_then(|key| {
-                let frames = &mut tiles.as_mut()?.frames;
-                (frames.content_hash(key) == Some(node.key))
-                    .then(|| frames.get(key).cloned())
-                    .flatten()
-            });
+        let cached = hit.or_else(|| {
+            surface_key
+                .as_ref()
+                .filter(|_| !tainted[index])
+                .and_then(|key| {
+                    let frames = &mut tiles.as_mut()?.frames;
+                    (frames.content_hash(key) == Some(node.key))
+                        .then(|| frames.get(key).cloned())
+                        .flatten()
+                })
+        });
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -771,6 +800,22 @@ pub(crate) fn execute(
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
         }
+        if !from_layers
+            && let Some(l) = &layers
+            && let Some(key) = l.keys[index]
+            && crate::layer_cache::keeps(&node.kind)
+            && (l.keep_output || index != graph.output.index())
+        {
+            fresh_bytes += image.byte_size();
+            fresh.push_back((key, image.clone()));
+            // The cache would drop the oldest first anyway.
+            while fresh_bytes > fresh_capacity
+                && let Some((_, old)) = fresh.pop_front()
+            {
+                fresh_bytes -= old.byte_size();
+            }
+            l.cache.make_room(fresh_bytes);
+        }
         // A tainted image has no identity: its key does not cover the history.
         if graph.time_dependent && intermediates.stats().budget > 0 && !tainted[index] {
             use std::hash::{Hash, Hasher};
@@ -802,7 +847,7 @@ pub(crate) fn execute(
             slicer.ran(waiting.elapsed());
         }
         if let Some(started) = started {
-            node_times.push(started.elapsed());
+            node_times[index] = started.elapsed();
         }
         // Free inputs whose last consumer this was.
         node.kind.for_each_input(|id| {
@@ -818,7 +863,8 @@ pub(crate) fn execute(
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
         t.write(&mut encoder, graph.nodes.len());
-        t.finish(&mut encoder, graph.nodes.len() + 1, &graph.owners);
+        let owners: Vec<_> = order.iter().map(|&i| graph.owners[i].clone()).collect();
+        t.finish(&mut encoder, graph.nodes.len() + 1, &owners);
     }
     let image = outputs[graph.output.index()]
         .take()
@@ -831,6 +877,12 @@ pub(crate) fn execute(
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
+    }
+    if !graph.incomplete
+        && !incomplete
+        && let Some(l) = &layers
+    {
+        l.cache.insert(fresh);
     }
     if !graph.incomplete
         && !incomplete
@@ -862,7 +914,7 @@ pub(crate) fn execute(
 /// Nodes whose image depends on a feedback effect's earlier output: a feedback
 /// effect and whatever reads it. Their content key does not cover that history,
 /// so only they skip shared surfaces; the rest of the comp is still reused.
-fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
+pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
     let mut tainted = vec![false; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut taint = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
@@ -875,6 +927,63 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The order the nodes execute in: by dependency depth (one more than the
+/// deepest node a node reads), then by kind, so independent passes of one kind
+/// follow one another (the fills of every layer, the effects of many layers,
+/// the composites of many precomps) and the GPU does not wait for one to
+/// finish before starting the next, as it must for a pass that reads the one
+/// before. Inputs always come first: graphs are built inputs first.
+fn schedule(graph: &RenderGraph) -> Vec<usize> {
+    let mut level = vec![0u32; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let mut deepest = None;
+        each_dependency(&node.kind, |id| {
+            deepest = deepest.max(Some(level[id.index()]));
+        });
+        level[index] = deepest.map_or(0, |l| l + 1);
+    }
+    let rank = |kind: &NodeKind| match kind {
+        NodeKind::Mask(_) => 0,
+        NodeKind::Fill(_) => 1,
+        NodeKind::Source(_) => 2,
+        NodeKind::Mix(_) => 3,
+        NodeKind::Effect(_) => 4,
+        NodeKind::DepthBlur(_) => 5,
+        NodeKind::ShadowMap(_) => 6,
+        NodeKind::Mesh(_) => 7,
+        NodeKind::Sky(_) => 8,
+        NodeKind::Composite(_) => 9,
+    };
+    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
+    order.sort_by_key(|&i| {
+        let node = &graph.nodes[i];
+        let effect = match &node.kind {
+            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
+            _ => "",
+        };
+        (level[i], rank(&node.kind), effect, i)
+    });
+    order
+}
+
+/// The nodes `kind` reads: its inputs, and the shadow maps and shadow-casting
+/// layer images its lit layers read.
+fn each_dependency(kind: &NodeKind, mut f: impl FnMut(NodeId)) {
+    kind.for_each_input(&mut f);
+    if let NodeKind::Composite(c) = kind {
+        for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
+            if let Some(map) = lighting.shadow_map {
+                f(map);
+            }
+            for caster in lighting.casters.iter() {
+                if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                    f(id);
+                }
+            }
+        }
+    }
+}
+
 fn needed_nodes(
     graph: &RenderGraph,
     mesh: &parking_lot::Mutex<Option<mesh::MeshPipelines>>,

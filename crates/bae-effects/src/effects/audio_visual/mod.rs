@@ -93,6 +93,11 @@ fn draw_kernel(
 }
 
 impl Effect for Display {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.0
     }
@@ -136,8 +141,11 @@ impl Display {
         let spec = self.0.match_name == "ADBE AudSpect";
         let p = Params::new(&self.0, p);
         let radius = (p.f(if spec { 12 } else { 9 }) * p.p.scale * 0.5) as f32;
+        let softness = p.f(if spec { 13 } else { 10 }) as f32;
         let nodes = if radius > 0.0 {
-            geometry::nodes(p, spec, radius)
+            // How far a stroke's soft edge reaches.
+            let reach = radius + 0.5 * (softness * 2.0 * radius + 1.0 - softness);
+            geometry::nodes(p, spec, radius, reach)
         } else {
             Vec::new()
         };
@@ -159,7 +167,7 @@ impl Display {
             }
         }
         w.f32(64, radius)
-            .f32(68, p.f(if spec { 13 } else { 10 }) as f32)
+            .f32(68, softness)
             .u32(72, u32::from(p.b(if spec { 23 } else { 16 })))
             .u32(76, u32::from(spec && p.b(16)))
             .u32(80, nodes.len() as u32);

@@ -468,11 +468,10 @@ pub(crate) struct Call {
     options_button: Option<String>,
     /// The instance's sequence data.
     sequence: ae::PF_Handle,
+    /// The owner exists before an instance has pixels, during SEQUENCE_SETUP.
+    pub(crate) setup_layer: Option<When>,
     /// The frame being rendered.
     pub(crate) frame: Option<FrameCall>,
-    /// The effect's layer during its sequence setup (AEGP finds it there
-    /// too, as in AE).
-    pub(crate) setup: Option<When>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
 }
@@ -529,8 +528,8 @@ impl Default for Call {
             custom_ui: None,
             options_button: None,
             sequence: std::ptr::null_mut(),
+            setup_layer: None,
             frame: None,
-            setup: None,
             unsupported: None,
         }
     }
@@ -3213,7 +3212,7 @@ impl Module {
     /// setup, given the layer's size and timing as AE gives them).
     pub fn instance(&self, when: &When) -> Result<Instance, Error> {
         let mut call = Call {
-            setup: Some(*when),
+            setup_layer: Some(*when),
             ..Call::default()
         };
         let mut in_data = self.in_data(&mut call);

@@ -174,6 +174,18 @@ fn call_system(command: &str) -> Result<Value> {
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
 
+/// The renderer scripts draw with, the layer sources' generation it has and
+/// the project it compiled comps of: the stage's revision, the script run and
+/// how many of its changes ([`Desktop::with_engine`]).
+struct Sampler {
+    engine: crate::gpu_preview::RenderEngine,
+    sources: Option<u64>,
+    project: Option<(u64, u64, usize)>,
+}
+
+/// Runs an app action after the current script run ([`Desktop::use_actions`]).
+type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
+
 struct State {
     /// The app's preferences (none until the app attaches them: writes
     /// refused). Held weakly: the app owns the store, whose subscribers hold
@@ -192,10 +204,16 @@ struct State {
     /// The app's GPU, once it has one (`use_gpu`), and the renderer that
     /// draws what scripts' `sampleImage` reads.
     gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
-    sampler: Mutex<Option<crate::gpu_preview::RenderEngine>>,
-    /// Quits the app as its Quit command does (`app.quit()`), once the app
-    /// has a window (`use_quit`).
-    quit: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// The renderer scripts draw with.
+    sampler: Mutex<Option<Sampler>>,
+    /// Layer sources (shape layers …) and effects other modules registered,
+    /// as the viewer draws with them.
+    sources: Mutex<Option<Arc<bae_app::Registry<dyn bae_render::SourceProvider>>>>,
+    effects: Mutex<Option<Arc<bae_app::Registry<dyn bae_render::Effect>>>>,
+    /// Runs an action of the app after the current run, once the app has a
+    /// window (`use_actions`): `app.quit()`, `project.close()`, a session's
+    /// menu commands.
+    actions: Mutex<Option<RunAction>>,
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -212,6 +230,8 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder) {
         app.resource::<bae_platform::AppDirs>()
             .map(|d| d.config_file("jsx-settings.json")),
     );
+    *desktop.0.sources.lock().unwrap() = Some(app.registry::<dyn bae_render::SourceProvider>());
+    *desktop.0.effects.lock().unwrap() = Some(app.registry::<dyn bae_render::Effect>());
     app.insert_resource::<Arc<dyn bae_script::ScriptApplication>>(Arc::new(desktop.clone()));
     // The app attaches its preferences (`Desktop::use_preferences`) once loaded.
     app.insert_resource(desktop.clone());
@@ -235,23 +255,73 @@ impl Desktop {
             picker: Mutex::default(),
             gpu: Mutex::default(),
             sampler: Mutex::default(),
-            quit: Mutex::default(),
+            sources: Mutex::default(),
+            effects: Mutex::default(),
+            actions: Mutex::default(),
         }))
     }
 
     /// Runs `f` with the renderer scripts draw with (`sampleImage`,
-    /// `saveFrameToPng`) on the app's GPU.
+    /// `saveFrameToPng`) on the app's GPU, drawing `stage` as `run` left it:
+    /// the engine drops the comps it compiled that the run changed since it
+    /// last drew, all of them for another run (or without one).
     fn with_engine(
         &self,
+        stage: &Stage,
+        run: Option<bae_script::RunChanges<'_>>,
         f: impl FnOnce(
             &mut crate::gpu_preview::RenderEngine,
         ) -> std::result::Result<(), bae_render::RenderError>,
     ) -> Result<()> {
         let gpu = self.0.gpu.lock().unwrap().clone();
         let gpu = gpu.ok_or("rendering needs the GPU")?;
-        let mut engine = self.0.sampler.lock().unwrap();
-        f(engine.get_or_insert_with(|| crate::gpu_preview::RenderEngine::new(gpu, 0)))
-            .map_err(|e| e.to_string())
+        let mut slot = self.0.sampler.lock().unwrap();
+        let sampler = slot.get_or_insert_with(|| Sampler {
+            engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
+            sources: None,
+            project: None,
+        });
+        let engine = &mut sampler.engine;
+        if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
+            && sampler.sources != Some(sources.generation())
+        {
+            for entry in sources.snapshot().iter() {
+                engine
+                    .renderer
+                    .providers_mut()
+                    .register(entry.item().clone());
+            }
+            sampler.sources = Some(sources.generation());
+        }
+        // Without the samples of the last draw: invalidating empties them
+        // (the script's own, still in use).
+        bae_render::CompEvaluator::set_image_samples(&mut engine.anim, None);
+        let seen = sampler
+            .project
+            .zip(run.as_ref())
+            .filter(|((revision, id, _), run)| *revision == stage.revision() && *id == run.run)
+            .map(|((_, _, seen), _)| seen);
+        match (seen, &run) {
+            (Some(seen), Some(run)) => {
+                if seen < run.changes.len() {
+                    bae_render::CompEvaluator::invalidate(
+                        &mut engine.anim,
+                        &bae_model::StageEvent {
+                            origin: bae_model::EventOrigin::Local,
+                            author: None,
+                            sublayers: Vec::new(),
+                            changes: run.changes[seen..].to_vec(),
+                        },
+                    );
+                }
+            }
+            _ => engine.anim.clear_compiled(),
+        }
+        sampler.project = run.map(|r| (stage.revision(), r.run, r.changes.len()));
+        if let Some(effects) = self.0.effects.lock().unwrap().as_ref() {
+            engine.renderer.sync_effects(effects);
+        }
+        f(engine).map_err(|e| e.to_string())
     }
 
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
@@ -262,7 +332,7 @@ impl Desktop {
         let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
         let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
         let samples = Arc::new(bae_anim::ImageSamples::new());
-        self.with_engine(|engine| {
+        self.with_engine(stage, None, |engine| {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let mut rc = engine.anim.evaluate(stage, &comp, time)?;
@@ -294,9 +364,16 @@ impl Desktop {
         Ok(Value::Null)
     }
 
-    /// What `app.quit()` does: the app's Quit command.
-    pub fn use_quit(&self, quit: impl Fn() + Send + Sync + 'static) {
-        *self.0.quit.lock().unwrap() = Some(Arc::new(quit));
+    /// How scripts run the app's actions after their run (`app.quit()`,
+    /// `project.close()`, a session's menu commands).
+    pub fn use_actions(&self, run: impl Fn(bae_ui::Invocation) + Send + Sync + 'static) {
+        *self.0.actions.lock().unwrap() = Some(Arc::new(run));
+    }
+
+    fn post(&self, invocation: bae_ui::Invocation) -> Result<Value> {
+        let run = self.0.actions.lock().unwrap().clone();
+        run.ok_or("the app's commands are unavailable without its window")?(invocation);
+        Ok(Value::Null)
     }
 
     /// The app's GPU: scripts' `sampleImage` draws with it.
@@ -620,11 +697,12 @@ impl bae_script::ScriptApplication for Desktop {
     fn render_samples(
         &self,
         stage: &Stage,
+        run: bae_script::RunChanges<'_>,
         comp: &PrimPath,
         time: bae_model::Time,
         samples: &Arc<bae_anim::ImageSamples>,
     ) -> Result<()> {
-        self.with_engine(|engine| {
+        self.with_engine(stage, Some(run), |engine| {
             bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
             let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)?;
             engine.read_samples(stage, &rc, samples)?;
@@ -637,11 +715,39 @@ impl bae_script::ScriptApplication for Desktop {
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
             "saveFrameToPng" => self.save_frame(stage, args),
-            "quit" => {
-                let quit = self.0.quit.lock().unwrap().clone();
-                quit.ok_or("quitting is unavailable without the app window")?();
-                Ok(Value::Null)
+            "quit" => self.post(bae_ui::Invocation::new(bae_ui::action::ids::QUIT)),
+            // `project.close(options)`: AE's CloseOptions as Close Project's
+            // `changes` (discard, save or ask).
+            "closeProject" => self.post(bae_ui::Invocation::with_params(
+                bae_ui::action::ids::CLOSE_PROJECT,
+                json!({"changes": args["changes"]}),
+            )),
+            "menuItem" => {
+                let id = args["id"].as_u64().ok_or("expected a menu command id")?;
+                Ok(menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                    .map_or(Value::Null, |i| json!({"action": i.action, "params": i.params})))
             }
+            // A script session's Save, Render or menu command (no window to
+            // run it in now): the app runs it right after the run.
+            "post" => match args["op"].as_str() {
+                Some("menu") => {
+                    let id = args["args"]["id"].as_u64().ok_or("expected a menu command id")?;
+                    let item = menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                        .ok_or("unknown menu command")?;
+                    let params = if item.params.is_empty() {
+                        Value::Null
+                    } else {
+                        serde_json::from_str(item.params).map_err(|e| e.to_string())?
+                    };
+                    self.post(bae_ui::Invocation::with_params(item.action, params))
+                }
+                Some("save") if args["args"]["path"].is_string() => {
+                    Err("a script session saves the project where it is (project.save() without a file)".into())
+                }
+                Some("save") => self.post(bae_ui::Invocation::new(bae_ui::action::ids::SAVE)),
+                Some("render") => self.post(bae_ui::Invocation::new(crate::render_queue::keys::START)),
+                _ => Err("unknown command".into()),
+            },
             // From a session (`desktopDialog`); interactive runs show them
             // through their windows (`actions::Actions::perform`).
             "folder" | "pickFile" => {
