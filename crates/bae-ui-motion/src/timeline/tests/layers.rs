@@ -1315,3 +1315,47 @@ fn shift_click_selects_a_range_of_masks() {
         [ids[0].clone(), ids[2].clone()]
     );
 }
+
+/// AE: a shape layer's Contents row has the Add menu of the Tools panel; a
+/// pick adds the item to the selected group, else to the layer.
+#[test]
+fn the_contents_row_add_menu_adds_to_the_selected_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (layer, group) = (path(&out["layer"]), path(&out["group"]));
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.selected_groups = vec![format!("{layer}#{group}")];
+    }
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let at = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s.starts_with(text))
+            .map(|(_, r)| r.center())
+            .unwrap_or_else(|| panic!("no {text} in {:?}", h.painted_text))
+    };
+    let add = at(&h, bae_ui::tr("Add:"));
+    h.click(&mut tl, add, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let fill = at(&h, bae_ui::tr("Fill"));
+    let r = h.click(&mut tl, fill, Modifiers::NONE);
+    let inv = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "shape.add_item")
+        .unwrap_or_else(|| panic!("{:?}", r.invocations));
+    assert_eq!(inv.params["targets"], json!([group]));
+    assert_eq!(inv.params["item"], "fill");
+}

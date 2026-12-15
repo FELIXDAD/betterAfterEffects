@@ -78,6 +78,8 @@ struct ConvertDrag {
 pub(crate) struct PenState {
     pub(crate) drawing: Option<PenPath>,
     convert: Option<ConvertDrag>,
+    /// This frame's press added a motion-path keyframe: it adds no vertex.
+    pub(crate) press_taken: bool,
 }
 
 impl PenState {
@@ -198,6 +200,7 @@ pub(super) fn frame(
     let tools = crate::tools::shared(cx.resources);
     let current = tools.lock().current();
     let selected = session.lock().selected_layers.clone();
+    let press_taken = std::mem::take(&mut state.press_taken);
     if let Some(path) = sync_open_path(state, stage, info, current, &selected) {
         super::select_tool::target_path(stage, &mut session.lock(), &path);
     }
@@ -249,6 +252,7 @@ pub(super) fn frame(
 
     // Presses.
     if pressed
+        && !press_taken
         && resp.hovered()
         && let Some(pos) = hover
     {

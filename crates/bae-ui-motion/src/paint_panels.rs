@@ -357,7 +357,11 @@ impl Panel for PaintPanel {
                             .on_hover_text(&name)
                             .clicked()
                         {
-                            p.choose_clone_preset(i);
+                            if ui.input(|i| i.modifiers.alt) {
+                                p.copy_clone_preset_to(i);
+                            } else {
+                                p.choose_clone_preset(i);
+                            }
                         }
                     }
                 });

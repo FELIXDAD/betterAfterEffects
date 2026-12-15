@@ -207,7 +207,7 @@ fn audio_waveform_reads_the_selected_layer_and_changes_pixels() {
 fn audio_spectrum_reads_the_selected_layer_and_changes_pixels() {
     check_audio_display(
         "ADBE AudSpect",
-        |i| (26000.0 * (std::f32::consts::TAU * 440.0 * i as f32 / 8000.0).sin()) as i16,
+        |i| (26000.0 * (std::f32::consts::TAU * 400.0 * i as f32 / 8000.0).sin()) as i16,
         |fx, effect| {
             fx.param(effect, 6, json!({"type":"float","value":100.0}));
             fx.param(effect, 7, json!({"type":"float","value":900.0}));
