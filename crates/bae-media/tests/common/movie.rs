@@ -11,7 +11,9 @@ use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor,
     AVFileTypeQuickTimeMovie, AVMediaTypeVideo, AVVideoCodecKey, AVVideoCodecTypeAppleProRes422,
-    AVVideoCodecTypeAppleProRes4444, AVVideoCodecTypeH264, AVVideoCodecTypeHEVC,
+    AVVideoCodecTypeAppleProRes422HQ, AVVideoCodecTypeAppleProRes422LT,
+    AVVideoCodecTypeAppleProRes422Proxy, AVVideoCodecTypeAppleProRes4444,
+    AVVideoCodecTypeAppleProRes4444XQ, AVVideoCodecTypeH264, AVVideoCodecTypeHEVC,
     AVVideoCompressionPropertiesKey, AVVideoHeightKey, AVVideoMaxKeyFrameIntervalKey,
     AVVideoWidthKey,
 };
@@ -36,6 +38,15 @@ pub enum Codec {
     ProRes4444,
     /// ProRes 422.
     ProRes422,
+    /// The other ProRes profiles.
+    #[allow(dead_code)]
+    ProRes422Proxy,
+    #[allow(dead_code)]
+    ProRes422Lt,
+    #[allow(dead_code)]
+    ProRes422Hq,
+    #[allow(dead_code)]
+    ProRes4444Xq,
 }
 
 // Each test crate uses a different part of them.
@@ -132,6 +143,10 @@ pub fn write_movie_with(
                 Codec::Hevc { .. } => AVVideoCodecTypeHEVC.unwrap(),
                 Codec::ProRes4444 => AVVideoCodecTypeAppleProRes4444.unwrap(),
                 Codec::ProRes422 => AVVideoCodecTypeAppleProRes422.unwrap(),
+                Codec::ProRes422Proxy => AVVideoCodecTypeAppleProRes422Proxy.unwrap(),
+                Codec::ProRes422Lt => AVVideoCodecTypeAppleProRes422LT.unwrap(),
+                Codec::ProRes422Hq => AVVideoCodecTypeAppleProRes422HQ.unwrap(),
+                Codec::ProRes4444Xq => AVVideoCodecTypeAppleProRes4444XQ.unwrap(),
             }),
             any(&*width_n),
             any(&*height_n),

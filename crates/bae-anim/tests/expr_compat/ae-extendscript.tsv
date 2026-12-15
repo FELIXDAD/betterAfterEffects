@@ -592,3 +592,45 @@ key.arith	[101,201]
 !raw.destructure	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
 !raw.class	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Illegal use of reserved word /  / 
 !raw.letTop	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 
+err.activeCamera.none	ERR: No active camera at time 00:00:00:15	
+err.comp.marker.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.comp.marker.missing	ERR: Bad method arguments: No marker named 'nope'	
+err.marker.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.marker.nearestKey.none	ERR: Bad method arguments: This property has no keyframes	
+err.propertyGroup.range	ERR: Bad method arguments: countUp argument to propertyGroup() must be between 1 and 2 inclusive	
+err.points.notPath	ERR: Function thisComp.layer().position.points is undefined	
+err.createPath.empty	ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.tangents	ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size	
+err.createPath.notArray	ERR: Bad method arguments: createPath requires an array as the first parameter	
+err.noise.4	ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3	
+err.noise.5	ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3	
+err.layer.text.source	ERR: this layer has no source	
+err.null.source	"Null 1"	
+err.key.range	ERR: Bad method arguments: This property has no keyframe number 9	
+err.random.args	1.977541	
+err.cross.dim	ERR: Bad argument: argument to cross() must be either 2d or 3d	
+err.layer.args	ERR: Bad method arguments: layer() requires 1 or 2 arguments	
+err.index.stream	ERR: Bad argument: index 5 out of range for stream of dimension 2	
+err.speed.color	0	
+noise.1d	-0.226439	
+noise.1d.negative	0.440299	
+noise.1d.large	-0.0691	
+noise.1d.time	0.144601	
+noise.2d	0.919361	
+noise.3d	-0.205683	
+noise.3d.negative	-0.105764	
+noise.property	0.013206	
+random.range.two	0	
+random.range.vector	[0,0]	
+random.range.vectors	[0,0]	
+random.lcg	0	
+random.default.seed	0	
+random.timeless.zero	0	
+gaussRandom.separate	0	
+gaussRandom.range	0	
+null.source.size	[100,100]	
+null.source.duration	0	
+null.source.string	"[object Footage]"	
+space.toCompVec.3d.any	[0.171529,-0.59069,412.251431]	
+space.fromCompVec.3d.y	[0.132378,0.853926,0.841969]	
+space.fromCompVec.3d.any	[0.395174,0.208528,-0.024056]	

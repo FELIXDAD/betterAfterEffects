@@ -211,3 +211,41 @@ fn the_hub_dialog_asks_for_address_project_and_token() {
     settle(&mut h);
     assert!(find_text(&h, "Share Project to Hub").is_none());
 }
+
+/// In the merge dialog one conflict can keep the other side: the preview
+/// is worked out again, and the merge keeps the main line's name there.
+#[test]
+fn one_conflict_keeps_the_other_side_in_the_merge_dialog() {
+    let mut h = gui();
+    new_comp(&mut h);
+    let comp = h.state().active_comp().expect("a comp");
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui_collab::ids::CREATE_BRANCH,
+        serde_json::json!({ "name": "Client A", "note": "" }),
+    ));
+    settle(&mut h);
+    rename(&mut h, &comp, "Branch cut");
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui_collab::ids::SWITCH,
+        serde_json::json!({ "line": "" }),
+    ));
+    settle(&mut h);
+    rename(&mut h, &comp, "Main cut");
+    assert!(h.state_mut().menu("shell.file.branches.merge"));
+    let wait = |h: &mut Ui, text: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while find_texts(h, |t| t.contains(text)).is_empty() {
+            assert!(std::time::Instant::now() < deadline, "no {text}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            frame(h);
+        }
+    };
+    wait(&mut h, "“Client A”’s value is used");
+    // The conflict's own choice: the last "Main Line" in the dialog.
+    let main = find_texts(&h, |t| t == "Main Line");
+    click_at(&mut h, main.last().expect("the conflict's choice").center());
+    wait(&mut h, "“Main Line”’s value is used");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert_eq!(name_of(&h, &comp), "Main cut");
+}

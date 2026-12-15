@@ -491,7 +491,7 @@ pub(crate) fn execute(
                     .iter()
                     .filter_map(|(m, id)| Some((m.clone(), outputs[id.index()].clone()?)))
                     .collect();
-                let mut params = fx.frame.params(&fx.instance);
+                let mut params = effect_params(fx, graph);
                 let previous = fx.feedback.as_ref().and_then(|path| {
                     let cache = tiles.as_mut()?;
                     let time = fx.frame.comp_time - fx.frame.time_step;
@@ -508,17 +508,6 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
-                params.scene = fx.scene.as_deref();
-                params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
-                params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
-                if let Some(samples) = &fx.samples {
-                    params.parameter_samples = &samples.parameter_samples;
-                    params.tracks = &samples.tracks;
-                    params.mask_paths = &samples.paths;
-                    params.history = &samples.history;
-                    params.history_worlds = &samples.history_worlds;
-                    params.ahead = &samples.ahead;
-                }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -927,6 +916,29 @@ pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The parameters of an effect node (without the previous frame of a
+/// feedback effect).
+fn effect_params<'a>(
+    fx: &'a crate::graph::EffectNode,
+    graph: &RenderGraph,
+) -> crate::EffectParams<'a> {
+    let mut params = fx.frame.params(&fx.instance);
+    params.scene = fx.scene.as_deref();
+    params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
+    params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
+    if let Some(samples) = &fx.samples {
+        params.parameter_samples = &samples.parameter_samples;
+        params.tracks = &samples.tracks;
+        params.mask_paths = &samples.paths;
+        params.history = &samples.history;
+        params.history_worlds = &samples.history_worlds;
+        params.ahead = &samples.ahead;
+        params.parameter_keys = &samples.parameter_keys;
+        params.document = samples.document;
+    }
+    params
+}
+
 /// The order the nodes execute in: by dependency depth (one more than the
 /// deepest node a node reads), then by kind, so independent passes of one kind
 /// follow one another (the fills of every layer, the effects of many layers,
@@ -1844,8 +1856,8 @@ pub(crate) fn record_output_pass(
         multiview_mask: None,
     });
     match color {
-        // Viewer display colour management (RGBA8 targets only).
-        Some(c) if format == wgpu::TextureFormat::Rgba8Unorm => {
+        // Viewer display colour management (prepared for this format).
+        Some(c) if c.format == format => {
             pass.set_pipeline(&c.pipeline);
             pass.set_bind_group(1, &c.group, &[]);
         }

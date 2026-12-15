@@ -54,18 +54,69 @@ pub fn protocol_output() -> io::Result<File> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::io::FromRawHandle;
+        use std::os::windows::io::AsHandle;
         use windows_sys::Win32::System::Console::{
             GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
         };
-        // SAFETY: plain Win32 calls; the stdout handle is owned by the File.
+
+        // The CRT already owns fd 1. Keep an independent pipe handle before
+        // _dup2 closes it, then redirect both C and Win32 writers.
+        let channel = io::stdout().as_handle().try_clone_to_owned()?;
+        // SAFETY: standard descriptors and handles in the helper at startup.
         unsafe {
-            let out = GetStdHandle(STD_OUTPUT_HANDLE);
-            let err = GetStdHandle(STD_ERROR_HANDLE);
-            if out.is_null() || SetStdHandle(STD_OUTPUT_HANDLE, err) == 0 {
+            if libc::dup2(2, 1) < 0 {
+                return Err(io::Error::other("cannot redirect C stdout to stderr"));
+            }
+            if SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(File::from_raw_handle(out.cast()))
         }
+        Ok(File::from(channel))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn plugin_stdout_stays_out_of_protocol() {
+        // Redirect in a child so the other tests keep their streams.
+        const CHILD: &str = "BAE_IPC_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let mut channel = protocol_output().unwrap();
+            // SAFETY: the string is valid for this call. Simulate a plug-in
+            // logging through the C runtime that was initialized at startup.
+            unsafe {
+                assert!(libc::puts(c"plugin log".as_ptr()) >= 0);
+                assert_eq!(libc::fflush(std::ptr::null_mut()), 0);
+            }
+            println!("host log");
+            write_message(&mut channel, &42).unwrap();
+            return;
+        }
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::plugin_stdout_stays_out_of_protocol",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        let stderr = String::from_utf8_lossy(&child.stderr);
+        for log in ["plugin log", "host log"] {
+            assert!(stderr.contains(log), "{child:?}");
+            assert!(!String::from_utf8_lossy(&child.stdout).contains(log));
+        }
+        assert!(
+            child
+                .stdout
+                .windows(6)
+                .any(|w| w == [2, 0, 0, 0, b'4', b'2'])
+        );
     }
 }

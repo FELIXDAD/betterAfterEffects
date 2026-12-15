@@ -286,6 +286,7 @@ mod tests {
             linear: true,
             purpose: crate::RenderPurpose::Preview,
             float: false,
+            sixteen_bpc: false,
             shutter: [0.; 2],
             motion_blur: false,
         };

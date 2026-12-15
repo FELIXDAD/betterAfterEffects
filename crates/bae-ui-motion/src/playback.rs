@@ -40,6 +40,10 @@ struct SceneKey {
     scope_source: bool,
     sources: Option<u64>,
     effects: Option<u64>,
+    /// Half-float frames in the window's extended range: a 32-bpc project
+    /// with HDR previews on a display that has the range (8 and 16 bpc have
+    /// no super-whites: their frames stay 8-bit, the memory unchanged).
+    float: bool,
 }
 
 impl SceneKey {
@@ -49,6 +53,7 @@ impl SceneKey {
             time,
             request: (u64::from(self.resolution[0]) | (u64::from(self.resolution[1]) << 32))
                 ^ (u64::from(self.nested_switches) << 63)
+                ^ (u64::from(self.float) << 62)
                 ^ self.display.rotate_left(40),
         }
     }
@@ -166,15 +171,40 @@ struct Spares {
     targets: VecDeque<(Instant, OutputTarget, bae_render::cache::RetainedGpuBytes)>,
     /// The frame size spares are made in (the last frame rendered).
     size: Option<[u32; 2]>,
+    /// The frames are half floats (HDR previews), else RGBA8.
+    float: bool,
 }
 
 impl Spares {
+    /// The size and format of the frames made now.
+    fn follow(&mut self, target: &OutputTarget) {
+        self.size = Some(target.size());
+        self.float = target.view().texture().format() == wgpu::TextureFormat::Rgba16Float;
+    }
+
+    fn format(&self) -> wgpu::TextureFormat {
+        if self.float {
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        }
+    }
+
+    /// Bytes of a frame of `size`.
+    fn bytes(&self, [w, h]: [u32; 2]) -> u64 {
+        u64::from(w) * u64::from(h) * if self.float { 8 } else { 4 }
+    }
+
+    /// `target` has the frames' size and format.
+    fn fits(&self, target: &OutputTarget) -> bool {
+        Some(target.size()) == self.size && target.view().texture().format() == self.format()
+    }
+
     fn give(&mut self, target: OutputTarget) {
-        let [w, h] = target.size();
         if self.targets.len() < MAX_SPARES
-            && Some([w, h]) == self.size
+            && self.fits(&target)
             && let Some(charge) =
-                bae_render::cache::RetainedGpuBytes::claim(u64::from(w) * u64::from(h) * 4)
+                bae_render::cache::RetainedGpuBytes::claim(self.bytes(target.size()))
         {
             self.targets.push_back((Instant::now(), target, charge));
         }
@@ -182,9 +212,13 @@ impl Spares {
 
     /// A spare the viewer no longer draws.
     fn take(&mut self) -> Option<OutputTarget> {
-        let size = self.size?;
+        self.size?;
+        let format = self.format();
+        let size = self.size;
         self.targets.retain(|(_, t, _)| {
-            t.size() == size && bae_render::cache::RetainedGpuBytes::within_budget()
+            Some(t.size()) == size
+                && t.view().texture().format() == format
+                && bae_render::cache::RetainedGpuBytes::within_budget()
         });
         if self.targets.front()?.0.elapsed() < REUSE_AFTER {
             return None;
@@ -192,17 +226,21 @@ impl Spares {
         self.targets.pop_front().map(|(_, t, _)| t)
     }
 
-    /// The size to allocate another spare in, while fewer than
+    /// The size and format to allocate another spare in, while fewer than
     /// [`PREALLOC_SPARES`] are ready.
-    fn wanted(&self) -> Option<([u32; 2], bae_render::cache::RetainedGpuBytes)> {
+    fn wanted(
+        &self,
+    ) -> Option<(
+        [u32; 2],
+        wgpu::TextureFormat,
+        bae_render::cache::RetainedGpuBytes,
+    )> {
         let size = self.size?;
         if self.targets.len() >= PREALLOC_SPARES {
             return None;
         }
-        let charge = bae_render::cache::RetainedGpuBytes::claim(
-            u64::from(size[0]) * u64::from(size[1]) * 4,
-        )?;
-        Some((size, charge))
+        let charge = bae_render::cache::RetainedGpuBytes::claim(self.bytes(size))?;
+        Some((size, self.format(), charge))
     }
 
     /// A target allocated ahead (usable at once).
@@ -210,7 +248,7 @@ impl Spares {
         let ready = Instant::now()
             .checked_sub(REUSE_AFTER)
             .unwrap_or_else(Instant::now);
-        if self.targets.len() < MAX_SPARES && Some(target.size()) == self.size {
+        if self.targets.len() < MAX_SPARES && self.fits(&target) {
             self.targets.push_back((ready, target, charge));
         }
     }
@@ -688,13 +726,19 @@ impl PlaybackPreview {
         }
         let sources = resources.get::<PreviewSources>();
         let effects = resources.get::<PreviewEffects>();
+        let float = crate::project::render_depth(stage) == bae_render::BitDepth::Float32
+            && crate::display_color::extended_display().is_some();
         let key = SceneKey {
             revision: stage.revision(),
             path: path.clone(),
             resolution,
             nested_switches: crate::prefs::current(resources)
                 .bool("composition.switches_affect_nested_comps"),
-            display: crate::display_color::current().0,
+            display: match float {
+                true => crate::display_color::current_extended().map_or(0, |c| c.0),
+                false => crate::display_color::current().0,
+            },
+            float,
             scope_source: crate::scopes::needs_working_frame(repaint),
             sources: sources.map(|s| s.0.generation()),
             effects: effects.map(|e| e.0.generation()),
@@ -1365,10 +1409,10 @@ fn render_worker(
                 if idle(&shared) {
                     loop {
                         let wanted = spares.lock().unwrap().wanted();
-                        let Some((size, charge)) = wanted else {
+                        let Some((size, format, charge)) = wanted else {
                             break;
                         };
-                        let target = OutputTarget::new(gpu.device(), size);
+                        let target = OutputTarget::with_format(gpu.device(), size, format);
                         spares.lock().unwrap().add(target, charge);
                     }
                 }
@@ -1402,6 +1446,7 @@ fn render_worker(
             sync_engine(&mut engine, &job.scene);
             synced = Some(generations);
         }
+        engine.extended = job.scene.key.float;
         // A frame kept through an edit: shown again without drawing when its
         // content key is unchanged, dropped when it is not.
         let frame_key = job.scene.key.frame(job.time);
@@ -1442,9 +1487,10 @@ fn render_worker(
                 }
             }
         }
+        // The disk cache keeps 8-bit frames only.
         let disk_key = disk
             .as_ref()
-            .filter(|d| d.enabled() && !job.scene.key.scope_source)
+            .filter(|d| d.enabled() && !job.scene.key.scope_source && !job.scene.key.float)
             .and_then(|d| disk_key(&job, &engine, d.binary_stamp()));
         let (epoch, time) = (job.epoch, job.time);
         // What the frame depends on (selective invalidation), unless it reads
@@ -1483,7 +1529,7 @@ fn render_worker(
                         shared.changed.notify_all();
                         return;
                     };
-                    spares.lock().unwrap().size = Some(target.size());
+                    spares.lock().unwrap().follow(&target);
                     let texture = target.view().texture().clone();
                     let slot = Arc::new(Slot {
                         channels: None,
@@ -1511,6 +1557,11 @@ fn render_worker(
             continue;
         }
         let started = Instant::now();
+        // The frame's render cost (what the disk cache and Adaptive
+        // Resolution weigh): the CPU time of the render call plus the GPU
+        // time of its own work, not the time it waited in the queue nor how
+        // late its completion was noticed.
+        let clock = bae_gpu::timer::FrameClock::start(&gpu);
         let spare = spares.lock().unwrap().take();
         // Playback and idle caching go forward frame by frame.
         let step = job.rc.frame_rate.frame_duration();
@@ -1525,11 +1576,12 @@ fn render_worker(
                 bae_render::Display::default(),
                 None,
                 spare,
+                None,
             )
             .map_err(|e| e.to_string())
             .and_then(|(target, source, temporal)| {
                 let mut spares_now = spares.lock().unwrap();
-                spares_now.size = Some(target.size());
+                spares_now.follow(&target);
                 // Not an interactive thread: it waits for the warm-up instead.
                 let Some(source) = source else {
                     spares_now.give(target);
@@ -1550,7 +1602,11 @@ fn render_worker(
                     rect,
                     time: job.time,
                     errors: job.errors,
-                    bytes: u64::from(texture.width()) * u64::from(texture.height()) * 4
+                    bytes: u64::from(texture.width())
+                        * u64::from(texture.height())
+                        * u64::from(
+                            bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4),
+                        )
                         + pick_bytes
                         + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
                     source,
@@ -1585,9 +1641,19 @@ fn render_worker(
                     .zip(disk_key)
                     .filter(|_| !temporal && slot.channels.is_none());
                 let cost = Arc::new(std::sync::OnceLock::new());
+                let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
+                let timed = clock.is_some();
+                if let Some(clock) = clock {
+                    let (cost, report) = (cost.clone(), report.clone());
+                    let cpu = started.elapsed();
+                    clock.stop(&gpu, move |gpu_time| {
+                        let took = cpu + gpu_time;
+                        let _ = cost.set(took);
+                        report.record(resolution, took);
+                    });
+                }
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
-                    let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
@@ -1623,13 +1689,17 @@ fn render_worker(
                         Some(publish_frame)
                     };
                     gpu.queue().on_submitted_work_done(move || {
+                        // Without GPU timestamps: from the later of the
+                        // render's start and the previous completion.
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
                         let took = now - started.max(*last);
-                        let _ = cost.set(took);
                         *last = now;
                         drop(last);
-                        report.record(resolution, took);
+                        if !timed {
+                            let _ = cost.set(took);
+                            report.record(resolution, took);
+                        }
                         if let Some(publish_frame) = on_complete {
                             publish_frame();
                         }
@@ -1966,6 +2036,54 @@ mod tests {
 
     use super::*;
 
+    /// HDR previews of a 32-bpc project: half-float spares, charged at 8
+    /// bytes a pixel; an 8-bit target is not taken for a float frame.
+    #[test]
+    fn float_frames_have_float_spares() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let mut spares = Spares::default();
+        let float =
+            OutputTarget::with_format(gpu.device(), [64, 32], wgpu::TextureFormat::Rgba16Float);
+        spares.follow(&float);
+        assert!(spares.float);
+        assert_eq!(spares.bytes([64, 32]), 64 * 32 * 8);
+        let (size, format, charge) = spares.wanted().expect("room for a spare");
+        assert_eq!((size, format), ([64, 32], wgpu::TextureFormat::Rgba16Float));
+        spares.add(
+            OutputTarget::with_format(gpu.device(), size, format),
+            charge,
+        );
+        let eight_bit = OutputTarget::new(gpu.device(), [64, 32]);
+        assert!(!spares.fits(&eight_bit));
+        spares.give(eight_bit);
+        assert_eq!(spares.targets.len(), 1);
+        let taken = spares.take().expect("the float spare");
+        assert_eq!(
+            taken.view().texture().format(),
+            wgpu::TextureFormat::Rgba16Float
+        );
+    }
+
+    /// Float (HDR) and 8-bit frames of the same time never share a cache
+    /// entry.
+    #[test]
+    fn float_frames_are_cached_apart() {
+        let key = |float| SceneKey {
+            revision: 1,
+            path: PrimPath::new("/comps/c").unwrap(),
+            resolution: [1, 1],
+            nested_switches: false,
+            display: 7,
+            scope_source: false,
+            sources: None,
+            effects: None,
+            float,
+        };
+        assert_ne!(key(true).frame(Time::ZERO), key(false).frame(Time::ZERO));
+    }
+
     #[test]
     fn spare_targets_wait_until_the_viewer_stopped_drawing_them() {
         let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -1975,8 +2093,11 @@ mod tests {
         assert!(spares.wanted().is_none(), "no frame size yet");
         spares.size = Some([64, 32]);
         // Allocated ahead: usable at once.
-        while let Some((size, charge)) = spares.wanted() {
-            spares.add(OutputTarget::new(gpu.device(), size), charge);
+        while let Some((size, format, charge)) = spares.wanted() {
+            spares.add(
+                OutputTarget::with_format(gpu.device(), size, format),
+                charge,
+            );
         }
         assert_eq!(spares.targets.len(), PREALLOC_SPARES);
         let first = spares.take().expect("a spare");

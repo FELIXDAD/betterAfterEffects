@@ -252,14 +252,24 @@ impl OutputTarget {
         self.rect
     }
 
-    /// Exact pixel dimensions of this RGBA8 display target.
+    /// Exact pixel dimensions of this display target.
     pub fn size(&self) -> [u32; 2] {
         [self.view.texture().width(), self.view.texture().height()]
     }
 
-    /// A new display target of `size` (allocated ahead of the frames it will
-    /// hold, such as playback's spare targets).
-    pub fn new(device: &wgpu::Device, [w, h]: [u32; 2]) -> Self {
+    /// A new RGBA8 display target of `size` (allocated ahead of the frames
+    /// it will hold, such as playback's spare targets).
+    pub fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        Self::with_format(device, size, wgpu::TextureFormat::Rgba8Unorm)
+    }
+
+    /// A display target of `size` in `format` (RGBA8, or Rgba16Float for the
+    /// display's extended range: [`Renderer::set_extended_output`]).
+    pub fn with_format(
+        device: &wgpu::Device,
+        [w, h]: [u32; 2],
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("bae-render.output"),
             size: wgpu::Extent3d {
@@ -270,7 +280,7 @@ impl OutputTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST
@@ -287,6 +297,8 @@ impl OutputTarget {
 pub(crate) struct DisplayOutput {
     grid: Option<DisplayGrid>,
     available: Option<OutputTarget>,
+    /// The target's format.
+    format: wgpu::TextureFormat,
     uniform: wgpu::Buffer,
     /// Viewer display colour management ([`Renderer::set_display_transform`]).
     color: Option<Arc<crate::display_color::DisplayColor>>,
@@ -308,10 +320,11 @@ impl DisplayOutput {
             return target;
         }
         let [w, h] = self.grid.map_or_else(|| image.texel_size(), |g| g.size);
+        let format = self.format;
         let mut target = self
             .available
-            .filter(|t| t.size() == [w.max(1), h.max(1)])
-            .unwrap_or_else(|| OutputTarget::new(device, [w, h]));
+            .filter(|t| t.size() == [w.max(1), h.max(1)] && t.view.texture().format() == format)
+            .unwrap_or_else(|| OutputTarget::with_format(device, [w, h], format));
         target.rect = self.grid.map_or(image.rect, |g| g.rect);
         crate::exec::record_output_pass(
             device,
@@ -319,7 +332,7 @@ impl DisplayOutput {
             encoder,
             image,
             target.view(),
-            wgpu::TextureFormat::Rgba8Unorm,
+            format,
             &self.uniform,
             self.color.as_deref(),
         );
@@ -344,6 +357,9 @@ pub struct Renderer {
     /// Viewer display colour management: the transform (by content hash) and,
     /// once its pipeline is ready, its bound values.
     display_color: Option<DisplayColorState>,
+    /// Viewer output in the display's extended range (HDR previews): float
+    /// targets keeping values above 1 ([`Renderer::set_extended_output`]).
+    extended: bool,
     /// Receiver-space shadow maps kept across frames.
     shadow_maps: crate::exec::shadowmap::ShadowMapCache,
     readback_target: Option<OutputTarget>,
@@ -494,6 +510,7 @@ impl Renderer {
             draws: DrawBuffer::default(),
             output_uniform: None,
             display_color: None,
+            extended: false,
             shadow_maps: Default::default(),
             readback_target: None,
             mask_buffers: MaskBuffers::default(),
@@ -682,7 +699,7 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<RenderedFrame, RenderError> {
-        Ok(self.render(comp, request, frames, None)?.0)
+        Ok(self.render(comp, request, frames, None, None)?.0)
     }
 
     /// [`Renderer::render_frame_with`] followed by [`Renderer::output_texture`]
@@ -696,8 +713,24 @@ impl Renderer {
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
+        self.render_frame_output_over(comp, request, frames, alpha, available, None)
+    }
+
+    /// [`Renderer::render_frame_output`] onto a target that shows the frame
+    /// with content key `shown` (converted the same way): when the frame
+    /// comes out the same picture, the target comes back as it is, with no
+    /// GPU work at all.
+    pub fn render_frame_output_over(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn crate::graph::CompFrames>,
+        alpha: OutputAlpha,
+        available: Option<OutputTarget>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
         let output = self.display_output(output_params(alpha, false), None, available);
-        let (frame, target) = self.render(comp, request, frames, Some(output))?;
+        let (frame, target) = self.render(comp, request, frames, Some(output), shown)?;
         Ok((frame, target.expect("display output requested")))
     }
 
@@ -769,6 +802,7 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
         output: Option<DisplayOutput>,
+        shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.follow_gpu_memory();
         let lookup = (self.frames.stats().budget > 0).then(|| {
@@ -829,7 +863,11 @@ impl Renderer {
             && let Some(image) = self.frames.get(key).cloned()
         {
             self.frames.set_content_hash(key, *hash);
-            let output = output.map(|out| self.submit_output(&image, out, false));
+            let output = output.map(|out| match out.available {
+                // The target already shows this picture.
+                Some(target) if shown == Some(root) => target,
+                _ => self.submit_output(&image, out, false),
+            });
             return Ok((
                 RenderedFrame {
                     image,
@@ -1164,6 +1202,21 @@ impl Renderer {
     /// the viewer conversions ([`Self::output_texture_display`],
     /// [`Self::render_frame_output`]) on RGB views; `None` (or an identity)
     /// shows the values as they are. Exports and read-backs never apply it.
+    /// Viewer output in the display's extended range (Preferences ▸ Video ▸
+    /// Enable HDR Previews): display targets become Rgba16Float and keep
+    /// values above 1 (the display transform then ends in the surface's
+    /// extended space). Exports and read-backs are not affected.
+    pub fn set_extended_output(&mut self, on: bool) {
+        if self.extended == on {
+            return;
+        }
+        self.extended = on;
+        // Prepared for the other target format.
+        if let Some(state) = &mut self.display_color {
+            state.prepared = None;
+        }
+    }
+
     pub fn set_display_transform(&mut self, transform: Option<&bae_color::ColorTransform>) {
         let transform = transform.filter(|t| !t.is_identity());
         let hash = transform.map(|t| t.content_hash());
@@ -1245,10 +1298,17 @@ impl Renderer {
 
     fn display_output(
         &mut self,
-        params: [u8; OUTPUT_PARAMS_SIZE as usize],
+        mut params: [u8; OUTPUT_PARAMS_SIZE as usize],
         grid: Option<DisplayGrid>,
         available: Option<OutputTarget>,
     ) -> DisplayOutput {
+        let format = if self.extended {
+            // Keep colour outside [0, alpha] (`output.wgsl` mode.y).
+            params[20..24].copy_from_slice(&1u32.to_ne_bytes());
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
         let device = self.gpu.device();
         let (previous, uniform) = self.output_uniform.get_or_insert_with(|| {
             use wgpu::util::DeviceExt;
@@ -1278,6 +1338,7 @@ impl Renderer {
                             self.gpu.queue(),
                             &self.pipelines.output_layout,
                             &state.transform,
+                            format,
                         )
                         .map(Arc::new);
                 }
@@ -1288,6 +1349,7 @@ impl Renderer {
         DisplayOutput {
             grid,
             available,
+            format,
             uniform: uniform.clone(),
             color,
         }

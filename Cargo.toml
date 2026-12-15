@@ -21,7 +21,7 @@ members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe"]
 default-members = ["apps/bae"]
 # Vendored third-party crates are `[patch.crates-io]` targets, not BAE crates: they keep
 # their upstream lints and formatting (see the `[patch.crates-io]` section below).
-exclude = ["vendor/epaint", "vendor/wgpu-hal"]
+exclude = ["vendor/epaint", "vendor/loro-common", "vendor/vello_shaders", "vendor/wgpu-hal"]
 
 [workspace.package]
 version = "0.1.0"
@@ -248,6 +248,14 @@ epaint = { path = "vendor/epaint" }
 # concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
 # compiled FXC bytecode on disk. Upgrade criteria: vendor/wgpu-hal/BAE-PATCH.md.
 wgpu-hal = { path = "vendor/wgpu-hal" }
+# vello_shaders 0.12.0 with fine.wgsl's area coverage summed in fixed point: the
+# segments of a tile come in an atomics-set order, and the float sum made the same
+# scene render differently from run to run. Re-apply on upgrade: vendor/vello_shaders/BAE-PATCH.md.
+vello_shaders = { path = "vendor/vello_shaders" }
+# loro-common 1.18.0 with the mergeable-container marker CRC computed from a table and
+# the marker/name scans walking bytes: the same results and bytes, a fraction of the time
+# (half of an .aep import went there). Re-apply on upgrade: vendor/loro-common/BAE-PATCH.md.
+loro-common = { path = "vendor/loro-common" }
 
 # ---------------------------------------------------------------------------
 # Profiles (ARCHITECTURE §11)

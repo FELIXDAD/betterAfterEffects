@@ -308,3 +308,56 @@ fn shared_renderer_is_reused() {
     let b = VelloRenderer::shared(&gpu).unwrap();
     assert!(std::ptr::eq(kept.as_ptr(), Arc::as_ptr(&b)));
 }
+
+/// A vertical edge covers its column by exactly the part of the pixel it
+/// leaves: Vello divided two nearly equal numbers by 1e-6 there, off by up to
+/// a quarter depending on how the float operations were ordered
+/// (vendor/vello_shaders/BAE-PATCH.md).
+#[test]
+fn vertical_edges_cover_their_pixel_exactly() {
+    let Some(gpu) = gpu() else { return };
+    for step in 1..20 {
+        let offset = f64::from(step) / 20.0;
+        // Edges at offset − 10 and offset + 10.
+        let root = ShapeGroup::new()
+            .with(rect(20.0, 8.0, offset, 0.0))
+            .with(fill(RED));
+        let (img, r) = render(&gpu, &root, IRect::new(-16, -8, 16, 8), 1.0);
+        let left = at(&img, r, -10, 0)[3];
+        let right = at(&img, r, 10, 0)[3];
+        let want = |covered: f64| (covered * 255.0).round() as i32;
+        assert!(
+            (i32::from(left) - want(1.0 - offset)).abs() <= 1,
+            "offset {offset}: left {left}"
+        );
+        assert!(
+            (i32::from(right) - want(offset)).abs() <= 1,
+            "offset {offset}: right {right}"
+        );
+    }
+}
+
+/// The same drawing comes out the same every time: a tile's segments arrive
+/// in an order set by atomics, so Vello's coverage is summed in fixed point.
+#[test]
+fn renders_are_deterministic() {
+    let Some(gpu) = gpu() else { return };
+    let mut root = ShapeGroup::new();
+    for i in 0..40 {
+        let t = f64::from(i);
+        root = root
+            .with(ShapeItem::Path(PathItem {
+                source: PathSource::Ellipse(EllipseShape {
+                    size: [30.0 + t * 1.7, 18.0 + t * 0.9],
+                    position: [(t * 7.3) % 60.0 - 30.0, (t * 4.1) % 40.0 - 20.0],
+                }),
+                direction: Direction::Normal,
+            }))
+            .with(fill([0.9, 0.5 + 0.01 * t as f32, 0.2, 0.6]));
+    }
+    let first = render(&gpu, &root, IRect::new(-48, -32, 48, 32), 1.37).0;
+    for _ in 0..6 {
+        let again = render(&gpu, &root, IRect::new(-48, -32, 48, 32), 1.37).0;
+        assert!(first.texels == again.texels, "a render differs");
+    }
+}

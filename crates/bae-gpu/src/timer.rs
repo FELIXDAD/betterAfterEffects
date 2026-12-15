@@ -247,3 +247,99 @@ impl GpuTimer {
         self.labels.len() as u32 * 2
     }
 }
+
+/// The GPU time of a stretch of submissions on the queue, read without
+/// waiting: [`Self::start`] submits a pass that stamps the time before them,
+/// [`Self::stop`] one that stamps it after and hands the difference to a
+/// callback once the GPU has finished. Unlike timing on the CPU it does not
+/// count the time the work waited in the queue, nor how late the completion
+/// was noticed.
+pub struct FrameClock {
+    queries: wgpu::QuerySet,
+    period_ns: f64,
+}
+
+impl FrameClock {
+    /// Stamps the start; `None` without timestamp support.
+    pub fn start(ctx: &GpuContext) -> Option<Self> {
+        if !ctx.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            return None;
+        }
+        let queries = ctx.device().create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("bae.frame-clock"),
+            ty: wgpu::QueryType::Timestamp,
+            count: 2,
+        });
+        Self::stamp(ctx, &queries, 0, None);
+        Some(Self {
+            queries,
+            period_ns: f64::from(ctx.queue().get_timestamp_period()),
+        })
+    }
+
+    /// Stamps the end and calls `done` with the GPU time in between when the
+    /// stamps are read back (a later device poll).
+    pub fn stop(self, ctx: &GpuContext, done: impl FnOnce(Duration) + Send + 'static) {
+        let device = ctx.device();
+        let size = 2 * wgpu::QUERY_SIZE as u64;
+        let resolve = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bae.frame-clock.resolve"),
+            size,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bae.frame-clock.read"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self::stamp(ctx, &self.queries, 1, Some((&resolve, &read)));
+        let period = self.period_ns;
+        let buffer = read.clone();
+        read.slice(..)
+            .map_async(wgpu::MapMode::Read, move |mapped| {
+                // Unreadable stamps (a lost device) count as no time.
+                let ns = mapped
+                    .ok()
+                    .and_then(|()| {
+                        let stamps: [u64; 2] = {
+                            let bytes = buffer.slice(..).get_mapped_range().ok()?;
+                            let word = |i: usize| {
+                                u64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap())
+                            };
+                            [word(0), word(1)]
+                        };
+                        buffer.unmap();
+                        Some(stamps[1].saturating_sub(stamps[0]) as f64 * period)
+                    })
+                    .unwrap_or(0.0);
+                done(Duration::from_nanos(ns as u64));
+            });
+    }
+
+    /// Submits an empty compute pass that stamps query `index` (at its end
+    /// for the stop stamp), then resolves both stamps into `read`.
+    fn stamp(
+        ctx: &GpuContext,
+        queries: &wgpu::QuerySet,
+        index: u32,
+        read: Option<(&wgpu::Buffer, &wgpu::Buffer)>,
+    ) {
+        let mut encoder = ctx.device().create_command_encoder(&Default::default());
+        let writes = wgpu::ComputePassTimestampWrites {
+            query_set: queries,
+            beginning_of_pass_write_index: (index == 0).then_some(0),
+            end_of_pass_write_index: (index == 1).then_some(1),
+        };
+        drop(encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("bae.frame-clock"),
+            timestamp_writes: Some(writes),
+        }));
+        if let Some((resolve, read)) = read {
+            encoder.resolve_query_set(queries, 0..2, resolve, 0);
+            encoder.copy_buffer_to_buffer(resolve, 0, read, 0, resolve.size());
+        }
+        ctx.queue().submit([encoder.finish()]);
+    }
+}
