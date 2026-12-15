@@ -134,4 +134,117 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Shutter Phase:", "快门相位:"),
     ("Shutter Phase", "快门相位"),
     ("Shutter Phase Value", "快门相位值"),
+    // Expression error messages (`errors::MESSAGES`), AE's Chinese wording.
+    (
+        "Expression disabled. Error at line {line} in property \u{2018}{prop}\u{2019} of layer {index} (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp}\u{2019}.",
+        "表达式被禁用。合成“{comp}”中图层 {index}（“{layer}”）的属性“{prop}”中，第 {line} 行出现错误。",
+    ),
+    (
+        ", an expression was disabled as a result of an error.",
+        "，由于错误，表达式被禁用。",
+    ),
+    (
+        ". A property expression referencing it was disabled.",
+        "。引用它的一个属性表达式被禁用。",
+    ),
+    (
+        "layer named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped",
+        "名为“{a}”的图层缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误",
+    ),
+    (
+        "comp named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
+        "名为“{a}”的合成缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误",
+    ),
+    (
+        "effect named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
+        "名为“{a}”的效果缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误",
+    ),
+    (
+        "mask named \u{2018}{a}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
+        "名为“{a}”的蒙版缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误",
+    ),
+    (
+        "property or method named \u{2018}{a}\u{2019} in Class \u{2018}{b}\u{2019} is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped",
+        "类“{b}”中名为“{a}”的属性或方法缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误",
+    ),
+    ("layer index {a} out of range", "图层索引 {a} 超出范围"),
+    ("effect() index out of range", "effect() 索引超出范围"),
+    ("index out of range", "索引超出范围"),
+    (
+        "layer() requires 1 or 2 arguments",
+        "layer() 需要 1 或 2 个参数",
+    ),
+    (
+        "layer has no parent, can\u{2019}t use .parent",
+        "图层没有父级，无法使用 .parent",
+    ),
+    ("this layer has no source", "此图层没有源"),
+    (
+        "Layer doesn\u{2019}t have time remapping on; can\u{2019}t use timeRemap property",
+        "图层未打开时间重映射；无法使用 timeRemap 属性",
+    ),
+    (
+        "layer property named {a} only exists for 3D layers",
+        "名为“{a}”的图层属性仅为 3D 图层存在",
+    ),
+    ("No active camera at time {a}", "在时间 {a} 没有活动摄像机"),
+    (
+        "This property has no keyframe number {a}",
+        "此属性没有关键帧编号 {a}",
+    ),
+    ("This property has no keyframes", "此属性没有关键帧"),
+    ("No marker named '{a}'", "没有名为“{a}”的标记"),
+    (
+        "{a} is not a legal value for argument {b} to {c}",
+        "{a} 不是参数 {b} 到 {c} 的合法值",
+    ),
+    (
+        "countUp argument to propertyGroup() must be between 1 and {a} inclusive",
+        "propertyGroup() 的 countUp 参数必须介于 1 和 {a}（含）之间",
+    ),
+    (
+        "createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size",
+        "createPath 要求点、inTangents 和 outTangents 至少包含一个点，且所有大小均相同",
+    ),
+    (
+        "createPath requires an array as the first parameter",
+        "createPath 要求作为第一参数的数组",
+    ),
+    (
+        "couldn\u{2019}t find footage named \u{2018}{a}\u{2019}",
+        "无法找到名为“{a}”的素材",
+    ),
+    (
+        "argument {a} to {b} must be of dimension {c}",
+        "{b} 的参数 {a} 维度必须是 {c}",
+    ),
+    (
+        "argument to noise() must be of dimension 1, 2, or 3",
+        "noise() 的参数维度必须是 1、2 或 3",
+    ),
+    (
+        "argument to cross() must be either 2d or 3d",
+        "cross() 的参数必须是 2d 或者 3d",
+    ),
+    (
+        "one argument to mul() must be a scalar",
+        "mul() 的一个参数必须是标量",
+    ),
+    (
+        "second argument to div() must be a scalar",
+        "div() 的第二个参数必须是标量",
+    ),
+    (
+        "invalid numeric result (divide by zero?)",
+        "数字结果无效（除以零？）",
+    ),
+    (
+        "couldn\u{2019}t turn result into numeric value",
+        "无法将结果转变成数值",
+    ),
+    (
+        "Undefined value used in expression (could be an out of range array subscript?)",
+        "表达式中使用了未定义值（可能是超出范围的数组下标？）",
+    ),
+    ("Bad argument", "参数错误"),
 ];

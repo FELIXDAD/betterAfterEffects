@@ -277,3 +277,122 @@ fn a_changed_matte_reaches_the_layer_it_mattes() {
     comp.layers[1].transform = DAffine2::from_translation(DVec2::new(4.0, 4.0));
     assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
 }
+
+/// The viewer's target already showing the same picture comes back as it
+/// is: no conversion, no GPU work. (Proved by handing in a target that
+/// holds another picture: it is not drawn over.)
+#[test]
+fn a_target_showing_the_same_picture_is_kept() {
+    let Some(s) = Setup::new("/comps/shown") else {
+        return;
+    };
+    let mut r = s.renderer(256 << 20, true);
+    let request = RenderRequest::default();
+    let output = |r: &mut Renderer, layers: Vec<RenderLayer>| {
+        r.render_frame_output(
+            &s.comp(layers),
+            &request,
+            None,
+            OutputAlpha::Premultiplied,
+            None,
+        )
+        .unwrap()
+    };
+    let other = output(&mut r, vec![s.layer(0, 0.9, "test.tint")]).1;
+    let other_pixels = bae_gpu::transfer::read_texture(&s.gpu, other.view().texture())
+        .unwrap()
+        .data;
+    let base: Vec<RenderLayer> = (0..2).map(|i| s.layer(i, 0.5, "test.tint")).collect();
+    let (frame, _) = output(&mut r, base.clone());
+    let mut layers = base.clone();
+    layers.insert(
+        0,
+        RenderLayer::new(p(&format!("{}/layers/null", s.comp)), LayerContent::None),
+    );
+    let (again, kept) = r
+        .render_frame_output_over(
+            &s.comp(layers.clone()),
+            &request,
+            None,
+            OutputAlpha::Premultiplied,
+            Some(other),
+            frame.content_key,
+        )
+        .unwrap();
+    assert!(again.from_cache);
+    assert_eq!(again.content_key, frame.content_key);
+    let kept_pixels = bae_gpu::transfer::read_texture(&s.gpu, kept.view().texture())
+        .unwrap()
+        .data;
+    assert_eq!(kept_pixels, other_pixels);
+    // Not claimed to show it: converted.
+    let (_, drawn) = r
+        .render_frame_output_over(
+            &s.comp(layers),
+            &request,
+            None,
+            OutputAlpha::Premultiplied,
+            Some(kept),
+            None,
+        )
+        .unwrap();
+    let drawn_pixels = bae_gpu::transfer::read_texture(&s.gpu, drawn.view().texture())
+        .unwrap()
+        .data;
+    assert_ne!(drawn_pixels, other_pixels);
+}
+
+/// A parameter whose expression reads the time has another value at every
+/// frame: the effect is drawn again there, although it does not vary with
+/// time itself. A constant expression keeps one picture for every time.
+#[test]
+fn an_expression_reading_the_time_draws_every_frame() {
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator};
+    let Some(s) = Setup::new("/comps/expr") else {
+        return;
+    };
+    let rate = bae_model::FrameRate::FPS_30;
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp("expr", 64, 32, rate, Time::from_seconds(2.0))
+        .unwrap();
+    let layer = b
+        .solid_layer(&comp, "l", [1.0, 0.0, 0.0, 1.0], [24, 24], [4.0, 4.0])
+        .unwrap();
+    b.prim(&format!("{}/effects", layer.as_str()), "Folder")
+        .unwrap();
+    let fx = b
+        .prim(&format!("{}/effects/tint", layer.as_str()), "Effect")
+        .unwrap();
+    b.set(&fx, "match_name", Value::String("test.tint".into()))
+        .unwrap();
+    b.set(&fx, "enabled", Value::Bool(true)).unwrap();
+    b.set(&fx, "param:0001", Value::Float(0.5)).unwrap();
+    b.expression(&fx, "param:0001", "time * 10").unwrap();
+    let mut stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let mut r = s.renderer(0, true);
+    let mut frame = |stage: &bae_model::Stage, eval: &mut AnimEvaluator, f: i64| {
+        let rc = eval.evaluate(stage, &comp, rate.frame_to_time(f)).unwrap();
+        let data = pixels(&mut r, &rc).0;
+        assert_eq!(data, reference(&s, &rc), "frame {f}");
+    };
+    for f in 0..3 {
+        frame(&stage, &mut eval, f);
+    }
+    assert_eq!(s.renders(), 3);
+    let b = bae_model::CommandRegistry::with_builtins();
+    b.execute(
+        &mut stage,
+        &bae_model::AuthorId::system(),
+        "attr.set_expression",
+        serde_json::json!({"path": fx.as_str(), "attr": "param:0001", "source": "0.25"}),
+    )
+    .unwrap();
+    let mut eval = AnimEvaluator::new(None);
+    for f in 0..3 {
+        frame(&stage, &mut eval, f);
+    }
+    assert_eq!(s.renders(), 4);
+}

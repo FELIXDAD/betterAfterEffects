@@ -118,7 +118,7 @@ impl MediaSource for StillSource {
     }
 }
 
-type Decoded = (u32, u32, PixelFormat, Vec<u8>);
+pub(crate) type Decoded = (u32, u32, PixelFormat, Vec<u8>);
 
 fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
     File::open(path)
@@ -256,7 +256,16 @@ fn png_color(info: &png::Info<'_>) -> ColorInfo {
 }
 
 fn decode_png(path: &Path) -> Result<Decoded, MediaError> {
-    let mut decoder = png::Decoder::new(open_file(path)?);
+    decode_png_from(open_file(path)?, path)
+}
+
+/// Decodes one PNG (a file, or a QuickTime `png ` sample of `path`) to RGBA,
+/// 8 or 16 bit.
+pub(crate) fn decode_png_from(
+    read: impl std::io::BufRead + std::io::Seek,
+    path: &Path,
+) -> Result<Decoded, MediaError> {
+    let mut decoder = png::Decoder::new(read);
     // Palette → RGB, tRNS → alpha, 1/2/4-bit → 8-bit; 16-bit stays 16-bit.
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder
