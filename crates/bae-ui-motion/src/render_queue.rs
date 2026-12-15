@@ -732,6 +732,9 @@ pub struct RenderQueue {
     /// Export ▸ Enable Hardware Accelerated Encoding for ProRes, when the
     /// batch started.
     hardware_prores: bool,
+    /// Preferences ▸ Output ▸ Segment Video-Only Movies At (bytes), when the
+    /// batch started.
+    movie_segment_bytes: Option<u64>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1117,6 +1120,7 @@ impl RenderQueue {
             }),
             render_threads: self.render_threads,
             hardware_prores: self.hardware_prores,
+            movie_segment_bytes: self.movie_segment_bytes,
             start: item.start,
             end: item.end,
             resolution: item.resolution,
@@ -1270,6 +1274,7 @@ pub(crate) struct Job {
     audio_block: Option<Time>,
     render_threads: Option<usize>,
     hardware_prores: bool,
+    movie_segment_bytes: Option<u64>,
     start: i64,
     end: i64,
     resolution: QueueResolution,
@@ -1436,6 +1441,7 @@ pub(crate) fn render_job(
             let mut settings =
                 export_settings(o, path.clone(), job.render_threads, job.audio_block);
             settings.hardware_prores = job.hardware_prores;
+            settings.segment_bytes = job.movie_segment_bytes;
             settings.validate(job.rate, &request)?;
             Ok((path, settings))
         })
@@ -1576,6 +1582,15 @@ pub fn start(
             .then(|| prefs.int("export.segment_sequences_files").clamp(1, 99999) as usize);
         queue.sound_when_done = prefs.bool("export.play_sound_when_render_finishes");
         queue.hardware_prores = prefs.bool("export.enable_prores_hardware_encoding");
+        queue.movie_segment_bytes =
+            prefs
+                .bool("export.segment_video_only_movies_enabled")
+                .then(|| {
+                    (prefs
+                        .int("export.segment_video_only_movies_mb")
+                        .clamp(1, 999_999) as u64)
+                        << 20
+                });
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
