@@ -98,6 +98,8 @@ pub fn open(path: &Path, layer: Option<LayerImage>) -> Result<Box<dyn MediaSourc
         frame_rate: None,
         frame_count: None,
         pixel_aspect: PixelAspect::SQUARE,
+        alpha_unlabeled: false,
+        matte: [0; 3],
         codec: "photoshop".into(),
     };
     let info = MediaInfo {
