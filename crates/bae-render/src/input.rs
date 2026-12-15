@@ -826,22 +826,57 @@ pub struct FootageColor {
     pub interpretation: bae_color::Interpretation,
     /// The project's colour settings.
     pub working: bae_color::WorkingSpace,
+    /// Interpret Footage ▸ Alpha: the item's alpha over the file's own tag
+    /// (`None`: the file's).
+    pub alpha: Option<FootageAlpha>,
+    /// Interpret Footage ▸ Invert Alpha.
+    pub invert_alpha: bool,
+    /// Interpret Footage ▸ Premultiplied – Matted With Color: the matte
+    /// (16-bit straight RGB) when it is not black.
+    pub matte: Option<[u16; 3]>,
+}
+
+/// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
+/// premultiplied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FootageAlpha {
+    Ignore,
+    Straight,
+    Premultiplied,
 }
 
 impl FootageColor {
     /// The footage item `asset` of `stage`'s project.
     pub fn of(stage: &bae_model::Stage, asset: &PrimPath) -> Arc<Self> {
-        let space = stage
-            .prim(asset)
-            .and_then(|v| {
-                v.value("color_space")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
+        let view = stage.prim(asset);
+        let text = |attr: &str| {
+            view.as_ref()
+                .and_then(|v| v.value(attr).and_then(Value::as_str).map(str::to_owned))
+        };
+        let space = text("color_space").unwrap_or_default();
+        let alpha = match text("alpha_mode").as_deref() {
+            Some("ignore") => Some(FootageAlpha::Ignore),
+            Some("straight") => Some(FootageAlpha::Straight),
+            Some("premultiplied") => Some(FootageAlpha::Premultiplied),
+            _ => None,
+        };
+        let invert_alpha = view
+            .as_ref()
+            .and_then(|v| v.value("invert_alpha").and_then(Value::as_bool))
+            == Some(true);
+        let matte = match view.as_ref().and_then(|v| v.value("premultiply_color")) {
+            Some(Value::Color([r, g, b, _])) if alpha == Some(FootageAlpha::Premultiplied) => {
+                Some([r, g, b].map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16))
+                    .filter(|rgb| *rgb != [0; 3])
+            }
+            _ => None,
+        };
         Arc::new(FootageColor {
             interpretation: bae_color::Interpretation::from_footage_attr(&space),
             working: project_working_space(stage),
+            alpha,
+            invert_alpha,
+            matte,
         })
     }
 }
@@ -1010,6 +1045,43 @@ mod tests {
 
     fn p(s: &str) -> PrimPath {
         PrimPath::new(s).unwrap()
+    }
+
+    /// Interpret Footage ▸ Alpha and Invert Alpha reach the footage's
+    /// conversion (they changed nothing before).
+    #[test]
+    fn footage_takes_the_items_alpha_interpretation() {
+        let mut stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let item = p("/clip");
+        stage
+            .transact(&author, "setup", |tx| {
+                tx.apply(bae_model::Op::CreatePrim {
+                    path: item.clone(),
+                    specifier: Default::default(),
+                    prim_type: Some(bae_model::PrimType::ASSET),
+                    index: None,
+                })?;
+                for (attr, value) in [
+                    ("alpha_mode", Value::Enum("premultiplied".into())),
+                    ("invert_alpha", Value::Bool(true)),
+                    ("premultiply_color", Value::Color([1.0, 0.0, 0.0, 1.0])),
+                ] {
+                    tx.apply(bae_model::Op::SetValue {
+                        path: item.clone(),
+                        attr: attr.into(),
+                        value: Some(value),
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let color = FootageColor::of(&stage, &item);
+        assert_eq!(color.alpha, Some(FootageAlpha::Premultiplied));
+        assert!(color.invert_alpha);
+        assert_eq!(color.matte, Some([65535, 0, 0]));
+        let plain = FootageColor::of(&stage, &p("/none"));
+        assert_eq!((plain.alpha, plain.invert_alpha), (None, false));
     }
 
     fn solid(path: &str, color: [f32; 4]) -> RenderLayer {

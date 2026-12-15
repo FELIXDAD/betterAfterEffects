@@ -607,7 +607,7 @@ impl LayerPanel {
                 self.zoom_by(w.pinch, pointer, area, size, ppp);
             } else if w.notches != 0.0 {
                 let (_, mag) = self.view(area, size, ppp);
-                let to = m.wheel_zoom(mag, w.notches, &mut self.wheel_rest);
+                let to = m.wheel_zoom(mag, w.notches, w.rate, &mut self.wheel_rest);
                 if to != mag {
                     self.zoom_by(to / mag, around, area, size, ppp);
                 }
