@@ -207,13 +207,14 @@ fn try_cli(path: &Path) -> u8 {
         };
         let caps = module.caps();
         println!(
-            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}; loaded in {}",
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}, GPU {}; loaded in {}",
             module.descriptor.name,
             module.descriptor.match_name.as_str(),
             caps.smart_render,
             caps.deep_color,
             caps.float_color,
             caps.threaded_rendering,
+            caps.gpu_render_f32,
             seconds(loading)
         );
         // What BAE's registration makes of it (as the app would).
@@ -355,8 +356,18 @@ fn scan_cli() -> u8 {
     }
     for e in &found {
         let d = &e.descriptor;
+        // The enums are u32 on macOS, i32 on Windows.
+        let flags2 = i64::from(d.declared_flags.flags2);
+        let gpu = match (
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 as i64 != 0,
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING as i64 != 0,
+        ) {
+            (true, true) => " | GPU, DirectX",
+            (true, false) => " | GPU",
+            _ => "",
+        };
         println!(
-            "{} | {} | {} | {}#{}",
+            "{} | {} | {} | {}#{}{gpu}",
             d.match_name.as_str(),
             d.name,
             d.category,
