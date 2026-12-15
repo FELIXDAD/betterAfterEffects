@@ -2761,7 +2761,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
   | `previousKey(t)` | t | Number | last key with time ≤ t; if none, the FIRST key | AE 26.0 (2026), JS engine only |
   | `nextKey(t)` | t | Number | first key with time > t; if none, the LAST key | AE 26.0, JS engine only |
 
-  - Property with 0 keys → error (UNVERIFIED; BAE: error "property has no keyframes").
+  - Property with 0 keys → error "This property has no keyframes" (AE 26 measured, see expressions-compat.md).
   - Work on marker properties (`marker.nearestKey(time)`), returning MarkerKey (AE-ANI-461, AE-ANI-462).
 - **Priority:** P1 (`nearestKey`), P2 (`previousKey`/`nextKey`)
 - **Owner:** bae-anim
