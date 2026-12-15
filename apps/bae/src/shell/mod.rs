@@ -45,8 +45,8 @@ mod win_menu_colors;
 mod win_save;
 mod window_state;
 
-// Only the macOS acceptance suite calls it (Windows test builds would warn).
-#[cfg(all(test, target_os = "macos"))]
+// The menu acceptance tests check the same labels as the native menu.
+#[cfg(all(test, any(target_os = "macos", windows)))]
 pub(crate) use menu::undo_redo_text;
 
 use std::process::ExitCode;
@@ -876,6 +876,7 @@ impl Shell {
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
+        bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
 
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
@@ -1489,6 +1490,7 @@ impl Shell {
             view.surface.set_color(surface_color(&prefs));
             view.renderer
                 .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
+            bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
         apply_version_prefs(&self.document, &prefs);
@@ -3348,5 +3350,19 @@ fn surface_color(prefs: &bae_prefs::Preferences) -> SurfaceColorPreference {
         SurfaceColorPreference::Hdr
     } else {
         SurfaceColorPreference::Sdr
+    }
+}
+
+/// The viewers' frames for a window surface in `space`: float frames in the
+/// display's extended range, 8-bit otherwise.
+fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::ExtendedDisplay> {
+    match space {
+        wgpu::SurfaceColorSpace::ExtendedSrgbLinear => {
+            Some(bae_ui_motion::ExtendedDisplay::LinearSrgb)
+        }
+        wgpu::SurfaceColorSpace::ExtendedDisplayP3 => {
+            Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
+        }
+        _ => None,
     }
 }

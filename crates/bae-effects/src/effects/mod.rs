@@ -27,6 +27,8 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
         ("APC Colorama", id) => color::colorama_definition::options_zh(id),
         ("ADBE Equalize", 1) => Some(&["RGB", "亮度", "Photoshop 样式"]),
         ("ADBE CurvesCustom", 2) => Some(&["RGB", "红色", "绿色", "蓝色", "Alpha"]),
+        ("ADBE Easy Levels2", 1) => Some(&["RGB", "红色", "绿色", "蓝色", "Alpha"]),
+        ("ADBE Easy Levels2", 8 | 9) => Some(&["打开", "关闭", "为 32 bpc 颜色关闭"]),
         ("ADBE HUE SATURATION", 2) => Some(&["主", "红色", "黄色", "绿色", "青色", "蓝色", "洋红"]),
         ("ADBE AudWave", 14) => Some(&["单声道", "左声道", "右声道"]),
         ("ADBE AudWave", 15) => Some(&["数字", "模拟谱线", "模拟频点"]),

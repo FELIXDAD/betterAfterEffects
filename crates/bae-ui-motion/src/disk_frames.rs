@@ -191,6 +191,11 @@ struct State {
     ready: bool,
     index: Option<Index>,
     speed: ReadSpeed,
+    /// Tests: every rendered frame is stored, however its render was timed
+    /// (back-to-back GPU completions under load, a layer cache shared by the
+    /// process's tests) and while another save is in flight.
+    #[cfg(test)]
+    store_all: bool,
 }
 
 pub(crate) enum SaveImage {
@@ -258,6 +263,8 @@ impl DiskFrames {
                 ready: false,
                 index: None,
                 speed: ReadSpeed::default(),
+                #[cfg(test)]
+                store_all: false,
             })),
             binary_stamp: OnceLock::new(),
             busy: Arc::default(),
@@ -345,13 +352,26 @@ impl DiskFrames {
         };
         let pixel_bytes = image.pixel_bytes();
         let read = state.speed.estimate(pixel_bytes, state.cfg.compressed);
+        // Tests store every frame they render, however the machine's load
+        // timed it and however many renders queue up.
+        #[cfg(test)]
+        let (cost, store_all) = (
+            if state.store_all {
+                cost.max(frame * 2)
+            } else {
+                cost
+            },
+            state.store_all,
+        );
+        #[cfg(not(test))]
+        let store_all = false;
         if !state.ready
             || !state.cfg.preview
             || index.limit == 0
             || cost <= frame
             || cost.as_secs_f64() <= SAVE_MARGIN * read
             || index.files.contains_key(&key)
-            || self.busy.swap(true, Ordering::AcqRel)
+            || (!store_all && self.busy.swap(true, Ordering::AcqRel))
         {
             return false;
         }
@@ -690,9 +710,13 @@ impl DiskFrames {
         let target = |size| OutputTarget::new(gpu.device(), size);
         load(&self.state, gpu, key, target, &mut Vec::new()).map(|(target, rect, _)| (target, rect))
     }
-    /// Reads cost nothing, so every frame that renders slower than it lasts is stored.
+    /// Reads cost nothing and every rendered frame counts as slow, so every
+    /// frame is stored: what is stored does not depend on how fast this
+    /// machine (or a cache warmed by other tests) renders.
     pub(crate) fn assume_free_reads(&self) {
-        self.state.lock().unwrap().speed.per_byte = [0.0; 2];
+        let mut state = self.state.lock().unwrap();
+        state.speed.per_byte = [0.0; 2];
+        state.store_all = true;
     }
     /// How many stored frames were read back.
     pub(crate) fn reads(&self) -> u32 {

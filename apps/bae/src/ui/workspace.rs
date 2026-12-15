@@ -524,9 +524,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Where Keyboard Shortcuts keeps its presets (acceptance tests, macOS run:
-    /// a temporary folder).
-    #[cfg(all(test, target_os = "macos"))]
+    /// Use a temporary presets folder for shortcut acceptance tests.
+    #[cfg(all(test, any(target_os = "macos", windows)))]
     pub fn set_shortcut_presets_dir(&mut self, dir: Option<std::path::PathBuf>) {
         self.workbench.set_shortcut_presets_dir(dir);
     }

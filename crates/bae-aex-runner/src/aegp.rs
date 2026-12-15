@@ -71,8 +71,8 @@ const COLOR_SETTINGS_STUBS: usize = 5;
 
 /// Function slots of a stubbed suite (more than any of them has).
 const STUB_SLOTS: usize = 64;
-/// Tables for suites AE has that the runner does not, handed out in
-/// discover mode only.
+/// Tables for suites AE has that the runner does not, used for discovery
+/// and for specific versions that plug-ins acquire without calling.
 const SPARE_TABLES: usize = 12;
 
 /// A suite function slot. Stubs read the first eight integer arguments
@@ -289,7 +289,7 @@ fn zero(outs: &[Out], args: &Args) {
     }
 }
 
-/// A spare table for suite `name` (one AE has), in discover mode.
+/// A spare table for suite `name` (one AE has).
 fn spare(name: &[u8]) -> Option<*const c_void> {
     let mut spares = SPARES.lock().unwrap_or_else(|e| e.into_inner());
     let i = match spares.iter().position(|n| n == name) {
@@ -371,10 +371,14 @@ unsafe extern "C" fn effect_layer(
 ) -> ae::A_Err {
     // SAFETY: `effect_ref` is this command's `Call`; `layer` the plug-in's
     // out handle.
-    let (frame, out) = unsafe { (call(effect_ref).frame.as_mut(), layer.as_mut()) };
-    match (frame, out) {
-        (Some(frame), Some(out)) => {
-            *out = (&raw mut frame.when).cast();
+    let (call, out) = unsafe { (call(effect_ref), layer.as_mut()) };
+    let owner = match &mut call.frame {
+        Some(frame) => Some(&mut frame.when),
+        None => call.setup_layer.as_mut(),
+    };
+    match (owner, out) {
+        (Some(when), Some(out)) => {
+            *out = std::ptr::from_mut(when).cast();
             ae::A_Err_NONE as ae::A_Err
         }
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
@@ -807,6 +811,12 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *script::ITEM_SUITE).cast()
         }
         n if n == ae::kAEGPItemSuite => (&raw const *script::ITEM_SUITE_OLD).cast(),
+        // Windows Sapphire expects these AE tables even when no slot is
+        // used. Keep the normal error for any unimplemented callback.
+        #[cfg(windows)]
+        b"PF Param Utils Suite\0" if version == 2 => spare(name)?,
+        #[cfg(windows)]
+        b"PF Path Data Suite\0" | b"PF Batch Sampling Suite\0" if version == 1 => spare(name)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -2481,6 +2491,21 @@ mod tests {
     use super::*;
     use bae_aex_host::ipc::{FrameTime, IDENTITY, LayerInfo};
 
+    #[cfg(windows)]
+    #[test]
+    fn sapphire_can_acquire_ae_tables_without_discovery() {
+        for (name, version) in [
+            (&b"PF Param Utils Suite\0"[..], 2),
+            (&b"PF Path Data Suite\0"[..], 1),
+            (&b"PF Batch Sampling Suite\0"[..], 1),
+        ] {
+            let table = suite(name, version).unwrap();
+            assert_eq!(table, spare(name).unwrap());
+        }
+        assert!(suite(b"PF Param Utils Suite\0", 3).is_none());
+        assert!(suite(b"PF Utility Suite\0", 8).is_none());
+    }
+
     /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
     /// to twice its length: AEGP's in point and duration in both modes.
     #[test]
@@ -2630,11 +2655,39 @@ mod tests {
         );
     }
 
-    /// A 3D text layer stretched to 200 %, shown from comp 2 s to 5 s: its
-    /// type, dimension, stretch, id and when its video is active.
+    /// Swarm Builder checks the placement of its owner in SEQUENCE_SETUP.
     #[test]
-    fn layer_queries_answer_from_the_frame() {
-        let mut when = When {
+    fn sequence_setup_reports_the_owner_before_rendering() {
+        let mut call = Call::default();
+        let mut layer = std::ptr::null_mut();
+        let mut flags = 0;
+        let mut id = 0;
+        // SAFETY: the call and the output slots live throughout the queries.
+        unsafe {
+            assert_ne!(effect_layer((&raw mut call).cast(), &mut layer), ok());
+            for (adjustment, three_d) in [(true, false), (false, true), (false, false)] {
+                let mut when = query_layer();
+                when.layer.adjustment = adjustment;
+                when.layer.three_d = three_d;
+                call.setup_layer = Some(when);
+                assert_eq!(effect_layer((&raw mut call).cast(), &mut layer), ok());
+                assert_eq!(layer_flags(layer, &mut flags), ok());
+                assert_eq!(layer_id(layer, &mut id), ok());
+                assert_eq!(id, when.layer.id as ae::AEGP_LayerIDVal);
+                assert_eq!(
+                    flags & ae::AEGP_LayerFlag_ADJUSTMENT_LAYER as ae::AEGP_LayerFlags != 0,
+                    adjustment
+                );
+                assert_eq!(
+                    flags & ae::AEGP_LayerFlag_LAYER_IS_3D as ae::AEGP_LayerFlags != 0,
+                    three_d
+                );
+            }
+        }
+    }
+
+    fn query_layer() -> When {
+        When {
             at: FrameTime {
                 time: 0,
                 step: 1,
@@ -2655,7 +2708,14 @@ mod tests {
                 id: 42,
             },
             linear: false,
-        };
+        }
+    }
+
+    /// A 3D text layer stretched to 200 %, shown from comp 2 s to 5 s: its
+    /// type, dimension, stretch, id and when its video is active.
+    #[test]
+    fn layer_queries_answer_from_the_frame() {
+        let mut when = query_layer();
         let layer: ae::AEGP_LayerH = (&raw mut when).cast();
         let (mut ty, mut ratio, mut id) = (0, ae::A_Ratio { num: 0, den: 0 }, 0);
         let (mut three, mut two, mut active) = (0, 1, 0);
