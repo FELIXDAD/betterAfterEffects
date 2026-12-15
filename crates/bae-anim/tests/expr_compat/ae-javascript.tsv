@@ -628,3 +628,9 @@ random.default.seed	0
 random.timeless.zero	0	
 gaussRandom.separate	0	
 gaussRandom.range	0	
+null.source.size	[100,100]	
+null.source.duration	0	
+null.source.string	"[object Footage]"	
+space.toCompVec.3d.any	[0.171529,-0.59069,412.251431]	
+space.fromCompVec.3d.y	[0.132378,0.853926,0.841969]	
+space.fromCompVec.3d.any	[0.395174,0.208528,-0.024056]	
