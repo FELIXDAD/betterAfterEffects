@@ -77,6 +77,14 @@ impl Extension {
     pub fn node(&self) -> bool {
         self.cef_args.iter().any(|a| a == "--enable-nodejs")
     }
+
+    /// Whether the page may read local files by `file:` URL (CEP's pages are
+    /// `file:` pages; `--allow-file-access-from-files` lets them read others).
+    pub fn file_access(&self) -> bool {
+        self.cef_args
+            .iter()
+            .any(|a| a == "--allow-file-access-from-files" || a == "--allow-file-access")
+    }
 }
 
 /// A manifest that cannot be used.

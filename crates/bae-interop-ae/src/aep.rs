@@ -2627,6 +2627,10 @@ impl Effects<'_> {
                     unsupported(report, path, Some(mn), NOT_READ_YET);
                 }
             }
+            "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
+                Some(grid) => set(spec, "param:0004", Value::Bytes(grid)),
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
             "ADBE CurvesCustom-0001" => match curve_points(data) {
                 Some(points) if points.is_empty() => {}
                 Some(points) => set(spec, "param:0001", Value::FloatList(points)),
@@ -2760,6 +2764,7 @@ impl Effects<'_> {
 }
 
 mod exr_effects;
+mod mesh_warp;
 
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16
