@@ -256,3 +256,33 @@ fn export_guides_writes_a_guides_file() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(crate::viewer::guides::parse_guides(&text, [info.width, info.height]).is_some());
 }
+
+/// AE: with Snap to Guides on, a dragged mask vertex snaps to a guide too.
+#[test]
+fn dragged_mask_vertices_snap_to_guides() {
+    let mut h = H::new();
+    let a = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "mask.create",
+        json!({"layer": a, "kind": "rect", "position": [100.0, 50.0], "size": [100.0, 50.0]}),
+    );
+    let mask = h.children(&a.child("masks").unwrap())[0].clone();
+    // The layer's top-left corner is at comp (220, 130).
+    let v = h.bezier(&mask).vertices[2];
+    let (x, y) = (v[0] + 220.0, v[1] + 130.0);
+    let comp = h.comp.clone();
+    h.run(
+        "attr.set",
+        json!({"path": comp, "attr": "guides", "value": {"type": "float_list", "value": [1.0, x + 30.0]}}),
+    );
+    tool_action(&h, "motion.view.snap_to_guides", json!({}));
+    h.select(&[&a]);
+    h.tools().lock().set(Tool::Selection);
+    h.click(x, y, Modifiers::NONE);
+    assert_eq!(h.viewer.select.vertices.indices, [2]);
+    let r = h.drag((x, y), (x + 27.0, y + 5.0), Modifiers::NONE);
+    h.apply(&r);
+    let moved = h.bezier(&mask).vertices[2];
+    assert!((moved[0] + 220.0 - (x + 30.0)).abs() < 1e-6, "{moved:?}");
+    assert!((moved[1] + 130.0 - (y + 5.0)).abs() < 1e-6, "{moved:?}");
+}

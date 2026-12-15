@@ -18,6 +18,7 @@
 
 pub(crate) mod builtin_scripts;
 #[cfg(any(target_os = "macos", windows))]
+mod caps_lock;
 mod cep_views;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows))]
@@ -472,6 +473,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             &prefs,
         ));
     }
+    app.insert_resource(bae_ui::keylocks::KeyLocks::default());
     let project_file = app
         .resource::<bae_ui::files::ProjectFile>()
         .expect("script project location");
@@ -2122,6 +2124,9 @@ impl Shell {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
+            locks.set_caps_lock(caps_lock::on());
+        }
         self.show_plugin_notices();
         self.show_gpu_memory_notice();
         let Some(view) = self.view.as_mut() else {

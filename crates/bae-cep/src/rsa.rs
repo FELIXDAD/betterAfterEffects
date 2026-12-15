@@ -29,7 +29,7 @@ impl Hash {
 const RSA_ENCRYPTION: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
 
 /// A DER element: its tag, its contents and what follows it.
-fn der(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+pub(crate) fn der(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
     let (&tag, rest) = input.split_first()?;
     let (&first, rest) = rest.split_first()?;
     let (len, rest) = if first < 0x80 {
@@ -84,6 +84,55 @@ pub fn public_key(cert: &[u8]) -> Option<(&[u8], &[u8])> {
         return None;
     };
     Some((unsigned(modulus), unsigned(exponent)))
+}
+
+/// When DER certificate `cert` is valid: its notBefore and notAfter, in
+/// seconds since 1970 (UTC).
+pub fn validity(cert: &[u8]) -> Option<(i64, i64)> {
+    let Some((0x30, cert, _)) = der(cert) else {
+        return None;
+    };
+    let Some((0x30, tbs, _)) = der(cert) else {
+        return None;
+    };
+    let (tag, _, after_version) = der(tbs)?;
+    let mut rest = if tag == 0xa0 { after_version } else { tbs };
+    // Serial number, signature algorithm, issuer.
+    for _ in 0..3 {
+        rest = der(rest)?.2;
+    }
+    let Some((0x30, validity, _)) = der(rest) else {
+        return None;
+    };
+    let (tag, from, rest) = der(validity)?;
+    let not_before = time(tag, from)?;
+    let (tag, until, _) = der(rest)?;
+    Some((not_before, time(tag, until)?))
+}
+
+/// A DER UTCTime (`YYMMDDHHMM[SS]Z`, tag 0x17) or GeneralizedTime
+/// (`YYYYMMDDHHMMSS[.fff]Z`, tag 0x18), in seconds since 1970 (UTC).
+pub(crate) fn time(tag: u8, text: &[u8]) -> Option<i64> {
+    let text = std::str::from_utf8(text).ok()?.strip_suffix('Z')?;
+    let text = text.split('.').next()?;
+    let (year, rest) = match tag {
+        0x17 => {
+            let yy: i64 = text.get(..2)?.parse().ok()?;
+            (if yy < 50 { 2000 + yy } else { 1900 + yy }, &text[2..])
+        }
+        0x18 => (text.get(..4)?.parse().ok()?, &text[4..]),
+        _ => return None,
+    };
+    let field = |i: usize| -> Option<i64> { rest.get(i..i + 2)?.parse().ok() };
+    let (month, day, hour, minute) = (field(0)?, field(2)?, field(4)?, field(6)?);
+    let second = if rest.len() >= 10 { field(8)? } else { 0 };
+    // Days since 1970-01-01 of the civil date (proleptic Gregorian).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
 /// A DER INTEGER's magnitude: without the 0 byte that keeps it positive.
@@ -333,6 +382,20 @@ mod tests {
         "qRB45+sQlnrTRIDseoQZQZbjdLysqzSWaMMUZ7eFeaM3Xuf86PLSjDqdnYlp5/ntHmuxMBjnfY611Bvg",
         "UCiJGtyUQZpQB32n9VDQHA==",
     );
+
+    #[test]
+    fn certificate_validity_and_der_times() {
+        let cert = crate::fs::base64_decode(test_signer::CERTIFICATE).unwrap();
+        // openssl x509 -startdate -enddate: Dec 8 12:50:16 2026, Nov 14
+        // 12:50:16 2126 GMT.
+        assert_eq!(validity(&cert), Some((1_796_734_216, 4_950_334_216)));
+        assert_eq!(time(0x18, b"20251010073233Z"), Some(1_760_081_553));
+        assert_eq!(time(0x18, b"20251010073233.25Z"), Some(1_760_081_553));
+        assert_eq!(time(0x17, b"231103000000Z"), Some(1_698_969_600));
+        assert_eq!(time(0x17, b"991231235959Z"), Some(946_684_799));
+        assert_eq!(time(0x17, b"5001010000Z"), Some(-631_152_000));
+        assert_eq!(time(0x18, b"20251010073233"), None);
+    }
 
     #[test]
     fn openssl_signatures_verify() {
