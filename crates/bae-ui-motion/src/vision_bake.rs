@@ -624,6 +624,7 @@ pub(super) fn start(
                     path: first.to_string_lossy().into_owned(),
                     name: Some(name),
                     folder: item_folder,
+                    markers: Vec::new(),
                     attrs: media
                         .info()
                         .asset_attributes()

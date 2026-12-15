@@ -201,6 +201,7 @@ fn probe_file(
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -249,6 +250,7 @@ fn probe_file(
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -284,6 +286,7 @@ fn probe_file(
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -359,6 +362,8 @@ fn probe_file(
                 name: Some(name),
                 attrs,
                 folder: folder.map(str::to_owned),
+                // AE and Premiere write their markers into the file's XMP.
+                markers: crate::progress_metadata::file_markers(&info.path),
             });
         }
         Err(bae_media::MediaError::HevcDecoderUnavailable) => out.failed.push(format!(
@@ -659,6 +664,8 @@ fn import_into(
         let ask = crate::dialogs::unlabeled_alpha::UnlabeledAlpha::new(file, params.clone());
         dialogs.lock().unlabeled_queue.push_back(ask);
     }
+    params["footage_markers"] =
+        json!(crate::prefs::current(cx.resources).bool("disk.create_layer_markers_from_xmp"));
     if !probed.files.is_empty() {
         params["files"] = json!(probed.files);
         cx.invoke_with("item.import", params);

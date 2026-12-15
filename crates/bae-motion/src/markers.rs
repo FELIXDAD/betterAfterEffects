@@ -95,7 +95,11 @@ pub struct MarkerFields {
 }
 
 impl MarkerFields {
-    fn write(&self, tx: &mut Transaction<'_>, path: &PrimPath) -> Result<(), CommandError> {
+    pub(crate) fn write(
+        &self,
+        tx: &mut Transaction<'_>,
+        path: &PrimPath,
+    ) -> Result<(), CommandError> {
         if let Some(d) = self.duration {
             set(tx, path, "duration", Value::Time(d.max(Time::ZERO)))?;
         }
@@ -361,12 +365,51 @@ pub fn marker_source(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimP
     stage.has_prim(&source).then_some(source)
 }
 
+/// Copies `source`'s markers (a comp's comp markers, a footage item's file
+/// markers) onto `layer` at the same source time (layer time); returns them.
+pub(crate) fn copy_source_markers(
+    tx: &mut Transaction<'_>,
+    layer: &PrimPath,
+    source: &PrimPath,
+) -> Result<Vec<PrimPath>, CommandError> {
+    let copies: Vec<Vec<(String, Value)>> = markers_of(tx.stage(), source)
+        .iter()
+        .filter_map(|(m, _)| {
+            let view = tx.stage().prim(m)?;
+            Some(
+                view.attr_names()
+                    .into_iter()
+                    // Protected regions are comp markers only.
+                    .filter(|a| *a != "protected_region")
+                    .filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())))
+                    .collect(),
+            )
+        })
+        .collect();
+    let mut paths = Vec::new();
+    if copies.is_empty() {
+        return Ok(paths);
+    }
+    let folder = child(layer, MARKERS)?;
+    ensure_folder(tx, &folder)?;
+    for attrs in copies {
+        let name = query::unique_child_name(tx.stage(), &folder, "Marker");
+        let path = child(&folder, &name)?;
+        create(tx, &path, PrimType::MARKER, None)?;
+        for (attr, value) in attrs {
+            set(tx, &path, &attr, value)?;
+        }
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
 impl Command for UpdateMarkersFromSource {
     type Params = UpdateMarkersFromSourceParams;
     type Output = MarkerOutput;
     const ID: &'static str = "marker.update_from_source";
     const TITLE: &'static str = "Update Markers From Source";
-    const DESCRIPTION: &'static str = "AE Layer > Markers > Update Markers From Source: each layer's markers become copies of its source's markers (a pre-comp's comp markers), at the same source time (layer time); the layer's own markers are replaced, as in AE 26.2.";
+    const DESCRIPTION: &'static str = "AE Layer > Markers > Update Markers From Source: each layer's markers become copies of its source's markers (a pre-comp's comp markers, a footage item's file markers), at the same source time (layer time); the layer's own markers are replaced, as in AE 26.2.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<MarkerOutput, CommandError> {
         let layers: Vec<(PrimPath, PrimPath)> = p
@@ -388,34 +431,7 @@ impl Command for UpdateMarkersFromSource {
                 .map(|(m, _)| m)
                 .collect();
             crate::layer::delete_prims(tx, &own, Time::ZERO)?;
-            let copies: Vec<Vec<(String, Value)>> = markers_of(tx.stage(), source)
-                .iter()
-                .filter_map(|(m, _)| {
-                    let view = tx.stage().prim(m)?;
-                    Some(
-                        view.attr_names()
-                            .into_iter()
-                            // Protected regions are comp markers only.
-                            .filter(|a| *a != "protected_region")
-                            .filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())))
-                            .collect(),
-                    )
-                })
-                .collect();
-            if copies.is_empty() {
-                continue;
-            }
-            let folder = child(layer, MARKERS)?;
-            ensure_folder(tx, &folder)?;
-            for attrs in copies {
-                let name = query::unique_child_name(tx.stage(), &folder, "Marker");
-                let path = child(&folder, &name)?;
-                create(tx, &path, PrimType::MARKER, None)?;
-                for (attr, value) in attrs {
-                    set(tx, &path, &attr, value)?;
-                }
-                paths.push(path);
-            }
+            paths.extend(copy_source_markers(tx, layer, source)?);
         }
         let path = paths
             .first()
