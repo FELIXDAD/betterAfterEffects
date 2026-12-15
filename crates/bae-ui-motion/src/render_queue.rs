@@ -735,6 +735,11 @@ pub struct RenderQueue {
     /// Preferences ▸ Output ▸ Segment Video-Only Movies At (bytes), when the
     /// batch started.
     movie_segment_bytes: Option<u64>,
+    /// Preferences ▸ Output ▸ Preview Output During Render Queue Output, when
+    /// the batch started.
+    preview_output: bool,
+    /// The frame rendering now, for its comp's viewer.
+    preview: Option<RenderPreview>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1121,6 +1126,7 @@ impl RenderQueue {
             render_threads: self.render_threads,
             hardware_prores: self.hardware_prores,
             movie_segment_bytes: self.movie_segment_bytes,
+            preview_output: self.preview_output,
             start: item.start,
             end: item.end,
             resolution: item.resolution,
@@ -1139,6 +1145,26 @@ impl RenderQueue {
     }
 }
 
+/// The frame the render queue is rendering now, as an 8-bit picture
+/// (Preview Output During Render Queue Output).
+#[derive(Clone, Debug)]
+pub(crate) struct RenderPreview {
+    pub comp: PrimPath,
+    pub time: Time,
+    pub view: bae_gpu::wgpu::TextureView,
+    pub size: [u32; 2],
+    pub rect: bae_render::IRect,
+}
+
+impl RenderQueue {
+    /// The frame rendering now when it is of `comp`.
+    pub(crate) fn preview_of(&self, comp: &PrimPath) -> Option<RenderPreview> {
+        self.preview
+            .clone()
+            .filter(|p| p.comp == *comp && self.running)
+    }
+}
+
 /// Desktop feedback for a single render batch (including when the window is minimized).
 #[derive(Debug, Clone, Copy)]
 pub enum RenderEvent {
@@ -1148,6 +1174,15 @@ pub enum RenderEvent {
 
 #[derive(Clone)]
 pub struct RenderFeedback(pub Arc<dyn Fn(RenderEvent) + Send + Sync>);
+
+/// The frame the render queue renders now when it is of `comp` and the
+/// queue shows its output (Preview Output During Render Queue Output).
+pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<RenderPreview> {
+    resources
+        .get::<SharedRenderQueue>()?
+        .lock()
+        .preview_of(comp)
+}
 
 /// The active frame counter for the Info and Flowchart panels.
 pub(crate) fn panel_progress(resources: &Resources, stage: &Stage) -> Option<String> {
@@ -1275,6 +1310,7 @@ pub(crate) struct Job {
     render_threads: Option<usize>,
     hardware_prores: bool,
     movie_segment_bytes: Option<u64>,
+    preview_output: bool,
     start: i64,
     end: i64,
     resolution: QueueResolution,
@@ -1406,6 +1442,7 @@ pub(crate) fn render_job(
     stage: &Stage,
     job: &Job,
     progress: &mut dyn FnMut(usize, usize),
+    preview: Option<&bae_render::export::ExportPreview<'_>>,
 ) -> Result<ItemStatus, RenderError> {
     let started = Instant::now();
     evaluator.set_proxy_use(job.proxy_use);
@@ -1489,6 +1526,7 @@ pub(crate) fn render_job(
                     request: &request,
                     settings: &settings,
                     encoders: None,
+                    preview,
                 },
                 Some(&job.cancel),
                 &mut |frame| progress(done + frame.index + 1, total),
@@ -1591,6 +1629,7 @@ pub fn start(
                         .clamp(1, 999_999) as u64)
                         << 20
                 });
+        queue.preview_output = prefs.bool("export.preview_output_during_render_queue");
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
@@ -1692,7 +1731,33 @@ pub(crate) fn run_worker(
                     let mut q = queue.lock();
                     q.set_status(job.id, ItemStatus::Rendering { done, total });
                 };
-                match render_job(&mut renderer, &mut evaluator, stage, &job, &mut progress) {
+                // Preview Output During Render Queue Output: the comp's
+                // viewer shows the frames as they render (AE).
+                let comp = job.comp.clone();
+                let show = |time: Time, target: &bae_render::OutputTarget| {
+                    let mut q = queue.lock();
+                    q.preview = Some(RenderPreview {
+                        comp: comp.clone(),
+                        time,
+                        view: target.view().clone(),
+                        size: target.size(),
+                        rect: target.rect(),
+                    });
+                    if let Some(ctx) = &q.repaint {
+                        ctx.request_repaint();
+                    }
+                };
+                let preview = job
+                    .preview_output
+                    .then_some(&show as &bae_render::export::ExportPreview<'_>);
+                match render_job(
+                    &mut renderer,
+                    &mut evaluator,
+                    stage,
+                    &job,
+                    &mut progress,
+                    preview,
+                ) {
                     Ok(status) => status,
                     Err(error) => ItemStatus::Failed(error.to_string()),
                 }
@@ -1726,6 +1791,7 @@ pub(crate) fn run_worker(
     }
     q.running = false;
     q.batch.clear();
+    q.preview = None;
     if let Some(ctx) = &q.repaint {
         ctx.request_repaint();
     }
@@ -3435,6 +3501,48 @@ mod tests {
         assert_eq!(extension_follows_format("/r/a", ExportFormat::Tiff), None);
     }
 
+    /// Preview Output During Render Queue Output: the render hands out
+    /// pictures of the frames as they render (the first at once, then at
+    /// most every `PREVIEW_INTERVAL`), comp-sized, at their times.
+    #[test]
+    fn rendering_hands_out_preview_pictures() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        q.item_mut(id).unwrap().outputs[0].output =
+            dir.path().join("f_####.png").to_string_lossy().into_owned();
+        q.preview_output = true;
+        assert!(q.begin());
+        let job = q
+            .take_next(&|c| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count()))
+            .unwrap();
+        assert!(job.preview_output);
+        let shown = std::sync::Mutex::new(Vec::new());
+        let show = |time: Time, target: &bae_render::OutputTarget| {
+            shown.lock().unwrap().push((time, target.size()));
+        };
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        render_job(
+            &mut renderer,
+            &mut evaluator,
+            &stage,
+            &job,
+            &mut |_, _| {},
+            Some(&show),
+        )
+        .unwrap();
+        let shown = shown.into_inner().unwrap();
+        assert!(!shown.is_empty());
+        assert_eq!(shown[0], (Time::ZERO, [40, 24]));
+        assert!(shown.iter().all(|(t, _)| *t < Time::ONE_SECOND));
+    }
+
     /// Stop keeps the frames rendered before it (AE): the item shows
     /// "Stopped (N/M frames)" and the N files are on disk.
     #[test]
@@ -3469,6 +3577,7 @@ mod tests {
                     cancel.store(true, Ordering::Relaxed);
                 }
             },
+            None,
         )
         .unwrap();
         let ItemStatus::Stopped { done, total, first } = status else {
@@ -3583,8 +3692,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(
                 matches!(status, ItemStatus::Done { files: 1, .. }),
                 "{status:?}"
@@ -3641,8 +3757,15 @@ mod tests {
         let job = queue.take_next(&|_| Some(info.frame_count())).unwrap();
         let mut renderer = Renderer::new(gpu);
         let mut evaluator = AnimEvaluator::new(None);
-        let status =
-            render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+        let status = render_job(
+            &mut renderer,
+            &mut evaluator,
+            &stage,
+            &job,
+            &mut |_, _| {},
+            None,
+        )
+        .unwrap();
         assert!(
             matches!(status, ItemStatus::Done { files: 1, .. }),
             "{status:?}"
@@ -3668,6 +3791,7 @@ mod tests {
                     cancel.store(true, Ordering::Relaxed);
                 }
             },
+            None,
         )
         .unwrap();
         assert!(matches!(status, ItemStatus::Stopped { .. }));
@@ -3906,8 +4030,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(
                 matches!(status, ItemStatus::Done { .. }),
                 "{:?}: {status:?}",
@@ -3957,7 +4088,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
         }
         // The fixture's solid covers the top-left 10×10 of a 40×24 comp; the
         // bottom-right corner is empty.
@@ -4029,8 +4168,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let file = |name: &str| dir.path().join(name);
@@ -4187,8 +4333,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let decode = |name: &str| {
@@ -4373,8 +4526,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
@@ -4478,8 +4638,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let has_sound = |name: &str| {

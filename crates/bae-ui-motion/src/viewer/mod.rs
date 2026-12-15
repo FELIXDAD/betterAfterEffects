@@ -1099,6 +1099,15 @@ impl Panel for CompositionViewer {
                 .filter(|(p, _)| p == &info.path)
                 .map_or_else(|| s.time(&info.path), |(_, t)| *t)
         };
+        // AE: while the render queue renders this comp, the viewer shows each
+        // frame as it renders and its time (the comp's own time stays).
+        let render_preview = crate::render_queue::preview_of(cx.resources, &info.path);
+        if render_preview.is_none()
+            && let Some(g) = self.gpu.as_mut()
+        {
+            g.end_render_preview();
+        }
+        let time = render_preview.as_ref().map_or(time, |p| p.time);
         let ppp = ui.ctx().pixels_per_point();
 
         let full = ui.available_rect_before_wrap();
@@ -1750,6 +1759,10 @@ impl Panel for CompositionViewer {
         let frozen = bae_ui::keylocks::caps_lock(cx.resources);
         let image = if wireframe || frozen {
             None
+        } else if let Some(preview) = &render_preview {
+            self.gpu
+                .as_mut()
+                .and_then(|g| g.show_render_preview(preview))
         } else if direct {
             self.gpu.as_mut().and_then(|g| {
                 g.frame(

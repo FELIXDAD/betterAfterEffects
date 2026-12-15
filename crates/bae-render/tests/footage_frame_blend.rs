@@ -151,6 +151,7 @@ fn stretched_footage_switches_boundaries_and_png_export() {
         },
         settings: &ExportSettings::new(ExportFormat::Png, &path),
         encoders: None,
+        preview: None,
     };
     let out = export_frames(
         &mut renderer,

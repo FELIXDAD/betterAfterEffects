@@ -1951,6 +1951,12 @@ fn cpu_frame(frame: ReadFrame, settings: &bae_media::EncodeSettings) -> bae_medi
 
 // ---- the export loop --------------------------------------------------------------
 
+/// How often [`ExportJob::preview`] gets a picture.
+pub const PREVIEW_INTERVAL: Duration = Duration::from_millis(33);
+
+/// [`ExportJob::preview`]: a frame's time and an 8-bit picture of it.
+pub type ExportPreview<'a> = dyn Fn(Time, &crate::OutputTarget) + Sync + 'a;
+
 /// What to export.
 #[derive(Clone, Copy)]
 pub struct ExportJob<'a> {
@@ -1969,6 +1975,10 @@ pub struct ExportJob<'a> {
     pub settings: &'a ExportSettings,
     /// Encoders (the app's registry); `None`: bae-media's built-in ones.
     pub encoders: Option<&'a Encoders>,
+    /// Preview Output During Render Queue Output (AE): called at most every
+    /// [`PREVIEW_INTERVAL`] with a frame's time and an 8-bit picture of it,
+    /// always the same target, drawn again in place.
+    pub preview: Option<&'a ExportPreview<'a>>,
 }
 
 /// A frame handed to the encoder.
@@ -2232,6 +2242,8 @@ fn export_continuous(
     let samples = Arc::new(bae_anim::ImageSamples::new());
     evaluator.set_image_samples(Some(samples.clone()));
     let result = (|| -> Result<(), RenderError> {
+        let mut preview_target = None;
+        let mut previewed: Option<Instant> = None;
         for (index, (frame, time)) in job.times.iter().enumerate() {
             if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
                 stopped = true;
@@ -2280,6 +2292,18 @@ fn export_continuous(
             let render = t1.elapsed();
             run.stats.eval += eval;
             run.stats.render += render;
+            if let Some(preview) = job.preview
+                && previewed.is_none_or(|t| t.elapsed() >= PREVIEW_INTERVAL)
+            {
+                let target = renderer.output_texture(
+                    &rendered,
+                    OutputAlpha::Premultiplied,
+                    preview_target.take(),
+                );
+                preview(*time, &target);
+                preview_target = Some(target);
+                previewed = Some(Instant::now());
+            }
             for w in evaluator
                 .take_warnings()
                 .into_iter()
