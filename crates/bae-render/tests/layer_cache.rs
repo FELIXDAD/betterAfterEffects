@@ -398,3 +398,33 @@ fn an_expression_reading_the_time_draws_every_frame() {
     }
     assert_eq!(s.renders(), 4);
 }
+
+/// Effect Controls' histogram probe: the counts of the effect's input (the
+/// layer's 24 × 24 red solid), taken once the binning pass is made.
+#[test]
+fn a_probe_reads_the_histogram_of_an_effects_input() {
+    let Some(s) = Setup::new("/comps/probe") else {
+        return;
+    };
+    let mut r = s.renderer(256 << 20, true);
+    let comp = s.comp(vec![s.layer(0, 0.5, "test.tint")]);
+    r.set_histogram_probe(Some(p("/comps/probe/layers/l0/effects/tint")));
+    let start = std::time::Instant::now();
+    let histogram = loop {
+        pixels(&mut r, &comp);
+        s.gpu.poll();
+        if let Some(h) = r.histogram() {
+            break h;
+        }
+        assert!(start.elapsed().as_secs() < 20, "no histogram");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    let n = 24 * 24;
+    assert_eq!(histogram.bins[0][255], n);
+    assert_eq!(histogram.bins[1][0], n);
+    assert_eq!(histogram.bins[2][0], n);
+    assert_eq!(histogram.bins[3][255], n);
+    // Taken: the frame comes from the cache again.
+    assert!(!r.histogram_pending());
+    assert!(pixels(&mut r, &comp).1);
+}
