@@ -2043,8 +2043,8 @@ pub(crate) fn record_output_pass(
         multiview_mask: None,
     });
     match color {
-        // Viewer display colour management (RGBA8 targets only).
-        Some(c) if format == wgpu::TextureFormat::Rgba8Unorm => {
+        // Viewer display colour management (prepared for this format).
+        Some(c) if c.format == format => {
             pass.set_pipeline(&c.pipeline);
             pass.set_bind_group(1, &c.group, &[]);
         }
