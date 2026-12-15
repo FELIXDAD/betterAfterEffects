@@ -485,6 +485,11 @@ pub(crate) fn evaluate_selector(
     if SCOPE.with(|s| s.borrow().is_none()) {
         return None;
     }
+    if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled())
+        && let Some(v) = eval_fast_selector(f, cx, e, index, total, selector_value)
+    {
+        return Some(v);
+    }
     let func = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
@@ -532,6 +537,40 @@ pub(crate) fn evaluate_selector(
             None
         }
     }
+}
+
+/// [`evaluate_selector`] through the fast path: no stack entry, as the JS
+/// path; `random` seeded per text unit.
+fn eval_fast_selector(
+    f: &fast::Fast,
+    cx: &Cx<'_, '_>,
+    e: &ExprProp,
+    index: usize,
+    total: usize,
+    selector_value: [f64; 3],
+) -> Option<[f64; 3]> {
+    let comp = scope_comp(cx.comp)?;
+    let layer = comp.layers.get(cx.layer)?;
+    let env = FastEnv {
+        cx,
+        e,
+        layer,
+        tick: comp.frame_rate.frame_duration().as_seconds() / 1024.0,
+        flat: false,
+        seed: e.seed,
+        selector: Some(((index + 1) as f64, total as f64, selector_value)),
+        rng: fast::hash(e.seed, index as u32),
+    };
+    let c = match f.eval(&env)?.0 {
+        fast::Out::Nums(c) => c,
+        fast::Out::Bool(b) => smallvec::smallvec![f64::from(u8::from(b))],
+        fast::Out::Str(_) => return None,
+    };
+    if c.is_empty() || c.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
+    Some([at(0), at(1), at(2)])
 }
 
 /// `v` clamped to the property's range (Opacity), as after interpolation.
@@ -582,6 +621,10 @@ struct FastEnv<'a, 'b, 'js> {
     /// A 2D layer's Position, Anchor Point or Scale: two components in JS.
     flat: bool,
     seed: u32,
+    /// In an Expression Selector: `textIndex`, `textTotal`, `selectorValue`.
+    selector: Option<(f64, f64, [f64; 3])>,
+    /// What `random` is seeded from.
+    rng: u32,
 }
 
 impl FastEnv<'_, '_, '_> {
@@ -788,6 +831,84 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         self.e.base.curve().is_some()
     }
 
+    fn pre_text(&self, t: f64) -> Option<String> {
+        let ct = Time::from_seconds(self.grid(t));
+        self.note(Some(ct));
+        let cx = Cx {
+            ct,
+            lt: self.layer.timing.layer_time(ct),
+            ..*self.cx
+        };
+        match self.e.base.sample(&cx) {
+            Value::TextDocument(doc) => Some(doc.text),
+            _ => None,
+        }
+    }
+
+    fn text(&self, p: &fast::PropRef, t: f64) -> Option<(String, bool)> {
+        let comp = scope_comp(p.comp)?;
+        comp.layers.get(p.layer)?;
+        let (prim, attr) = (p.prim_str(), p.attr.as_str());
+        match read_prop_settled(self.cx.js, &comp, p.comp, p.layer, prim, attr, t, false)? {
+            (Value::TextDocument(doc), settled) => Some((doc.text, settled)),
+            _ => None,
+        }
+    }
+
+    fn selector(&self) -> Option<(f64, f64, [f64; 3])> {
+        self.selector
+    }
+
+    fn animator(
+        &self,
+        comp: usize,
+        layer: usize,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let (a, index) = find_animator(comp.layers.get(layer)?, which)?;
+        note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: a.path.clone(),
+            name: Arc::from(content_name(a)),
+            index,
+            attrs: a.attrs.iter().map(|(n, _)| n.clone()).collect(),
+            kind: String::new(),
+        })
+    }
+
+    fn selector_of(
+        &self,
+        comp: usize,
+        layer: usize,
+        animator: &PrimPath,
+        which: fast::Which<'_>,
+    ) -> Option<fast::TextItem> {
+        let comp = scope_comp(comp)?;
+        let a = comp
+            .layers
+            .get(layer)?
+            .text_animators
+            .iter()
+            .find(|a| a.path == *animator)?;
+        let (sel, index) = find_named(&a.children, which)?;
+        note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+        Some(fast::TextItem {
+            path: sel.path.clone(),
+            name: Arc::from(content_name(sel)),
+            index,
+            attrs: Vec::new(),
+            kind: sel
+                .static_str("selector_type")
+                .unwrap_or("range")
+                .to_owned(),
+        })
+    }
+
+    fn rng_seed(&self) -> u32 {
+        self.rng
+    }
+
     fn prop(&self, p: &fast::PropRef, t: f64) -> Option<(fast::Nums, bool)> {
         let comp = scope_comp(p.comp)?;
         let layer = comp.layers.get(p.layer)?;
@@ -798,10 +919,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             Value::Bezier(_) | Value::TextDocument(_) | Value::String(_) => None,
             v => {
                 let mut out = nums(&v);
-                if !layer.switches.three_d
-                    && own(prim, layer) == layer.path.as_str()
-                    && matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
-                {
+                if flat(layer, own(prim, layer), attr) {
                     out.truncate(2);
                 }
                 Some((out, settled))
@@ -823,8 +941,42 @@ fn eval_fast(f: &fast::Fast, cx: &Cx<'_, '_>, e: &ExprProp, pre: &Value) -> Opti
             && e.prim == layer.path
             && matches!(&*e.attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE),
         seed: e.seed,
+        selector: None,
+        rng: e.seed,
     };
-    let (comps, steady) = f.eval(&env)?;
+    let (out, steady) = f.eval(&env)?;
+    // A result on text, a string elsewhere: as `to_value` takes them.
+    let comps = match (out, pre) {
+        (fast::Out::Str(s), Value::TextDocument(doc)) => {
+            let mut doc = doc.clone();
+            doc.set_text(&s);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Str(s), Value::String(_)) => {
+            return Some((Value::String(s.to_string()), steady));
+        }
+        (fast::Out::Str(s), Value::Float(_)) => {
+            let x = s.trim().parse::<f64>().ok()?;
+            return Some((Value::Float(x), steady));
+        }
+        (fast::Out::Str(_), _) => return None,
+        (out, Value::TextDocument(doc)) => {
+            let text = match out {
+                fast::Out::Bool(b) => b.to_string(),
+                fast::Out::Nums(n) => n
+                    .iter()
+                    .map(|x| fast::number_to_string(*x))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                fast::Out::Str(s) => s.to_string(),
+            };
+            let mut doc = doc.clone();
+            doc.set_text(&text);
+            return Some((Value::TextDocument(doc), steady));
+        }
+        (fast::Out::Bool(b), _) => smallvec::smallvec![f64::from(u8::from(b))],
+        (fast::Out::Nums(n), _) => n,
+    };
     // Errors (non-finite results) are reported by the JS path.
     if comps.iter().any(|v| !v.is_finite()) {
         return None;
@@ -1830,11 +1982,7 @@ fn text_style<'js>(
 
 fn js_display(v: &rquickjs::Value<'_>) -> String {
     if let Some(n) = v.as_number() {
-        let mut s = format!("{n}");
-        if s.ends_with(".0") {
-            s.truncate(s.len() - 2);
-        }
-        return s;
+        return fast::number_to_string(n);
     }
     if let Some(b) = v.as_bool() {
         return b.to_string();
@@ -2009,13 +2157,24 @@ fn js_components(
     value: &Value,
 ) -> Vec<f64> {
     let mut out = components(value);
-    if !layer.switches.three_d
-        && prim == layer.path.as_str()
-        && matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
-    {
+    if flat(layer, prim, attr) {
         out.truncate(2);
     }
     out
+}
+
+/// A 2D layer's Position, Anchor Point and Scale (its own and its text
+/// animators') have two components in JS.
+fn flat(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) -> bool {
+    !layer.switches.three_d
+        && if prim == layer.path.as_str() {
+            matches!(attr, tr::POSITION | tr::ANCHOR_POINT | tr::SCALE)
+        } else {
+            matches!(
+                attr,
+                "animator:position" | "animator:anchor_point" | "animator:scale"
+            )
+        }
 }
 
 /// Property `attr` of `prim` (empty: the layer) of layer `li` at comp time
@@ -2062,10 +2221,13 @@ fn read_prop_settled(
         lt: layer.timing.layer_time(ct),
         js,
     };
-    let v = if pre {
+    let v = match if pre {
         prop.sample_pre(&cx)
     } else {
         prop.sample(&cx)
+    } {
+        Value::Enum(s) => menu_number(layer, prim, attr, &s).map_or(Value::Enum(s), Value::Float),
+        v => v,
     };
     let settled = match prop {
         crate::eval::Prop::Static(_) => true,
@@ -2080,6 +2242,45 @@ fn read_prop_settled(
 /// nothing changing with time.
 fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
     e.settled.get(comp.epoch)
+}
+
+/// A text selector's menu (Units, Based On, Mode, Shape) as AE numbers it:
+/// 1-based, in the order of the schema's choices.
+fn menu_number(
+    layer: &crate::eval::CompiledLayer,
+    prim: &str,
+    attr: &str,
+    token: &str,
+) -> Option<f64> {
+    let selector = layer
+        .text_animators
+        .iter()
+        .find_map(|a| a.find_prim(prim))?;
+    if selector.prim_type.as_ref() != Some(&bae_model::PrimType::TEXT_SELECTOR) {
+        return None;
+    }
+    let def = bae_model::schema::attr_def(&bae_model::PrimType::TEXT_SELECTOR, attr)?;
+    Some((def.options.iter().position(|o| *o == token)? + 1) as f64)
+}
+
+/// A text layer's animator by name or 1-based index, and its index.
+fn find_animator<'a>(
+    layer: &'a crate::eval::CompiledLayer,
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    find_named(&layer.text_animators, which)
+}
+
+/// An item of `items` by its name or 1-based index, and its index.
+fn find_named<'a>(
+    items: &'a [crate::eval::CompiledPrim],
+    which: fast::Which<'_>,
+) -> Option<(&'a crate::eval::CompiledPrim, usize)> {
+    let index = match which {
+        fast::Which::Index(i) => i.wrapping_sub(1),
+        fast::Which::Name(name) => items.iter().position(|p| content_name(p) == name)?,
+    };
+    Some((items.get(index)?, index + 1))
 }
 
 /// An effect by its name (else its match name) or 1-based index (AE).
@@ -2302,6 +2503,68 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // Text animators and selectors: `text.animator(…)`, `.selector(…)`.
+    h.set(
+        "textAnimator",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((a, index)) = find_animator(&comp.layers[li], which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(a.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", a.path.as_str())?;
+                o.set("name", content_name(a))?;
+                o.set("index", index)?;
+                // The properties added to it (AE: no others).
+                let attrs: Vec<&str> = a.attrs.iter().map(|(n, _)| n.as_str()).collect();
+                o.set("attrs", attrs)?;
+                Ok(Some(o))
+            },
+        )?,
+    )?;
+
+    h.set(
+        "textSelector",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, animator: String, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let Some(a) = comp.layers[li]
+                    .text_animators
+                    .iter()
+                    .find(|a| a.path.as_str() == animator)
+                else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((sel, index)) = find_named(&a.children, which) else {
+                    return Ok(None);
+                };
+                note_read(|| ExprRead::prim(sel.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("path", sel.path.as_str())?;
+                o.set("name", content_name(sel))?;
+                o.set("index", index)?;
+                o.set("type", sel.static_str("selector_type").unwrap_or("range"))?;
+                Ok(Some(o))
             },
         )?,
     )?;

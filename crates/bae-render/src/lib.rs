@@ -53,6 +53,7 @@ mod gpu;
 mod gpu_timer;
 pub mod graph;
 pub mod input;
+pub mod layer_cache;
 pub mod light;
 pub mod mask;
 pub mod model;
@@ -95,6 +96,7 @@ pub use input::{
     RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER,
     VectorFootageRef, project_working_space,
 };
+pub use layer_cache::{LayerCache, LayerCacheStats};
 pub use light::{Light, LightKind, Material};
 pub use module::RenderModule;
 pub use motion::{CompMotionBlur, LayerSample};
@@ -105,8 +107,8 @@ pub use renderer::{
 };
 pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{
-    ContentPlane, EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider,
-    SourceProviders, SourceRequest,
+    BatchTarget, ContentPlane, EncodeContext, FrameBatch, FrameBatches, GpuImage, ImageAlpha,
+    LayerSource, SourceProvider, SourceProviders, SourceRequest,
 };
 
 thread_local! {

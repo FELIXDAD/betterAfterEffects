@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bae_model::loro::VersionVector;
-use bae_sync::{AutoSnapshots, CheckpointId, History, Retention};
+use bae_sync::{
+    AutoSnapshots, CheckpointId, History, Line, MergeChoices, PreparedMerge, Retention,
+};
 
 /// Invocations of the version history. The panel and the menus send them;
 /// the shell runs all but [`SAVE_VERSION`] on the document.
@@ -27,6 +29,34 @@ pub mod ids {
     pub const RETURN: &str = "version.return";
     /// Put the project back to a version, one undoable step: `{id}`.
     pub const RESTORE: &str = "version.restore";
+    /// File ▸ Branches ▸ New Branch…: the dialog asking for a name and a
+    /// note (`{from}`: the version to branch from, else the line as it is).
+    pub const NEW_BRANCH: &str = "branch.new_dialog";
+    /// `{name, note, from?}`: branch off and edit the branch.
+    pub const CREATE_BRANCH: &str = "branch.create";
+    /// Edit another line: `{line}` (a branch ID, `""` the main line).
+    pub const SWITCH: &str = "branch.switch";
+    /// File ▸ Branches ▸ Rename Branch…: the branch being edited.
+    pub const RENAME_BRANCH_DIALOG: &str = "branch.rename_dialog";
+    /// `{id, name, note}`.
+    pub const RENAME_BRANCH: &str = "branch.rename";
+    /// File ▸ Branches ▸ Delete Branch…: asks about the branch being edited.
+    pub const DELETE_BRANCH_DIALOG: &str = "branch.delete_dialog";
+    /// `{id}`.
+    pub const DELETE_BRANCH: &str = "branch.delete";
+    /// File ▸ Branches ▸ Merge…: the merge dialog with its preview.
+    pub const MERGE_DIALOG: &str = "branch.merge_dialog";
+    /// Merge as the dialog's preview shows ([`Versions::merge`]).
+    pub const MERGE: &str = "branch.merge";
+    /// File ▸ Collaborate ▸ Share Project to Hub…: the dialog.
+    pub const SHARE_HUB_DIALOG: &str = "collab.share_hub_dialog";
+    /// File ▸ Collaborate ▸ Join Hub Project…: the dialog.
+    pub const JOIN_HUB_DIALOG: &str = "collab.join_hub_dialog";
+    /// Share the open project to `{address, project}` on a hub (the token is
+    /// in [`crate::HubLogin`]).
+    pub const SHARE_HUB: &str = "collab.share_hub";
+    /// Join `{address, project}` on a hub in a new project.
+    pub const JOIN_HUB: &str = "collab.join_hub";
 }
 
 /// Minutes between automatic snapshots unless Preferences say otherwise.
@@ -40,6 +70,37 @@ pub struct Versions {
     saved: VersionVector,
     /// The version the document shows read-only.
     pub viewing: Option<CheckpointId>,
+    /// The line being edited (the main line or a branch).
+    pub line: Line,
+    /// The merge the merge dialog previews.
+    pub merge: Option<MergePreview>,
+}
+
+/// A merge the dialog asks about and, once the document worked it out on
+/// another thread, what it would do.
+pub struct MergePreview {
+    pub source: Line,
+    pub target: Line,
+    /// Which side each conflict keeps.
+    pub choices: MergeChoices,
+    /// The source's name (labels, the version made before merging).
+    pub source_name: String,
+    pub result: Option<Result<PreparedMerge, String>>,
+}
+
+impl MergePreview {
+    /// Asks for the same merge.
+    pub fn is(&self, source: &Line, target: &Line, choices: &MergeChoices) -> bool {
+        self.source == *source && self.target == *target && self.choices == *choices
+    }
+}
+
+/// A line's name as people see it.
+pub fn line_name(history: &History, line: &Line) -> String {
+    match line.branch() {
+        None => bae_ui::tr("Main Line").to_owned(),
+        Some(b) => history.branch(b).map_or_else(|| b.to_string(), |b| b.name),
+    }
 }
 
 impl Default for Versions {
@@ -52,6 +113,8 @@ impl Default for Versions {
             history,
             auto,
             viewing: None,
+            line: Line::Main,
+            merge: None,
         }
     }
 }
@@ -69,7 +132,22 @@ impl Versions {
             history,
             auto,
             viewing: None,
+            line: Line::Main,
+            merge: None,
         };
+    }
+
+    /// The document edits `line` now: its own automatic snapshots, with
+    /// the same settings.
+    pub fn switch_line(&mut self, line: Line) {
+        let mut auto = AutoSnapshots::new(self.auto.interval);
+        auto.enabled = self.auto.enabled;
+        auto.retention = self.auto.retention.clone();
+        auto.utc_offset_minutes = self.auto.utc_offset_minutes;
+        auto.line = line.clone();
+        self.auto = auto;
+        self.viewing = None;
+        self.line = line;
     }
 
     /// The history changed since it was last read or written.

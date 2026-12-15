@@ -839,3 +839,26 @@ fn double_clicking_a_keyframe_edits_its_value() {
     assert_eq!(h.session().lock().selected_keys, [key]);
     crate::dialogs::shared(&h.resources).lock().open = None;
 }
+
+/// AE 26.2: Alt/Option-click two keyframes and the Info panel shows the
+/// duration between them ("Duration between keyframes:" / 0:00:02:00); the
+/// selection stays.
+#[test]
+fn alt_click_two_keyframes_reports_the_duration_between_them() {
+    let mut h = H::new();
+    h.keys(ROT, &[(1.0, float(0.0)), (3.0, float(90.0))]);
+    let mut tl = h.bars();
+    let (a, b) = (
+        bar_key(&tl, &h.key(ROT, 1.0)),
+        bar_key(&tl, &h.key(ROT, 3.0)),
+    );
+    h.click(&mut tl, a, alt());
+    assert!(h.session().lock().info.note.is_none());
+    h.click(&mut tl, b, alt());
+    let s = h.session();
+    let s = s.lock();
+    assert!(s.selected_keys.is_empty());
+    let (layers, note) = s.info.note.clone().expect("a note");
+    assert_eq!(layers, s.selected_layers);
+    assert_eq!(note, "Duration between keyframes:\n0:00:02:00");
+}

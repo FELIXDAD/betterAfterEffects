@@ -1061,3 +1061,33 @@ fn audio_spectrum_reads_its_audio_layer_and_mask_path() {
         read.report.unsupported
     );
 }
+
+/// `hue_saturation.aep`: AE 26.2 Hue/Saturation instances set by range
+/// (comp "multi": Master hue 10, Reds 90, Yellows 30, Master shown;
+/// "reds_only": Reds hue 90, Reds shown). AE keeps the values in the Channel
+/// Range data; Hue, Saturation and Lightness show the selected range's.
+#[test]
+fn hue_saturation_shows_the_selected_range() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("hue_saturation.aep.gz")),
+        "hue_saturation.aep",
+    )
+    .unwrap();
+    let effect = |comp: &str| {
+        let comp = root(&read, "comps")
+            .iter()
+            .find(|c| name(c) == comp)
+            .unwrap();
+        let layer = &children(comp, "layers")[0];
+        children(layer, "effects")[0].clone()
+    };
+    let hue = |t: &PrimTree| value(t, "param:0004").and_then(Value::as_f64);
+    assert_eq!(hue(&effect("multi")), Some(10.0));
+    let reds = effect("reds_only");
+    assert_eq!(
+        value(&reds, "param:0002").and_then(Value::as_f64),
+        Some(2.0)
+    );
+    assert_eq!(hue(&reds), Some(90.0));
+    assert!(matches!(value(&reds, "param:0003"), Some(Value::Bytes(b)) if b.len() == 180));
+}
