@@ -229,6 +229,19 @@ impl Magnification {
     }
 }
 
+/// How much faster the Hand tool pans with Shift held (AE 26.2: 11 times
+/// the pointer's distance).
+pub(crate) const SHIFT_PAN: f32 = 11.0;
+
+/// The pan for a Hand tool drag of `delta` (Shift: faster, AE).
+pub(crate) fn hand_pan(ui: &Ui, delta: Vec2) -> Vec2 {
+    if ui.input(|i| i.modifiers.shift) {
+        delta * SHIFT_PAN
+    } else {
+        delta
+    }
+}
+
 /// Points of pixel-precise scrolling that make one wheel notch (Windows and
 /// Linux high-resolution wheels report pixels).
 const POINTS_PER_NOTCH: f32 = 50.0;
@@ -1254,7 +1267,7 @@ impl Panel for CompositionViewer {
             && !camera_tool.is_camera()
             && !navigating
         {
-            self.pan += resp.drag_delta();
+            self.pan += hand_pan(ui, resp.drag_delta());
         }
         let (mut view, mut mag) = self.view(area, &info, ppp);
         if fullscreen {
@@ -2237,7 +2250,7 @@ impl Panel for CompositionViewer {
         }
         if self.panning {
             if resp.dragged_by(egui::PointerButton::Primary) {
-                self.pan += resp.drag_delta();
+                self.pan += hand_pan(ui, resp.drag_delta());
             }
             if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
                 self.panning = false;

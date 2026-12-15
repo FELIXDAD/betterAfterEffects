@@ -1835,3 +1835,159 @@ fn compiled_expressions_match_javascript() {
         }
     }
 }
+
+/// A compiled expression reading nothing that changes with time is computed
+/// once and reused at later frames, and computed again after an edit it
+/// reads (a value, a layer renamed so another one takes the name).
+#[test]
+fn time_invariant_expressions_follow_edits() {
+    let mut s = stage(|b| {
+        let a = b.layer(MAIN, "A", "null");
+        b.set(&a, "transform:rotation", 10.0);
+        let other = b.layer(MAIN, "Other", "null");
+        b.set(&other, "transform:rotation", 5.0);
+        let l = b.layer(MAIN, "B", "null");
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            "thisComp.layer('A').transform.rotation * 2",
+        )
+        .expr(
+            &l,
+            "transform:opacity",
+            0.0,
+            "thisComp.layer('A').transform.rotation + time * 10",
+        );
+    });
+    let comp = p(MAIN);
+    let mut ev = bae_anim::Evaluator::new();
+    let b = |ev: &mut bae_anim::Evaluator, s: &Stage, t: f64| {
+        let l = ev.evaluate_comp(s, &comp, secs(t)).unwrap().layers[2].clone();
+        (l.transform.rotation.z, l.transform.opacity)
+    };
+    assert_eq!(b(&mut ev, &s, 0.0), (20.0, 10.0));
+    assert_eq!(b(&mut ev, &s, 1.0), (20.0, 20.0));
+    let author = AuthorId::new("user:test").unwrap();
+    let edit = |s: &mut Stage, path: &str, attr: &str, value: Value| {
+        s.transact(&author, "edit", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: p(path),
+                attr: attr.into(),
+                value: Some(value),
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "transform:rotation",
+        Value::Float(30.0),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 2.0), (60.0, 50.0));
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/A",
+        "name",
+        Value::String("X".into()),
+    );
+    ev.invalidate(&e);
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/Other",
+        "name",
+        Value::String("A".into()),
+    );
+    ev.invalidate(&e);
+    assert_eq!(b(&mut ev, &s, 3.0), (10.0, 35.0));
+}
+
+/// Text compiled: strings, numbers written as JavaScript writes them,
+/// `toFixed` (an exact half rounds away from zero), string methods on UTF-16
+/// indices, another layer's `sourceText`, numbers and booleans on Source
+/// Text; Expression Selectors with `textIndex`, `textTotal`, `selectorValue`
+/// and per-unit random numbers. Everything equals JavaScript.
+#[test]
+fn compiled_text_and_selectors_match_javascript() {
+    let texts: &[&str] = &[
+        "\"Count: \" + Math.round(time * 10)",
+        "(time * 123.4567).toFixed(2) + \" \" + (2.5).toFixed(0) + (1.005).toFixed(2) + (-0.001).toFixed(2) + (0.125).toFixed(2)",
+        "1e21 + \" \" + 1e-7 + \" \" + (0.1 + 0.2) + \" \" + 123456789012 + \" \" + 1 / 3 + \" \" + -1.5e-9",
+        "thisComp.layer('Src').text.sourceText + '!'",
+        "var s = thisComp.layer('Src').text.sourceText; s.substr(1, 3) + s.slice(-2) + s.substring(4, 2) + s.charAt(0) + s.length + s.indexOf('世') + s.toUpperCase()",
+        "value + ' (' + time.toFixed(1) + ')'",
+        "String(true) + (3 > 2) + (5).toString() + String(0.5)",
+        "time > 1 ? 'late' : 'early'",
+        "time * 1000",
+        "time > 1",
+        "var t = thisComp.layer('Src').text.sourceText.value; t.length > 3 && t < 'zzz' ? t.toLowerCase() : ''",
+    ];
+    let selectors: &[&str] = &[
+        "textIndex / textTotal * 100",
+        "random(100)",
+        "selectorValue[0] * 0.5 + textIndex",
+        "(textIndex % 2 == 0) ? 100 : 0",
+        "seedRandom(textIndex, true); random([0, 50], [100, 100])",
+    ];
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("你好世界Abc", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in selectors.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("s{i}"), "text");
+            b.set(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("abcdef", "Arial", 40.0))),
+            );
+            let a = format!("{l}/animators/a1");
+            b.prim(&format!("{l}/animators"), PrimType::FOLDER)
+                .prim(&a, PrimType::TEXT_ANIMATOR)
+                .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]));
+            let ex = format!("{a}/expression_1");
+            b.prim(&ex, PrimType::TEXT_SELECTOR)
+                .set(&ex, "selector_type", Value::Enum("expression".into()))
+                .expr(&ex, "amount", 100.0, src);
+        }
+    });
+    for src in texts.iter().chain(selectors) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for t in [0.0, 0.5, 1.25, 2.0] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert!(fast.errors.is_empty(), "at {t}: {:?}", fast.errors);
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            let text = |l: &bae_anim::EvaluatedLayer| l.text.as_ref().map(|d| d.text.clone());
+            assert_eq!(text(a), text(b), "{} at {t}", a.path);
+            let values = |l: &bae_anim::EvaluatedLayer| {
+                l.text_animators
+                    .iter()
+                    .flat_map(|a| a.children.iter().map(|c| c.get("values").cloned()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(values(a), values(b), "{} at {t}", a.path);
+        }
+    }
+}

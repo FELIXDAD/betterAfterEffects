@@ -41,6 +41,8 @@ pub struct Probed {
     pub failed: Vec<String>,
     notices: Vec<String>,
     sequences_to_verify: Vec<(PathBuf, String, SequenceMode)>,
+    /// Indexes of `files` whose alpha the file does not label.
+    unlabeled: Vec<usize>,
 }
 
 /// AE's name for a sequence item: the frame range in brackets
@@ -96,6 +98,37 @@ pub struct ImportDefaults {
     pub report_missing: bool,
     /// Decode each existing frame in the background to check it is readable.
     pub verify_frames: bool,
+    /// Interpret Unlabeled Alpha As.
+    pub unlabeled_alpha: UnlabeledAlpha,
+}
+
+/// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As: what File ▸ Import
+/// does with a file that does not say whether its alpha is straight or
+/// premultiplied.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum UnlabeledAlpha {
+    /// Ask in AE's dialog, one file at a time.
+    #[default]
+    AskUser,
+    /// Read it off the first frame (straight when the pixels do not tell).
+    Guess,
+    Ignore,
+    Straight,
+    /// Premultiplied, matted with this colour.
+    Premultiplied([f64; 3]),
+}
+
+impl UnlabeledAlpha {
+    fn of(value: &str) -> Self {
+        match value {
+            "guess" => Self::Guess,
+            "ignore_alpha" => Self::Ignore,
+            "straight_unmatted" => Self::Straight,
+            "premultiplied_black" => Self::Premultiplied([0.0; 3]),
+            "premultiplied_white" => Self::Premultiplied([1.0; 3]),
+            _ => Self::AskUser,
+        }
+    }
 }
 
 impl Default for ImportDefaults {
@@ -108,6 +141,7 @@ impl Default for ImportDefaults {
             labels: None,
             report_missing: true,
             verify_frames: false,
+            unlabeled_alpha: UnlabeledAlpha::AskUser,
         }
     }
 }
@@ -120,6 +154,7 @@ impl ImportDefaults {
             ntsc_drop_frame: prefs.str("import.indeterminate_media_ntsc") == "drop_frame",
             report_missing: prefs.bool("import.report_missing_frames"),
             verify_frames: prefs.bool("import.verify_individual_frames"),
+            unlabeled_alpha: UnlabeledAlpha::of(prefs.str("import.interpret_unlabeled_alpha_as")),
             still_duration: crate::prefs::still_duration(prefs),
             labels: Some([
                 crate::prefs::footage_label(prefs, MediaKind::Still),
@@ -315,6 +350,9 @@ fn probe_file(
                     MediaKind::ImageSequence | MediaKind::Movie => video,
                 };
                 attrs.insert("label".into(), bae_model::Value::Int(label));
+            }
+            if info.video.as_ref().is_some_and(|v| v.alpha_unlabeled) {
+                out.unlabeled.push(out.files.len());
             }
             out.files.push(ImportFile {
                 path: info.path.to_string_lossy().into_owned(),
@@ -603,21 +641,68 @@ fn import_into(
                 photoshop_kind,
             ));
     }
+    let library = cx.resources.get::<Arc<bae_media::MediaLibrary>>();
+    let asks = settle_unlabeled(library.map(|l| &**l), defaults.unlabeled_alpha, &mut probed);
+    let mut params = json!({ "folder_label": crate::prefs::current(cx.resources).int("labels.label_default_folder") });
+    if create_comp {
+        params["create_comp"] = json!(true);
+    }
+    if let Some(p) = parent {
+        params["parent"] = json!(p);
+    }
+    if let Some(c) = comp {
+        params["comp"] = json!(c);
+        params["precompose"] = json!(photoshop_kind != bae_model::psd::ImportKind::Footage);
+    }
+    let dialogs = crate::dialogs::shared(cx.resources);
+    for file in asks {
+        let ask = crate::dialogs::unlabeled_alpha::UnlabeledAlpha::new(file, params.clone());
+        dialogs.lock().unlabeled_queue.push_back(ask);
+    }
     if !probed.files.is_empty() {
-        let mut params = json!({ "files": probed.files, "folder_label": crate::prefs::current(cx.resources).int("labels.label_default_folder") });
-        if create_comp {
-            params["create_comp"] = json!(true);
-        }
-        if let Some(p) = parent {
-            params["parent"] = json!(p);
-        }
-        if let Some(c) = comp {
-            params["comp"] = json!(c);
-            params["precompose"] = json!(photoshop_kind != bae_model::psd::ImportKind::Footage);
-        }
+        params["files"] = json!(probed.files);
         cx.invoke_with("item.import", params);
     }
     verify::report(cx, tr("Import File"), probed);
+}
+
+/// Interprets the files with unlabeled alpha as Preferences ▸ Import says;
+/// returns those to ask about (taken out of `probed`), in order.
+fn settle_unlabeled(
+    library: Option<&bae_media::MediaLibrary>,
+    pref: UnlabeledAlpha,
+    probed: &mut Probed,
+) -> Vec<ImportFile> {
+    use crate::dialogs::unlabeled_alpha::{guess_file, interpret};
+    let mut asks = Vec::new();
+    for i in std::mem::take(&mut probed.unlabeled).into_iter().rev() {
+        let (alpha, matte) = match pref {
+            UnlabeledAlpha::AskUser => {
+                asks.push(probed.files.remove(i));
+                continue;
+            }
+            UnlabeledAlpha::Guess => {
+                let guessed = library.and_then(|l| guess_file(l, Path::new(&probed.files[i].path)));
+                match guessed {
+                    Some(bae_media::AlphaMode::Premultiplied) => ("premultiplied", None),
+                    _ => ("straight", None),
+                }
+            }
+            UnlabeledAlpha::Ignore => ("ignore", None),
+            UnlabeledAlpha::Straight => ("straight", None),
+            UnlabeledAlpha::Premultiplied(matte) => ("premultiplied", Some(matte)),
+        };
+        let file = &mut probed.files[i];
+        interpret(file, alpha, false);
+        if let Some([r, g, b]) = matte {
+            file.attrs.insert(
+                "premultiply_color".into(),
+                bae_model::Value::Color([r, g, b, 1.0]),
+            );
+        }
+    }
+    asks.reverse();
+    asks
 }
 
 /// Where File > Import puts the items: the folder selected in the Project
@@ -1061,6 +1146,76 @@ mod tests {
             Some(&bae_model::Value::Int(
                 prefs.int("labels.label_default_still")
             ))
+        );
+    }
+
+    /// An 8×1 RGBA TIFF without `ExtraSamples`: its alpha is unlabeled.
+    fn unlabeled_tiff(path: &Path) {
+        let (w, pixels) = (8_u32, [[255_u8, 0, 0, 128]; 8].concat());
+        let entries: [(u16, u16, u32); 9] = [
+            (256, 4, w),
+            (257, 4, 1),
+            (258, 3, 8),
+            (259, 3, 1),
+            (262, 3, 2),
+            (273, 4, 8 + 2 + 9 * 12 + 4),
+            (277, 3, 4),
+            (278, 4, 1),
+            (279, 4, pixels.len() as u32),
+        ];
+        let mut out = b"II*\0".to_vec();
+        out.extend(8_u32.to_le_bytes());
+        out.extend(9_u16.to_le_bytes());
+        for (tag, kind, value) in entries {
+            out.extend(tag.to_le_bytes());
+            out.extend(kind.to_le_bytes());
+            out.extend(1_u32.to_le_bytes());
+            out.extend(value.to_le_bytes());
+        }
+        out.extend(0_u32.to_le_bytes());
+        out.extend(pixels);
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As (AE 26): Ask User
+    /// keeps the file for the dialog; the others interpret it at once.
+    #[test]
+    fn unlabeled_alpha_follows_the_preference() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("matte.tif");
+        unlabeled_tiff(&path);
+        let probed = || probe(std::slice::from_ref(&path), &ImportDefaults::default());
+        let mut ask = probed();
+        assert_eq!(ask.unlabeled, [0]);
+        let asks = settle_unlabeled(None, UnlabeledAlpha::AskUser, &mut ask);
+        assert_eq!((asks.len(), ask.files.len()), (1, 0));
+        let attr = |p: &Probed, key: &str| p.files[0].attrs.get(key).cloned();
+        let mut white = probed();
+        settle_unlabeled(None, UnlabeledAlpha::Premultiplied([1.0; 3]), &mut white);
+        assert_eq!(
+            attr(&white, "alpha_mode"),
+            Some(bae_model::Value::Enum("premultiplied".into()))
+        );
+        assert_eq!(
+            attr(&white, "premultiply_color"),
+            Some(bae_model::Value::Color([1.0; 4]))
+        );
+        let mut ignore = probed();
+        settle_unlabeled(None, UnlabeledAlpha::Ignore, &mut ignore);
+        assert_eq!(
+            attr(&ignore, "alpha_mode"),
+            Some(bae_model::Value::Enum("ignore".into()))
+        );
+        // Guess: red brighter than its alpha can only be straight.
+        let library = bae_media::MediaLibrary::new(
+            bae_media::MediaFormats::builtin(),
+            Arc::new(bae_media::FrameCache::new(1 << 20)),
+        );
+        let mut guess = probed();
+        settle_unlabeled(Some(&library), UnlabeledAlpha::Guess, &mut guess);
+        assert_eq!(
+            attr(&guess, "alpha_mode"),
+            Some(bae_model::Value::Enum("straight".into()))
         );
     }
 }
