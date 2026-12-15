@@ -400,7 +400,7 @@ pub(crate) fn execute(
             }
             (NodeKind::Composite(c), None) => {
                 let px = node_pixels(node);
-                let target = pool.acquire(device, format, px, node.pixel_scale)?;
+                let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
                 let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
                 let scratch = if scratch_needed {
                     Some(pool.acquire(device, format, px, node.pixel_scale)?)
@@ -429,7 +429,8 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Fill(fill), None) => {
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 ctx.fill(&mut encoder, node, fill.color, &fill.rect, &target)?;
                 target
             }

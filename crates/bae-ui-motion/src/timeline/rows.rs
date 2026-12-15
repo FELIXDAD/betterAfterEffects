@@ -922,11 +922,14 @@ impl TimelinePanel {
                         color::TEXT,
                     );
                 }
-                // Text: "Animate:" (a new animator); an animator: "Add:" (AE).
+                // Text: "Animate:" (a new animator); an animator, a shape
+                // layer's Contents: "Add:" (AE).
                 let animator = id.strip_suffix("#animator");
-                if (id.ends_with("#text") || animator.is_some()) && !query::is_locked(stage, layer)
+                let contents = *id == format!("{layer}#contents");
+                if (id.ends_with("#text") || animator.is_some() || contents)
+                    && !query::is_locked(stage, layer)
                 {
-                    let title = if animator.is_some() {
+                    let title = if animator.is_some() || contents {
                         "Add:"
                     } else {
                         "Animate:"
@@ -956,6 +959,10 @@ impl TimelinePanel {
                     let animator = animator.and_then(|a| PrimPath::new(a).ok());
                     crate::common::popup_menu(&bresp, &mut |ui| match &animator {
                         Some(a) => menus::animator_add_menu(ui, cx, a),
+                        None if contents => {
+                            let o = crate::tools::shared(cx.resources).lock().options.clone();
+                            crate::tools::toolbar::add_menu_items(ui, cx, &o);
+                        }
                         None => {
                             if let Some(n) = menus::catalog_entry("Animation", "Animate Text")
                                 && let crate::catalog::Node::Submenu(sub) = n
