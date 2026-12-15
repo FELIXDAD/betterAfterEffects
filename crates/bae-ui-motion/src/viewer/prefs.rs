@@ -25,6 +25,12 @@ pub(crate) struct ViewerPrefs {
     pub reverse_dolly_drag: bool,
     pub alt_camera_navigation: bool,
     pub camera_point: CameraPoint,
+    /// Previews ▸ Adaptive Resolution: the lowest resolution (1/n) a drag
+    /// may render at.
+    pub adaptive_limit: u32,
+    /// 3D Renderers Can Reduce: Render Quality Only (Advanced 3D comps keep
+    /// their resolution).
+    pub adaptive_3d_quality_only: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +76,11 @@ impl ViewerPrefs {
                 "directional_indicator" => CameraPoint::Directional,
                 _ => CameraPoint::Indicator,
             },
+            adaptive_limit: super::adaptive::limit(
+                p.float("previews.adaptive_resolution_priority"),
+            ),
+            adaptive_3d_quality_only: p.str("previews.adaptive_resolution_3d_renderer")
+                == "render_quality_only",
         }
     }
 
