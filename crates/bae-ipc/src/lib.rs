@@ -54,18 +54,56 @@ pub fn protocol_output() -> io::Result<File> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::io::FromRawHandle;
-        use windows_sys::Win32::System::Console::{
-            GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
-        };
-        // SAFETY: plain Win32 calls; the stdout handle is owned by the File.
-        unsafe {
-            let out = GetStdHandle(STD_OUTPUT_HANDLE);
-            let err = GetStdHandle(STD_ERROR_HANDLE);
-            if out.is_null() || SetStdHandle(STD_OUTPUT_HANDLE, err) == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(File::from_raw_handle(out.cast()))
+        use std::os::windows::io::AsHandle;
+        // Save the pipe before _dup2 closes descriptor 1. The Windows CRT
+        // updates the Win32 handle too; SetStdHandle alone leaves printf
+        // writing into the protocol pipe (Deep Glow 2's OpenGL diagnostics).
+        let pipe = io::stdout().as_handle().try_clone_to_owned()?;
+        // SAFETY: redirect the helper's standard descriptors before loading plug-ins.
+        if unsafe { libc::dup2(2, 1) } != 0 {
+            return Err(io::Error::other("cannot redirect plug-in stdout to stderr"));
         }
+        Ok(File::from(pipe))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn plugin_output_stays_off_the_protocol_pipe() {
+        // Redirect only in the child. The test harness shares stdout across tests.
+        const CHILD: &str = "BAE_IPC_STDOUT_TEST";
+        if std::env::var_os(CHILD).is_some() {
+            let mut pipe = protocol_output().unwrap();
+            // SAFETY: a static C string, then a flush of the CRT output streams.
+            unsafe {
+                assert!(libc::puts(c"CRT diagnostic".as_ptr()) >= 0);
+                assert_eq!(libc::fflush(std::ptr::null_mut()), 0);
+            }
+            writeln!(io::stdout().lock(), "Rust diagnostic").unwrap();
+            write_message(&mut pipe, &"Rendered").unwrap();
+            return;
+        }
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::plugin_output_stays_off_the_protocol_pipe",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let logs = String::from_utf8_lossy(&child.stderr);
+        assert!(child.status.success(), "{logs}");
+        let pipe = String::from_utf8_lossy(&child.stdout);
+        assert!(!pipe.contains("diagnostic"), "{pipe}");
+        assert!(
+            logs.contains("CRT diagnostic") && logs.contains("Rust diagnostic"),
+            "{logs}"
+        );
+        assert!(pipe.contains("\"Rendered\""), "{pipe}");
     }
 }
