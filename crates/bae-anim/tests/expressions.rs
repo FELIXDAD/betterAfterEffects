@@ -1840,10 +1840,10 @@ fn let_and_const_match_javascript() {
         "let x; x = 4; x + 1",
         "let a = value; if (time > 1) { const b = a * 2; a = b; } a",
         "var v = 1; { let w = v + 1; v = w * 2; } v",
+        "function g() { var h = () => arguments[0]; return h(9); } g(4)",
     ];
     // Left to JavaScript, which reports the errors: temporal dead zone, a
-    // const assigned, a lone declaration; per-iteration `let` and arrows'
-    // `this` / `arguments` need closures.
+    // const assigned, a lone declaration; arrays of functions and `this`.
     let javascript: &[&str] = &[
         "let a = b + 1; let b = 2; a",
         "let a = a + 1; a",
@@ -1852,7 +1852,6 @@ fn let_and_const_match_javascript() {
         "if (time > 0) let x = 1; 2",
         "var fs = []; for (let i = 0; i < 3; i++) fs.push(function () { return i; }); fs[0]() + fs[1]() * 10 + fs[2]() * 100",
         "var o = { v: 3, f: function () { return [1].map(x => this.v)[0]; } }; o.f()",
-        "function g() { var h = () => arguments[0]; return h(9); } g(4)",
     ];
     for src in compiled {
         assert!(bae_anim::expression_compiles(src), "compiles: {src}");
@@ -2265,6 +2264,114 @@ fn loops_markers_and_time_functions_match_javascript() {
         };
         let (js, fast) = (run(false), run(true));
         assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
+fn functions_and_closures_match_javascript() {
+    let numbers: &[&str] = &[
+        "function sq(x) { return x * x; } sq(3) + sq(time)",
+        "function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); } fact(6)",
+        "var f = function (a, b) { return a + b; }; f(1, 2) + f(time, 4)",
+        "var g = function me(n) { return n > 0 ? me(n - 1) + 2 : 0; }; g(5)",
+        "const sq = x => x * x; const plus = (a, b) => a + b; plus(sq(2), sq(time))",
+        "const k = () => { let s = 0; for (let i = 0; i < 4; i++) s += i; return s; }; k()",
+        "function counter() { var c = 0; return function () { c++; return c; }; } var a = counter(), b = counter(); a(); a(); b(); a() * 10 + b()",
+        "var f0, f1, f2; for (let i = 0; i < 3; i++) { if (i == 0) f0 = () => i; if (i == 1) f1 = () => i; if (i == 2) f2 = () => i; } f0() + f1() * 10 + f2() * 100",
+        "var f0, f1, f2; for (var i = 0; i < 3; i++) { if (i == 0) f0 = () => i; if (i == 1) f1 = () => i; if (i == 2) f2 = () => i; } f0() + f1() * 10 + f2() * 100",
+        "var g; for (var i = 0; i < 3; i++) { let x = i * 2; if (i == 1) g = () => x; } g()",
+        "function sum() { var s = 0; for (var i = 0; i < arguments.length; i++) s += arguments[i]; return s; } sum(1, 2, 3, time)",
+        "function outer(a) { const inner = () => arguments[0] + arguments.length; return inner(); } outer(5, 6)",
+        "var total = 0; function put(x) { total += x; } put(2); put(time); total",
+        "function setIt() { made = 4; } setIt(); made",
+        "function first(a, b) { return a; } first(3)",
+        "function a(x) { function b(y) { function c(z) { return x + y + z; } return c(3); } return b(2); } a(1)",
+        "function mk(a) { return b => a * b; } mk(3)(time + 1)",
+        "var x = 1; function f() { var x = 2; return x; } f() * 10 + x",
+        "const f = () => later; const later = 4; f()",
+        "function d(n) { return n == 0 ? 0 : 1 + d(n - 1); } d(5)",
+        "function early(n) { for (var i = 0; i < 10; i++) { if (i == n) return i * 100; } return -1; } early(3) + early(20)",
+        "function pick(n) { switch (n) { case 1: return 10; default: return 20; } } pick(1) + pick(2)",
+        "var r = wiggle(1, 5); function w() { return wiggle(2, 3); } w() - r",
+        "function lin(t) { return linear(t, 0, 2, 0, 100); } lin(time) + thisComp.layer('Src').index",
+    ];
+    let texts: &[&str] = &[
+        "function pad(n) { return n < 10 ? '0' + n : '' + n; } pad(Math.floor(time * 10)) + ':' + pad(12)",
+        "const up = s => s.toUpperCase(); up('abc') + up(thisComp.layer('Src').text.sourceText.value)",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "function f(a) { a = 2; return arguments[0]; } f(1)",
+        "if (true) { function f() { return 1; } } 1",
+        "function f() { return this; } f()",
+        "arguments.length",
+        "const g = () => arguments[0]; g(1)",
+        "function index(a) { return a; } index(1)",
+        "return 1",
+        "var h = function me() { me = 1; return 2; }; h()",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+        // Errors: the same in both (the compiled path leaves them to JS).
+        for (i, src) in [
+            "const f = () => later; f(); const later = 4",
+            "function d(n) { return 1 + d(n + 1); } d(0)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let l = b.layer(MAIN, &format!("e{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert_eq!(js.errors.len(), 2, "at {t}: {:?}", js.errors);
         assert_eq!(js.errors, fast.errors, "at {t}");
         for (a, b) in js.layers.iter().zip(&fast.layers) {
             assert_eq!(
