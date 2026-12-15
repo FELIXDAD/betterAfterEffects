@@ -176,7 +176,7 @@
 
 | 控件 ID | 类型 | 中文标签 | 英文标签 | 默认值 | 选项 / 范围 / 联动与平台说明 | `preferences.json` 键 |
 |---|---|---|---|---|---|---|
-| `adaptive_resolution_priority` | `slider` | 优先考虑： | Prioritize: | `11` | 范围 `0..18`；AE 26 离散滑块，默认值 11 对应最低 1/6 分辨率与 3D 渲染质量上限 7 | `[Realtime Update Preference Section] Minimum Adaptive Resolution Limit` |
+| `adaptive_resolution_priority` | `slider` | 优先考虑： | Prioritize: | `10` | 范围 `0..15`；AE 26 实测（2026-12-15，macOS）：16 档离散滑块。首选项文件存最低分辨率的分母 n（1…16，默认 6 即 1/6），交互性一端 1/16，质量一端 1/1，超出的值夹到两端；滑块位置 = 16 − n | `[Realtime Update Preference Section] Minimum Adaptive Resolution Limit` |
 | `adaptive_resolution_3d_renderer` | `dropdown` | 3D 渲染器可降低： | 3D Renderers Can Reduce: | 分辨率和质量 (`Resolution & Quality`) | 分辨率和质量 (Resolution & Quality) / 仅渲染质量 (Render Quality Only) | `[Realtime Update Preference Section] Adaptive Resolution Renderer Behavior` |
 
 #### 查看器质量 / Viewer Quality
