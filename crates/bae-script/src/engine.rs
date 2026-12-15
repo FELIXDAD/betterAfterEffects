@@ -435,15 +435,42 @@ pub(crate) fn session(
         let generation = std::rc::Rc::new(Cell::new(0_u64));
         let setup = || -> rquickjs::Result<&'static HostCode> {
             host_bridge(&ctx, requests.clone(), generation.clone())?;
+            // A session (a CEP page's `evalScript`) has no ScriptUI windows,
+            // but the system's file and folder dialogs open, as in AE: the
+            // thread waiting for the session shows them (`desktopDialog`).
+            let dialogs = requests.clone();
             ctx.globals().set(
                 "__uiWait",
                 Function::new(
                     ctx.clone(),
-                    |ctx: Ctx<'_>, _tree: String| -> rquickjs::Result<String> {
-                        throw(
-                            &ctx,
-                            "ScriptUI windows are not available in this script session",
-                        )
+                    move |ctx: Ctx<'_>, tree: String| -> rquickjs::Result<String> {
+                        let tree: Json = serde_json::from_str(&tree).map_err(|e| {
+                            rquickjs::Exception::throw_message(&ctx, &e.to_string())
+                        })?;
+                        if tree["type"] != "application" {
+                            return throw(
+                                &ctx,
+                                "ScriptUI windows are not available in this script session",
+                            );
+                        }
+                        let (reply, receive) = std::sync::mpsc::sync_channel(0);
+                        let args = serde_json::json!({ "op": tree["op"], "args": tree["args"] });
+                        if dialogs
+                            .send(crate::interactive::Request::Host(
+                                "desktopDialog".into(),
+                                args,
+                                reply,
+                            ))
+                            .is_err()
+                        {
+                            return throw(&ctx, "script closed");
+                        }
+                        let answer = match receive.recv() {
+                            Ok((Ok(value), _)) => serde_json::json!({ "value": value }),
+                            Ok((Err(error), _)) => serde_json::json!({ "error": error }),
+                            Err(_) => return throw(&ctx, "script closed"),
+                        };
+                        Ok(answer.to_string())
                     },
                 )?,
             )?;

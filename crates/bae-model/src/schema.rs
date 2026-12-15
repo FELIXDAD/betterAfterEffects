@@ -1031,6 +1031,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 &["add", "subtract", "intersect", "min", "max", "difference"],
             ),
             float("amount", 100.0),
+            // Expression Selector: the Amount its expression drives, per axis
+            // (AE's three values; `amount` holds it in older projects).
+            vec3("expression_amount", [100.0, 100.0, 100.0]),
             choice(
                 "shape",
                 "square",

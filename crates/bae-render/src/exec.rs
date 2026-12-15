@@ -485,6 +485,7 @@ pub(crate) fn execute(
                     params.tracks = &samples.tracks;
                     params.mask_paths = &samples.paths;
                     params.history = &samples.history;
+                    params.history_worlds = &samples.history_worlds;
                     params.ahead = &samples.ahead;
                 }
                 let mut alloc = PoolAllocator { pool, device };

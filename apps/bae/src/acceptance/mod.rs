@@ -245,6 +245,9 @@ impl Gui {
         app.insert_resource(prefs.clone());
         if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
             desktop.use_preferences(&prefs);
+            if let Some(picker) = app.resource::<bae_ui::files::SharedFilePicker>() {
+                desktop.use_file_picker(picker);
+            }
         }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());

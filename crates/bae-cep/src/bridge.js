@@ -62,11 +62,11 @@
         scaleHandler(factor);
       }
     },
-    flyout: function (type, data) {
+    hostEvent: function (type, appId, data) {
       deliver({
         type: type,
         scope: "APPLICATION",
-        appId: "AEFT",
+        appId: appId,
         extensionId: BAE.extensionId,
         data: data,
       });

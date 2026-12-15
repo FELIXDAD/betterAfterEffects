@@ -152,6 +152,9 @@ pub enum Edge {
     Transparent,
     /// Repeat Edge Pixels: clamp to the input rect (output stays inside it).
     Repeat,
+    /// Fast Box Blur's Repeat Edge Pixels: the average of the samples inside
+    /// the input rect only (AE 26.2; output stays inside it). Box plans only.
+    Inside,
 }
 
 fn kernel(
@@ -211,6 +214,8 @@ struct Step {
     factor: [i32; 2],
     axis: u32,
     clamp: bool,
+    /// [`Edge::Inside`] (box passes).
+    inside: bool,
     radius: i32,
     sigma: f32,
     frac: f32,
@@ -241,6 +246,7 @@ impl Step {
             factor: [1, 1],
             axis: 0,
             clamp: false,
+            inside: false,
             radius: 0,
             sigma: 1.0,
             frac: 0.0,
@@ -515,7 +521,7 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
-    let clamp = edge == Edge::Repeat;
+    let clamp = edge != Edge::Transparent;
     let mut axes = Vec::new();
     for _ in 0..iterations.max(1) {
         for (a, &ra) in r.iter().enumerate() {
@@ -583,7 +589,8 @@ pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: 
             s
         };
         s.axis = a;
-        s.clamp = clamp;
+        s.clamp = edge == Edge::Repeat;
+        s.inside = edge == Edge::Inside;
         steps.push(s);
         src = images.len();
         src_rect = regions[k];
@@ -704,7 +711,7 @@ impl Plan {
                 .i32s(48, &s.base)
                 .i32s(56, &s.factor)
                 .u32(64, s.axis)
-                .u32(68, u32::from(s.clamp))
+                .u32(68, if s.inside { 2 } else { u32::from(s.clamp) })
                 .i32(72, s.radius)
                 .f32(76, s.sigma.max(1e-6))
                 .f32(80, s.frac)
