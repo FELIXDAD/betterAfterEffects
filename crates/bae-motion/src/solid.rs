@@ -49,7 +49,10 @@ pub fn solid_info(stage: &bae_model::Stage, item: &PrimPath) -> Option<SolidInfo
 
 /// The solid item a layer uses (solid and adjustment layers), if any.
 pub fn layer_solid(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimPath> {
-    if !query::is_layer(stage, layer) {
+    // A null's own solid (AE makes one per null) is not a Solid layer's:
+    // no Solid Settings for it (AE greys Layer Settings).
+    if !query::is_layer(stage, layer) || query::layer_kind(stage, layer).as_deref() == Some("null")
+    {
         return None;
     }
     let view = stage.prim(layer)?;

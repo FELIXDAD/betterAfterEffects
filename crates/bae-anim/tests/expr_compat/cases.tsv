@@ -630,3 +630,9 @@ random.default.seed	0.5	(function(){ var u=random();seedRandom(0,false); return 
 random.timeless.zero	0	(function(){ seedRandom(0,true);var u=random();seedRandom(0,false); return random()-u; })()
 gaussRandom.separate	0.5	(function(){ seedRandom(1,true);var u=random();seedRandom(1,true);gaussRandom(); return random()-u; })()
 gaussRandom.range	0.5	(function(){ seedRandom(1,true);var g=gaussRandom();seedRandom(1,true); return gaussRandom(10,20)-(20-10*g); })()
+null.source.size	0.5	[thisComp.layer("Parent").source.width, thisComp.layer("Parent").source.height]
+null.source.duration	0.5	thisComp.layer("Parent").source.duration
+null.source.string	0.5	String(thisComp.layer("Parent").source)
+space.toCompVec.3d.any	0.5	thisComp.layer("Light 1").toCompVec([0.3,-0.7,0.5])
+space.fromCompVec.3d.y	0.5	thisComp.layer("Light 1").fromCompVec([0,1,0])
+space.fromCompVec.3d.any	0.5	thisComp.layer("Light 1").fromCompVec([0.4,0.2,-0.6])

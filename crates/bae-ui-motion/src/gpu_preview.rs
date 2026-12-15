@@ -367,6 +367,10 @@ pub(crate) struct GpuPreview {
     /// A frame of the background renderer or its cache the viewer shows
     /// instead (the Info panel and snapshots read it).
     cached: Option<(wgpu::Texture, IRect, Hold)>,
+    /// The render queue's picture of the frame it renders (Preview Output
+    /// During Render Queue Output): its viewport and the texture published
+    /// there.
+    render_preview: Option<(ViewportTextureId, wgpu::Texture)>,
     /// The newest frame was incomplete (something still warming up): the
     /// viewer keeps showing the last complete frame with a "Preparing…" hint
     /// until it is redrawn complete.
@@ -462,6 +466,7 @@ impl GpuPreview {
             snapshots: Default::default(),
             target_shown: false,
             cached: None,
+            render_preview: None,
             preparing: false,
             live,
             live_scene: None,
@@ -861,6 +866,46 @@ impl GpuPreview {
             self.pending_pixel.is_some(),
             self.playback.debug_state(),
         )
+    }
+
+    /// Shows the render queue's picture of the frame it renders now.
+    pub(crate) fn show_render_preview(
+        &mut self,
+        preview: &crate::render_queue::RenderPreview,
+    ) -> Option<PreviewImage> {
+        let texture = preview.view.texture();
+        let id = match &self.render_preview {
+            Some((id, published)) if published == texture => *id,
+            other => {
+                let id = other.as_ref().map_or_else(
+                    || self.registry.create("render queue preview"),
+                    |(id, _)| *id,
+                );
+                self.registry
+                    .publish_view(
+                        id,
+                        preview.view.clone(),
+                        preview.size,
+                        texture.format(),
+                        wgpu::FilterMode::Linear,
+                    )
+                    .ok()?;
+                self.render_preview = Some((id, texture.clone()));
+                id
+            }
+        };
+        Some(PreviewImage {
+            viewport: id,
+            handle: self.registry.display_handle(id)?,
+            rect: preview.rect,
+        })
+    }
+
+    /// The render queue stopped rendering this comp: its picture goes.
+    pub(crate) fn end_render_preview(&mut self) {
+        if let Some((id, _)) = self.render_preview.take() {
+            self.registry.remove(id);
+        }
     }
 
     pub(crate) fn show_cached(&mut self, frame: crate::playback::ShownFrame) {
