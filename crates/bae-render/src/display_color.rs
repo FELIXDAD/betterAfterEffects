@@ -30,17 +30,23 @@ pub(crate) struct Compiled {
     pipeline: wgpu::RenderPipeline,
 }
 
-/// The display pipelines of a device, by transform structure (`None`: being
-/// compiled).
+/// A transform structure ([`ColorTransform::structure_key`]) and the target
+/// format its pipeline draws into.
+type PipelineKey = (u64, wgpu::TextureFormat);
+
+/// The display pipelines of a device, by transform structure and target
+/// format (`None`: being compiled).
 #[derive(Default)]
 pub(crate) struct DisplayColorPipelines {
-    compiled: Mutex<FxHashMap<u64, Option<Arc<Compiled>>>>,
+    compiled: Mutex<FxHashMap<PipelineKey, Option<Arc<Compiled>>>>,
 }
 
-/// A transform ready to draw with: its pipeline and bound values.
+/// A transform ready to draw with: its pipeline (for `format` targets) and
+/// bound values.
 pub(crate) struct DisplayColor {
     pub(crate) pipeline: wgpu::RenderPipeline,
     pub(crate) group: wgpu::BindGroup,
+    pub(crate) format: wgpu::TextureFormat,
 }
 
 fn source(snippet: &GpuSnippet) -> String {
@@ -65,6 +71,7 @@ fn compile(
     device: &wgpu::Device,
     output_layout: &wgpu::BindGroupLayout,
     snippet: &GpuSnippet,
+    format: wgpu::TextureFormat,
 ) -> Compiled {
     let mut entries = vec![wgpu::BindGroupLayoutEntry {
         binding: 0,
@@ -90,12 +97,7 @@ fn compile(
         bind_group_layouts: &[Some(output_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let pipeline = crate::gpu::output_pipeline(
-        device,
-        &module,
-        &pipeline_layout,
-        wgpu::TextureFormat::Rgba8Unorm,
-    );
+    let pipeline = crate::gpu::output_pipeline(device, &module, &pipeline_layout, format);
     Compiled { layout, pipeline }
 }
 
@@ -107,24 +109,28 @@ impl DisplayColorPipelines {
         output_layout: &wgpu::BindGroupLayout,
         transform: &ColorTransform,
     ) {
-        let key = transform.structure_key();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let key = (transform.structure_key(), format);
         if self.compiled.lock().contains_key(&key) {
             return;
         }
-        let compiled = Arc::new(compile(device, output_layout, &transform.to_wgsl(PREFIX)));
+        let snippet = transform.to_wgsl(PREFIX);
+        let compiled = Arc::new(compile(device, output_layout, &snippet, format));
         self.compiled.lock().insert(key, Some(compiled));
     }
 
-    /// `transform` ready to draw with, or `None` while its pipeline compiles
-    /// on a background thread (the viewers redraw when it is ready).
+    /// `transform` ready to draw into `format` targets with, or `None` while
+    /// its pipeline compiles on a background thread (the viewers redraw when
+    /// it is ready).
     pub(crate) fn prepare(
         self: &Arc<Self>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         output_layout: &wgpu::BindGroupLayout,
         transform: &ColorTransform,
+        format: wgpu::TextureFormat,
     ) -> Option<DisplayColor> {
-        let key = transform.structure_key();
+        let key = (transform.structure_key(), format);
         let snippet = transform.to_wgsl(PREFIX);
         let compiled = {
             let mut all = self.compiled.lock();
@@ -142,7 +148,7 @@ impl DisplayColorPipelines {
                     let spawned = std::thread::Builder::new()
                         .name("bae-display-color".into())
                         .spawn(move || {
-                            let compiled = Arc::new(compile(&device, &layout, &snippet));
+                            let compiled = Arc::new(compile(&device, &layout, &snippet, format));
                             me.compiled.lock().insert(key, Some(compiled));
                             bae_gpu::warm_up::request_redraw();
                         });
@@ -177,6 +183,7 @@ impl DisplayColorPipelines {
         Some(DisplayColor {
             pipeline: compiled.pipeline.clone(),
             group,
+            format,
         })
     }
 }
