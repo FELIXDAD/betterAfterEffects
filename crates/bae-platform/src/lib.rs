@@ -45,6 +45,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum Launch {
     Open(std::path::PathBuf),
     Reveal(std::path::PathBuf),
+    /// The system's alert sound ([`alert_sound`]).
+    Sound,
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
@@ -137,6 +139,31 @@ pub fn reveal(path: &std::path::Path) {
         .spawn();
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
+    }
+}
+
+/// Plays the system's alert sound (Export ▸ Play Sound When Render
+/// Finishes).
+pub fn alert_sound() {
+    if recorded(Launch::Sound) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "AppKit", kind = "framework")]
+        unsafe extern "C" {
+            fn NSBeep();
+        }
+        // SAFETY: AppKit's NSBeep takes no arguments and may be called from
+        // any thread.
+        unsafe { NSBeep() };
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+        // SAFETY: MessageBeep only queues the sound.
+        unsafe { MessageBeep(MB_OK) };
     }
 }
 

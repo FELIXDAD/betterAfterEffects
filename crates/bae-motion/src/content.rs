@@ -113,6 +113,10 @@ pub struct DuplicateContent;
 #[derive(Deserialize, JsonSchema)]
 pub struct DuplicateContentParams {
     pub prims: Vec<PrimPath>,
+    /// Value edits for the copies, given on the originals (AE: Alt-dragging
+    /// shape groups' boxes leaves them and transforms their copies).
+    #[serde(default)]
+    pub edits: Vec<crate::keys::ValueEdit>,
 }
 
 impl Command for DuplicateContent {
@@ -137,7 +141,20 @@ impl Command for DuplicateContent {
             let index = slot(tx.stage(), &parent, Some(path));
             let display = query::display_name_of(tx.stage(), path);
             let tree = composed_tree(tx.stage(), path);
-            prims.push(insert(tx, &parent, tree, &display, index)?);
+            let copy = insert(tx, &parent, tree, &display, index)?;
+            for e in p.edits.iter().filter(|e| &e.path == path) {
+                crate::keys::SetAt.run(
+                    tx,
+                    crate::keys::SetAtParams {
+                        auto_key: false,
+                        path: copy.clone(),
+                        attr: e.attr.clone(),
+                        time: e.time,
+                        value: e.value.clone(),
+                    },
+                )?;
+            }
+            prims.push(copy);
         }
         Ok(ContentOutput { prims })
     }

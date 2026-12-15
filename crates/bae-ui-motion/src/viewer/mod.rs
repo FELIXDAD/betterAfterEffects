@@ -53,6 +53,7 @@ pub(crate) mod start;
 mod target_drag;
 #[cfg(test)]
 mod tests;
+mod text_convert;
 pub(crate) mod transform;
 mod type_tool;
 pub(crate) mod view3d;
@@ -1612,12 +1613,19 @@ impl Panel for CompositionViewer {
             Some(Nudge::Layers(d, _)) => Some(d),
             _ => None,
         };
-        apply_overrides(&mut comp, self.select.drag.as_ref().or(nudged));
-        // A shape group being dragged.
-        if let Some(d) = &self.select.group_drag
-            && let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer)
-        {
-            d.preview(l);
+        apply_overrides(
+            &mut comp,
+            self.select
+                .drag
+                .as_ref()
+                .or(nudged)
+                .or(self.type_tool.move_drag()),
+        );
+        // Shape groups being dragged.
+        for d in &self.select.group_drags {
+            if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
+                d.preview(l, self.select.group_copy);
+            }
         }
         // A mask or shape path being edited shows in the picture, not only as
         // its outline (#593).
@@ -1988,9 +1996,9 @@ impl Panel for CompositionViewer {
             // A selected shape group shows its own box and anchor instead.
             let group_shown = self
                 .select
-                .group
-                .as_ref()
-                .is_some_and(|g| g.as_str().starts_with(&format!("{}/", l.path)));
+                .groups
+                .iter()
+                .any(|g| g.as_str().starts_with(&format!("{}/", l.path)));
             // AE 26: no box line, eight solid 8 pt handles with a 1 pt
             // shadow to the lower right; none while points are edited.
             if let Some(q) = render::bounds_quad(l, &view, &outer)
@@ -2219,7 +2227,7 @@ impl Panel for CompositionViewer {
             effective,
             &painter,
         );
-        type_tool::frame(
+        let type_cursor = type_tool::frame(
             &mut self.type_tool,
             ui,
             &resp,
@@ -2368,7 +2376,7 @@ impl Panel for CompositionViewer {
                 dragging: self.panning,
             };
             let shown = pen.as_ref().map_or(effective, |p| p.tool);
-            match select_cursor {
+            match select_cursor.or(type_cursor) {
                 Some(icon) => ui.ctx().set_cursor_icon(icon),
                 None => cursor::show(ui, &painter, pos, cursor::for_tool(shown, hover)),
             }

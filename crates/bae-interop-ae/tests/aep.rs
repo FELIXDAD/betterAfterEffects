@@ -1001,3 +1001,63 @@ fn mesh_warp_distortion_reads_as_a_displacement_grid() {
     );
     assert_eq!(node(31, 31), [0.0, 0.0]);
 }
+
+/// `footage_tracks.aep`: AE 26.2 imported a movie with sound (`av.mp4`), a
+/// still, a WAV and a silent movie (`v.mp4`). Each asset says which tracks it
+/// has, so the sound plays and drives Audio Spectrum / Waveform.
+#[test]
+fn footage_says_whether_it_has_sound_and_pictures() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("footage_tracks.aep.gz")),
+        "footage_tracks.aep",
+    )
+    .unwrap();
+    let assets = root(&read, "assets");
+    let tracks = |n: &str| {
+        let a = assets.iter().find(|a| name(a) == n).unwrap();
+        let flag = |attr| value(a, attr).and_then(Value::as_bool);
+        (flag("has_video"), flag("has_audio"))
+    };
+    assert_eq!(tracks("av.mp4"), (Some(true), Some(true)));
+    assert_eq!(tracks("chart.png"), (Some(true), Some(false)));
+    assert_eq!(tracks("tones.wav"), (Some(false), Some(true)));
+    assert_eq!(tracks("v.mp4"), (Some(true), Some(false)));
+}
+
+/// `audio_spectrum.aep`: AE 26.2 comps with a WAV and a solid whose Audio
+/// Spectrum runs along the solid's mask (Path: Mask 1).
+#[test]
+fn audio_spectrum_reads_its_audio_layer_and_mask_path() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("audio_spectrum.aep.gz")),
+        "audio_spectrum.aep",
+    )
+    .unwrap();
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "path_open")
+        .unwrap();
+    let layers = children(comp, "layers");
+    let audio = layers.iter().find(|l| name(l) == "mix.wav").unwrap();
+    assert_eq!(value(audio, "kind"), Some(&Value::Enum("audio".into())));
+    let solid = layers.iter().find(|l| name(l) == "bg").unwrap();
+    let mask = &children(solid, "masks")[0];
+    let effect = &children(solid, "effects")[0];
+    match value(effect, "param:0004") {
+        Some(Value::PrimRef(p)) => {
+            assert!(
+                p.as_str().ends_with(&format!("/masks/{}", mask.name)),
+                "{p}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !read.report.unsupported.iter().any(|u| u
+            .match_name
+            .as_deref()
+            .is_some_and(|w| w.contains("AudSpect"))),
+        "{:?}",
+        read.report.unsupported
+    );
+}
