@@ -7,6 +7,7 @@
 //! the session, as AE does.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
@@ -49,6 +50,50 @@ struct State {
     runner: Option<Runner>,
     crashes: Vec<Instant>,
     disabled: bool,
+    /// The runner's plug-in asked for idle time (AEGP idle hooks).
+    idle: bool,
+    /// The active comp and project stamp its idle hooks last saw.
+    idled: Option<(Option<u32>, u64)>,
+}
+
+/// The plug-ins of the registered effects (for idle time).
+static PLUGINS: Mutex<Vec<std::sync::Weak<Plugin>>> = Mutex::new(Vec::new());
+
+/// Idle time for registered plug-ins (AEGP idle hooks): those whose runner
+/// asked for it get it when the active comp or the project changed since
+/// they last had it. A plug-in busy rendering gets it on a later call, so
+/// this never waits for a render. `script` runs the scripts their hooks ask
+/// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
+/// result as text or the error, and the project's stamp after it.
+pub fn idle(
+    active_comp: Option<&PrimPath>,
+    stamp: u64,
+    script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
+) {
+    let comp = active_comp.map(layer_id);
+    let plugins: Vec<Arc<Plugin>> = PLUGINS
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .collect();
+    for plugin in plugins {
+        let Some(mut state) = plugin.state.try_lock() else {
+            continue;
+        };
+        if !state.idle || state.idled == Some((comp, stamp)) {
+            continue;
+        }
+        let Some(runner) = state.runner.as_mut().filter(|r| r.alive()) else {
+            continue;
+        };
+        match runner.idle(comp, stamp, &mut |source| script(&plugin.name, source)) {
+            Ok(after) => state.idled = Some((comp, after)),
+            Err(e) => {
+                tracing::warn!("{}: idle time: {e}", plugin.name);
+                state.idled = Some((comp, stamp));
+            }
+        }
+    }
 }
 
 /// Frames of an MFR-safe plug-in rendered ahead of their time (export, RAM
@@ -117,6 +162,13 @@ impl Plugin {
         }
     }
 
+    /// Gives `plugin` idle time when its runner asks for it ([`idle`]).
+    pub fn track(plugin: &Arc<Plugin>) {
+        let mut plugins = PLUGINS.lock();
+        plugins.retain(|p| p.strong_count() > 0);
+        plugins.push(Arc::downgrade(plugin));
+    }
+
     fn notice(&self, kind: NoticeKind, detail: String) {
         self.notices.post(Notice {
             kind,
@@ -137,10 +189,13 @@ impl Plugin {
         }
         if state.runner.as_ref().is_none_or(|r| !r.alive()) {
             let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
-            if let Err(e) = runner.load(&self.path, self.effect) {
-                state.disabled = true;
-                self.notice(NoticeKind::LoadFailed, e.to_string());
-                return Err(e.to_string());
+            match runner.load(&self.path, self.effect) {
+                Ok(info) => (state.idle, state.idled) = (info.idle, None),
+                Err(e) => {
+                    state.disabled = true;
+                    self.notice(NoticeKind::LoadFailed, e.to_string());
+                    return Err(e.to_string());
+                }
             }
             state.runner = Some(runner);
         }

@@ -306,7 +306,14 @@ pub struct EffectInfo {
     pub caps: EffectCaps,
     /// Its parameters (the input layer left out).
     pub params: Vec<ParamDescriptor>,
+    /// The plug-in asked for idle time (AEGP_RegisterIdleHook).
+    #[serde(default)]
+    pub idle: bool,
 }
+
+/// What a script a plug-in ran gave: its result as text or its error, and
+/// the project's timestamp after it.
+pub type ScriptOutcome = (Result<String, String>, u64);
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -357,6 +364,23 @@ pub enum Request {
         #[serde(default)]
         comp: Vec<CompLayer>,
     },
+    /// Idle time: the plug-in's idle hooks run, with what AE would say is
+    /// the active item and the project's timestamp.
+    Idle {
+        /// The active comp's id, if a comp is active.
+        active_comp: Option<u32>,
+        /// Changes whenever the project changes.
+        stamp: u64,
+    },
+    /// What the script a plug-in asked to run (a [`Reply::Script`]) gave: its
+    /// result as text, or its error.
+    ScriptDone {
+        /// The result, or the error.
+        result: Result<String, String>,
+        /// The project's timestamp after it (it changes when the script
+        /// changed the project).
+        stamp: u64,
+    },
     /// An instance is no longer used.
     Forget {
         /// Which.
@@ -379,6 +403,12 @@ pub enum Reply {
     Done,
     /// The plug-in or the runner failed.
     Failed(String),
+    /// While a command runs: run this ExtendScript (AEGP_ExecuteScript) and
+    /// answer [`Request::ScriptDone`].
+    Script {
+        /// The script.
+        source: String,
+    },
 }
 
 /// Why a call did not complete.
@@ -493,6 +523,11 @@ impl Runner {
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
+        self.receive(timeout)
+    }
+
+    /// The runner's next message.
+    fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
         let reply = match self.replies.recv_timeout(timeout) {
             Ok(Ok(bytes)) => serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
@@ -633,6 +668,33 @@ impl Runner {
                 Ok(&self.shm.as_ref().unwrap().map[len..len + out_len])
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Idle time for the plug-in's idle hooks; `script` runs the scripts
+    /// they ask for, giving the result as text or the error, and the
+    /// project's timestamp after it. The timestamp after the hooks.
+    pub fn idle(
+        &mut self,
+        active_comp: Option<u32>,
+        stamp: u64,
+        script: &mut dyn FnMut(&str) -> ScriptOutcome,
+    ) -> Result<u64, RunnerError> {
+        let mut stamp = stamp;
+        let mut reply = self.exchange(&Request::Idle { active_comp, stamp }, RENDER_TIMEOUT)?;
+        loop {
+            match reply {
+                Reply::Done => return Ok(stamp),
+                Reply::Script { source } => {
+                    let result;
+                    (result, stamp) = script(&source);
+                    reply =
+                        self.exchange(&Request::ScriptDone { result, stamp }, RENDER_TIMEOUT)?;
+                }
+                other => {
+                    return Err(RunnerError::Failed(format!("unexpected reply {other:?}")));
+                }
+            }
         }
     }
 
