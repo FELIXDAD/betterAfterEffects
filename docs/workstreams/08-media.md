@@ -44,7 +44,7 @@
 
 ## 进度
 
-- 2026-12-15，Windows 读取 PNG 编码的 QuickTime 影片时复用 PNG 图片解码器，保留透明度。HEVC 跳转按显示顺序选择关键帧，软件解码提前读取参考画面。H.264、HEVC 8 位和 10 位的两组样片在软硬解下倒序取帧共 468 次，帧号全部正确。命令行可导出带 PCM 的 QuickTime Animation，30 帧 RGBA 与同工程 PNG 序列完全相同。Windows ProRes 和 DPX 仍不可用。
+- 2026-12-15，Windows 上 HEVC Main 和 Main 10 都覆盖开放 GOP 第 18、19 帧及片尾测试。跳转按显示顺序选择关键帧，软件解码提前读取参考画面。H.264、HEVC 8 位和 10 位的两组样片在软硬解下倒序取帧共 468 次，帧号全部正确。命令行可导出带 PCM 的 QuickTime Animation，30 帧 RGBA 与同工程 PNG 序列完全相同。Windows ProRes 和 DPX 仍不可用。
 
 - Windows 普通导入、素材库和解码器预热遇到系统不支持 D3D11 视频设备时使用现有的 Media Foundation 软件解码路径。支持 D3D11 的机器仍使用硬件解码和共享帧。
 

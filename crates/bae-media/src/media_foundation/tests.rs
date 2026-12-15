@@ -59,23 +59,30 @@ fn software_reader_preserves_colors_when_seeking_h264_and_hevc() {
 
 #[test]
 fn hevc_seeks_return_leading_pictures_and_the_end_of_the_last_gop() {
-    if !hardware() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    if let Err(MediaError::Unsupported(_)) = Platform::new() {
         return;
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hevc-open-gop.mp4");
-    for hardware in [true, false] {
-        let mut source = match Source::open_with_hardware(&path, hardware) {
-            Err(MediaError::HevcDecoderUnavailable) => continue,
-            result => result.unwrap(),
-        };
-        for index in [0, 29, 19, 18, 19, 20, 28, 27, 10, 9] {
-            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
-            let gray = frame.pixel_f32(0, 0)[0] * 255.0;
-            let expected = (24 + 7 * index) as f32;
-            assert!(
-                (gray - expected).abs() < 3.0,
-                "frame {index}, hardware={hardware}: {gray}"
-            );
+    for use_dxva in [false, true] {
+        if use_dxva && !hardware() {
+            continue;
+        }
+        for (codec, bits) in [("hevc", 8), ("hevc10", 10)] {
+            let path = dir.join(format!("{codec}-open-gop.mp4"));
+            let mut source = match Source::open_with_hardware(&path, use_dxva) {
+                Err(MediaError::HevcDecoderUnavailable) => continue,
+                result => result.unwrap(),
+            };
+            assert_eq!(source.info.video.as_ref().unwrap().bit_depth, bits);
+            for index in [0, 29, 19, 18, 19, 20, 28, 27, 10, 9] {
+                let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+                let gray = frame.pixel_f32(0, 0)[0] * 255.0;
+                let expected = (24 + 7 * index) as f32;
+                assert!(
+                    (gray - expected).abs() < 3.0,
+                    "{codec} frame {index}, hardware={use_dxva}: {gray}"
+                );
+            }
         }
     }
 }
