@@ -21,6 +21,7 @@ use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
 
+mod adaptive;
 mod bar;
 mod camera_tool;
 mod camera_tracks;
@@ -387,6 +388,10 @@ pub struct CompositionViewer {
     menu_key: Option<bae_motion::KeyRef>,
     /// Pixel step the last frame rendered at (1 Full, 2 Half …).
     render_factor: [u32; 2],
+    /// Fast Previews ▸ Adaptive Resolution's estimate.
+    adaptive: adaptive::Adaptive,
+    /// When the pointer last moved during a drag.
+    moved: Option<std::time::Instant>,
     /// Type tool: text being typed or edited.
     type_tool: type_tool::TypeState,
     /// Settings read at the start of each frame.
@@ -1308,8 +1313,32 @@ impl Panel for CompositionViewer {
         };
         // Fast Previews while something is dragged.
         let interacting = resp.dragged() || self.select.busy() || session.lock().scrub.is_some();
+        if let Some(g) = self.gpu.as_ref() {
+            self.adaptive.observe(&info.path, g.take_cost());
+        }
+        // Adaptive Resolution: the finest factor that keeps up while the
+        // pointer moves; the viewer's own once it rests.
+        let mut reduced = None;
         if interacting && self.display.fast == display::Fast::Adaptive {
-            resolution = resolution.map(|n| n.max(4));
+            let now = std::time::Instant::now();
+            if self.moved.is_none() || ui.input(|i| !i.events.is_empty()) {
+                self.moved = Some(now);
+            }
+            let still = self.moved.map_or(std::time::Duration::ZERO, |t| now - t);
+            let keep =
+                self.prefs.adaptive_3d_quality_only && display::advanced_3d(cx.stage, &info.path);
+            if still < adaptive::REST && !keep {
+                let base = resolution[0].max(resolution[1]);
+                let n = self.adaptive.factor(base, self.prefs.adaptive_limit);
+                if n > base {
+                    resolution = resolution.map(|r| r.max(n));
+                    reduced = Some(n);
+                    // Redraw at the viewer's resolution once the pointer rests.
+                    ui.ctx().request_repaint_after(adaptive::REST - still);
+                }
+            }
+        } else {
+            self.moved = None;
         }
         let wireframe = interacting && self.display.fast == display::Fast::Wireframe;
         self.render_factor = resolution;
@@ -1957,6 +1986,16 @@ impl Panel for CompositionViewer {
                 tr("Preparing…"),
                 theme::small(),
                 color::TEXT_DIM,
+            );
+        }
+        // AE names the reduced resolution in the viewer's corner.
+        if let Some(n) = reduced {
+            painter.text(
+                area.right_top() + vec2(-8.0, 8.0),
+                Align2::RIGHT_TOP,
+                format!("{} (1/{n})", tr("Adaptive Resolution")),
+                theme::small(),
+                color::TEXT,
             );
         }
 
