@@ -712,8 +712,21 @@ fn apply_overrides(comp: &mut EvaluatedComp, drag: Option<&transform::TransformD
         let three_d = layer.switches.three_d;
         let mut t: Transform = layer.transform;
         let mut touched = false;
-        if let Some(e) = drag.and_then(|d| d.edits.iter().find(|e| e.path == layer.path)) {
+        if let Some((d, e)) = drag.and_then(|d| {
+            d.edits
+                .iter()
+                .find(|e| e.path == layer.path)
+                .map(|e| (d, e))
+        }) {
             touched = true;
+            // Pan Behind: the masks stay put while the content slides.
+            if let Some(shift) = d.mask_shift(e) {
+                for m in &mut layer.masks {
+                    for p in &mut m.shape.vertices {
+                        *p = [p[0] + shift.x, p[1] + shift.y];
+                    }
+                }
+            }
             t.position = e.now.position;
             t.anchor_point = e.now.anchor_point;
             t.scale = e.now.scale;

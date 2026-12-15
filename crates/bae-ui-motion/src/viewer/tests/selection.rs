@@ -151,7 +151,14 @@ fn pan_behind_moves_the_anchor_or_pans_the_content() {
     ));
     assert!(close3(h.v3(&a, "transform:position"), [320.0, 180.0, 0.0]));
     h.stage.undo(&h.author).unwrap();
-    // Dragging elsewhere on the layer: the content pans behind the anchor.
+    // Dragging elsewhere on the layer: the content pans behind the anchor,
+    // its masks stay where they are in the comp (AE).
+    h.run(
+        "mask.create",
+        json!({"layer": a, "kind": "rect", "position": [100.0, 50.0], "size": [40.0, 20.0]}),
+    );
+    let mask = h.children(&a.child("masks").unwrap())[0].clone();
+    let before = h.bezier(&mask).vertices[0];
     let r = h.drag((250.0, 150.0), (300.0, 170.0), Modifiers::NONE);
     h.apply(&r);
     assert!(close3(
@@ -159,6 +166,12 @@ fn pan_behind_moves_the_anchor_or_pans_the_content() {
         [50.0, 30.0, 0.0]
     ));
     assert!(close3(h.v3(&a, "transform:position"), [320.0, 180.0, 0.0]));
+    let after = h.bezier(&mask).vertices[0];
+    assert_eq!(
+        [after[0] + 50.0, after[1] + 20.0],
+        before,
+        "the mask keeps its place"
+    );
     // Cmd/Ctrl double-click on the tool button: anchor back to the center.
     h.tools().lock().center_anchor_request = true;
     let r = h.frame(Vec::new(), Modifiers::NONE);
@@ -500,4 +513,32 @@ fn pen_paths_edit_point_by_point_with_the_selection_tool() {
     assert!(h.viewer.select.vertices.is_empty());
     assert_eq!(h.session().lock().selected_layers, [layer]);
     assert!(h.session().lock().selected_groups.is_empty());
+}
+
+/// AE: with the Selection tool a click on a mask's segment selects that
+/// segment (its two vertices), also before any point of it is selected.
+#[test]
+fn clicking_a_mask_segment_selects_it() {
+    let mut h = H::new();
+    let a = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "mask.create",
+        json!({"layer": a, "kind": "rect", "position": [100.0, 50.0], "size": [100.0, 50.0]}),
+    );
+    h.select(&[&a]);
+    h.tools().lock().set(Tool::Selection);
+    assert!(h.viewer.select.vertices.indices.is_empty());
+    // The mask's top edge runs along comp y 155.
+    h.click(320.0, 155.0, Modifiers::NONE);
+    let mut sel = h.viewer.select.vertices.indices.clone();
+    sel.sort();
+    assert_eq!(sel.len(), 2, "{sel:?}");
+    let mask = h.children(&a.child("masks").unwrap())[0].clone();
+    let b = h.bezier(&mask);
+    for i in sel {
+        assert!(
+            (b.vertices[i][1] + 130.0 - 155.0).abs() < 1e-6,
+            "a vertex of the top edge"
+        );
+    }
 }
