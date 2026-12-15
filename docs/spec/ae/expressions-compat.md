@@ -111,6 +111,13 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - BAE 新建空对象时，同时在 Solids 文件夹里建一个 100×100 的白色纯色素材，名字和图层相同。AE 的项目面板里也有这个素材。
   - 所以改了图层名以后，`source.name` 仍是“Null 1”；`source` 的宽高是 100，时长是 0。
   - 从 .aep 导入的空对象本来就带着这个素材。
+- 工程用旧版 ExtendScript 引擎时，ES3 以后的写法按 AE 报语法错误（AE 26 实测的措辞），例如：
+  - `let` 是“Expected: ;”，`const a` 是“a redeclared”
+  - 箭头函数是“> does not have a value”，模板字符串是“Syntax error”
+  - 解构是“Variable expected”，`class` 是“Illegal use of reserved word”
+  - 默认参数是“Expected: )”，`...` 是“.. does not have a value”，`for…of` 是“Expected: ;”
+
+  JavaScript 引擎的工程照常运行这些写法，其中 `let`/`const` 也走编译路径（按块作用域）。
 - 表达式出错时的表现和 AE 26 一样（在 AE 界面里核对过）：
   - 表达式不会被停用，每一帧照常求值。出错的那一帧取表达式之前的值，读它的其他表达式拿到的也是这个值。
   - 错误横幅只在当前帧出错时出现。收起时只有一行计数（“此项目包含表达式错误: 错误“1”，共“1”个”）。展开后多一行，例如“Error at line 1 in property ‘Rotation’ of layer 1 (‘Probe’) in comp ‘Main’. Error: invalid numeric result (divide by zero?), an expression was disabled as a result of an error.”。AE 虽然写“disabled”，表达式其实照常运行。
@@ -128,7 +135,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - AE 的种子由四样东西经过一个没有公开的哈希得到：图层的唯一 ID（移动、改名不变，复制后改变）、属性、时间（按 1/30720 秒取整）、`seedRandom` 的偏移量（按 64 位浮点数的每一位，−0 和 0 不同）。
   - 用黑盒采样试过 MurmurHash2/3、xxHash32、FNV-1/1a、Jenkins one-at-a-time、CRC32 等常见哈希和几种输入拼法，都没有对上。按用户的决定不反汇编 AE。
   - BAE 用自己的种子，同样由图层、属性、时间和偏移量决定，所以同一个工程每次结果相同。
-- 旧版 ExtendScript 引擎的工程，AE 的报错措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 统一按 JavaScript 引擎显示。
+- 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
 - 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
 - 文字动画的“摆动选择器”仍用 BAE 自己的噪声，和 AE 的数值不同。
 

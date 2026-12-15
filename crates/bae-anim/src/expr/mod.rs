@@ -153,6 +153,9 @@ pub(crate) struct ProjectInfo {
     pub(crate) bit_depth: u32,
     pub(crate) linear_blending: bool,
     pub(crate) display_frames: bool,
+    /// The project's expressions run on AE's legacy ExtendScript engine (ES3:
+    /// later syntax is a syntax error there).
+    pub(crate) extendscript: bool,
     /// Display name, path, facts.
     pub(crate) assets: Vec<(String, PrimPath, crate::AssetInfo)>,
 }
@@ -386,6 +389,13 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         Some(None) => return e.base.sample(cx),
         None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
+    }
+    // AE's ExtendScript engine knows ES3 only: later syntax is its syntax error.
+    if SCOPE.with(|s| s.borrow().as_ref().is_some_and(|s| s.project.extendscript))
+        && let Some((line, message)) = es3_error(&e.source)
+    {
+        record_error(cx, e, format!(" at line {line}: {message}"));
+        return e.base.sample(cx);
     }
     // Compiled expressions run in Rust. Those reading only their own property
     // need no stack entry or dependency; the others are on the stack like JS
@@ -1071,6 +1081,30 @@ pub(crate) fn memoize_pre(cx: &Cx<'_, '_>, e: &ExprProp) {
             s.memo.insert(key, pre);
         }
     });
+}
+
+/// AE ExtendScript's syntax error for a source: line, message.
+type Es3Error = Option<(usize, String)>;
+
+thread_local! {
+    /// ExtendScript's syntax error for an expression source, by its address
+    /// (compiled comps keep their sources), holding the source.
+    static ES3: RefCell<rustc_hash::FxHashMap<usize, (Arc<str>, Es3Error)>> = RefCell::default();
+}
+
+/// The error AE's ExtendScript engine gives `source` for syntax after ES3.
+fn es3_error(source: &Arc<str>) -> Es3Error {
+    let ptr = Arc::as_ptr(source).cast::<u8>() as usize;
+    ES3.with(|c| {
+        c.borrow_mut()
+            .entry(ptr)
+            .or_insert_with(|| {
+                let found = rewrite::rewrite(source).ok().and_then(|r| r.es3_error);
+                (source.clone(), found)
+            })
+            .1
+            .clone()
+    })
 }
 
 fn record_error(cx: &Cx<'_, '_>, e: &ExprProp, message: String) {
