@@ -62,6 +62,9 @@ pub struct TexturePool {
     frame: u64,
     idle_budget: u64,
     created: u64,
+    /// Frames are coming one after another: the last frame's textures count
+    /// as in use ([`Self::set_continuous`]).
+    continuous: bool,
 }
 
 impl std::fmt::Debug for TexturePool {
@@ -88,6 +91,7 @@ impl TexturePool {
             frame: 0,
             idle_budget,
             created: 0,
+            continuous: false,
         }
     }
 
@@ -225,19 +229,35 @@ impl TexturePool {
     }
 
     /// Ends a frame: drops textures idle for too long and idle textures beyond
-    /// the idle budget (least recently used first). The textures this frame
-    /// used are not held to the idle budget: the next frame most likely needs
-    /// them again, and dropping them would make every frame allocate (and
-    /// clear) its working set anew. Every idle texture, these included, is
-    /// counted in the GPU budget shared with the frame caches and dropped when
-    /// it does not fit there.
+    /// the budgets ([`Self::set_continuous`]).
     pub fn end_frame(&mut self) {
-        let ended = self.frame;
         self.frame += 1;
+        self.fit();
+    }
+
+    /// While frames come one after another (export, playback, RAM preview)
+    /// the textures the last frame used count as in use, outside every budget:
+    /// the next frame needs the same again, and dropping them would make every
+    /// frame allocate (and clear) its working set anew. Turning it off (the
+    /// renders stop) holds them to the budgets again at once.
+    pub fn set_continuous(&mut self, continuous: bool) {
+        self.continuous = continuous;
+        if !continuous {
+            self.fit();
+        }
+    }
+
+    /// Drops textures idle for too long and idle textures beyond the idle
+    /// budget (least recently used first). The textures the last frame used
+    /// are not held to the idle budget, and while frames are continuous not
+    /// to the GPU budget shared with the frame caches either; every other idle
+    /// texture is counted there and dropped when it does not fit.
+    fn fit(&mut self) {
         let frame = self.frame;
+        let last = frame.checked_sub(1);
         self.slots
             .retain(|s| !s.is_free() || frame - s.last_used <= MAX_IDLE_FRAMES);
-        let spare = |s: &Slot| s.is_free() && s.last_used != ended;
+        let spare = |s: &Slot| s.is_free() && Some(s.last_used) != last;
         let mut idle: u64 = self
             .slots
             .iter()
@@ -256,8 +276,13 @@ impl TexturePool {
             };
             idle -= self.slots.swap_remove(i).bytes;
         }
+        let continuous = self.continuous;
         self.slots.retain_mut(|s| {
             if !s.is_free() {
+                return true;
+            }
+            if continuous && Some(s.last_used) == last {
+                s.idle_charge = None;
                 return true;
             }
             if s.idle_charge.is_none() {
@@ -292,16 +317,20 @@ mod tests {
         let device = gpu.device();
         let format = wgpu::TextureFormat::Rgba16Float;
         let rect = IRect::from_size(1920, 1080);
-        let mut pool = TexturePool::new(0);
-        for frame in 0..3 {
-            let a = pool.acquire_target(device, format, rect, 1.0).unwrap();
-            let b = pool.acquire(device, format, rect, 1.0).unwrap();
-            drop((a, b));
+        for continuous in [false, true] {
+            let mut pool = TexturePool::new(0);
+            pool.set_continuous(continuous);
+            for frame in 0..3 {
+                let a = pool.acquire_target(device, format, rect, 1.0).unwrap();
+                let b = pool.acquire(device, format, rect, 1.0).unwrap();
+                drop((a, b));
+                pool.end_frame();
+                assert_eq!(pool.stats().created, 2, "frame {frame}");
+            }
+            pool.set_continuous(false);
             pool.end_frame();
-            assert_eq!(pool.stats().created, 2, "frame {frame}");
+            assert_eq!(pool.stats().textures, 0, "an unused frame later");
         }
-        pool.end_frame();
-        assert_eq!(pool.stats().textures, 0, "an unused frame later");
     }
 
     #[test]
