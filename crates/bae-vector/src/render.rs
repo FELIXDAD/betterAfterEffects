@@ -596,7 +596,7 @@ pub struct ShapeSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
 }
 
@@ -764,7 +764,7 @@ impl ShapeSource {
             hash: scene.content_hash(),
             scene,
             memo: RenderMemo::default(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             shared: None,
         }
     }
@@ -786,7 +786,7 @@ impl ShapeSource {
             let draw = || VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, &*self.scene);
             // The per-layer memo above still holds this layer's own scale and
             // ROI when another instance of the drawing asks for a different one.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(shared) = &self.shared {
                 return shared.memo.get_or_render(gpu, roi, scale, draw);
             }
@@ -834,21 +834,21 @@ impl LayerSource for ShapeSource {
 
 /// Equal display lists can share a raster even when the project paths differ.
 /// The provider's index has only weak references, so it cannot pin textures.
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug)]
 struct SharedDrawing {
     scene: Arc<VectorScene>,
     memo: RenderMemo,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default)]
 struct SharedDrawings {
     by_hash: FxHashMap<u64, Weak<SharedDrawing>>,
     next_sweep: usize,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 impl SharedDrawings {
     fn share(&mut self, mut source: ShapeSource) -> ShapeSource {
         let shared = self
@@ -881,7 +881,7 @@ impl SharedDrawings {
 #[derive(Debug, Default)]
 pub struct ShapeProvider {
     cache: Mutex<SourceCache<ShapeSource>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     drawings: Mutex<SharedDrawings>,
     warnings: Mutex<Vec<String>>,
 }
@@ -936,7 +936,7 @@ impl SourceProvider for ShapeProvider {
             return Ok(hit);
         }
         let source = ShapeSource::new(self.scene_of(content)?);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let source = self.drawings.lock().share(source);
         let source = Arc::new(source);
         self.cache.lock().insert(content.hash, source.clone());

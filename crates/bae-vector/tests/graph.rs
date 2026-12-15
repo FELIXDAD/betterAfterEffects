@@ -113,14 +113,19 @@ fn provider_rejects_unknown_data() {
     assert!(provider.source(&content).is_err());
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn overlapping_affine_images_keep_their_coverage_in_one_draw() {
     use bae_render::{OutputAlpha, Renderer};
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
-    if gpu.adapter_info().backend != bae_gpu::wgpu::Backend::Metal {
+    use bae_gpu::wgpu::{Backend, DeviceType};
+    let adapter = gpu.adapter_info();
+    // Vello's compute pipelines cannot run on the software WARP adapter.
+    if !matches!(adapter.backend, Backend::Metal | Backend::Dx12)
+        || adapter.device_type == DeviceType::Cpu
+    {
         return;
     }
     let mut renderer = Renderer::new(gpu);

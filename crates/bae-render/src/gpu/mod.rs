@@ -130,8 +130,8 @@ pub(crate) mod flags {
 pub(crate) enum Variant {
     /// `fs_main`.
     Plain,
-    /// Ordinary textured 2D draws on Metal.
-    #[cfg(target_os = "macos")]
+    /// Ordinary textured 2D draws on Metal and D3D12.
+    #[cfg(any(windows, target_os = "macos"))]
     AffineImage,
     /// `fs_lit`: 3D layers lit by the comp's lights.
     Lit,
@@ -569,7 +569,7 @@ impl Shared {
             } else {
                 &[BlendKind::Replace]
             };
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
             }
@@ -659,7 +659,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 BlendKind::Normal,
                 Variant::Plain,
             ));
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             shared.warm_one((
                 wgpu::TextureFormat::Rgba16Float,
                 BlendKind::Normal,
@@ -699,8 +699,8 @@ impl Pipelines {
     /// The shared base: shader modules, layouts and the RGBA8 output.
     fn build(device: &wgpu::Device) -> Self {
         let composite = [wgsl!("composite.wgsl"), wgsl!("shadow.wgsl")].concat();
-        #[cfg(target_os = "macos")]
-        let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
+        #[cfg(any(windows, target_os = "macos"))]
+        let composite = [composite.as_str(), wgsl!("affine_image.wgsl")].concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.composite"),
             source: wgpu::ShaderSource::Wgsl(composite.into()),
@@ -1310,7 +1310,7 @@ fn composite_pipeline(
         Variant::Plain => ("vs_main", "fs_main"),
         Variant::Lit => ("vs_main", "fs_lit"),
         Variant::Motion => ("vs_main", "fs_motion"),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         Variant::AffineImage => ("vs_image", "fs_image"),
     };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
