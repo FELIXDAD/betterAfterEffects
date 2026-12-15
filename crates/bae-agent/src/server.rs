@@ -55,8 +55,8 @@ impl std::str::FromStr for InstructionsLang {
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
 /// Appended in the desktop app, where agents act as the user (no proposal layer).
-const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n";
-const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n";
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
 
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
@@ -342,6 +342,10 @@ impl BaeMcpServer {
             // Only the desktop app has a user who selects things.
             entries.retain(|t| t.id != tools::SELECTION_GET);
         }
+        if !ws.user.as_ref().is_some_and(|u| u.branches.is_some()) {
+            // Only the desktop app keeps the project's lines.
+            entries.retain(|t| !tools::BRANCH_TOOLS.contains(&t.id.as_str()));
+        }
         if ws.project.location().is_some() {
             for t in &mut entries {
                 if t.kind == ToolKind::Command
@@ -473,6 +477,42 @@ impl BaeMcpServer {
         }
     }
 
+    /// Fails for a read-only agent: it may not `what`.
+    fn writable(&self, what: &str) -> Result<(), AgentError> {
+        let session = self.session.lock();
+        let session = session.as_ref().expect("bound");
+        if session.permission().can_write() {
+            Ok(())
+        } else {
+            Err(AgentError::Denied(format!(
+                "agent {} is read-only; it cannot {what}",
+                session.identity().name()
+            )))
+        }
+    }
+
+    /// Branch work: queued for the app, which runs it once this call's
+    /// workspace is released; the reply waits for it.
+    fn branch_call(
+        ws: &WorkspaceMut<'_>,
+        op: impl FnOnce(&mut dyn crate::Branches) -> Result<Json, String> + Send + 'static,
+    ) -> Result<Done, AgentError> {
+        let queue = ws.user.as_ref().and_then(|u| u.branches).ok_or_else(|| {
+            AgentError::Invalid("branches need the BAE app (bae mcp --attach)".into())
+        })?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        queue(Box::new(move |b| {
+            let _ = tx.send(op(b));
+        }));
+        Ok(Reply::Later(Box::new(move || {
+            rx.recv_timeout(HOST_TIMEOUT)
+                .map_err(|_| AgentError::Invalid("BAE did not do it (busy, or closing)".into()))?
+                .map(Reply::Json)
+                .map_err(AgentError::Invalid)
+        }))
+        .into())
+    }
+
     fn dispatch(
         &self,
         ws: &mut WorkspaceMut<'_>,
@@ -536,7 +576,7 @@ impl BaeMcpServer {
                 let p: tools::HistoryListParams = parse(tool, args)?;
                 let list: Vec<Json> = ws
                     .history
-                    .checkpoints_where(&bae_sync::Line::Main, |c| match p.kind {
+                    .checkpoints_where(&ws.line(), |c| match p.kind {
                         tools::HistoryKind::Named => !c.is_auto(),
                         tools::HistoryKind::Auto => c.is_auto(),
                         tools::HistoryKind::All => true,
@@ -571,7 +611,7 @@ impl BaeMcpServer {
                     )));
                 }
                 let cp = ws.history.create_checkpoint(
-                    &bae_sync::Line::Main,
+                    &ws.line(),
                     &ws.project.stage,
                     session.identity().author(),
                     &p.name,
@@ -674,6 +714,30 @@ impl BaeMcpServer {
             tools::ATTRIBUTE_EVALUATE => {
                 let p: tools::AttributeEvaluateParams = parse(tool, args)?;
                 attribute_evaluate(ws, p).map(Done::from)
+            }
+            tools::BRANCH_LIST => Self::branch_call(ws, |b| Ok(b.branches())),
+            tools::BRANCH_CREATE => {
+                let p: tools::BranchCreateParams = parse(tool, args)?;
+                self.writable("make branches")?;
+                Self::branch_call(ws, move |b| {
+                    b.create_branch(&p.name, &p.note, p.from.as_deref())
+                })
+            }
+            tools::BRANCH_SWITCH => {
+                let p: tools::BranchSwitchParams = parse(tool, args)?;
+                self.writable("switch branches")?;
+                Self::branch_call(ws, move |b| b.switch_branch(&p.line))
+            }
+            tools::BRANCH_MERGE => {
+                let p: tools::BranchMergeParams = parse(tool, args)?;
+                self.writable("merge branches")?;
+                let keep = match p.keep {
+                    tools::Keep::Source => bae_sync::Prefer::Source,
+                    tools::Keep::Target => bae_sync::Prefer::Target,
+                };
+                Self::branch_call(ws, move |b| {
+                    b.merge_branch(&p.source, p.target.as_deref(), keep)
+                })
             }
             tools::SELECTION_GET => {
                 let Some(user) = &ws.user else {

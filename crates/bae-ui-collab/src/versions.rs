@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bae_model::loro::VersionVector;
-use bae_sync::{AutoSnapshots, CheckpointId, History, Line, Prefer, PreparedMerge, Retention};
+use bae_sync::{
+    AutoSnapshots, CheckpointId, History, Line, MergeChoices, PreparedMerge, Retention,
+};
 
 /// Invocations of the version history. The panel and the menus send them;
 /// the shell runs all but [`SAVE_VERSION`] on the document.
@@ -79,7 +81,8 @@ pub struct Versions {
 pub struct MergePreview {
     pub source: Line,
     pub target: Line,
-    pub prefer: Prefer,
+    /// Which side each conflict keeps.
+    pub choices: MergeChoices,
     /// The source's name (labels, the version made before merging).
     pub source_name: String,
     pub result: Option<Result<PreparedMerge, String>>,
@@ -87,8 +90,8 @@ pub struct MergePreview {
 
 impl MergePreview {
     /// Asks for the same merge.
-    pub fn is(&self, source: &Line, target: &Line, prefer: Prefer) -> bool {
-        self.source == *source && self.target == *target && self.prefer == prefer
+    pub fn is(&self, source: &Line, target: &Line, choices: &MergeChoices) -> bool {
+        self.source == *source && self.target == *target && self.choices == *choices
     }
 }
 
