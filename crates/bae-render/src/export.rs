@@ -2098,6 +2098,19 @@ pub fn export_frames(
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
+    renderer.set_continuous(true);
+    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    renderer.set_continuous(false);
+    report
+}
+
+fn export_continuous(
+    renderer: &mut Renderer,
+    evaluator: &mut dyn CompEvaluator,
+    job: &ExportJob<'_>,
+    cancel: Option<&AtomicBool>,
+    on_frame: &mut dyn FnMut(&ExportedFrame),
+) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
     #[cfg(feature = "media")]
     if job.settings.format == ExportFormat::Wav {
