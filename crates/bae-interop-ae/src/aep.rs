@@ -341,6 +341,8 @@ struct Footage {
     /// Movies: length in seconds and frame rate.
     duration: Option<f64>,
     fps: Option<f64>,
+    /// The file has a sound track (AE stores its sample rate).
+    audio: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -412,6 +414,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             file: None,
             duration: None,
             fps: None,
+            audio: false,
         });
     }
     let file = footage_file(pin, &sspc);
@@ -431,6 +434,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         file,
         duration,
         fps,
+        audio: sspc.f64(160).is_some_and(|rate| rate > 0.0),
     })
 }
 
@@ -719,6 +723,11 @@ impl<'a> Reader<'a> {
                             "footage"
                         };
                         set(&mut t.spec, "kind", Value::Enum(kind.into()));
+                        if !f.placeholder {
+                            let video = f.width > 0 && f.height > 0;
+                            set(&mut t.spec, "has_video", Value::Bool(video));
+                            set(&mut t.spec, "has_audio", Value::Bool(f.audio));
+                        }
                         if let Some(file) = &f.file {
                             set(
                                 &mut t.spec,
@@ -1226,6 +1235,7 @@ impl<'a> Reader<'a> {
                 layer_path,
                 size: [f64::from(w), f64::from(h), f64::from(h)],
                 layer_ref: &layer_ref,
+                masks: &mask_ids,
                 clock: &clock,
                 layer: info,
             };
@@ -2404,6 +2414,8 @@ struct Effects<'r> {
     /// the height).
     size: [f64; 3],
     layer_ref: &'r dyn Fn(u32) -> Option<bae_model::PrimPath>,
+    /// The layer's mask ids and prim names, for path parameters.
+    masks: &'r [(u32, String)],
     clock: &'r Clock,
     layer: &'r LayerInfo,
 }
@@ -2417,6 +2429,8 @@ const PARAM_POINT_3D: u8 = 18;
 const PARAM_SCALARS: &[u8] = &[1, 2, 3, 4, 7, 10];
 /// Custom data (Curves, Levels), kept in an `aRbs` after the parameter.
 const PARAM_CUSTOM: u8 = 11;
+/// A path: one of the layer's masks.
+const PARAM_PATH: u8 = 12;
 /// No value to read: group markers, buttons, the built-in group.
 const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 
@@ -2657,7 +2671,28 @@ impl Effects<'_> {
             }
             // Custom data: read from the `aRbs` after it (`custom`).
             Some(PARAM_CUSTOM) => None,
-            // Mask references, unknown kinds.
+            // A mask by its id (0: none).
+            Some(PARAM_PATH) => {
+                let id = tdbs.child(b"tdli").and_then(|t| Fields(t.data).u32(0));
+                match id {
+                    None | Some(0) => None,
+                    Some(id) => {
+                        let mask = self
+                            .masks
+                            .iter()
+                            .find(|(i, _)| *i == id)
+                            .and_then(|(_, m)| {
+                                bae_model::PrimPath::new(&format!("{}/masks/{m}", self.layer_path))
+                                    .ok()
+                            });
+                        if mask.is_none() {
+                            unsupported(report, path, Some(mn), NOT_READ_YET);
+                        }
+                        mask.map(|m| AttrSpec::with_value(Value::PrimRef(m)))
+                    }
+                }
+            }
+            // Unknown kinds.
             _ => {
                 unsupported(report, path, Some(mn), NOT_READ_YET);
                 None
@@ -2959,6 +2994,8 @@ impl LayerInfo {
                         "solid"
                     }
                 }
+                // A sound file (no pictures) makes an audio layer.
+                Some(s) if s.footage.as_ref().is_some_and(|f| f.audio && f.width == 0) => "audio",
                 Some(_) => "footage",
                 None => "null",
             },

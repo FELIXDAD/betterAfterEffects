@@ -3237,5 +3237,6 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.save_window_state();
         // Drop GPU objects while the window still exists.
         self.view = None;
+        crate::session::end();
     }
 }

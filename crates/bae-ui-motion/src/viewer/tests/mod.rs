@@ -57,6 +57,8 @@ impl H {
             shapes: Vec::new(),
         };
         h.ctx.enable_accesskit();
+        // Clicks are counted as the app counts them.
+        bae_ui::clicks::configure(&h.ctx, None);
         h.comp = path(&h.run("comp.create", json!({"width": 640, "height": 360}))["path"]);
         h.session().lock().open_comp(&h.comp);
         h.frame(Vec::new(), Modifiers::NONE);

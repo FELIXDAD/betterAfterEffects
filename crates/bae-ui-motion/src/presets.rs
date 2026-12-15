@@ -575,11 +575,7 @@ pub(crate) fn apply_to_layers(
 /// A preset double-clicked with no layer selected (AE): a new comp-size
 /// solid in the active comp, named after the preset, takes it in the same
 /// undo step and becomes the selected layer.
-pub(crate) fn apply_to_new_layer(
-    cx: &mut PanelContext<'_>,
-    source: &PresetSource,
-    parts: &Parts,
-) {
+pub(crate) fn apply_to_new_layer(cx: &mut PanelContext<'_>, source: &PresetSource, parts: &Parts) {
     let session = crate::common::session(cx.resources);
     let Some(info) = crate::common::active_comp(cx.stage, &session) else {
         return;

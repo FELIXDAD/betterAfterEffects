@@ -1,7 +1,8 @@
 //! Interpret Footage: AE's File ▸ Interpret Footage ▸ Main (Cmd/Ctrl+Alt+G,
 //! the Project panel's Interpret Footage button) for the selected footage.
 //! Main Options: Alpha, Frame Rate, Start Timecode, Fields and Pulldown, Other
-//! Options; Color. Alpha, frame rate, pixel aspect ratio and loop are editable
+//! Options; Color. Alpha (Invert Alpha, Guess), frame rate, pixel aspect
+//! ratio and loop are editable
 //! and go to `footage.interpret` (one undo step); AE's other settings are
 //! shown at their defaults, greyed.
 
@@ -29,6 +30,7 @@ pub struct InterpretFootage {
     tab: usize,
     alpha: String,
     matte: [f64; 4],
+    invert: bool,
     /// The file's rate, and whether an assumed one is in use.
     file_fps: f64,
     assume: bool,
@@ -79,6 +81,7 @@ impl InterpretFootage {
                 Some(Value::Color(c)) => c,
                 _ => [0.0, 0.0, 0.0, 1.0],
             },
+            invert: get("invert_alpha").and_then(|v| v.as_bool()) == Some(true),
             assume: file_fps.is_some_and(|f| (f - fps).abs() > 1e-6),
             file_fps: file_fps.unwrap_or(fps),
             fps,
@@ -94,6 +97,7 @@ impl InterpretFootage {
         let mut params = json!({
             "alpha_mode": self.alpha,
             "premultiply_color": self.matte,
+            "invert_alpha": self.invert && self.alpha != "ignore",
             "pixel_aspect": self.pixel_aspect,
             "loop_count": self.loops.round().max(1.0) as i64,
         });
@@ -251,9 +255,9 @@ impl InterpretFootage {
                 });
             }
             ui.horizontal(|ui| {
-                ui.add_enabled_ui(false, |ui| {
-                    let mut invert = false;
-                    bae_ui::widgets::checkbox(ui, &mut invert, tr("Invert Alpha"));
+                // AE: nothing to invert while the alpha is ignored.
+                ui.add_enabled_ui(self.alpha != "ignore", |ui| {
+                    bae_ui::widgets::checkbox(ui, &mut self.invert, tr("Invert Alpha"));
                 });
                 // AE: Guess reads the footage's pixels for its alpha kind.
                 let guessing = self.guess.is_some();
@@ -361,15 +365,20 @@ pub(crate) const STRINGS: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod guess_tests {
+mod tests {
     use super::*;
 
-    /// AE: Guess reads the footage's pixels. A colour brighter than its alpha
-    /// cannot be premultiplied, so this PNG's alpha is straight.
-    #[test]
-    fn guess_reads_the_alpha_kind_from_the_pixels() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("straight.png");
+    /// A two-pixel PNG with straight alpha imported into a new project: the
+    /// stage, the commands, the author and the footage item.
+    fn imported(
+        dir: &std::path::Path,
+    ) -> (
+        Stage,
+        bae_model::CommandRegistry,
+        bae_model::AuthorId,
+        PrimPath,
+    ) {
+        let path = dir.join("straight.png");
         let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 1);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
@@ -391,6 +400,35 @@ mod guess_tests {
             .unwrap()
             .output;
         let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+        (stage, reg, author, item)
+    }
+
+    /// Invert Alpha shows the item's setting and goes to the command; with
+    /// the alpha ignored there is nothing to invert (AE greys it out).
+    #[test]
+    fn invert_alpha_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut stage, reg, author, item) = imported(dir.path());
+        reg.execute(
+            &mut stage,
+            &author,
+            "footage.interpret",
+            json!({"items": [item], "alpha_mode": "straight", "invert_alpha": true}),
+        )
+        .unwrap();
+        let mut dialog = InterpretFootage::new(&stage, &[item]).unwrap();
+        assert!(dialog.invert);
+        assert_eq!(dialog.settings()["invert_alpha"], json!(true));
+        dialog.alpha = "ignore".into();
+        assert_eq!(dialog.settings()["invert_alpha"], json!(false));
+    }
+
+    /// AE: Guess reads the footage's pixels. A colour brighter than its alpha
+    /// cannot be premultiplied, so this PNG's alpha is straight.
+    #[test]
+    fn guess_reads_the_alpha_kind_from_the_pixels() {
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, _, author, item) = imported(dir.path());
         let mut dialog = InterpretFootage::new(&stage, &[item]).unwrap();
         dialog.alpha = "premultiplied".into();
         let mut resources = bae_app::Resources::new();
