@@ -468,6 +468,8 @@ pub(crate) struct Call {
     options_button: Option<String>,
     /// The instance's sequence data.
     sequence: ae::PF_Handle,
+    /// The owner exists before an instance has pixels, during SEQUENCE_SETUP.
+    pub(crate) setup_layer: Option<When>,
     /// The frame being rendered.
     pub(crate) frame: Option<FrameCall>,
     /// What the plug-in asked for that BAE does not give yet.
@@ -526,6 +528,7 @@ impl Default for Call {
             custom_ui: None,
             options_button: None,
             sequence: std::ptr::null_mut(),
+            setup_layer: None,
             frame: None,
             unsupported: None,
         }
@@ -3190,11 +3193,14 @@ impl Module {
     }
 
     /// A new instance of the effect (its sequence setup).
-    pub fn instance(&self) -> Result<Instance, Error> {
+    pub fn instance(&self, when: When) -> Result<Instance, Error> {
         let out = self.command(
             ae::PF_Cmd_SEQUENCE_SETUP as u32,
             "SEQUENCE_SETUP",
-            &mut Call::default(),
+            &mut Call {
+                setup_layer: Some(when),
+                ..Call::default()
+            },
         )?;
         Ok(Instance {
             sequence: out.sequence_data,
