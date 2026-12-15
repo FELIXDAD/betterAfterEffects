@@ -19,7 +19,7 @@ use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
-    Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerRender,
+    Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind, LayerRender,
     LayerTime, MaskPath, PreRendered, Rect,
 };
 use bae_aex_host::params::{
@@ -565,16 +565,40 @@ impl Default for Call {
 /// with a layer: the time base, the layer's duration (Sapphire counts its
 /// frames from it) and its size at full resolution (the SDK: not the
 /// input's, and not downsampled).
-fn layer_in_data(in_data: &mut ae::PF_InData, when: &When) {
+fn layer_in_data(in_data: &mut ae::PF_InData, when: &When, smart: bool, input: [i32; 2]) {
     let at = when.at;
     in_data.time_step = at.step;
     in_data.local_time_step = at.step;
     in_data.time_scale = at.scale;
     in_data.total_time =
         ((when.layer.out_point - when.layer.in_point) * f64::from(at.scale)).round() as ae::A_long;
-    let [x0, y0, x1, y1] = when.layer.bounds;
-    in_data.width = (x1 - x0).round() as ae::A_long;
-    in_data.height = (y1 - y0).round() as ae::A_long;
+    let vector = smart
+        && !when.layer.three_d
+        && matches!(when.layer.kind, LayerKind::Text | LayerKind::Shape);
+    [in_data.width, in_data.height] = layer_size(when.layer.bounds, vector, input, when.scale);
+}
+
+fn layer_size(
+    [x0, y0, x1, y1]: [f64; 4],
+    round_out: bool,
+    input: [i32; 2],
+    scale: f64,
+) -> [i32; 2] {
+    // A zero-width interval at a fractional origin must stay empty.
+    if x1 > x0 && y1 > y0 {
+        if round_out {
+            return [
+                (x1.ceil() - x0.floor()) as i32,
+                (y1.ceil() - y0.floor()) as i32,
+            ];
+        }
+        let size = [(x1 - x0).round() as i32, (y1 - y0).round() as i32];
+        if size[0] > 0 && size[1] > 0 {
+            return size;
+        }
+    }
+    // Empty content or a standalone effect: use the full-resolution input.
+    input.map(|d| (f64::from(d) / scale).round() as i32)
 }
 
 /// When a frame is: its time, render scale (AE's downsample factor) and
@@ -3318,13 +3342,13 @@ impl Module {
 
     /// A new instance of the effect, BAE's `id`, on the layer of `when` (its
     /// sequence setup, given the layer's size and timing as AE gives them).
-    pub fn instance(&self, id: u64, when: &When) -> Result<Instance, Error> {
+    pub fn instance(&self, id: u64, when: &When, input: [i32; 2]) -> Result<Instance, Error> {
         let mut call = Call {
             setup_layer: Some(*when),
             ..Call::default()
         };
         let mut in_data = self.in_data(&mut call);
-        layer_in_data(&mut in_data, when);
+        layer_in_data(&mut in_data, when, self.smart(), input);
         in_data.current_time = 0;
         let out = self.run(
             ae::PF_Cmd_SEQUENCE_SETUP as u32,
@@ -3470,12 +3494,12 @@ impl Module {
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
         let input = unsafe { (*call).frame.as_ref().unwrap().input };
-        layer_in_data(&mut in_data, &when);
-        // An effect rendered on its own: its input is the layer.
-        if in_data.width <= 0 || in_data.height <= 0 {
-            in_data.width = (f64::from(input.width) / scale).round() as ae::A_long;
-            in_data.height = (f64::from(input.height) / scale).round() as ae::A_long;
-        }
+        layer_in_data(
+            &mut in_data,
+            &when,
+            self.smart(),
+            [input.width, input.height],
+        );
         in_data.current_time = at.time;
         let downsample = ae::PF_RationalScale {
             num: (scale * 65536.0).round() as i32,
@@ -4482,6 +4506,29 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smart_vector_bounds_cover_each_intersected_pixel() {
+        let bounds = [-1.25, 0.75, 3.1, 1.1];
+        assert_eq!(layer_size(bounds, true, [1, 1], 0.5), [6, 2]);
+        assert_eq!(
+            layer_size([0.2, -0.9, 0.3, -0.1], true, [8, 9], 1.0),
+            [1, 1]
+        );
+        assert_eq!(layer_size([-1.0, 2.0, 3.0, 5.0], true, [8, 9], 1.0), [4, 3]);
+        assert_eq!(
+            layer_size([-1.25, 0.75, 3.1, 2.1], false, [8, 9], 1.0),
+            [4, 1]
+        );
+    }
+
+    #[test]
+    fn empty_vector_uses_both_full_resolution_input_dimensions() {
+        for bounds in [[0.25, 1.5, 0.25, 8.0], [1.0, 0.25, 4.0, 0.25], [0.0; 4]] {
+            assert_eq!(layer_size(bounds, true, [12, 7], 1.0), [12, 7]);
+            assert_eq!(layer_size(bounds, true, [12, 7], 0.5), [24, 14]);
+        }
+    }
 
     /// A float pixel at half alpha, premultiplied with a red matte and
     /// back: c·a + red·(1 − a), then the straight colour again.

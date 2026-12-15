@@ -313,6 +313,7 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "solo": bool_attr(&v, "solo", false),
         "shy": bool_attr(&v, "shy", false),
         "locked": query::is_locked(stage, path),
+        "comment": enum_attr("comment"),
         "threeD": bool_attr(&v, "three_d", false),
         "adjustment": bool_attr(&v, "adjustment_layer", false),
         "motionBlur": bool_attr(&v, "motion_blur", false),
@@ -894,9 +895,9 @@ impl RunState<'_, '_, '_> {
         let value = args.get("value").cloned().unwrap_or(Json::Null);
         let switch = |attr: &str| json!({ "layers": [&path], "attr": attr, "value": {"type": "bool", "value": value.as_bool().unwrap_or(false)} });
         match field.as_str() {
-            "name" => self.invoke(
+            "name" | "comment" => self.invoke(
                 "attr.set",
-                json!({ "path": path, "attr": "name", "value": {"type": "string", "value": value.as_str().unwrap_or_default()} }),
+                json!({ "path": path, "attr": field, "value": {"type": "string", "value": string(args, "value")?} }),
             ),
             "enabled" | "solo" | "shy" | "locked" => self.invoke("layer.set_attr", switch(&field)),
             "threeD" => self.invoke("layer.set_attr", switch("three_d")),

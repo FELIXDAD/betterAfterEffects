@@ -2363,7 +2363,7 @@ impl Builder<'_, '_> {
             && matches!(&content, Content::Source(..))
             && effects
                 .iter()
-                .all(|(fx, _)| fx.filters_transformed_vectors());
+                .all(|(fx, instance)| fx.filters_transformed_vectors(instance));
         let placed_source = if vector_effects
             && layer.masks.is_empty()
             && layer.quality == bae_anim::LayerQuality::Best

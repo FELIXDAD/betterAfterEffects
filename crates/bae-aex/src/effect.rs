@@ -459,24 +459,34 @@ impl AexEffect {
         }
     }
 
-    /// The layers this effect's layer parameters are set to, other than its
-    /// own: the parameter's index and the layer with its masks and effects
-    /// at this time (what AE checks out for a plug-in's layer parameter).
-    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
-        let own = params.effect.path.parent().and_then(|p| p.parent());
+    /// Layer controls bound to a layer other than the effect's own.
+    fn layer_inputs<'a>(
+        &'a self,
+        effect: &'a bae_render::RenderEffect,
+    ) -> impl Iterator<Item = (u32, &'a PrimPath)> {
+        let own = effect.path.parent().and_then(|p| p.parent());
         self.params
             .iter()
             .filter(|p| matches!(p.kind, ParamKind::Layer { .. }))
-            .filter_map(|p| match params.value(p.disk_id.0) {
-                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => Some((
-                    p.index,
+            .filter_map(move |p| match effect.param(p.disk_id.0) {
+                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => {
+                    Some((p.index, layer))
+                }
+                _ => None,
+            })
+    }
+
+    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
+        self.layer_inputs(params.effect)
+            .map(|(index, layer)| {
+                (
+                    index,
                     LayerDependency {
                         layer: layer.clone(),
                         time: params.comp_time,
                         stage: LayerStage::EffectsAndMasks,
                     },
-                )),
-                _ => None,
+                )
             })
             .collect()
     }
@@ -605,7 +615,7 @@ impl AexEffect {
             || on_gpu
             || params.ahead.is_empty()
             || params.translated_values.is_some()
-            || !self.param_layers(params).is_empty()
+            || self.layer_inputs(params.effect).next().is_some()
         {
             return Vec::new();
         }
@@ -1338,6 +1348,13 @@ impl Effect for AexEffect {
     /// the scene carries its matrix.
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
         true
+    }
+
+    // A SmartFX sampling another layer needs both images in the same
+    // composition grid. Single-input jobs use the layer grid, including
+    // frames rendered ahead from the layer before this effect.
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.caps.smart_render && self.layer_inputs(instance).next().is_some()
     }
 
     /// Plug-ins may look other layers up and render them through AEGP.

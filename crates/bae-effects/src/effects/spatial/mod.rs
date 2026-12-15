@@ -99,7 +99,7 @@ impl Spatial {
 }
 
 impl Effect for Spatial {
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         matches!(
             self.kind,
             Kind::Shadow | Kind::Directional | Kind::Glow | Kind::Unsharp

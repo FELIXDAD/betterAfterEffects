@@ -104,7 +104,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
             ..
         }
     ));
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     for (depth, opaque, red) in [(Depth::Eight, 255, 10), (Depth::Sixteen, 32768, 1000)] {
         let mut pixels = input(depth);
         let mut out = vec![0; pixels.len()];
@@ -183,7 +183,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
     };
     let module = Module::load(&plugin, 0).unwrap();
     assert!(module.caps().smart_render && module.caps().float_color);
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     for depth in [Depth::Eight, Depth::Sixteen, Depth::Float] {
         for noise in [0.0, 100.0] {
             let mut pixels = input(depth);
@@ -252,7 +252,7 @@ fn every_sample_renders_with_its_defaults() {
             depths.push(Depth::Float);
         }
         let values = vec![ParamValue::None; module.params().len()];
-        let mut instance = match module.instance(1, &WHEN) {
+        let mut instance = match module.instance(1, &WHEN, [64, 64]) {
             Ok(i) => i,
             Err(e) => {
                 failed.push(format!("{}: {e}", path.display()));
@@ -320,7 +320,7 @@ fn resizer_output_reaches_past_its_input() {
         return;
     };
     let module = Module::load(&plugin, 0).unwrap();
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     let values = vec![ParamValue::None; module.params().len()];
     let input_rect = Rect::sized(4, 2);
     let bounds = module
@@ -394,7 +394,7 @@ fn arbitrary_data_reaches_the_plugin() {
     assert_eq!(&default_flat[..16], floats([1.0, 1.0, 0.5, 0.0]));
     let mut blue = default_flat.clone();
     blue[..16].copy_from_slice(&floats([1.0, 0.0, 0.0, 1.0]));
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     for (flat, want) in [
         (default_flat.clone(), [255, 191, 127, 64]),
         (blue, [255, 64, 64, 191]),
@@ -436,7 +436,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
         return;
     };
     let module = Module::load(&plugin, 0).unwrap();
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     let values = vec![ParamValue::None; module.params().len()];
     let now = When {
         at: FrameTime {
@@ -514,7 +514,7 @@ fn layer_parameters_check_out_the_layer_they_are_set_to() {
         return;
     };
     let module = Module::load(&plugin, 0).unwrap();
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     fn world(pixels: &mut [u8]) -> World<'_> {
         World {
             width: 4,
@@ -567,7 +567,7 @@ fn smartfx_effects_say_what_input_an_output_needs() {
         return;
     };
     let module = Module::load(&plugin, 0).unwrap();
-    let mut instance = module.instance(1, &WHEN).unwrap();
+    let mut instance = module.instance(1, &WHEN, [64, 64]).unwrap();
     let values = vec![ParamValue::None; module.params().len()];
     let input = Rect::sized(64, 64);
     let asked = Rect {
