@@ -375,11 +375,21 @@ ae_match_names = ["CC Light Sweep"]
 shader = "shaders/cc_light_sweep.wgsl"
 
 [effect.roi]
-read = "params.edge_thickness + 2"
+read = "params.edge_thickness * 2 + 2"
+
+[[effect.texture]]
+name = "box"
+format = "r32f"
+rect = "input"
+
+[[effect.pass]]
+entry = "cc_light_sweep_box"
+reads = ["input"]
+writes = "box"
 
 [[effect.pass]]
 entry = "cc_light_sweep"
-reads = ["input"]
+reads = ["input", "box"]
 writes = "output"
 
 [[effect.param]]

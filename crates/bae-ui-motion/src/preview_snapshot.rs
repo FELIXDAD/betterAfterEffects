@@ -18,10 +18,40 @@ use bae_model::{Stage, Sublayer, SublayerId};
 /// live document (a short read) and exports the state from the replica,
 /// which nothing else touches. A new replica is filled the same way, a range
 /// of operations at a time ([`copy_up_to`]).
-#[derive(Default)]
+///
+/// A document of up to [`Replicas::copy_ops`] operations has no replica: each
+/// restore copies it ([`copy_up_to`]) and builds its stage over the copy,
+/// which takes a third of the time of a replica's state export and the build
+/// from it (240 against 675 ms for a 1040-layer After Effects project) and
+/// keeps no second copy of every project in memory.
 pub(crate) struct Replicas {
     /// Each replica and when a restore last used it.
     docs: HashMap<(SublayerId, PeerID), (LoroDoc, Instant)>,
+    /// Documents with at most this many operations are copied for each
+    /// restore instead of kept as a replica.
+    copy_ops: usize,
+}
+
+impl Default for Replicas {
+    fn default() -> Self {
+        Self {
+            docs: HashMap::new(),
+            copy_ops: COPY_OPS,
+        }
+    }
+}
+
+/// Operations a restore copies rather than keeping a replica: a copy applies
+/// about 1.5 million a second, a replica's state export costs the same at a
+/// few hundred thousand.
+const COPY_OPS: usize = 1_000_000;
+
+/// A sublayer's document for a restored stage.
+enum LayerCopy {
+    /// A copy of the document up to the version, with its history.
+    Doc(LoroDoc),
+    /// Its state at the version.
+    State(Vec<u8>),
 }
 
 /// How long the replica of a document no restore uses is kept (another
@@ -39,8 +69,24 @@ impl Replicas {
         SHARED.lock().unwrap()
     }
 
-    /// The state of `live` at `version`, exported from the replica of `live`.
+    /// `live` at `version` for a restored stage: a copy of a small document,
+    /// else the state exported from the replica of `live`.
     fn state(
+        &mut self,
+        id: &SublayerId,
+        live: &LoroDoc,
+        version: &Frontiers,
+    ) -> Result<LayerCopy, String> {
+        if live.len_ops() <= self.copy_ops
+            && let Some(copy) = copy_up_to(live, version)
+        {
+            return Ok(LayerCopy::Doc(copy));
+        }
+        self.replica_state(id, live, version).map(LayerCopy::State)
+    }
+
+    /// The state of `live` at `version`, exported from the replica of `live`.
+    fn replica_state(
         &mut self,
         id: &SublayerId,
         live: &LoroDoc,
@@ -299,7 +345,7 @@ impl PreviewSnapshot {
 /// The exported states of a snapshot's documents and of the projects it
 /// references.
 struct States {
-    layers: Vec<(SublayerId, Vec<u8>)>,
+    layers: Vec<(SublayerId, LayerCopy)>,
     external: Vec<(String, States)>,
 }
 
@@ -308,7 +354,12 @@ impl States {
         let layers = self
             .layers
             .into_iter()
-            .map(|(id, bytes)| Sublayer::from_snapshot(id, &bytes).map_err(|e| e.to_string()))
+            .map(|(id, copy)| match copy {
+                LayerCopy::Doc(doc) => Ok(Sublayer::from_doc(id, doc)),
+                LayerCopy::State(bytes) => {
+                    Sublayer::from_snapshot(id, &bytes).map_err(|e| e.to_string())
+                }
+            })
             .collect::<Result<Vec<_>, String>>()?;
         let mut stage = Stage::from_sublayers(layers).map_err(|e| e.to_string())?;
         for (name, project) in self.external {
@@ -352,7 +403,11 @@ mod tests {
             .unwrap();
         };
         let name = |stage: &Stage| bae_motion::query::display_name_of(stage, &comp);
-        let mut replicas = Replicas::default();
+        // Through replicas, whatever the size.
+        let mut replicas = Replicas {
+            copy_ops: 0,
+            ..Replicas::default()
+        };
         let first = PreviewSnapshot::take(&stage);
         assert_eq!(name(&first.restore_with(&mut replicas).unwrap()), "A");
         rename(&mut stage, "B");
@@ -376,19 +431,32 @@ mod tests {
         );
     }
 
-    /// Background renderers restore through one set of replicas: the second
-    /// one to restore a project reads its state from the replica, not from
-    /// the live document an edit may be waiting to write to.
+    /// A small document is copied for each restore, a range at a time, and
+    /// keeps no replica; the restored stage has a document of its own.
     #[test]
-    fn restores_share_the_replicas() {
-        let stage = Stage::new();
+    fn small_documents_are_copied_for_each_restore() {
+        let mut stage = Stage::new();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        reg.execute(
+            &mut stage,
+            &author,
+            "comp.create",
+            serde_json::json!({"name": "A"}),
+        )
+        .unwrap();
         let snapshot = PreviewSnapshot::take(&stage);
-        snapshot.restore().unwrap();
-        let (id, doc, _) = &snapshot.layers[0];
-        assert!(
-            Replicas::shared()
-                .docs
-                .contains_key(&(id.clone(), doc.peer_id()))
+        let mut replicas = Replicas::default();
+        let restored = snapshot.restore_with(&mut replicas).unwrap();
+        assert!(replicas.docs.is_empty());
+        let (id, live, version) = &snapshot.layers[0];
+        let copy = restored.sublayer(id).unwrap().doc();
+        assert_eq!(&copy.state_frontiers(), version);
+        assert_ne!(copy.peer_id(), live.peer_id(), "a document of its own");
+        assert_eq!(
+            bae_motion::query::comps(&restored).len(),
+            bae_motion::query::comps(&stage).len()
         );
     }
 }
