@@ -129,6 +129,8 @@ pub(crate) struct FuncDef {
     arguments: Option<usize>,
     /// A named function expression's own name.
     own_name: Option<usize>,
+    /// `...rest`'s slot.
+    rest: Option<usize>,
 }
 
 /// A function value: its code and the cells it captured.
@@ -231,6 +233,13 @@ enum Expr {
     Update(Var, f64, bool),
     /// A function expression: makes a closure.
     Func(Arc<FuncDef>),
+    /// See `E::Iter` … `E::Spread`.
+    Iter(Box<Expr>),
+    Elem(Box<Expr>, usize),
+    Rest(Box<Expr>, usize),
+    IfUndef(Box<Expr>, Box<Expr>),
+    Seq(Vec<Expr>),
+    Spread(Box<Expr>),
     /// `let x;`, which each turn of a loop starts again.
     Undefined,
     Time,
@@ -881,6 +890,7 @@ impl Fast {
             switches: 0,
             loops: 0,
             functions: 0,
+            temps: 0,
         };
         let mut stmts = Vec::new();
         while p.i < tokens.len() {
@@ -987,8 +997,8 @@ struct Token {
 
 const PUNCT: &[&str] = &[
     "===", "!==", "==", "!=", "<=", ">=", "=>", "&&", "||", "++", "--", "+=", "-=", "*=", "/=",
-    "%=", "(", ")", "[", "]", "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?",
-    ":", "=",
+    "%=", "(", ")", "[", "]", "{", "}", ",", ";", "...", ".", "+", "-", "*", "/", "%", "<", ">",
+    "!", "?", ":", "=",
 ];
 
 fn lex(src: &str) -> Option<Vec<Token>> {
@@ -1144,6 +1154,19 @@ enum E {
     Update(String, f64, bool),
     /// A function expression or arrow function.
     Func(Box<FnSyn>),
+    /// A value being destructured or spread: an array (anything else is
+    /// JS's TypeError).
+    Iter(Box<E>),
+    /// Element `i` of an iterated array (`undefined` past its end).
+    Elem(Box<E>, usize),
+    /// The elements from `i` on (`...rest`).
+    Rest(Box<E>, usize),
+    /// The value, or the default when it is `undefined`.
+    IfUndef(Box<E>, Box<E>),
+    /// The comma operator (destructuring assignments): the last value.
+    Seq(Vec<E>),
+    /// `...e` in a call's arguments or an array literal.
+    Spread(Box<E>),
     Arr(Vec<E>),
     Neg(Box<E>),
     Not(Box<E>),
@@ -1165,6 +1188,8 @@ struct FnSyn {
     body: Vec<S>,
     /// Arrow functions have no `arguments` (nor `this`) of their own.
     arrow: bool,
+    /// `...name`: the arguments after the parameters.
+    rest: Option<String>,
 }
 
 struct Parser<'a> {
@@ -1176,6 +1201,15 @@ struct Parser<'a> {
     loops: usize,
     /// Functions around (`return`).
     functions: usize,
+    /// Hidden temporaries made so far (destructuring, `for…of`).
+    temps: usize,
+}
+
+/// A binding pattern: a name, or an array's elements (holes, defaults) and
+/// rest.
+enum Pat {
+    Name(String),
+    Array(Vec<Option<(Pat, Option<E>)>>, Option<Box<Pat>>),
 }
 
 impl Parser<'_> {
@@ -1331,6 +1365,9 @@ impl Parser<'_> {
         if self.keyword("for") {
             self.i += 1;
             self.expect("(")?;
+            if let Some(s) = self.for_of()? {
+                return Some(s);
+            }
             let init = if self.is(";") {
                 None
             } else if let Some(d) = self.declaration()? {
@@ -1427,7 +1464,10 @@ impl Parser<'_> {
     fn declaration(&mut self) -> Option<Option<S>> {
         let var = self.keyword("var");
         let lexical = (self.keyword("let") || self.keyword("const"))
-            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)));
+            && matches!(
+                self.t.get(self.i + 1).map(|t| &t.tok),
+                Some(Tok::Ident(_) | Tok::P("["))
+            );
         if !var && !lexical {
             return Some(None);
         }
@@ -1435,21 +1475,28 @@ impl Parser<'_> {
         self.i += 1;
         let mut decls = Vec::new();
         loop {
-            let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                return None;
-            };
-            if lexical && (reserved(&name) || is_keyword(&name)) {
-                return None;
-            }
-            self.i += 1;
-            let init = if self.eat("=") {
-                Some(self.assign()?)
-            } else if constant {
-                return None;
+            if self.eat("[") {
+                let pat = self.pattern()?;
+                self.expect("=")?;
+                let value = self.assign()?;
+                self.lower(pat, value, &mut decls);
             } else {
-                None
-            };
-            decls.push((name, init));
+                let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                    return None;
+                };
+                if lexical && (reserved(&name) || is_keyword(&name)) {
+                    return None;
+                }
+                self.i += 1;
+                let init = if self.eat("=") {
+                    Some(self.assign()?)
+                } else if constant {
+                    return None;
+                } else {
+                    None
+                };
+                decls.push((name, init));
+            }
             if !self.eat(",") {
                 break;
             }
@@ -1466,29 +1513,192 @@ impl Parser<'_> {
     fn function(&mut self, arrow: bool) -> Option<FnSyn> {
         self.expect("(")?;
         let mut params = Vec::new();
+        let mut rest = None;
+        // Patterns and defaults: a hidden parameter, bound at the body's start.
+        let mut prologue = Vec::new();
         while !self.eat(")") {
-            let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                return None;
-            };
-            if is_keyword(&name) || params.contains(&name) {
-                return None;
+            if self.eat("...") {
+                let Pat::Name(name) = self.target()? else {
+                    return None;
+                };
+                rest = Some(name);
+                self.expect(")")?;
+                break;
             }
-            self.i += 1;
+            let pat = self.target()?;
+            let default = if self.eat("=") {
+                Some(self.assign()?)
+            } else {
+                None
+            };
+            let name = match (pat, default) {
+                (Pat::Name(name), None) => name,
+                (pat, default) => {
+                    let hidden = self.temp();
+                    let mut value = E::Ident(hidden.clone());
+                    if let Some(d) = default {
+                        value = E::IfUndef(Box::new(value), Box::new(d));
+                    }
+                    let mut decls = Vec::new();
+                    self.lower(pat, value, &mut decls);
+                    prologue.push(S::Var(decls));
+                    hidden
+                }
+            };
             params.push(name);
             if !self.eat(",") {
                 self.expect(")")?;
                 break;
             }
         }
+        let names = params.iter().chain(&rest);
+        if names
+            .clone()
+            .enumerate()
+            .any(|(i, n)| names.clone().skip(i + 1).any(|m| m == n))
+        {
+            return None;
+        }
         if arrow {
             self.expect("=>")?;
         }
+        prologue.extend(self.function_body(arrow)?);
         Some(FnSyn {
             name: None,
             params,
-            body: self.function_body(arrow)?,
+            body: prologue,
             arrow,
+            rest,
         })
+    }
+
+    /// `for (var|let|const x of e)` after its `(`, as a loop over an array's
+    /// indices (`Some(None)`: another `for`).
+    fn for_of(&mut self) -> Option<Option<S>> {
+        let kind = ["var", "let", "const"]
+            .into_iter()
+            .find(|k| self.keyword(k));
+        let at = self.i + usize::from(kind.is_some());
+        let of =
+            |i: usize| matches!(self.t.get(i).map(|t| &t.tok), Some(Tok::Ident(w)) if w == "of");
+        let (Some(kind), Some(Tok::Ident(name)), true) =
+            (kind, self.t.get(at).map(|t| &t.tok), of(at + 1))
+        else {
+            return Some(None);
+        };
+        if is_keyword(name) || (kind != "var" && reserved(name)) {
+            return None;
+        }
+        let name = name.clone();
+        self.i = at + 2;
+        let iterated = self.assign()?;
+        self.expect(")")?;
+        let body = self.loop_body()?;
+        let (t, i) = (self.temp(), self.temp());
+        let element = E::Index(Box::new(E::Ident(t.clone())), Box::new(E::Ident(i.clone())));
+        let binding = vec![(name, Some(element))];
+        let mut turn = vec![if kind == "var" {
+            S::Var(binding)
+        } else {
+            S::Let(kind == "const", binding)
+        }];
+        turn.extend(body);
+        let length = E::Member(Box::new(E::Ident(t.clone())), "length".to_owned());
+        Some(Some(S::Block(vec![
+            S::Let(
+                false,
+                vec![
+                    (t, Some(E::Iter(Box::new(iterated)))),
+                    (i.clone(), Some(E::Num(0.0))),
+                ],
+            ),
+            S::Loop {
+                init: None,
+                cond: Some(E::Cmp(
+                    Cmp::Lt,
+                    Box::new(E::Ident(i.clone())),
+                    Box::new(length),
+                )),
+                update: Some(E::Update(i, 1.0, false)),
+                body: vec![S::Block(turn)],
+                test_first: true,
+            },
+        ])))
+    }
+
+    fn temp(&mut self) -> String {
+        self.temps += 1;
+        format!("\0t{}", self.temps)
+    }
+
+    /// A binding target: a name or an array pattern.
+    fn target(&mut self) -> Option<Pat> {
+        if self.eat("[") {
+            return self.pattern();
+        }
+        let Some(Tok::Ident(name)) = self.peek().cloned() else {
+            return None;
+        };
+        if is_keyword(&name) {
+            return None;
+        }
+        self.i += 1;
+        Some(Pat::Name(name))
+    }
+
+    /// An array pattern after its `[`.
+    fn pattern(&mut self) -> Option<Pat> {
+        let mut items = Vec::new();
+        let mut rest = None;
+        while !self.eat("]") {
+            if self.eat(",") {
+                items.push(None);
+                continue;
+            }
+            if self.eat("...") {
+                rest = Some(Box::new(self.target()?));
+                self.expect("]")?;
+                break;
+            }
+            let t = self.target()?;
+            let default = if self.eat("=") {
+                Some(self.assign()?)
+            } else {
+                None
+            };
+            items.push(Some((t, default)));
+            if !self.eat(",") {
+                self.expect("]")?;
+                break;
+            }
+        }
+        Some(Pat::Array(items, rest))
+    }
+
+    /// `pat = value` as plain declarations: a hidden temporary holds each
+    /// array.
+    fn lower(&mut self, pat: Pat, value: E, out: &mut Vec<(String, Option<E>)>) {
+        match pat {
+            Pat::Name(n) => out.push((n, Some(value))),
+            Pat::Array(items, rest) => {
+                let t = self.temp();
+                out.push((t.clone(), Some(E::Iter(Box::new(value)))));
+                let count = items.len();
+                for (i, item) in items.into_iter().enumerate() {
+                    let Some((p, default)) = item else {
+                        continue;
+                    };
+                    let mut e = E::Elem(Box::new(E::Ident(t.clone())), i);
+                    if let Some(d) = default {
+                        e = E::IfUndef(Box::new(e), Box::new(d));
+                    }
+                    self.lower(p, e, out);
+                }
+                if let Some(r) = rest {
+                    self.lower(*r, E::Rest(Box::new(E::Ident(t)), count), out);
+                }
+            }
+        }
     }
 
     fn function_body(&mut self, arrow: bool) -> Option<Vec<S>> {
@@ -1579,11 +1789,29 @@ impl Parser<'_> {
                     params: vec![name],
                     body: self.function_body(true)?,
                     arrow: true,
+                    rest: None,
                 })));
             }
             return Some(E::Func(Box::new(self.function(true)?)));
         }
         let lhs = self.cond()?;
+        if let E::Arr(items) = &lhs
+            && self.is("=")
+        {
+            // `[a, b] = e`: the value is `e`'s.
+            let pat = assign_pattern(items.clone())?;
+            self.i += 1;
+            let value = self.assign()?;
+            let mut decls = Vec::new();
+            self.lower(pat, value, &mut decls);
+            let first = decls.first()?.0.clone();
+            let mut seq: Vec<E> = decls
+                .into_iter()
+                .map(|(n, e)| Some(E::Assign(n, Box::new(e?))))
+                .collect::<Option<_>>()?;
+            seq.push(E::Ident(first));
+            return Some(E::Seq(seq));
+        }
         let op = match self.peek() {
             Some(Tok::P("=")) => None,
             Some(Tok::P("+=")) => Some(Op::Add),
@@ -1756,7 +1984,11 @@ impl Parser<'_> {
             return Some(items);
         }
         loop {
-            items.push(self.assign()?);
+            if self.eat("...") {
+                items.push(E::Spread(Box::new(self.assign()?)));
+            } else {
+                items.push(self.assign()?);
+            }
             if self.eat(close) {
                 return Some(items);
             }
@@ -1796,6 +2028,31 @@ impl Parser<'_> {
             _ => None,
         }
     }
+}
+
+/// An array literal on the left of `=` as a pattern: names, nested arrays,
+/// defaults and a rest.
+fn assign_pattern(items: Vec<E>) -> Option<Pat> {
+    let n = items.len();
+    let mut out = Vec::new();
+    let mut rest = None;
+    for (i, item) in items.into_iter().enumerate() {
+        let target = |e: E| match e {
+            E::Ident(name) => Some(Pat::Name(name)),
+            E::Arr(inner) => assign_pattern(inner),
+            _ => None,
+        };
+        match item {
+            E::Spread(t) if i + 1 == n => rest = Some(Box::new(target(*t)?)),
+            // `[a += 1] = …` is a syntax error (a compound assignment reads
+            // `a = a + 1` here): JS reports it.
+            E::Assign(name, d) if !matches!(&*d, E::Bin(_, l, _) if matches!(&**l, E::Ident(n) if *n == name)) => {
+                out.push(Some((Pat::Name(name), Some(*d))))
+            }
+            e => out.push(Some((target(e)?, None))),
+        }
+    }
+    Some(Pat::Array(out, rest))
 }
 
 /// Reserved words and literals the compiler does not take.
@@ -1994,6 +2251,7 @@ impl Resolver<'_> {
         for p in &f.params {
             c.slot(p);
         }
+        let rest = f.rest.as_ref().map(|r| c.slot(r));
         for s in &f.body {
             c.declare(s);
         }
@@ -2019,6 +2277,7 @@ impl Resolver<'_> {
             body,
             arguments: c.arguments,
             own_name: c.own_name,
+            rest,
         };
         let reads_others = c.reads_others;
         drop(c);
@@ -2037,6 +2296,10 @@ impl Resolver<'_> {
         }
         if name == "arguments" && self.has_arguments {
             return None;
+        }
+        // A destructuring assignment's hidden temporary.
+        if name.starts_with('\0') {
+            return Some(Var::Local(self.slot(name)));
         }
         if let Some(slot) = self.names.iter().position(|n| n == name) {
             if Some(slot) == self.own_name {
@@ -2136,7 +2399,12 @@ impl Resolver<'_> {
                 self.declare_expr(callee);
                 args.iter().for_each(|i| self.declare_expr(i));
             }
-            E::Arr(items) => items.iter().for_each(|i| self.declare_expr(i)),
+            E::Arr(items) | E::Seq(items) => items.iter().for_each(|i| self.declare_expr(i)),
+            E::Iter(a) | E::Elem(a, _) | E::Rest(a, _) | E::Spread(a) => self.declare_expr(a),
+            E::IfUndef(a, b) => {
+                self.declare_expr(a);
+                self.declare_expr(b);
+            }
             E::Neg(a) | E::Not(a) | E::Member(a, _) => self.declare_expr(a),
             E::Bin(_, a, b) | E::Cmp(_, a, b) | E::Logic(_, a, b) | E::Index(a, b) => {
                 self.declare_expr(a);
@@ -2384,6 +2652,12 @@ impl Resolver<'_> {
             }
             E::Update(name, by, prefix) => Expr::Update(self.target(&name, false)?, by, prefix),
             E::Func(f) => Expr::Func(self.function(*f, true)?),
+            E::Iter(a) => Expr::Iter(self.boxed(*a)?),
+            E::Elem(a, i) => Expr::Elem(self.boxed(*a)?, i),
+            E::Rest(a, i) => Expr::Rest(self.boxed(*a)?, i),
+            E::IfUndef(a, b) => Expr::IfUndef(self.boxed(*a)?, self.boxed(*b)?),
+            E::Seq(items) => Expr::Seq(self.exprs(items)?),
+            E::Spread(a) => Expr::Spread(self.boxed(*a)?),
             E::Arr(items) => Expr::Arr(self.exprs(items)?),
             E::Neg(a) => Expr::Neg(self.boxed(*a)?),
             E::Not(a) => Expr::Not(self.boxed(*a)?),
@@ -2845,6 +3119,10 @@ impl Run<'_> {
         let ups = std::mem::replace(&mut self.ups, f.ups.clone());
         let completion = std::mem::replace(&mut self.completion, V::Undef);
         let flow = self.enter(&def.cells, &def.hoisted).and_then(|()| {
+            if let Some(slot) = def.rest {
+                let rest = args.get(def.params..).unwrap_or_default();
+                self.set(Var::Local(slot), V::Args(rest.into()));
+            }
             if let Some(slot) = def.arguments {
                 self.set(Var::Local(slot), V::Args(args.into()));
             }
@@ -3012,24 +3290,35 @@ impl Run<'_> {
     }
 
     fn nums(&mut self, args: &[Expr]) -> Option<Nums> {
-        args.iter()
-            .map(|a| {
-                let v = self.eval(a)?;
-                match self.operand(v)? {
-                    V::N(n) => Some(n),
-                    _ => None,
-                }
+        self.operands(args)?
+            .into_iter()
+            .map(|v| match v {
+                V::N(n) => Some(n),
+                _ => None,
             })
             .collect()
     }
 
     fn operands(&mut self, args: &[Expr]) -> Option<Vec<V>> {
-        args.iter()
-            .map(|a| {
-                let v = self.eval(a)?;
-                self.operand(v)
-            })
+        self.args(args)?
+            .into_iter()
+            .map(|v| self.operand(v))
             .collect()
+    }
+
+    /// Arguments, spreads expanded.
+    fn args(&mut self, args: &[Expr]) -> Option<Vec<V>> {
+        let mut out = Vec::with_capacity(args.len());
+        for a in args {
+            match a {
+                Expr::Spread(e) => {
+                    let v = self.eval(e)?;
+                    out.extend(spread(v)?);
+                }
+                a => out.push(self.eval(a)?),
+            }
+        }
+        Some(out)
     }
 
     fn which(&mut self, args: &[Expr]) -> Option<WhichOwned> {
@@ -3085,14 +3374,44 @@ impl Run<'_> {
             }
             Expr::Undefined => V::Undef,
             Expr::Arr(items) => V::A(
-                items
-                    .iter()
-                    .map(|a| match self.eval(a).and_then(|v| self.val(v))? {
+                self.args(items)?
+                    .into_iter()
+                    .map(|v| match self.val(v)? {
                         V::N(n) => Some(n),
                         _ => None,
                     })
                     .collect::<Option<_>>()?,
             ),
+            Expr::Iter(e) => match self.eval(e)? {
+                v @ (V::A(_) | V::Args(_) | V::Strings(_)) => v,
+                // A property, a number …: JS's TypeError (AE's wording there).
+                _ => return None,
+            },
+            Expr::Elem(e, i) => match self.eval(e)? {
+                V::A(a) => a.get(*i).map_or(V::Undef, |n| V::N(*n)),
+                V::Args(a) => a.get(*i).cloned().unwrap_or(V::Undef),
+                V::Strings(a) => a.get(*i).map_or(V::Undef, |s| V::S(s.clone())),
+                _ => return None,
+            },
+            Expr::Rest(e, i) => match self.eval(e)? {
+                V::A(a) => V::A(a.get(*i..).unwrap_or_default().into()),
+                V::Args(a) => V::Args(a.get(*i..).unwrap_or_default().into()),
+                V::Strings(a) => V::Strings(a.get(*i..).unwrap_or_default().into()),
+                _ => return None,
+            },
+            Expr::IfUndef(e, d) => match self.eval(e)? {
+                V::Undef => self.eval(d)?,
+                v => v,
+            },
+            Expr::Seq(items) => {
+                let mut last = V::Undef;
+                for e in items {
+                    last = self.eval(e)?;
+                }
+                last
+            }
+            // Only in arguments and array literals.
+            Expr::Spread(_) => return None,
             Expr::Neg(a) => {
                 let v = self.eval(a)?;
                 match self.operand(v)? {
@@ -3326,10 +3645,7 @@ impl Run<'_> {
             }
             Expr::Invoke(callee, args) => match self.eval(callee)? {
                 V::Func(f) => {
-                    let args = args
-                        .iter()
-                        .map(|a| self.eval(a))
-                        .collect::<Option<Vec<V>>>()?;
+                    let args = self.args(args)?;
                     self.call(&f, args)?
                 }
                 // A Layer Control's parameter is a layer (or null).
@@ -4217,6 +4533,16 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
                 .find(|&i| i + n.len() <= u.len() && u[i..i + n.len()] == n[..]);
             V::N(found.map_or(-1.0, |i| i as f64))
         }
+        _ => return None,
+    })
+}
+
+/// A spread value's elements: an array's (anything else is JS's TypeError).
+fn spread(v: V) -> Option<Vec<V>> {
+    Some(match v {
+        V::A(a) => a.into_iter().map(V::N).collect(),
+        V::Args(a) => a.to_vec(),
+        V::Strings(a) => a.iter().map(|s| V::S(s.clone())).collect(),
         _ => return None,
     })
 }

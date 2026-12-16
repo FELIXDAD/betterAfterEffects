@@ -2390,6 +2390,373 @@ fn functions_and_closures_match_javascript() {
 }
 
 #[test]
+fn destructuring_and_spread_match_javascript() {
+    let numbers: &[&str] = &[
+        "var [a, b] = [3, 4]; a * 10 + b",
+        "let [x, y] = thisComp.layer('P').position.value; x + y * time",
+        "const [w, h] = [thisComp.width, thisComp.height]; w / h",
+        "var [, b] = [1, 2]; b",
+        "var [a, ...r] = [1, 2, 3]; r.length * 10 + r[1]",
+        "var [a = 5, b = 6] = [1]; a * 10 + b",
+        "var a = 1, b = 2; [a, b] = [b, a]; a * 10 + b",
+        "function f(a, b, c) { return a + b * 10 + c * 100; } f(...[1, 2], 3)",
+        "function f([a, b]) { return a * 10 + b; } f([3, 4])",
+        "var [kx] = thisComp.layer('P').position.valueAtTime(0); kx",
+        "Math.max(...toComp([1, 2]))",
+        "Math.max(...[1, 7, 3]) + Math.min(...[4, 2])",
+        "[...[1, 2], 5][2] + [0, ...thisComp.layer('P').position.value][2]",
+        "function sum(...xs) { var s = 0; for (const x of xs) s += x; return s; } sum(1, 2, 3, time)",
+        "var s = 0; for (const v of [1, 2, 3]) s += v * time; s",
+        "var s = 0; for (let v of thisComp.layer('P').position.value) { if (v > 15) break; s += v; } s",
+        "var fs = 0; for (const v of [1, 2]) { const g = () => v; fs += g(); } fs",
+        "const f = (a = 2, [b, c] = [3, 4]) => a + b * c; f() + f(1, [5, 6])",
+        "var [a, b = 9] = [1]; b",
+        "var r = [1, 2]; var [p] = r; p + r.length",
+        "var d = 0; for (var k of [3, 4]) d = k; d + k",
+        "var [a, b] = value; a",
+        "var [p, q] = [1, 2], [m] = [time]; p + q + m",
+    ];
+    let texts: &[&str] = &[
+        "var [first, second] = 'one two'.split(' '); second + first",
+        "var out = ''; for (const w of thisComp.layer('Src').text.sourceText.value.split(' ')) out += w.charAt(0); out",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "var {a} = {a: 1}; a",
+        "var x; for (x of [1]) {} x",
+        "var a = 1; [a += 1] = [2]; a",
+        "function f(a, a) {} 1",
+        "function f(...r, b) {} 1",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two three", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            // `value` is a vector here (the position).
+            let attr = if src.contains("= value") {
+                "transform:position"
+            } else {
+                "transform:rotation"
+            };
+            b.expr(&l, attr, Value::Vec3([7.0, 8.0, 0.0]), src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(a.transform, b.transform, "{} at {t}", a.path);
+        }
+    }
+}
+
+/// A value AE's JavaScript engine cannot iterate (destructuring, spread,
+/// `for…of`): its error word for word, as measured in AE 26.2.1 (V8 prints
+/// the site: a name, a member chain, a call's callee, or the value's type).
+#[test]
+fn iteration_errors_are_worded_as_ae() {
+    let cases: &[(&str, &str)] = &[
+        ("var [a] = position; a", "position is not iterable"),
+        (
+            "var [a] = thisLayer.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = transform.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = thisComp.layer(\"P\").position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var p = thisComp.layer(\"P\").position; var [a] = p; a",
+            "p is not iterable",
+        ),
+        ("var [a] = 5; a", "5 is not iterable"),
+        ("var [a] = time; a", "time is not iterable"),
+        ("var [a] = thisLayer; a", "thisLayer is not iterable"),
+        ("let [a] = position; a", "position is not iterable"),
+        (
+            "var a; [a] = position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("[...position][0]", "position is not iterable"),
+        (
+            "[...thisLayer.position][0]",
+            "thisLayer.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\").position][0]",
+            "thisComp.layer.position is not iterable",
+        ),
+        (
+            "Math.max(...position)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        (
+            "function f(a) { return a; } f(...position)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        ("for (var v of position) {} 1", "position is not iterable"),
+        (
+            "for (var v of thisComp.layer(\"P\").position) {} 1",
+            "thisComp.layer.position is not iterable",
+        ),
+        (
+            "var [a] = \"xy\".length; a",
+            "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var [a] = null; a", "null is not iterable"),
+        ("var [a] = undefined; a", "undefined is not iterable"),
+        ("var [a] = {}; a", "{} is not iterable"),
+        ("var [a] = value; a", "value is not iterable"),
+        (
+            "var [a] = effect(\"S\")(1); a",
+            "effect is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = thisComp.layer(1); a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var x = position; [...x][0]", "x is not iterable"),
+        (
+            "var [a] = transform[\"position\"]; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {p: 3}; var [a] = o.p; a",
+            "number 3 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var o = {p: 3}; var [a] = o; a", "o is not iterable"),
+        (
+            "var [a] = 1 + 2; a",
+            "__add is not a function or its return value is not iterable",
+        ),
+        (
+            "var [a] = Math.PI; a",
+            "number 3.141592653589793 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "function g() { return 4; } var [a] = g(); a",
+            "g is not a function or its return value is not iterable",
+        ),
+        ("var b = 1, [a] = position; a", "position is not iterable"),
+        (
+            "Math.max(...5)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        ("[...5][0]", "5 is not iterable"),
+        ("var [a] = true; a", "true is not iterable"),
+        (
+            "var [a] = -1; a",
+            "__mul is not a function or its return value is not iterable",
+        ),
+        ("var [a] = 1.5; a", "1.5 is not iterable"),
+        ("var [a] = index; a", "index is not iterable"),
+        ("var [a] = thisComp; a", "thisComp is not iterable"),
+        (
+            "var [a] = effect(\"S\"); a",
+            "effect is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b - 1; a",
+            "__sub is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b * 2; a",
+            "__mul is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b / 2; a",
+            "__div is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b % 2; a",
+            "number 1 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var b = 3; var [a] = +b; a", "(+b) is not iterable"),
+        ("var b = 3; var [a] = !b; a", "(!b) is not iterable"),
+        (
+            "var b = 3; var [a] = b < 2; a",
+            "boolean false is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var b = 3; var [a] = b ? 1 : 2; a",
+            "(intermediate value)(intermediate value)(intermediate value) is not iterable",
+        ),
+        (
+            "[...transform[\"position\"]][0]",
+            "transform.position is not iterable",
+        ),
+        (
+            "[...effect(\"S\")(1)][0]",
+            "effect is not a function or its return value is not iterable",
+        ),
+        (
+            "function g() { return 4; } [...g()][0]",
+            "g is not a function or its return value is not iterable",
+        ),
+        (
+            "function g() { return 4; } for (var v of g()) {} 1",
+            "g is not a function or its return value is not iterable",
+        ),
+        ("[...(position)][0]", "position is not iterable"),
+        (
+            "Math.max(...null)",
+            "null is not iterable (cannot read property null)",
+        ),
+        (
+            "function g() { return 4; } var [a] = g; a",
+            "g is not iterable",
+        ),
+        (
+            "var [a] = thisComp.layer(1).nope; a",
+            "undefined is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {p: {}}; var [a] = o.p; a",
+            "object is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {t: true}; var [a] = o.t; a",
+            "boolean true is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {n: null}; var [a] = o.n; a",
+            "object null is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "[...thisLayer.transform.position][0]",
+            "thisLayer.transform.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(1)][0]",
+            "thisComp.layer is not a function or its return value is not iterable",
+        ),
+        ("var o = {p: 5}; [...o.p][0]", "o.p is not iterable"),
+        ("[...5.5][0]", "5.5 is not iterable"),
+        (
+            "var b = 3; [...b + 1][0]",
+            "__add is not a function or its return value is not iterable",
+        ),
+        ("[...time][0]", "time is not iterable"),
+        (
+            "var x; [x] = 5; x",
+            "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "let [a] = thisComp.layer(\"P\").position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "const [a] = transform.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var [a = 1] = position; a", "position is not iterable"),
+        ("var [a, ...r] = position; a", "position is not iterable"),
+        ("var [] = position; 1", "position is not iterable"),
+        (
+            "for (const v of thisLayer.position) {} 1",
+            "thisLayer.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\")][0]",
+            "thisComp.layer is not a function or its return value is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\").effect(\"S\")(1)][0]",
+            "thisComp.layer.effect is not a function or its return value is not iterable",
+        ),
+        (
+            "var e = effect(\"S\"); [...e(1)][0]",
+            "e is not a function or its return value is not iterable",
+        ),
+        ("[...thisComp][0]", "thisComp is not iterable"),
+        (
+            "var [a] = Math.max(1, 2); a",
+            "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+    ];
+    let s = stage(|b| {
+        let fx = |b: &mut B<'_, '_>, l: &str| {
+            b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                .prim(&format!("{l}/effects/s"), PrimType::EFFECT)
+                .set(
+                    &format!("{l}/effects/s"),
+                    "match_name",
+                    "ADBE Slider Control",
+                )
+                .set(&format!("{l}/effects/s"), "name", "S")
+                .set(&format!("{l}/effects/s"), "param:0001", 0.0);
+        };
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        fx(b, &p);
+        for (i, (src, _)) in cases.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("c{i}"), "null");
+            b.set(&l, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+            fx(b, &l);
+            b.expr(&l, "transform:rotation", 0.0, src);
+        }
+    });
+    for compiled in [false, true] {
+        bae_anim::set_compiled_expressions(compiled);
+        let ec = eval(&s, 0.0);
+        bae_anim::set_compiled_expressions(true);
+        for (i, (src, message)) in cases.iter().enumerate() {
+            let path = format!("{MAIN}/layers/c{i}");
+            let e = ec
+                .errors
+                .iter()
+                .find(|e| e.prim.as_str() == path)
+                .unwrap_or_else(|| panic!("no error: {src}"));
+            assert_eq!(
+                (e.message.as_str(), e.line),
+                (format!("TypeError: {message}").as_str(), Some(1)),
+                "{src}"
+            );
+        }
+    }
+}
+
+#[test]
 fn compiled_text_and_selectors_match_javascript() {
     let texts: &[&str] = &[
         "\"Count: \" + Math.round(time * 10)",
