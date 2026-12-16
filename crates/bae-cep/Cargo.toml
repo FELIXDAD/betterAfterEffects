@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+flate2.workspace = true
 # Already in the app through loro: `require("crypto")`'s MD5.
 md5 = "0.7.0"
 roxmltree = "0.21.2"

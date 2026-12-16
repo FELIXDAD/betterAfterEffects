@@ -94,7 +94,11 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     }
 
     fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
-        u32::try_from(self.stage.ae_id(layer)?).ok()
+        u32::try_from(self.stage.persistent_id(layer)).ok()
+    }
+
+    fn layer_facts(&self, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+        layer_facts(self.stage, layer)
     }
 
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
@@ -842,6 +846,7 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
     };
     Some(crate::effect::CompFacts {
         path: path.clone(),
+        ae_id: u32::try_from(stage.persistent_id(path)).unwrap_or(0),
         name: string(&view, "name", t).unwrap_or_default(),
         size: [count("width", 1920), count("height", 1080)],
         pixel_aspect: float(&view, "pixel_aspect", t).unwrap_or(1.0),
@@ -868,6 +873,67 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
         hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
         preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+    })
+}
+
+/// Layer `layer`'s name, switches and source as AE's Layer and Item suites
+/// report them (their static values).
+pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+    let view = stage.prim(layer)?;
+    let t = Time::ZERO;
+    let on = |attr: &str, default: bool| boolean(&view, attr, t).unwrap_or(default);
+    let token =
+        |attr: &str, default: &str| string(&view, attr, t).unwrap_or_else(|| default.to_owned());
+    let prim_ref = |attr: &str| sample(&view, attr, t)?.as_prim_ref().cloned();
+    let kind = token("kind", "solid");
+    let source = prim_ref("source").and_then(|path| {
+        let item = stage.prim(&path)?;
+        let count =
+            |attr: &str| int(&item, attr, t).map_or(0, |v| v.clamp(0, i64::from(u32::MAX)) as u32);
+        Some(crate::effect::SourceFacts {
+            ae_id: u32::try_from(stage.persistent_id(&path)).unwrap_or(0),
+            kind: match kind.as_str() {
+                "pre_comp" => "comp",
+                "solid" => "solid",
+                _ => "footage",
+            },
+            name: string(&item, "name", t).unwrap_or_else(|| path.name().to_owned()),
+            size: [count("width"), count("height")],
+            duration: sample(&item, "duration", t)
+                .and_then(|v| v.as_time())
+                .unwrap_or(Time::ZERO),
+            frame_rate: match sample(&item, "frame_rate", t) {
+                Some(Value::FrameRate(r)) => r,
+                _ => FrameRate::FPS_30,
+            },
+            pixel_aspect: float(&item, "pixel_aspect", t).unwrap_or(1.0),
+            has_video: boolean(&item, "has_video", t).unwrap_or(true),
+            has_audio: boolean(&item, "has_audio", t).unwrap_or(false),
+            path,
+        })
+    });
+    Some(crate::effect::LayerFacts {
+        name: string(&view, "name", t).unwrap_or_else(|| layer.name().to_owned()),
+        parent: prim_ref("parent"),
+        label: int(&view, "label", t).unwrap_or(0),
+        audio: on("audio_enabled", true),
+        effects: on("effects_enabled", true),
+        solo: on("solo", false),
+        shy: on("shy", false),
+        locked: on("locked", false),
+        motion_blur: on("motion_blur", false),
+        collapse: on("collapse_transformation", false),
+        guide: on("guide", false),
+        environment: on("environment_layer", false),
+        markers_locked: on("markers_locked", false),
+        hide_locked_masks: on("hide_locked_masks", false),
+        time_remap: on("time_remap_enabled", false),
+        null: kind == "null",
+        frame_blending: token("frame_blending", "off"),
+        auto_orient: token("auto_orient", "off"),
+        quality: token("quality", "best"),
+        bicubic: token("sampling", "bilinear") == "bicubic",
+        source,
     })
 }
 

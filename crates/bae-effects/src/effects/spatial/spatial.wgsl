@@ -351,3 +351,104 @@ fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
     let original=load(aux,f.aux,p);
     store(p,vec4<f32>(select(straight(b),straight(original),original.a>0.0)*alpha,alpha));
 }
+
+// Linear Wipe (arg[0].x = 0), Venetian Blinds (1) and Radial Wipe (2): the
+// hard matte, with antialiased edges. AE 26.2 feathers it with a three-pass
+// box blur. arg[0] = (kind, completion, angle in radians, blind width),
+// arg[1] = the layer's rect, arg[3] = Radial Wipe's (centre, start angle in
+// radians, wipe: 1 clockwise, 2 counterclockwise, 3 both).
+fn wipe_coverage(p: vec2<f32>) -> f32 {
+    let t = f.arg[0].y;
+    if t >= 1.0 { return 0.0; }
+    if f.arg[0].x == 2.0 {
+        let q = p - f.arg[3].xy;
+        let tau = 6.28318530718;
+        var turns = fract((atan2(q.x, -q.y) - f.arg[3].z) / tau);
+        if f.arg[3].w == 2.0 { turns = fract(-turns); }
+        if f.arg[3].w == 3.0 { turns = fract(turns + 0.5 * t); }
+        // Signed distance to the nearer bounding ray, including the start seam.
+        let inside = turns < t;
+        let a = select(min(turns - t, 1.0 - turns), min(turns, t - turns), inside);
+        let d = length(q) * sin(min(a * tau, tau * 0.25));
+        return saturate(0.5 + select(d, -d, inside));
+    }
+    let angle = f.arg[0].z;
+    let size = f.arg[1].zw - f.arg[1].xy;
+    let center = 0.5 * (f.arg[1].xy + f.arg[1].zw);
+    if f.arg[0].x == 0.0 {
+        let dir = vec2<f32>(sin(angle), -cos(angle));
+        let span = dot(abs(dir), size);
+        let dist = dot(p - center, dir) - (t - 0.5) * span;
+        return floor(saturate(0.5 + dist) * 16.0) / 16.0;
+    }
+    let dir = vec2<f32>(cos(angle), sin(angle));
+    let width = max(0.0001, f.arg[0].w);
+    let coord = dot(p - center - 0.5, dir);
+    let x = (fract(coord / width - t * 0.5 + 0.5) - 0.5) * width;
+    return saturate(0.5 + abs(x) - width * t * 0.5);
+}
+
+@compute @workgroup_size(8,8)
+fn wipe_matte(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    store(p,vec4<f32>(wipe_coverage(vec2<f32>(p)+0.5)));
+}
+
+// The layer times its feathered matte (aux), or its hard matte (arg[2].x = 1).
+@compute @workgroup_size(8,8)
+fn wipe_apply(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let m=select(load(aux,f.aux,p).a,wipe_coverage(vec2<f32>(p)+0.5),f.arg[2].x!=0.0);
+    store(p,load(src,f.src,p)*m);
+}
+
+// CC Radial Fast Blur (AE 26.2): a recursive filter along each ray from the
+// centre, one pixel per step: Standard out = (1 - k) in + k prev; Brightest
+// out = max(in, (1 - k) in + k prev); Darkest the same on 1 - in. Each
+// pixel's step is the map x -> max(A, C + w x); maps compose by doubling,
+// a pass joining each pixel's map with the one s pixels nearer the centre
+// (C alone is Standard). arg[0] = (centre, s, w = k^s), arg[1] = (zoom: 1
+// standard, 2 brightest, 3 darkest; 1 on the first pass; 1 on the last pass;
+// k), arg[2].x = role: 0 C step (src C), 1 A step (src A, aux C), 2 final
+// (src A, aux C).
+fn fast_in(c: vec4<f32>) -> vec4<f32> {
+    return select(c, 1.0 - c, f.arg[1].x == 3.0);
+}
+
+fn fast_c(c: vec4<f32>) -> vec4<f32> {
+    return select(c, (1.0 - f.arg[1].w) * fast_in(c), f.arg[1].y != 0.0);
+}
+
+fn fast_a(c: vec4<f32>) -> vec4<f32> {
+    return select(c, fast_in(c), f.arg[1].y != 0.0);
+}
+
+@compute @workgroup_size(8,8)
+fn radial_fast(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let v=vec2<f32>(p)-(f.arg[0].xy-0.5);
+    let len=length(v);
+    let s=f.arg[0].z;
+    let role=f.arg[2].x;
+    // The ray starts at the centre: nothing beyond it.
+    let reach=len>0.0 && s<=len+0.5;
+    let q=vec2<f32>(p)-s*v/max(len,1e-6);
+    // Weight the steps reached; near the centre fewer pixels share it.
+    let total=1.0-pow(f.arg[1].w,floor(len+0.5)+1.0);
+    var out:vec4<f32>;
+    if role==0.0 {
+        out=fast_c(load(src,f.src,p));
+        if reach {out+=f.arg[0].w*fast_c(bilinear(src,f.src,q));}
+        if f.arg[1].z!=0.0 && f.arg[1].x==1.0 {out/=total;}
+    } else if role==1.0 {
+        out=fast_a(load(src,f.src,p));
+        if reach {out=max(out,fast_c(load(aux,f.aux,p))+f.arg[0].w*fast_a(bilinear(src,f.src,q)));}
+    } else {
+        out=max(load(src,f.src,p),load(aux,f.aux,p)/total);
+        if f.arg[1].x==3.0 {out=1.0-out;}
+    }
+    store(p,out);
+}

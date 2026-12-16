@@ -164,11 +164,12 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 和 AE 一样：
 
-- 脚本可以读任何文件（`File.open("r")`、`read`、`readln`、`Folder.getFiles()`、`exists`、`length`、`modified`）。文本按 UTF-8 读，单次读取上限为 16 MiB。
+- 脚本可以读任何文件（`File.open("r")`、`read`、`readln`、`Folder.getFiles()`、`exists`、`length`、`modified`）。单次读取上限为 16 MiB。
+- Windows 默认使用系统 ANSI 编码。读取时会识别 UTF-8 的 BOM，也会检查文件开头的 2 KiB 是否为 UTF-8。写入中文文件前可以设置 `file.encoding = "GBK"` 或 `"UTF-8"`。`writeln()` 默认写入 CRLF，用 `file.lineFeed = "Unix"` 可改为 LF。其他平台默认使用 UTF-8 和 LF。
 - 写文件、建文件夹、删除、改名、复制、`system.callSystem()` 和联网要先在「首选项 ▸ 脚本和表达式」里勾选“允许脚本写入文件和访问网络”，默认不勾选。没勾选时 `open("w")` 仍返回 `true`，第一次写入抛出 AE 的错误“权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）”；脚本没有捕获时弹出“在行 N 无法执行脚本。权限被拒绝……”。`app.preferences.getPrefAsLong("Main Pref Section v2", "Pref_SCRIPTING_FILE_NETWORK_SECURITY")` 读到的就是这个选项，脚本改不了它。
 - BAE 第一次启动（还没有自己的首选项文件）时，「应用程序脚本」这一组的四个选项沿用这台电脑上最新版 AE 的设置（读 AE 的 `Adobe After Effects <版本> Prefs.txt`），AE 里允许脚本写文件，BAE 里也就允许了。之后两边各改各的。
 - 从菜单、ScriptUI 面板、MCP 的 `script.run` 和 `bae --headless` 运行的脚本都看同一个选项。保存工程（`app.project.save(file)`）和渲染输出不受它限制，AE 也不限制。
-- 路径的写法同 AE：`fsName` 是系统路径；`fullName` 用 `~` 表示主目录；`absoluteURI`、`toString()`、`name`、`path` 是 URI 编码（空格写成 `%20`）。相对路径从 `Folder.current` 算起，`Folder.current` 默认是应用所在的文件夹，可以赋值。`Folder.desktop`、`myDocuments`、`userData`、`temp`、`trash`、`appData`、`commonFiles`、`system`、`startup`、`appPackage` 指向的位置和 AE 26 相同。
+- `fsName` 是系统路径。Windows 可用 `C:/A B`、`/c/A%20B` 或 `file:///C:/A%20B` 表示同一目录，也可用 `//server/share` 访问共享目录。`fullName` 在 Windows 使用盘符 URI，在 macOS 用 `~` 表示主目录。`absoluteURI`、`toString()`、`name`、`path` 使用 URI 编码（空格写成 `%20`）。相对路径从 `Folder.current` 算起，`Folder.current` 默认是应用所在的文件夹，可以赋值。`Folder.desktop`、`myDocuments`、`userData`、`temp`、`trash`、`appData`、`commonFiles`、`system`、`startup`、`appPackage` 指向的位置和 AE 26 相同。
 
 ## 和 AE 的差别
 

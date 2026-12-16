@@ -511,7 +511,12 @@ impl Source {
         // The software HEVC decoder needs the preceding GOP for reference
         // pictures after a discontinuity at a CRA. Starting at the CRA can
         // produce no samples at all until the following random access point.
-        let preroll = !self.hardware && self.info.video.as_ref()?.codec == "hevc";
+        let preroll = !self.hardware
+            && self
+                .info
+                .video
+                .as_ref()
+                .is_some_and(|video| video.codec == "hevc");
         let keys = self.keyframes();
         let end = keys.partition_point(|&k| k <= index);
         let start = end.saturating_sub(if preroll { 2 } else { 1 });

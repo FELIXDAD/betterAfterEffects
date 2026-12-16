@@ -12,7 +12,8 @@
   };
   var callbacks = {};
   var nextCallback = 1;
-  var listeners = {};
+  var listeners = Object.create(null);
+  var vulcanEvent = "bae.cep.vulcan";
   var environment = BAE.hostEnvironment;
   var title = BAE.title;
   var scaleHandler = null;
@@ -52,7 +53,9 @@
       }
     },
     dispatch: function (event) {
-      deliver(event);
+      // Keep the complete suite message (including appVersion) across the
+      // CEP event transport. Delivery is local to BAE's open panels.
+      deliver(event.type === vulcanEvent ? JSON.parse(event.data) : event);
     },
     environment: function (json) {
       environment = json;
@@ -314,6 +317,11 @@
     invokeSync: function (command, data) {
       var s;
       switch (command) {
+        case "vulcanDispatchMessage":
+          window.__adobe_cep__.dispatchEvent({
+            type: vulcanEvent, scope: "GLOBAL", data: JSON.parse(data).vulcanMessage,
+          });
+          return "";
         case "setPanelFlyoutMenu":
           post({ op: "flyout", xml: String(data) });
           return "";
@@ -337,7 +345,14 @@
           return "";
       }
     },
-    invokeAsync: function (command, data, callback) {
+    invokeAsync: function (command, data, callback, obj) {
+      // A listener is a subscription, not a one-shot completion. An
+      // unsolicited empty message can make a panel restart on every load.
+      if (command === "vulcanAddMessageListener" || command === "vulcanRemoveMessageListener") {
+        var method = command === "vulcanAddMessageListener" ? "addEventListener" : "removeEventListener";
+        window.__adobe_cep__[method](JSON.parse(data).type, callback, obj);
+        return;
+      }
       if (command === "setContextMenu" || command === "setContextMenuByJSON") {
         contextCallback = typeof callback === "function" ? callback : function () {};
         post({ op: "contextMenu", menu: String(data), json: command === "setContextMenuByJSON" });

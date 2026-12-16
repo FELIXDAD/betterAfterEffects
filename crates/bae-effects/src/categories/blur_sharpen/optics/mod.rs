@@ -110,6 +110,23 @@ pub(crate) fn builtins() -> [Builtin; 8] {
         )
     })
 }
+/// CC Radial Fast Blur's decay per pixel along a ray, measured in AE 26.2 at
+/// a radius of 72 px (a little lower nearer the centre, higher farther out).
+fn fast_decay(amount: f64) -> f64 {
+    const AMOUNT: [f64; 14] = [
+        0., 1., 5., 10., 20., 30., 40., 50., 60., 70., 80., 90., 95., 100.,
+    ];
+    const KEEP: [f64; 14] = [
+        1., 0.3752, 0.2661, 0.2135, 0.1570, 0.1221, 0.0965, 0.0761, 0.0591, 0.0445, 0.0317, 0.0202,
+        0.0149, 0.0098,
+    ];
+    let a = amount.clamp(0., 100.);
+    let i = AMOUNT.iter().rposition(|&x| x <= a).unwrap().min(12);
+    let t = (a - AMOUNT[i]) / (AMOUNT[i + 1] - AMOUNT[i]);
+    // 1 - k interpolates geometrically between the measured amounts.
+    1. - KEEP[i] * (KEEP[i + 1] / KEEP[i]).powf(t)
+}
+
 impl Optics {
     fn dependency(&self, p: &EffectParams<'_>) -> Option<LayerDependency> {
         match self.mode {
@@ -170,7 +187,17 @@ impl Effect for Optics {
             let dy = (f64::from(roi.y0) - cy)
                 .abs()
                 .max((f64::from(roi.y1) - cy).abs());
-            let travel = if fast || v.popup(1) < 5 {
+            if fast {
+                // The recursion reads every pixel between the ROI and the centre.
+                let c = IRect::new(
+                    cx.floor() as i32,
+                    cy.floor() as i32,
+                    cx.ceil() as i32 + 1,
+                    cy.ceil() as i32 + 1,
+                );
+                return roi.union(&c).inflate(1);
+            }
+            let travel = if v.popup(1) < 5 {
                 amount / 200.
             } else {
                 (0.5 * amount.to_radians()).min(2.)
@@ -303,8 +330,100 @@ impl Optics {
                     [0, 0],
                 )
             }
-            Mode::Radial | Mode::Fast => {
-                let fast = self.mode == Mode::Fast;
+            Mode::Fast => {
+                let center = p
+                    .point(1)
+                    .map(|pt| pt.map(|x| x * p.scale))
+                    .unwrap_or_else(|| {
+                        let r = if p.layer_bounds.is_empty() {
+                            input.rect
+                        } else {
+                            image_grid::layer_rect(p)
+                        };
+                        [f64::from(r.x0 + r.x1) * 0.5, f64::from(r.y0 + r.y1) * 0.5]
+                    });
+                let amount = v.f(2);
+                if amount <= 0. {
+                    return Ok(input);
+                }
+                let k = fast_decay(amount);
+                // The farthest ROI corner from the centre bounds the steps.
+                let reach = [roi.x0, roi.x1]
+                    .iter()
+                    .flat_map(|&x| [roi.y0, roi.y1].map(|y| (x, y)))
+                    .map(|(x, y)| (f64::from(x) - center[0]).hypot(f64::from(y) - center[1]))
+                    .fold(1., f64::max);
+                let region = input.rect.union(&roi);
+                let mut steps = vec![1.];
+                while steps.last().unwrap() * 2. <= reach
+                    && k.powf(steps.last().unwrap() * 2.) > 1e-5
+                {
+                    steps.push(steps.last().unwrap() * 2.);
+                }
+                let zoom = v.popup(3);
+                let args = |s: f64, i: usize, role: f32| {
+                    [
+                        [
+                            center[0] as f32,
+                            center[1] as f32,
+                            s as f32,
+                            k.powf(s) as f32,
+                        ],
+                        [
+                            zoom as f32,
+                            f32::from(u8::from(i == 0)),
+                            f32::from(u8::from(i + 1 == steps.len())),
+                            k as f32,
+                        ],
+                        [role, 0., 0., 0.],
+                    ]
+                };
+                // Intermediate images hold 1 - colour (Darkest) or partial
+                // sums: not clamped as premultiplied colour.
+                let mut sums = input.clone();
+                let mut peaks = input.clone();
+                for (i, &s) in steps.iter().enumerate() {
+                    let last = i + 1 == steps.len() && zoom == 1;
+                    let rect = if last { roi } else { region };
+                    if zoom != 1 {
+                        peaks = dispatch(
+                            target,
+                            "radial_fast",
+                            &peaks,
+                            &sums,
+                            region,
+                            &args(s, i, 1.),
+                            true,
+                        )?;
+                    }
+                    sums = dispatch(
+                        target,
+                        "radial_fast",
+                        &sums,
+                        &input,
+                        rect,
+                        &args(s, i, 0.),
+                        p.float || !last,
+                    )?;
+                }
+                let image = if zoom == 1 {
+                    sums
+                } else {
+                    let i = steps.len() - 1;
+                    dispatch(
+                        target,
+                        "radial_fast",
+                        &peaks,
+                        &sums,
+                        roi,
+                        &args(steps[i], i, 2.),
+                        p.float,
+                    )?
+                };
+                Ok(image)
+            }
+            Mode::Radial => {
+                let fast = false;
                 let center_id = if fast { 1 } else { 4 };
                 let center = p
                     .point(center_id)
