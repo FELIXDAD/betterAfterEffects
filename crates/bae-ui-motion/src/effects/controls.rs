@@ -1102,10 +1102,45 @@ fn param_row(
             .and_then(|v| v.as_f64())
             .unwrap_or(1.0);
         let id = ui.id().with(("fx-curves", effect.as_str()));
-        let out =
-            super::curves_ui::area(ui, id, value.as_ref(), (channel as usize).clamp(1, 5) - 1);
+        let channel = (channel as usize).clamp(1, 5) - 1;
+        let out = super::curves_ui::area(ui, id, value.as_ref(), channel);
         for (target, edit) in out.edits {
             common::apply_edit(cx, session, effect, &param_attr(target), now, edit);
+        }
+        // Auto: the viewer takes the effect's input histogram, then the
+        // curve is set from it.
+        let pending = id.with("auto");
+        if out.auto {
+            let mut s = session.lock();
+            s.histogram = None;
+            s.histogram_stamp = None;
+            ui.data_mut(|d| d.insert_temp(pending, channel));
+        }
+        if let Some(auto) = ui.data(|d| d.get_temp::<usize>(pending)) {
+            let frame = ui.ctx().cumulative_frame_nr();
+            let histogram = {
+                let mut s = session.lock();
+                s.histogram_wanted = Some((effect.clone(), frame));
+                s.histogram.clone().filter(|h| h.effect == *effect)
+            };
+            match histogram {
+                Some(h) => {
+                    ui.data_mut(|d| d.remove::<usize>(pending));
+                    let settings = bae_effects::CurveSettings::from_value(value.as_ref());
+                    let next = settings.auto(auto, &h.bins);
+                    common::apply_edit(
+                        cx,
+                        session,
+                        effect,
+                        &attr,
+                        now,
+                        Edit::Commit(next.to_value()),
+                    );
+                }
+                None => ui
+                    .ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(30)),
+            }
         }
         let time = query::to_key_time(stage, effect, now);
         match out.file {
