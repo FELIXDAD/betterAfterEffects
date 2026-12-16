@@ -28,7 +28,17 @@ pub(super) static GLOBAL_REFCON: Mutex<usize> = Mutex::new(0);
 #[derive(Clone)]
 struct Idle {
     active_comp: Option<CompInfo>,
+    /// The timestamp `active_comp` is of.
+    given: u64,
     stamp: u64,
+}
+
+/// The project's timestamps in idle time: when BAE said what the active
+/// comp is, and now.
+#[derive(Clone, Copy)]
+pub(super) struct Stamps {
+    pub given: u64,
+    pub now: u64,
 }
 
 static IDLE: Mutex<Option<Idle>> = Mutex::new(None);
@@ -53,25 +63,46 @@ pub fn has_idle_hooks() -> bool {
 pub fn idle(active_comp: Option<CompInfo>, stamp: u64, script: &mut Script<'_>) {
     let hooks = HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let refcon = *GLOBAL_REFCON.lock().unwrap_or_else(|e| e.into_inner());
-    *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Idle { active_comp, stamp });
+    with_idle(active_comp, stamp, script, || {
+        for (hook, hook_refcon) in hooks {
+            // SAFETY: a hook the plug-in registered, with the refcons it gave.
+            let hook: ae::AEGP_IdleHook = unsafe { std::mem::transmute(hook) };
+            let mut sleep: ae::A_long = 0;
+            if let Some(hook) = hook {
+                // SAFETY: as above; `sleep` is the hook's out value.
+                let err = unsafe { hook(refcon as _, hook_refcon as _, &mut sleep) };
+                if err != ok() {
+                    eprintln!("bae-aex-runner: an idle hook failed ({err})");
+                }
+            }
+        }
+    });
+}
+
+/// Runs `f` in idle time: AE's answers are about `active_comp` and the
+/// project at `stamp`, and `script` runs the scripts asked for. One idle
+/// time at once.
+pub(super) fn with_idle<R>(
+    active_comp: Option<CompInfo>,
+    stamp: u64,
+    script: &mut Script<'_>,
+    f: impl FnOnce() -> R,
+) -> R {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Idle {
+        active_comp,
+        given: stamp,
+        stamp,
+    });
     // SAFETY: only the lifetime is erased; the pointer is taken away below,
     // before `script` goes.
     let erased: *mut Script<'static> = unsafe { std::mem::transmute(script as *mut Script<'_>) };
     SCRIPT.with(|s| *s.borrow_mut() = Some(erased));
-    for (hook, hook_refcon) in hooks {
-        // SAFETY: a hook the plug-in registered, with the refcons it gave.
-        let hook: ae::AEGP_IdleHook = unsafe { std::mem::transmute(hook) };
-        let mut sleep: ae::A_long = 0;
-        if let Some(hook) = hook {
-            // SAFETY: as above; `sleep` is the hook's out value.
-            let err = unsafe { hook(refcon as _, hook_refcon as _, &mut sleep) };
-            if err != ok() {
-                eprintln!("bae-aex-runner: an idle hook failed ({err})");
-            }
-        }
-    }
+    let r = f();
     SCRIPT.with(|s| *s.borrow_mut() = None);
     *IDLE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    r
 }
 
 /// The project's timestamp now (after a script the hooks ran changed it).
@@ -326,6 +357,17 @@ pub(super) fn idle_comp() -> Option<CompInfo> {
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .and_then(|i| i.active_comp.clone())
+}
+
+/// The project's timestamps, in idle time.
+pub(super) fn idle_stamp() -> Option<Stamps> {
+    IDLE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|i| Stamps {
+            given: i.given,
+            now: i.stamp,
+        })
 }
 
 /// The item handle of comp `id`: the same for the same item.
