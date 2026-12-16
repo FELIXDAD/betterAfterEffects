@@ -165,17 +165,48 @@ impl Sublayer {
         Ok((layer, used))
     }
 
-    /// Encodes the document for export on a thread of its own and drops the
-    /// bytes: Loro keeps what it encoded, so the next save only writes. After
-    /// a big import the first export encodes every new operation (about 110 ms
-    /// for 1040 layers), later ones about 4 ms.
+    /// Encodes the document's new operations and containers for export on a
+    /// thread of its own, a few at a time: Loro keeps what it encoded, so the
+    /// next save has only its tables left to write. After a big import the
+    /// first export otherwise encodes everything (about 110 ms for 1040 layers,
+    /// which an edit made meanwhile would wait for). Each step holds the
+    /// document for well under a millisecond and none runs while an edit is
+    /// open (the vendored Loro's `flush_for_export_step`).
     pub fn encode_ahead(&self) {
+        use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
+        use std::time::Duration;
+        /// Per step (each about 0.2-0.4 ms): change blocks (an .aep import
+        /// writes ~120 of thousands of operations each), or else containers.
+        const BLOCKS: usize = 1;
+        const CONTAINERS: usize = 256;
+        /// Steps in a row it waits 1 ms for an open edit (5 s) before leaving
+        /// the rest to the save.
+        const PATIENCE: u32 = 5000;
         let doc = self.doc.clone();
         // Without a thread the next save simply encodes it.
         let _ = std::thread::Builder::new()
             .name("bae-model-encode".into())
             .spawn(move || {
-                let _ = doc.export(ExportMode::Snapshot);
+                let mut cursor = ExportFlushCursor::default();
+                let mut busy = 0;
+                loop {
+                    match doc
+                        .inner()
+                        .flush_for_export_step(&mut cursor, BLOCKS, CONTAINERS)
+                    {
+                        ExportFlushStep::More => {
+                            busy = 0;
+                            // Not just a yield: a thread waiting for the document
+                            // gets it before the next step takes it again.
+                            std::thread::sleep(Duration::from_micros(50));
+                        }
+                        ExportFlushStep::Busy if busy < PATIENCE => {
+                            busy += 1;
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        _ => break,
+                    }
+                }
             });
     }
 

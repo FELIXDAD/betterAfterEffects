@@ -142,7 +142,7 @@ wgpu v30.0.2
 
 | crate | 版本 | features | 使用方 | 版本原因 |
 |---|---|---|---|---|
-| loro | 1.18.0 | 默认（`counter`） | 02、09 | 1.21.1 已发布，未升级（1.19–1.21 对 mergeable 子容器只有正确性修复）。loro-common 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/loro-common`（1.18.0，mergeable 标记的 CRC-32 查表、名字扫描逐字节、按驻留名字记忆解析和校验结果：结果和快照/更新字节不变，导入 .aep 从约 540 ms 到约 310 ms；见 `vendor/loro-common/BAE-PATCH.md`）；升级 loro 时按那里的步骤重新打补丁，并重新生成 `crates/bae-model/tests/loro_bytes.rs` 的哈希 |
+| loro | 1.18.0 | 默认（`counter`） | 02、09 | 1.21.1 已发布，未升级（1.19–1.21 对 mergeable 子容器只有正确性修复）。loro-common 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/loro-common`（1.18.0，mergeable 标记的 CRC-32 查表、名字扫描逐字节、按驻留名字记忆解析和校验结果：结果和快照/更新字节不变，导入 .aep 从约 540 ms 到约 310 ms；见 `vendor/loro-common/BAE-PATCH.md`）；loro-internal 同样换成 `vendor/loro-internal`（1.18.0，加了分步把文档编码进 kv 存储的 `flush_for_export_step`：读入 .aep 后后台预先编码，每步只占文档不到 1 ms，有未提交的编辑时不动，界面线程的编辑不再等那约 100 ms；见 `vendor/loro-internal/BAE-PATCH.md`）。升级 loro 时按两处的步骤重新打补丁，并重新生成 `crates/bae-model/tests/loro_bytes.rs` 的哈希 |
 | rquickjs | 0.14.0 | 默认（`std`） | 03、19 | 最新 |
 
 ### 序列化、错误、日志、命令行
