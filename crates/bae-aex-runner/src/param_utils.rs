@@ -597,6 +597,10 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    curve: Some(crate::host::float_curve(&[
+                        (0.0, 1.0, true),
+                        (1.0, 2.0, false),
+                    ])),
                 }],
             };
             f((call as *mut Call).cast())
@@ -616,8 +620,8 @@ mod tests {
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
     /// A parameter checked out at another time: a static one as it is now,
-    /// an animated one where its keyframes tell it; an interpolated value
-    /// and a layer parameter's pixels are reported.
+    /// an animated one as its keyframes give it; a layer parameter's pixels
+    /// and an expression's value are reported.
     #[test]
     fn parameters_checked_out_at_other_times() {
         with_frame(1, 1, 2, |effect| {
@@ -649,10 +653,24 @@ mod tests {
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
-                frame.animation.params[0].keys[0].hold = false;
+                let keys = &mut frame.animation.params[0];
+                keys.keys[0].hold = false;
+                keys.curve = Some(crate::host::float_curve(&[
+                    (0.0, 1.0, false),
+                    (1.0, 2.0, false),
+                ]));
+                frame.curves = std::sync::OnceLock::new();
+            }
+            let (err, slider) = at(1, 12);
+            assert_eq!(err, 0);
+            // SAFETY: a float slider's member.
+            assert!((unsafe { slider.u.fs_d.value } - 1.4).abs() < 1e-9);
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                frame.animation.params[0].expression = Some("time".into());
             }
             assert_eq!(at(1, 12).0, bad);
-            assert_eq!(at(1, 30).0, 0);
         })
     }
 

@@ -358,6 +358,9 @@ pub struct ParameterKeys {
     pub id: u32,
     /// Its keyframes in time order.
     pub keys: Vec<ParameterKey>,
+    /// Its keyframes interpolate along a spatial path
+    /// ([`bae_anim::CurveKind::Spatial`]).
+    pub spatial: bool,
     /// The expression that drives it, if one does.
     pub expression: Option<String>,
 }
@@ -367,20 +370,37 @@ pub struct ParameterKeys {
 pub struct ParameterKey {
     /// Layer time.
     pub time: Time,
-    pub value: Value,
+    /// Its value, interpolation, eases and spatial tangents: with the
+    /// others, the control's value at every time (`bae_anim::Curve`).
+    pub keyframe: bae_model::Keyframe,
+}
+
+impl ParameterKey {
     /// Its value holds until the next keyframe.
-    pub hold: bool,
+    pub fn hold(&self) -> bool {
+        self.keyframe.interp_out == bae_model::Interpolation::Hold
+    }
 }
 
 impl ParameterKeys {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
         self.id.hash(h);
+        self.spatial.hash(h);
         self.expression.hash(h);
+        let bits = |v: &[f64], h: &mut _| v.iter().for_each(|x| x.to_bits().hash(h));
         for k in &self.keys {
+            let key = &k.keyframe;
             k.time.hash(h);
-            crate::input::hash_value(&k.value, h);
-            k.hold.hash(h);
+            crate::input::hash_value(&key.value, h);
+            (key.interp_in, key.interp_out, key.flags).hash(h);
+            for e in key.ease_in.iter().chain(&key.ease_out) {
+                bits(&[e.speed, e.influence], h);
+            }
+            for t in [key.spatial_in, key.spatial_out] {
+                t.is_some().hash(h);
+                bits(&t.unwrap_or_default(), h);
+            }
         }
     }
 }
