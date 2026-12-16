@@ -733,16 +733,7 @@ impl GpuPreview {
             let (target, source, _) = rendered;
             self.preparing = source.is_none();
             let Some(source) = source else {
-                // The published target (if any) still shows the last complete
-                // frame; a new one holds the incomplete frame and is dropped.
-                if old_texture.is_some() {
-                    self.target = Some(target);
-                }
-                return Some(PreviewImage {
-                    viewport: self.id,
-                    handle: self.registry.display_handle(self.id)?,
-                    rect: self.rect?,
-                });
+                return self.incomplete_frame(old_texture.as_ref(), target);
             };
             // Switching between SDR and HDR can replace the target at the same size.
             if (old_texture.as_ref() != Some(target.view().texture()) || !self.target_shown)
@@ -771,6 +762,21 @@ impl GpuPreview {
             self.pending_pixel = None;
         }
         self.image()
+    }
+
+    /// Keep displaying the last complete picture. Only its original texture
+    /// can be reused without publishing a new one on the next complete frame.
+    fn incomplete_frame(
+        &mut self,
+        previous: Option<&wgpu::Texture>,
+        target: OutputTarget,
+    ) -> Option<PreviewImage> {
+        self.target = (previous == Some(target.view().texture())).then_some(target);
+        Some(PreviewImage {
+            viewport: self.id,
+            handle: self.registry.display_handle(self.id)?,
+            rect: self.rect?,
+        })
     }
 
     /// Whether `image` is this preview's own picture (rendered here, live or
@@ -1425,6 +1431,15 @@ mod hdr_tests {
     /// Leaving HDR keeps the comp size, but the renderer replaces the float target.
     #[test]
     fn viewer_republishes_after_leaving_hdr_at_the_same_size() {
+        check_hdr_transition(false);
+    }
+
+    #[test]
+    fn viewer_republishes_after_an_incomplete_first_frame() {
+        check_hdr_transition(true);
+    }
+
+    fn check_hdr_transition(incomplete_first: bool) {
         let Some(gpu) = bae_gpu::testing::shared_context() else {
             return;
         };
@@ -1439,11 +1454,24 @@ mod hdr_tests {
             [40, 24],
             wgpu::TextureFormat::Rgba16Float,
         ));
-        preview.image();
-        assert_eq!(
-            registry.get(id).unwrap().format,
-            wgpu::TextureFormat::Rgba16Float
-        );
+        preview.rect = Some(IRect::from_size(40, 24));
+        preview.image().unwrap();
+        let original = registry.get(id).unwrap();
+        assert_eq!(original.format, wgpu::TextureFormat::Rgba16Float);
+
+        if incomplete_first {
+            let previous = original.view.texture();
+            let reused = preview.target.take().unwrap();
+            preview.incomplete_frame(Some(previous), reused).unwrap();
+            assert_eq!(preview.target.take().unwrap().view().texture(), previous);
+
+            let replacement = OutputTarget::new(gpu.device(), [40, 24]);
+            preview
+                .incomplete_frame(Some(previous), replacement)
+                .unwrap();
+            assert!(preview.target.is_none());
+            assert_eq!(registry.get(id).unwrap().view.texture(), previous);
+        }
 
         let mut builder = bae_render::fixture::SceneBuilder::new();
         let comp = builder
