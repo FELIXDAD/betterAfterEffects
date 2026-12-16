@@ -12,7 +12,7 @@ use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
 use bae_aex_host::scan::{Installed, scan};
 use bae_app::Owner;
-use bae_plugin::{AppEffectRegistries, Notices};
+use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
 use bae_render::Effect;
 use bae_render::effect::registry_id;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,56 @@ struct Cache {
     /// file changes.
     #[serde(default)]
     crashed: BTreeMap<PathBuf, (u64, u64)>,
+    /// Plug-in files macOS kept from running when described, and their
+    /// quarantine value then: not described again until it changes (the
+    /// user allows it).
+    #[serde(default)]
+    blocked: BTreeMap<PathBuf, String>,
+}
+
+/// A `com.apple.quarantine` value macOS does not let run: the user has
+/// not allowed the downloaded file yet (flag 0x40).
+#[cfg(any(target_os = "macos", test))]
+fn quarantine_blocks(value: &str) -> bool {
+    value
+        .split(';')
+        .next()
+        .and_then(|flags| u32::from_str_radix(flags, 16).ok())
+        .is_some_and(|flags| flags & 0x40 == 0)
+}
+
+/// The quarantine value of a plug-in macOS does not let run yet.
+#[cfg(target_os = "macos")]
+fn blocked_quarantine(path: &Path) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut buf = [0u8; 256];
+    // SAFETY: NUL-terminated path and name; `buf` holds `buf.len()` bytes.
+    let n = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            c"com.apple.quarantine".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            0,
+            0,
+        )
+    };
+    let value = std::str::from_utf8(buf.get(..usize::try_from(n).ok()?)?).ok()?;
+    quarantine_blocks(value).then(|| value.to_owned())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn blocked_quarantine(_: &Path) -> Option<String> {
+    None
+}
+
+/// Why a plug-in macOS keeps from running is not loaded, and what to do.
+fn blocked_message(path: &Path) -> String {
+    format!(
+        "{0}: macOS is blocking it (it was downloaded and has not been allowed to run): allow it in System Settings > Privacy & Security, or remove its quarantine with xattr -dr com.apple.quarantine \"{0}\", then restart BAE",
+        path.display()
+    )
 }
 
 /// Size and modification time (ns) of a plug-in file or bundle.
@@ -96,11 +146,15 @@ pub fn register_installed(
         Some(c) if c.runner == runner => c,
         // Another runner build describes again, but for the files that
         // crashed it.
-        found => Cache {
-            runner,
-            files: BTreeMap::new(),
-            crashed: found.map(|c| c.crashed).unwrap_or_default(),
-        },
+        found => {
+            let (crashed, blocked) = found.map(|c| (c.crashed, c.blocked)).unwrap_or_default();
+            Cache {
+                runner,
+                files: BTreeMap::new(),
+                crashed,
+                blocked,
+            }
+        }
     };
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
@@ -112,35 +166,65 @@ pub fn register_installed(
     let mut changed = false;
     for (path, effects) in files {
         let stamp = stamp(&path);
+        let blocked = blocked_quarantine(&path);
         let described = match cache.files.get(&path) {
-            Some(c) if c.stamp == stamp => c.effects.clone(),
-            _ if cache.crashed.get(&path) == Some(&stamp) => vec![Err(format!(
-                "{}: it crashed when described; tried again when the file changes",
-                path.display()
-            ))],
+            // A failure from before macOS's block was known is tried again.
+            Some(c)
+                if c.stamp == stamp
+                    && !(blocked.is_some() && c.effects.iter().all(|e| e.is_err())) =>
+            {
+                c.effects.clone()
+            }
+            _ if blocked.is_none() && cache.crashed.get(&path) == Some(&stamp) => {
+                vec![Err(format!(
+                    "{}: it crashed when described; tried again when the file changes",
+                    path.display()
+                ))]
+            }
+            _ if blocked.is_some() && cache.blocked.get(&path) == blocked.as_ref() => {
+                vec![Err(blocked_message(&path))]
+            }
             _ => {
                 let described = Runner::start(runner_exe).and_then(|mut r| r.describe(&path));
-                if matches!(described, Err(RunnerError::Crashed(_))) {
-                    cache.crashed.insert(path.clone(), stamp);
+                // A quarantined file the user has not allowed hangs in
+                // macOS's check when it is loaded.
+                if let (Err(RunnerError::Crashed(_)), Some(value)) = (&described, &blocked) {
+                    cache.blocked.insert(path.clone(), value.clone());
+                    changed = true;
+                    vec![Err(blocked_message(&path))]
                 } else {
-                    cache.crashed.remove(&path);
+                    cache.blocked.remove(&path);
+                    if matches!(described, Err(RunnerError::Crashed(_))) {
+                        cache.crashed.insert(path.clone(), stamp);
+                    } else {
+                        cache.crashed.remove(&path);
+                    }
+                    let effects = described
+                        .unwrap_or_else(|e| vec![Err(e.to_string())])
+                        .into_iter()
+                        .map(|r| r.map_err(|e| format!("{}: {e}", path.display())))
+                        .collect::<Vec<_>>();
+                    cache.files.insert(
+                        path.clone(),
+                        CachedFile {
+                            stamp,
+                            effects: effects.clone(),
+                        },
+                    );
+                    changed = true;
+                    effects
                 }
-                let effects = described
-                    .unwrap_or_else(|e| vec![Err(e.to_string())])
-                    .into_iter()
-                    .map(|r| r.map_err(|e| format!("{}: {e}", path.display())))
-                    .collect::<Vec<_>>();
-                cache.files.insert(
-                    path.clone(),
-                    CachedFile {
-                        stamp,
-                        effects: effects.clone(),
-                    },
-                );
-                changed = true;
-                effects
             }
         };
+        if blocked.is_some() && cache.blocked.contains_key(&path) {
+            notices.post(Notice {
+                kind: NoticeKind::LoadFailed,
+                plugin: path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                detail: blocked_message(&path),
+            });
+        }
         for installed in effects {
             // A file that could not be described has one error for all.
             let entry = described
@@ -232,6 +316,48 @@ fn register(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// macOS lets a downloaded file run once the user allowed it (0x40).
+    #[test]
+    fn quarantine_blocks_until_the_user_allows_it() {
+        assert!(quarantine_blocks("0082;6b22505f;Feishu;"));
+        assert!(quarantine_blocks("0081;6b22505f;Safari;"));
+        assert!(!quarantine_blocks("00c1;6b22505f;Safari;"));
+        assert!(!quarantine_blocks("not a value"));
+    }
+
+    /// The quarantine value is read from the plug-in's own attributes.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_plug_in_macos_blocks_is_found_by_its_attribute() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::env::temp_dir().join(format!("bae-aex-quarantine-{}", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(blocked_quarantine(&path), None);
+        let set = |value: &str| {
+            let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+            // SAFETY: NUL-terminated path and name; `value` holds its bytes.
+            let r = unsafe {
+                libc::setxattr(
+                    c.as_ptr(),
+                    c"com.apple.quarantine".as_ptr(),
+                    value.as_ptr().cast(),
+                    value.len(),
+                    0,
+                    0,
+                )
+            };
+            assert_eq!(r, 0);
+        };
+        set("0082;6b22505f;Feishu;");
+        assert_eq!(
+            blocked_quarantine(&path).as_deref(),
+            Some("0082;6b22505f;Feishu;")
+        );
+        set("00c2;6b22505f;Feishu;");
+        assert_eq!(blocked_quarantine(&path), None);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn localised_categories_read_as_their_english_names() {

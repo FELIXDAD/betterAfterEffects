@@ -7,6 +7,11 @@
 //! Lightness (params 4–6) show the range Channel Control selects, so they
 //! stand for that slot.
 //!
+//! BAE keeps the data as those 45 numbers so that it animates as AE's does,
+//! straight per number (a range point going from 345° to 15° passes 180°).
+//! While the data is keyframed it gives every slot's values, the shown one
+//! included; otherwise Hue, Saturation and Lightness give the shown slot's.
+//!
 //! A range weighs a pixel by the input's hue (AE scales it to 0–359): 1
 //! between the inner points, linear over the falloff outside them. Hue shifts add up (Master + Σ weight × range hue). Master
 //! lightness moves towards white or black; a range's lightness moves the
@@ -68,6 +73,36 @@ impl ChannelRange {
             out.values[r + 1] = [4, 5, 6].map(|k| f64::from(chunk[k]));
         }
         Some(out)
+    }
+
+    /// Reads the data an instance holds: BAE's 45 numbers (rounded, as AE
+    /// keeps whole numbers) or AE's bytes.
+    pub fn from_value(data: Option<&Value>) -> Option<Self> {
+        match data? {
+            Value::Bytes(b) => Self::from_bytes(b),
+            Value::FloatList(v) if v.len() >= 45 => {
+                let w = |k: usize| v[k].round();
+                let mut out = Self::default();
+                out.values[0] = [w(0), w(1), w(2)];
+                for r in 0..6 {
+                    let at = 3 + 7 * r;
+                    out.ranges[r] = [0, 1, 2, 3].map(|k| (w(at + k) as i32).rem_euclid(360));
+                    out.values[r + 1] = [4, 5, 6].map(|k| w(at + k));
+                }
+                Some(out)
+            }
+            _ => None,
+        }
+    }
+
+    /// The data as BAE keeps it: AE's 45 numbers.
+    pub fn to_value(&self) -> Value {
+        let mut words: Vec<f64> = self.values[0].to_vec();
+        for (range, values) in self.ranges.iter().zip(&self.values[1..]) {
+            words.extend(range.map(f64::from));
+            words.extend(values);
+        }
+        Value::FloatList(words)
     }
 
     /// AE's 180-byte layout (the values rounded, as AE keeps them).
@@ -141,14 +176,14 @@ impl ChannelRange {
     /// showing `shown`) to slot `to` (0 = Master): the data keeping `shown` in
     /// `from`, and the values the controls show for `to`.
     pub fn switch(
-        data: Option<&[u8]>,
+        data: Option<&Value>,
         from: usize,
         shown: [f64; 3],
         to: usize,
-    ) -> (Vec<u8>, [f64; 3]) {
-        let mut c = data.and_then(Self::from_bytes).unwrap_or_default();
+    ) -> (Value, [f64; 3]) {
+        let mut c = Self::from_value(data).unwrap_or_default();
         c.values[from.min(6)] = shown;
-        (c.to_bytes(), c.values[to.min(6)])
+        (c.to_value(), c.values[to.min(6)])
     }
 }
 
@@ -182,7 +217,7 @@ impl HueSaturation {
             "Channel Range",
             "通道范围",
             ParamKind::ArbitraryData,
-            None,
+            Some(ChannelRange::default().to_value()),
         );
         b.push(
             4,
@@ -243,8 +278,9 @@ impl HueSaturation {
             );
         let (mut def, zh) = b.build();
         for p in &mut def.params {
-            // AE: the values live in the Channel Range data, not animatable.
-            if (3..=6).contains(&p.id) {
+            // AE: the values live in the Channel Range data, which animates;
+            // the controls do not.
+            if (4..=6).contains(&p.id) {
                 p.flags.cannot_animate = true;
                 p.flags.cannot_time_vary = true;
             }
@@ -255,11 +291,10 @@ impl HueSaturation {
     /// Master and the ranges for these parameters: the Channel Range data,
     /// with the selected slot taken from Hue, Saturation and Lightness.
     fn channels(p: &Params<'_>) -> ChannelRange {
-        let mut c = match p.value(3) {
-            Some(Value::Bytes(b)) => ChannelRange::from_bytes(b).unwrap_or_default(),
-            _ => ChannelRange::default(),
-        };
-        c.values[(p.popup(2).clamp(1, 7) - 1) as usize] = [p.f(4), p.f(5), p.f(6)];
+        let mut c = ChannelRange::from_value(p.raw(3)).unwrap_or_default();
+        if !p.p.parameter_keys.iter().any(|k| k.id == 3) {
+            c.values[(p.popup(2).clamp(1, 7) - 1) as usize] = [p.f(4), p.f(5), p.f(6)];
+        }
         c
     }
 }
@@ -267,6 +302,14 @@ impl HueSaturation {
 impl Effect for HueSaturation {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+    // Whether the Channel Range data is keyframed decides where the shown
+    // slot's values come from.
+    fn parameter_keys(&self) -> bool {
+        true
+    }
+    fn parameter_ids(&self) -> &'static [u32] {
+        &[3]
     }
     fn render(
         &self,
@@ -356,11 +399,35 @@ mod tests {
         let mut stored = ChannelRange::default();
         stored.values[1] = [90.0, -50.0, 20.0];
         let data = stored.to_bytes();
-        assert_eq!(ChannelRange::from_bytes(&data), Some(stored));
-        let (data, shown) = ChannelRange::switch(Some(&data), 0, [10.0, 0.0, 5.0], 1);
+        assert_eq!(ChannelRange::from_bytes(&data), Some(stored.clone()));
+        let bytes = Value::Bytes(data);
+        let (data, shown) = ChannelRange::switch(Some(&bytes), 0, [10.0, 0.0, 5.0], 1);
         assert_eq!(shown, [90.0, -50.0, 20.0]);
-        let c = ChannelRange::from_bytes(&data).unwrap();
+        // The data becomes AE's 45 numbers.
+        assert!(matches!(&data, Value::FloatList(v) if v.len() == 45));
+        let c = ChannelRange::from_value(Some(&data)).unwrap();
         assert_eq!(c.values[0], [10.0, 0.0, 5.0]);
         assert_eq!(c.ranges, RANGES);
+        assert_eq!(
+            ChannelRange::from_value(Some(&stored.to_value())),
+            Some(stored)
+        );
+    }
+
+    /// Halfway between two keyframes of the numbers, a point going from 345°
+    /// to 15° is at 180° (AE interpolates the numbers, not around the circle),
+    /// and values round to whole numbers as AE keeps them.
+    #[test]
+    fn interpolated_numbers_read_as_ae_reads_them() {
+        let (a, mut b) = (ChannelRange::default(), ChannelRange::default());
+        b.ranges[0][1] = 15;
+        b.values[0] = [45.0, 0.0, 0.0];
+        let (Value::FloatList(a), Value::FloatList(b)) = (a.to_value(), b.to_value()) else {
+            unreachable!()
+        };
+        let half: Vec<f64> = a.iter().zip(&b).map(|(x, y)| x + (y - x) * 0.5).collect();
+        let c = ChannelRange::from_value(Some(&Value::FloatList(half))).unwrap();
+        assert_eq!(c.ranges[0][1], 180);
+        assert_eq!(c.values[0][0], 23.0);
     }
 }

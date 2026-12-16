@@ -10,7 +10,6 @@
 //!   the other inner one, the points keep their order around the circle.
 
 use bae_effects::HueSaturationRange;
-use bae_model::Value;
 use bae_ui::theme::color;
 use bae_ui::{Accessible as _, tr};
 use egui::{Color32, Id, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
@@ -170,9 +169,9 @@ pub(super) fn area(
     next.move_point(range, k, deg);
     if ui.input(|i| i.pointer.primary_released()) {
         ui.data_mut(|d| d.remove::<Drag>(drag_id));
-        Some(Edit::Commit(Value::Bytes(next.to_bytes())))
+        Some(Edit::Commit(next.to_value()))
     } else {
-        (next != *ranges).then(|| Edit::Live(Value::Bytes(next.to_bytes())))
+        (next != *ranges).then(|| Edit::Live(next.to_value()))
     }
 }
 
