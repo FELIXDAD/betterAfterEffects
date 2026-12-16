@@ -758,6 +758,7 @@ mod adv_app;
 mod camera;
 mod collections;
 mod comp;
+mod dynamic;
 mod idle;
 mod items;
 mod layers;
@@ -864,6 +865,7 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPItemSuite => items::suite(version)?,
         n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
+        n if n == ae::kAEGPDynamicStreamSuite => dynamic::suite(version)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
