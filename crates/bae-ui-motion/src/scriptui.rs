@@ -338,7 +338,26 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
             let fixed = size.filter(|s| s.x > 0. && s.y > 0.);
             let mut response = None;
             match node["type"].as_str().unwrap_or_default() {
-                "dialog" | "palette" | "window" | "panel" | "group" => {
+                "tabbedpanel" => {
+                    if let Some(tabs) = node["items"].as_array() {
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, tab) in tabs.iter().enumerate() {
+                                let selected = node["selection"] == i;
+                                if ui
+                                    .selectable_label(selected, tab.as_str().unwrap_or(""))
+                                    .clicked()
+                                    && !selected
+                                {
+                                    event(cx, "onChange", json!(i));
+                                }
+                            }
+                        });
+                    }
+                    if let Some(child) = node["children"].get(0) {
+                        draw(ui, cx, window, child);
+                    }
+                }
+                "dialog" | "palette" | "window" | "panel" | "group" | "tab" => {
                     let stroke = if node["border"] == true {
                         egui::Stroke::new(1., look::PANEL_BORDER)
                     } else {

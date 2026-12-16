@@ -1792,9 +1792,29 @@ impl Panel for CompositionViewer {
         // column (it times this render), Show Channel / Exposure and a region
         // of interest render here; otherwise the frame comes from the
         // background renderer and its cache. Wireframe draws no picture.
+        // Effect Controls shows an effect's input histogram (AE's Levels):
+        // drawn here while it is not of this time and edit.
+        let (histogram_wanted, histogram_stamp) = {
+            let s = session.lock();
+            (
+                s.histogram_wanted
+                    .clone()
+                    .filter(|(_, shown)| frame_nr.saturating_sub(*shown) <= 1)
+                    .map(|(effect, _)| effect),
+                s.histogram_stamp.clone(),
+            )
+        };
+        let histogram_now = histogram_wanted
+            .clone()
+            .map(|effect| (effect, comp.time, cx.stage.revision()));
+        let probing = histogram_now.is_some() && histogram_now != histogram_stamp;
+        if let Some(g) = self.gpu.as_mut() {
+            g.set_histogram_probe(histogram_wanted.clone());
+        }
         let direct = editing
             || view_camera.is_some()
             || measure
+            || probing
             || self.display.render() != bae_render::Display::default()
             || self.display.roi().is_some();
         // AE: Caps Lock stops the viewer refreshing; the last picture stays.
@@ -1862,6 +1882,15 @@ impl Panel for CompositionViewer {
             _ => image,
         };
         self.on_gpu = image.is_some();
+        if let Some(g) = self.gpu.as_ref() {
+            let mut s = session.lock();
+            if probing && g.histogram_taken() {
+                s.histogram_stamp = histogram_now;
+            }
+            if let Some(h) = g.histogram() {
+                s.histogram = Some(h);
+            }
+        }
         if self
             .gpu
             .as_ref()

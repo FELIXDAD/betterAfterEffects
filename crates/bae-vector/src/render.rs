@@ -596,7 +596,7 @@ pub struct ShapeSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
     /// Rasters of [`LayerSource::placed`] copies by their transform to the
     /// texel grid: layers with this content at the same sub-texel position,
@@ -896,7 +896,7 @@ impl ShapeSource {
             hash: scene.content_hash(),
             scene,
             memo: RenderMemo::default(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             shared: None,
             placed: Mutex::default(),
         }
@@ -919,7 +919,7 @@ impl ShapeSource {
             let draw = || VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, &*self.scene);
             // The per-layer memo above still holds this layer's own scale and
             // ROI when another instance of the drawing asks for a different one.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(shared) = &self.shared {
                 return shared.memo.get_or_render(gpu, roi, scale, draw);
             }
@@ -964,12 +964,12 @@ impl LayerSource for ShapeSource {
         ("placed shape", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
         // A move by whole render texels only changes where the image is used.
         let memo = {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             let mut rasters = match &self.shared {
                 Some(shared) => shared.placed.lock(),
                 None => self.placed.lock(),
             };
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             let mut rasters = self.placed.lock();
             let key = transform.as_coeffs().map(f64::to_bits);
             if rasters.len() >= PLACED_RASTERS && !rasters.contains_key(&key) {
@@ -997,7 +997,7 @@ impl LayerSource for ShapeSource {
 
 /// Equal display lists can share a raster even when the project paths differ.
 /// The provider's index has only weak references, so it cannot pin textures.
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug)]
 struct SharedDrawing {
     scene: Arc<VectorScene>,
@@ -1007,14 +1007,14 @@ struct SharedDrawing {
     placed: Mutex<FxHashMap<[u64; 6], Arc<RenderMemo>>>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default)]
 struct SharedDrawings {
     by_hash: FxHashMap<u64, Weak<SharedDrawing>>,
     next_sweep: usize,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 impl SharedDrawings {
     fn share(&mut self, mut source: ShapeSource) -> ShapeSource {
         let shared = self
@@ -1048,7 +1048,7 @@ impl SharedDrawings {
 #[derive(Debug, Default)]
 pub struct ShapeProvider {
     cache: Mutex<SourceCache<ShapeSource>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     drawings: Mutex<SharedDrawings>,
     warnings: Mutex<Vec<String>>,
 }
@@ -1103,7 +1103,7 @@ impl SourceProvider for ShapeProvider {
             return Ok(hit);
         }
         let source = ShapeSource::new(self.scene_of(content)?);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let source = self.drawings.lock().share(source);
         let source = Arc::new(source);
         self.cache.lock().insert(content.hash, source.clone());
