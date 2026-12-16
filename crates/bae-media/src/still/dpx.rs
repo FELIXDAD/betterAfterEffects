@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::{Decoded, StillCodec, StillSource, expand_to_rgba, open_file, still_video};
 use crate::{
-    AlphaMode, ColorInfo, ColorPrimaries, ColorRange, MatrixCoefficients, MediaError, MediaFormat,
+    ColorInfo, ColorPrimaries, ColorRange, MatrixCoefficients, MediaError, MediaFormat,
     MediaSource, PixelAspect, PixelFormat, SampleType, TransferFunction, VideoInfo,
 };
 
@@ -63,10 +63,11 @@ impl MediaFormat for DpxFormat {
         let packing = short(804);
         let samples = u64::from(width) * channels;
         let bytes = match (bits, packing) {
-            (8, 0) => samples,
+            // Filling adds no bits to byte- or word-sized samples.
+            (8, 0..=2) => samples,
             (10 | 12, 0) => (samples * u64::from(bits)).div_ceil(32) * 4,
             (10, 1 | 2) => samples.div_ceil(3) * 4,
-            (12, 1 | 2) | (16, 0) => samples * 2,
+            (12, 1 | 2) | (16, 0..=2) => samples * 2,
             _ => {
                 return Err(MediaError::Unsupported(format!(
                     "DPX {bits}-bit packing {packing}"
@@ -99,7 +100,8 @@ impl MediaFormat for DpxFormat {
         }
         let mut video = still_video(width, height, bits, SampleType::UInt, self.id());
         if channels == 4 {
-            video.alpha = AlphaMode::Straight;
+            // Descriptor 51 carries alpha but does not specify its association.
+            super::set_still_alpha(&mut video, None);
         }
         let (num, den) = (long(1628), long(1632));
         if num != u32::MAX && den != u32::MAX {
@@ -261,7 +263,7 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FrameRate, FrameRequest, MediaFormats, MediaKind, OpenOptions};
+    use crate::{AlphaMode, FrameRate, FrameRequest, MediaFormats, MediaKind, OpenOptions};
     use std::fs;
 
     fn header(big: bool, depth: u8, packing: u16) -> Vec<u8> {
@@ -340,6 +342,54 @@ mod tests {
     }
 
     #[test]
+    fn filled_bytes_and_words_preserve_samples_and_unlabeled_alpha() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("image.dpx");
+        for big in [false, true] {
+            for depth in [8, 16] {
+                for packing in 0..=2 {
+                    for rgba in [false, true] {
+                        let mut data = header(big, depth, packing);
+                        if rgba {
+                            data[800] = 51;
+                        }
+                        let samples = [0x1234u16, 0xabcd, 0xfedc, 0x4567];
+                        for sample in &samples[..if rgba { 4 } else { 3 }] {
+                            if depth == 8 {
+                                data.push((sample >> 8) as u8);
+                            } else if big {
+                                data.extend(sample.to_be_bytes());
+                            } else {
+                                data.extend(sample.to_le_bytes());
+                            }
+                        }
+                        data.resize(data.len().next_multiple_of(4), 0);
+                        fs::write(&path, data).unwrap();
+                        let mut source = DpxFormat.open(&path).unwrap();
+                        let video = source.info().video.as_ref().unwrap();
+                        assert_eq!(
+                            (video.alpha_unlabeled, video.alpha.has_alpha()),
+                            (rgba, rgba)
+                        );
+                        let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+                        let mut expected = samples.map(|v| {
+                            if depth == 8 {
+                                f32::from(v >> 8) / 255.
+                            } else {
+                                f32::from(v) / 65535.
+                            }
+                        });
+                        if !rgba {
+                            expected[3] = 1.;
+                        }
+                        assert_eq!(frame.pixel_f32(0, 0), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rgba8_respects_element_offset_padding_and_bottom_up_rows() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("image.dpx");
@@ -354,6 +404,7 @@ mod tests {
         fs::write(&path, data).unwrap();
         let mut source = DpxFormat.open(&path).unwrap();
         let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+        assert!(source.info().video.as_ref().unwrap().alpha_unlabeled);
         assert_eq!(frame.alpha, AlphaMode::Straight);
         assert_eq!(frame.data, [40, 50, 60, 128, 10, 20, 30, 0]);
     }
