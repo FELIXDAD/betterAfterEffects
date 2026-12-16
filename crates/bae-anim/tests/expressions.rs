@@ -2486,11 +2486,106 @@ fn destructuring_and_spread_match_javascript() {
     }
 }
 
+#[test]
+fn array_callbacks_and_null_match_javascript() {
+    let numbers: &[&str] = &[
+        "[1, 2, 3].map(x => x * 2)[2] + time",
+        "[1, 2, 3, 4].filter(x => x % 2 == 0).length * 10 + [1, 2, 3].reduce((a, b) => a + b)",
+        "[1, 2, 3].reduce((a, b) => a + b, 10) + [3, 4].reduceRight((a, b) => a * 10 + b)",
+        "var s = 0; [1, 2, 3].forEach(function (x, i) { s += x * i; }); s",
+        "[1, 5, 9].some(x => x > 4) * 10 + [1, 5, 9].every(x => x > 4)",
+        "[4, 7, 9].find(x => x > 5) + [4, 7, 9].findIndex(x => x > 5) * 100 + [4, 7, 9].findLast(x => x > 5) * 1000 + [4, 7, 9].findLastIndex(x => x < 0)",
+        "[3, 1, 3].indexOf(3) + [3, 1, 3].lastIndexOf(3) * 10 + [3, 1].indexOf(5) * 100 + [1, NaN].includes(NaN) * 1000 + [1, NaN].indexOf(NaN) * 10000",
+        "[1, 2, 3, 4].slice(1, -1).length + [1, 2].concat([3, 4], 5).length * 10 + [1, 2, 3].lastIndexOf(1, -3)",
+        "var x; (x === undefined) * 1 + (null == undefined) * 10 + (null === undefined) * 100 + (null == 0) * 1000 + (undefined == 0) * 10000",
+        "var v = null; (v ? 1 : 2) + (null >= 0) * 10 + (undefined > 0) * 100",
+        "function f(a) { return a === undefined ? 7 : a; } f() + f(3)",
+        "[1, 2, 3].map((x, i, arr) => x + i + arr.length)[2]",
+        "[1, 2].map(x => [x, x * 2]).map(p => p[0] + p[1])[1]",
+        "(NaN === NaN) * 1 + (NaN != NaN) * 10 + (Infinity > 1e300) * 100",
+        "[1, 2, 3].map(x => x * time).filter(x => x > 1).reduce((a, b) => a + b, 0)",
+        "[5, 6].map(function () { return arguments.length; })[0] + [1, 2].reduce(function () { return arguments.length; }) * 10",
+        "var t = 0; for (const p of [1, 2].map(x => [x, -x])) { const [a, b] = p; t += a - b; } t",
+        "thisComp.layer('P').position.value.map(v => v / 10).reduce((a, b) => a + b)",
+    ];
+    let texts: &[&str] = &[
+        "'a b c'.split(' ').map(s => s.toUpperCase()).join('-')",
+        "'x y z'.split(' ').filter(s => s != 'y').join('') + 'a b'.split(' ').indexOf('b')",
+        "[1, 2].map(x => x > 1).join() + '|' + [1, 2].map(x => x * time).join(' ')",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "var a = [1, 2]; a.push(3); a.length",
+        "[3, 1].sort()[0]",
+        "var undefined = 1; undefined",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+        let l = b.layer(MAIN, "vec", "null");
+        b.expr(
+            &l,
+            "transform:position",
+            Value::Vec3([7.0, 8.0, 0.0]),
+            "value.map(v => v * 2 + time)",
+        );
+        // Errors: the same in both (the compiled path leaves them to JS).
+        for (i, src) in ["[].reduce((a, b) => a + b)", "[1].map(5)"]
+            .iter()
+            .enumerate()
+        {
+            let l = b.layer(MAIN, &format!("e{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert_eq!(js.errors.len(), 2, "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(a.transform, b.transform, "{} at {t}", a.path);
+        }
+    }
+}
+
 /// A value AE's JavaScript engine cannot iterate (destructuring, spread,
 /// `for…of`): its error word for word, as measured in AE 26.2.1 (V8 prints
 /// the site: a name, a member chain, a call's callee, or the value's type).
 #[test]
 fn iteration_errors_are_worded_as_ae() {
+    const F: &str = "function is not iterable (cannot read property Symbol(Symbol.iterator))";
     let cases: &[(&str, &str)] = &[
         ("var [a] = position; a", "position is not iterable"),
         (
@@ -2713,6 +2808,8 @@ fn iteration_errors_are_worded_as_ae() {
             "var [a] = Math.max(1, 2); a",
             "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
         ),
+        ("function f([a]) { return a; } f(position)", F),
+        ("var [[a]] = [position]; a", F),
     ];
     let s = stage(|b| {
         let fx = |b: &mut B<'_, '_>, l: &str| {

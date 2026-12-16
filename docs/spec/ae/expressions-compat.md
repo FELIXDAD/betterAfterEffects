@@ -26,14 +26,14 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - 让 AE 崩溃的用例记在 `ae_crash.txt`，以后不再求值。
 - BAE 一侧：`cargo test -p bae-anim --test expr_compat` 逐项比较。加 `BAE_UPDATE_DOCS=1` 会重写本文的表格。
 - 编译路径：常见写法在 Rust 里编译执行，其余交给 QuickJS。
-  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`、参数的默认值、解构和 `...rest`）、数组解构（空位、默认值、`...rest`、交换 `[a, b] = [b, a]`）、展开（调用参数和数组字面量里的 `...`）、`for…of`（遍历数组）、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
-  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）、对象解构、不能迭代的值（属性、数字等，由 QuickJS 按 AE 的措辞报错）。
+  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`、参数的默认值、解构和 `...rest`）、数组解构（空位、默认值、`...rest`、交换 `[a, b] = [b, a]`）、展开（调用参数和数组字面量里的 `...`）、`for…of`（遍历数组）、数组方法（`map`、`forEach`、`filter`、`reduce`、`reduceRight`、`some`、`every`、`find`、`findIndex`、`findLast`、`findLastIndex`、`indexOf`、`lastIndexOf`、`includes`、`slice`、`concat`、`join`）、`null`、`undefined`、`NaN`、`Infinity`、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
+  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）、对象解构、不能迭代的值（属性、数字等，由 QuickJS 按 AE 的措辞报错）、会改动数组的方法（`push`、`sort`、`reverse` 等）、对象字面量。
   - 函数的写法：
     - 闭包捕获外层变量（按引用）。循环头里的 `let` 每一轮是新的绑定，块里的 `let` 每次进入块是新的绑定，和 JavaScript 一样。
     - 箭头函数没有自己的 `arguments`，读外层函数的。
     - 函数体里的表达式语句不影响整条表达式的结果值。
     - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
-  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript` 和 `destructuring_and_spread_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
+  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript` 和 `array_callbacks_and_null_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
   - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
 
 ## 比较规则
@@ -134,7 +134,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - 报错文字按 JavaScript 引擎：数组运算符的报错（`[2,4] / 0`、两个数组相乘）不带“Error: ”，`div()`、`mul()` 和 AE 其他的报错带；`throw "文字"` 只显示文字。
   - 不能迭代的值（解构、展开、`for…of`），报错和 AE（V8）一字不差。AE 的图层、合成、属性组和属性是函数，都不能迭代（例如 `var [x, y] = position` 报错，`position.value` 才是数组）。V8 在消息里印出出错的位置：
     - 解构声明 `var [a] = …`：名字或字面量照印（“position is not iterable”“5 is not iterable”）。调用印被调用的名字（“g is not a function or its return value is not iterable”，`+ - * /` 和负号是 AE 改写成的 `__add`、`__sub`、`__mul`、`__div`）。其他写法（成员、下标、比较、`%`）印值的类型（“function is not iterable (cannot read property Symbol(Symbol.iterator))”“number 2 is not …”“object null is not …”）。
-    - 解构赋值 `[a] = …` 一律印值的类型。
+    - 解构赋值 `[a] = …`、参数里的解构 `function f([a])`、嵌套解构 `var [[a]] = …` 里面那一层，一律印值的类型。
     - 数组展开 `[...x]` 和 `for…of` 印整条成员链，调用省去参数（“thisComp.layer.position is not iterable”）；对调用印“… is not a function or its return value is not iterable”。
     - 调用里的展开 `f(...x)` 是“Spread syntax requires ...iterable[Symbol.iterator] to be a function”，`null` 是“null is not iterable (cannot read property null)”。
     - 实测用例都在 `iteration_errors_are_worded_as_ae` 里。
@@ -153,7 +153,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 - 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
 - 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
 - 文字动画的“摆动选择器”仍用 BAE 自己的噪声，和 AE 的数值不同。
-- 不能迭代的值的报错，有几种少见写法的措辞和 AE 不同：带括号的值 `var [a] = (position)`（AE 印值的类型，BAE 印名字）、参数里的解构 `function f([a])`、嵌套解构 `var [[a]] = [position]`、`for (const [k] of …)` 里每一项的解构（这几种仍是 QuickJS 的“value is not iterable”）、`new` 出来的对象上的方法调用。
+- 不能迭代的值的报错，有几种少见写法的措辞和 AE 不同：带括号的值 `var [a] = (position)`（AE 印值的类型，BAE 印名字）、`for (const [k] of …)` 里每一项的解构和解构赋值里的嵌套（仍是 QuickJS 的“value is not iterable”）、`new` 出来的对象上的方法调用。
 
 ## 没有覆盖
 

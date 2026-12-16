@@ -69,7 +69,10 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
     }
     let mut out = String::from("var __c;");
     let mut current = 1;
-    let mut pr = Printer { out: &mut out };
+    let mut pr = Printer {
+        out: &mut out,
+        hidden: 0,
+    };
     for (line, s) in &stmts {
         while current < *line {
             pr.w("\n");
@@ -1767,6 +1770,9 @@ fn describe(t: &Tok) -> String {
 
 struct Printer<'a> {
     out: &'a mut String,
+    /// Hidden names made so far (destructuring lifted out of parameters and
+    /// nested patterns).
+    hidden: usize,
 }
 
 fn vector_fn(op: &str) -> Option<&'static str> {
@@ -2108,9 +2114,9 @@ impl Printer<'_> {
         });
         self.w(name.as_deref().unwrap_or(""));
         self.w("(");
-        self.patterns(params);
+        let prologue = self.params(params);
         self.w(")");
-        self.body(body);
+        self.body_with(&prologue, body);
     }
 
     /// Binding patterns: object patterns print without the parentheses an object
@@ -2152,15 +2158,6 @@ impl Printer<'_> {
         }
     }
 
-    fn patterns(&mut self, items: &[Expr]) {
-        for (i, a) in items.iter().enumerate() {
-            if i > 0 {
-                self.w(",");
-            }
-            self.pattern(a);
-        }
-    }
-
     fn stmt_as_block(&mut self, s: &Stmt, completion: bool) {
         self.w("{");
         self.stmt(s, completion);
@@ -2174,7 +2171,11 @@ impl Printer<'_> {
             if i > 0 {
                 self.w(",");
             }
-            self.pattern(t);
+            // A pattern in a pattern is iterated on its own: V8 words it with
+            // the value's type.
+            let mut nested = Vec::new();
+            let t = self.lift(t, &mut nested);
+            self.pattern(&t);
             if let Some(e) = init {
                 self.w("=");
                 if matches!(t, Expr::Array(_)) {
@@ -2183,7 +2184,94 @@ impl Printer<'_> {
                     self.expr(e);
                 }
             }
+            self.nested(nested);
         }
+    }
+
+    /// `[[a], b]` as `[__d1, b]`, the inner pattern for `__d1` noted in
+    /// `nested`.
+    fn lift(&mut self, t: &Expr, nested: &mut Vec<(Expr, String)>) -> Expr {
+        let Expr::Array(items) = t else {
+            return t.clone();
+        };
+        let mut hide = |pr: &mut Self, inner: &Expr| {
+            pr.hidden += 1;
+            let name = format!("__d{}", pr.hidden);
+            nested.push((inner.clone(), name.clone()));
+            Expr::Atom(name)
+        };
+        let items = items
+            .iter()
+            .map(|it| {
+                Some(match it.as_ref()? {
+                    e @ Expr::Array(_) => hide(self, e),
+                    Expr::Assign("=", inner, d) if matches!(**inner, Expr::Array(_)) => {
+                        Expr::Assign("=", Box::new(hide(self, inner)), d.clone())
+                    }
+                    Expr::Spread(inner) if matches!(**inner, Expr::Array(_)) => {
+                        Expr::Spread(Box::new(hide(self, inner)))
+                    }
+                    e => e.clone(),
+                })
+            })
+            .collect();
+        Expr::Array(items)
+    }
+
+    /// The declarators destructuring lifted patterns: `,[a]=__iter(__d1,…)`.
+    fn nested(&mut self, nested: Vec<(Expr, String)>) {
+        for (inner, name) in nested {
+            let mut deeper = Vec::new();
+            let inner = self.lift(&inner, &mut deeper);
+            self.w(",");
+            self.pattern(&inner);
+            self.w("=");
+            self.iterated(&Expr::Atom(name), (3, String::new()));
+            self.nested(deeper);
+        }
+    }
+
+    /// A function's parameters; destructuring ones become hidden names the
+    /// body destructures first (`var` statements, returned).
+    fn params(&mut self, params: &[Expr]) -> String {
+        let mut prologue = String::new();
+        for (i, p) in params.iter().enumerate() {
+            if i > 0 {
+                self.w(",");
+            }
+            let (pattern, default) = match p {
+                Expr::Array(_) => (p, None),
+                Expr::Assign("=", t, d) if matches!(**t, Expr::Array(_)) => (&**t, Some(d)),
+                p => {
+                    self.pattern(p);
+                    continue;
+                }
+            };
+            self.hidden += 1;
+            let name = format!("__d{}", self.hidden);
+            self.w(&name);
+            if let Some(d) = default {
+                self.w("=");
+                self.expr(d);
+            }
+            let mut body = String::new();
+            let mut pr = Printer {
+                out: &mut body,
+                hidden: self.hidden,
+            };
+            // V8 words a parameter's value with its type.
+            pr.w("var ");
+            let mut nested = Vec::new();
+            let t = pr.lift(pattern, &mut nested);
+            pr.pattern(&t);
+            pr.w("=");
+            pr.iterated(&Expr::Atom(name), (3, String::new()));
+            pr.nested(nested);
+            self.hidden = pr.hidden;
+            prologue.push_str(&body);
+            prologue.push(';');
+        }
+        prologue
     }
 
     /// `e` where it is iterated: AE's error when it cannot be.
@@ -2210,8 +2298,9 @@ impl Printer<'_> {
         }
     }
 
-    fn body(&mut self, b: &[Stmt]) {
+    fn body_with(&mut self, prologue: &str, b: &[Stmt]) {
         self.w("{");
+        self.w(prologue);
         for s in b {
             self.stmt(s, false);
         }
@@ -2267,9 +2356,9 @@ impl Printer<'_> {
                             }
                             self.key(key);
                             self.w("(");
-                            self.patterns(params);
+                            let prologue = self.params(params);
                             self.w(")");
-                            self.body(body);
+                            self.body_with(&prologue, body);
                         }
                         PropDef::Spread(e) => {
                             self.w("...");
@@ -2293,10 +2382,17 @@ impl Printer<'_> {
                 }
                 if *is_arrow {
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")=>");
                     match body {
-                        FnBody::Block(b) => self.body(b),
+                        FnBody::Block(b) => self.body_with(&prologue, b),
+                        FnBody::Expr(e) if !prologue.is_empty() => {
+                            self.w("{");
+                            self.w(&prologue);
+                            self.w("return (");
+                            self.expr(e);
+                            self.w(");}");
+                        }
                         FnBody::Expr(e) => {
                             self.w("(");
                             self.expr(e);
@@ -2314,10 +2410,10 @@ impl Printer<'_> {
                         self.w(n);
                     }
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")");
                     if let FnBody::Block(b) = body {
-                        self.body(b);
+                        self.body_with(&prologue, b);
                     }
                 }
                 self.w(")");
@@ -2552,9 +2648,9 @@ impl Printer<'_> {
                     }
                     self.key(key);
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")");
-                    self.body(body);
+                    self.body_with(&prologue, body);
                 }
                 ClassMember::Field {
                     is_static,
