@@ -3,6 +3,7 @@ pub(crate) mod auto;
 pub(crate) mod colorama;
 pub(crate) mod colorama_definition;
 mod colorama_palettes;
+pub mod curve_settings;
 mod curves;
 pub(crate) mod hue_saturation;
 pub(crate) mod levels;
