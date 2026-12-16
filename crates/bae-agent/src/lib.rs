@@ -22,6 +22,7 @@
 //! This crate has no GPU, window or platform dependencies; the app injects a real
 //! renderer and wires `bae mcp` (see `apps/bae`).
 
+mod attrs;
 pub mod audit;
 pub mod describe;
 pub mod http;

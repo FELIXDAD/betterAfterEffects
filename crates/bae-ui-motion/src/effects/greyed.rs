@@ -71,16 +71,10 @@ pub(super) fn greyed(match_name: &str, id: u32, read: Read<'_>) -> bool {
             11 => !on(read, 10),
             _ => false,
         },
-        // Using: Effect Light, AE Lights. Light Type: Distant, Point.
-        "CC Glass" => {
-            let ae_lights = menu(read, 23) == 2;
-            match id {
-                9..=12 => ae_lights,
-                13 => ae_lights || menu(read, 11) == 1,
-                14 => ae_lights || menu(read, 11) == 2,
-                _ => false,
-            }
-        }
+        "CC Glass" => lights(id, read, 23, 9),
+        "CC Drizzle" => lights(id, read, 22, 8),
+        "CC Mr. Mercury" => lights(id, read, 31, 17),
+        "CC Force Motion Blur" => matches!(id, 3 | 5) && !on(read, 2),
         // Controls: only Classic UI folds in a direction.
         "CC Page Turn" => id == 2 && menu(read, 8) != 1,
         "CC Light Rays" => match id {
@@ -206,6 +200,19 @@ pub(super) fn greyed(match_name: &str, id: u32, read: Read<'_>) -> bool {
         },
         "ADBE Lumetri" => lumetri(id, read),
         "CC Particle World" => particle_world(id, read),
+        _ => false,
+    }
+}
+
+/// CC effects' light group: `using` (Effect Light, AE Lights) and the light
+/// rows from `first` (Intensity, Color, Light Type: Distant, Point; Height,
+/// Position, Direction).
+fn lights(id: u32, read: Read<'_>, using: u32, first: u32) -> bool {
+    let ae_lights = menu(read, using) == 2;
+    match id.checked_sub(first) {
+        Some(0..=3) => ae_lights,
+        Some(4) => ae_lights || menu(read, first + 2) == 1,
+        Some(5) => ae_lights || menu(read, first + 2) == 2,
         _ => false,
     }
 }
@@ -358,6 +365,9 @@ mod tests {
             ("APC Radio Waves", "16 18 20 22 24 26 28 30 32 66 70 72"),
             ("ADBE Timecode", "3-4 8 13"),
             ("APC Vegas", "50 56"),
+            ("CC Drizzle", "12"),
+            ("CC Mr. Mercury", "21"),
+            ("CC Force Motion Blur", ""),
             (
                 "CC Particle World",
                 "24-26 42-43 45-47 49 57 67-69 71 74-78 83-84 95-97",
@@ -502,6 +512,11 @@ mod tests {
                 vec![(68, Value::Bool(false))],
                 "70-77 80-82 84 86-90",
             ),
+            ("CC Drizzle", vec![(10, int(2))], "13"),
+            ("CC Drizzle", vec![(22, int(2))], "8-13"),
+            ("CC Mr. Mercury", vec![(19, int(2))], "22"),
+            ("CC Mr. Mercury", vec![(31, int(2))], "17-22"),
+            ("CC Force Motion Blur", vec![(2, Value::Bool(false))], "3 5"),
         ];
         for (match_name, set, want) in cases {
             assert_eq!(
