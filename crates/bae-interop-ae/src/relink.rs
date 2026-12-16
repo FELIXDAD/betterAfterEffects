@@ -159,6 +159,27 @@ pub(crate) fn relink(
     }
 }
 
+/// Illustrator and PDF footage becomes vector footage (kind `vector`, as
+/// BAE's own import makes it): drawn as vectors, not decoded as media, which
+/// drew colour bars. AE's project and its export call it footage.
+pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
+    let vector = string(t, "kind").as_deref() == Some("footage")
+        && string(t, ORIGINAL).is_some_and(|f| is_vector_file(&f));
+    if vector {
+        t.spec.attrs.insert(
+            "kind".to_owned(),
+            AttrSpec::with_value(Value::Enum("vector".into())),
+        );
+    }
+}
+
+/// An Illustrator or PDF file (by its extension; the path may be Windows').
+fn is_vector_file(path: &str) -> bool {
+    file_name(path)
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ai") || ext.eq_ignore_ascii_case("pdf"))
+}
+
 fn string(t: &PrimTree, attr: &str) -> Option<String> {
     t.spec
         .attrs
@@ -284,4 +305,20 @@ fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
         }
     }
     Some(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Illustrator and PDF files are vector footage, whatever the case of
+    /// their extension and whichever system's path AE stored.
+    #[test]
+    fn illustrator_and_pdf_files_are_vector_footage() {
+        assert!(is_vector_file("/Users/me/logo.ai"));
+        assert!(is_vector_file("C:\\art\\Poster.PDF"));
+        assert!(!is_vector_file("/Users/me/clip.mov"));
+        assert!(!is_vector_file("/Users/me/pdf"));
+        assert!(!is_vector_file("/Users/me.ai/notes.txt"));
+    }
 }
