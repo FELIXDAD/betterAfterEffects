@@ -20,7 +20,7 @@ use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind,
-    LayerRender, LayerTime, MaskPath, PreRendered, Rect,
+    LayerRender, LayerTime, MaskPath, ParamKey, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -398,6 +398,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFParamUtilsSuite && version == ae::kPFParamUtilsSuiteVersion3 as i32 => {
             Some((&raw const crate::param_utils::PARAM_UTILS_SUITE3).cast())
         }
+        n if n == ae::kPFColorParamSuite && version == ae::kPFColorParamSuiteVersion1 as i32 => {
+            Some((&raw const crate::param_utils::COLOR_PARAM_SUITE1).cast())
+        }
         _ => None,
     };
     let found = found.or_else(|| crate::aegp::suite(name, version));
@@ -732,6 +735,27 @@ impl FrameCall {
         i64::from(time) * i64::from(at.scale) == i64::from(at.time) * i64::from(scale)
     }
 
+    /// Parameter `index`'s definition at layer seconds `t`, where what BAE
+    /// sent tells it: a parameter that is not animated, a keyframe's time
+    /// (within `eps`), a hold keyframe's span. A layer parameter's holds
+    /// its layer as it is now.
+    pub(crate) fn def_at(&self, index: usize, t: f64, eps: f64) -> Option<ae::PF_ParamDef> {
+        let def = self.defs.get(index)?;
+        let keys = index
+            .checked_sub(1)
+            .and_then(|p| self.animation.params.iter().find(|k| k.param as usize == p));
+        match keys {
+            None => Some(*def),
+            Some(k) if k.expression.is_some() => None,
+            Some(k) => {
+                let key = known_key(&k.keys, t, eps)?;
+                let mut copy = *def;
+                set_value(&mut copy, &key.value);
+                Some(copy)
+            }
+        }
+    }
+
     /// Whether layer parameter `index` is the effect's own layer.
     fn own_layer(&self, index: usize) -> bool {
         if index == 0 {
@@ -884,7 +908,25 @@ unsafe extern "C" fn register_ui(
     }
 }
 
-unsafe extern "C" fn checkout_param(
+/// The keyframe whose value parameter keys `keys` hold at layer seconds
+/// `t`, when that is known without interpolating: before the first, after
+/// the last, at a keyframe, or after a hold keyframe.
+fn known_key(keys: &[ParamKey], t: f64, eps: f64) -> Option<&ParamKey> {
+    let (first, last) = (keys.first()?, keys.last()?);
+    if t <= first.time + eps {
+        return Some(first);
+    }
+    if t >= last.time - eps {
+        return Some(last);
+    }
+    if let Some(k) = keys.iter().find(|k| (k.time - t).abs() <= eps) {
+        return Some(k);
+    }
+    let before = &keys[keys.partition_point(|k| k.time <= t) - 1];
+    before.hold.then_some(before)
+}
+
+pub(crate) unsafe extern "C" fn checkout_param(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     what_time: ae::A_long,
@@ -897,13 +939,27 @@ unsafe extern "C" fn checkout_param(
     let Some(frame) = call.frame.as_ref() else {
         return unsupported(call, "parameters outside a render");
     };
-    if !frame.is_now(what_time, time_scale) {
-        return unsupported(call, "parameter values at another time");
-    }
+    let index = index as usize;
+    let def = if frame.is_now(what_time, time_scale) {
+        frame.defs.get(index).copied()
+    } else {
+        let Some(&now) = frame.defs.get(index) else {
+            return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        };
+        // A layer parameter's definition holds its pixels now.
+        if now.param_type == ae::PF_Param_LAYER {
+            return unsupported(call, "a layer parameter at another time");
+        }
+        let scale = f64::from(time_scale.max(1));
+        match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
+            Some(def) => Some(def),
+            None => return unsupported(call, "animated parameter values at another time"),
+        }
+    };
     // SAFETY: `param` is the plug-in's out definition.
-    match (frame.defs.get(index as usize), unsafe { param.as_mut() }) {
+    match (def, unsafe { param.as_mut() }) {
         (Some(def), Some(out)) => {
-            *out = *def;
+            *out = def;
             ae::PF_Err_NONE as ae::PF_Err
         }
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
@@ -2943,7 +2999,7 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.iterate_lut = Some(iterate_lut);
     u.transfer_rect = Some(transfer_rect);
     u.transform_world = Some(transform_world);
-    u.get_callback_addr = missing!(get_callback_addr);
+    u.get_callback_addr = Some(get_callback_addr);
     u.app = missing!(app);
     u.get_platform_data = Some(get_platform_data);
     u.iterate_origin_non_clip_src = Some(iterate_origin_non_clip8);
@@ -2996,6 +3052,105 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.host_get_handle_size = Some(host_get_handle_size);
     u.host_resize_handle = Some(host_resize_handle);
     u
+}
+
+/// get_callback_addr: the utility callback `which`, the same function as
+/// in the plug-in's callback table at every quality (the table's samplers
+/// do not change with it either).
+unsafe extern "C" fn get_callback_addr(
+    _: ae::PF_ProgPtr,
+    _: ae::PF_Quality,
+    _: ae::PF_ModeFlags,
+    which: ae::PF_CallbackID,
+    out: *mut ae::PF_CallbackFunc,
+) -> ae::PF_Err {
+    let u = util_callbacks();
+    macro_rules! at {
+        ($f:expr) => {
+            $f.map(|f| f as ae::PF_CallbackFunc)
+        };
+    }
+    let c = &u.colorCB;
+    let table = [
+        (ae::PF_Callback_BEGIN_SAMPLING, at!(u.begin_sampling)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE, at!(u.subpixel_sample)),
+        (ae::PF_Callback_AREA_SAMPLE, at!(u.area_sample)),
+        (ae::PF_Callback_END_SAMPLING, at!(u.end_sampling)),
+        (ae::PF_Callback_COMPOSITE_RECT, at!(u.composite_rect)),
+        (ae::PF_Callback_BLEND, at!(u.blend)),
+        (ae::PF_Callback_CONVOLVE, at!(u.convolve)),
+        (ae::PF_Callback_COPY, at!(u.copy)),
+        (ae::PF_Callback_FILL, at!(u.fill)),
+        (ae::PF_Callback_GAUSSIAN, at!(u.gaussian_kernel)),
+        (ae::PF_Callback_ITERATE, at!(u.iterate)),
+        (ae::PF_Callback_PREMUL, at!(u.premultiply)),
+        (ae::PF_Callback_PREMUL_COLOR, at!(u.premultiply_color)),
+        (ae::PF_Callback_RGB_TO_HLS, at!(c.RGBtoHLS)),
+        (ae::PF_Callback_HLS_TO_RGB, at!(c.HLStoRGB)),
+        (ae::PF_Callback_RGB_TO_YIQ, at!(c.RGBtoYIQ)),
+        (ae::PF_Callback_YIQ_TO_RGB, at!(c.YIQtoRGB)),
+        (ae::PF_Callback_LUMINANCE, at!(c.Luminance)),
+        (ae::PF_Callback_HUE, at!(c.Hue)),
+        (ae::PF_Callback_LIGHTNESS, at!(c.Lightness)),
+        (ae::PF_Callback_SATURATION, at!(c.Saturation)),
+        (ae::PF_Callback_NEW_WORLD, at!(u.new_world)),
+        (ae::PF_Callback_DISPOSE_WORLD, at!(u.dispose_world)),
+        (ae::PF_Callback_ITERATE_ORIGIN, at!(u.iterate_origin)),
+        (ae::PF_Callback_ITERATE_LUT, at!(u.iterate_lut)),
+        (ae::PF_Callback_TRANSFER_RECT, at!(u.transfer_rect)),
+        (ae::PF_Callback_TRANSFORM_WORLD, at!(u.transform_world)),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN_NON_CLIP_SRC,
+            at!(u.iterate_origin_non_clip_src),
+        ),
+        (ae::PF_Callback_ITERATE_GENERIC, at!(u.iterate_generic)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE16, at!(u.subpixel_sample16)),
+        (ae::PF_Callback_AREA_SAMPLE16, at!(u.area_sample16)),
+        (ae::PF_Callback_FILL16, at!(u.fill16)),
+        (ae::PF_Callback_PREMUL_COLOR16, at!(u.premultiply_color16)),
+        (ae::PF_Callback_ITERATE16, at!(u.iterate16)),
+        (ae::PF_Callback_ITERATE_ORIGIN16, at!(u.iterate_origin16)),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN_NON_CLIP_SRC16,
+            at!(u.iterate_origin_non_clip_src16),
+        ),
+        // The NO_MAX_THREADS ones differ from the others only in how many
+        // threads AE may use.
+        (
+            ae::PF_Callback_ITERATE_GENERIC_NO_MAX_THREADS,
+            at!(u.iterate_generic),
+        ),
+        (ae::PF_Callback_ITERATE_NO_MAX_THREADS, at!(u.iterate)),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN_NO_MAX_THREADS,
+            at!(u.iterate_origin),
+        ),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN_NON_CLIP_SRC_NO_MAX_THREADS,
+            at!(u.iterate_origin_non_clip_src),
+        ),
+        (ae::PF_Callback_ITERATE16_NO_MAX_THREADS, at!(u.iterate16)),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN16_NO_MAX_THREADS,
+            at!(u.iterate_origin16),
+        ),
+        (
+            ae::PF_Callback_ITERATE_ORIGIN_NON_CLIP_SRC16_NO_MAX_THREADS,
+            at!(u.iterate_origin_non_clip_src16),
+        ),
+    ];
+    let found = table
+        .iter()
+        .find(|(id, _)| *id as ae::PF_CallbackID == which)
+        .and_then(|(_, f)| *f);
+    // SAFETY: the plug-in's out value.
+    match (found, unsafe { out.as_mut() }) {
+        (Some(f), Some(out)) => {
+            *out = f;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
 }
 
 // ---------------------------------------------------------------- module
@@ -4355,13 +4510,9 @@ pub(crate) fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
             ParamValue::Float(v) if t == ae::PF_Param_ANGLE => def.u.ad.value = fixed(*v),
             ParamValue::Bool(v) if t == ae::PF_Param_CHECKBOX => def.u.bd.value = *v as _,
             ParamValue::Color(c) if t == ae::PF_Param_COLOR => {
-                let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                def.u.cd.value = ae::PF_Pixel {
-                    alpha: byte(c[3]),
-                    red: byte(c[0]),
-                    green: byte(c[1]),
-                    blue: byte(c[2]),
-                };
+                let rgba = c.map(|v| v as f32);
+                def.u.cd.value = color_bytes(rgba);
+                keep_float_color(def, rgba);
             }
             ParamValue::Point(p) if t == ae::PF_Param_POINT => {
                 def.u.td.x_value = fixed(p[0]);
@@ -4375,6 +4526,70 @@ pub(crate) fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
             ParamValue::Choice(v) if t == ae::PF_Param_POPUP => def.u.pd.value = *v as _,
             _ => {}
         }
+    }
+}
+
+/// A colour's 8-bit value.
+fn color_bytes([r, g, b, a]: [f32; 4]) -> ae::PF_Pixel {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    ae::PF_Pixel {
+        alpha: byte(a),
+        red: byte(r),
+        green: byte(g),
+        blue: byte(b),
+    }
+}
+
+/// Where a colour definition keeps its full value (RGBA, `f32`): the union
+/// bytes after its 8-bit value and default, which a colour definition does
+/// not use. Copies of the definition carry it.
+const FLOAT_COLOR_AT: usize =
+    std::mem::offset_of!(ae::PF_ParamDef, u) + std::mem::size_of::<ae::PF_ColorDef>();
+const _: () = assert!(
+    std::mem::size_of::<ae::PF_ParamDefUnion>() >= std::mem::size_of::<ae::PF_ColorDef>() + 16
+);
+
+fn keep_float_color(def: &mut ae::PF_ParamDef, rgba: [f32; 4]) {
+    // SAFETY: the 16 bytes at FLOAT_COLOR_AT are inside the definition's
+    // union (asserted above).
+    unsafe {
+        (&raw mut *def)
+            .cast::<u8>()
+            .add(FLOAT_COLOR_AT)
+            .cast::<[f32; 4]>()
+            .write_unaligned(rgba);
+    }
+}
+
+/// A colour definition's value at full precision: the value BAE gave while
+/// it is still the 8-bit value's colour, the 8-bit value once the plug-in
+/// changed it (or made the definition itself).
+pub(crate) fn float_color(def: &ae::PF_ParamDef) -> ae::PF_PixelFloat {
+    // SAFETY: as in `keep_float_color`; a colour definition's member is
+    // `cd`.
+    let (kept, value) = unsafe {
+        (
+            (&raw const *def)
+                .cast::<u8>()
+                .add(FLOAT_COLOR_AT)
+                .cast::<[f32; 4]>()
+                .read_unaligned(),
+            def.u.cd.value,
+        )
+    };
+    let same = |a: ae::PF_Pixel, b: ae::PF_Pixel| {
+        (a.alpha, a.red, a.green, a.blue) == (b.alpha, b.red, b.green, b.blue)
+    };
+    let [red, green, blue, alpha] = if same(color_bytes(kept), value) {
+        kept
+    } else {
+        [value.red, value.green, value.blue, value.alpha].map(|v| f32::from(v) / 255.0)
+    };
+    ae::PF_PixelFloat {
+        alpha,
+        red,
+        green,
+        blue,
     }
 }
 
@@ -4512,6 +4727,37 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// get_callback_addr gives the callback table's functions by id, and
+    /// fails for ids that name none.
+    #[test]
+    fn callback_addresses_are_the_tables_functions() {
+        let get = |id: u32| {
+            let mut f: ae::PF_CallbackFunc = std::ptr::null_mut();
+            // SAFETY: the out value is a local.
+            let err = unsafe {
+                get_callback_addr(
+                    std::ptr::null_mut(),
+                    ae::PF_Quality_LO as _,
+                    0,
+                    id as ae::PF_CallbackID,
+                    &mut f,
+                )
+            };
+            (err, f)
+        };
+        let u = util_callbacks();
+        let blend = u.blend.map(|f| f as ae::PF_CallbackFunc).unwrap();
+        let iterate16 = u.iterate16.map(|f| f as ae::PF_CallbackFunc).unwrap();
+        assert_eq!(get(ae::PF_Callback_BLEND as u32), (0, blend));
+        assert_eq!(
+            get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
+            (0, iterate16)
+        );
+        let bad = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
+        assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
+    }
 
     #[test]
     fn smart_vector_bounds_cover_each_intersected_pixel() {
