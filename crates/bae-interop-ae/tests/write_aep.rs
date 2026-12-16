@@ -1,0 +1,274 @@
+//! Construct the document without using an AE project as a template.
+use bae_interop_ae::{Interchange, aep, format::Generator, names};
+use bae_model::{
+    AttrSpec, Ease, FrameRate, Interpolation, Keyframe, PrimPath, PrimSpec, PrimTree, PrimType,
+    Time, Value,
+};
+
+fn node(name: &str, ty: PrimType, attributes: Vec<(&str, Value)>) -> PrimTree {
+    let mut spec = PrimSpec::def(ty);
+    for (k, v) in attributes {
+        spec.attrs.insert(k.into(), AttrSpec::with_value(v));
+    }
+    PrimTree {
+        name: name.into(),
+        spec,
+        children: vec![],
+    }
+}
+fn group(name: &str, child: PrimTree) -> PrimTree {
+    PrimTree {
+        name: name.into(),
+        spec: PrimSpec::default(),
+        children: vec![child],
+    }
+}
+fn example() -> Interchange {
+    let mut doc = Interchange::new(Generator {
+        name: "test".into(),
+        version: "1".into(),
+    });
+    let asset = node(
+        "Tile",
+        PrimType::ASSET,
+        vec![
+            ("width", Value::Int(80)),
+            ("height", Value::Int(60)),
+            ("kind", Value::Enum("solid".into())),
+            ("solid_color", Value::Color([1., 0.25, 0., 1.])),
+        ],
+    );
+    let mut comp = node(
+        "Main",
+        PrimType::COMP,
+        vec![
+            ("width", Value::Int(320)),
+            ("height", Value::Int(180)),
+            ("frame_rate", Value::FrameRate(FrameRate::FPS_25)),
+            ("duration", Value::Time(Time::from_seconds(2.))),
+        ],
+    );
+    let mut layer = node(
+        "Moving",
+        PrimType::LAYER,
+        vec![
+            ("name", Value::String("动画层".into())),
+            ("kind", Value::Enum("solid".into())),
+            (
+                "source",
+                Value::PrimRef(PrimPath::new("/assets/Tile").unwrap()),
+            ),
+        ],
+    );
+    let mut attr = AttrSpec::default();
+    let mut k = Keyframe::linear(Value::Vec3([60., 90., 0.]));
+    k.spatial_out = Some([1., 2., 0.]);
+    k.interp_out = Interpolation::Bezier;
+    k.ease_out.push(Ease {
+        speed: 200.,
+        influence: 55.,
+    });
+    attr.keyframes.insert(Time::ZERO, k);
+    attr.keyframes.insert(
+        Time::from_seconds(1.),
+        Keyframe::linear(Value::Vec3([260., 90., 0.])),
+    );
+    layer.spec.attrs.insert(
+        names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
+        attr,
+    );
+    layer.spec.attrs.insert(
+        names::encode_names(&["ADBE Transform Group", "ADBE Anchor Point"]),
+        AttrSpec::with_value(Value::Vec3([32., 15., 0.])),
+    );
+    comp.children.push(group("layers", layer));
+    doc.prims = vec![group("assets", asset), group("comps", comp)];
+    doc
+}
+#[test]
+fn binary_project_has_no_external_template() {
+    let doc = example();
+    let bytes = aep::encode(&doc).unwrap();
+    assert_eq!(
+        bytes.len(),
+        u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize + 8
+    );
+    let back = aep::read_aep(&bytes, "test.aep").unwrap();
+    let comp = &back
+        .prims
+        .iter()
+        .find(|g| g.name == "comps")
+        .unwrap()
+        .children[0];
+    assert_eq!(comp.spec.attrs["width"].value, Some(Value::Int(320)));
+    let layer = &comp.children[0].children[0];
+    assert_eq!(
+        layer.spec.attrs["name"].value,
+        Some(Value::String("动画层".into()))
+    );
+    assert_eq!(
+        layer.spec.attrs["ae:ADBE_Transform_Group:ADBE_Anchor_Point"].value,
+        Some(Value::Vec3([32., 15., 0.]))
+    );
+    let keys = &layer.spec.attrs["ae:ADBE_Transform_Group:ADBE_Position"].keyframes;
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[&Time::ZERO].spatial_out, Some([1., 2., 0.]));
+    assert_eq!(keys[&Time::ZERO].interp_out, Interpolation::Bezier);
+    assert!((keys[&Time::ZERO].ease_out[0].influence - 55.).abs() < 1e-6);
+    assert_eq!(
+        keys[&Time::from_seconds(1.)].value,
+        Value::Vec3([260., 90., 0.])
+    );
+}
+#[test]
+fn missing_source_is_an_error() {
+    let mut doc = example();
+    doc.prims.remove(0);
+    assert!(
+        aep::encode(&doc)
+            .unwrap_err()
+            .to_string()
+            .contains("unresolved source")
+    );
+}
+
+#[test]
+fn expression_marker_mask_effect_and_text_survive_binary_encoding() {
+    use bae_model::{BezierPath, Expression, TextDocument};
+    let mut doc = example();
+    let comp = &mut doc.prims[1].children[0];
+    let l = &mut comp.children[0].children[0];
+    let mut rotation = AttrSpec::with_value(Value::Float(12.));
+    rotation.expression = Some(Expression::new("value + time * 5"));
+    l.spec
+        .attrs
+        .insert("ae:ADBE_Transform_Group:ADBE_Rotate_Z".into(), rotation);
+    let mask = node(
+        "Cut",
+        PrimType::MASK,
+        vec![(
+            "ae:ADBE_Mask_Shape",
+            Value::Bezier(BezierPath {
+                vertices: vec![[2., 2.], [70., 8.], [40., 52.]],
+                in_tangents: vec![[0., 0.]; 3],
+                out_tangents: vec![[0., 0.]; 3],
+                closed: true,
+                feather: vec![],
+            }),
+        )],
+    );
+    l.children.push(group("masks", mask));
+    l.children.push(group(
+        "markers",
+        node(
+            "cue",
+            PrimType::MARKER,
+            vec![
+                ("time", Value::Time(Time::from_seconds(1.))),
+                ("comment", Value::String("Hello".into())),
+            ],
+        ),
+    ));
+    l.children.push(group(
+        "effects",
+        node(
+            "Gain",
+            PrimType::EFFECT,
+            vec![
+                ("match_name", Value::String("ADBE Slider Control".into())),
+                ("param:0001", Value::Float(17.)),
+            ],
+        ),
+    ));
+    let mut text = node(
+        "Writer",
+        PrimType::LAYER,
+        vec![
+            ("kind", Value::Enum("text".into())),
+            (
+                "ae:ADBE_Text_Properties:ADBE_Text_Document",
+                Value::TextDocument(Box::new(TextDocument::new("字(幕)🎬", "ArialMT", 42.))),
+            ),
+        ],
+    );
+    text.children.push(group(
+        "animators",
+        node(
+            "Reveal",
+            PrimType::TEXT_ANIMATOR,
+            vec![(
+                "ae:ADBE_Text_Animator_Properties:ADBE_Text_Opacity",
+                Value::Float(50.),
+            )],
+        ),
+    ));
+    comp.children[0].children.push(text);
+    let mut shape = node(
+        "Box",
+        PrimType::LAYER,
+        vec![("kind", Value::Enum("shape".into()))],
+    );
+    shape.children.push(group(
+        "contents",
+        node(
+            "Rectangle",
+            PrimType::RECT,
+            vec![
+                (
+                    "match_name",
+                    Value::String("ADBE Vector Shape - Rect".into()),
+                ),
+                ("ae:ADBE_Vector_Rect_Size", Value::Vec2([28., 50.])),
+            ],
+        ),
+    ));
+    comp.children[0].children.push(shape);
+    let back = aep::read_aep(&aep::encode(&doc).unwrap(), "nested.aep").unwrap();
+    let layers = &back
+        .prims
+        .iter()
+        .find(|g| g.name == "comps")
+        .unwrap()
+        .children[0]
+        .children[0]
+        .children;
+    assert_eq!(layers.len(), 3);
+    let l = &layers[0];
+    assert_eq!(
+        l.spec.attrs["ae:ADBE_Transform_Group:ADBE_Rotate_Z"]
+            .expression
+            .as_ref()
+            .unwrap()
+            .source,
+        "value + time * 5"
+    );
+    let first = |key: &str| {
+        &l.children.iter().find(|g| g.name == key).unwrap().children[0]
+            .spec
+            .attrs
+    };
+    assert_eq!(
+        first("markers")["comment"].value,
+        Some(Value::String("Hello".into()))
+    );
+    assert_eq!(
+        first("effects")["param:0001"].value,
+        Some(Value::Float(17.))
+    );
+    let Some(Value::Bezier(path)) = &first("masks")["ae:ADBE_Mask_Shape"].value else {
+        panic!("missing mask")
+    };
+    assert!((path.vertices[2][1] - 52.).abs() < 1e-4);
+    let Some(Value::TextDocument(text)) =
+        &layers[1].spec.attrs["ae:ADBE_Text_Properties:ADBE_Text_Document"].value
+    else {
+        panic!("missing text")
+    };
+    assert_eq!(text.text, "字(幕)🎬");
+    assert_eq!(text.style.font_size, 42.);
+    assert_eq!(layers[1].children[0].children[0].spec.attrs["ae:ADBE_Text_Animator_Properties:ADBE_Text_Opacity"].value,Some(Value::Float(50.)));
+    assert_eq!(
+        layers[2].children[0].children[0].spec.attrs["ae:ADBE_Vector_Rect_Size"].value,
+        Some(Value::Vec2([28., 50.]))
+    );
+}
