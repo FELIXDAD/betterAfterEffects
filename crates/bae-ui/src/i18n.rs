@@ -17,6 +17,14 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// Locale exposed to CEP and ExtendScript.
+    pub fn locale(self) -> &'static str {
+        match self {
+            Lang::En => "en_US",
+            Lang::Zh => "zh_CN",
+        }
+    }
+
     /// Pick the language from a locale string such as `zh_CN.UTF-8` or `zh-Hans`.
     pub fn from_locale(locale: &str) -> Lang {
         if locale.to_ascii_lowercase().starts_with("zh") {

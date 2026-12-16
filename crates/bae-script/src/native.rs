@@ -257,7 +257,20 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     };
     // The time limit counts from each event.
     vm.deadline = Some(Instant::now() + limit);
+    if let Err(error) = refresh_locale(vm) {
+        return vm.throw(ErrorKind::Error, &error);
+    }
     Ok(text(&event.to_string()))
+}
+
+// Native $.locale and localize() read the VM directly. A persistent
+// engine can outlive a switch of the UI language.
+fn refresh_locale(vm: &mut Vm) -> Result<(), String> {
+    let Json::String(locale) = send(vm, "locale", Json::Null)? else {
+        return Err("expected a locale string from the script host".into());
+    };
+    vm.locale = locale;
+    Ok(())
 }
 
 /// An engine with the host code loaded.
@@ -356,6 +369,7 @@ pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<
         *runs += 1;
     }
     e.vm.deadline = Some(Instant::now() + limit);
+    refresh_locale(&mut e.vm)?;
     let r = e.run(source, &file);
     let result = finish(&mut e, r, limit, true);
     MAIN.with(|m| *m.borrow_mut() = Some(e));
@@ -376,6 +390,7 @@ pub(crate) fn interactive(
         limit,
     })?;
     e.vm.deadline = Some(Instant::now() + limit);
+    refresh_locale(&mut e.vm)?;
     let (r, dock) = match source {
         InteractiveSource::Panel(program) => {
             let (path, source) = program.source()?;
@@ -421,8 +436,10 @@ pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, lim
         if let Bridge::Channel { generation, .. } = bridge(&mut e.vm) {
             *generation = (*generation & !0xffff_ffff) + (1 << 32);
         }
-        let r = e.run(&source, "script");
-        let result = finish(&mut e, r, limit, false);
+        let result = refresh_locale(&mut e.vm).and_then(|()| {
+            let r = e.run(&source, "script");
+            finish(&mut e, r, limit, false)
+        });
         if requests.send(Request::Done(result)).is_err() {
             return;
         }

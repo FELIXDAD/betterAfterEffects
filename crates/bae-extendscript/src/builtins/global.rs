@@ -66,6 +66,13 @@ pub fn install(vm: &mut Vm) {
 
 /// `%1` … `%9` replaced by `args`.
 fn fill(text: &[u16], args: &[Str]) -> Vec<u16> {
+    // Adobe resource strings include their default label after the first '='.
+    let mut text = text;
+    if text.starts_with(&b"$$$/".map(u16::from))
+        && let Some(eq) = text.iter().position(|&c| c == u16::from(b'='))
+    {
+        text = &text[eq + 1..];
+    }
     let mut out = Vec::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {

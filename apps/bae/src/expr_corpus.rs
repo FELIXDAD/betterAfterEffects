@@ -24,7 +24,7 @@ pub(crate) fn run(root: &Path) -> std::process::ExitCode {
     }
     let total: usize = sources.values().sum();
     let mut compiled = (0, 0);
-    let mut blockers: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut blockers: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for (src, n) in &sources {
         if bae_anim::expression_compiles(src) {
             compiled.0 += 1;
@@ -85,8 +85,17 @@ fn expressions(v: &serde_json::Value, out: &mut HashMap<String, usize>) {
     }
 }
 
+/// JavaScript's `Math` members: only these are named in the output (an
+/// unknown one is `Math.(other)`, so no script's own identifier shows).
+const MATH: &[&str] = &[
+    "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32",
+    "cos", "cosh", "exp", "expm1", "floor", "fround", "hypot", "imul", "log", "log10", "log1p",
+    "log2", "max", "min", "pow", "random", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh",
+    "trunc", "E", "LN10", "LN2", "LOG10E", "LOG2E", "PI", "SQRT1_2", "SQRT2",
+];
+
 /// The constructs in `src` the compiled path does not take (or may not).
-fn constructs(src: &str) -> Vec<&'static str> {
+fn constructs(src: &str) -> Vec<String> {
     let has = |w: &str| {
         src.match_indices(w).any(|(i, _)| {
             let before = src[..i].chars().next_back();
@@ -133,7 +142,6 @@ fn constructs(src: &str) -> Vec<&'static str> {
                 ".sort(",
             ],
         ),
-        ("Math functions", &["Math."]),
         ("posterizeTime", &["posterizeTime"]),
         (
             "createPath / points / path methods",
@@ -190,11 +198,44 @@ fn constructs(src: &str) -> Vec<&'static str> {
         ("typeof / instanceof", &["typeof", "instanceof"]),
     ] {
         if words.iter().any(|w| has(w)) {
+            out.push(name.to_owned());
+        }
+    }
+    // `Math` by member.
+    for (i, _) in src.match_indices("Math.") {
+        if src[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        {
+            continue;
+        }
+        let member: String = src[i + 5..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        let name = if MATH.contains(&member.as_str()) {
+            format!("Math.{member}")
+        } else {
+            "Math.(other)".to_owned()
+        };
+        if !out.contains(&name) {
             out.push(name);
         }
     }
     if out.is_empty() {
-        out.push("other");
+        out.push("other".to_owned());
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn math_is_counted_by_member_and_names_nothing_else() {
+        let found = super::constructs(
+            "Math.atan2(y, x) + Math.sqrt(2) + Math.myOwn(1) + myMath.cos(1) + Math.atan2(1, 2)",
+        );
+        assert_eq!(found, ["Math.atan2", "Math.sqrt", "Math.(other)"]);
+    }
 }

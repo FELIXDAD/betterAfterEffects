@@ -1017,6 +1017,26 @@ impl GpuPreview {
 
     /// The newest render time reported since the last call, from the live
     /// renderer, the background renderer or this one.
+    /// Takes the input histogram of `effect` while drawing frames
+    /// ([`bae_render::Renderer::set_histogram_probe`]).
+    pub(crate) fn set_histogram_probe(&mut self, effect: Option<bae_model::PrimPath>) {
+        self.engine.renderer.set_histogram_probe(effect);
+        if self.engine.renderer.histogram_pending() {
+            // Drawn again (not from the caches) to take it.
+            self.last = None;
+        }
+    }
+
+    /// Whether the histogram was taken of the frame drawn last.
+    pub(crate) fn histogram_taken(&self) -> bool {
+        self.engine.renderer.histogram_taken()
+    }
+
+    /// The latest histogram taken.
+    pub(crate) fn histogram(&self) -> Option<Arc<bae_render::probe::Histogram>> {
+        self.engine.renderer.histogram()
+    }
+
     pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
         [
             self.cost.take(),

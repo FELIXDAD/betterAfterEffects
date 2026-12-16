@@ -395,9 +395,20 @@
     frameRate: { get: function () { return this._i().frameRate; }, set: compSetter("frameRate") },
     frameDuration: { get: function () { return this._i().frameDuration; } },
     bgColor: { get: function () { return this._i().bgColor.slice(); }, set: compSetter("bgColor") },
-    workAreaStart: { get: function () { return this._i().workAreaStart; } },
-    workAreaDuration: { get: function () { return this._i().workAreaDuration; } },
-    displayStartTime: { get: function () { return this._i().displayStartTime; } },
+    workAreaStart: { get: function () { return this._i().workAreaStart; }, set: compSetter("workAreaStart") },
+    workAreaDuration: { get: function () { return this._i().workAreaDuration; }, set: compSetter("workAreaDuration") },
+    displayStartTime: { get: function () { return this._i().displayStartTime; }, set: compSetter("displayStartTime") },
+    resolutionFactor: { get: function () { return this._i().resolutionFactor.slice(); }, set: compSetter("resolutionFactor") },
+    shutterAngle: { get: function () { return this._i().shutterAngle; }, set: compSetter("shutterAngle") },
+    shutterPhase: { get: function () { return this._i().shutterPhase; }, set: compSetter("shutterPhase") },
+    motionBlurSamplesPerFrame: { get: function () { return this._i().motionBlurSamplesPerFrame; }, set: compSetter("motionBlurSamplesPerFrame") },
+    motionBlurAdaptiveSampleLimit: { get: function () { return this._i().motionBlurAdaptiveSampleLimit; }, set: compSetter("motionBlurAdaptiveSampleLimit") },
+    motionBlur: { get: function () { return this._i().motionBlur; }, set: compSetter("motionBlur") },
+    frameBlending: { get: function () { return this._i().frameBlending; }, set: compSetter("frameBlending") },
+    draft3d: { get: function () { return this._i().draft3d; }, set: compSetter("draft3d") },
+    hideShyLayers: { get: function () { return this._i().hideShyLayers; }, set: compSetter("hideShyLayers") },
+    preserveNestedResolution: { get: function () { return this._i().preserveNestedResolution; }, set: compSetter("preserveNestedResolution") },
+    dropFrame: { get: function () { return this._i().dropFrame; }, set: compSetter("dropFrame") },
     time: {
       get: function () { return H("compTime", { path: this._p }); },
       set: function (v) { H("setComp", { path: this._p, field: "time", value: Number(v) }); },
@@ -1406,6 +1417,7 @@
     // Scripts check the After Effects version they run in: BAE answers as the
     // After Effects it matches (26.2.1); bae.version is BAE's own.
     get version() { return "26.2.1x2"; },
+    get isoLanguage() { return H("locale"); },
     get buildName() { return "BAE " + H("context").version; },
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
@@ -1497,6 +1509,12 @@
   g.BlendingMode = Object.freeze(modes);
   g.KeyframeInterpolationType = KeyframeInterpolationType;
   g.Item = Item;
+  g.BridgeTalk = {
+    appName: "aftereffects",
+    get appLocale() { return app.isoLanguage; },
+    appVersion: app.version,
+    appSpecifier: "aftereffects-" + parseInt(app.version, 10)
+  };
   g.FolderItem = FolderItem;
   g.AVItem = AVItem;
   g.FootageItem = FootageItem;
@@ -1514,6 +1532,51 @@
   g.Property = Property;
   g.PropertyGroup = PropertyGroup;
   g.MaskPropertyGroup = MaskPropertyGroup;
+  // QuickJS does not provide ExtendScript's source form of an object.
+  if (typeof Object.prototype.toSource === "undefined") {
+    var toSource = function () { return g.uneval(Object(this)); };
+    Object.defineProperty(Object.prototype, "toSource", {
+      value: toSource, writable: true, configurable: true
+    });
+    g.uneval = function (item) {
+      var seen = new Set();
+      function source(v) {
+        if (v === undefined) return "(void 0)";
+        if (typeof v === "string") return JSON.stringify(v);
+        if (v === null || typeof v !== "object" || v instanceof RegExp) return String(v);
+        if (seen.has(v)) return "{}";
+        if (typeof v.toSource === "function" && v.toSource !== toSource) return v.toSource();
+        if (v instanceof Date) return "(new Date(" + v.getTime() + "))";
+        if (v instanceof String || v instanceof Number || v instanceof Boolean)
+          return "(new " + v.constructor.name + "(" + source(v.valueOf()) + "))";
+        seen.add(v);
+        var text;
+        if (Array.isArray(v)) text = "[" + v.map(source).join(", ") + "]";
+        else {
+          text = "{" + Object.keys(v).map(function (key) {
+            var name = /^(?:[a-zA-Z_$][\w$]*|0|[1-9]\d*)$/.test(key) ? key : JSON.stringify(key);
+            return name + ":" + source(v[key]);
+          }).join(", ") + "}";
+          if (seen.size === 1) text = "(" + text + ")";
+        }
+        seen.delete(v);
+        return text;
+      }
+      return source(item);
+    };
+  }
+
+  // QuickJS: match ExtendScript's locale lookup and numbered substitutions.
+  if (typeof g.localize === "undefined") g.localize = function (value) {
+    if (value && typeof value === "object") {
+      var locale = g.$.locale, lang = locale.split("_")[0];
+      value = value[locale] !== undefined ? value[locale] : value[lang] !== undefined ? value[lang] : value.en;
+    }
+    var args = arguments;
+    return String(value).replace(/^\$\$\$\/[^=]*=/, "").replace(/%([1-9])/g, function (match, n) {
+      return n < args.length ? String(args[n]) : match;
+    });
+  };
   g.alert = function (msg) { H("alert", { text: String(msg) }); };
   // ExtendScript's clearOutput(): empties the run's console log.
   g.clearOutput = function () { H("clearOutput"); };
@@ -1522,6 +1585,7 @@
   g.prompt = function (msg, def) { return def === undefined ? null : def; };
   var log = function () { H("log", { text: text(arguments) }); };
   g.console = { log: log, info: log, warn: log, error: log, debug: log };
+  var localeOverride;
   // The native engine has its own `$`, AE's.
   if (typeof $ === "undefined") g.$ = {
     writeln: log,
@@ -1529,6 +1593,8 @@
     sleep: function () {},
     global: g,
     get os() { return "BAE"; },
+    get locale() { return localeOverride || app.isoLanguage; },
+    set locale(value) { localeOverride = value === app.isoLanguage ? "" : String(value); },
     // ExtendScript's version in After Effects 26.
     get version() { return "4.5.6"; },
     get fileName() { return H("context").file || ""; },

@@ -223,10 +223,7 @@ fn folders(dirs: &AppDirs) -> Vec<PathBuf> {
 
 /// The locale menu names are read in.
 pub fn locale() -> &'static str {
-    match bae_ui::i18n::lang() {
-        bae_ui::Lang::Zh => "zh_CN",
-        _ => "en_US",
-    }
+    bae_ui::i18n::lang().locale()
 }
 
 /// Finds the extensions AE would load and registers a panel and a Window ▸
@@ -883,7 +880,41 @@ pub struct HostCalls {
     wake: Arc<dyn Fn() + Send + Sync>,
 }
 
+/// The handles a page can use live only as long as its WebView.
+pub struct PageCalls {
+    host: Arc<HostCalls>,
+    panel: PanelId,
+    network: Option<Arc<bae_cep::net::Network>>,
+}
+
+impl PageCalls {
+    pub fn call(&self, path: &str, body: &[u8]) -> Option<serde_json::Value> {
+        if let Some(op) = path.strip_prefix("net/") {
+            let net = self.network.as_ref()?;
+            let args = serde_json::from_slice(body).ok()?;
+            return Some(net.call(op, &args));
+        }
+        self.host.call(&self.panel, path, body)
+    }
+}
+
 impl HostCalls {
+    pub fn page(self: &Arc<Self>, panel: &PanelId, node: bool) -> Arc<PageCalls> {
+        let network = node.then(|| {
+            let (outbox, wake, panel) = (self.outbox.clone(), self.wake.clone(), panel.clone());
+            bae_cep::net::Network::new(move |event| {
+                let script = format!("window.__baeSocket({event});");
+                outbox.lock().unwrap().push((panel.clone(), script));
+                wake();
+            })
+        });
+        Arc::new(PageCalls {
+            host: self.clone(),
+            panel: panel.clone(),
+            network,
+        })
+    }
+
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         HostCalls {
             processes: Default::default(),
@@ -912,6 +943,7 @@ impl HostCalls {
             return Some(file_dialog(kind, &args));
         }
         match path {
+            "util/zlib" => Some(bae_cep::node::zlib(&args)),
             "util/hash" => Some(bae_cep::node::hash(&args)),
             "util/env" => Some(bae_cep::node::env()),
             "util/openURL" => {

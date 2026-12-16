@@ -242,7 +242,11 @@ impl Sublayer {
         let Ok(file) = serde_json::from_slice::<MirrorFile>(bytes) else {
             return false;
         };
-        if file.format != MIRROR_FORMAT || file.version != self.doc.oplog_vv().encode() {
+        // Compared as version vectors: their encoding lists peers in hash map
+        // order, which differs between a document and its reloaded copy once
+        // it has edits from more than one peer.
+        let version = VersionVector::decode(&file.version);
+        if file.format != MIRROR_FORMAT || version.ok() != Some(self.doc.oplog_vv()) {
             return false;
         }
         self.by_path.clear();
