@@ -301,6 +301,9 @@ impl Chunks {
                     .as_ref()
                     .or_else(|| a.keyframes.values().next().map(|k| &k.value));
                 def[15] = match v {
+                    Some(Value::Bool(_)) => 4,
+                    Some(_) if mn == "ADBE Checkbox Control" => 4,
+                    Some(_) if mn == "ADBE Angle Control" => 3,
                     Some(Value::Color(_)) => 5,
                     Some(Value::Vec2(_)) => 6,
                     Some(Value::Float(_) | Value::Int(_)) => 10,
@@ -312,6 +315,10 @@ impl Chunks {
                 put(&mut def, 116, 100f32.to_be_bytes());
                 def[125] = 2;
                 table.leaf(b"pard", &def);
+                // Checkboxes carry a separate caption, even when it is empty.
+                if def[15] == 4 {
+                    table.leaf(b"pdnm", b"Utf8\0\0\0\0");
+                }
                 props.property(&param, a, timing, [1.; 3])?;
             }
             let builtin = "ADBE Effect Built In Params";

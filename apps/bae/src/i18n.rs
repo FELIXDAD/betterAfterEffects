@@ -78,6 +78,14 @@ const ZH: &[(&str, &str)] = &[
     ("Open Project", "打开项目"),
     ("Opening project...", "正在打开项目..."),
     ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
+    (
+        "The file changed on disk. Save as a different file to keep both versions.",
+        "磁盘上的文件已被修改。请另存为其他文件以保留两个版本。",
+    ),
+    (
+        "This edit cannot be saved in an After Effects project. Save as a BAE project to keep it.",
+        "无法把这项改动写入 After Effects 项目。请另存为 BAE 项目以保留改动。",
+    ),
     // Home screen (AE 26's com.adobe.ccx.start strings, zh_CN).
     ("New project", "新建项目"),
     ("Open project", "打开项目"),

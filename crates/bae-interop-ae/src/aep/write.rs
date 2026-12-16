@@ -164,6 +164,9 @@ impl Timing {
 }
 
 struct Index<'a> {
+    // In a pair of projections, unchanged sources and property groups are
+    // owned entirely by the original RIFX tree. They need no encoder.
+    peers: HashMap<u32, &'a PrimTree>,
     ids: HashMap<String, u32>,
     trees: HashMap<String, &'a PrimTree>,
     folders: HashMap<String, Vec<String>>,
@@ -172,6 +175,7 @@ struct Index<'a> {
 impl<'a> Index<'a> {
     fn new(doc: &'a Interchange) -> Result<Self> {
         let mut index = Index {
+            peers: HashMap::new(),
             ids: HashMap::new(),
             trees: HashMap::new(),
             folders: HashMap::new(),
@@ -251,8 +255,12 @@ impl<'a> Index<'a> {
             word(&mut header, 16, id);
             header[23] = match ty {
                 4 => 32,
-                7 => 48,
-                _ => 0,
+                7 => {
+                    (u8::from(flag(t, "has_video", true)) << 5)
+                        | (u8::from(time(t, "duration", 0.) <= 0.) << 4)
+                        | (u8::from(flag(t, "has_audio", false)) << 2)
+                }
+                _ => 1,
             };
             header[58] = number(t, "label", 0.) as u8;
             item.leaf(b"iide", &id.to_le_bytes());
@@ -267,6 +275,10 @@ impl<'a> Index<'a> {
                     item.list(b"Sfdr", sub);
                 }
                 4 => self.comp(&p, t, &mut item)?,
+                _ if self
+                    .peers
+                    .get(&id)
+                    .is_some_and(|p| p.spec.attrs == t.spec.attrs) => {}
                 _ => asset(t, id, &mut item)?,
             }
             out.list(b"Item", item);
@@ -423,10 +435,16 @@ impl<'a> Index<'a> {
         let mut ld = [0; 164];
         let source = self.link(t, "source")?;
         let kind = string(t, "kind").unwrap_or("solid");
-        if !matches!(kind, "text" | "shape")
+        let peer = self
+            .peers
+            .get(&id)
+            .copied()
+            .filter(|p| string(p, "kind") == string(t, "kind"));
+        if peer.is_none()
+            && !matches!(kind, "text" | "shape")
             && (!matches!(
                 kind,
-                "solid" | "footage" | "null" | "adjustment" | "pre_comp"
+                "solid" | "footage" | "audio" | "null" | "adjustment" | "pre_comp"
             ) || source == 0)
         {
             return Err(format_error(format!(
@@ -436,6 +454,7 @@ impl<'a> Index<'a> {
         }
         if let Some(extra) = t.children.iter().find(|g| {
             !g.children.is_empty()
+                && !peer.is_some_and(|p| p.children.contains(g))
                 && !matches!(
                     g.name.as_str(),
                     "masks" | "effects" | "markers" | "contents" | "animators"
@@ -506,16 +525,44 @@ impl<'a> Index<'a> {
         let mut root = Chunks::group("");
         let mut transform = Chunks::group("-_0_/-");
         let (w, h) = match reference(t, "source") {
+            Some(_) if kind == "audio" => (1, 1),
             Some(p) => size(self.trees[p])?,
             None => (1, 1),
         };
-        root.markers(t, timing)?;
-        root.masks(t, timing, [w.into(), h.into()])?;
-        root.effects(t, timing, id)?;
-        if kind == "shape" {
+        let same_clock = peer.is_some_and(|p| {
+            time(p, "start_time", 0.) == timing.start
+                && number(p, "stretch", 100.) == timing.stretch
+        });
+        let changed = |key: &str| {
+            !same_clock
+                || peer.is_none_or(|p| children(&p.children, key) != children(&t.children, key))
+        };
+        if changed("markers") {
+            root.markers(t, timing)?;
+        }
+        if changed("masks") {
+            root.masks(t, timing, [w.into(), h.into()])?;
+        }
+        if changed("effects") {
+            root.effects(t, timing, id)?;
+        }
+        if kind == "shape" && changed("contents") {
             root.vectors(t, timing, true)?;
         }
-        if kind == "text" {
+        if kind == "text"
+            && (changed("animators")
+                || peer.is_none_or(|p| {
+                    let text = |k: &str| k.starts_with("ae:ADBE_Text_");
+                    t.spec
+                        .attrs
+                        .iter()
+                        .any(|(k, v)| text(k) && p.spec.attrs.get(k) != Some(v))
+                        || p.spec
+                            .attrs
+                            .keys()
+                            .any(|k| text(k) && !t.spec.attrs.contains_key(k))
+                }))
+        {
             root.text_layer(t, timing, id)?;
         }
         for &mn in TRANSFORM {
@@ -523,9 +570,13 @@ impl<'a> Index<'a> {
             let Some(a) = t.spec.attrs.get(&key) else {
                 continue;
             };
-            if mn.starts_with("ADBE Position_")
-                || mn == "ADBE Orientation"
-                || (!flag(t, "three_d", false) && matches!(mn, "ADBE Rotate X" | "ADBE Rotate Y"))
+            let separate = flag(t, "transform:separate_dimensions", false);
+            if (mn.starts_with("ADBE Position_") && !separate)
+                || (!flag(t, "three_d", false)
+                    && matches!(
+                        mn,
+                        "ADBE Rotate X" | "ADBE Rotate Y" | "ADBE Orientation" | "ADBE Position_2"
+                    ))
             {
                 continue;
             }
@@ -534,7 +585,13 @@ impl<'a> Index<'a> {
                 "ADBE Scale" | "ADBE Opacity" => [100.; 3],
                 _ => [1.; 3],
             };
-            transform.property(mn, a, timing, units)?;
+            if mn == "ADBE Orientation" {
+                transform.orientation(a, timing)?;
+            } else if separate && mn == "ADBE Position" {
+                transform.position(a, timing)?;
+            } else {
+                transform.property(mn, a, timing, units)?;
+            }
         }
         root.match_name("ADBE Transform Group");
         root.list(b"tdgp", transform.end());
@@ -542,8 +599,51 @@ impl<'a> Index<'a> {
         Ok(out)
     }
 }
+// WAV import needs the source sample rate. The interchange stores duration
+// but not the rate, so read the format chunk without decoding any samples.
+fn wave_format(path: &str) -> Result<(u32, u16)> {
+    use std::io::{Read, Seek};
+    let read = || -> std::io::Result<(u32, u16)> {
+        let mut file = std::fs::File::open(path)?;
+        let mut header = [0; 12];
+        file.read_exact(&mut header)?;
+        if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
+        }
+        loop {
+            let mut tag = [0; 4];
+            let mut size = [0; 4];
+            file.read_exact(&mut tag)?;
+            file.read_exact(&mut size)?;
+            let len = u32::from_le_bytes(size);
+            if &tag == b"fmt " {
+                if len < 16 {
+                    return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
+                }
+                let mut fmt = [0; 16];
+                file.read_exact(&mut fmt)?;
+                let channels = u16::from_le_bytes([fmt[2], fmt[3]]);
+                let rate = u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]);
+                if channels == 0 || rate == 0 {
+                    return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
+                }
+                return Ok((rate, channels));
+            }
+            file.seek_relative(i64::from(len) + i64::from(len & 1))?;
+        }
+    };
+    read().map_err(|source| Error::Io {
+        path: path.into(),
+        source,
+    })
+}
+
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
-    let (w, h) = size(t)?;
+    let (w, h) = if !flag(t, "has_video", true) && flag(t, "has_audio", false) {
+        (0, 0)
+    } else {
+        size(t)?
+    };
     let mut pin = Chunks::default();
     let mut s = [0; 222];
     let mut opt;
@@ -563,30 +663,89 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         }
         fixed(&mut opt[26..], name(t));
     } else if let Some(path) = string(t, "file:original") {
-        if !path.to_ascii_lowercase().ends_with(".png") || string(t, "kind") == Some("sequence") {
-            return Err(format_error("unsupported footage codec"));
+        let extension = std::path::Path::new(path)
+            .extension()
+            .and_then(|v| v.to_str())
+            .ok_or_else(|| format_error("missing footage extension"))?
+            .to_ascii_lowercase();
+        if string(t, "kind") == Some("sequence") {
+            return Err(format_error("unsupported image sequence"));
         }
-        put(&mut s, 22, *b"png!");
-        s[63] = 64;
+        let (codec, container, format) = match extension.as_str() {
+            "png" => (*b"png!", [0; 4], [0; 4]),
+            "jpg" | "jpeg" => (*b"ZPEG", *b"GEPJ", *b"jpeg"),
+            "mp4" => (*b"XCEX", *b" 4PM", *b"avc1"),
+            "wav" => (*b"WAVE", *b"EVAW", [0; 4]),
+            _ => return Err(format_error("unsupported footage codec")),
+        };
+        put(&mut s, 22, codec);
+        s[63] = match &codec {
+            b"png!" => 64,
+            b"WAVE" => 0,
+            _ => 24,
+        };
         s[64] = 1;
         s[65] = 1;
         s[79] = 1;
         s[199] = 1;
         s[201] = 2;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
-        opt = vec![0; 322];
-        put(&mut opt, 0, *b"png!");
-        opt[5] = 1;
-        word(&mut opt, 6, 322);
-        opt[10] = 1;
-        opt[17] = 1;
-        word(&mut opt, 18, w.into());
-        word(&mut opt, 22, h.into());
-        opt[29] = 16;
-        opt[37] = 6;
-        opt[49] = 4;
-        opt[52] = 10;
-        fixed(&mut opt[58..], name(t));
+        if &codec != b"png!" {
+            s[73] = 3;
+            s[112] = 8;
+            s[159] = 8;
+            opt = vec![0; 58];
+            put(&mut opt, 0, codec);
+            opt[5] = 5;
+            word(&mut opt, 6, 58);
+            put(&mut opt, 30, container);
+            word(&mut opt, 34, u32::MAX);
+            put(&mut opt, 38, format);
+            opt[42] = u8::from(&codec != b"WAVE");
+            if &codec == b"WAVE" {
+                let (rate, channels) = wave_format(path)?;
+                word(
+                    &mut s,
+                    38,
+                    (time(t, "duration", 0.) * f64::from(rate)).round() as u32,
+                );
+                word(&mut s, 42, rate);
+                s[97] = 3;
+                s[99] = 4;
+                put(&mut s, 100, channels.to_be_bytes());
+                double(&mut s, 160, f64::from(rate));
+            } else if &codec == b"XCEX" {
+                let Some(Value::FrameRate(rate)) = value(t, "frame_rate") else {
+                    return Err(format_error("missing movie frame rate"));
+                };
+                let duration = time(t, "duration", 0.);
+                if duration <= 0. || !(1.0..=65535.).contains(&rate.as_f64()) {
+                    return Err(format_error("invalid movie timing"));
+                }
+                let frames = (duration * rate.as_f64()).round();
+                word(&mut s, 38, (frames * f64::from(rate.den)) as u32);
+                word(&mut s, 42, rate.num);
+                word(&mut s, 50, rate.num);
+                let fps = (rate.as_f64() * 65536.).round() as u32;
+                word(&mut s, 58, fps);
+                word(&mut s, 150, rate.num);
+            }
+            opt[46] = 1;
+        } else {
+            opt = vec![0; 322];
+            put(&mut opt, 0, *b"png!");
+            opt[5] = 1;
+            word(&mut opt, 6, 322);
+            opt[10] = 1;
+            opt[17] = 1;
+            word(&mut opt, 18, w.into());
+            word(&mut opt, 22, h.into());
+            opt[29] = 16;
+            opt[37] = 6;
+            opt[49] = 4;
+            opt[52] = 10;
+            fixed(&mut opt[58..], name(t));
+        }
         let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
         let mut file = Chunks::default();
         file.leaf(b"alas",serde_json::json!({"ascendcount_base":1,"ascendcount_target":1,"fullpath":if windows{path.replace('/',"\\")}else{path.to_owned()},"platform":if windows{1}else{0},"server_name":"","server_volume_name":"","target_is_folder":false}).to_string().as_bytes());
@@ -596,8 +755,17 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     }
     word(&mut s, 30, w.into());
     word(&mut s, 34, h.into());
-    for (offset, n) in [(42, 1), (50, 600), (122, 12), (126, 1)] {
+    if &s[22..26] != b"XCEX" {
+        word(&mut s, 50, 600);
+    }
+    if matches!(&s[22..26], b"Soli" | b"png!") {
+        word(&mut s, 42, 1);
+    }
+    for (offset, n) in [(122, 12), (126, 1)] {
         word(&mut s, offset, n);
+    }
+    if &s[22..26] == b"ZPEG" {
+        word(&mut s, 42, 600);
     }
     aspect(&mut s, 136, t);
     s[188..196].fill(255);
@@ -635,7 +803,28 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
 
 /// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
 pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
-    let mut index = Index::new(doc)?;
+    encode_index(doc, Index::new(doc)?)
+}
+
+/// Unchanged effect streams, assets and text runs can contain opaque data.
+/// Do not require them to be re-encodable just to change another field.
+pub fn encode_edits(original: &[u8], before: &Interchange, after: &Interchange) -> Result<Vec<u8>> {
+    let mut old = Index::new(before)?;
+    let mut new = Index::new(after)?;
+    for (path, tree) in &new.trees {
+        old.peers.insert(new.ids[path], tree);
+    }
+    for (path, tree) in &old.trees {
+        new.peers.insert(old.ids[path], tree);
+    }
+    super::patch(
+        original,
+        &encode_index(before, old)?,
+        &encode_index(after, new)?,
+    )
+}
+
+fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     let mut fold = Chunks::default();
     fold.leaf(b"fdta", &[0; 14]);
     index.folder("", &mut fold, 0)?;
@@ -682,6 +871,15 @@ pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
     out.leaf(b"acer", &[1]);
     out.list(b"CPPl", Chunks::default());
     out.leaf(b"cpid", &[255; 16]);
+    // AE 26 defaults to gamma 2.4. Without dwga AE assumes 2.2.
+    let gamma = doc
+        .root("project")
+        .map_or(2.4, |p| number(p, "ae:workingGamma", 2.4));
+    if gamma == 2.4 {
+        out.number(b"dwga", 1 << 24);
+    } else if gamma != 2.2 {
+        return Err(format_error("unsupported working gamma"));
+    }
     let mut engine = Chunks::default();
     engine.text("javascript-1.0");
     out.list(b"ExEn", engine);

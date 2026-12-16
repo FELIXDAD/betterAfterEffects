@@ -287,7 +287,25 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
             (196, 4),
             (200, 4),
         ],
-        b"sspc" => &[(30, 4), (34, 4), (136, 8), (208, 4)],
+        b"sspc" => &[
+            (22, 4),
+            (30, 4),
+            (34, 4),
+            (38, 8),
+            (50, 4),
+            (58, 4),
+            (63, 1),
+            (73, 1),
+            (97, 1),
+            (99, 1),
+            (100, 2),
+            (112, 1),
+            (136, 8),
+            (150, 4),
+            (159, 1),
+            (160, 8),
+            (208, 4),
+        ],
         b"opti" if after.starts_with(b"Soli") => &[(10, 4), (14, 4), (18, 4), (22, 4), (26, 256)],
         b"opti" if after.starts_with(b"png!") => &[(18, 4), (22, 4), (58, 264)],
         b"tdb4" => &[(12, 4)],
@@ -317,9 +335,10 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
         }
     }
     let flags: &[usize] = match tag {
+        b"idta" => &[23],
         b"ldta" => &[37, 38, 39],
         b"cdta" => &[139],
-        b"tdb4" => &[5, 68, 79],
+        b"tdb4" => &[5, 68, 79, 120],
         _ => &[],
     };
     for &i in flags {
@@ -354,7 +373,10 @@ pub fn save_aep(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Resul
                 }
                 let old = fs::read(path)?;
                 if expected.is_some_and(|original| original != old) {
-                    return Err(io::Error::other("the project changed on disk"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "the project changed on disk",
+                    ));
                 }
                 if !is_aep(&old) {
                     return Err(io::Error::other("the destination is not an AE project"));
@@ -370,7 +392,10 @@ pub fn save_aep(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Resul
                 copy.sync_all()?;
                 drop(copy);
                 if fs::read(path)? != old {
-                    return Err(io::Error::other("the project changed during backup"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "the project changed during backup",
+                    ));
                 }
                 fs::rename(&temp, path)?;
                 saved = Some(backup);

@@ -272,3 +272,147 @@ fn expression_marker_mask_effect_and_text_survive_binary_encoding() {
         Some(Value::Vec2([28., 50.]))
     );
 }
+
+#[test]
+fn box_text_keeps_utf16_style_ranges_and_source_keys() {
+    use bae_model::{StyleRun, TextDocument};
+    let mut doc = example();
+    let mut text = TextDocument::new("A🎬B", "ArialMT", 24.);
+    text.box_size = Some([200., 100.]);
+    text.box_position = Some([-100., -50.]);
+    let mut emph = text.style.clone();
+    emph.font = "Arial-BoldMT".into();
+    emph.font_size = 42.;
+    text.runs.push(StyleRun {
+        start: 2,
+        style: emph.clone(),
+    });
+    let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
+    let mut spec = AttrSpec::default();
+    for (time, value) in [(0., text), (1., TextDocument::new("Last", "ArialMT", 32.))] {
+        spec.keyframes.insert(
+            Time::from_seconds(time),
+            Keyframe::linear(Value::TextDocument(Box::new(value))),
+        );
+    }
+    let mut title = node(
+        "Title",
+        PrimType::LAYER,
+        vec![("kind", Value::Enum("text".into()))],
+    );
+    title.spec.attrs.insert(key.into(), spec);
+    doc.prims[1].children[0].children[0].children.push(title);
+    let back = aep::read_aep(&aep::encode(&doc).unwrap(), "box.aep").unwrap();
+    let layer = &back.root("comps").unwrap().children[0].children[0].children[1];
+    let keys = &layer.spec.attrs[key].keyframes;
+    assert_eq!(keys.len(), 2);
+    let Value::TextDocument(d) = &keys[&Time::ZERO].value else {
+        panic!("missing source text")
+    };
+    assert_eq!(d.text, "A🎬B");
+    assert_eq!(d.runs[0].start, 2);
+    assert_eq!(d.runs[0].style.font, emph.font);
+    assert_eq!(d.runs[0].style.font_size, 42.);
+    assert_eq!(d.box_size, Some([200., 100.]));
+    assert_eq!(d.box_position, Some([-100., -50.]));
+}
+
+#[test]
+fn orientation_and_jpeg_survive_a_rename_with_an_opaque_effect() {
+    let mut doc = example();
+    let asset = &mut doc.prims[0].children[0];
+    asset.spec.attrs.remove("solid_color");
+    asset.spec.attrs.insert(
+        "file:original".into(),
+        AttrSpec::with_value(Value::String("/tmp/test.JPEG".into())),
+    );
+    asset.spec.attrs.insert(
+        "kind".into(),
+        AttrSpec::with_value(Value::Enum("footage".into())),
+    );
+    let layer = &mut doc.prims[1].children[0].children[0].children[0];
+    layer.spec.attrs.insert(
+        "kind".into(),
+        AttrSpec::with_value(Value::Enum("footage".into())),
+    );
+    layer
+        .spec
+        .attrs
+        .insert("three_d".into(), AttrSpec::with_value(Value::Bool(true)));
+    let key = "ae:ADBE_Transform_Group:ADBE_Orientation";
+    let mut spec = AttrSpec::default();
+    for (t, a) in [(0., [8., 12., 15.]), (1., [15., 24., 0.])] {
+        spec.keyframes
+            .insert(Time::from_seconds(t), Keyframe::linear(Value::Vec3(a)));
+    }
+    layer.spec.attrs.insert(key.into(), spec);
+    let effect = node(
+        "Check",
+        PrimType::EFFECT,
+        vec![
+            ("match_name", Value::String("ADBE Checkbox Control".into())),
+            ("param:0001", Value::Float(1.)),
+        ],
+    );
+    layer.children.push(group("effects", effect));
+    let bytes = aep::encode(&doc).unwrap();
+    assert!(bytes.windows(4).any(|w| w == b"pdnm"));
+    assert!(bytes.windows(4).any(|w| w == b"ZPEG"));
+    // An unencodable property on an unedited group must not prevent the rename.
+    let layer = &mut doc.prims[1].children[0].children[0].children[0];
+    layer.children[0].children[0].spec.attrs.insert(
+        "param:0002".into(),
+        AttrSpec::with_value(Value::Bytes(vec![1, 2, 3])),
+    );
+    let mut edited = doc.clone();
+    edited.prims[1].children[0].children[0].children[0]
+        .spec
+        .attrs
+        .insert(
+            "name".into(),
+            AttrSpec::with_value(Value::String("Edited".into())),
+        );
+    let patched = aep::encode_edits(&bytes, &doc, &edited).unwrap();
+    let back = aep::read_aep(&patched, "out.aep").unwrap();
+    let layer = &back.root("comps").unwrap().children[0].children[0].children[0];
+    assert_eq!(
+        layer.spec.attrs["name"].value,
+        Some(Value::String("Edited".into()))
+    );
+    assert_eq!(
+        layer.spec.attrs[key].keyframes[&Time::ZERO].value,
+        Value::Vec3([8., 12., 15.])
+    );
+    assert!(patched.windows(4).any(|w| w == b"pdnm"));
+}
+
+#[test]
+fn movie_uses_a_rational_duration_and_fixed_point_rate() {
+    let mut doc = example();
+    let asset = &mut doc.prims[0].children[0];
+    asset.spec.attrs.remove("solid_color");
+    for (key, val) in [
+        ("kind", Value::Enum("footage".into())),
+        ("file:original", Value::String("/tmp/movie.mp4".into())),
+        ("duration", Value::Time(Time::from_seconds(2.))),
+        ("frame_rate", Value::FrameRate(FrameRate::FPS_25)),
+    ] {
+        asset
+            .spec
+            .attrs
+            .insert(key.into(), AttrSpec::with_value(val));
+    }
+    let bytes = aep::encode(&doc).unwrap();
+    let at = bytes.windows(4).position(|w| w == b"sspc").unwrap() + 8;
+    assert_eq!(&bytes[at + 150..at + 154], &25u32.to_be_bytes());
+    let back = aep::read_aep(&bytes, "movie.aep").unwrap();
+    let attrs = &back.root("assets").unwrap().children[0].spec.attrs;
+    assert_eq!(
+        attrs["duration"].value,
+        Some(Value::Time(Time::from_seconds(2.)))
+    );
+    assert_eq!(
+        attrs["frame_rate"].value,
+        Some(Value::FrameRate(FrameRate::FPS_25))
+    );
+}

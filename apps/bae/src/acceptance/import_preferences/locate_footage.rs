@@ -146,7 +146,7 @@ fn locate_a_sequence_frame_restores_the_missing_sibling_as_one_edit() {
 }
 
 fn open_locate_fixture(source: &std::path::Path) -> Ui {
-    let (opened, _) = Document::load_ae(source, &|_| None).unwrap();
+    let (opened, (ae, _)) = Document::load_ae(source, &|_| None).unwrap();
     let mut gui = Gui::new();
     crate::view_state::open_read_project(
         &mut gui.app,
@@ -154,7 +154,7 @@ fn open_locate_fixture(source: &std::path::Path) -> Ui {
         &mut gui.workspace,
         source,
         opened,
-        true,
+        Some(ae),
     );
     gui_with(gui)
 }

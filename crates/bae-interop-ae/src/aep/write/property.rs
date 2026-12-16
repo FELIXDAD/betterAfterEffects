@@ -44,6 +44,19 @@ impl Chunks {
         timing: Timing,
         units: [f64; 3],
     ) -> Result<()> {
+        self.numeric(mn, a, timing, units, 1)
+    }
+    pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
+        self.numeric("ADBE Position", a, timing, [1.; 3], 0x801)
+    }
+    fn numeric(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 3],
+        switches: u32,
+    ) -> Result<()> {
         let Some(v) = a
             .keyframes
             .values()
@@ -59,6 +72,7 @@ impl Chunks {
         let spatial = color || matches!(mn, "ADBE Position" | "ADBE Anchor Point");
         let animated = !a.keyframes.is_empty();
         let mut prop = Self::group("-_0_/-");
+        word(&mut prop.0, 8, switches);
         let mut info = [0; 124];
         put(&mut info, 0, [0xdb, 0x99, 0, dims as u8]);
         info[5] = u8::from(!animated) | if spatial { 14 } else { 0 };
@@ -172,6 +186,85 @@ impl Chunks {
         }
         self.match_name(mn);
         self.list(b"tdbs", prop);
+        Ok(())
+    }
+}
+
+impl Chunks {
+    // Orientation keeps a separate otky value table. The copy in the key
+    // record uses little endian, unlike the outer stream.
+    pub(super) fn orientation(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
+        let mut table = Self::default();
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 6 + u8::from(a.keyframes.is_empty());
+        info[9] = 6;
+        info[11] = 7;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[57] = 1;
+        info[59] = 24;
+        info[68] = u8::from(!a.keyframes.is_empty());
+        info[120] = u8::from(a.expression.is_some());
+        prop.leaf(b"tdb4", &info);
+        let mut store = |v: Option<&Value>| -> Result<[f64; 3]> {
+            let Some(Value::Vec3(values)) = v else {
+                return Err(format_error("invalid orientation"));
+            };
+            let mut angles = [0; 24];
+            for (i, &angle) in values.iter().enumerate() {
+                double(&mut angles, 8 * i, angle);
+            }
+            table.leaf(b"otda", &angles);
+            Ok(*values)
+        };
+        if a.keyframes.is_empty() {
+            store(a.value.as_ref())?;
+            prop.leaf(b"cdat", &[0; 24]);
+        } else {
+            let mut keys = Vec::new();
+            for (time, k) in &a.keyframes {
+                let mut key = [0; 80];
+                word(&mut key, 0, timing.local(time.as_seconds())?);
+                key[4] = interpolation(k.interp_in);
+                key[5] = interpolation(k.interp_out);
+                put(
+                    &mut key,
+                    6,
+                    (1u16
+                        | (u16::from(k.label) << 6)
+                        | (u16::from(k.flags.temporal_continuous) << 3)
+                        | (u16::from(k.flags.temporal_auto_bezier) << 4))
+                        .to_be_bytes(),
+                );
+                for (at, e) in [(16, k.ease_in.first()), (32, k.ease_out.first())] {
+                    if let Some(e) = e {
+                        double(&mut key, at, e.speed);
+                        double(&mut key, at + 8, e.influence / 100.);
+                    }
+                }
+                for (i, x) in store(Some(&k.value))?.iter().enumerate() {
+                    put(&mut key, 56 + i * 8, x.to_le_bytes());
+                }
+                keys.extend(key);
+            }
+            prop.records(80, 4, &keys);
+        }
+        if let Some(expr) = &a.expression {
+            if !expr.enabled {
+                return Err(format_error("disabled expression"));
+            }
+            prop.text(&expr.source);
+        }
+        let mut body = Self::default();
+        body.list(b"tdbs", prop);
+        body.list(b"otky", table);
+        self.match_name("ADBE Orientation");
+        self.list(b"otst", body);
         Ok(())
     }
 }
