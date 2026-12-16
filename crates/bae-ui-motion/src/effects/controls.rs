@@ -355,8 +355,12 @@ fn recursive_click(ui: &Ui) -> bool {
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
 /// Row height; a 1 pt dark rule follows each parameter row (17 pt pitch).
 const ROW_H: f32 = 16.0;
-/// The value column.
-const VALUE_X: f32 = 175.0;
+/// The value column's offset from the panel's left edge: AE 26.2 starts it at
+/// half the panel's width plus 15 pt (175 at the default width; measured from
+/// 260 pt to a maximized panel).
+fn value_x(ui: &Ui) -> f32 {
+    (ui.max_rect().width() / 2.0 + 15.0).round()
+}
 /// Parameter names at the top level.
 const NAME_X: f32 = 50.0;
 /// Rows stop short of the scroll bar's column.
@@ -633,7 +637,7 @@ fn header(
             } else {
                 goto(ui, left + 36.0);
             }
-            let name_w = (left + VALUE_X - 6.0 - ui.cursor().left()).max(40.0);
+            let name_w = (left + value_x(ui) - 6.0 - ui.cursor().left()).max(40.0);
             if let Some((_, buffer)) = state.rename.as_mut().filter(|(path, _)| path == effect) {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(name_w.min(140.0), ROW_H), Sense::hover());
@@ -703,7 +707,8 @@ fn header(
             // AE 26 shows only Reset, in the value column (About... is in the
             // effect's context menu).
             if def.is_some() {
-                goto(ui, left + VALUE_X);
+                let vx = left + value_x(ui);
+                goto(ui, vx);
                 if widgets::link(ui, tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
@@ -1030,7 +1035,7 @@ fn param_row(
         // a name without a stopwatch starts where the stopwatch would be.
         goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
-            let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
+            let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
             let (r, name) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
             // AE: double-clicking a property name reveals it in the Timeline.
             if bae_ui::clicks::double_clicked(&name) {
@@ -1056,7 +1061,8 @@ fn param_row(
                 r.width(),
             );
         }
-        goto(ui, left + VALUE_X);
+        let vx = left + value_x(ui);
+        goto(ui, vx);
         if area {
             return;
         }
@@ -1406,7 +1412,8 @@ fn param_row(
                 }
             } else {
                 ae_row(ui, |ui, left| {
-                    goto(ui, left + VALUE_X);
+                    let vx = left + value_x(ui);
+                    goto(ui, vx);
                     if let Some(e) = expanded_control(ui, param, value.as_ref()) {
                         edit = e;
                     }
@@ -2172,6 +2179,24 @@ mod tests {
                 }
                 assert_eq!(display_scale(&stage, &pro, pro.param(gamma).unwrap()), None);
             }
+        }
+    }
+
+    /// AE 26.2's value column at panel widths it was measured at.
+    #[test]
+    fn the_value_column_is_half_the_panel_plus_15() {
+        for (width, x) in [(320.0, 175.0), (520.0, 275.0), (1918.0, 974.0)] {
+            let ctx = egui::Context::default();
+            let mut got = 0.0;
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(2000., 200.))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                ui.allocate_ui(vec2(width, ROW_H), |ui| got = value_x(ui));
+            });
+            output.textures_delta.clear();
+            assert_eq!(got, x, "{width}");
         }
     }
 
