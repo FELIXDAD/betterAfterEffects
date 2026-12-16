@@ -819,6 +819,7 @@ fn param_row(
     let greyed = greyed_by(def, param, &mut |id| {
         shown_value(session, eval, cx.stage, effect, def, id, now)
     });
+    let disabled = param.flags.disabled || greyed;
     let label = hue_channel
         .and_then(|c| hue_saturation_label(def, param, c))
         .unwrap_or_else(|| super::param_label(&def.match_name, param));
@@ -985,7 +986,6 @@ fn param_row(
                 return;
             }
         }
-        let disabled = param.flags.disabled || greyed;
         if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
@@ -1253,20 +1253,24 @@ fn param_row(
         return;
     }
     if open_now {
-        if let Some(range) = super::slider_range(stage, effect, param) {
-            let indent = STEP * depth.saturating_sub(1) as f32;
-            let shown = display_scale(stage, def, param);
-            if let Some(e) = slider_area(ui, shown, param, &label, range, value.as_ref(), indent) {
-                edit = e;
-            }
-        } else {
-            ae_row(ui, |ui, left| {
-                goto(ui, left + VALUE_X);
-                if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+        ui.add_enabled_ui(!disabled, |ui| {
+            if let Some(range) = super::slider_range(stage, effect, param) {
+                let indent = STEP * depth.saturating_sub(1) as f32;
+                let shown = display_scale(stage, def, param);
+                if let Some(e) =
+                    slider_area(ui, shown, param, &label, range, value.as_ref(), indent)
+                {
                     edit = e;
                 }
-            });
-        }
+            } else {
+                ae_row(ui, |ui, left| {
+                    goto(ui, left + VALUE_X);
+                    if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+                        edit = e;
+                    }
+                });
+            }
+        });
     }
     if def.match_name == "ADBE Lumetri"
         && let Edit::Commit(Value::Color(sample)) = &edit
