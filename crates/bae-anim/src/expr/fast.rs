@@ -33,6 +33,8 @@
 //! string and a number, an object compared), returns `None` and runs in
 //! QuickJS, which reports it as before.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bae_model::PrimPath;
@@ -46,6 +48,10 @@ pub(crate) type Nums = SmallVec<[f64; 4]>;
 pub(crate) struct Fast {
     stmts: Vec<Stmt>,
     slots: usize,
+    /// Slots captured by functions (cells from the start; `true`: a `let`).
+    cells: Vec<(usize, bool)>,
+    /// Function declarations: their slots and code.
+    hoisted: Vec<(usize, Arc<FuncDef>)>,
     /// Reads anything but its own property (other layers, effects, the
     /// layer's transform): evaluated on the expression stack, like JS.
     reads_others: bool,
@@ -58,12 +64,158 @@ enum Stmt {
     /// The script's value is the last expression statement executed.
     Expr(Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
-    Block(Vec<Stmt>),
+    /// A block and its captured `let`s (new cells each time it runs).
+    Block(Vec<Stmt>, Vec<usize>),
     /// The cases' tests (`None`: `default`) and statements.
     Switch(Expr, Vec<(Option<Expr>, Vec<Stmt>)>),
     Break,
     /// `throw`: JavaScript throws it (the evaluation falls back there).
     Throw,
+    Continue,
+    /// An expression whose value is not the script's (a `for` head).
+    Eval(Expr),
+    /// `for` / `while` (`test_first`) / `do … while`.
+    Loop {
+        init: Option<Box<Stmt>>,
+        cond: Option<Expr>,
+        update: Option<Expr>,
+        body: Vec<Stmt>,
+        test_first: bool,
+        /// The head's captured `let`s: each turn gets its own copy.
+        per_turn: Vec<usize>,
+    },
+    Return(Option<Expr>),
+}
+
+/// How a block of statements ended.
+#[derive(Clone, Copy, PartialEq)]
+enum Flow {
+    Normal,
+    Break,
+    Continue,
+    /// A `return`; the value is in `Run::ret`.
+    Return,
+}
+
+/// A variable: a slot of the running function, or one of the cells its
+/// closure captured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Var {
+    Local(usize),
+    Up(usize),
+}
+
+/// Where a closure's captured cell comes from when it is made: the making
+/// function's slot or one of its own captured cells.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UpSrc {
+    Local(usize),
+    Up(usize),
+}
+
+/// A compiled function.
+#[derive(Debug, PartialEq)]
+pub(crate) struct FuncDef {
+    /// Parameters take the first slots.
+    params: usize,
+    slots: usize,
+    /// Slots captured by inner functions (cells from the start; `true`: a
+    /// `let`, in its temporal dead zone until declared).
+    cells: Vec<(usize, bool)>,
+    ups: Vec<UpSrc>,
+    hoisted: Vec<(usize, Arc<FuncDef>)>,
+    body: Vec<Stmt>,
+    /// The slot of `arguments`, when the function reads it.
+    arguments: Option<usize>,
+    /// A named function expression's own name.
+    own_name: Option<usize>,
+}
+
+/// A function value: its code and the cells it captured.
+pub(crate) struct Closure {
+    def: Arc<FuncDef>,
+    ups: Rc<[Shared]>,
+}
+
+impl PartialEq for Closure {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl std::fmt::Debug for Closure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("function")
+    }
+}
+
+/// A captured variable's cell.
+#[derive(Clone)]
+pub(crate) struct Shared(Rc<RefCell<V>>);
+
+impl Shared {
+    fn new(v: V) -> Self {
+        Shared(Rc::new(RefCell::new(v)))
+    }
+
+    /// Its value; `None` in a `let`'s temporal dead zone (JS throws).
+    fn get(&self) -> Option<V> {
+        match &*self.0.borrow() {
+            V::Hole => None,
+            v => Some(v.clone()),
+        }
+    }
+
+    fn set(&self, v: V) {
+        *self.0.borrow_mut() = v;
+    }
+}
+
+impl PartialEq for Shared {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cell")
+    }
+}
+
+/// How much stack compiled calls may use (from the thread's outermost
+/// compiled evaluation) before the evaluation goes to QuickJS, which has its
+/// own limit (`JS_STACK`): about 80 calls deep (unoptimized builds take ten
+/// times the stack per call). Expressions may run on a 1 MiB stack.
+const STACK_BUDGET: usize = 256 << 10;
+
+thread_local! {
+    /// The stack address of the thread's outermost compiled evaluation (0:
+    /// none running); nested evaluations share its budget.
+    static STACK_TOP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Marks the outermost compiled evaluation's stack address while it runs.
+struct StackTop(bool);
+
+impl StackTop {
+    fn enter(here: usize) -> (Self, usize) {
+        let top = STACK_TOP.get();
+        if top == 0 {
+            STACK_TOP.set(here);
+            (StackTop(true), here)
+        } else {
+            (StackTop(false), top)
+        }
+    }
+}
+
+impl Drop for StackTop {
+    fn drop(&mut self) {
+        if self.0 {
+            STACK_TOP.set(0);
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +224,15 @@ enum Expr {
     Str(Arc<str>),
     Bool(bool),
     Local(usize),
-    Assign(usize, Box<Expr>),
+    /// A captured variable of the running closure.
+    Up(usize),
+    Assign(Var, Box<Expr>),
+    /// `++` / `--` of a variable: the step and whether it is a prefix.
+    Update(Var, f64, bool),
+    /// A function expression: makes a closure.
+    Func(Arc<FuncDef>),
+    /// `let x;`, which each turn of a loop starts again.
+    Undefined,
     Time,
     Value,
     ThisLayer,
@@ -145,6 +305,9 @@ enum Fun {
     Str,
     /// `String.fromCharCode`.
     FromCharCode,
+    PosterizeTime,
+    FramesToTime,
+    TimeToFrames,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,6 +365,15 @@ enum Member {
     /// `sourceRectAtTime`'s `top` and `left`.
     Top,
     Left,
+    Marker,
+    /// A marker's fields.
+    Comment,
+    Chapter,
+    Url,
+    FrameTarget,
+    CuePointName,
+    ProtectedRegion,
+    EventCuePoint,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -220,6 +392,7 @@ enum Method {
     Animator,
     Selector,
     SourceRect,
+    NearestKey,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -522,12 +695,28 @@ pub(crate) enum Which<'a> {
 
 /// A comp's facts expressions read (`thisComp.width` …).
 pub(crate) struct CompFacts {
+    pub display_start: f64,
     pub width: f64,
     pub height: f64,
     pub duration: f64,
     pub frame_duration: f64,
     pub num_layers: usize,
     pub pixel_aspect: f64,
+}
+
+/// A comp's or layer's markers; a layer's are in its time base.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Markers {
+    pub list: Arc<[crate::eval::CompiledMarker]>,
+    pub timing: Option<crate::time::LayerTiming>,
+}
+
+impl Markers {
+    /// Marker `i`'s comp time (seconds).
+    fn time(&self, i: usize) -> f64 {
+        let t = self.list[i].time;
+        self.timing.map_or(t, |l| l.comp_time(t)).as_seconds()
+    }
 }
 
 /// A shape layer's content item (`content("Group 1")`).
@@ -577,6 +766,17 @@ pub(crate) enum V {
     AnimatorProps(usize, usize, Arc<TextItem>),
     /// `sourceRectAtTime`'s object: left, top, width, height.
     Rect([f64; 4]),
+    Func(Rc<Closure>),
+    /// A function's `arguments`.
+    Args(Rc<[V]>),
+    /// A captured variable's slot holds its cell.
+    Cell(Shared),
+    /// A captured `let` before its declaration ran.
+    Hole,
+    /// A layer's or comp's `marker`.
+    Markers(Markers),
+    /// One of them (0-based).
+    Marker(Markers, usize),
     /// An array of strings (`split`): indexed, its `length`, `join`.
     Strings(Arc<[Arc<str>]>),
     /// A text selector, a Range Selector's `advanced` group.
@@ -668,6 +868,8 @@ pub(crate) trait Env {
     fn xform(&self, comp: usize, layer: usize, t: f64, kind: u8, p: &[f64]) -> Option<Nums>;
     /// `sourceRectAtTime`: left, top, width, height.
     fn source_rect(&self, comp: usize, layer: usize, t: f64, extents: bool) -> Option<[f64; 4]>;
+    /// A layer's markers, or the comp's (`layer` `None`), by time.
+    fn markers(&self, comp: usize, layer: Option<usize>) -> Option<Markers>;
 }
 
 impl Fast {
@@ -677,6 +879,8 @@ impl Fast {
             t: &tokens,
             i: 0,
             switches: 0,
+            loops: 0,
+            functions: 0,
         };
         let mut stmts = Vec::new();
         while p.i < tokens.len() {
@@ -689,10 +893,16 @@ impl Fast {
         if r.names.iter().any(|n| reserved(n)) {
             return None;
         }
-        let stmts = r.scoped(stmts)?;
+        let (stmts, _) = r.scoped(stmts)?;
+        // Functions may have made more of the script's variables.
+        if r.names.iter().any(|n| reserved(n)) {
+            return None;
+        }
         Some(Fast {
             stmts,
             slots: r.names.len(),
+            cells: r.cells(),
+            hoisted: r.hoisted,
             reads_others: r.reads_others,
         })
     }
@@ -705,6 +915,8 @@ impl Fast {
     /// (it read nothing changing with time); `None` when JS has to evaluate
     /// it.
     pub(crate) fn eval(&self, env: &dyn Env) -> Option<(Out, bool)> {
+        let here = 0u8;
+        let (_outermost, stack_top) = StackTop::enter(std::ptr::addr_of!(here) as usize);
         let mut run = Run {
             env,
             locals: smallvec![V::Undef; self.slots],
@@ -714,7 +926,12 @@ impl Fast {
                 base: env.rng_seed(),
                 ..Rng::default()
             },
+            now: env.now(),
+            ups: Rc::new([]),
+            ret: V::Undef,
+            stack_top,
         };
+        run.enter(&self.cells, &self.hoisted)?;
         run.block(&self.stmts)?;
         // `__val(r)` of the wrapper, then the JS result's numbers.
         let result = std::mem::replace(&mut run.completion, V::Undef);
@@ -769,8 +986,9 @@ struct Token {
 }
 
 const PUNCT: &[&str] = &[
-    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "(", ")", "[", "]",
-    "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?", ":", "=",
+    "===", "!==", "==", "!=", "<=", ">=", "=>", "&&", "||", "++", "--", "+=", "-=", "*=", "/=",
+    "%=", "(", ")", "[", "]", "{", "}", ",", ";", ".", "+", "-", "*", "/", "%", "<", ">", "!", "?",
+    ":", "=",
 ];
 
 fn lex(src: &str) -> Option<Vec<Token>> {
@@ -900,6 +1118,18 @@ enum S {
     /// falls back to JavaScript, which runs the handler.
     Try(Vec<S>, Vec<S>),
     Throw,
+    Continue,
+    /// `function name(…) { … }`.
+    Func(String, Box<FnSyn>),
+    Return(Option<E>),
+    /// `for`, `while` (`test_first`) and `do … while`.
+    Loop {
+        init: Option<Box<S>>,
+        cond: Option<E>,
+        update: Option<E>,
+        body: Vec<S>,
+        test_first: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -910,6 +1140,10 @@ enum E {
     Ident(String),
     /// `name = e` (compound assignments become `name = name op e`).
     Assign(String, Box<E>),
+    /// `++name` / `name--` …: the step and whether it is a prefix.
+    Update(String, f64, bool),
+    /// A function expression or arrow function.
+    Func(Box<FnSyn>),
     Arr(Vec<E>),
     Neg(Box<E>),
     Not(Box<E>),
@@ -922,11 +1156,26 @@ enum E {
     Index(Box<E>, Box<E>),
 }
 
+/// A function as parsed.
+#[derive(Clone, Debug)]
+struct FnSyn {
+    /// A declaration's or named function expression's name.
+    name: Option<String>,
+    params: Vec<String>,
+    body: Vec<S>,
+    /// Arrow functions have no `arguments` (nor `this`) of their own.
+    arrow: bool,
+}
+
 struct Parser<'a> {
     t: &'a [Token],
     i: usize,
     /// `switch` statements around (`break` leaves the innermost).
     switches: usize,
+    /// Loops around (`break` and `continue`).
+    loops: usize,
+    /// Functions around (`return`).
+    functions: usize,
 }
 
 impl Parser<'_> {
@@ -969,55 +1218,9 @@ impl Parser<'_> {
         if self.eat("{") {
             return Some(S::Block(self.block()?));
         }
-        if (self.keyword("let") || self.keyword("const"))
-            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)))
-        {
-            let constant = self.keyword("const");
-            self.i += 1;
-            let mut decls = Vec::new();
-            loop {
-                let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                    return None;
-                };
-                if reserved(&name) || is_keyword(&name) {
-                    return None;
-                }
-                self.i += 1;
-                let init = if self.eat("=") {
-                    Some(self.assign()?)
-                } else if constant {
-                    return None;
-                } else {
-                    None
-                };
-                decls.push((name, init));
-                if !self.eat(",") {
-                    break;
-                }
-            }
+        if let Some(d) = self.declaration()? {
             self.end()?;
-            return Some(S::Let(constant, decls));
-        }
-        if self.keyword("var") {
-            self.i += 1;
-            let mut decls = Vec::new();
-            loop {
-                let Some(Tok::Ident(name)) = self.peek().cloned() else {
-                    return None;
-                };
-                self.i += 1;
-                let init = if self.eat("=") {
-                    Some(self.assign()?)
-                } else {
-                    None
-                };
-                decls.push((name, init));
-                if !self.eat(",") {
-                    break;
-                }
-            }
-            self.end()?;
-            return Some(S::Var(decls));
+            return Some(d);
         }
         if self.keyword("switch") {
             self.i += 1;
@@ -1051,13 +1254,113 @@ impl Parser<'_> {
             self.switches -= 1;
             return Some(S::Switch(d, cases));
         }
+        if self.keyword("function") {
+            self.i += 1;
+            let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                return None;
+            };
+            self.i += 1;
+            let mut f = self.function(false)?;
+            f.name = Some(name.clone());
+            return Some(S::Func(name, Box::new(f)));
+        }
+        if self.keyword("return") {
+            self.i += 1;
+            if self.functions == 0 {
+                return None;
+            }
+            // `return` then a line break returns `undefined`.
+            let value = if self.is(";") || self.is("}") || self.t.get(self.i).is_none_or(|t| t.nl) {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            self.end()?;
+            return Some(S::Return(value));
+        }
         if self.keyword("break") {
             self.i += 1;
-            if self.switches == 0 {
+            if self.switches + self.loops == 0 {
                 return None;
             }
             self.end()?;
             return Some(S::Break);
+        }
+        if self.keyword("continue") {
+            self.i += 1;
+            if self.loops == 0 {
+                return None;
+            }
+            self.end()?;
+            return Some(S::Continue);
+        }
+        if self.keyword("while") {
+            self.i += 1;
+            self.expect("(")?;
+            let cond = self.expr()?;
+            self.expect(")")?;
+            let body = self.loop_body()?;
+            return Some(S::Loop {
+                init: None,
+                cond: Some(cond),
+                update: None,
+                body,
+                test_first: true,
+            });
+        }
+        if self.keyword("do") {
+            self.i += 1;
+            let body = self.loop_body()?;
+            if !self.keyword("while") {
+                return None;
+            }
+            self.i += 1;
+            self.expect("(")?;
+            let cond = self.expr()?;
+            self.expect(")")?;
+            // A `;` after `do … while (…)` is optional, even on the same line.
+            self.eat(";");
+            return Some(S::Loop {
+                init: None,
+                cond: Some(cond),
+                update: None,
+                body,
+                test_first: false,
+            });
+        }
+        if self.keyword("for") {
+            self.i += 1;
+            self.expect("(")?;
+            let init = if self.is(";") {
+                None
+            } else if let Some(d) = self.declaration()? {
+                Some(d)
+            } else {
+                Some(S::Expr(self.expr()?))
+            };
+            // `for (… in …)` runs in JavaScript.
+            self.expect(";")?;
+            let cond = if self.is(";") {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            self.expect(";")?;
+            let update = if self.is(")") {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            self.expect(")")?;
+            let body = self.loop_body()?;
+            let looped = |init| S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                test_first: true,
+            };
+            return Some(looped(init.map(Box::new)));
         }
         if self.keyword("if") {
             self.i += 1;
@@ -1119,6 +1422,132 @@ impl Parser<'_> {
         Some(S::Expr(e))
     }
 
+    /// `var`, `let` or `const` declarations (without the statement's end);
+    /// `Some(None)` when none starts here.
+    fn declaration(&mut self) -> Option<Option<S>> {
+        let var = self.keyword("var");
+        let lexical = (self.keyword("let") || self.keyword("const"))
+            && matches!(self.t.get(self.i + 1).map(|t| &t.tok), Some(Tok::Ident(_)));
+        if !var && !lexical {
+            return Some(None);
+        }
+        let constant = self.keyword("const");
+        self.i += 1;
+        let mut decls = Vec::new();
+        loop {
+            let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                return None;
+            };
+            if lexical && (reserved(&name) || is_keyword(&name)) {
+                return None;
+            }
+            self.i += 1;
+            let init = if self.eat("=") {
+                Some(self.assign()?)
+            } else if constant {
+                return None;
+            } else {
+                None
+            };
+            decls.push((name, init));
+            if !self.eat(",") {
+                break;
+            }
+        }
+        Some(Some(if var {
+            S::Var(decls)
+        } else {
+            S::Let(constant, decls)
+        }))
+    }
+
+    /// A function's parameters and body, from its `(`; `break` and
+    /// `continue` do not reach out of it.
+    fn function(&mut self, arrow: bool) -> Option<FnSyn> {
+        self.expect("(")?;
+        let mut params = Vec::new();
+        while !self.eat(")") {
+            let Some(Tok::Ident(name)) = self.peek().cloned() else {
+                return None;
+            };
+            if is_keyword(&name) || params.contains(&name) {
+                return None;
+            }
+            self.i += 1;
+            params.push(name);
+            if !self.eat(",") {
+                self.expect(")")?;
+                break;
+            }
+        }
+        if arrow {
+            self.expect("=>")?;
+        }
+        Some(FnSyn {
+            name: None,
+            params,
+            body: self.function_body(arrow)?,
+            arrow,
+        })
+    }
+
+    fn function_body(&mut self, arrow: bool) -> Option<Vec<S>> {
+        let outer = (self.switches, self.loops);
+        (self.switches, self.loops) = (0, 0);
+        self.functions += 1;
+        let body = if self.eat("{") {
+            self.block()
+        } else if arrow {
+            // A concise body returns its expression.
+            self.assign().map(|e| vec![S::Return(Some(e))])
+        } else {
+            None
+        };
+        self.functions -= 1;
+        (self.switches, self.loops) = outer;
+        body
+    }
+
+    /// An arrow function starts here: `x =>` or `(…) =>`.
+    fn arrow_ahead(&self) -> bool {
+        let arrow_at = |i: usize| {
+            matches!(
+                self.t.get(i),
+                Some(Token {
+                    tok: Tok::P("=>"),
+                    nl: false
+                })
+            )
+        };
+        match self.peek() {
+            Some(Tok::Ident(w)) => !is_keyword(w) && arrow_at(self.i + 1),
+            Some(Tok::P("(")) => {
+                let mut depth = 0;
+                for (k, t) in self.t[self.i..].iter().enumerate() {
+                    match t.tok {
+                        Tok::P("(") => depth += 1,
+                        Tok::P(")") => {
+                            depth -= 1;
+                            if depth == 0 {
+                                return arrow_at(self.i + k + 1);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn loop_body(&mut self) -> Option<Vec<S>> {
+        self.loops += 1;
+        let body = self.branch();
+        self.loops -= 1;
+        body
+    }
+
     fn branch(&mut self) -> Option<Vec<S>> {
         let s = self.stmt()?;
         // `if (c) let x = 1;` is a syntax error: JS reports it.
@@ -1142,6 +1571,18 @@ impl Parser<'_> {
     }
 
     fn assign(&mut self) -> Option<E> {
+        if self.arrow_ahead() {
+            if let Some(Tok::Ident(name)) = self.peek().cloned() {
+                self.i += 2;
+                return Some(E::Func(Box::new(FnSyn {
+                    name: None,
+                    params: vec![name],
+                    body: self.function_body(true)?,
+                    arrow: true,
+                })));
+            }
+            return Some(E::Func(Box::new(self.function(true)?)));
+        }
         let lhs = self.cond()?;
         let op = match self.peek() {
             Some(Tok::P("=")) => None,
@@ -1149,6 +1590,7 @@ impl Parser<'_> {
             Some(Tok::P("-=")) => Some(Op::Sub),
             Some(Tok::P("*=")) => Some(Op::Mul),
             Some(Tok::P("/=")) => Some(Op::Div),
+            Some(Tok::P("%=")) => Some(Op::Rem),
             _ => return Some(lhs),
         };
         let E::Ident(name) = lhs else {
@@ -1264,7 +1706,27 @@ impl Parser<'_> {
         if self.eat("!") {
             return Some(E::Not(Box::new(self.unary()?)));
         }
-        self.postfix()
+        for (p, by) in [("++", 1.0), ("--", -1.0)] {
+            if self.eat(p) {
+                let E::Ident(name) = self.unary()? else {
+                    return None;
+                };
+                return Some(E::Update(name, by, true));
+            }
+        }
+        let e = self.postfix()?;
+        // `a\n++b` is `a; ++b`.
+        if self.t.get(self.i).is_some_and(|t| !t.nl) {
+            for (p, by) in [("++", 1.0), ("--", -1.0)] {
+                if self.eat(p) {
+                    let E::Ident(name) = e else {
+                        return None;
+                    };
+                    return Some(E::Update(name, by, false));
+                }
+            }
+        }
+        Some(e)
     }
 
     fn postfix(&mut self) -> Option<E> {
@@ -1314,6 +1776,19 @@ impl Parser<'_> {
                 Some(e)
             }
             Tok::P("[") => Some(E::Arr(self.list("]")?)),
+            Tok::Ident(w) if w == "function" => {
+                let name = match self.peek() {
+                    Some(Tok::Ident(n)) if !is_keyword(n) => {
+                        let n = n.clone();
+                        self.i += 1;
+                        Some(n)
+                    }
+                    _ => None,
+                };
+                let mut f = self.function(false)?;
+                f.name = name;
+                Some(E::Func(Box::new(f)))
+            }
             Tok::Ident(w) if w == "true" => Some(E::Bool(true)),
             Tok::Ident(w) if w == "false" => Some(E::Bool(false)),
             Tok::Ident(w) if is_keyword(&w) => None,
@@ -1367,7 +1842,7 @@ fn is_keyword(w: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 #[derive(Default)]
-struct Resolver {
+struct Resolver<'o> {
     /// Local variables (declared or assigned), by slot; a block's `let` and
     /// `const` take slots too, under names no lookup matches.
     names: Vec<String>,
@@ -1377,6 +1852,81 @@ struct Resolver {
     /// last.
     blocks: Vec<Vec<Binding>>,
     reads_others: bool,
+    /// The function around this one (`None`: the script).
+    outer: Option<&'o mut dyn Outer>,
+    /// Slots inner functions captured.
+    captured: Vec<usize>,
+    /// Variables of the functions around, captured: name and source.
+    ups: Vec<(String, UpSrc)>,
+    hoisted: Vec<(usize, Arc<FuncDef>)>,
+    params: usize,
+    /// A function with its own `arguments` (not an arrow, not the script).
+    has_arguments: bool,
+    arguments: Option<usize>,
+    /// A parameter is assigned (with `arguments`, they alias: JS runs it).
+    assigns_param: bool,
+    own_name: Option<usize>,
+    /// Compound statements around: a function declaration in one runs in JS.
+    nesting: usize,
+}
+
+/// The functions around a function being resolved, as it sees them.
+trait Outer {
+    /// `name`'s variable, captured for an inner function (`write`: it
+    /// assigns it), and whether it is a `const`.
+    fn capture(&mut self, name: &str, write: bool) -> Option<(UpSrc, bool)>;
+    fn has(&self, name: &str) -> bool;
+    /// The script's variable for a name an inner function assigns without
+    /// declaring it.
+    fn global(&mut self, name: &str) -> UpSrc;
+}
+
+impl Outer for Resolver<'_> {
+    fn capture(&mut self, name: &str, write: bool) -> Option<(UpSrc, bool)> {
+        if let Some((slot, constant)) = self.binding(name).map(|b| (b.slot, b.constant)) {
+            self.capture_slot(slot);
+            return Some((UpSrc::Local(slot), constant));
+        }
+        if name == "arguments" && self.has_arguments {
+            if write {
+                return None;
+            }
+            let slot = self.arguments_slot();
+            self.capture_slot(slot);
+            return Some((UpSrc::Local(slot), false));
+        }
+        if let Some(slot) = self.names.iter().position(|n| n == name) {
+            if write && Some(slot) == self.own_name {
+                return None;
+            }
+            self.assigns_param |= write && slot < self.params;
+            self.capture_slot(slot);
+            return Some((UpSrc::Local(slot), false));
+        }
+        let (src, constant) = self.outer.as_deref_mut()?.capture(name, write)?;
+        Some((UpSrc::Up(self.up(name, src)), constant))
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.binding(name).is_some()
+            || self.names.iter().any(|n| n == name)
+            || (name == "arguments" && self.has_arguments)
+            || self.outer.as_deref().is_some_and(|o| o.has(name))
+    }
+
+    fn global(&mut self, name: &str) -> UpSrc {
+        match self.outer.as_deref_mut() {
+            Some(outer) => {
+                let src = outer.global(name);
+                UpSrc::Up(self.up(name, src))
+            }
+            None => {
+                let slot = self.slot(name);
+                self.capture_slot(slot);
+                UpSrc::Local(slot)
+            }
+        }
+    }
 }
 
 /// A `let` or `const`.
@@ -1389,7 +1939,124 @@ struct Binding {
     ready: bool,
 }
 
-impl Resolver {
+impl Resolver<'_> {
+    fn capture_slot(&mut self, slot: usize) {
+        if !self.captured.contains(&slot) {
+            self.captured.push(slot);
+        }
+    }
+
+    /// The index of a captured variable of the functions around.
+    fn up(&mut self, name: &str, src: UpSrc) -> usize {
+        match self.ups.iter().position(|(_, s)| *s == src) {
+            Some(i) => i,
+            None => {
+                self.ups.push((name.to_owned(), src));
+                self.ups.len() - 1
+            }
+        }
+    }
+
+    fn arguments_slot(&mut self) -> usize {
+        match self.arguments {
+            Some(slot) => slot,
+            None => {
+                self.names.push("\0arguments".to_owned());
+                let slot = self.names.len() - 1;
+                self.arguments = Some(slot);
+                slot
+            }
+        }
+    }
+
+    /// The captured slots (cells at the start: `true` for a `let`).
+    fn cells(&self) -> Vec<(usize, bool)> {
+        self.captured
+            .iter()
+            .map(|&s| {
+                (
+                    s,
+                    self.names[s].starts_with('\0') && Some(s) != self.arguments,
+                )
+            })
+            .collect()
+    }
+
+    /// A function's code; `expression`: a function expression, whose name
+    /// is its own inside it.
+    fn function(&mut self, f: FnSyn, expression: bool) -> Option<Arc<FuncDef>> {
+        let mut c = Resolver {
+            outer: Some(self as &mut dyn Outer),
+            has_arguments: !f.arrow,
+            params: f.params.len(),
+            ..Resolver::default()
+        };
+        for p in &f.params {
+            c.slot(p);
+        }
+        for s in &f.body {
+            c.declare(s);
+        }
+        if expression
+            && let Some(name) = &f.name
+            && !c.names.contains(name)
+        {
+            c.own_name = Some(c.slot(name));
+        }
+        if c.names.iter().any(|n| reserved(n)) {
+            return None;
+        }
+        let (body, _) = c.scoped(f.body)?;
+        if c.arguments.is_some() && c.assigns_param {
+            return None;
+        }
+        let def = FuncDef {
+            params: c.params,
+            slots: c.names.len(),
+            cells: c.cells(),
+            ups: c.ups.iter().map(|(_, s)| *s).collect(),
+            hoisted: std::mem::take(&mut c.hoisted),
+            body,
+            arguments: c.arguments,
+            own_name: c.own_name,
+        };
+        let reads_others = c.reads_others;
+        drop(c);
+        self.reads_others |= reads_others;
+        Some(Arc::new(def))
+    }
+
+    /// The variable an assignment (`create`) or update writes; an undeclared
+    /// name assigned becomes the script's variable.
+    fn target(&mut self, name: &str, create: bool) -> Option<Var> {
+        if let Some(b) = self.binding(name) {
+            if !b.ready || b.constant {
+                return None;
+            }
+            return Some(Var::Local(b.slot));
+        }
+        if name == "arguments" && self.has_arguments {
+            return None;
+        }
+        if let Some(slot) = self.names.iter().position(|n| n == name) {
+            if Some(slot) == self.own_name {
+                return None;
+            }
+            self.assigns_param |= slot < self.params;
+            return Some(Var::Local(slot));
+        }
+        let Some(outer) = self.outer.as_deref_mut() else {
+            return create.then(|| Var::Local(self.slot(name)));
+        };
+        let src = match outer.capture(name, true) {
+            Some((_, true)) => return None,
+            Some((src, false)) => src,
+            None if create => outer.global(name),
+            None => return None,
+        };
+        Some(Var::Up(self.up(name, src)))
+    }
+
     fn slot(&mut self, name: &str) -> usize {
         match self.names.iter().position(|n| n == name) {
             Some(i) => i,
@@ -1433,14 +2100,36 @@ impl Resolver {
             }
             // The handler's `var`s are the function's too.
             S::Try(body, handler) => body.iter().chain(handler).for_each(|s| self.declare(s)),
-            S::Break | S::Throw => {}
+            S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                ..
+            } => {
+                if let Some(i) = init {
+                    self.declare(i);
+                }
+                cond.iter().chain(update).for_each(|e| self.declare_expr(e));
+                body.iter().for_each(|s| self.declare(s));
+            }
+            S::Func(name, _) => {
+                self.slot(name);
+                self.vars.push(name.clone());
+            }
+            S::Return(e) => e.iter().for_each(|e| self.declare_expr(e)),
+            S::Break | S::Throw | S::Continue => {}
         }
     }
 
     fn declare_expr(&mut self, e: &E) {
         match e {
             E::Assign(name, rhs) => {
-                self.slot(name);
+                // The script's undeclared names are its variables; a
+                // function's are found when it is resolved.
+                if self.outer.is_none() {
+                    self.slot(name);
+                }
                 self.declare_expr(rhs);
             }
             E::Call(callee, args) => {
@@ -1458,7 +2147,9 @@ impl Resolver {
                 self.declare_expr(a);
                 self.declare_expr(b);
             }
-            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) => {}
+            // An update of an undeclared name is JS's ReferenceError; a
+            // function has its own scope.
+            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) | E::Update(..) | E::Func(_) => {}
         }
     }
 
@@ -1472,11 +2163,12 @@ impl Resolver {
 
     /// Whether `name` is the expression's own variable (shadowing AE's names).
     fn local(&self, name: &str) -> bool {
-        self.binding(name).is_some() || self.names.iter().any(|n| n == name)
+        self.has(name)
     }
 
-    /// Statements of a block: its `let` and `const` exist from its start.
-    fn scoped(&mut self, stmts: Vec<S>) -> Option<Vec<Stmt>> {
+    /// Opens a block scope for the `let` and `const` of `stmts` (they exist
+    /// from its start); their slots.
+    fn open(&mut self, stmts: &[S]) -> Option<Vec<usize>> {
         let mut scope: Vec<Binding> = Vec::new();
         for (constant, name) in stmts.iter().flat_map(|s| match s {
             S::Let(constant, decls) => decls.iter().map(|(n, _)| (*constant, n)).collect(),
@@ -1493,21 +2185,47 @@ impl Resolver {
             });
             self.names.push(format!("\0{name}"));
         }
+        let slots = scope.iter().map(|b| b.slot).collect();
         self.blocks.push(scope);
+        Some(slots)
+    }
+
+    /// Statements of a block, and its `let`s that inner functions captured.
+    fn scoped(&mut self, stmts: Vec<S>) -> Option<(Vec<Stmt>, Vec<usize>)> {
+        let slots = self.open(&stmts)?;
         let out = self.stmts(stmts);
         self.blocks.pop();
-        out
+        Some((out?, self.captured_of(&slots)))
+    }
+
+    fn captured_of(&self, slots: &[usize]) -> Vec<usize> {
+        slots
+            .iter()
+            .copied()
+            .filter(|s| self.captured.contains(s))
+            .collect()
     }
 
     fn stmt(&mut self, s: S) -> Option<Stmt> {
+        let compound = matches!(
+            s,
+            S::If(..) | S::Block(_) | S::Switch(..) | S::Try(..) | S::Loop { .. }
+        );
+        self.nesting += usize::from(compound);
+        let out = self.stmt_inner(s);
+        self.nesting -= usize::from(compound);
+        out
+    }
+
+    fn stmt_inner(&mut self, s: S) -> Option<Stmt> {
         Some(match s {
             S::Let(_, decls) => Stmt::Var(
                 decls
                     .into_iter()
                     .map(|(name, init)| {
                         let init = match init {
-                            Some(e) => Some(self.expr(e)?),
-                            None => None,
+                            Some(e) => self.expr(e)?,
+                            None => Expr::Undefined,
                         };
                         let b = self
                             .blocks
@@ -1515,8 +2233,7 @@ impl Resolver {
                             .iter_mut()
                             .find(|b| b.name == name)?;
                         b.ready = true;
-                        // `let x;` is undefined (its slot starts so).
-                        Some((b.slot, init))
+                        Some((b.slot, Some(init)))
                     })
                     .collect::<Option<_>>()?,
             ),
@@ -1535,8 +2252,26 @@ impl Resolver {
             ),
             S::Expr(e) => Stmt::Expr(self.expr(e)?),
             S::If(c, a, b) => Stmt::If(self.expr(c)?, self.stmts(a)?, self.stmts(b)?),
-            S::Block(b) => Stmt::Block(self.scoped(b)?),
-            S::Try(body, _) => Stmt::Block(self.scoped(body)?),
+            S::Block(b) => {
+                let (b, fresh) = self.scoped(b)?;
+                Stmt::Block(b, fresh)
+            }
+            S::Try(body, _) => {
+                let (b, fresh) = self.scoped(body)?;
+                Stmt::Block(b, fresh)
+            }
+            // Declarations in blocks have their own rules (Annex B): JS.
+            S::Func(name, f) if self.nesting == 0 => {
+                let def = self.function(*f, false)?;
+                let slot = self.names.iter().position(|n| *n == name)?;
+                self.hoisted.push((slot, def));
+                Stmt::Block(Vec::new(), Vec::new())
+            }
+            S::Func(..) => return None,
+            S::Return(e) => Stmt::Return(match e {
+                Some(e) => Some(self.expr(e)?),
+                None => None,
+            }),
             S::Throw => Stmt::Throw,
             S::Switch(d, cases) => Stmt::Switch(
                 self.expr(d)?,
@@ -1552,6 +2287,76 @@ impl Resolver {
                     .collect::<Option<_>>()?,
             ),
             S::Break => Stmt::Break,
+            S::Continue => Stmt::Continue,
+            S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                test_first,
+            } => {
+                // A `let` of the head is the loop's (a scope around it).
+                let head = match init.as_deref() {
+                    Some(d @ S::Let(..)) => Some(self.open(std::slice::from_ref(d))?),
+                    _ => None,
+                };
+                let looped = self.resolve_loop(init, cond, update, body, test_first);
+                let Some(slots) = head else {
+                    return looped;
+                };
+                self.blocks.pop();
+                let Stmt::Loop {
+                    init,
+                    cond,
+                    update,
+                    body,
+                    test_first,
+                    ..
+                } = looped?
+                else {
+                    return None;
+                };
+                let per_turn = self.captured_of(&slots);
+                Stmt::Block(
+                    vec![Stmt::Loop {
+                        init,
+                        cond,
+                        update,
+                        body,
+                        test_first,
+                        per_turn: per_turn.clone(),
+                    }],
+                    per_turn,
+                )
+            }
+        })
+    }
+
+    fn resolve_loop(
+        &mut self,
+        init: Option<Box<S>>,
+        cond: Option<E>,
+        update: Option<E>,
+        body: Vec<S>,
+        test_first: bool,
+    ) -> Option<Stmt> {
+        Some(Stmt::Loop {
+            init: match init.map(|i| *i) {
+                None => None,
+                Some(S::Expr(e)) => Some(Box::new(Stmt::Eval(self.expr(e)?))),
+                Some(s) => Some(Box::new(self.stmt_inner(s)?)),
+            },
+            cond: match cond {
+                Some(c) => Some(self.expr(c)?),
+                None => None,
+            },
+            update: match update {
+                Some(u) => Some(self.expr(u)?),
+                None => None,
+            },
+            body: self.stmts(body)?,
+            test_first,
+            per_turn: Vec::new(),
         })
     }
 
@@ -1575,13 +2380,10 @@ impl Resolver {
             E::Ident(name) => self.ident(&name)?,
             E::Assign(name, rhs) => {
                 let rhs = self.boxed(*rhs)?;
-                let slot = match self.binding(&name) {
-                    Some(b) if !b.ready || b.constant => return None,
-                    Some(b) => b.slot,
-                    None => self.slot(&name),
-                };
-                Expr::Assign(slot, rhs)
+                Expr::Assign(self.target(&name, true)?, rhs)
             }
+            E::Update(name, by, prefix) => Expr::Update(self.target(&name, false)?, by, prefix),
+            E::Func(f) => Expr::Func(self.function(*f, true)?),
             E::Arr(items) => Expr::Arr(self.exprs(items)?),
             E::Neg(a) => Expr::Neg(self.boxed(*a)?),
             E::Not(a) => Expr::Not(self.boxed(*a)?),
@@ -1616,6 +2418,8 @@ impl Resolver {
                             Expr::Method(Box::new(Expr::ThisProperty), Method::ValueAtTime, args)
                         } else if name == "key" {
                             Expr::Method(Box::new(Expr::ThisProperty), Method::Key, args)
+                        } else if name == "nearestKey" {
+                            Expr::Method(Box::new(Expr::ThisProperty), Method::NearestKey, args)
                         } else if name == "content" {
                             self.reads_others = true;
                             Expr::Method(Box::new(Expr::ThisLayer), Method::Content, args)
@@ -1647,6 +2451,7 @@ impl Resolver {
                             "layer" => Method::Layer,
                             "valueAtTime" => Method::ValueAtTime,
                             "key" => Method::Key,
+                            "nearestKey" => Method::NearestKey,
                             "content" => Method::Content,
                             "wiggle" => Method::Wiggle,
                             "animator" => Method::Animator,
@@ -1673,8 +2478,18 @@ impl Resolver {
         if let Some(b) = self.binding(name) {
             return b.ready.then_some(Expr::Local(b.slot));
         }
+        if name == "arguments" && self.has_arguments {
+            return Some(Expr::Local(self.arguments_slot()));
+        }
         if let Some(slot) = self.names.iter().position(|n| n == name) {
             return Some(Expr::Local(slot));
+        }
+        let outer = self
+            .outer
+            .as_deref_mut()
+            .and_then(|o| o.capture(name, false));
+        if let Some((src, _)) = outer {
+            return Some(Expr::Up(self.up(name, src)));
         }
         Some(match name {
             "time" => Expr::Time,
@@ -1701,6 +2516,7 @@ impl Resolver {
             }
             "index" => Expr::Member(Box::new(Expr::ThisLayer), Member::Index),
             "numKeys" => Expr::Member(Box::new(Expr::ThisProperty), Member::NumKeys),
+            "marker" => Expr::Member(Box::new(Expr::ThisLayer), Member::Marker),
             "inPoint" | "outPoint" | "startTime" | "width" | "height" => {
                 self.reads_others = true;
                 Expr::Member(Box::new(Expr::ThisLayer), member(name)?)
@@ -1739,6 +2555,14 @@ fn member(name: &str) -> Option<Member> {
         "propertyIndex" => Member::PropertyIndex,
         "top" => Member::Top,
         "left" => Member::Left,
+        "marker" => Member::Marker,
+        "comment" => Member::Comment,
+        "chapter" => Member::Chapter,
+        "url" => Member::Url,
+        "frameTarget" => Member::FrameTarget,
+        "cuePointName" => Member::CuePointName,
+        "protectedRegion" => Member::ProtectedRegion,
+        "eventCuePoint" => Member::EventCuePoint,
         _ => Member::Named(named(name)?),
     })
 }
@@ -1767,6 +2591,9 @@ fn function(name: &str) -> Option<Fun> {
         "seedRandom" => Fun::SeedRandom,
         "noise" => Fun::Noise,
         "String" => Fun::Str,
+        "posterizeTime" => Fun::PosterizeTime,
+        "framesToTime" => Fun::FramesToTime,
+        "timeToFrames" => Fun::TimeToFrames,
         _ => return None,
     })
 }
@@ -1806,6 +2633,14 @@ struct Run<'a> {
     /// Nothing read so far changes with time.
     steady: std::cell::Cell<bool>,
     rng: Rng,
+    /// `time`: the comp time, or `posterizeTime`'s.
+    now: f64,
+    /// The running closure's captured cells (none in the script).
+    ups: Rc<[Shared]>,
+    /// A `return`'s value.
+    ret: V,
+    /// The stack's address where the evaluation started.
+    stack_top: usize,
 }
 
 /// The prelude's random state: seeded on the evaluation's first draw from
@@ -1821,27 +2656,36 @@ struct Rng {
 }
 
 impl Run<'_> {
-    /// Runs `stmts`; `true` when a `break` left them.
-    fn block(&mut self, stmts: &[Stmt]) -> Option<bool> {
+    /// Runs `stmts`: how they ended (a `break` or `continue` leaves them).
+    fn block(&mut self, stmts: &[Stmt]) -> Option<Flow> {
         for s in stmts {
             match s {
                 Stmt::Var(decls) => {
                     for (slot, init) in decls {
                         if let Some(e) = init {
-                            self.locals[*slot] = self.eval(e)?;
+                            let v = self.eval(e)?;
+                            self.set(Var::Local(*slot), v);
                         }
                     }
                 }
                 Stmt::Expr(e) => self.completion = self.eval(e)?,
+                Stmt::Eval(e) => {
+                    self.eval(e)?;
+                }
                 Stmt::If(c, a, b) => {
                     let yes = truthy(&self.eval(c)?);
-                    if self.block(if yes { a } else { b })? {
-                        return Some(true);
+                    let flow = self.block(if yes { a } else { b })?;
+                    if flow != Flow::Normal {
+                        return Some(flow);
                     }
                 }
-                Stmt::Block(b) => {
-                    if self.block(b)? {
-                        return Some(true);
+                Stmt::Block(b, fresh) => {
+                    for &slot in fresh {
+                        self.locals[slot] = V::Cell(Shared::new(V::Hole));
+                    }
+                    let flow = self.block(b)?;
+                    if flow != Flow::Normal {
+                        return Some(flow);
                     }
                 }
                 Stmt::Switch(d, cases) => {
@@ -1858,17 +2702,164 @@ impl Run<'_> {
                     }
                     if let Some(i) = start.or_else(|| cases.iter().position(|(t, _)| t.is_none())) {
                         for (_, body) in &cases[i..] {
-                            if self.block(body)? {
-                                break;
+                            match self.block(body)? {
+                                Flow::Normal => {}
+                                Flow::Break => break,
+                                // `continue` is the enclosing loop's.
+                                flow => return Some(flow),
                             }
                         }
                     }
                 }
-                Stmt::Break => return Some(true),
+                Stmt::Loop {
+                    init,
+                    cond,
+                    update,
+                    body,
+                    test_first,
+                    per_turn,
+                } => {
+                    if let Some(i) = init {
+                        self.block(std::slice::from_ref(i))?;
+                    }
+                    self.next_turn(per_turn);
+                    let mut test = *test_first;
+                    loop {
+                        if test
+                            && let Some(c) = cond
+                            && !truthy(&self.eval(c)?)
+                        {
+                            break;
+                        }
+                        test = true;
+                        match self.block(body)? {
+                            Flow::Break => break,
+                            Flow::Return => return Some(Flow::Return),
+                            Flow::Normal | Flow::Continue => {}
+                        }
+                        self.next_turn(per_turn);
+                        if let Some(u) = update {
+                            self.eval(u)?;
+                        }
+                    }
+                }
+                Stmt::Return(e) => {
+                    self.ret = match e {
+                        Some(e) => self.eval(e)?,
+                        None => V::Undef,
+                    };
+                    return Some(Flow::Return);
+                }
+                Stmt::Break => return Some(Flow::Break),
+                Stmt::Continue => return Some(Flow::Continue),
                 Stmt::Throw => return None,
             }
         }
-        Some(false)
+        Some(Flow::Normal)
+    }
+
+    /// A variable's value; `None` before a `let` is declared (JS throws).
+    fn get(&self, var: Var) -> Option<V> {
+        match var {
+            Var::Local(slot) => match &self.locals[slot] {
+                V::Cell(c) => c.get(),
+                v => Some(v.clone()),
+            },
+            Var::Up(i) => self.ups[i].get(),
+        }
+    }
+
+    fn set(&mut self, var: Var, v: V) {
+        match var {
+            Var::Local(slot) => match &self.locals[slot] {
+                V::Cell(c) => c.set(v),
+                _ => self.locals[slot] = v,
+            },
+            Var::Up(i) => self.ups[i].set(v),
+        }
+    }
+
+    /// A function's or the script's start: captured slots in cells, then its
+    /// function declarations.
+    fn enter(&mut self, cells: &[(usize, bool)], hoisted: &[(usize, Arc<FuncDef>)]) -> Option<()> {
+        for &(slot, hole) in cells {
+            let v = if hole {
+                V::Hole
+            } else {
+                std::mem::replace(&mut self.locals[slot], V::Undef)
+            };
+            self.locals[slot] = V::Cell(Shared::new(v));
+        }
+        for (slot, def) in hoisted {
+            let f = V::Func(Rc::new(self.closure(def)?));
+            self.set(Var::Local(*slot), f);
+        }
+        Some(())
+    }
+
+    /// A closure of `def`, capturing from the running function.
+    fn closure(&self, def: &Arc<FuncDef>) -> Option<Closure> {
+        let ups = def
+            .ups
+            .iter()
+            .map(|src| match *src {
+                UpSrc::Local(slot) => match &self.locals[slot] {
+                    V::Cell(c) => Some(c.clone()),
+                    _ => None,
+                },
+                UpSrc::Up(i) => Some(self.ups[i].clone()),
+            })
+            .collect::<Option<Rc<[Shared]>>>()?;
+        Some(Closure {
+            def: def.clone(),
+            ups,
+        })
+    }
+
+    /// Each turn of a loop gets its own copy of the head's captured `let`s.
+    fn next_turn(&mut self, per_turn: &[usize]) {
+        for &slot in per_turn {
+            if let V::Cell(c) = &self.locals[slot] {
+                let copy = c.0.borrow().clone();
+                self.locals[slot] = V::Cell(Shared::new(copy));
+            }
+        }
+    }
+
+    fn call(&mut self, f: &Rc<Closure>, args: Vec<V>) -> Option<V> {
+        // Deep recursion runs in QuickJS (it has its own limit).
+        let here = 0u8;
+        if self
+            .stack_top
+            .saturating_sub(std::ptr::addr_of!(here) as usize)
+            > STACK_BUDGET
+        {
+            return None;
+        }
+        let def = &f.def;
+        let mut frame: SmallVec<[V; 8]> = smallvec![V::Undef; def.slots];
+        for (slot, a) in frame.iter_mut().zip(&args).take(def.params) {
+            *slot = a.clone();
+        }
+        let locals = std::mem::replace(&mut self.locals, frame);
+        let ups = std::mem::replace(&mut self.ups, f.ups.clone());
+        let completion = std::mem::replace(&mut self.completion, V::Undef);
+        let flow = self.enter(&def.cells, &def.hoisted).and_then(|()| {
+            if let Some(slot) = def.arguments {
+                self.set(Var::Local(slot), V::Args(args.into()));
+            }
+            if let Some(slot) = def.own_name {
+                self.set(Var::Local(slot), V::Func(f.clone()));
+            }
+            self.block(&def.body)
+        });
+        self.locals = locals;
+        self.ups = ups;
+        self.completion = completion;
+        Some(match flow? {
+            Flow::Return => std::mem::replace(&mut self.ret, V::Undef),
+            _ => V::Undef,
+        })
     }
 
     /// `__offsetSeed`: `seed` through `seedRandom`'s offset.
@@ -1884,7 +2875,7 @@ impl Run<'_> {
         let tick = if self.rng.timeless {
             0
         } else {
-            number_seed(self.env.now())
+            number_seed(self.now)
         };
         let seed = hash(self.offset_seed(self.rng.base), tick);
         self.rng.state = Some(seed);
@@ -2003,8 +2994,8 @@ impl Run<'_> {
     /// A property object as its value (`__val`); other values unchanged.
     fn val(&self, v: V) -> Option<V> {
         Some(match v {
-            V::Prop(p) => self.read(&p, self.env.now())?,
-            V::Own => self.own(self.env.now()),
+            V::Prop(p) => self.read(&p, self.now)?,
+            V::Own => self.own(self.now),
             V::Key(_, value, _) => unwrap(value),
             V::Undef => return None,
             v => v,
@@ -2060,17 +3051,19 @@ impl Run<'_> {
             Expr::Num(n) => V::N(*n),
             Expr::Str(s) => V::S(s.clone()),
             Expr::Bool(b) => V::B(*b),
-            Expr::Local(slot) => self.locals[*slot].clone(),
-            Expr::Assign(slot, rhs) => {
+            Expr::Local(slot) => self.get(Var::Local(*slot))?,
+            Expr::Up(i) => self.get(Var::Up(*i))?,
+            Expr::Assign(var, rhs) => {
                 let v = self.eval(rhs)?;
-                self.locals[*slot] = v.clone();
+                self.set(*var, v.clone());
                 v
             }
+            Expr::Func(def) => V::Func(Rc::new(self.closure(def)?)),
             Expr::Time => {
                 self.unsteady();
-                V::N(env.now())
+                V::N(self.now)
             }
-            Expr::Value => self.own(env.now()),
+            Expr::Value => self.own(self.now),
             Expr::ThisLayer => {
                 let (c, l) = env.here();
                 V::Layer(c, l)
@@ -2082,6 +3075,15 @@ impl Run<'_> {
             Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
             // An array keeps its booleans as booleans in JavaScript (they
             // print as `true`), which a number array cannot.
+            Expr::Update(var, by, prefix) => {
+                let old = self.get(*var)?;
+                let V::N(n) = self.operand(old)? else {
+                    return None;
+                };
+                self.set(*var, V::N(n + by));
+                V::N(if *prefix { n + by } else { n })
+            }
+            Expr::Undefined => V::Undef,
             Expr::Arr(items) => V::A(
                 items
                     .iter()
@@ -2144,6 +3146,7 @@ impl Run<'_> {
                 match a {
                     V::A(a) => V::N(*a.get(i as usize)?),
                     V::Strings(a) => V::S(a.get(i as usize)?.clone()),
+                    V::Args(a) => a.get(i as usize)?.clone(),
                     _ => return None,
                 }
             }
@@ -2161,6 +3164,51 @@ impl Run<'_> {
                     (Method::Layer, V::Comp(c)) => {
                         let l = env.layer_index(c, self.which(args)?.as_ref())?;
                         V::Layer(c, l)
+                    }
+                    (Method::Key, V::Markers(m)) => {
+                        let [k] = &self.operands(args)?[..] else {
+                            return None;
+                        };
+                        // A missing name or number is AE's error.
+                        let i = match k {
+                            V::S(name) => m.list.iter().position(|k| k.comment == *name)?,
+                            V::N(n)
+                                if n.fract() == 0.0 && *n >= 1.0 && *n <= m.list.len() as f64 =>
+                            {
+                                *n as usize - 1
+                            }
+                            _ => return None,
+                        };
+                        V::Marker(m, i)
+                    }
+                    (Method::NearestKey, obj @ (V::Markers(_) | V::Own)) => {
+                        let [V::N(t)] = self.operands(args)?[..] else {
+                            return None;
+                        };
+                        // The first of equally near keys; none is AE's error.
+                        let nearest = |times: &mut dyn Iterator<Item = f64>| {
+                            let mut best = None;
+                            let mut distance = f64::INFINITY;
+                            for (i, k) in times.enumerate() {
+                                if (k - t).abs() < distance {
+                                    distance = (k - t).abs();
+                                    best = Some(i);
+                                }
+                            }
+                            best
+                        };
+                        match obj {
+                            V::Markers(m) => {
+                                let i = nearest(&mut (0..m.list.len()).map(|i| m.time(i)))?;
+                                V::Marker(m, i)
+                            }
+                            _ => {
+                                let keys = env.keys();
+                                let i = nearest(&mut keys.iter().map(|k| k.0))?;
+                                let (time, value) = keys.into_iter().nth(i)?;
+                                V::Key(time, value, i + 1)
+                            }
+                        }
                     }
                     (Method::Key, V::Own) => {
                         let [n] = &self.nums(args)?[..] else {
@@ -2189,7 +3237,7 @@ impl Run<'_> {
                         let mut vals = self.operands(args)?.into_iter();
                         let t = match vals.next() {
                             Some(V::N(t)) => t,
-                            None | Some(V::Undef) => env.now(),
+                            None | Some(V::Undef) => self.now,
                             Some(_) => return None,
                         };
                         let extents = vals.next().is_some_and(|v| truthy(&v));
@@ -2206,7 +3254,7 @@ impl Run<'_> {
                         };
                         let t = match vals.next() {
                             Some(V::N(t)) => t,
-                            None => env.now(),
+                            None => self.now,
                             Some(_) => return None,
                         };
                         if vals.next().is_some() {
@@ -2219,7 +3267,7 @@ impl Run<'_> {
                         let (freq, amp) = (*args.first()?, *args.get(1)?);
                         let octaves = args.get(2).copied().unwrap_or(1.0);
                         let mult = args.get(3).copied().unwrap_or(0.5);
-                        let t = args.get(4).copied().unwrap_or_else(|| env.now());
+                        let t = args.get(4).copied().unwrap_or(self.now);
                         if args.len() > 5 {
                             return None;
                         }
@@ -2277,6 +3325,13 @@ impl Run<'_> {
                 }
             }
             Expr::Invoke(callee, args) => match self.eval(callee)? {
+                V::Func(f) => {
+                    let args = args
+                        .iter()
+                        .map(|a| self.eval(a))
+                        .collect::<Option<Vec<V>>>()?;
+                    self.call(&f, args)?
+                }
                 // A Layer Control's parameter is a layer (or null).
                 V::Effect(c, l, path, false) => {
                     let attr = env.param(c, l, &path, self.which(args)?.as_ref())?;
@@ -2297,7 +3352,7 @@ impl Run<'_> {
                 Fun::Wiggle => {
                     self.unsteady();
                     let args = self.nums(args)?;
-                    wiggle(env, self.offset_seed(env.seed()), &args)?
+                    wiggle(env, self.now, self.offset_seed(env.seed()), &args)?
                 }
                 Fun::Loop(out, by_duration) => {
                     self.unsteady();
@@ -2305,7 +3360,7 @@ impl Run<'_> {
                         .iter()
                         .map(|a| self.eval(a))
                         .collect::<Option<Vec<V>>>()?;
-                    looped(env, *out, *by_duration, &vals)?
+                    looped(env, self.now, *out, *by_duration, &vals)?
                 }
                 Fun::Math(f) => V::N(math(*f, &self.nums(args)?)?),
                 Fun::DegToRad => V::N(*self.nums(args)?.first()? * std::f64::consts::PI / 180.0),
@@ -2358,6 +3413,73 @@ impl Run<'_> {
                     let x = self.eval(x)?;
                     V::S(Arc::from(js_string(&self.val(x)?)?))
                 }
+                Fun::PosterizeTime => {
+                    let [f] = &args[..] else {
+                        return None;
+                    };
+                    let f = self.eval(f)?;
+                    let V::N(f) = self.operand(f)? else {
+                        return None;
+                    };
+                    self.unsteady();
+                    if f >= 0.0 {
+                        self.now = if f == 0.0 {
+                            0.0
+                        } else {
+                            (self.now * f + 1e-9).floor() / f
+                        };
+                        self.reseed();
+                    }
+                    V::N(self.now)
+                }
+                Fun::FramesToTime => {
+                    let (frames, fps) = match &self.nums(args)?[..] {
+                        [frames] => (*frames, 1.0 / env.comp_facts(env.here().0)?.frame_duration),
+                        [frames, fps] => (*frames, *fps),
+                        _ => return None,
+                    };
+                    V::N(frames / fps)
+                }
+                Fun::TimeToFrames => {
+                    if args.len() > 3 {
+                        return None;
+                    }
+                    let mut nums = Vec::new();
+                    for a in args.iter().take(2) {
+                        let v = self.eval(a)?;
+                        let V::N(n) = self.operand(v)? else {
+                            return None;
+                        };
+                        nums.push(n);
+                    }
+                    let is_duration = match args.get(2) {
+                        Some(a) => truthy(&self.eval(a)?),
+                        None => false,
+                    };
+                    let facts = || env.comp_facts(env.here().0);
+                    let t = match nums.first() {
+                        Some(t) => *t,
+                        None => {
+                            self.unsteady();
+                            self.now + facts()?.display_start
+                        }
+                    };
+                    let fps = match nums.get(1) {
+                        Some(fps) => *fps,
+                        None => 1.0 / facts()?.frame_duration,
+                    };
+                    // Within a few ulps of a whole frame counts as it.
+                    let mut f = t * fps;
+                    let near = f.round();
+                    if (f - near).abs() <= 4.0 * f64::EPSILON * f.abs().max(1.0) {
+                        f = near;
+                    }
+                    V::N(if is_duration && f > 0.0 {
+                        f.ceil()
+                    } else {
+                        f.floor()
+                    })
+                }
                 Fun::FromCharCode => {
                     let units = self
                         .nums(args)?
@@ -2406,6 +3528,25 @@ impl Run<'_> {
     fn member(&self, obj: V, m: Member) -> Option<V> {
         let env = self.env;
         Some(match (obj, m) {
+            (V::Layer(c, l), Member::Marker) => V::Markers(env.markers(c, Some(l))?),
+            (V::Comp(c), Member::Marker) => V::Markers(env.markers(c, None)?),
+            (V::Markers(m), Member::NumKeys) => V::N(m.list.len() as f64),
+            (V::Marker(m, i), m2) => {
+                let k = &m.list[i];
+                match m2 {
+                    Member::Time => V::N(m.time(i)),
+                    Member::Index => V::N((i + 1) as f64),
+                    Member::Duration => V::N(k.duration.as_seconds()),
+                    Member::Value | Member::Comment => V::S(k.comment.clone()),
+                    Member::Chapter => V::S(k.chapter.clone()),
+                    Member::Url => V::S(k.url.clone()),
+                    Member::FrameTarget => V::S(k.frame_target.clone()),
+                    Member::CuePointName => V::S(k.cue_point_name.clone()),
+                    Member::ProtectedRegion => V::B(k.protected_region),
+                    Member::EventCuePoint => V::B(true),
+                    _ => return None,
+                }
+            }
             (V::Rect(r), Member::Left) => V::N(r[0]),
             (V::Rect(r), Member::Top) => V::N(r[1]),
             (V::Rect(r), Member::Width) => V::N(r[2]),
@@ -2480,7 +3621,7 @@ impl Run<'_> {
                 };
                 let attr = lookup(ADVANCED_PROPS, name)?;
                 // Smoothness only for the Square shape (AE).
-                if attr == "smoothness" && self.read(&prop("shape"), env.now())? != V::N(1.0) {
+                if attr == "smoothness" && self.read(&prop("shape"), self.now)? != V::N(1.0) {
                     return Some(V::Undef);
                 }
                 V::Prop(prop(attr))
@@ -2491,11 +3632,15 @@ impl Run<'_> {
                 prim: None,
                 attr: Attr::Static("text:source"),
             }),
-            (v @ (V::S(_) | V::A(_) | V::Strings(_) | V::Prop(_) | V::Own), Member::Length) => {
+            (
+                v @ (V::S(_) | V::A(_) | V::Strings(_) | V::Args(_) | V::Prop(_) | V::Own),
+                Member::Length,
+            ) => {
                 match self.val(v)? {
                     V::S(s) => V::N(s.encode_utf16().count() as f64),
                     V::A(a) => V::N(a.len() as f64),
                     V::Strings(a) => V::N(a.len() as f64),
+                    V::Args(a) => V::N(a.len() as f64),
                     // A property's `length` is 1 unless its value is a vector.
                     V::N(_) | V::B(_) => V::N(1.0),
                     _ => return None,
@@ -2529,9 +3674,9 @@ impl Run<'_> {
             (V::Key(t, _, _), Member::Time) => V::N(t),
             (V::Key(_, value, _), Member::Value) => unwrap(value),
             (V::Key(_, _, i), Member::Index) => V::N(i as f64),
-            (V::Prop(p), Member::Value) => self.read(&p, env.now())?,
+            (V::Prop(p), Member::Value) => self.read(&p, self.now)?,
             (V::S(_) | V::N(_), Member::Value) => return None,
-            (V::Own, Member::Value) => self.own(env.now()),
+            (V::Own, Member::Value) => self.own(self.now),
             (V::Comp(c), m) => {
                 let f = env.comp_facts(c)?;
                 match m {
@@ -3181,14 +4326,13 @@ pub(super) fn wiggle_noise(seed: u32, dim: u32, x: f64, octaves: f64, mult: f64)
 
 /// `wiggle` of the prelude; `seed`: the property's, through `seedRandom`'s
 /// offset.
-fn wiggle(env: &dyn Env, seed: u32, args: &[f64]) -> Option<V> {
+fn wiggle(env: &dyn Env, t: f64, seed: u32, args: &[f64]) -> Option<V> {
     let (freq, amp) = (*args.first()?, *args.get(1)?);
     let octaves = args.get(2).copied().unwrap_or(1.0);
     let mult = args.get(3).copied().unwrap_or(0.5);
     if args.len() > 4 {
         return None;
     }
-    let t = env.now();
     let w = |dim| wiggle_noise(seed, dim, t * freq, octaves, mult) * amp;
     Some(match unwrap(env.pre(t)) {
         V::N(x) => V::N(x + w(0)),
@@ -3203,7 +4347,7 @@ fn wiggle(env: &dyn Env, seed: u32, args: &[f64]) -> Option<V> {
 }
 
 /// `__loop` of the prelude.
-fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
+fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
     let kind = match args.first() {
         None => "cycle".to_owned(),
         Some(V::S(s)) => s.to_string(),
@@ -3223,7 +4367,6 @@ fn looped(env: &dyn Env, out: bool, by_duration: bool, args: &[V]) -> Option<V> 
         (n, None)
     };
     let ks = env.keys();
-    let t = env.now();
     let pre = |t: f64| unwrap(env.pre(t));
     if ks.len() < 2 {
         return Some(pre(t));

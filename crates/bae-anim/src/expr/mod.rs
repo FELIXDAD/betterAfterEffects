@@ -773,6 +773,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         let comp = scope_comp(comp)?;
         note_read(|| ExprRead::prim(comp.path.clone(), ReadKind::Prim, None));
         Some(fast::CompFacts {
+            display_start: comp.display_start.as_seconds(),
             width: f64::from(comp.width),
             height: f64::from(comp.height),
             duration: comp.duration.as_seconds(),
@@ -853,6 +854,22 @@ impl fast::Env for FastEnv<'_, '_, '_> {
     fn source_rect(&self, c: usize, layer: usize, t: f64, extents: bool) -> Option<[f64; 4]> {
         let comp = scope_comp(c)?;
         (layer < comp.layers.len()).then(|| source_rect(self.cx.js, &comp, c, layer, t, extents))
+    }
+
+    fn markers(&self, c: usize, layer: Option<usize>) -> Option<fast::Markers> {
+        let comp = scope_comp(c)?;
+        let layer = match layer {
+            Some(li) => Some(comp.layers.get(li)?),
+            None => None,
+        };
+        let owner = layer.map_or(&comp.path, |l| &l.path);
+        if let Ok(folder) = owner.child("markers") {
+            note_read(|| ExprRead::prim(folder, ReadKind::Subtree, None));
+        }
+        Some(fast::Markers {
+            list: layer.map_or(&comp.markers, |l| &l.markers).clone(),
+            timing: layer.map(|l| l.timing),
+        })
     }
 
     fn own_animated(&self) -> bool {
@@ -2897,11 +2914,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 let o = Object::new(ctx.clone())?;
                 o.set("time", comp_time(m.time).as_seconds())?;
                 o.set("duration", m.duration.as_seconds())?;
-                o.set("comment", m.comment.as_str())?;
-                o.set("chapter", m.chapter.as_str())?;
-                o.set("url", m.url.as_str())?;
-                o.set("frameTarget", m.frame_target.as_str())?;
-                o.set("cuePointName", m.cue_point_name.as_str())?;
+                o.set("comment", &*m.comment)?;
+                o.set("chapter", &*m.chapter)?;
+                o.set("url", &*m.url)?;
+                o.set("frameTarget", &*m.frame_target)?;
+                o.set("cuePointName", &*m.cue_point_name)?;
                 o.set("protectedRegion", m.protected_region)?;
                 out.set(i, o)?;
             }
