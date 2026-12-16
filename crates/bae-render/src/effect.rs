@@ -87,6 +87,45 @@ pub struct SceneLayer {
     pub active: bool,
     /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]).
     pub facts: Option<Arc<LayerFacts>>,
+    /// Its prims and their properties, for effects that walk them
+    /// ([`Effect::uses_layer_trees`]).
+    pub tree: Option<Arc<TreeNode>>,
+}
+
+/// A prim of a layer (the layer itself at the root) as effects that walk
+/// a layer's properties see it: its attributes at the frame's time, whether
+/// each varies, and its child prims.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeNode {
+    /// `Layer`, `Mask`, `Effect`, `ShapeGroup` …
+    pub prim_type: String,
+    pub attrs: Vec<TreeAttr>,
+    pub children: Vec<TreeNode>,
+}
+
+/// An attribute of a [`TreeNode`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeAttr {
+    pub attr: String,
+    pub value: Value,
+    /// Keyframed or driven by an expression.
+    pub animated: bool,
+}
+
+impl TreeNode {
+    /// Hashes the tree (effect caches key on it).
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.prim_type.hash(h);
+        for a in &self.attrs {
+            (&a.attr, a.animated).hash(h);
+            crate::input::hash_value(&a.value, h);
+        }
+        self.children.len().hash(h);
+        for c in &self.children {
+            c.hash_into(h);
+        }
+    }
 }
 
 /// What a layer is besides its pixels, for effects that look at other
@@ -787,6 +826,13 @@ pub trait Effect: Send + Sync {
     /// Reads the comp's layer list ([`EffectParams::comp_layers`]): AE
     /// plug-ins that look other layers up through AEGP.
     fn uses_comp_layers(&self) -> bool {
+        false
+    }
+
+    /// With the comp's layers, each one's prims and properties
+    /// ([`SceneLayer::tree`]): AE plug-ins that walk layers' properties
+    /// (AEGP's Dynamic Stream suite). Only with [`Effect::uses_comp_layers`].
+    fn uses_layer_trees(&self) -> bool {
         false
     }
 

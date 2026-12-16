@@ -255,6 +255,7 @@ mod tests {
                 active: true,
                 ..LayerFacts::default()
             }),
+            tree: None,
         };
         let zoom = LayerStream {
             which: ae::AEGP_LayerStream_ZOOM as i32,

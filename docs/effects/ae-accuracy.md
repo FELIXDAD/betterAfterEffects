@@ -6,7 +6,7 @@
 
 - AE 的列表：在 AE 26.2 里用脚本读 `app.effects`，去掉没有类别的条目（那些是动画预设）和隐藏的 `_Obsolete` 类别。
 - BAE 的列表：`bae_effects::catalog()`。
-- 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（918 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
+- 对照数字来自 `crates/bae-effects/tests/ae` 的 AE 参考图（923 张）。每个用例记录允许的最大差和平均差（8 位色阶），表里取该效果所有用例中最大的。最大差不超过 2 记为一致。
 - Cryptomatte、EXtractoR 用另一套对照：样例 EXR，在 AE 工程里用脚本改写选择记录，AE 和 BAE（打开同一个 .aep 后渲染）各出 16 位图，见文末。
 
 ## 现状
@@ -282,7 +282,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Paint Bucket | `ADBE Paint Bucket` | Rust | 有实现，没对照 |
 | Radio Waves | `APC Radio Waves` | Rust | 有实现，没对照 |
 | Scribble | `ADBE Scribble Fill` | Rust | 有对照 4 组，最大差 255 / 平均差 7.00（有偏差） |
-| Stroke | `ADBE Stroke` | Rust | 有对照 10 组，最大差 13 / 平均差 0.14（有偏差） |
+| Stroke | `ADBE Stroke` | Rust | 有对照 15 组，最大差 1–10 / 平均差 ≤ 0.4（差在笔刷边上）。起点落在笔刷步长的整数倍上时，AE 的第一笔在起点之前一步（取起点之前最后一个，不含起点），原来闭合路径起点 30% 的一组差 227，改后 3。另量过：1 像素笔刷 BAE 重约 10%（差 21），16 bpc 曲线 11 |
 | Vegas | `APC Vegas` | Rust | 有对照 6 组，最大差 225 / 平均差 1.50（有偏差） |
 | Write-on | `ADBE Write-on` | Rust | 有对照 7 组，最大差 4 / 平均差 0.04（有偏差） |
 

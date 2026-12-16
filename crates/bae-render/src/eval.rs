@@ -108,6 +108,10 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         layer_facts(self.stage, layer)
     }
 
+    fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
+        layer_tree(self.stage, layer, time)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         ids.is_empty()
             || self.stage.prim(effect).is_some_and(|fx| {
@@ -881,6 +885,68 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
         preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
     })
+}
+
+/// Layer `layer`'s prims and their attributes at comp time `time` (in the
+/// layer's time, as its keyframes are), and whether each attribute varies.
+pub fn layer_tree(stage: &Stage, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
+    let view = stage.prim(layer)?;
+    let start = sample(&view, "start_time", time)
+        .and_then(|v| v.as_time())
+        .unwrap_or(Time::ZERO);
+    let stretch = float(&view, "stretch", time).unwrap_or(100.0);
+    let local = layer_time(time, start, stretch);
+    fn node(stage: &Stage, path: &PrimPath, t: Time) -> Option<crate::effect::TreeNode> {
+        let view = stage.prim(path)?;
+        // AE's properties exist whether set or not: the schema's animatable
+        // attributes (of the layer's kind) in the schema's order, at their
+        // defaults when not set, then the other attributes that are set.
+        let kind = sample(&view, "kind", t).and_then(|v| v.as_str().map(str::to_owned));
+        let mut names: Vec<String> = view
+            .prim_type()
+            .map(schema::attr_defs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|def| {
+                def.animatable
+                    && (def.kinds.is_empty()
+                        || kind.as_deref().is_some_and(|k| def.kinds.contains(&k)))
+            })
+            .map(|def| def.name.to_owned())
+            .collect();
+        for attr in view.attr_names() {
+            if !names.iter().any(|n| n == attr) {
+                names.push(attr.to_owned());
+            }
+        }
+        let attrs = names
+            .iter()
+            .map(String::as_str)
+            .filter_map(|attr| {
+                let value = sample(&view, attr, t)?;
+                let animated = view
+                    .attr(attr)
+                    .is_some_and(|a| a.is_animated() || a.expression.is_some());
+                Some(crate::effect::TreeAttr {
+                    attr: attr.to_owned(),
+                    value,
+                    animated,
+                })
+            })
+            .collect();
+        Some(crate::effect::TreeNode {
+            prim_type: view
+                .prim_type()
+                .map_or_else(String::new, |t| t.as_str().to_owned()),
+            attrs,
+            children: stage
+                .children(path)
+                .iter()
+                .filter_map(|c| node(stage, c, t))
+                .collect(),
+        })
+    }
+    node(stage, layer, local)
 }
 
 /// Layer `layer`'s name, switches and source as AE's Layer and Item suites
