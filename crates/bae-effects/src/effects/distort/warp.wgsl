@@ -390,9 +390,15 @@ fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) 
     if abs(v.z) < 1e-8 {
         return vec4(0.);
     }
-    let q = v.xy / v.z + bias;
-    let dx = (inverse[0].xy - inverse[0].z * v.xy / v.z) / v.z;
-    let dy = (inverse[1].xy - inverse[1].z * v.xy / v.z) / v.z;
+    var q = v.xy / v.z + bias;
+    var dx = (inverse[0].xy - inverse[0].z * v.xy / v.z) / v.z;
+    var dy = (inverse[1].xy - inverse[1].z * v.xy / v.z) / v.z;
+    if corner && val(0) != 0. {
+        let r = pin_remap(v.xy / v.z);
+        q = r.xy + bias;
+        dx *= r.zw;
+        dy *= r.zw;
+    }
     let footprint = abs(dx) + abs(dy);
     if !corner {
         let opacity = look.x * 0.01;
@@ -421,29 +427,38 @@ fn transform_color(p: vec2<f32>) -> vec4<f32> {
     return c / f32(u.blur_count);
 }
 
+// CC Power Pin, pixel indices (centres on integers): `s` from the perspective
+// map in the unit square's terms e (0 to 1 between the pins, Expansion
+// beyond), remapped per axis by e -> e / (k - (k - 1) e). Returns the
+// remapped point and the remap's slope.
+fn pin_remap(s: vec2<f32>) -> vec4<f32> {
+    let low = vec2(val(10), val(9)) * 0.01;
+    let span = 1. + low + vec2(val(11), val(12)) * 0.01;
+    let k = u.params[6].yz;
+    let e = (s - u.layer.xy) / u.layer.zw * span - low;
+    let d = k - (k - 1.) * e;
+    return vec4(u.layer.xy + u.layer.zw * (e / d + low) / span, k / (d * d));
+}
+
 fn corner_color(p: vec2<f32>) -> vec4<f32> {
-    if val(0) != 0. && val(6) == 0. {
-        // Non-perspective pins interpolate all four corners bilinearly.
+    if val(0) != 0. && val(7) != 0. {
+        // Unstretch: (1 - t) x bilinear + t x perspective of the layer's
+        // point, both between the pins.
+        let t = clamp(val(6), 0., 1.);
         let a = pt(2);
         let dx = pt(3) - a;
         let dy = pt(4) - a;
         let twist = pt(5) - pt(3) - pt(4) + a;
         let low = vec2(val(10), val(9)) * 0.01;
         let span = 1. + low + vec2(val(11), val(12)) * 0.01;
-        var q = (p - u.layer.xy) / u.layer.zw;
-        if val(7) != 0. {
-            q = q * span - low;
-            return linear(a + dx*q.x + dy*q.y + twist*q.x*q.y, false);
+        var s: array<vec2<f32>, 3>;
+        for (var i = 0; i < 3; i++) {
+            let o = p - 0.5 + vec2(f32(i == 1), f32(i == 2));
+            let q = (o - u.layer.xy) / u.layer.zw * span - low;
+            let v = u.inverse * vec3(o, 1.);
+            s[i] = mix(a + dx*q.x + dy*q.y + twist*q.x*q.y, v.xy / v.z, t);
         }
-        for (var i=0; i<8; i++) {
-            let err = p - (a + dx*q.x + dy*q.y + twist*q.x*q.y);
-            let x = dx + twist*q.y;
-            let y = dy + twist*q.x;
-            let det = x.x*y.y - x.y*y.x;
-            if abs(det)<1e-7 || dot(err,err)<1e-6 {break;}
-            q += vec2(err.x*y.y - err.y*y.x, x.x*err.y - x.y*err.x)/det;
-        }
-        return linear(u.layer.xy + u.layer.zw*(q+low)/span,false);
+        return area(s[0] + 0.5, abs(s[1] - s[0]) + abs(s[2] - s[0]));
     }
     return projective(p, true);
 }

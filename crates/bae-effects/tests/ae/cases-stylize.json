@@ -36,6 +36,22 @@
     {"name": "bs_soft_mosaic", "input": "soft", "effect": "ADBE Mosaic", "params": {}, "tolerance": 1, "mean": 0.186},
     {"name": "bs_soft_glo2", "input": "soft", "effect": "ADBE Glo2", "params": {}, "tolerance": 2, "mean": 0.254},
     {"name": "cal_mosaic_outer_coverage", "input": "white", "effect": "ADBE Mosaic", "params": {"1": 1, "2": 19, "3": 1}, "tolerance": 2, "mean": 0.5},
-    {"name": "cal_mosaic_fractional_blocks", "input": "edge", "effect": "ADBE Mosaic", "params": {"1": 13, "2": 7, "3": 0}, "tolerance": 2, "mean": 0.5}
+    {"name": "cal_mosaic_fractional_blocks", "input": "edge", "effect": "ADBE Mosaic", "params": {"1": 13, "2": 7, "3": 0}, "tolerance": 2, "mean": 0.5},
+    {"name": "glow_int3", "effect": "ADBE Glo2", "input": "chart", "params": {"4": 3}, "tolerance": 13, "mean": 1.4},
+    {"name": "glow_op_normal", "effect": "ADBE Glo2", "input": "chart", "params": {"6": 2}, "tolerance": 1, "mean": 0.05},
+    {"name": "glow_op_overlay", "effect": "ADBE Glo2", "input": "chart", "params": {"6": 7}, "tolerance": 6, "mean": 0.65},
+    {"name": "glow_ab_default", "effect": "ADBE Glo2", "input": "chart", "params": {"7": 2}, "tolerance": 12, "mean": 0.85},
+    {"name": "glow_ab_loops2_phase90", "effect": "ADBE Glo2", "input": "chart", "params": {"7": 2, "9": 2, "10": 90}, "tolerance": 20, "mean": 0.85},
+    {"name": "glow_ab_mid30_colors", "effect": "ADBE Glo2", "input": "chart", "params": {"7": 2, "11": 0.3, "12": [1, 0.6, 0.1, 1], "13": [0.1, 0.2, 0.9, 1]}, "tolerance": 11, "mean": 0.8},
+    {"name": "glow_alpha_r20", "effect": "ADBE Glo2", "input": "soft", "params": {"1": 1, "3": 20}, "tolerance": 6, "mean": 0.65},
+    {"name": "glow_soft_ab", "effect": "ADBE Glo2", "input": "soft", "params": {"7": 2, "5": 1}, "tolerance": 1, "mean": 0.08},
+    {"name": "glow_alone_alpha", "effect": "ADBE Glo2", "input": "soft", "params": {"5": 3, "6": 1, "1": 1, "3": 20}, "tolerance": 6, "mean": 0.65},
+    {"name": "glow_alone_ab_saw", "effect": "ADBE Glo2", "input": "ramp", "params": {"5": 3, "6": 1, "7": 2, "8": 1, "3": 20, "12": [1, 0, 0, 1], "13": [0, 1, 0, 1]}, "bpc": 16, "tolerance": 4, "mean": 0.4},
+    {"name": "glow_alone_ab_r0", "effect": "ADBE Glo2", "input": "ramp", "params": {"5": 3, "6": 1, "7": 2, "8": 1, "3": 0, "2": 128, "12": [1, 0, 0, 1], "13": [0, 1, 0, 1]}, "bpc": 16, "tolerance": 1, "mean": 0.35},
+    {"name": "glow_op13", "effect": "ADBE Glo2", "input": "chart", "params": {"6": 13}, "tolerance": 16, "mean": 1.15},
+    {"name": "glow_op15", "effect": "ADBE Glo2", "input": "chart", "params": {"6": 15}, "tolerance": 15, "mean": 0.9},
+    {"name": "glow_op5", "effect": "ADBE Glo2", "input": "chart", "params": {"6": 5}, "tolerance": 1, "mean": 0.05},
+    {"name": "glow_soft_op21", "effect": "ADBE Glo2", "input": "soft", "params": {"6": 21}, "tolerance": 2, "mean": 0.2},
+    {"name": "glow_soft_c3_op2", "effect": "ADBE Glo2", "input": "soft", "params": {"5": 3, "6": 2}, "tolerance": 2, "mean": 0.25}
   ]
 }
