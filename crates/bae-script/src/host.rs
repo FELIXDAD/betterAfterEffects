@@ -334,6 +334,7 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "solo": bool_attr(&v, "solo", false),
         "shy": bool_attr(&v, "shy", false),
         "locked": query::is_locked(stage, path),
+        "comment": enum_attr("comment"),
         "threeD": bool_attr(&v, "three_d", false),
         "adjustment": bool_attr(&v, "adjustment_layer", false),
         "motionBlur": bool_attr(&v, "motion_blur", false),
@@ -915,9 +916,9 @@ impl RunState<'_, '_, '_> {
         let value = args.get("value").cloned().unwrap_or(Json::Null);
         let switch = |attr: &str| json!({ "layers": [&path], "attr": attr, "value": {"type": "bool", "value": value.as_bool().unwrap_or(false)} });
         match field.as_str() {
-            "name" => self.invoke(
+            "name" | "comment" => self.invoke(
                 "attr.set",
-                json!({ "path": path, "attr": "name", "value": {"type": "string", "value": value.as_str().unwrap_or_default()} }),
+                json!({ "path": path, "attr": field, "value": {"type": "string", "value": string(args, "value")?} }),
             ),
             "enabled" | "solo" | "shy" | "locked" => self.invoke("layer.set_attr", switch(&field)),
             "threeD" => self.invoke("layer.set_attr", switch("three_d")),
@@ -1313,7 +1314,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
-            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale"
         )
     {
         return Err("this plugin has no project access".into());
@@ -1336,6 +1337,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
+        // File.fs and Folder.fs are also available to scripts without a
+        // desktop, e.g. a preset with an absolute path.
+        "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
+            Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            }))
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
@@ -1350,6 +1362,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
+        "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
             "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),

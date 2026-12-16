@@ -160,6 +160,8 @@ pub(crate) struct Executed {
     /// The frame converted into the requested RGBA8 target (when asked for),
     /// recorded in the frame's own submission.
     pub output: Option<crate::OutputTarget>,
+    /// The probed effect's input histogram, submitted with the frame (map it).
+    pub histogram: Option<wgpu::Buffer>,
 }
 
 struct PoolAllocator<'a> {
@@ -254,6 +256,7 @@ pub(crate) fn execute(
     shadow_maps: &mut shadowmap::ShadowMapCache,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
+    probe: Option<(usize, &crate::probe::Pipeline)>,
 ) -> Result<Executed, RenderError> {
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
@@ -369,6 +372,7 @@ pub(crate) fn execute(
     ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
+    let mut histogram = None;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
     let order = schedule(graph);
     let parts = part_readers(graph);
@@ -480,6 +484,12 @@ pub(crate) fn execute(
                 let input = outputs[fx.input.index()]
                     .clone()
                     .ok_or_else(|| RenderError::Other("effect input missing".into()))?;
+                // Effect Controls asked for this effect's input histogram.
+                if let Some((node, pass)) = probe
+                    && node == index
+                {
+                    histogram = Some(pass.encode(device, &mut encoder, &input));
+                }
                 let effect_inputs: Vec<_> = fx
                     .layers
                     .iter()
@@ -904,6 +914,7 @@ pub(crate) fn execute(
         incomplete,
         node_times,
         output,
+        histogram,
     })
 }
 

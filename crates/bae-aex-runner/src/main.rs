@@ -234,7 +234,7 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.instance(0, &when) {
+        let mut instance = match module.instance(0, &when, [64, 64]) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -415,13 +415,20 @@ struct State {
 impl State {
     /// The loaded effect and instance `id` (set up on first use, on the
     /// layer of `when`).
-    fn instance(&mut self, id: u64, when: &When) -> Result<(&Module, &mut Instance), String> {
+    fn instance(
+        &mut self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+    ) -> Result<(&Module, &mut Instance), String> {
         let module = self.module.as_ref().ok_or("no effect loaded")?;
         let instance = match self.instances.entry(id) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(module.instance(id, when).map_err(|e| e.to_string())?)
-            }
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                module
+                    .instance(id, when, input)
+                    .map_err(|e| e.to_string())?,
+            ),
         };
         Ok((module, instance))
     }
@@ -504,7 +511,7 @@ impl State {
                         linear: frame.linear,
                     };
                     match self
-                        .instance(instance, &when)
+                        .instance(instance, &when, [frame.width as i32, frame.height as i32])
                         .map_err(bae_aex_runner::host::Error::Load)
                         .and_then(|(module, instance)| {
                             module.render(
@@ -547,7 +554,7 @@ impl State {
                     linear: frame.linear,
                 };
                 match self
-                    .instance(instance, &when)
+                    .instance(instance, &when, [frame.width as i32, frame.height as i32])
                     .map_err(bae_aex_runner::host::Error::Load)
                     .and_then(|(module, instance)| {
                         module.bounds(

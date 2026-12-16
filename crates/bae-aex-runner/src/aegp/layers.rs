@@ -166,11 +166,14 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 }
 
 /// AEGP_GetActiveLayer: the active comp's selected layer when exactly one
-/// is selected, otherwise null.
+/// is selected, otherwise null. A command answers null: its output must
+/// not depend on the selection (AE's answer with no single layer selected,
+/// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return not_while_rendering("the active layer while rendering");
+        // SAFETY: the plug-in's out value.
+        return unsafe { give(Ok(std::ptr::null_mut()), out) };
     }
     let expr = "(function (c) { if (!(c instanceof CompItem)) return null; \
                 var s = c.selectedLayers; return s.length === 1 ? s[0] : null; })\
@@ -1203,7 +1206,8 @@ mod tests {
     }
 
     /// While a frame renders, a plug-in reads the comp's layers' names,
-    /// compositing, mattes, parents, flags and sources from what BAE sent.
+    /// compositing, mattes, parents, flags and sources from what BAE sent;
+    /// no layer is active.
     #[test]
     fn frame_layers_answer_from_what_bae_sent() {
         let when = When {
@@ -1259,6 +1263,8 @@ mod tests {
                 assert_eq!(h, matte);
                 assert_eq!(parent(glass, &mut h), ok());
                 assert_eq!(h, matte);
+                assert_eq!(active_layer(&mut h), ok());
+                assert!(h.is_null());
                 let mut b = 0;
                 assert_eq!(used_as_matte(matte, 0, &mut b), ok());
                 assert_eq!(b, 1);

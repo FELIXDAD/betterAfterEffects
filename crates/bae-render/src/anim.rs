@@ -581,6 +581,7 @@ impl AnimEvaluator {
             _ => inherited.quality.min(l.switches.quality),
         };
         out.bicubic = l.switches.bicubic;
+        out.continuous = l.switches.collapse_transformation;
         out.time = l.layer_time;
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;

@@ -199,6 +199,7 @@ pub fn plan_import(
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
                 crate::relink::relink(&mut t, old, doc, &search, project_dir, &mut ctx.report);
+                crate::relink::mark_vector_footage(&mut t);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }

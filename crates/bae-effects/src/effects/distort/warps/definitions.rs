@@ -411,7 +411,17 @@ fn cc_power_pin() -> Builtin {
         ParamKind::Point,
         Some(Value::Vec2([640.0, 360.0])),
     );
-    b = b.checkbox(6, "Perspective", "Perspective", true);
+    // AE 26.2: a fraction (scripting and .aep read 0 to 1) shown as 0-100 %.
+    b = b.slider(
+        6,
+        "Perspective",
+        "Perspective",
+        1.0,
+        [0.0, 1.0],
+        [0.0, 1.0],
+        3,
+        "percent",
+    );
     b = b.checkbox(7, "Unstretch", "Unstretch", false);
     b.push(
         8,

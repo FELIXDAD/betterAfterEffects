@@ -15,7 +15,7 @@ use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
     FrameTime, IDENTITY, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
-    ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
+    ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::wgpu;
@@ -369,6 +369,7 @@ impl AexEffect {
                 .filter_map(|k| {
                     let index = self.params.iter().position(|p| p.disk_id.0 == k.id)?;
                     let p = &self.params[index];
+                    let layer = matches!(p.kind, ParamKind::Layer { .. });
                     Some(ParamKeys {
                         param: index as u32,
                         keys: k
@@ -376,11 +377,20 @@ impl AexEffect {
                             .iter()
                             .map(|key| ParamKey {
                                 time: key.time.as_seconds(),
-                                value: Self::value(params, p, Some(&key.value), s),
-                                hold: key.hold,
+                                value: Self::value(params, p, Some(&key.keyframe.value), s),
+                                hold: key.hold(),
                             })
                             .collect(),
                         expression: k.expression.clone(),
+                        curve: (!layer).then(|| ParamCurve {
+                            keys: k
+                                .keys
+                                .iter()
+                                .map(|key| (key.time, key.keyframe.clone()))
+                                .collect(),
+                            spatial: k.spatial,
+                            s,
+                        }),
                     })
                 })
                 .collect(),
@@ -396,30 +406,11 @@ impl AexEffect {
         s: f64,
     ) -> ParamValue {
         match (&p.kind, value) {
-            (ParamKind::IntSlider { .. }, Some(Value::Int(i))) => ParamValue::Int(*i as i32),
-            (
-                ParamKind::FloatSlider { .. }
-                | ParamKind::FixedSlider { .. }
-                | ParamKind::Angle { .. },
-                Some(Value::Float(f)),
-            ) => ParamValue::Float(*f),
-            (ParamKind::Checkbox { .. }, Some(Value::Bool(b))) => ParamValue::Bool(*b),
-            (ParamKind::Color { .. }, Some(Value::Color(c))) => ParamValue::Color(*c),
-            (ParamKind::Point { .. }, Some(Value::Vec2([x, y]))) => {
-                ParamValue::Point([x / s, y / s])
-            }
-            (ParamKind::Point3D { .. }, Some(Value::Vec3([x, y, z]))) => {
-                ParamValue::Point3([x / s, y / s, *z])
-            }
-            (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
             (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
                 ParamValue::Layer(ae_layer_id(params, layer))
             }
-            // Empty: the plug-in's own default (it was not flattened).
-            (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
-                ParamValue::Arbitrary(flat.clone())
-            }
-            _ => ParamValue::None,
+            (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
+            (_, None) => ParamValue::None,
         }
     }
 
@@ -470,24 +461,34 @@ impl AexEffect {
         }
     }
 
-    /// The layers this effect's layer parameters are set to, other than its
-    /// own: the parameter's index and the layer with its masks and effects
-    /// at this time (what AE checks out for a plug-in's layer parameter).
-    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
-        let own = params.effect.path.parent().and_then(|p| p.parent());
+    /// Layer controls bound to a layer other than the effect's own.
+    fn layer_inputs<'a>(
+        &'a self,
+        effect: &'a bae_render::RenderEffect,
+    ) -> impl Iterator<Item = (u32, &'a PrimPath)> {
+        let own = effect.path.parent().and_then(|p| p.parent());
         self.params
             .iter()
             .filter(|p| matches!(p.kind, ParamKind::Layer { .. }))
-            .filter_map(|p| match params.value(p.disk_id.0) {
-                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => Some((
-                    p.index,
+            .filter_map(move |p| match effect.param(p.disk_id.0) {
+                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => {
+                    Some((p.index, layer))
+                }
+                _ => None,
+            })
+    }
+
+    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
+        self.layer_inputs(params.effect)
+            .map(|(index, layer)| {
+                (
+                    index,
                     LayerDependency {
                         layer: layer.clone(),
                         time: params.comp_time,
                         stage: LayerStage::EffectsAndMasks,
                     },
-                )),
-                _ => None,
+                )
             })
             .collect()
     }
@@ -625,7 +626,7 @@ impl AexEffect {
             || on_gpu
             || params.ahead.is_empty()
             || params.translated_values.is_some()
-            || !self.param_layers(params).is_empty()
+            || self.layer_inputs(params.effect).next().is_some()
         {
             return Vec::new();
         }
@@ -1407,6 +1408,13 @@ impl Effect for AexEffect {
     /// the scene carries its matrix.
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
         true
+    }
+
+    // A SmartFX sampling another layer needs both images in the same
+    // composition grid. Single-input jobs use the layer grid, including
+    // frames rendered ahead from the layer before this effect.
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.caps.smart_render && self.layer_inputs(instance).next().is_some()
     }
 
     /// Plug-ins may look other layers up and render them through AEGP.

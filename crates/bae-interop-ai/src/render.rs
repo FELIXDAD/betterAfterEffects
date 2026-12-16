@@ -48,6 +48,14 @@ impl LayerSource for ArtboardSource {
         self.shapes.content_hash(time)
     }
 
+    /// With Continuously Rasterize on: the artboard's artwork drawn at the
+    /// layer's composition transform (AE), cropped to the artboard.
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        let [w, h] = self.size.map(f64::from);
+        let artboard = bae_vector::kurbo::Rect::new(0.0, 0.0, w, h);
+        Some(self.shapes.placed_within(matrix, bounds, Some(artboard)))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,

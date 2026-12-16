@@ -754,6 +754,7 @@ fn by_name(
     Some((&raw const *table).cast())
 }
 
+mod adv_app;
 mod camera;
 mod collections;
 mod comp;
@@ -823,6 +824,12 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *REGISTER_SUITE5).cast()
         }
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
+        n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion1) => {
+            (&raw const adv_app::ADV_APP_SUITE1).cast()
+        }
+        n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion2) => {
+            (&raw const adv_app::ADV_APP_SUITE2).cast()
+        }
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
         n if n == ae::kAEGPStreamSuite => streams::suite(version)?,
         n if n == ae::kAEGPMaskSuite => masks::mask_suite(version)?,

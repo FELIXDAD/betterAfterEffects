@@ -403,3 +403,52 @@ fn wipe_apply(@builtin(global_invocation_id) id:vec3<u32>) {
     let m=select(load(aux,f.aux,p).a,wipe_coverage(vec2<f32>(p)+0.5),f.arg[2].x!=0.0);
     store(p,load(src,f.src,p)*m);
 }
+
+// CC Radial Fast Blur (AE 26.2): a recursive filter along each ray from the
+// centre, one pixel per step: Standard out = (1 - k) in + k prev; Brightest
+// out = max(in, (1 - k) in + k prev); Darkest the same on 1 - in. Each
+// pixel's step is the map x -> max(A, C + w x); maps compose by doubling,
+// a pass joining each pixel's map with the one s pixels nearer the centre
+// (C alone is Standard). arg[0] = (centre, s, w = k^s), arg[1] = (zoom: 1
+// standard, 2 brightest, 3 darkest; 1 on the first pass; 1 on the last pass;
+// k), arg[2].x = role: 0 C step (src C), 1 A step (src A, aux C), 2 final
+// (src A, aux C).
+fn fast_in(c: vec4<f32>) -> vec4<f32> {
+    return select(c, 1.0 - c, f.arg[1].x == 3.0);
+}
+
+fn fast_c(c: vec4<f32>) -> vec4<f32> {
+    return select(c, (1.0 - f.arg[1].w) * fast_in(c), f.arg[1].y != 0.0);
+}
+
+fn fast_a(c: vec4<f32>) -> vec4<f32> {
+    return select(c, fast_in(c), f.arg[1].y != 0.0);
+}
+
+@compute @workgroup_size(8,8)
+fn radial_fast(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let v=vec2<f32>(p)-(f.arg[0].xy-0.5);
+    let len=length(v);
+    let s=f.arg[0].z;
+    let role=f.arg[2].x;
+    // The ray starts at the centre: nothing beyond it.
+    let reach=len>0.0 && s<=len+0.5;
+    let q=vec2<f32>(p)-s*v/max(len,1e-6);
+    // Weight the steps reached; near the centre fewer pixels share it.
+    let total=1.0-pow(f.arg[1].w,floor(len+0.5)+1.0);
+    var out:vec4<f32>;
+    if role==0.0 {
+        out=fast_c(load(src,f.src,p));
+        if reach {out+=f.arg[0].w*fast_c(bilinear(src,f.src,q));}
+        if f.arg[1].z!=0.0 && f.arg[1].x==1.0 {out/=total;}
+    } else if role==1.0 {
+        out=fast_a(load(src,f.src,p));
+        if reach {out=max(out,fast_c(load(aux,f.aux,p))+f.arg[0].w*fast_a(bilinear(src,f.src,q)));}
+    } else {
+        out=max(load(src,f.src,p),load(aux,f.aux,p)/total);
+        if f.arg[1].x==3.0 {out=1.0-out;}
+    }
+    store(p,out);
+}

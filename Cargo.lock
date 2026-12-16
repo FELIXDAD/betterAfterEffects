@@ -631,7 +631,9 @@ version = "0.1.0"
 dependencies = [
  "after-effects-sys",
  "bae-aex-host",
+ "bae-anim",
  "bae-ipc",
+ "bae-model",
  "libloading",
  "objc2 0.6.5",
  "objc2-metal 0.3.2",
@@ -687,6 +689,7 @@ dependencies = [
 name = "bae-cep"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "md5",
  "roxmltree",
  "serde",
@@ -831,6 +834,7 @@ dependencies = [
  "bae-render",
  "bae-vector",
  "flate2",
+ "glam",
  "kurbo",
  "parking_lot",
  "rustc-hash 2.1.3",

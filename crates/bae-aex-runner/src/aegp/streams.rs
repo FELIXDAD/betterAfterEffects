@@ -13,12 +13,12 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{LayerStream, ParamKey, StreamKind, StreamNode};
+use bae_aex_host::ipc::{LayerStream, StreamKind, StreamNode};
 
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
 use super::{STUB_SLOTS, Stub, bad, by_name, is_now, layer_seconds, ok, own_effect};
-use crate::host::{FrameCall, When, running, set_value};
+use crate::host::{FrameCall, When, running};
 
 /// What a stream handle reads.
 #[derive(Clone, Copy, PartialEq)]
@@ -308,46 +308,11 @@ pub(super) fn param_value(
     }
 }
 
-/// The keyframe whose value parameter keys `keys` hold at layer seconds
-/// `t`, when that is known without interpolating: before the first, after
-/// the last, at a keyframe, or after a hold keyframe.
-fn known_key(keys: &[ParamKey], t: f64, eps: f64) -> Option<&ParamKey> {
-    let (first, last) = (keys.first()?, keys.last()?);
-    if t <= first.time + eps {
-        return Some(first);
-    }
-    if t >= last.time - eps {
-        return Some(last);
-    }
-    if let Some(k) = keys.iter().find(|k| (k.time - t).abs() <= eps) {
-        return Some(k);
-    }
-    let before = &keys[keys.partition_point(|k| k.time <= t) - 1];
-    before.hold.then_some(before)
-}
-
 /// Parameter `index`'s value at layer seconds `t` (`None`: not known).
 fn param_value_at(frame: &FrameCall, index: usize, t: f64) -> Option<ae::AEGP_StreamVal2> {
-    let def = frame.defs.get(index)?;
-    let layer = frame.layer_id(index);
-    let keys = index.checked_sub(1).and_then(|p| {
-        frame
-            .animation
-            .params
-            .iter()
-            .find(|k| k.param as usize == p)
-    });
-    match keys {
-        None => param_value(def, &frame.when, layer),
-        Some(k) if k.expression.is_some() => None,
-        Some(k) => {
-            let eps = 0.5 * f64::from(frame.when.at.step) / f64::from(frame.when.at.scale.max(1));
-            let key = known_key(&k.keys, t, eps)?;
-            let mut copy = *def;
-            set_value(&mut copy, &key.value);
-            param_value(&copy, &frame.when, layer)
-        }
-    }
+    let eps = 0.5 * f64::from(frame.when.at.step) / f64::from(frame.when.at.scale.max(1));
+    let def = frame.def_at(index, t, eps)?;
+    param_value(&def, &frame.when, frame.layer_id(index))
 }
 
 fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
@@ -1426,7 +1391,8 @@ mod tests {
     use super::*;
     use crate::host::{Call, World};
     use bae_aex_host::ipc::{
-        Animation, CompLayer, Depth, FrameTime, IDENTITY, LayerInfo, LayerKind, MaskPath, ParamKeys,
+        Animation, CompLayer, Depth, FrameTime, IDENTITY, LayerInfo, LayerKind, MaskPath, ParamKey,
+        ParamKeys,
     };
     use bae_aex_host::params::ParamValue;
 
@@ -1517,6 +1483,10 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    curve: Some(crate::host::float_curve(&[
+                        (0.0, 1.0, true),
+                        (1.0, 2.0, false),
+                    ])),
                 }],
             };
             frame.masks = vec![MaskPath {
@@ -1596,7 +1566,7 @@ mod tests {
     }
 
     #[test]
-    fn parameters_at_other_times_when_known() {
+    fn parameters_at_other_times() {
         with_frame(|frame| {
             let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
             let at = |v| ae::A_Time {
@@ -1612,6 +1582,14 @@ mod tests {
                 assert_eq!(v.val.one_d, 1.0);
                 assert_eq!(new_value(0, h, layer_time, &at(60), 0, &mut v), ok());
                 assert_eq!(v.val.one_d, 2.0);
+                // Between keyframes that interpolate: BAE's curve there.
+                frame.animation.params[0].curve = Some(crate::host::float_curve(&[
+                    (0.0, 1.0, false),
+                    (1.0, 2.0, false),
+                ]));
+                frame.curves = std::sync::OnceLock::new();
+                assert_eq!(new_value(0, h, layer_time, &at(12), 0, &mut v), ok());
+                assert!((v.val.one_d - 1.4).abs() < 1e-9);
                 let mut varying = 0;
                 assert_eq!(is_timevarying(h, &mut varying), ok());
                 assert_eq!(varying, 1);

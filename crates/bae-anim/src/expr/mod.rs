@@ -408,6 +408,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     let fast = e.fast.as_ref().filter(|_| fast_enabled());
     let comp = fast.and_then(|_| scope_comp(cx.comp));
     if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+        count(&e.source, Run::Compiled);
         SCOPE.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
                 s.memo.insert(key, v.clone());
@@ -429,6 +430,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             }
         }
         if let Some((value, steady)) = value {
+            count(&e.source, Run::Compiled);
             let value = clamped(e, value);
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
@@ -446,9 +448,11 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     if !push(cx, e) {
         return pre;
     }
+    count(&e.source, Run::JavaScript);
     let (func, reads_value) = match compile(ctx, &e.source) {
         Ok(f) => f,
         Err(msg) => {
+            count(&e.source, Run::Error);
             pop();
             record_error(cx, e, msg);
             return pre;
@@ -463,6 +467,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     let value = match result.and_then(|js| to_value(js, &pre)) {
         Ok(v) => clamped(e, v),
         Err(msg) => {
+            count(&e.source, Run::Error);
             record_error(cx, e, msg);
             pre
         }
@@ -622,10 +627,65 @@ pub fn set_compiled_expressions(on: bool) {
     COMPILED.with(|c| c.set(on));
 }
 
+/// Counting evaluations by expression (tools measuring how much runs
+/// compiled): source → runs compiled, runs in JavaScript, of those the ones
+/// ending in an error.
+static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COUNTS: std::sync::Mutex<Option<Counts>> = std::sync::Mutex::new(None);
+
+type Counts = HashMap<Arc<str>, (u32, u32, u32)>;
+
+/// Starts counting evaluations by expression (from zero), or stops.
+#[doc(hidden)]
+pub fn count_expressions(on: bool) {
+    *COUNTS.lock().unwrap() = on.then(HashMap::new);
+    COUNTING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The counts so far: each expression's source, its runs compiled, its
+/// runs in JavaScript and how many of those ended in an error.
+#[doc(hidden)]
+pub fn expression_counts() -> Vec<(Arc<str>, u32, u32, u32)> {
+    COUNTS
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .map(|(s, (c, j, e))| (s.clone(), *c, *j, *e))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum Run {
+    Compiled,
+    JavaScript,
+    Error,
+}
+
+fn count(source: &Arc<str>, run: Run) {
+    if !COUNTING.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if let Some(counts) = COUNTS.lock().unwrap().as_mut() {
+        let c = counts.entry(source.clone()).or_default();
+        match run {
+            Run::Compiled => c.0 += 1,
+            Run::JavaScript => c.1 += 1,
+            Run::Error => c.2 += 1,
+        }
+    }
+}
+
 /// Whether `source` compiles to the Rust path.
 #[doc(hidden)]
 pub fn expression_compiles(source: &str) -> bool {
     fast::Fast::compile(source).is_some()
+}
+
+/// Why `source` does not compile (`None` when it does): the compiler's
+/// first refusal, by stage and token kind, with none of the source's text.
+pub fn expression_refusal(source: &str) -> Option<String> {
+    fast::Fast::build(source).err()
 }
 
 fn fast_enabled() -> bool {

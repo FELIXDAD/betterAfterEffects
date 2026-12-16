@@ -2420,13 +2420,15 @@ impl Builder<'_, '_> {
         let effects = self.plan_effects(layer);
         // AE rasterizes 2D text/shape outlines after their transform. Filter
         // kernels and Transform effect control points use composition pixels.
+        // Vector footage too when its Continuously Rasterize switch is on.
         let vector_effects = flat
             && matches!(&layer.content, LayerContent::Custom(c) if matches!(
-                c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
+                c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER)
+                || (c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER && layer.continuous))
             && matches!(&content, Content::Source(..))
             && effects
                 .iter()
-                .all(|(fx, _)| fx.filters_transformed_vectors());
+                .all(|(fx, instance)| fx.filters_transformed_vectors(instance));
         // Its masks go with it: AE draws a shape layer's mask edges at the
         // layer's transform too.
         let placed_masks = placed_masks(&layer.masks, &layer.transform);
@@ -2665,6 +2667,14 @@ impl Builder<'_, '_> {
         .round_out();
         // Texels per layer pixel the content should be rendered at.
         let density = match &placement {
+            // Without Continuously Rasterize, AE rasterizes vector footage at
+            // its own size, like any footage, and transforms the pixels.
+            _ if matches!(&layer.content, LayerContent::Custom(c)
+                if c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER)
+                && !layer.continuous =>
+            {
+                1.0 / scale
+            }
             Placement::Affine(t) => source_density(t, scale, roi_px),
             Placement::General { .. } => clamp_density(magnification / scale, scale, roi_px),
         };

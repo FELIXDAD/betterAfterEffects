@@ -3956,20 +3956,6 @@ impl LoroDoc {
         }
     }
 
-    /// BAE patch: `export(ExportMode::updates_in_range(spans))` that does not commit
-    /// an open transaction (an export does, splitting an edit in two) and returns
-    /// `None` while a transaction has operations. For copying a document a range
-    /// at a time from a background thread: each call holds the document for its
-    /// range only.
-    pub fn export_updates_in_range_if_idle(&self, spans: &[IdSpan]) -> Option<Vec<u8>> {
-        let txn = self.txn.lock();
-        if txn.as_ref().is_some_and(|txn| !txn.is_empty()) {
-            return None;
-        }
-        let oplog = self.oplog.lock();
-        Some(encoding::export_fast_updates_in_range(&oplog, spans))
-    }
-
     /// Analyze the container info of the doc
     ///
     /// This is used for development and debugging
