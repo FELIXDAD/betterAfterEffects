@@ -26,14 +26,14 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - 让 AE 崩溃的用例记在 `ae_crash.txt`，以后不再求值。
 - BAE 一侧：`cargo test -p bae-anim --test expr_compat` 逐项比较。加 `BAE_UPDATE_DOCS=1` 会重写本文的表格。
 - 编译路径：常见写法在 Rust 里编译执行，其余交给 QuickJS。
-  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`、参数的默认值、解构和 `...rest`）、数组解构（空位、默认值、`...rest`、交换 `[a, b] = [b, a]`）、展开（调用参数和数组字面量里的 `...`）、`for…of`（遍历数组）、数组方法（`map`、`forEach`、`filter`、`reduce`、`reduceRight`、`some`、`every`、`find`、`findIndex`、`findLast`、`findLastIndex`、`indexOf`、`lastIndexOf`、`includes`、`slice`、`concat`、`join`）、`null`、`undefined`、`NaN`、`Infinity`、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
-  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）、对象解构、不能迭代的值（属性、数字等，由 QuickJS 按 AE 的措辞报错）、会改动数组的方法（`push`、`sort`、`reverse` 等）、对象字面量。
+  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`、参数的默认值、解构和 `...rest`）、数组解构（空位、默认值、`...rest`、交换 `[a, b] = [b, a]`）、展开（调用参数和数组字面量里的 `...`）、`for…of`（遍历数组）、数组方法（`map`、`forEach`、`filter`、`reduce`、`reduceRight`、`some`、`every`、`find`、`findIndex`、`findLast`、`findLastIndex`、`indexOf`、`lastIndexOf`、`includes`、`slice`、`concat`、`join`）、`null`、`undefined`、`NaN`、`Infinity`、对象字面量（`{a: 1}`、简写、计算属性名、方法、`...` 展开；读写成员 `o.a`、`o[k]`，复合赋值和 `++`；对象按引用共享，可以传给函数修改）、`switch` 里的 `let`/`const`、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
+  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）、对象解构、不能迭代的值（属性、数字等，由 QuickJS 按 AE 的措辞报错）、会改动数组的方法（`push`、`sort`、`reverse` 等）、对象字面量里的取值器和设值器、`delete`、读 `Object.prototype` 上的成员（`toString` 等）。
   - 函数的写法：
     - 闭包捕获外层变量（按引用）。循环头里的 `let` 每一轮是新的绑定，块里的 `let` 每次进入块是新的绑定，和 JavaScript 一样。
     - 箭头函数没有自己的 `arguments`，读外层函数的。
     - 函数体里的表达式语句不影响整条表达式的结果值。
     - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
-  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript` 和 `array_callbacks_and_null_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
+  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript`、`array_callbacks_and_null_match_javascript` 和 `objects_and_switch_lets_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
   - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
 
 ## 比较规则
