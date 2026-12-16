@@ -1,0 +1,637 @@
+//! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
+//! Layouts measured from our own AE 26 projects, not a project template.
+use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error};
+use crate::{Error, Interchange, names};
+use bae_model::{AttrSpec, FrameRate, Interpolation, PrimTree, Value};
+use std::collections::HashMap;
+
+mod property;
+type Result<T> = std::result::Result<T, Error>;
+
+fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
+    b[at..at + N].copy_from_slice(&bytes);
+}
+fn word(b: &mut [u8], at: usize, n: u32) {
+    put(b, at, n.to_be_bytes());
+}
+fn double(b: &mut [u8], at: usize, n: f64) {
+    put(b, at, n.to_be_bytes());
+}
+fn fixed(b: &mut [u8], s: &str) {
+    let mut n = s.len().min(b.len() - 1);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    b[..n].copy_from_slice(&s.as_bytes()[..n]);
+}
+
+#[derive(Default)]
+struct Chunks(Vec<u8>);
+impl Chunks {
+    fn leaf(&mut self, tag: &[u8; 4], data: &[u8]) {
+        self.0.extend(tag);
+        // The outer size is checked before returning any bytes.
+        self.0.extend((data.len() as u32).to_be_bytes());
+        self.0.extend(data);
+        if !data.len().is_multiple_of(2) {
+            self.0.push(0);
+        }
+    }
+    fn list(&mut self, tag: &[u8; 4], body: Self) {
+        self.0.extend(b"LIST");
+        self.0.extend(((body.0.len() + 4) as u32).to_be_bytes());
+        self.0.extend(tag);
+        self.0.extend(body.0);
+    }
+    fn number(&mut self, tag: &[u8; 4], n: u32) {
+        self.leaf(tag, &n.to_be_bytes());
+    }
+    fn text(&mut self, s: &str) {
+        self.leaf(b"Utf8", s.as_bytes());
+    }
+    fn view(&mut self) {
+        self.number(b"fvdv", 3);
+        self.leaf(b"fiop", &[0]);
+        self.number(b"ftts", 0);
+        self.leaf(b"foac", &[0]);
+        self.leaf(b"fiac", &[0]);
+        self.leaf(b"fipc", &[0; 2]);
+        self.number(b"fifl", 0);
+    }
+    fn layer(&mut self, tag: &[u8; 4], body: Self) {
+        self.list(tag, body);
+        self.view();
+        self.view();
+    }
+    fn records(&mut self, size: u32, alignment: u32, data: &[u8]) {
+        let mut list = Self::default();
+        let mut h = [0; 52];
+        word(&mut h, 0, 0x00d00bee);
+        word(&mut h, 8, (data.len() / size as usize) as u32);
+        for (i, n) in [1, size, alignment, 1, alignment].into_iter().enumerate() {
+            word(&mut h, 12 + i * 4, n);
+        }
+        list.leaf(b"lhd3", &h);
+        if !data.is_empty() {
+            list.leaf(b"ldat", data);
+        }
+        self.list(b"list", list);
+    }
+}
+
+fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
+    t.spec.attrs.get(k)?.value.as_ref()
+}
+fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
+    value(t, k)?.as_str()
+}
+fn number(t: &PrimTree, k: &str, d: f64) -> f64 {
+    value(t, k).and_then(Value::as_f64).unwrap_or(d)
+}
+fn flag(t: &PrimTree, k: &str, d: bool) -> bool {
+    value(t, k).and_then(Value::as_bool).unwrap_or(d)
+}
+fn time(t: &PrimTree, k: &str, d: f64) -> f64 {
+    value(t, k)
+        .and_then(Value::as_time)
+        .map_or(d, |v| v.as_seconds())
+}
+fn name(t: &PrimTree) -> &str {
+    string(t, "name").unwrap_or(&t.name)
+}
+fn children<'a>(trees: &'a [PrimTree], key: &str) -> &'a [PrimTree] {
+    trees
+        .iter()
+        .find(|t| t.name == key)
+        .map_or(&[], |t| &t.children)
+}
+fn reference<'a>(t: &'a PrimTree, key: &str) -> Option<&'a str> {
+    value(t, key)?.as_prim_ref().map(|p| p.as_str())
+}
+fn size(t: &PrimTree) -> Result<(u16, u16)> {
+    let dimension = |k| {
+        let x = number(t, k, 0.);
+        if !(1.0..=30000.).contains(&x) {
+            return Err(format_error(format!("{}: invalid {k}", name(t))));
+        }
+        Ok(x as u16)
+    };
+    Ok((dimension("width")?, dimension("height")?))
+}
+fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
+    let par = number(t, "pixel_aspect", 1.);
+    let scale = if par == 1. { 1 } else { 10000 };
+    word(b, at, (par * f64::from(scale)).round() as u32);
+    word(b, at + 4, scale);
+}
+fn switches(b: &mut [u8], t: &PrimTree, flags: &[(usize, u8, &str, bool)]) {
+    for &(at, bit, k, d) in flags {
+        if flag(t, k, d) {
+            b[at] |= 1 << bit;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Timing {
+    base: u32,
+    start: f64,
+    stretch: f64,
+}
+impl Timing {
+    fn ticks(self, seconds: f64) -> Result<u32> {
+        let ticks = (seconds * f64::from(self.base)).round();
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ticks) {
+            return Err(format_error("time out of range"));
+        }
+        Ok(ticks as i32 as u32)
+    }
+    fn local(self, seconds: f64) -> Result<u32> {
+        self.ticks((seconds - self.start) * 100. / self.stretch)
+    }
+    fn pair(self, b: &mut [u8], at: usize, ticks: u32) {
+        word(b, at, ticks);
+        word(b, at + 4, self.base);
+    }
+}
+
+struct Index<'a> {
+    ids: HashMap<String, u32>,
+    trees: HashMap<String, &'a PrimTree>,
+    folders: HashMap<String, Vec<String>>,
+    next: u32,
+}
+impl<'a> Index<'a> {
+    fn new(doc: &'a Interchange) -> Result<Self> {
+        let mut index = Index {
+            ids: HashMap::new(),
+            trees: HashMap::new(),
+            folders: HashMap::new(),
+            next: 1,
+        };
+        let mut paths = Vec::new();
+        let mut used = std::collections::HashSet::new();
+        for group in ["comps", "assets", "folders"] {
+            for t in children(&doc.prims, group) {
+                let path = format!("/{group}/{}", t.name);
+                let folder = reference(t, "ae:parentFolder").unwrap_or("");
+                index
+                    .folders
+                    .entry(folder.to_owned())
+                    .or_default()
+                    .push(path.clone());
+                for l in children(&t.children, "layers") {
+                    paths.push((format!("{path}/layers/{}", l.name), l));
+                }
+                paths.push((path, t));
+            }
+        }
+        for (path, t) in &paths {
+            let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
+            if id > 0 && id < i32::MAX as u32 && used.insert(id) {
+                index.ids.insert(path.clone(), id);
+                index.next = index.next.max(id + 1);
+            }
+        }
+        for (path, t) in paths {
+            if !index.ids.contains_key(&path) {
+                let id = index.allocate()?;
+                index.ids.insert(path.clone(), id);
+            }
+            index.trees.insert(path, t);
+        }
+        Ok(index)
+    }
+    fn allocate(&mut self) -> Result<u32> {
+        if self.next >= i32::MAX as u32 {
+            return Err(format_error("AE id space exhausted"));
+        }
+        let id = self.next;
+        self.next += 1;
+        Ok(id)
+    }
+    fn link(&self, t: &PrimTree, key: &str) -> Result<u32> {
+        match reference(t, key) {
+            Some(p) => self
+                .ids
+                .get(p)
+                .copied()
+                .ok_or_else(|| format_error(format!("unresolved {key}: {p}"))),
+            None => Ok(0),
+        }
+    }
+    fn folder(&mut self, path: &str, out: &mut Chunks, depth: u32) -> Result<()> {
+        if depth > 48 {
+            return Err(format_error("folders nested too deeply"));
+        }
+        let Some(paths) = self.folders.remove(path) else {
+            return Ok(());
+        };
+        for p in paths {
+            let t = self.trees[&p];
+            let id = self.ids[&p];
+            let mut item = Chunks::default();
+            let mut header = [0; 84];
+            let ty = if p.starts_with("/folders/") {
+                1
+            } else if p.starts_with("/comps/") {
+                4
+            } else {
+                7
+            };
+            header[1] = ty;
+            word(&mut header, 16, id);
+            header[23] = match ty {
+                4 => 32,
+                7 => 48,
+                _ => 0,
+            };
+            header[58] = number(t, "label", 0.) as u8;
+            item.leaf(b"iide", &id.to_le_bytes());
+            item.leaf(b"idpc", &[0; 8]);
+            item.leaf(b"idta", &header);
+            item.text(name(t));
+            match ty {
+                1 => {
+                    item.number(b"sfdt", 1);
+                    let mut sub = Chunks::default();
+                    self.folder(&p, &mut sub, depth + 1)?;
+                    item.list(b"Sfdr", sub);
+                }
+                4 => self.comp(&p, t, &mut item)?,
+                _ => asset(t, id, &mut item)?,
+            }
+            out.list(b"Item", item);
+            if ty == 4 {
+                let mut fee = Chunks::default();
+                fee.leaf(b"ppSn", &150f64.to_be_bytes());
+                out.list(b"FEE ", fee);
+            }
+            if ty != 1 {
+                out.view();
+            }
+        }
+        Ok(())
+    }
+    fn comp(&mut self, path: &str, t: &PrimTree, out: &mut Chunks) -> Result<()> {
+        let (w, h) = size(t)?;
+        let rate = match value(t, "frame_rate") {
+            Some(Value::FrameRate(r)) => *r,
+            _ => FrameRate::FPS_30,
+        };
+        if !(1.0..=99.).contains(&rate.as_f64()) {
+            return Err(format_error("invalid frame rate"));
+        }
+        let factor = (32000 / rate.num).clamp(1, 1024);
+        let clock = Timing {
+            base: rate.num * factor,
+            start: 0.,
+            stretch: 100.,
+        };
+        let duration = time(t, "duration", 0.);
+        if duration <= 0. {
+            return Err(format_error("invalid comp duration"));
+        }
+        let mut data = [0; 204];
+        word(&mut data, 0, 65537);
+        clock.pair(&mut data, 4, rate.den * factor);
+        clock.pair(&mut data, 12, 0);
+        clock.pair(&mut data, 20, 0);
+        let start = time(t, "work_area_start", 0.);
+        clock.pair(&mut data, 28, clock.ticks(start)?);
+        clock.pair(
+            &mut data,
+            36,
+            clock.ticks(start + time(t, "work_area_duration", duration - start))?,
+        );
+        clock.pair(&mut data, 44, clock.ticks(duration)?);
+        if let Some(Value::Color(c)) = value(t, "bg_color") {
+            for i in 0..3 {
+                data[52 + i] = (c[i] * 255.).round() as u8;
+            }
+        }
+        switches(
+            &mut data,
+            t,
+            &[
+                (139, 0, "ae:hideShyLayers", false),
+                (139, 3, "motion_blur", false),
+                (139, 4, "ae:frameBlending", false),
+                (139, 5, "preserve_frame_rate", false),
+                (139, 7, "preserve_resolution", false),
+            ],
+        );
+        put(&mut data, 140, w.to_be_bytes());
+        put(&mut data, 142, h.to_be_bytes());
+        aspect(&mut data, 144, t);
+        word(&mut data, 156, (rate.as_f64() * 65536.).round() as u32);
+        word(&mut data, 168, 1);
+        word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
+        word(&mut data, 176, 360);
+        word(&mut data, 180, number(t, "shutter_phase", 0.) as i32 as u32);
+        word(&mut data, 184, 360);
+        word(
+            &mut data,
+            196,
+            number(t, "ae:motionBlurAdaptiveSampleLimit", 128.) as u32,
+        );
+        word(&mut data, 200, number(t, "motion_blur_samples", 16.) as u32);
+        let mut dats = Chunks::default();
+        dats.number(b"numS", 0);
+        out.list(b"dats", dats);
+        out.leaf(b"cdta", &data);
+        out.leaf(b"cdrp", &[0]);
+        out.leaf(b"comr", &[0]);
+        for l in children(&t.children, "layers") {
+            let id = self.ids[&format!("{path}/layers/{}", l.name)];
+            out.layer(b"Layr", self.layer(l, id, clock, duration)?);
+        }
+        // Even a 2D comp must have exactly 1 default, 6 side and 3 custom
+        // cameras, and a separate marker layer. None are user layers.
+        for (i, label) in [
+            "Default",
+            "Front",
+            "Left",
+            "Top",
+            "Back",
+            "Right",
+            "Bottom",
+            "Custom View 1",
+            "Custom View 2",
+            "Custom View 3",
+            "Markers",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut l = Chunks::default();
+            let mut ld = [0; 164];
+            word(&mut ld, 0, self.allocate()?);
+            word(&mut ld, 8, 1);
+            word(&mut ld, 16, 600);
+            clock.pair(&mut ld, 20, 0);
+            clock.pair(&mut ld, 28, clock.ticks(duration)?);
+            word(&mut ld, 108, 1);
+            fixed(&mut ld[64..96], label);
+            if i == 10 {
+                ld[5] = 2;
+                ld[39] = 135;
+                ld[59] = 1;
+                ld[61] = 8;
+                ld[99] = 2;
+                ld[131] = 4;
+            } else {
+                ld[38] = 68;
+                ld[39] = 1;
+                ld[61] = 4;
+                ld[131] = 2;
+                ld[144] = u8::from((1..=6).contains(&i));
+                ld[145] = 1;
+                ld[151] = 1;
+                double(&mut ld, 152, 102.);
+            }
+            l.leaf(b"ldta", &ld);
+            l.text(label);
+            out.layer(
+                match i {
+                    0 => b"DLay",
+                    1..=6 => b"SLay",
+                    7..=9 => b"CLay",
+                    _ => b"SecL",
+                },
+                l,
+            );
+        }
+        Ok(())
+    }
+
+    fn layer(&self, t: &PrimTree, id: u32, clock: Timing, duration: f64) -> Result<Chunks> {
+        let mut out = Chunks::default();
+        let mut ld = [0; 164];
+        let source = self.link(t, "source")?;
+        let kind = string(t, "kind").unwrap_or("solid");
+        if !matches!(kind, "solid" | "null" | "adjustment" | "pre_comp") || source == 0 {
+            return Err(format_error(format!(
+                "unsupported layer {} ({kind})",
+                name(t)
+            )));
+        }
+        if t.children.iter().any(|x| !x.children.is_empty()) {
+            return Err(format_error(format!(
+                "unsupported properties on {}",
+                name(t)
+            )));
+        }
+        let timing = Timing {
+            start: time(t, "start_time", 0.),
+            stretch: number(t, "stretch", 100.),
+            ..clock
+        };
+        word(&mut ld, 0, id);
+        ld[5] = QUALITIES
+            .iter()
+            .position(|k| Some(*k) == string(t, "quality"))
+            .unwrap_or(2) as u8;
+        let div = if timing.stretch == 100. { 1 } else { 100000 };
+        word(
+            &mut ld,
+            8,
+            (timing.stretch * f64::from(div) / 100.).round() as i32 as u32,
+        );
+        word(&mut ld, 108, div);
+        clock.pair(&mut ld, 12, clock.ticks(timing.start)?);
+        clock.pair(&mut ld, 20, timing.local(time(t, "in_point", 0.))?);
+        clock.pair(&mut ld, 28, timing.local(time(t, "out_point", duration))?);
+        ld[37] = 1;
+        ld[38] = if kind == "null" { 128 } else { 0 };
+        switches(
+            &mut ld,
+            t,
+            &[
+                (37, 1, "guide", false),
+                (38, 1, "adjustment_layer", kind == "adjustment"),
+                (38, 2, "three_d", false),
+                (38, 3, "solo", false),
+                (39, 0, "enabled", true),
+                (39, 1, "audio_enabled", true),
+                (39, 2, "ae:effectsActive", true),
+                (39, 3, "motion_blur", false),
+                (39, 5, "locked", false),
+                (39, 6, "shy", false),
+                (39, 7, "collapse_transformation", false),
+            ],
+        );
+        word(&mut ld, 40, source);
+        ld[59] = 1;
+        ld[61] = number(t, "label", 1.) as u8;
+        fixed(&mut ld[64..96], name(t));
+        ld[99] = BLEND_MODES
+            .iter()
+            .find(|(_, k)| Some(*k) == string(t, "blend_mode"))
+            .map_or(2, |x| x.0);
+        ld[107] = TRACK_MATTES
+            .iter()
+            .position(|k| Some(*k) == string(t, "track_matte"))
+            .unwrap_or(0) as u8;
+        word(&mut ld, 132, self.link(t, "parent")?);
+        word(&mut ld, 160, self.link(t, "track_matte_layer")?);
+        out.leaf(b"ldta", &ld);
+        out.text(name(t));
+        let mut root = Chunks::group("");
+        let mut transform = Chunks::group("-_0_/-");
+        let (w, h) = size(
+            self.trees
+                [reference(t, "source").ok_or_else(|| format_error("missing layer source"))?],
+        )?;
+        for &mn in TRANSFORM {
+            let key = names::encode_names(&["ADBE Transform Group", mn]);
+            let Some(a) = t.spec.attrs.get(&key) else {
+                continue;
+            };
+            if mn.starts_with("ADBE Position_")
+                || mn == "ADBE Orientation"
+                || (!flag(t, "three_d", false) && matches!(mn, "ADBE Rotate X" | "ADBE Rotate Y"))
+            {
+                continue;
+            }
+            let units = match mn {
+                "ADBE Anchor Point" if kind != "null" => [f64::from(w), f64::from(h), f64::from(h)],
+                "ADBE Scale" | "ADBE Opacity" => [100.; 3],
+                _ => [1.; 3],
+            };
+            transform.property(mn, a, timing, units)?;
+        }
+        root.match_name("ADBE Transform Group");
+        root.list(b"tdgp", transform.end());
+        out.list(b"tdgp", root.end());
+        Ok(out)
+    }
+}
+fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
+    let (w, h) = size(t)?;
+    let Some(Value::Color(c)) = value(t, "solid_color") else {
+        return Err(format_error(format!("unsupported footage {}", name(t))));
+    };
+    let mut pin = Chunks::default();
+    let mut s = [0; 222];
+    put(&mut s, 22, *b"Soli");
+    word(&mut s, 30, w.into());
+    word(&mut s, 34, h.into());
+    for (offset, n) in [
+        (42, 1),
+        (50, 600),
+        (70, 3),
+        (102, 1),
+        (106, 1),
+        (122, 12),
+        (126, 1),
+    ] {
+        word(&mut s, offset, n);
+    }
+    s[134] = 1;
+    aspect(&mut s, 136, t);
+    s[188..196].fill(255);
+    s[212] = 1;
+    pin.leaf(b"sspc", &s);
+    pin.text("");
+    let mut opt = [0; 282];
+    put(&mut opt, 0, *b"Soli");
+    opt[5] = 9;
+    word(&mut opt, 6, 282);
+    for (i, v) in [c[3], c[0], c[1], c[2]].into_iter().enumerate() {
+        put(&mut opt, 10 + i * 4, (v as f32).to_be_bytes());
+    }
+    fixed(&mut opt[26..], name(t));
+    pin.leaf(b"opti", &opt);
+    pin.leaf(b"pgui", &u128::from(id).to_be_bytes());
+    let mut colors = Chunks::default();
+    colors.leaf(b"epid", &[255; 16]);
+    colors.leaf(b"apid", &[255; 16]);
+    colors.leaf(b"linl", &[2, 0, 0, 0]);
+    for tag in [b"embp", b"ipws", b"dcui", b"prgb", b"Mcsp"] {
+        colors.leaf(tag, &[1]);
+    }
+    colors.text("");
+    colors.leaf(b"ocsp", &[1]);
+    colors.text("");
+    colors.leaf(b"hdrm", &[1]);
+    colors.text("{}");
+    pin.list(b"CLRS", colors);
+    pin.text("");
+    out.list(b"Pin ", pin);
+    let mut ftgi = [0; 16];
+    word(&mut ftgi, 4, 1);
+    word(&mut ftgi, 8, u32::MAX);
+    word(&mut ftgi, 12, 600);
+    out.leaf(b"ftgi", &ftgi);
+    out.text("");
+    Ok(())
+}
+
+/// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
+pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
+    let mut index = Index::new(doc)?;
+    let mut fold = Chunks::default();
+    fold.leaf(b"fdta", &[0; 14]);
+    index.folder("", &mut fold, 0)?;
+    if !index.folders.is_empty() {
+        return Err(format_error("unreachable folder"));
+    }
+    let mut out = Chunks::default();
+    out.0.extend(b"RIFX\0\0\0\0Egg!");
+    const VERSION: u32 = 0x0f100643;
+    out.number(b"svap", VERSION);
+    let mut head = [0; 20];
+    word(&mut head, 0, 0x00610002);
+    word(&mut head, 4, VERSION);
+    head[8] = 128;
+    word(&mut head, 12, index.next);
+    word(&mut head, 16, index.next);
+    out.leaf(b"head", &head);
+    let depth = match doc
+        .prims
+        .iter()
+        .find(|t| t.name == "project")
+        .and_then(|p| string(p, "bit_depth"))
+    {
+        Some("32") => 2,
+        Some("16") => 1,
+        _ => 0,
+    };
+    let mut nh = [0; 32];
+    nh[7] = 5;
+    nh[9] = 1;
+    put(&mut nh, 12, [30, 16, 2, depth]);
+    out.leaf(b"nhed", &nh);
+    let mut nnh = [0; 40];
+    nnh[7] = 5;
+    nnh[9] = 1;
+    nnh[15] = 30;
+    nnh[19] = 16;
+    nnh[20] = 2;
+    nnh[24] = depth;
+    out.leaf(b"nnhd", &nnh);
+    out.leaf(b"adfr", &48000f64.to_be_bytes());
+    out.leaf(b"qtlg", &[0]);
+    out.number(b"mrid", 0);
+    out.leaf(b"acer", &[1]);
+    out.list(b"CPPl", Chunks::default());
+    out.leaf(b"cpid", &[255; 16]);
+    let mut engine = Chunks::default();
+    engine.text("javascript-1.0");
+    out.list(b"ExEn", engine);
+    out.list(b"Fold", fold);
+    out.number(b"fcid", 0);
+    out.leaf(b"oacc", &[0; 2]);
+    let mut queue = Chunks::default();
+    let mut rh = [0; 20];
+    word(&mut rh, 0, 65538);
+    word(&mut rh, 16, 1);
+    queue.leaf(b"Rhed", &rh);
+    queue.number(b"Rout", 0);
+    queue.records(2246, 1, &[]);
+    out.list(b"LRdr", queue);
+    let len = u32::try_from(out.0.len() - 8).map_err(|_| format_error("RIFX exceeds 4 GiB"))?;
+    word(&mut out.0, 4, len);
+    Ok(out.0)
+}

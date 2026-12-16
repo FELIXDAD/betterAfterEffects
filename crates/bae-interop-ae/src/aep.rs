@@ -35,6 +35,8 @@ use bae_model::{
 use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
+mod write;
+pub use write::encode;
 mod ffx;
 mod pard;
 use crate::import::{sanitize, unique_name};
