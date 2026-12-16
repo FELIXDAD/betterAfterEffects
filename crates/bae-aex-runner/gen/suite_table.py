@@ -88,14 +88,44 @@ def args_of(sig):
     return [a.split(":", 1)[1].strip() for a in out if ":" in a]
 
 
+def fields(body):
+    """The struct's fields in order: (name, type), split at top-level commas
+    (bindgen may break a field's line anywhere, even after its colon)."""
+    depth, cur, out, prev, quoted = 0, "", [], "", False
+    for ch in body:
+        if ch == '"' and prev != "\\":
+            quoted = not quoted
+        if quoted:
+            pass
+        elif ch in "<([":
+            depth += 1
+        elif ch in ")]" or (ch == ">" and prev != "-"):
+            depth -= 1
+        if ch == "," and depth == 0 and not quoted:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        prev = ch
+    if cur.strip():
+        out.append(cur)
+    result = []
+    for f in out:
+        f = re.sub(r'#\[doc = "(?:[^"\\]|\\.)*"\]', "", f)
+        f = re.sub(r"#\[[^\]]*\]", "", flat(f)).strip()
+        m = re.match(r"pub ([A-Za-z_][A-Za-z0-9_]*): (.*)$", f)
+        if m:
+            result.append((m.group(1), m.group(2)))
+    return result
+
+
 def functions(body):
+    """Every field in slot order; a field that is not a function pointer
+    keeps its slot with no outputs."""
     fns = []
-    for name, sig in re.findall(
-        r"pub ([A-Za-z_][A-Za-z0-9_]*): ::std::option::Option<\s*unsafe extern \"C\" fn\((.*?)\)\s*(?:->\s*[A-Za-z_:]+)?\s*,?\s*>,",
-        body,
-        re.S,
-    ):
-        args = args_of(flat(sig))
+    for name, ty in fields(body):
+        m = re.search(r'unsafe extern "C" fn\((.*)\)', ty)
+        args = args_of(m.group(1)) if m else []
         outs, reg, mac_ok = [], 0, True
         for i, t in enumerate(args):
             cls = resolve(t)

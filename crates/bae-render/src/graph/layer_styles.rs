@@ -175,6 +175,7 @@ impl Builder<'_, '_> {
                 instance,
                 scene: None,
                 comp_layers: None,
+                comp_facts: None,
                 frame,
                 input,
                 layers,

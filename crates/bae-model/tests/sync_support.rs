@@ -151,3 +151,61 @@ fn stage_can_be_shared_across_threads() {
     });
     assert!(counts.iter().all(|&n| n == 9), "{counts:?}");
 }
+
+/// Two people each make a layer at once in a shared project: both get AE
+/// id 1. After their edits meet, both machines resolve the clash the same
+/// way (the older node keeps 1, the other takes 2), with no further edit;
+/// a layer made after that takes 3.
+#[test]
+fn layers_made_at_once_on_two_machines_get_distinct_ae_ids() {
+    let reg = CommandRegistry::with_builtins();
+    let root = SublayerId::root();
+    let mut a = Stage::new();
+    for (path, t) in [
+        ("/comps", "Folder"),
+        ("/comps/main", "Comp"),
+        ("/comps/main/layers", "Folder"),
+    ] {
+        run(
+            &reg,
+            &mut a,
+            "prim.create",
+            json!({"path": path, "prim_type": t}),
+        );
+    }
+    let base = a.sublayer(&root).unwrap().export_snapshot().unwrap();
+    let mut b =
+        Stage::from_sublayers(vec![Sublayer::from_snapshot(root.clone(), &base).unwrap()]).unwrap();
+    let (va, vb) = (
+        a.sublayer(&root).unwrap().version(),
+        b.sublayer(&root).unwrap().version(),
+    );
+    for (stage, name) in [(&mut a, "from_a"), (&mut b, "from_b")] {
+        run(
+            &reg,
+            stage,
+            "prim.create",
+            json!({"path": format!("/comps/main/layers/{name}"), "prim_type": "Layer"}),
+        );
+    }
+    let (la, lb) = (
+        p("/comps/main/layers/from_a"),
+        p("/comps/main/layers/from_b"),
+    );
+    assert_eq!((a.ae_id(&la), b.ae_id(&lb)), (Some(1), Some(1)));
+    let to_b = a.sublayer(&root).unwrap().export_updates(&va).unwrap();
+    let to_a = b.sublayer(&root).unwrap().export_updates(&vb).unwrap();
+    a.import_updates_batch(&root, &[to_a]).unwrap();
+    b.import_updates_batch(&root, &[to_b]).unwrap();
+    let ids = |s: &Stage| (s.ae_id(&la).unwrap(), s.ae_id(&lb).unwrap());
+    assert_eq!(ids(&a), ids(&b));
+    let (x, y) = ids(&a);
+    assert_eq!((x.min(y), x.max(y)), (1, 2));
+    run(
+        &reg,
+        &mut a,
+        "prim.create",
+        json!({"path": "/comps/main/layers/later", "prim_type": "Layer"}),
+    );
+    assert_eq!(a.ae_id(&p("/comps/main/layers/later")), Some(3));
+}
