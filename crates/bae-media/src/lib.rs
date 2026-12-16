@@ -65,6 +65,7 @@ pub mod pcm;
 pub mod playback;
 mod prores;
 pub mod psd;
+pub mod quicktime;
 pub mod sequence;
 mod source;
 pub mod still;
