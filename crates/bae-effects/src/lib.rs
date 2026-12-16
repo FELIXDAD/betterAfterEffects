@@ -210,6 +210,13 @@ impl Effect for Forward {
         self.0.renders_pixels()
     }
 
+    fn resolve_alias(
+        &self,
+        instance: &bae_render::RenderEffect,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        self.0.resolve_alias(instance)
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         self.0.output_bounds(params, input)
     }
@@ -218,12 +225,24 @@ impl Effect for Forward {
         self.0.input_roi(params, output_roi)
     }
 
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
+        self.0.required_input(params, output, available)
+    }
+
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
         self.0.uses_scene(p)
     }
 
+    fn uses_comp_layers(&self) -> bool {
+        self.0.uses_comp_layers()
+    }
+
     fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<bae_model::Time> {
         self.0.parameter_times(p)
+    }
+
+    fn parameter_keys(&self) -> bool {
+        self.0.parameter_keys()
     }
     fn parameter_ids(&self) -> &'static [u32] {
         self.0.parameter_ids()
