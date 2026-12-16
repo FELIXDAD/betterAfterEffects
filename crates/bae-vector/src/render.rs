@@ -22,8 +22,8 @@ use bae_anim::EvaluatedLayer;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::Time;
 use bae_render::{
-    CustomContent, EncodeContext, GpuImage, IRect, ImageAlpha, LayerSource, RenderError,
-    SourceProvider, SourceRequest,
+    CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, ImageAlpha, LayerSource,
+    RenderError, SourceProvider, SourceRequest,
 };
 use kurbo::{Affine, Rect};
 use parking_lot::{Condvar, Mutex};
@@ -598,6 +598,92 @@ pub struct ShapeSource {
     memo: RenderMemo,
     #[cfg(target_os = "macos")]
     shared: Option<Arc<SharedDrawing>>,
+    /// Rasters of [`LayerSource::placed`] copies by their transform to the
+    /// texel grid: layers with this content at the same sub-texel position,
+    /// turn and scale share one, wherever they are moved by whole texels.
+    placed: Mutex<FxHashMap<[u64; 6], Arc<RenderMemo>>>,
+}
+
+/// Placed rasters a [`ShapeSource`] keeps (an animated layer makes a new one
+/// every frame); past it they start over.
+const PLACED_RASTERS: usize = 64;
+
+/// A shape layer's outlines drawn in composition coordinates. After Effects
+/// rasterizes 2D shape layers after their transform, so edges stay sharp at
+/// fractional positions, turns and scales instead of being resampled from a
+/// layer-space raster (which spread a sub-pixel edge over two pixels).
+#[derive(Clone, Debug)]
+struct PlacedShape {
+    scene: Arc<VectorScene>,
+    /// Layer pixels to the texels of `bounds` (its corner at the origin).
+    transform: Affine,
+    bounds: IRect,
+    hash: u64,
+    memo: Arc<RenderMemo>,
+}
+
+impl VectorDraw for PlacedShape {
+    fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        encode(scene, &self.scene, to_texels * self.transform, viewport);
+    }
+
+    fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
+        draw_cpu(ctx, &self.scene, to_texels * self.transform);
+    }
+}
+
+impl PlacedShape {
+    /// The part of `roi` (composition pixels) it covers, from its bounds' corner.
+    fn local_roi(&self, roi: IRect) -> IRect {
+        let roi = roi.intersect(&self.bounds);
+        IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        )
+    }
+}
+
+impl LayerSource for PlacedShape {
+    fn size(&self) -> [u32; 2] {
+        self.bounds.size()
+    }
+
+    fn bounds(&self) -> IRect {
+        self.bounds
+    }
+
+    fn content_hash(&self, _: Time) -> u64 {
+        self.hash
+    }
+
+    /// A shape layer that moved by less than a texel, turned or scaled is
+    /// drawn again: with the frame's other vector rasters, in one pass.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let gpu = batches.gpu().clone();
+        batches.get::<crate::batch::VectorBatch>().add(
+            &gpu,
+            Arc::new(self.clone()),
+            &self.memo,
+            self.local_roi(request.roi),
+            request.scale,
+        );
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let roi = request.roi.intersect(&self.bounds);
+        let local = self.local_roi(request.roi);
+        let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
+            VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
+        })?;
+        image.rect = roi;
+        Ok(image)
+    }
 }
 
 /// Layer sources by content hash. When it fills up it drops only the entries
@@ -766,6 +852,7 @@ impl ShapeSource {
             memo: RenderMemo::default(),
             #[cfg(target_os = "macos")]
             shared: None,
+            placed: Mutex::default(),
         }
     }
 
@@ -823,6 +910,36 @@ impl LayerSource for ShapeSource {
         self.hash
     }
 
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        use std::hash::{Hash, Hasher};
+        let transform =
+            Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let mut h = rustc_hash::FxHasher::default();
+        ("placed shape", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
+        // A move by whole render texels only changes where the image is used.
+        let memo = {
+            #[cfg(target_os = "macos")]
+            let mut rasters = match &self.shared {
+                Some(shared) => shared.placed.lock(),
+                None => self.placed.lock(),
+            };
+            #[cfg(not(target_os = "macos"))]
+            let mut rasters = self.placed.lock();
+            let key = transform.as_coeffs().map(f64::to_bits);
+            if rasters.len() >= PLACED_RASTERS && !rasters.contains_key(&key) {
+                rasters.clear();
+            }
+            rasters.entry(key).or_default().clone()
+        };
+        Some(Arc::new(PlacedShape {
+            scene: self.scene.clone(),
+            transform,
+            bounds,
+            hash: h.finish(),
+            memo,
+        }))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -839,6 +956,9 @@ impl LayerSource for ShapeSource {
 struct SharedDrawing {
     scene: Arc<VectorScene>,
     memo: RenderMemo,
+    /// Placed rasters, as [`ShapeSource`]'s own: equal drawings at the same
+    /// sub-texel transform share one (one texture, one composite draw).
+    placed: Mutex<FxHashMap<[u64; 6], Arc<RenderMemo>>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -865,6 +985,7 @@ impl SharedDrawings {
             let drawing = Arc::new(SharedDrawing {
                 scene: source.scene.clone(),
                 memo: RenderMemo::default(),
+                placed: Mutex::default(),
             });
             self.by_hash.insert(source.hash, Arc::downgrade(&drawing));
             drawing

@@ -240,6 +240,7 @@ enum Expr {
     IfUndef(Box<Expr>, Box<Expr>),
     Seq(Vec<Expr>),
     Spread(Box<Expr>),
+    Null,
     /// `let x;`, which each turn of a loop starts again.
     Undefined,
     Time,
@@ -402,6 +403,40 @@ enum Method {
     Selector,
     SourceRect,
     NearestKey,
+    /// An array's method taking a callback.
+    Each(ArrFn),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ArrFn {
+    Map,
+    ForEach,
+    Filter,
+    Reduce,
+    ReduceRight,
+    Some,
+    Every,
+    Find,
+    FindIndex,
+    FindLast,
+    FindLastIndex,
+}
+
+fn arr_fn(name: &str) -> Option<ArrFn> {
+    Some(match name {
+        "map" => ArrFn::Map,
+        "forEach" => ArrFn::ForEach,
+        "filter" => ArrFn::Filter,
+        "reduce" => ArrFn::Reduce,
+        "reduceRight" => ArrFn::ReduceRight,
+        "some" => ArrFn::Some,
+        "every" => ArrFn::Every,
+        "find" => ArrFn::Find,
+        "findIndex" => ArrFn::FindIndex,
+        "findLast" => ArrFn::FindLast,
+        "findLastIndex" => ArrFn::FindLastIndex,
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -782,6 +817,7 @@ pub(crate) enum V {
     Cell(Shared),
     /// A captured `let` before its declaration ran.
     Hole,
+    Null,
     /// A layer's or comp's `marker`.
     Markers(Markers),
     /// One of them (0-based).
@@ -1167,6 +1203,8 @@ enum E {
     Seq(Vec<E>),
     /// `...e` in a call's arguments or an array literal.
     Spread(Box<E>),
+    Null,
+    Undefined,
     Arr(Vec<E>),
     Neg(Box<E>),
     Not(Box<E>),
@@ -1484,7 +1522,7 @@ impl Parser<'_> {
                 let Some(Tok::Ident(name)) = self.peek().cloned() else {
                     return None;
                 };
-                if lexical && (reserved(&name) || is_keyword(&name)) {
+                if is_keyword(&name) || (lexical && reserved(&name)) {
                     return None;
                 }
                 self.i += 1;
@@ -2021,6 +2059,10 @@ impl Parser<'_> {
                 f.name = name;
                 Some(E::Func(Box::new(f)))
             }
+            Tok::Ident(w) if w == "null" => Some(E::Null),
+            Tok::Ident(w) if w == "undefined" => Some(E::Undefined),
+            Tok::Ident(w) if w == "NaN" => Some(E::Num(f64::NAN)),
+            Tok::Ident(w) if w == "Infinity" => Some(E::Num(f64::INFINITY)),
             Tok::Ident(w) if w == "true" => Some(E::Bool(true)),
             Tok::Ident(w) if w == "false" => Some(E::Bool(false)),
             Tok::Ident(w) if is_keyword(&w) => None,
@@ -2417,7 +2459,14 @@ impl Resolver<'_> {
             }
             // An update of an undeclared name is JS's ReferenceError; a
             // function has its own scope.
-            E::Num(_) | E::Str(_) | E::Bool(_) | E::Ident(_) | E::Update(..) | E::Func(_) => {}
+            E::Num(_)
+            | E::Str(_)
+            | E::Bool(_)
+            | E::Ident(_)
+            | E::Update(..)
+            | E::Func(_)
+            | E::Null
+            | E::Undefined => {}
         }
     }
 
@@ -2658,6 +2707,8 @@ impl Resolver<'_> {
             E::IfUndef(a, b) => Expr::IfUndef(self.boxed(*a)?, self.boxed(*b)?),
             E::Seq(items) => Expr::Seq(self.exprs(items)?),
             E::Spread(a) => Expr::Spread(self.boxed(*a)?),
+            E::Null => Expr::Null,
+            E::Undefined => Expr::Undefined,
             E::Arr(items) => Expr::Arr(self.exprs(items)?),
             E::Neg(a) => Expr::Neg(self.boxed(*a)?),
             E::Not(a) => Expr::Not(self.boxed(*a)?),
@@ -2731,6 +2782,7 @@ impl Resolver<'_> {
                             "animator" => Method::Animator,
                             "selector" => Method::Selector,
                             "sourceRectAtTime" => Method::SourceRect,
+                            n if arr_fn(n).is_some() => Method::Each(arr_fn(n)?),
                             n => match str_fn(n) {
                                 Some(f) => Method::Str(f),
                                 None => Method::Xform(XFORMS.iter().find(|(x, _)| *x == n)?.1),
@@ -3100,6 +3152,86 @@ impl Run<'_> {
         }
     }
 
+    /// `map`, `filter`, `reduce` … of an array with a compiled callback.
+    fn each(&mut self, f: ArrFn, arr: V, callback: &Rc<Closure>, init: Option<V>) -> Option<V> {
+        let items = spread(arr.clone())?;
+        let n = items.len();
+        // The array itself is the callback's third (`reduce`: fourth)
+        // argument, passed when the callback can read it.
+        let reduce = matches!(f, ArrFn::Reduce | ArrFn::ReduceRight);
+        let def = &callback.def;
+        let wants_array = def.arguments.is_some()
+            || def.rest.is_some()
+            || def.params > if reduce { 3 } else { 2 };
+        let args = |first: Vec<V>, i: usize| {
+            let mut a = first;
+            a.push(V::N(i as f64));
+            if wants_array {
+                a.push(arr.clone());
+            }
+            a
+        };
+        let backwards = matches!(
+            f,
+            ArrFn::ReduceRight | ArrFn::FindLast | ArrFn::FindLastIndex
+        );
+        let order: Box<dyn Iterator<Item = usize>> = if backwards {
+            Box::new((0..n).rev())
+        } else {
+            Box::new(0..n)
+        };
+        Some(match f {
+            ArrFn::Reduce | ArrFn::ReduceRight => {
+                let mut order = order.peekable();
+                // An empty array without a start value is JS's TypeError.
+                let mut acc = match init {
+                    Some(v) => v,
+                    None => items[order.next()?].clone(),
+                };
+                for i in order {
+                    acc = self.call(callback, args(vec![acc, items[i].clone()], i))?;
+                }
+                acc
+            }
+            ArrFn::Map => {
+                let mut out = Vec::with_capacity(n);
+                for i in order {
+                    out.push(self.call(callback, args(vec![items[i].clone()], i))?);
+                }
+                array_of(out)
+            }
+            ArrFn::Filter => {
+                let mut out = Vec::new();
+                for i in order {
+                    if truthy(&self.call(callback, args(vec![items[i].clone()], i))?) {
+                        out.push(items[i].clone());
+                    }
+                }
+                array_of(out)
+            }
+            _ => {
+                for i in order {
+                    let yes = truthy(&self.call(callback, args(vec![items[i].clone()], i))?);
+                    match f {
+                        ArrFn::Some if yes => return Some(V::B(true)),
+                        ArrFn::Every if !yes => return Some(V::B(false)),
+                        ArrFn::Find | ArrFn::FindLast if yes => return Some(items[i].clone()),
+                        ArrFn::FindIndex | ArrFn::FindLastIndex if yes => {
+                            return Some(V::N(i as f64));
+                        }
+                        _ => {}
+                    }
+                }
+                match f {
+                    ArrFn::Some => V::B(false),
+                    ArrFn::Every => V::B(true),
+                    ArrFn::FindIndex | ArrFn::FindLastIndex => V::N(-1.0),
+                    _ => V::Undef,
+                }
+            }
+        })
+    }
+
     fn call(&mut self, f: &Rc<Closure>, args: Vec<V>) -> Option<V> {
         // Deep recursion runs in QuickJS (it has its own limit).
         let here = 0u8;
@@ -3373,6 +3505,7 @@ impl Run<'_> {
                 V::N(if *prefix { n + by } else { n })
             }
             Expr::Undefined => V::Undef,
+            Expr::Null => V::Null,
             Expr::Arr(items) => V::A(
                 self.args(items)?
                     .into_iter()
@@ -3615,6 +3748,20 @@ impl Run<'_> {
                     (Method::Selector, V::Animator(c, l, a)) => {
                         let item = env.selector_of(c, l, &a.path, self.which(args)?.as_ref())?;
                         V::Selector(c, l, Arc::new(item))
+                    }
+                    (Method::Each(f), arr @ (V::A(_) | V::Strings(_) | V::Args(_))) => {
+                        let mut args = self.args(args)?.into_iter();
+                        let V::Func(callback) = args.next()? else {
+                            return None;
+                        };
+                        // A `thisArg` (`this` runs in JS).
+                        let init = args.next();
+                        if args.next().is_some()
+                            || (init.is_some() && !matches!(f, ArrFn::Reduce | ArrFn::ReduceRight))
+                        {
+                            return None;
+                        }
+                        self.each(*f, arr, &callback, init)?
                     }
                     (Method::Str(f), obj) => {
                         // A property's own methods: `toString` (its value's),
@@ -4030,7 +4177,7 @@ fn truthy(v: &V) -> bool {
         V::N(n) => *n != 0.0 && !n.is_nan(),
         V::B(b) => *b,
         V::S(s) => !s.is_empty(),
-        V::Undef => false,
+        V::Undef | V::Null => false,
         _ => true,
     }
 }
@@ -4041,6 +4188,8 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
     let n = |v: &V| match v {
         V::N(n) => Some(*n),
         V::B(b) => Some(f64::from(u8::from(*b))),
+        V::Null => Some(0.0),
+        V::Undef => Some(f64::NAN),
         _ => None,
     };
     Some(match op {
@@ -4068,10 +4217,10 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
                 (V::N(x), V::N(y)) => x == y,
                 (V::B(x), V::B(y)) => x == y,
                 (V::S(x), V::S(y)) => x == y,
-                (V::Undef, V::Undef) => true,
+                (V::Undef, V::Undef) | (V::Null, V::Null) => true,
                 (
-                    V::N(_) | V::B(_) | V::S(_) | V::Undef,
-                    V::N(_) | V::B(_) | V::S(_) | V::Undef,
+                    V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null,
+                    V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null,
                 ) => false,
                 _ => return None,
             };
@@ -4080,7 +4229,10 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
         Cmp::Eq | Cmp::Ne => {
             let same = match (a, b) {
                 (V::S(x), V::S(y)) => x == y,
-                (V::Undef, V::Undef) => true,
+                // `null == undefined`, and neither equals anything else.
+                (V::Undef | V::Null, V::Undef | V::Null) => true,
+                (V::Undef | V::Null, V::N(_) | V::B(_) | V::S(_))
+                | (V::N(_) | V::B(_) | V::S(_), V::Undef | V::Null) => false,
                 _ => n(a)? == n(b)?,
             };
             same == (op == Cmp::Eq)
@@ -4446,7 +4598,11 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             };
             V::Strings(parts.into_iter().take(limit).collect())
         }
-        (StrFn::Join, v @ (V::Strings(_) | V::A(_))) => {
+        (
+            StrFn::IndexOf | StrFn::LastIndexOf | StrFn::Includes | StrFn::Slice | StrFn::Concat,
+            v @ (V::A(_) | V::Strings(_) | V::Args(_)),
+        ) => array_method(f, v, args)?,
+        (StrFn::Join, v @ (V::Strings(_) | V::A(_) | V::Args(_))) => {
             let sep: Arc<str> = match args.first() {
                 None | Some(V::Undef) => Arc::from(","),
                 Some(V::S(sep)) => sep.clone(),
@@ -4455,6 +4611,14 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             let items: Vec<String> = match v {
                 V::Strings(a) => a.iter().map(|s| s.to_string()).collect(),
                 V::A(a) => a.iter().map(|x| number_to_string(*x)).collect(),
+                // `null` and `undefined` join as empty.
+                V::Args(a) => a
+                    .iter()
+                    .map(|x| match x {
+                        V::Undef | V::Null => Some(String::new()),
+                        x => js_string(x),
+                    })
+                    .collect::<Option<_>>()?,
                 _ => return None,
             };
             V::S(Arc::from(items.join(&sep)))
@@ -4532,6 +4696,102 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             let found = (from..=u.len().saturating_sub(n.len()))
                 .find(|&i| i + n.len() <= u.len() && u[i..i + n.len()] == n[..]);
             V::N(found.map_or(-1.0, |i| i as f64))
+        }
+        _ => return None,
+    })
+}
+
+/// An array of these values: numbers or strings when all are.
+fn array_of(items: Vec<V>) -> V {
+    if items.iter().all(|v| matches!(v, V::N(_))) {
+        V::A(
+            items
+                .into_iter()
+                .map(|v| if let V::N(n) = v { n } else { 0.0 })
+                .collect(),
+        )
+    } else if !items.is_empty() && items.iter().all(|v| matches!(v, V::S(_))) {
+        V::Strings(
+            items
+                .into_iter()
+                .map(|v| if let V::S(s) = v { s } else { Arc::from("") })
+                .collect(),
+        )
+    } else {
+        V::Args(items.into())
+    }
+}
+
+/// An array's `indexOf`, `lastIndexOf`, `includes`, `slice`, `concat`.
+fn array_method(f: StrFn, arr: V, args: &[V]) -> Option<V> {
+    let items = spread(arr)?;
+    let n = items.len();
+    let rel = |x: f64| {
+        if x < 0.0 {
+            (n as f64 + x).max(0.0) as usize
+        } else {
+            x.min(n as f64) as usize
+        }
+    };
+    Some(match f {
+        StrFn::IndexOf | StrFn::Includes => {
+            let needle = args.first().cloned().unwrap_or(V::Undef);
+            let from = rel(int_arg(args, 1, 0.0)?);
+            // `includes` finds NaN (SameValueZero); `indexOf` is `===`.
+            let nan = f == StrFn::Includes && matches!(needle, V::N(x) if x.is_nan());
+            let mut found = None;
+            for (i, x) in items.iter().enumerate().skip(from) {
+                if (nan && matches!(x, V::N(y) if y.is_nan()))
+                    || compare(Cmp::StrictEq, x, &needle)?
+                {
+                    found = Some(i);
+                    break;
+                }
+            }
+            if f == StrFn::Includes {
+                V::B(found.is_some())
+            } else {
+                V::N(found.map_or(-1.0, |i| i as f64))
+            }
+        }
+        StrFn::LastIndexOf => {
+            let needle = args.first().cloned().unwrap_or(V::Undef);
+            let from = match args.get(1) {
+                None => n as f64 - 1.0,
+                Some(_) => {
+                    let x = int_arg(args, 1, 0.0)?;
+                    if x < 0.0 {
+                        n as f64 + x
+                    } else {
+                        x.min(n as f64 - 1.0)
+                    }
+                }
+            };
+            let mut found = -1.0;
+            if from >= 0.0 {
+                for i in (0..=from as usize).rev() {
+                    if compare(Cmp::StrictEq, &items[i], &needle)? {
+                        found = i as f64;
+                        break;
+                    }
+                }
+            }
+            V::N(found)
+        }
+        StrFn::Slice => {
+            let a = rel(int_arg(args, 0, 0.0)?);
+            let b = rel(int_arg(args, 1, n as f64)?);
+            array_of(items.get(a..b.max(a)).unwrap_or_default().to_vec())
+        }
+        StrFn::Concat => {
+            let mut out = items;
+            for a in args {
+                match a {
+                    V::A(_) | V::Strings(_) | V::Args(_) => out.extend(spread(a.clone())?),
+                    v => out.push(v.clone()),
+                }
+            }
+            array_of(out)
         }
         _ => return None,
     })

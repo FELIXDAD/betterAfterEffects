@@ -228,7 +228,7 @@ fn seek_across_gops_and_resume_playback() {
 }
 
 #[test]
-fn encode_then_reopen_mp4() {
+fn encode_then_reopen_mp4_and_quicktime() {
     if !hardware() {
         return;
     }
@@ -238,47 +238,103 @@ fn encode_then_reopen_mp4() {
             eprintln!("SKIP: no {codec:?} encoder");
             continue;
         }
-        let path = dir.path().join(format!("{codec:?}.mp4"));
-        let settings = EncodeSettings::new(&path, codec, 320, 240, FrameRate::FPS_29_97);
-        let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
-        for index in 0..24 {
-            let top = (24 + index * 41 % 208) as u8;
-            let half = 320 * 120;
-            let mut data = [top, top, top, 255].repeat(half);
-            data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
-            writer
-                .push_frame(&CpuFrame {
-                    width: 320,
-                    height: 240,
-                    format: PixelFormat::Bgra8,
-                    data,
-                    alpha: AlphaMode::Opaque,
-                    color: ColorInfo::srgb(),
-                    pixel_aspect: PixelAspect::SQUARE,
-                })
-                .unwrap();
-        }
-        assert_eq!(writer.finish().unwrap().frames, 24);
-        let mut reader = match Source::open(&path) {
-            Err(reason @ MediaError::HevcDecoderUnavailable) => {
-                eprintln!("SKIP HEVC readback: {reason}");
-                continue;
+        for (ext, audio) in [
+            ("mp4", None),
+            ("mov", None),
+            ("mov", Some("aac")),
+            ("MOV", Some("pcm_s24le")),
+        ] {
+            let path = dir.path().join(format!("视频 {codec:?}.{ext}"));
+            let mut settings = EncodeSettings::new(&path, codec, 320, 240, FrameRate::FPS_29_97);
+            settings.audio = audio.map(|codec| crate::export::AudioEncodeSettings {
+                codec: codec.into(),
+                ..crate::export::AudioEncodeSettings::aac_stereo()
+            });
+            let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+            for index in 0..24 {
+                if audio.is_some() {
+                    writer
+                        .push_audio(&crate::AudioBuffer {
+                            sample_rate: 48000,
+                            channels: 2,
+                            samples: vec![0.25; 3200],
+                        })
+                        .unwrap();
+                }
+                let top = (24 + index * 41 % 208) as u8;
+                let half = 320 * 120;
+                let mut data = [top, top, top, 255].repeat(half);
+                data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
+                writer
+                    .push_frame(&CpuFrame {
+                        width: 320,
+                        height: 240,
+                        format: PixelFormat::Bgra8,
+                        data,
+                        alpha: AlphaMode::Opaque,
+                        color: ColorInfo::srgb(),
+                        pixel_aspect: PixelAspect::SQUARE,
+                    })
+                    .unwrap();
             }
-            result => result.unwrap(),
-        };
-        assert_eq!(reader.info.video.as_ref().unwrap().frame_count, Some(24));
-        let video = reader.info.video.as_ref().unwrap();
-        assert_eq!((video.width, video.height), (320, 240));
-        assert_eq!(video.color.primaries, settings.color.primaries);
-        assert_eq!(video.color.transfer, settings.color.transfer);
-        assert_eq!(video.color.matrix, settings.color.matrix);
-        for index in [0, 22, 2, 3] {
-            assert_picture(
-                &reader.decode_cpu(&FrameRequest::new(index)).unwrap(),
-                index,
-            );
+            writer.end_audio().unwrap();
+            let output = writer.finish().unwrap();
+            assert_eq!(output.frames, 24);
+            assert_eq!(output.files, std::slice::from_ref(&path));
+            assert_eq!(output.stats.bytes, std::fs::metadata(&path).unwrap().len());
+            if ext != "mp4" {
+                let movie = std::fs::read(&path).unwrap();
+                assert_eq!(&movie[8..12], b"qt  ");
+                let moov = crate::mp4::find(&movie, b"moov").unwrap();
+                let tracks: Vec<_> = crate::mp4::children(moov)
+                    .filter(|(k, _)| k == b"trak")
+                    .collect();
+                assert_eq!(tracks.len(), 1 + usize::from(audio.is_some()));
+                if let Some(sound) = audio {
+                    let stsd =
+                        crate::mp4::find_path(tracks[1].1, &[b"mdia", b"minf", b"stbl", b"stsd"])
+                            .unwrap();
+                    assert_eq!(
+                        &stsd[12..16],
+                        if sound == "aac" { b"mp4a" } else { b"lpcm" }
+                    );
+                }
+            }
+            let mut reader = match Source::open(&path) {
+                Err(reason @ MediaError::HevcDecoderUnavailable) => {
+                    eprintln!("SKIP HEVC readback: {reason}");
+                    continue;
+                }
+                result => result.unwrap(),
+            };
+            assert_eq!(reader.info.video.as_ref().unwrap().frame_count, Some(24));
+            let video = reader.info.video.as_ref().unwrap();
+            assert_eq!((video.width, video.height), (320, 240));
+            assert_eq!(video.color.primaries, settings.color.primaries);
+            assert_eq!(video.color.transfer, settings.color.transfer);
+            assert_eq!(video.color.matrix, settings.color.matrix);
+            for index in [0, 22, 2, 3] {
+                assert_picture(
+                    &reader.decode_cpu(&FrameRequest::new(index)).unwrap(),
+                    index,
+                );
+            }
         }
     }
+}
+
+#[test]
+fn cancelling_quicktime_leaves_the_destination_untouched() {
+    if !media_foundation() || !encoder_available(VideoCodec::H264) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("existing.mov");
+    std::fs::write(&path, b"original").unwrap();
+    let settings = EncodeSettings::new(&path, VideoCodec::H264, 320, 240, FrameRate::FPS_30);
+    MediaEncoders::builtin().create(&settings).unwrap().abort();
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }
 
 fn media_foundation() -> bool {

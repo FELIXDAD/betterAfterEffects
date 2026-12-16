@@ -84,12 +84,17 @@ fn shape_layer_centred_on_its_position_is_not_clipped() {
             _ => None,
         })
         .expect("a source node");
-    // The whole square around the layer origin is requested, negative half included.
+    // The whole square around the layer origin is requested, negative half
+    // included: drawn at its composition transform (AE rasterizes shape layers
+    // after it), so 270..370 × 190..290.
     assert!(
-        request.roi.x0 <= -50 && request.roi.y0 <= -50,
+        request.roi.x0 <= 270 && request.roi.y0 <= 190,
         "{request:?}"
     );
-    assert!(request.roi.x1 >= 50 && request.roi.y1 >= 50, "{request:?}");
+    assert!(
+        request.roi.x1 >= 370 && request.roi.y1 >= 290,
+        "{request:?}"
+    );
 
     // Sources are cached by content hash.
     let LayerContent::Custom(c) = &comp.layers[0].content else {

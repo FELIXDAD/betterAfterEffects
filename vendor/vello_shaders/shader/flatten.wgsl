@@ -83,6 +83,13 @@ const DERIV_THRESH_SQUARED: f32 = DERIV_THRESH * DERIV_THRESH;
 const DERIV_EPS: f32 = 1e-6;
 // Limit for subdivision of cubic Béziers.
 const SUBDIV_LIMIT: f32 = 1.0 / 65536.0;
+
+// BAE patch: how far (device pixels) a flattened line may stray from the curve, for
+// cubics and for stroke arcs. The lines are chords on the inside of a convex curve, so a
+// filled shape shrinks by about 2/3 of it: upstream's 0.25 made a 40 px circle 0.17 px
+// smaller than After Effects draws it.
+const FLATTEN_TOL: f32 = 0.02;
+
 // Robust ESPC computation: below this value, treat curve as circular arc
 const K1_THRESH: f32 = 1e-3;
 // Robust ESPC: below this value, evaluate ES rather than parallel curve
@@ -373,7 +380,7 @@ fn flatten_euler(
         return;
     }
 
-    let tol = 0.25;
+    let tol = FLATTEN_TOL;
     var t0_u = 0u;
     var dt = 1.0;
     var last_p = p0;
@@ -498,7 +505,7 @@ fn flatten_arc(
     var r = begin - center;
 
     let MIN_THETA = 0.0001;
-    let tol = 0.25;
+    let tol = FLATTEN_TOL;
     let radius = max(tol, length(p0 - transform_apply(transform, center)));
     let theta = max(MIN_THETA, 2. * acos(1. - tol / radius));
 
