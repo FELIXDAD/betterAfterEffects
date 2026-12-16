@@ -116,7 +116,7 @@ wgpu v30.0.2
 | wgpu | 30.0.2 | 见第 4 节 | bae-gpu、dep-probe；04、05、06、07、19 | 最新。vello 0.12.0 要求 `^30.0.0`，egui-wgpu 0.36.2 要求 `^30.0` |
 | wgpu-hal | 30.0.2 | 无默认 | bae-gpu（按平台 `metal` / `dx12`）；19、20 | 必须与 wgpu 同版本 |
 | wgpu-types | 30.0.2 | `std` | bae-gpu（加 `serde`，用于 `gpu-info --json`）；19、04（只要类型的地方） | 必须与 wgpu 同版本 |
-| vello | 0.12.0 | `wgpu` | dep-probe；04、05 | 最新。要求 wgpu `^30.0.0`、peniko `^0.6.1`、skrifa `^0.49.0`。vello_shaders 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/vello_shaders`（0.12.0，只改 `fine.wgsl` 的 `fill_path`：覆盖面积用定点数累加、竖直边按极限算，同一画面每次渲染逐字节相同；见 `vendor/vello_shaders/BAE-PATCH.md`）；升级 vello 时按那里的步骤重新打补丁 |
+| vello | 0.12.0 | `wgpu` | dep-probe；04、05 | 最新。要求 wgpu `^30.0.0`、peniko `^0.6.1`、skrifa `^0.49.0`。vello_shaders 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/vello_shaders`（0.12.0，改 `fine.wgsl` 的 `fill_path`：覆盖面积用定点数累加、竖直边按极限算，同一画面每次渲染逐字节相同；`flatten.wgsl` 的展平容差 0.25 → 0.02 像素，形状边缘不再往里缩 0.17 像素；见 `vendor/vello_shaders/BAE-PATCH.md`）；vello_cpu 用的 vello_common 同样换成 `vendor/vello_common`（0.1.0，只把展平容差改成 0.02，CPU 后备路径和 GPU 画在同一条边上；见 `vendor/vello_common/BAE-PATCH.md`）；升级 vello 时按那里的步骤重新打补丁 |
 | peniko | 0.6.1 | 默认 | dep-probe；04、05、16 | 最新；= vello 0.12.0 的要求。带入 kurbo `^0.13.1`、color `^0.3.3` |
 | vello_cpu | 0.1.0 | 关默认，只开 `std`、`u8_pipeline` | 05（bae-vector / bae-text 的 `render`：软件适配器上的矢量和文字栅格化） | = egui 0.36.2 的 epaint 已链接的版本（不新增 crate；`vendor/epaint` 没改这一项）。WARP 等软件适配器上 Vello 的计算管线会让进程崩溃，05 在那里改用它 |
 | kurbo | 0.13.1 | 默认 | dep-probe；03、05、13、16 | 最新；= peniko 0.6.1 的要求 |

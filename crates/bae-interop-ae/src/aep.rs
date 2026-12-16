@@ -675,6 +675,7 @@ impl<'a> Reader<'a> {
 
     fn base(&self, it: &Item<'_>, ty: PrimType) -> PrimTree {
         let mut spec = PrimSpec::def(ty);
+        set(&mut spec, bae_model::AE_ID, Value::Int(i64::from(it.id)));
         set(&mut spec, "name", Value::String(it.name.clone()));
         set(&mut spec, "label", Value::Int(it.label));
         if let Some(p) = it.parent.and_then(|p| self.item(p))

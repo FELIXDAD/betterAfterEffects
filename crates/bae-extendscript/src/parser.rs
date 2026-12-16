@@ -695,12 +695,10 @@ impl<'s> Parser<'s> {
     fn arguments(&mut self) -> R<Vec<Expr>> {
         self.expect("(")?;
         let mut args = Vec::new();
-        if !self.is(")") {
-            loop {
-                args.push(self.assignment(false)?);
-                if !self.eat(",")? {
-                    break;
-                }
+        while !self.is(")") {
+            args.push(self.assignment(false)?);
+            if !self.eat(",")? {
+                break;
             }
         }
         self.expect(")")?;

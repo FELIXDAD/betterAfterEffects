@@ -43,6 +43,10 @@
 
 ## 进度
 
+- 2026-12-16 Windows 脚本与 CEP（#984）。脚本和 CEP 共用界面语言。扩展可以在导入时检查 Node 模块，尚未实现的方法在调用时报告 ERR_METHOD_NOT_IMPLEMENTED。本地 TCP 仅允许回环地址，句柄随 WebView 关闭。HTTP 和 HTTPS 客户端使用系统 WebView 的网络策略。zlib 通过宿主处理二进制数据，流在结束时输出。未实现多进程集群和独立 JavaScript 上下文。
+
+- 2026-12-15 Windows 脚本和面板。用应用验收和 WebView2 复测了实装脚本。两套引擎可解码 JSXBIN 2.1，ScriptUI 支持选项卡、命名控件资源和列表子项。Motion Tools 2 可以添加父级空对象。Windows 的 File 和 Folder 增加了盘符 URI、UNC、中文编码和换行回归用例。Overlord 的两个页面都可以加载相对路径的共享模块。主面板仍有重新加载现象，Flow 需要 zlib.DeflateRaw，Soundly 需要网络服务，Kease 仍有菜单命令无法执行。没有向仓库加入第三方脚本。
+
 - 2026-11-27：JSX 可预合成图层、设置和读取关键帧缓动、写入合成和图层标记、用 Shape 设置蒙版路径。四个原创兼容脚本通过 `script.run` 验证。
 
 - #457：VR 合成编辑器使用同一插件宿主创建或编辑 VR 主合成、2D 和 3D 编辑、立方图及输出投影。生成的合成和摄像机可在时间轴中继续编辑。

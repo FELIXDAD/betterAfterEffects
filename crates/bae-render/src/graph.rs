@@ -647,6 +647,15 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
                 .collect(),
             properties: Vec::new(),
             ae_id: None,
+            blend_mode: l.blend_mode,
+            preserve_transparency: l.preserve_transparency,
+            track_matte: l
+                .track_matte
+                .as_ref()
+                .map(|m| (comp.layers[m.layer].path.clone(), m.mode)),
+            visible: l.visible,
+            active: l.active,
+            facts: None,
         })
         .collect()
 }
@@ -682,6 +691,11 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
             crate::input::hash_value(&p.value, h);
         }
         l.ae_id.hash(h);
+        (l.blend_mode, l.preserve_transparency, l.visible, l.active).hash(h);
+        l.track_matte.hash(h);
+        if let Some(f) = &l.facts {
+            f.hash_into(h);
+        }
     }
 }
 
@@ -825,6 +839,12 @@ pub trait CompFrames {
 
     /// The AE id of `layer` (`Layer.id`), when it has one.
     fn ae_id(&self, _layer: &PrimPath) -> Option<u32> {
+        None
+    }
+
+    /// Layer `layer`'s name, switches and source, for effects that read
+    /// the comp's layers ([`Effect::uses_comp_layers`]).
+    fn layer_facts(&self, _layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
         None
     }
 
@@ -1072,6 +1092,37 @@ pub(crate) fn plane_depth(
             })
         }
     }
+}
+
+/// `masks` moved to composition pixels by `transform`, for a layer drawn at
+/// its transform ([`LayerSource::placed`]); `None` when they cannot be:
+/// feathered (a feather turned with the layer has no form here), varying in
+/// width or sampled for motion blur, or expanded under a scale that is not
+/// the same in every direction.
+fn placed_masks(masks: &[RenderMask], transform: &DAffine2) -> Option<Vec<RenderMask>> {
+    let m = transform.matrix2;
+    let (sx, sy) = (m.x_axis.length(), m.y_axis.length());
+    let uniform =
+        (sx - sy).abs() <= 1e-9 * sx.max(sy) && m.x_axis.dot(m.y_axis).abs() <= 1e-9 * sx * sy;
+    masks
+        .iter()
+        .map(|mask| {
+            let sharp = mask.feather == [0.0, 0.0]
+                && mask.shape.feather.is_empty()
+                && mask.motion.is_empty()
+                && (mask.expansion == 0.0 || uniform);
+            sharp.then(|| {
+                let point = |p: &[f64; 2]| transform.transform_point2(DVec2::from(*p)).to_array();
+                let vector = |v: &[f64; 2]| transform.transform_vector2(DVec2::from(*v)).to_array();
+                let mut placed = mask.clone();
+                placed.shape.vertices = mask.shape.vertices.iter().map(point).collect();
+                placed.shape.in_tangents = mask.shape.in_tangents.iter().map(vector).collect();
+                placed.shape.out_tangents = mask.shape.out_tangents.iter().map(vector).collect();
+                placed.expansion = (f64::from(mask.expansion) * sx) as f32;
+                placed
+            })
+        })
+        .collect()
 }
 
 /// Converts a rectangle in space pixels to texel units at `pixel_scale`.
@@ -2364,8 +2415,11 @@ impl Builder<'_, '_> {
             && effects
                 .iter()
                 .all(|(fx, _)| fx.filters_transformed_vectors());
+        // Its masks go with it: AE draws a shape layer's mask edges at the
+        // layer's transform too.
+        let placed_masks = placed_masks(&layer.masks, &layer.transform);
         let placed_source = if vector_effects
-            && layer.masks.is_empty()
+            && placed_masks.is_some()
             && layer.quality == bae_anim::LayerQuality::Best
             && let Content::Source(source, _) = &content
         {
@@ -2598,10 +2652,23 @@ impl Builder<'_, '_> {
             Placement::Affine(t) => source_density(t, scale, roi_px),
             Placement::General { .. } => clamp_density(magnification / scale, scale, roi_px),
         };
-        let mask = masks
+        let placed_stack = placed_source
             .as_ref()
-            .filter(|_| vector_transform.is_none())
-            .map(|stack| self.mask(layer, stack, roi, scale, has_effects, content_rect, density));
+            .and(placed_masks.as_deref())
+            .and_then(MaskStack::new);
+        let mask = if placed_source.is_some() {
+            // In composition pixels, like the placed raster.
+            placed_stack.as_ref().map(|stack| {
+                self.mask(layer, stack, roi, scale, has_effects, content_rect, density)
+            })
+        } else {
+            masks
+                .as_ref()
+                .filter(|_| vector_transform.is_none())
+                .map(|stack| {
+                    self.mask(layer, stack, roi, scale, has_effects, content_rect, density)
+                })
+        };
 
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
@@ -4030,6 +4097,7 @@ impl Builder<'_, '_> {
             for l in &mut layers {
                 l.properties = frames.layer_properties(&l.path, comp.time);
                 l.ae_id = frames.ae_id(&l.path);
+                l.facts = frames.layer_facts(&l.path).map(Arc::new);
             }
         }
         let table: Arc<[_]> = layers.into();
