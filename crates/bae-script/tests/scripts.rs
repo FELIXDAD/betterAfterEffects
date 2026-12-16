@@ -222,6 +222,80 @@ fn creates_comps_and_layers_like_ae() {
     assert!(!fx.stage.can_undo(&fx.author));
 }
 
+/// A script reads AE's small integer ids of what it just made, and they
+/// stay those ids after the script (plug-ins and later scripts find them).
+#[test]
+fn ids_are_given_when_made() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Ids", 100, 100, 1, 5, 25);
+        var before = app.project.itemByID(c.id).numLayers;
+        var l = c.layers.addNull();
+        [c.id, l.id, app.project.layerByID(l.id).name, app.project.itemByID(c.id).name, before]
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let (c, l) = (
+        fx.stage.ae_id(&comp).unwrap(),
+        fx.stage.ae_id(&layer).unwrap(),
+    );
+    assert_eq!(l, c + 1);
+    assert_eq!(out, norm(json!([c, l, "Null 1", "Ids", 0])));
+    let later = fx.ok(&format!("app.project.layerByID({l}).name"));
+    assert_eq!(later, json!("Null 1"));
+}
+
+/// AE's comp render settings read and set as in AE (what AEGP's Comp suite
+/// setters go through).
+#[test]
+fn comp_render_settings_like_ae() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Settings", 640, 360, 1, 10, 25);
+        var before = [c.resolutionFactor, c.shutterAngle, c.shutterPhase,
+            c.motionBlurSamplesPerFrame, c.motionBlurAdaptiveSampleLimit, c.motionBlur,
+            c.draft3d, c.hideShyLayers, c.workAreaStart, c.workAreaDuration];
+        c.resolutionFactor = [2, 2];
+        c.shutterAngle = 90;
+        c.shutterPhase = -45;
+        c.motionBlurSamplesPerFrame = 8;
+        c.motionBlurAdaptiveSampleLimit = 64;
+        c.motionBlur = true;
+        c.frameBlending = true;
+        c.draft3d = true;
+        c.hideShyLayers = true;
+        c.preserveNestedResolution = true;
+        c.workAreaStart = 2;
+        c.workAreaDuration = 4;
+        c.displayStartTime = 1;
+        [before, [c.resolutionFactor, c.shutterAngle, c.shutterPhase,
+            c.motionBlurSamplesPerFrame, c.motionBlurAdaptiveSampleLimit, c.motionBlur,
+            c.frameBlending, c.draft3d, c.hideShyLayers, c.preserveNestedResolution,
+            c.workAreaStart, c.workAreaDuration, c.displayStartTime]]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [[1, 1], 180, -90, 16, 128, false, false, false, 0, 10],
+            [
+                [2, 2],
+                90,
+                -45,
+                8,
+                64,
+                true,
+                true,
+                true,
+                true,
+                true,
+                2,
+                4,
+                1
+            ]
+        ]))
+    );
+}
+
 #[test]
 fn keyframes_and_values() {
     let mut fx = Fx::new();

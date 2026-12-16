@@ -186,7 +186,8 @@ fn vignette(rgb:vec3f,pos:vec2f)->vec3f {
     let normal=pow(xy/max(radius,.00001),vec2f(n-1.))/axes;
     let distance=(radius-1.)/max(.00001,length(normal));
     let width=1.+1.72*min(axes.x,axes.y)*u.vignette.w*min(1.,1.2+u.vignette.z);
-    let mask=smoothstep(-.5*width,.5*width,distance);
+    // At Feather 0 AE 26.2's edge starts at the ellipse and is 3/4 px wide.
+    let mask=select(smoothstep(-.5*width,.5*width,distance),smoothstep(0.,.76,distance),u.vignette.w<=0.);
     let c=linear(rgb);
     let y=dot(c,luma);
     let x=clamp(pow(max(y,0.),1./2.4),0.,1.)*63.;
