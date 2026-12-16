@@ -8,6 +8,8 @@
 //! expression, a layer), the document state. So states stay the same from
 //! frame to frame (a simulation keeps its cache) and change with every
 //! edit that may change an input.
+//!
+//! Also the PF ColorParamSuite: colour parameters at full precision.
 
 // SDK constants are u32 on macOS and i32 on Windows: casts are uniform.
 #![allow(clippy::unnecessary_cast)]
@@ -17,7 +19,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{ParamKey, ParamKeys};
 
-use crate::host::{FrameCall, call, set_value};
+use crate::host::{FrameCall, call, float_color, set_value};
 
 fn ok() -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
@@ -488,6 +490,28 @@ pub(crate) static PARAM_UTILS_SUITE3: ae::PF_ParamUtilsSuite3 = ae::PF_ParamUtil
     PF_KeyIndexToTime: Some(key_index_to_time),
 };
 
+/// PF_GetFloatingPointColorFromColorDef: a colour parameter's value at
+/// full precision (BAE's colour, above white too).
+unsafe extern "C" fn floating_point_color(
+    _: ae::PF_ProgPtr,
+    def: *const ae::PF_ParamDef,
+    out: *mut ae::PF_PixelFloat,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's definition and out value.
+    match unsafe { (def.as_ref(), out.as_mut()) } {
+        (Some(def), Some(out)) if def.param_type == ae::PF_Param_COLOR => {
+            *out = float_color(def);
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+/// PF ColorParamSuite version 1.
+pub(crate) static COLOR_PARAM_SUITE1: ae::PF_ColorParamSuite1 = ae::PF_ColorParamSuite1 {
+    PF_GetFloatingPointColorFromColorDef: Some(floating_point_color),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,6 +597,10 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    curve: Some(crate::host::float_curve(&[
+                        (0.0, 1.0, true),
+                        (1.0, 2.0, false),
+                    ])),
                 }],
             };
             f((call as *mut Call).cast())
@@ -591,6 +619,88 @@ mod tests {
     /// States are the same while nothing changes (whatever the frame), and
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
+    /// A parameter checked out at another time: a static one as it is now,
+    /// an animated one as its keyframes give it; a layer parameter's pixels
+    /// and an expression's value are reported.
+    #[test]
+    fn parameters_checked_out_at_other_times() {
+        with_frame(1, 1, 2, |effect| {
+            {
+                // SAFETY: the running call; no other reference to it lives.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                let values = frame.values.clone();
+                for (d, v) in frame.defs[1..].iter_mut().zip(&values) {
+                    set_value(d, v);
+                }
+            }
+            let at = |index: i32, time: i32| {
+                let mut out = def(ae::PF_Param_FLOAT_SLIDER as _);
+                // SAFETY: the running call's effect; the out value is a local.
+                let err =
+                    unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
+                (err, out)
+            };
+            let bad = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            let (err, popup) = at(3, 3);
+            assert_eq!(err, 0);
+            // SAFETY: a popup's member.
+            assert_eq!(unsafe { popup.u.pd.value }, 2);
+            let (err, slider) = at(1, 12);
+            assert_eq!(err, 0);
+            // SAFETY: a float slider's member.
+            assert_eq!(unsafe { slider.u.fs_d.value }, 1.0);
+            assert_eq!(at(2, 3).0, bad);
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                let keys = &mut frame.animation.params[0];
+                keys.keys[0].hold = false;
+                keys.curve = Some(crate::host::float_curve(&[
+                    (0.0, 1.0, false),
+                    (1.0, 2.0, false),
+                ]));
+                frame.curves = std::sync::OnceLock::new();
+            }
+            let (err, slider) = at(1, 12);
+            assert_eq!(err, 0);
+            // SAFETY: a float slider's member.
+            assert!((unsafe { slider.u.fs_d.value } - 1.4).abs() < 1e-9);
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                frame.animation.params[0].expression = Some("time".into());
+            }
+            assert_eq!(at(1, 12).0, bad);
+        })
+    }
+
+    /// A colour BAE gives reads back at full precision (above white too),
+    /// through copies of its definition; once the plug-in changes the 8-bit
+    /// value, that value.
+    #[test]
+    fn colour_parameters_read_at_full_precision() {
+        let read = |d: &ae::PF_ParamDef| {
+            let mut out = ae::PF_PixelFloat {
+                alpha: -1.0,
+                red: -1.0,
+                green: -1.0,
+                blue: -1.0,
+            };
+            // SAFETY: a definition and an out value of the suite's types.
+            let err = unsafe { floating_point_color(std::ptr::null_mut(), d, &mut out) };
+            (err, [out.red, out.green, out.blue, out.alpha])
+        };
+        let mut d = def(ae::PF_Param_COLOR as _);
+        set_value(&mut d, &ParamValue::Color([2.0, 0.3, 0.001, 1.0]));
+        let copy = d;
+        assert_eq!(read(&copy), (0, [2.0, 0.3, 0.001, 1.0]));
+        d.u.cd.value.green = 10;
+        let (_, [r, g, b, a]) = read(&d);
+        assert_eq!([r, g, b, a], [1.0, 10.0 / 255.0, 0.0, 1.0]);
+        let slider = def(ae::PF_Param_FLOAT_SLIDER as _);
+        assert_eq!(read(&slider).0, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
+
     #[test]
     fn states_follow_what_they_cover() {
         let all = ae::PF_ParamIndex_CHECK_ALL;

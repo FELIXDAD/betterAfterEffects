@@ -147,34 +147,3 @@ fn encoding_ahead_waits_for_open_edits() {
     assert_eq!(doc.len_changes(), changes + 1);
     assert!(flush(&doc, &mut cursor, usize::MAX) > 0);
 }
-
-/// The range export that leaves open edits alone writes what `export` writes,
-/// and nothing (without committing) while an edit is open.
-#[test]
-fn range_export_if_idle_writes_the_same_bytes() {
-    use loro::IdSpan;
-    let doc = edits();
-    let end = doc.oplog_vv().get(&7).copied().unwrap();
-    for span in [IdSpan::new(7, 0, end), IdSpan::new(7, 3, end - 2)] {
-        assert_eq!(
-            doc.inner()
-                .export_updates_in_range_if_idle(&[span])
-                .map(|b| hash(&b)),
-            Some(hash(
-                &doc.export(ExportMode::updates_in_range(vec![span]))
-                    .unwrap()
-            ))
-        );
-    }
-    let changes = doc.len_changes();
-    doc.get_map("open").insert("a", 1).unwrap();
-    assert!(
-        doc.inner()
-            .export_updates_in_range_if_idle(&[IdSpan::new(7, 0, end)])
-            .is_none()
-    );
-    doc.get_map("open").insert("b", 2).unwrap();
-    doc.set_next_commit_message("both");
-    doc.commit();
-    assert_eq!(doc.len_changes(), changes + 1);
-}

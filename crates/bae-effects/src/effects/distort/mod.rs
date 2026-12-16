@@ -73,6 +73,26 @@ fn square_to_quad([a, b, c, d]: [DVec2; 4]) -> DMat3 {
     )
 }
 
+fn project(m: DMat3, p: DVec2) -> DVec2 {
+    let q = m * p.extend(1.);
+    q.truncate() / q.z
+}
+
+/// CC Power Pin's Perspective t (AE 26.2.1, 0 to 1): the perspective map of the
+/// unit square with each axis remapped by e -> k e / (1 + (k - 1) e), k chosen
+/// so the square's centre lands on (1 - t) x the pins' mean + t x the
+/// perspective centre. Returns (ku, kv); 1 at t = 1.
+fn power_pin_remap(pins: [DVec2; 4], t: f64) -> DVec2 {
+    let h = square_to_quad(pins);
+    if h.determinant() == 0. {
+        return DVec2::ONE;
+    }
+    let mean = (pins[0] + pins[1] + pins[2] + pins[3]) * 0.25;
+    let target = mean.lerp(project(h, DVec2::splat(0.5)), t.clamp(0., 1.));
+    let e = project(h.inverse(), target);
+    e / (DVec2::ONE - e)
+}
+
 /// Transform's motion blur, measured in AE 26.2.1: it blurs over its own Shutter
 /// Angle whenever that is above zero, or over the comp's when Use Composition's
 /// Shutter Angle is on and the layer is motion blurred (both switches). The
@@ -393,6 +413,12 @@ impl Distortion {
             } else {
                 w.f32(at, p.f(param.id) as f32);
             }
+        }
+        if self.kind == Kind::PowerPin {
+            let pins = [2, 3, 4, 5].map(|id| point(p, id, origin, size));
+            let k = power_pin_remap(pins, p.f(6));
+            w.f32(64 + 16 * 6 + 4, k.x as f32)
+                .f32(64 + 16 * 6 + 8, k.y as f32);
         }
         if matches!(
             self.kind,

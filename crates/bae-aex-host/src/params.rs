@@ -519,6 +519,37 @@ pub enum ParamValue {
     Layer(u32),
 }
 
+impl ParamValue {
+    /// BAE's value `value` of a parameter of kind `kind` as the plug-in
+    /// gets it: points in AE's downsampled layer pixels (`s` BAE layer
+    /// pixels each, 2 at half resolution). `None` for a layer parameter
+    /// (its AE layer id is the comp's to give) and a value of another kind.
+    pub fn of(kind: &ParamKind, value: &bae_model::Value, s: f64) -> Option<ParamValue> {
+        use bae_model::Value;
+        Some(match (kind, value) {
+            (ParamKind::IntSlider { .. }, Value::Int(i)) => ParamValue::Int(*i as i32),
+            (
+                ParamKind::FloatSlider { .. }
+                | ParamKind::FixedSlider { .. }
+                | ParamKind::Angle { .. },
+                Value::Float(f),
+            ) => ParamValue::Float(*f),
+            (ParamKind::Checkbox { .. }, Value::Bool(b)) => ParamValue::Bool(*b),
+            (ParamKind::Color { .. }, Value::Color(c)) => ParamValue::Color(*c),
+            (ParamKind::Point { .. }, Value::Vec2([x, y])) => ParamValue::Point([x / s, y / s]),
+            (ParamKind::Point3D { .. }, Value::Vec3([x, y, z])) => {
+                ParamValue::Point3([x / s, y / s, *z])
+            }
+            (ParamKind::Popup { .. }, Value::Int(i)) => ParamValue::Choice(*i as u32),
+            // Empty: the plug-in's own default (it was not flattened).
+            (ParamKind::ArbitraryData { .. }, Value::Bytes(flat)) if !flat.is_empty() => {
+                ParamValue::Arbitrary(flat.clone())
+            }
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

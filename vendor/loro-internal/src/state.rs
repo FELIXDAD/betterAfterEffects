@@ -174,6 +174,8 @@ pub struct DocState {
     event_recorder: EventRecorder,
 
     dead_containers_cache: DeadContainersCache,
+    /// BAE patch: see [`mergeable::MergeableEdge`].
+    mergeable_edges: FxHashMap<ContainerIdx, mergeable::MergeableEdge>,
     alive_containers_cache: Option<AliveContainersCache>,
     /// Set while recording for a caller that only uses actual changes
     /// ([`crate::undo::DiffBatch::from_changes`]: revert, undo). Containers that keep their
@@ -517,6 +519,7 @@ impl DocState {
                 changed_idx_in_txn: FxHashSet::default(),
                 event_recorder: Default::default(),
                 dead_containers_cache: Default::default(),
+                mergeable_edges: Default::default(),
                 alive_containers_cache: None,
                 record_changes_only: false,
                 local_rollback: None,
@@ -544,6 +547,7 @@ impl DocState {
             changed_idx_in_txn: FxHashSet::default(),
             event_recorder: Default::default(),
             dead_containers_cache: Default::default(),
+            mergeable_edges: Default::default(),
             alive_containers_cache: None,
             record_changes_only: false,
             local_rollback: None,
@@ -2249,7 +2253,7 @@ impl DocState {
         loop {
             let id = self.arena.idx_to_id(idx).unwrap();
             if let Some(parent_idx) = self.arena.get_parent(idx) {
-                if !self.contains_logical_child(parent_idx, &id) {
+                if !self.contains_logical_child(parent_idx, idx, &id) {
                     return false;
                 }
                 idx = parent_idx;
@@ -2269,7 +2273,7 @@ impl DocState {
         loop {
             let id = self.arena.idx_to_id(idx).unwrap();
             if let Some(parent) = self.arena.get_parent(idx) {
-                if !self.contains_logical_child(parent, &id) && !id.is_mergeable() {
+                if !self.contains_logical_child(parent, idx, &id) && !id.is_mergeable() {
                     return false;
                 }
                 idx = parent;
@@ -2286,7 +2290,7 @@ impl DocState {
         loop {
             let id = self.arena.idx_to_id(idx).unwrap();
             if let Some(parent_idx) = self.arena.get_parent(idx) {
-                let Some(prop) = self.get_logical_child_index(parent_idx, &id) else {
+                let Some(prop) = self.get_logical_child_index(parent_idx, idx, &id) else {
                     tracing::warn!("Missing in parent's children");
                     return None;
                 };

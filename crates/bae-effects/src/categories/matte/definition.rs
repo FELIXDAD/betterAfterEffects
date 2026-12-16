@@ -7,7 +7,13 @@ pub(super) fn definition() -> DefBuilder {
     // _Obsolete, out of the Effects menu.
     let mut b = DefBuilder::new(bae_vision::ROTO, "Object Matte", "Obsolete");
     b = b
-        .popup(1, "Version", "版本", 3, &["1.0 (Classic)", "2.0", "3.0"])
+        .popup(
+            1,
+            "Version",
+            "版本",
+            4,
+            &["1.0 (Classic)", "2.0", "3.0", "4.0"],
+        )
         .ae_match_name("/propagation_method")
         .static_param();
     b = b
