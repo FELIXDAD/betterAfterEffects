@@ -5,7 +5,7 @@
 //! Per frame the effect evaluates its parameters (no allocation beyond the
 //! uniform buffers), decides identity and ROI from the manifest expressions,
 //! and records one compute dispatch per pass into the frame's encoder.
-//! Pipelines are compiled once per working format and cached in the effect;
+//! Successfully compiled pipelines are cached per working format;
 //! they are freed when the last `Arc` of the effect is dropped (plugin unload).
 
 use std::borrow::Cow;
@@ -50,14 +50,20 @@ pub struct DeclarativeEffect {
     grows: bool,
     /// Its shaders read the frame's time (`frame.time`, `frame.frame_index`).
     timed: bool,
-    programs: Mutex<Vec<Arc<ProgramSlot>>>,
 }
 
-// Only the immutable shader inputs have to travel to a compiler thread.
+// Compiler threads share the shader inputs and the per-format builds.
 struct Shader {
     decl: EffectDecl,
     files: Vec<SourceFile>,
     sources: Vec<Source>,
+    programs: Mutex<Vec<Arc<ProgramSlot>>>,
+}
+
+impl Shader {
+    fn discard(&self, slot: &Arc<ProgramSlot>) {
+        self.programs.lock().retain(|p| !Arc::ptr_eq(p, slot));
+    }
 }
 
 struct ProgramSlot {
@@ -68,16 +74,22 @@ struct ProgramSlot {
 
 impl ProgramSlot {
     fn compile(
-        &self,
+        self: &Arc<Self>,
         shader: &Shader,
         name: &str,
         device: &wgpu::Device,
     ) -> Result<Arc<GpuProgram>, RenderError> {
-        let result = self
-            .result
-            .get_or_init(|| GpuProgram::build(shader, name, device, self.format).map(Arc::new));
+        let result = self.result.get_or_init(|| {
+            let program = GpuProgram::build(shader, name, device, self.format).map(Arc::new);
+            if program.is_err() {
+                // Current waiters share this error. The next request gets a new attempt.
+                shader.discard(self);
+            }
+            program
+        });
         let redraw = std::mem::take(&mut *self.redraw.lock());
-        if redraw {
+        // A failed build must not schedule its own retry on every redraw.
+        if redraw && result.is_ok() {
             bae_gpu::warm_up::request_redraw();
         }
         result.clone().map_err(RenderError::Other)
@@ -155,6 +167,7 @@ impl DeclarativeEffect {
             timed: effect.shader_files.iter().any(|f| reads_time(&f.text)),
             shader: Arc::new(Shader {
                 sources: wgsl::sources(&decl),
+                programs: Mutex::new(Vec::new()),
                 decl,
                 files: effect.shader_files.clone(),
             }),
@@ -165,7 +178,6 @@ impl DeclarativeEffect {
             identity,
             margins,
             grows,
-            programs: Mutex::new(Vec::new()),
         }
     }
 
@@ -233,7 +245,8 @@ impl DeclarativeEffect {
 
     /// Number of compiled pipeline sets (one per working format used).
     pub fn compiled_formats(&self) -> usize {
-        self.programs
+        self.shader
+            .programs
             .lock()
             .iter()
             .filter(|slot| matches!(slot.result.get(), Some(Ok(_))))
@@ -245,7 +258,7 @@ impl DeclarativeEffect {
         gpu: &GpuContext,
         format: wgpu::TextureFormat,
     ) -> Result<Arc<GpuProgram>, RenderError> {
-        let mut programs = self.programs.lock();
+        let mut programs = self.shader.programs.lock();
         let interactive = bae_render::is_interactive_thread();
         let slot = if let Some(slot) = programs.iter().find(|s| s.format == format) {
             if let Some(result) = slot.result.get() {
@@ -290,7 +303,7 @@ impl DeclarativeEffect {
                 }
             })
         {
-            self.programs.lock().retain(|p| !Arc::ptr_eq(p, &slot));
+            self.shader.discard(&slot);
             return Err(error.into());
         }
         Err(bae_render::warming_up("a declarative effect pipeline"))
@@ -1197,4 +1210,28 @@ impl GpuProgram {
             placeholder,
         })
     }
+}
+
+#[test]
+fn failed_build_can_retry_the_same_format() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples/vignette");
+    let package = Package::load(&crate::DirSource::new(path)).unwrap();
+    let mut effect = DeclarativeEffect::new(&package.effects[0]);
+    let format = wgpu::TextureFormat::Rgba16Float;
+
+    // Make just the first compile fail, without replacing the effect or device.
+    let source = std::mem::take(&mut Arc::get_mut(&mut effect.shader).unwrap().files[0].text);
+    assert!(effect.prewarm(&gpu, format).is_err());
+    assert_eq!(effect.compiled_formats(), 0);
+    Arc::get_mut(&mut effect.shader).unwrap().files[0].text = source;
+    let program = effect.program(&gpu, format).unwrap();
+    assert!(Arc::ptr_eq(
+        &program,
+        &effect.program(&gpu, format).unwrap()
+    ));
+    assert_eq!(effect.compiled_formats(), 1);
 }
