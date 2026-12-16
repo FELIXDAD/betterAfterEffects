@@ -143,12 +143,8 @@ pub trait MediaSource: Send {
     /// A GPU delivery from a picture passed on a previous seek, without
     /// advancing this decoder. Only Windows retains native DXVA preroll.
     #[cfg(windows)]
-    fn preroll_frame(
-        &mut self,
-        _request: &FrameRequest,
-        _gpu: &MediaGpu,
-    ) -> Result<Option<GpuFrame>, MediaError> {
-        Ok(None)
+    fn preroll_frame(&mut self, _request: &FrameRequest, _gpu: &MediaGpu) -> Option<GpuFrame> {
+        None
     }
 
     /// The frame index shown at `time` (measured from the start of the source).

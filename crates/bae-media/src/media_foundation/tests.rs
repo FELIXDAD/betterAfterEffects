@@ -112,42 +112,36 @@ fn assert_picture(frame: &CpuFrame, index: i64) {
 }
 
 #[test]
-fn seek_across_gops_and_resume_playback() {
+fn failed_preroll_copy_keeps_the_current_and_next_picture() {
     if !hardware() {
         return;
     }
-    for codec in ["h264", "hevc", "hevc10"] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("tests/fixtures/{codec}-192x128.mp4"));
-        let mut source = match MediaFormats::builtin().open(&path, &OpenOptions::default()) {
-            Err(reason @ MediaError::HevcDecoderUnavailable) => {
-                eprintln!("SKIP HEVC: {reason}");
-                continue;
-            }
-            result => result.unwrap(),
-        };
-        let video = source.info().video.as_ref().unwrap();
-        assert_eq!(video.frame_count, Some(48));
-        if codec == "h264" {
-            let audio = &source.info().audio[0];
-            assert_eq!(
-                (audio.codec.as_str(), audio.channels, audio.sample_rate),
-                ("aac", 1, 48_000)
-            );
-            assert_eq!(audio.frame_count, Some(144_000));
-        }
-        assert_eq!(video.frame_rate, Some(FrameRate::FPS_29_97));
-        for index in [0, 1, 2, 30, 9, 10, 47, 12, 12, 0] {
-            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
-            assert_picture(&frame, index);
-            let [r, g, b, _] = frame.pixel_f32(110, 60);
-            assert!(r > 0.85 && g < 0.15 && b < 0.15, "{codec}: {r} {g} {b}");
-        }
-        if let Some(ctx) = bae_gpu::testing::shared_context() {
-            let gpu = MediaGpu::new(ctx);
-            let texture = source.decode_gpu(&FrameRequest::new(21), &gpu).unwrap();
-            assert_picture(&gpu.read_back(&texture).unwrap(), 21);
-        }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let Some(_ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.sample(0).unwrap();
+    if texture(&first, source.layout).unwrap().is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires a DXVA texture and available GPU memory");
+        return;
+    }
+    drop(first);
+    // Make the optional copy reject the NV12 surface, without changing the
+    // reader's media type. Neither the seek nor a subsequent read should fail.
+    let layout = source.layout;
+    source.layout.bits = 10;
+    source.read_picture(9, true).unwrap();
+    assert!(source.preroll.is_none());
+    source.layout = layout;
+    for index in [9, 10, 3] {
+        assert_picture(
+            &source.decode_cpu(&FrameRequest::new(index)).unwrap(),
+            index,
+        );
     }
 }
 
@@ -191,6 +185,46 @@ fn dxva_preroll_rewinds_without_moving_the_playhead() {
     }
     let after = timing::thread_events();
     assert_eq!((after.seeks, after.passed), (before.seeks, before.passed));
+}
+
+#[test]
+fn seek_across_gops_and_resume_playback() {
+    if !hardware() {
+        return;
+    }
+    for codec in ["h264", "hevc", "hevc10"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/fixtures/{codec}-192x128.mp4"));
+        let mut source = match MediaFormats::builtin().open(&path, &OpenOptions::default()) {
+            Err(reason @ MediaError::HevcDecoderUnavailable) => {
+                eprintln!("SKIP HEVC: {reason}");
+                continue;
+            }
+            result => result.unwrap(),
+        };
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(video.frame_count, Some(48));
+        if codec == "h264" {
+            let audio = &source.info().audio[0];
+            assert_eq!(
+                (audio.codec.as_str(), audio.channels, audio.sample_rate),
+                ("aac", 1, 48_000)
+            );
+            assert_eq!(audio.frame_count, Some(144_000));
+        }
+        assert_eq!(video.frame_rate, Some(FrameRate::FPS_29_97));
+        for index in [0, 1, 2, 30, 9, 10, 47, 12, 12, 0] {
+            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+            assert_picture(&frame, index);
+            let [r, g, b, _] = frame.pixel_f32(110, 60);
+            assert!(r > 0.85 && g < 0.15 && b < 0.15, "{codec}: {r} {g} {b}");
+        }
+        if let Some(ctx) = bae_gpu::testing::shared_context() {
+            let gpu = MediaGpu::new(ctx);
+            let texture = source.decode_gpu(&FrameRequest::new(21), &gpu).unwrap();
+            assert_picture(&gpu.read_back(&texture).unwrap(), 21);
+        }
+    }
 }
 
 #[test]

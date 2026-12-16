@@ -731,22 +731,20 @@ impl MediaLibrary {
         key: FrameKey,
         request: &FrameRequest,
         gpu: &MediaGpu,
-    ) -> Result<Option<GpuFrame>, MediaError> {
+    ) -> Option<GpuFrame> {
         if file.info.kind == MediaKind::Movie {
             let sessions = file.sessions.lock().clone();
             for session in sessions {
                 if let Some(mut decoder) = session.decoder.try_lock()
-                    && let Some(frame) = decoder
-                        .preroll_frame(request, gpu)
-                        .inspect_err(|e| self.failed(&file.info.path, e))?
+                    && let Some(frame) = decoder.preroll_frame(request, gpu)
                 {
                     session.used.store(self.now(), Ordering::Relaxed);
                     self.cache.insert(key, frame.clone());
-                    return Ok(Some(frame));
+                    return Some(frame);
                 }
             }
         }
-        Ok(None)
+        None
     }
 
     /// The GPU frame shown at footage time `time` (see [`Self::frame_index`]),
@@ -768,7 +766,7 @@ impl MediaLibrary {
             return Ok(frame);
         }
         #[cfg(windows)]
-        if let Some(frame) = self.preroll_frame(&file, key, &request, gpu)? {
+        if let Some(frame) = self.preroll_frame(&file, key, &request, gpu) {
             return Ok(frame);
         }
         let (session, _) = self
@@ -798,7 +796,7 @@ impl MediaLibrary {
         let cached = self.cache.get(&key);
         #[cfg(windows)]
         if cached.is_none()
-            && let Some(frame) = self.preroll_frame(&file, key, &request, gpu)?
+            && let Some(frame) = self.preroll_frame(&file, key, &request, gpu)
         {
             return Ok(frame);
         }

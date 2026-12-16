@@ -115,7 +115,7 @@ struct Source {
     /// sample; half/full requests for this index share the native pixels.
     current: Option<(i64, IMFSample)>,
     shared_picture: Option<share::SharedFrame>,
-    preroll: preroll::Pictures,
+    preroll: Option<preroll::Pictures>,
     /// The decoder's output frames (NV12 / P010, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
@@ -269,7 +269,7 @@ impl Source {
                 next: Some(0),
                 current: None,
                 shared_picture: None,
-                preroll: preroll::Pictures::default(),
+                preroll: Some(preroll::Pictures::default()),
                 layout: YuvLayout {
                     width,
                     height,
@@ -520,8 +520,18 @@ impl Source {
         }
     }
 
+    // A failed cache must not prevent access to the reader's current
+    // sample, including its normal CPU readback path. Stop trying for this reader.
+    fn disable_preroll(&mut self, error: MediaError) {
+        self.preroll = None;
+        tracing::warn!("disabling the DXVA preroll cache for this decoder: {error}");
+    }
+
     fn can_retain_preroll(&self, gpu: &MediaGpu) -> bool {
-        !self.share_failed && self.hardware && share::SharedFrames::supported(gpu, self.layout.bits)
+        self.preroll.is_some()
+            && !self.share_failed
+            && self.hardware
+            && share::SharedFrames::supported(gpu, self.layout.bits)
     }
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
@@ -581,11 +591,18 @@ impl Source {
                     // Keep the end of a preroll run too. Delivered RGBA frames
                     // can leave the renderer cache long before the next scrub.
                     // Ordinary sequential reads never start a run.
-                    if n < index && retain_preroll && saving.is_none() {
-                        saving = Some(self.preroll.begin(self.layout));
-                    }
-                    if n >= 0 && saving == Some(true) {
-                        self.preroll.save(n, &sample, self.layout)?;
+                    if retain_preroll
+                        && n >= 0
+                        && let Some(cache) = &mut self.preroll
+                    {
+                        if n < index && saving.is_none() {
+                            saving = Some(cache.begin(self.layout));
+                        }
+                        if saving == Some(true)
+                            && let Err(error) = cache.save(n, &sample, self.layout)
+                        {
+                            self.disable_preroll(error);
+                        }
                     }
                     if n >= index {
                         self.next = Some(index + 1);
@@ -790,25 +807,25 @@ impl MediaSource for Source {
         })
     }
 
-    fn preroll_frame(
-        &mut self,
-        request: &FrameRequest,
-        gpu: &MediaGpu,
-    ) -> Result<Option<GpuFrame>, MediaError> {
+    fn preroll_frame(&mut self, request: &FrameRequest, gpu: &MediaGpu) -> Option<GpuFrame> {
         if !self.can_retain_preroll(gpu) {
-            return Ok(None);
+            return None;
         }
-        let Some(texture) = self.preroll.get(request.index, self.layout) else {
-            return Ok(None);
-        };
+        let texture = self.preroll.as_mut()?.get(request.index, self.layout)?;
         // The ring can reuse the slot of the current sample. Leave the reader
         // and its physical cursor alone; re-share that sample if requested.
         self.shared_picture = None;
-        let frame = {
+        let shared = {
             let _upload = timing::Timed::new(Stage::Upload);
-            self.share_texture(gpu, &texture, 0)?
+            self.share_texture(gpu, &texture, 0)
         };
-        self.convert_picture(&frame, request, gpu).map(Some)
+        match shared.and_then(|frame| self.convert_picture(&frame, request, gpu)) {
+            Ok(frame) => Some(frame),
+            Err(error) => {
+                self.disable_preroll(error);
+                None
+            }
+        }
     }
 
     /// Converts the decoder's NV12 / P010 frame on the GPU: straight from
@@ -819,7 +836,7 @@ impl MediaSource for Source {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        if let Some(frame) = self.preroll_frame(request, gpu)? {
+        if let Some(frame) = self.preroll_frame(request, gpu) {
             return Ok(frame);
         }
         let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
@@ -834,7 +851,7 @@ impl MediaSource for Source {
                         "decoded frames cannot be shared with the renderer ({error}); reading them back"
                     );
                     self.share_failed = true;
-                    self.preroll = preroll::Pictures::default();
+                    self.preroll = None;
                     self.shared_picture = None;
                     self.shared = None;
                 }
