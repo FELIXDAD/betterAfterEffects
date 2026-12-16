@@ -31,6 +31,7 @@
 
 #![warn(missing_docs)]
 
+mod ae_static;
 mod blur;
 pub mod catalog;
 mod categories;
@@ -155,6 +156,14 @@ impl Builtin {
                 Arc::new(Forward(fx))
             }
         }
+    }
+
+    /// The definition the app registers: [`Self::def`] with the parameters
+    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE).
+    pub fn registered_def(&self) -> EffectDef {
+        let mut def = self.def().clone();
+        ae_static::apply(&mut def);
+        def
     }
 
     /// The parameter definition.
@@ -371,7 +380,7 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
 /// number of effects.
 pub fn register(defs: &mut EffectRegistry, library: &mut EffectLibrary) -> usize {
     for b in builtins() {
-        defs.register(b.def().clone());
+        defs.register(b.registered_def());
         library.register(b.effect());
     }
     library.set_frame_interpolator(effects::temporal::interpolator());
