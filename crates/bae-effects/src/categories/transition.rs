@@ -32,7 +32,6 @@ pub(crate) fn register(registry: &mut Registry) {
                 ]
             ),
             embedded!("block-dissolve", ["shaders/block_dissolve.wgsl"]),
-            embedded!("radial-wipe", ["shaders/radial_wipe.wgsl"]),
         ],
     )
 }

@@ -352,13 +352,26 @@ fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
     store(p,vec4<f32>(select(straight(b),straight(original),original.a>0.0)*alpha,alpha));
 }
 
-// Linear Wipe (arg[0].x = 0) and Venetian Blinds (1): the hard matte, with
-// antialiased edges. AE 26.2 feathers it with a three-pass box blur.
-// arg[0] = (kind, completion, angle in radians, blind width), arg[1] = the
-// layer's rect.
+// Linear Wipe (arg[0].x = 0), Venetian Blinds (1) and Radial Wipe (2): the
+// hard matte, with antialiased edges. AE 26.2 feathers it with a three-pass
+// box blur. arg[0] = (kind, completion, angle in radians, blind width),
+// arg[1] = the layer's rect, arg[3] = Radial Wipe's (centre, start angle in
+// radians, wipe: 1 clockwise, 2 counterclockwise, 3 both).
 fn wipe_coverage(p: vec2<f32>) -> f32 {
     let t = f.arg[0].y;
     if t >= 1.0 { return 0.0; }
+    if f.arg[0].x == 2.0 {
+        let q = p - f.arg[3].xy;
+        let tau = 6.28318530718;
+        var turns = fract((atan2(q.x, -q.y) - f.arg[3].z) / tau);
+        if f.arg[3].w == 2.0 { turns = fract(-turns); }
+        if f.arg[3].w == 3.0 { turns = fract(turns + 0.5 * t); }
+        // Signed distance to the nearer bounding ray, including the start seam.
+        let inside = turns < t;
+        let a = select(min(turns - t, 1.0 - turns), min(turns, t - turns), inside);
+        let d = length(q) * sin(min(a * tau, tau * 0.25));
+        return saturate(0.5 + select(d, -d, inside));
+    }
     let angle = f.arg[0].z;
     let size = f.arg[1].zw - f.arg[1].xy;
     let center = 0.5 * (f.arg[1].xy + f.arg[1].zw);
