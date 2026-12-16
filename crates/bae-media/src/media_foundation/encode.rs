@@ -72,7 +72,7 @@ pub fn encoder_available(codec: VideoCodec) -> bool {
         .is_some_and(|cache| *cache.get_or_init(|| has_encoder(codec).unwrap_or(false)))
 }
 
-/// MP4 encoder using the Media Foundation Sink Writer.
+/// H.264 and HEVC via the Media Foundation Sink Writer, with optional QuickTime muxing.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MfWriterFormat;
 
@@ -83,10 +83,19 @@ impl EncoderFormat for MfWriterFormat {
     fn supports(&self, settings: &EncodeSettings) -> bool {
         encoder_available(settings.codec)
             && settings.path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("m4v")
+                ext.eq_ignore_ascii_case("mp4")
+                    || ext.eq_ignore_ascii_case("m4v")
+                    || ext.eq_ignore_ascii_case("mov")
             })
     }
     fn create(&self, settings: &EncodeSettings) -> Result<Box<dyn Encoder>, MediaError> {
+        if settings
+            .path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mov"))
+        {
+            return crate::quicktime::encode(settings, self);
+        }
         Ok(Box::new(Writer::new(settings, VideoInput::Bgra)?))
     }
 }
@@ -124,7 +133,7 @@ impl Writer {
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
         if settings.bit_depth != 8 || settings.has_alpha() {
             return Err(MediaError::Unsupported(
-                "Media Foundation MP4 output requires opaque 8-bit video".into(),
+                "Media Foundation output requires opaque 8-bit video".into(),
             ));
         }
         let platform = Platform::new()?;
@@ -260,7 +269,7 @@ impl Encoder for Writer {
             || frame.data.len() != frame.expected_len()
         {
             return Err(MediaError::Unsupported(
-                "invalid MP4 input frame dimensions or length".into(),
+                "invalid video input frame dimensions or length".into(),
             ));
         }
         let frame = convert_frame_cow(frame, PixelFormat::Bgra8, AlphaMode::Opaque);

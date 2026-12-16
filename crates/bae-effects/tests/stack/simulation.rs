@@ -50,6 +50,9 @@ fn stopped_emitter_keeps_birth_position_and_lifespan_on_seek() {
     let Some(renderer) = fx.renderer.as_mut() else {
         return;
     };
+    // A layered cache of its own: the GPU's shared one is filled and counted
+    // by the tests running beside this one.
+    renderer.set_layer_cache(Some(bae_render::LayerCache::private(64 << 20)));
     let mut render = |t, roi| {
         let rc = fx
             .eval

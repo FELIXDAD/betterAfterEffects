@@ -44,7 +44,9 @@
 
 ## 进度
 
-- 2026-12-15，Windows 上 HEVC Main 和 Main 10 都覆盖开放 GOP 第 18、19 帧及片尾测试。跳转按显示顺序选择关键帧，软件解码提前读取参考画面。H.264、HEVC 8 位和 10 位的两组样片在软硬解下倒序取帧共 468 次，帧号全部正确。命令行可导出带 PCM 的 QuickTime Animation，30 帧 RGBA 与同工程 PNG 序列完全相同。Windows ProRes 和 DPX 仍不可用。
+- 2026-12-16，Windows 渲染队列和命令行支持 H.264、HEVC 的 QuickTime 输出。Media Foundation 编码，跨平台 MOV 封装器沿用 Animation 的轨道结构，支持 PCM、AAC 和无声视频。AE 26 与 Windows MediaPlayer 均能读回两种编码的四组文件。30 帧 MOV 和同编码 MP4 逐像素相同，默认 PCM 与 WAV 逐样本相同。Animation 的轨道头与样本描述均为 320×180，AE 读到透明通道，系统播放器对独立来源的 Animation 同样报 0×0。Windows ProRes 编码待解码器表与接口确定后启动。
+
+- 2026-12-15，Windows 上 HEVC Main 和 Main 10 都覆盖开放 GOP 第 18、19 帧及片尾测试。跳转按显示顺序选择关键帧，软件解码提前读取参考画面。H.264、HEVC 8 位和 10 位的两组样片在软硬解下倒序取帧共 468 次，帧号全部正确。命令行可导出带 PCM 的 QuickTime Animation，30 帧 RGBA 与同工程 PNG 序列完全相同。
 
 - Windows 普通导入、素材库和解码器预热遇到系统不支持 D3D11 视频设备时使用现有的 Media Foundation 软件解码路径。支持 D3D11 的机器仍使用硬件解码和共享帧。
 

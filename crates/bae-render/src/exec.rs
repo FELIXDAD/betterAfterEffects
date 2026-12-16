@@ -328,9 +328,7 @@ pub(crate) fn execute(
     // submitted (at most what the cache can hold).
     let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
     let mut fresh_bytes = 0;
-    let fresh_capacity = layers
-        .as_ref()
-        .map_or(0, |_| crate::layer_cache::capacity());
+    let fresh_capacity = layers.as_ref().map_or(0, |l| l.cache.capacity());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
