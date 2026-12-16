@@ -914,6 +914,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
     });
     Some(crate::effect::LayerFacts {
         name: string(&view, "name", t).unwrap_or_else(|| layer.name().to_owned()),
+        kind: kind.clone(),
         parent: prim_ref("parent"),
         label: int(&view, "label", t).unwrap_or(0),
         audio: on("audio_enabled", true),
