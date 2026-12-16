@@ -8,6 +8,7 @@
 
 pub(crate) mod browser;
 pub(crate) mod controls;
+mod curves_ui;
 mod eq_response;
 mod exr;
 mod levels_ui;
