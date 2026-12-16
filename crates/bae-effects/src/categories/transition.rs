@@ -9,6 +9,10 @@ pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     registry.native(prewarm, [card_wipe(), cc_image_wipe()]);
     registry.native(
+        crate::effects::spatial::prewarm,
+        crate::effects::spatial::definitions::transition(),
+    );
+    registry.native(
         crate::effects::compound::prewarm,
         [crate::effects::compound::gradient()],
     );
@@ -28,9 +32,7 @@ pub(crate) fn register(registry: &mut Registry) {
                 ]
             ),
             embedded!("block-dissolve", ["shaders/block_dissolve.wgsl"]),
-            embedded!("linear-wipe", ["shaders/linear_wipe.wgsl"]),
             embedded!("radial-wipe", ["shaders/radial_wipe.wgsl"]),
-            embedded!("venetian-blinds", ["shaders/venetian_blinds.wgsl"]),
         ],
     )
 }

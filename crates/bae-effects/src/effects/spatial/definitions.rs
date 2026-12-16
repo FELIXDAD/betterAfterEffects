@@ -312,6 +312,33 @@ pub(crate) fn stylize() -> [Builtin; 2] {
     .map(make)
 }
 
+pub(crate) fn transition() -> [Builtin; 2] {
+    let number = |b: DefBuilder, id, en, zh, value, range| {
+        b.slider(id, en, zh, value, range, range, 2, "none")
+    };
+    let completion = |b| number(b, 1, "Transition Completion", "过渡完成", 0., [0., 100.]);
+    let linear = completion(DefBuilder::new(
+        "ADBE Linear Wipe",
+        "Linear Wipe",
+        "Transition",
+    ))
+    .angle(2, "Wipe Angle", "擦除角度", 90.);
+    let linear = number(linear, 3, "Feather", "羽化", 0., [0., 32000.]);
+    let blinds = completion(DefBuilder::new(
+        "ADBE Venetian Blinds",
+        "Venetian Blinds",
+        "Transition",
+    ))
+    .angle(2, "Direction", "方向", 0.);
+    let blinds = number(blinds, 3, "Width", "宽度", 20., [1., 32000.]);
+    let blinds = number(blinds, 4, "Feather", "羽化", 0., [0., 32000.]);
+    [
+        (Kind::LinearWipe, linear, "linear-wipe", "线性擦除"),
+        (Kind::VenetianBlinds, blinds, "venetian-blinds", "百叶窗"),
+    ]
+    .map(make)
+}
+
 pub(crate) fn perspective() -> Builtin {
     make((Kind::Shadow, shadow(), "drop-shadow", "投影"))
 }

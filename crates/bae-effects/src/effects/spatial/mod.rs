@@ -24,6 +24,8 @@ enum Kind {
     Unsharp,
     Glow,
     Shadow,
+    LinearWipe,
+    VenetianBlinds,
 }
 
 #[derive(Debug)]
@@ -39,6 +41,13 @@ fn translated(r: IRect, d: [f64; 2]) -> IRect {
         r.x1 + d[0].ceil() as i32,
         r.y1 + d[1].ceil() as i32,
     )
+}
+
+/// Linear Wipe's and Venetian Blinds' Feather, measured in AE 26.2: three box
+/// passes of radius 0.37 × Feather over the hard matte (Feather 1 to 50),
+/// its edges repeated at the layer's bounds.
+fn wipe_radius(p: Params<'_>, feather: u32) -> f64 {
+    0.37 * p.f(feather).clamp(0., 32000.) * p.p.scale
 }
 
 /// Drop Shadow's Softness, measured in AE 26.2.1: three box passes of radius
@@ -154,6 +163,8 @@ impl Effect for Spatial {
                     IRect::new(roi.x0 - x, roi.y0 - y, roi.x1 + x, roi.y1 + y)
                 }
             }
+            // The matte is computed, not read: only the layer under the ROI.
+            Kind::LinearWipe | Kind::VenetianBlinds => roi,
             Kind::Shadow => {
                 let sample = translated(roi, offset(p).map(|v| -v));
                 let r = shadow_radius(p);
@@ -202,7 +213,11 @@ impl Spatial {
     ) -> Result<GpuImage, RenderError> {
         let p = Params::new(&self.def, params);
         let out = roi.intersect(&self.output_bounds(params, input.rect));
-        if out.is_empty() || (matches!(self.kind, Kind::Unsharp | Kind::Radial) && p.f(1) == 0.) {
+        let identity = matches!(
+            self.kind,
+            Kind::Unsharp | Kind::Radial | Kind::LinearWipe | Kind::VenetianBlinds
+        ) && p.f(1) == 0.;
+        if out.is_empty() || identity {
             return Ok(input.clone());
         }
         let input = common::premultiplied(target, input)?;
@@ -294,6 +309,71 @@ impl Spatial {
                     &soft,
                     out,
                     &[[p.f(1) as f32 / 100., p.f(3) as f32, p.b(4) as u8 as f32, 0.]],
+                    float,
+                )
+            }
+            Kind::LinearWipe | Kind::VenetianBlinds => {
+                let blinds = self.kind == Kind::VenetianBlinds;
+                let layer = if params.layer_bounds.is_empty() {
+                    input.rect
+                } else {
+                    let s = params.scale;
+                    let b = params.layer_bounds;
+                    IRect::new(
+                        (f64::from(b.x0) * s).floor() as i32,
+                        (f64::from(b.y0) * s).floor() as i32,
+                        (f64::from(b.x1) * s).ceil() as i32,
+                        (f64::from(b.y1) * s).ceil() as i32,
+                    )
+                };
+                let width = if blinds {
+                    p.f(3).max(1.) * p.p.scale
+                } else {
+                    0.
+                };
+                let r = wipe_radius(p, if blinds { 4 } else { 3 });
+                let args = |hard: bool| {
+                    [
+                        [
+                            f32::from(u8::from(blinds)),
+                            (p.f(1).clamp(0., 100.) * 0.01) as f32,
+                            p.f(2).to_radians() as f32,
+                            width as f32,
+                        ],
+                        [layer.x0, layer.y0, layer.x1, layer.y1].map(|v| v as f32),
+                        [f32::from(u8::from(hard)), 0., 0., 0.],
+                    ]
+                };
+                if r <= 0. {
+                    return dispatch(
+                        target,
+                        "wipe_apply",
+                        &input,
+                        &input,
+                        out,
+                        &args(true),
+                        float,
+                    );
+                }
+                let plan = blur::plan_box(layer, [r; 2], 3, Edge::Repeat, out);
+                let matte_rect = plan.read.intersect(&layer);
+                let matte = dispatch(
+                    target,
+                    "wipe_matte",
+                    &input,
+                    &input,
+                    matte_rect,
+                    &args(false),
+                    float,
+                )?;
+                let soft = plan.encode(target, &matte)?;
+                dispatch(
+                    target,
+                    "wipe_apply",
+                    &input,
+                    &soft,
+                    out,
+                    &args(false),
                     float,
                 )
             }
