@@ -81,7 +81,9 @@ pub enum ParamKind {
     GroupEnd,
     /// Curves as a flat list of (channel, x, y) control points.
     CurvePoints,
-    /// Opaque plugin-defined data (value: bytes).
+    /// Opaque plugin-defined data (value: bytes), or numeric data kept as a
+    /// list of numbers so that it animates element by element (AE's Levels
+    /// and Hue/Saturation interpolate their data that way).
     ArbitraryData,
     /// Editable Unicode text.
     Text,
@@ -314,7 +316,8 @@ impl EffectRegistry {
             return Err(format!("parameter {id} ({}) has no value", p.name));
         };
         let got = value.value_type();
-        if got != want && !(want == ValueType::Float && got == ValueType::Int) {
+        let numeric_data = want == ValueType::Bytes && got == ValueType::FloatList;
+        if got != want && !(want == ValueType::Float && got == ValueType::Int) && !numeric_data {
             return Err(format!(
                 "parameter {id} ({}) expects {want:?}, got {got:?}",
                 p.name
@@ -382,5 +385,28 @@ mod tests {
         let json = serde_json::to_value(reg.get(m).unwrap()).unwrap();
         assert_eq!(json["params"][1]["kind"], "popup");
         assert_eq!(reg.unregister_plugin("none"), 0);
+    }
+
+    /// Arbitrary data holds bytes, or numbers that animate element-wise.
+    #[test]
+    fn arbitrary_data_may_hold_numbers() {
+        let def: EffectDef = serde_json::from_value(serde_json::json!({
+            "match_name": "ADBE Easy Levels2",
+            "name": "Levels",
+            "category": "Color Correction",
+            "params": [{"id": 2, "name": "Histogram", "kind": "arbitrary_data"}]
+        }))
+        .unwrap();
+        let mut reg = EffectRegistry::new();
+        reg.register(def);
+        let m = "ADBE Easy Levels2";
+        reg.check_param(m, "param:0002", &Value::Bytes(vec![0; 8]))
+            .unwrap();
+        reg.check_param(m, "param:0002", &Value::FloatList(vec![0.0; 25]))
+            .unwrap();
+        assert!(
+            reg.check_param(m, "param:0002", &Value::Float(1.0))
+                .is_err()
+        );
     }
 }

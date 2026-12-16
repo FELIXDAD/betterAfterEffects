@@ -112,11 +112,18 @@ impl Fx {
         self.pixel_at(comp, x, y, Time::ZERO)
     }
 
-    /// Straight RGBA8 of pixel (x, y) at `time`; `None` without a GPU.
+    /// Straight RGBA8 of pixel (x, y) at `time`; `None` without a GPU. Effects
+    /// that read their keyframes get them, as in the app's viewer.
     fn pixel_at(&mut self, comp: &PrimPath, x: u32, y: u32, time: Time) -> Option<[u8; 4]> {
         let renderer = self.renderer.as_mut()?;
         let rc = self.eval.evaluate(&self.stage, comp, time).unwrap();
-        let frame = renderer.render_frame(&rc, &RenderRequest::full()).unwrap();
+        let mut frames = bae_render::eval::EvaluatorFrames {
+            stage: &self.stage,
+            evaluator: &mut self.eval,
+        };
+        let frame = renderer
+            .render_frame_with(&rc, &RenderRequest::full(), Some(&mut frames))
+            .unwrap();
         let data = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
         let px = data.pixel(x, y);
         Some([px[0], px[1], px[2], px[3]])
@@ -255,6 +262,50 @@ fn assert_reference_points(rows: &[(&str, u32, [f64; 2])]) {
         fx.run("effect.reset", json!({"effects":[effect]}));
         assert_eq!(point(&fx), expected);
     }
+}
+
+/// AE 26.2 keys Levels' Histogram data; while it is keyed it gives every
+/// channel's settings, the shown one too: RGB's Output Black keyed 0 → 0.6
+/// over a second is 0.3 at half a second, whatever the control shows (0.2,
+/// which gives it while the data is not keyed).
+#[test]
+fn keyed_levels_data_drives_the_render() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let layer = fx.solid(&comp, [0.2, 0.3, 0.1], [64, 32]);
+    let levels = fx.apply(&layer, LEVELS);
+    fx.param(&levels, 6, json!({"type": "float", "value": 0.2}));
+    let l = |black: f64, x: f64| black + (1.0 - black) * x;
+    let Some(px) = fx.pixel(&comp, 10, 10) else {
+        return;
+    };
+    close(
+        px,
+        [l(0.2, 0.2), l(0.2, 0.3), l(0.2, 0.1), 1.0],
+        2,
+        "the control",
+    );
+    let from = [0.0, 1.0, 1.0, 0.0, 1.0].repeat(5);
+    let mut to = from.clone();
+    to[3] = 0.6;
+    fx.run(
+        "attr.set_animated",
+        json!({"path": levels, "attr": "param:0002", "animated": true, "time": 0}),
+    );
+    for (time, value) in [(0, from), (Time::FLICKS_PER_SECOND, to)] {
+        fx.run(
+            "attr.set_at",
+            json!({"path": levels, "attr": "param:0002", "time": time, "value": bae_model::Value::FloatList(value)}),
+        );
+    }
+    let half = Time::from_flicks(Time::FLICKS_PER_SECOND / 2);
+    let px = fx.pixel_at(&comp, 10, 10, half).unwrap();
+    close(
+        px,
+        [l(0.3, 0.2), l(0.3, 0.3), l(0.3, 0.1), 1.0],
+        2,
+        "the keyed data",
+    );
 }
 
 #[test]

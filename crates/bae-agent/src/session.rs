@@ -274,6 +274,15 @@ impl AgentSession {
                             },
                         }
                     })?;
+                crate::attrs::check(tx.stage(), &cmd.info().id, &params).map_err(|message| {
+                    TxError {
+                        step: i,
+                        error: CommandError::InvalidParams {
+                            command: cmd.info().id.clone(),
+                            message,
+                        },
+                    }
+                })?;
                 let out = cmd
                     .run_json(tx, params)
                     .map_err(|error| TxError { step: i, error })?;
@@ -437,7 +446,7 @@ mod tests {
                 None,
                 &[step(
                     "attr.set",
-                    json!({ "path": "/comp/title", "attr": "opacity", "value": {"type": "float", "value": 50.0} }),
+                    json!({ "path": "/comp/title", "attr": "transform:opacity", "value": {"type": "float", "value": 50.0} }),
                 )],
             )
             .unwrap();
@@ -446,7 +455,7 @@ mod tests {
         let stage = &ws.project.stage;
         assert_eq!(stage.layer_stack()[0], own);
         let title = stage.prim(&PrimPath::new("/comp/title").unwrap()).unwrap();
-        assert_eq!(title.attr_source("opacity"), Some(&own));
+        assert_eq!(title.attr_source("transform:opacity"), Some(&own));
         // The stage's own edit target is restored for other users.
         assert_eq!(stage.edit_target(), &SublayerId::root());
         // Undo is per agent.
@@ -456,7 +465,7 @@ mod tests {
             .stage
             .prim(&PrimPath::new("/comp/title").unwrap())
             .unwrap();
-        assert!(title.attr("opacity").is_none());
+        assert!(title.attr("transform:opacity").is_none());
     }
 
     #[test]
