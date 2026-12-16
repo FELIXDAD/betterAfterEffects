@@ -615,6 +615,47 @@ mod tests {
     /// States are the same while nothing changes (whatever the frame), and
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
+    /// A parameter checked out at another time: a static one as it is now,
+    /// an animated one where its keyframes tell it; an interpolated value
+    /// and a layer parameter's pixels are reported.
+    #[test]
+    fn parameters_checked_out_at_other_times() {
+        with_frame(1, 1, 2, |effect| {
+            {
+                // SAFETY: the running call; no other reference to it lives.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                let values = frame.values.clone();
+                for (d, v) in frame.defs[1..].iter_mut().zip(&values) {
+                    set_value(d, v);
+                }
+            }
+            let at = |index: i32, time: i32| {
+                let mut out = def(ae::PF_Param_FLOAT_SLIDER as _);
+                // SAFETY: the running call's effect; the out value is a local.
+                let err =
+                    unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
+                (err, out)
+            };
+            let bad = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            let (err, popup) = at(3, 3);
+            assert_eq!(err, 0);
+            // SAFETY: a popup's member.
+            assert_eq!(unsafe { popup.u.pd.value }, 2);
+            let (err, slider) = at(1, 12);
+            assert_eq!(err, 0);
+            // SAFETY: a float slider's member.
+            assert_eq!(unsafe { slider.u.fs_d.value }, 1.0);
+            assert_eq!(at(2, 3).0, bad);
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                frame.animation.params[0].keys[0].hold = false;
+            }
+            assert_eq!(at(1, 12).0, bad);
+            assert_eq!(at(1, 30).0, 0);
+        })
+    }
+
     /// A colour BAE gives reads back at full precision (above white too),
     /// through copies of its definition; once the plug-in changes the 8-bit
     /// value, that value.

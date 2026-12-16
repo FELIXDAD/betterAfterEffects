@@ -20,7 +20,7 @@ use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerRender,
-    LayerTime, MaskPath, PreRendered, Rect,
+    LayerTime, MaskPath, ParamKey, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -711,6 +711,27 @@ impl FrameCall {
         i64::from(time) * i64::from(at.scale) == i64::from(at.time) * i64::from(scale)
     }
 
+    /// Parameter `index`'s definition at layer seconds `t`, where what BAE
+    /// sent tells it: a parameter that is not animated, a keyframe's time
+    /// (within `eps`), a hold keyframe's span. A layer parameter's holds
+    /// its layer as it is now.
+    pub(crate) fn def_at(&self, index: usize, t: f64, eps: f64) -> Option<ae::PF_ParamDef> {
+        let def = self.defs.get(index)?;
+        let keys = index
+            .checked_sub(1)
+            .and_then(|p| self.animation.params.iter().find(|k| k.param as usize == p));
+        match keys {
+            None => Some(*def),
+            Some(k) if k.expression.is_some() => None,
+            Some(k) => {
+                let key = known_key(&k.keys, t, eps)?;
+                let mut copy = *def;
+                set_value(&mut copy, &key.value);
+                Some(copy)
+            }
+        }
+    }
+
     /// Whether layer parameter `index` is the effect's own layer.
     fn own_layer(&self, index: usize) -> bool {
         if index == 0 {
@@ -863,7 +884,25 @@ unsafe extern "C" fn register_ui(
     }
 }
 
-unsafe extern "C" fn checkout_param(
+/// The keyframe whose value parameter keys `keys` hold at layer seconds
+/// `t`, when that is known without interpolating: before the first, after
+/// the last, at a keyframe, or after a hold keyframe.
+fn known_key(keys: &[ParamKey], t: f64, eps: f64) -> Option<&ParamKey> {
+    let (first, last) = (keys.first()?, keys.last()?);
+    if t <= first.time + eps {
+        return Some(first);
+    }
+    if t >= last.time - eps {
+        return Some(last);
+    }
+    if let Some(k) = keys.iter().find(|k| (k.time - t).abs() <= eps) {
+        return Some(k);
+    }
+    let before = &keys[keys.partition_point(|k| k.time <= t) - 1];
+    before.hold.then_some(before)
+}
+
+pub(crate) unsafe extern "C" fn checkout_param(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     what_time: ae::A_long,
@@ -876,13 +915,27 @@ unsafe extern "C" fn checkout_param(
     let Some(frame) = call.frame.as_ref() else {
         return unsupported(call, "parameters outside a render");
     };
-    if !frame.is_now(what_time, time_scale) {
-        return unsupported(call, "parameter values at another time");
-    }
+    let index = index as usize;
+    let def = if frame.is_now(what_time, time_scale) {
+        frame.defs.get(index).copied()
+    } else {
+        let Some(&now) = frame.defs.get(index) else {
+            return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        };
+        // A layer parameter's definition holds its pixels now.
+        if now.param_type == ae::PF_Param_LAYER {
+            return unsupported(call, "a layer parameter at another time");
+        }
+        let scale = f64::from(time_scale.max(1));
+        match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
+            Some(def) => Some(def),
+            None => return unsupported(call, "animated parameter values at another time"),
+        }
+    };
     // SAFETY: `param` is the plug-in's out definition.
-    match (frame.defs.get(index as usize), unsafe { param.as_mut() }) {
+    match (def, unsafe { param.as_mut() }) {
         (Some(def), Some(out)) => {
-            *out = *def;
+            *out = def;
             ae::PF_Err_NONE as ae::PF_Err
         }
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
