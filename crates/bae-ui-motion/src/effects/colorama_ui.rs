@@ -267,7 +267,7 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
         .filter(|(_, d)| *d <= 9.0)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(k, _)| k);
-    if response.double_clicked()
+    if bae_ui::clicks::double_clicked(&response)
         && let Some(k) = on_triangle
     {
         ui.data_mut(|d| d.insert_temp(picking_id, Picking::Recolor(k)));
