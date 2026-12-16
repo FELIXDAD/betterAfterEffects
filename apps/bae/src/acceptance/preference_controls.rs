@@ -105,8 +105,9 @@ fn transmit_stays_disabled_even_with_a_saved_enabled_value() {
         serde_json::json!({"page": "export"}),
     ));
     settle(&mut h);
+    // Works since the render queue previews its output (#968).
     assert!(
-        h.get_by_label("Preview Output During Render Queue Output")
+        !h.get_by_label("Preview Output During Render Queue Output")
             .accesskit_node()
             .is_disabled()
     );

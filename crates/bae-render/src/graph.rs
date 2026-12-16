@@ -1074,6 +1074,37 @@ pub(crate) fn plane_depth(
     }
 }
 
+/// `masks` moved to composition pixels by `transform`, for a layer drawn at
+/// its transform ([`LayerSource::placed`]); `None` when they cannot be:
+/// feathered (a feather turned with the layer has no form here), varying in
+/// width or sampled for motion blur, or expanded under a scale that is not
+/// the same in every direction.
+fn placed_masks(masks: &[RenderMask], transform: &DAffine2) -> Option<Vec<RenderMask>> {
+    let m = transform.matrix2;
+    let (sx, sy) = (m.x_axis.length(), m.y_axis.length());
+    let uniform =
+        (sx - sy).abs() <= 1e-9 * sx.max(sy) && m.x_axis.dot(m.y_axis).abs() <= 1e-9 * sx * sy;
+    masks
+        .iter()
+        .map(|mask| {
+            let sharp = mask.feather == [0.0, 0.0]
+                && mask.shape.feather.is_empty()
+                && mask.motion.is_empty()
+                && (mask.expansion == 0.0 || uniform);
+            sharp.then(|| {
+                let point = |p: &[f64; 2]| transform.transform_point2(DVec2::from(*p)).to_array();
+                let vector = |v: &[f64; 2]| transform.transform_vector2(DVec2::from(*v)).to_array();
+                let mut placed = mask.clone();
+                placed.shape.vertices = mask.shape.vertices.iter().map(point).collect();
+                placed.shape.in_tangents = mask.shape.in_tangents.iter().map(vector).collect();
+                placed.shape.out_tangents = mask.shape.out_tangents.iter().map(vector).collect();
+                placed.expansion = (f64::from(mask.expansion) * sx) as f32;
+                placed
+            })
+        })
+        .collect()
+}
+
 /// Converts a rectangle in space pixels to texel units at `pixel_scale`.
 pub fn units(rect: &Rect, pixel_scale: f64) -> IRect {
     Rect::new(
@@ -2364,8 +2395,11 @@ impl Builder<'_, '_> {
             && effects
                 .iter()
                 .all(|(fx, _)| fx.filters_transformed_vectors());
+        // Its masks go with it: AE draws a shape layer's mask edges at the
+        // layer's transform too.
+        let placed_masks = placed_masks(&layer.masks, &layer.transform);
         let placed_source = if vector_effects
-            && layer.masks.is_empty()
+            && placed_masks.is_some()
             && layer.quality == bae_anim::LayerQuality::Best
             && let Content::Source(source, _) = &content
         {
@@ -2598,10 +2632,23 @@ impl Builder<'_, '_> {
             Placement::Affine(t) => source_density(t, scale, roi_px),
             Placement::General { .. } => clamp_density(magnification / scale, scale, roi_px),
         };
-        let mask = masks
+        let placed_stack = placed_source
             .as_ref()
-            .filter(|_| vector_transform.is_none())
-            .map(|stack| self.mask(layer, stack, roi, scale, has_effects, content_rect, density));
+            .and(placed_masks.as_deref())
+            .and_then(MaskStack::new);
+        let mask = if placed_source.is_some() {
+            // In composition pixels, like the placed raster.
+            placed_stack.as_ref().map(|stack| {
+                self.mask(layer, stack, roi, scale, has_effects, content_rect, density)
+            })
+        } else {
+            masks
+                .as_ref()
+                .filter(|_| vector_transform.is_none())
+                .map(|stack| {
+                    self.mask(layer, stack, roi, scale, has_effects, content_rect, density)
+                })
+        };
 
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
