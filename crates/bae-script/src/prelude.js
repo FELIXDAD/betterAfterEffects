@@ -492,6 +492,19 @@
   // ---- properties -----------------------------------------------------------
 
   // A property: `attr` on the prim at `path`.
+  // AE's PropertyBase.propertyGroup(countUp): the group that many levels up
+  // (1: the parent; a top-level group's is its layer), and propertyDepth:
+  // the levels between a property and its layer.
+  function propertyGroup(countUp) {
+    var p = this;
+    for (var n = countUp === undefined ? 1 : countUp; n > 0 && p; n--) p = p._parent || null;
+    return p || null;
+  }
+  function propertyDepth(p) {
+    var depth = 0;
+    for (; p && p._parent; p = p._parent) depth++;
+    return depth;
+  }
   function Property(path, attr, name, matchName, parent) {
     hide(this, "_p", path);
     hide(this, "_a", attr);
@@ -505,6 +518,8 @@
     get name() { return this._n; },
     get matchName() { return this._m; },
     get parentProperty() { return this._parent; },
+    propertyGroup: propertyGroup,
+    get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
     get isModified() { return true; },
@@ -589,6 +604,17 @@
     if (!k) throw new RangeError("invalid keyframe index");
     return k;
   }
+  // A linear segment's speed per ease dimension (one, along the path, for
+  // spatial values).
+  function segmentSpeeds(a, b, dims) {
+    var dt = b.time - a.time, va = [].concat(a.value), vb = [].concat(b.value);
+    if (dims === 1 && va.length > 1) {
+      var sum = 0;
+      for (var d = 0; d < va.length; d++) sum += (vb[d] - va[d]) * (vb[d] - va[d]);
+      return [Math.sqrt(sum) / dt];
+    }
+    return va.slice(0, dims).map(function (v, d) { return (vb[d] - v) / dt; });
+  }
   function editKey(p, i, fields) {
     H("editKey", { path: p._p, attr: p._a, index: i, fields: fields });
   }
@@ -597,10 +623,18 @@
     Property.prototype["key" + side + "InterpolationType"] = function (i) {
       return KeyframeInterpolationType[keyData(this, i)["interp_" + field].toUpperCase()];
     };
+    // A key with no ease of its own reads as AE's: 16.67% influence and, on
+    // a linear side, the speed of that segment (0 next to a hold, at the ends).
     Property.prototype["key" + side + "TemporalEase"] = function (i) {
       var k = keyData(this, i), e = k["ease_" + field];
       if (e.length) return e.map(function (v) { return new KeyframeEase(v.speed, v.influence); });
-      return Array.from({length: k.dimensions}, function () { return new KeyframeEase(0, 100 / 3); });
+      var keys = keyTimes(this);
+      var a = side === "In" ? keys[i - 2] : k, b = side === "In" ? k : keys[i];
+      var speeds = a && b && a.interp_out === "linear" && b.interp_in === "linear"
+        ? segmentSpeeds(a, b, k.dimensions) : [];
+      return Array.from({length: k.dimensions}, function (_, d) {
+        return new KeyframeEase(speeds[d] || 0, 100 / 6);
+      });
     };
   });
   // AE's keyframe options: keyTemporalContinuous(i) / setTemporalContinuousAtKey(i, on) …
@@ -741,6 +775,8 @@
     get name() { return this._n; },
     get matchName() { return this._m; },
     get parentProperty() { return this._parent; },
+    propertyGroup: propertyGroup,
+    get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.INDEXED_GROUP; },
     // Shape items, masks, effects, text animators and selectors (AE selects

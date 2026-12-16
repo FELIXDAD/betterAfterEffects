@@ -996,14 +996,18 @@ impl RunState<'_, '_, '_> {
             .and_then(Json::as_str)
             .ok_or("layer.create returned no path")?
             .to_owned();
+        let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
         if let Some(d) = seconds(args, "duration").filter(|d| *d > 0.0) {
-            let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
             let start = query::layer_timing(self.stage(), &lp).in_point;
             self.invoke(
                 "layer.trim",
                 json!({ "layers": [&lp], "out_point": Time(start.0 + flicks(d).0) }),
             )?;
         }
+        // AE selects the layer a script adds, and only it.
+        self.selected = vec![lp];
+        self.selection_changed = true;
+        self.generation += 1;
         Ok(json!(layer))
     }
 
