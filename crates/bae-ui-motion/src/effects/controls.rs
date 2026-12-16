@@ -146,8 +146,35 @@ fn greyed_by(
         "ADBE HUE SATURATION" if matches!(param.id, 2 | 4..=6 | 8..=10) => {
             on(read(7)) == matches!(param.id, 2 | 4..=6)
         }
+        // Exposure: Channels Master greys the Red, Green and Blue groups,
+        // Individual Channels the Master group.
+        "ADBE Exposure2" if (2..=21).contains(&param.id) => {
+            let individual = read(1).and_then(|v| v.as_f64()).unwrap_or(1.0) >= 2.0;
+            individual == (param.id <= 6)
+        }
         _ => false,
     }
+}
+
+/// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
+/// default.
+fn shown_value(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    id: u32,
+    now: Time,
+) -> Option<Value> {
+    session
+        .lock()
+        .scrub
+        .as_ref()
+        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .cloned()
+        .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
+        .or_else(|| def.param(id).and_then(|p| p.default.clone()))
 }
 
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
@@ -608,9 +635,18 @@ fn params(
                                 state.twirl_params(effect, def, std::slice::from_ref(param), open);
                             }
                         }
-                        // AE: a group's name follows its twirl.
+                        // AE: a group's name follows its twirl (greyed with
+                        // what switches it off).
                         goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
-                        ui.label(super::param_label(&def.match_name, param));
+                        let greyed = greyed_by(def, param, &mut |id| {
+                            shown_value(session, eval, cx.stage, effect, def, id, now)
+                        });
+                        let name = super::param_label(&def.match_name, param);
+                        if greyed {
+                            ui.colored_label(color::TEXT_DISABLED, name);
+                        } else {
+                            ui.label(name);
+                        }
                     });
                     if !open {
                         hidden_from = Some(depth + 1);
@@ -733,16 +769,7 @@ fn param_row(
             .map_or(0, |c| (c as usize).clamp(1, 7) - 1)
     });
     let greyed = greyed_by(def, param, &mut |id| {
-        session
-            .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(effect, &param_attr(id)))
-            .cloned()
-            .or_else(|| {
-                common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(id), now)
-            })
-            .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        shown_value(session, eval, cx.stage, effect, def, id, now)
     });
     let label = hue_channel
         .and_then(|c| hue_saturation_label(def, param, c))
@@ -1763,6 +1790,23 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2's Exposure greys the groups Channels does not use.
+    #[test]
+    fn exposure_channels_grey_the_unused_groups() {
+        let exposure = bae_effects::get("ADBE Exposure2").unwrap().def().clone();
+        for (channels, greyed) in [(1, 7..=21), (2, 2..=6)] {
+            for p in exposure.params.iter().filter(|p| (2..=21).contains(&p.id)) {
+                let mut read = |id: u32| (id == 1).then_some(Value::Int(channels));
+                assert_eq!(
+                    greyed_by(&exposure, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{channels} {}",
+                    p.id
+                );
+            }
+        }
+    }
 
     /// AE 26.2 greys Hue/Saturation's Colorize rows while Colorize is off,
     /// and Channel Control and the range values while it is on.
