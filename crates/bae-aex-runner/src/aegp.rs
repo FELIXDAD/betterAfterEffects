@@ -576,8 +576,8 @@ static PF_INTERFACE_SUITE: std::sync::LazyLock<ae::AEGP_PFInterfaceSuite1> =
         AEGP_GetEffectLayer: Some(effect_layer),
         AEGP_GetNewEffectForEffect: Some(new_effect_for_effect),
         AEGP_ConvertEffectToCompTime: Some(effect_to_comp_time),
-        AEGP_GetEffectCamera: missing!(PFInterfaceSuite.AEGP_GetEffectCamera),
-        AEGP_GetEffectCameraMatrix: missing!(PFInterfaceSuite.AEGP_GetEffectCameraMatrix),
+        AEGP_GetEffectCamera: Some(camera::effect_camera),
+        AEGP_GetEffectCameraMatrix: Some(camera::effect_camera_matrix),
     });
 
 /// AEGP_GetCompNumLayers: the comp BAE sent (the effect's layer alone
@@ -755,6 +755,7 @@ fn by_name(
 }
 
 mod adv_app;
+mod camera;
 mod collections;
 mod comp;
 mod idle;
@@ -862,6 +863,7 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *script::MEMORY_SUITE1).cast()
         }
         n if n == ae::kAEGPItemSuite => items::suite(version)?,
+        n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()

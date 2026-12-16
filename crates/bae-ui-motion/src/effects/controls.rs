@@ -115,21 +115,68 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 }
 
 /// Whether `param`'s row has a twirl, and then whether it starts open:
-/// sliders and angles show their slider or dial when twirled, Lumetri's
-/// custom areas start open unless collapsed.
+/// sliders and angles show their slider or dial when twirled and start as
+/// their definition says (AE's `COLLAPSE_TWIRLY`; the built-in effects carry
+/// AE 26.2's states), Lumetri's custom areas start open unless collapsed and
+/// the other custom controls start open.
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param)
-        || is_levels_histogram(def, param)
-        || hue_saturation_open(def, param)
-    {
+    } else if is_curves(def, param) || is_levels_histogram(def, param) || is_hue_range(def, param) {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
-        Some(false)
+        Some(!param.flags.collapsed)
     } else {
         None
     }
+}
+
+/// Whether AE greys `param` because another parameter switches it off:
+/// Hue/Saturation's Colorize rows while Colorize is off, and Channel Control
+/// and the Hue, Saturation and Lightness of the ranges while it is on.
+fn greyed_by(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    read: &mut dyn FnMut(u32) -> Option<Value>,
+) -> bool {
+    let on = |v: Option<Value>| match v {
+        Some(Value::Bool(b)) => b,
+        Some(v) => v.as_f64().is_some_and(|x| x != 0.0),
+        None => false,
+    };
+    match def.match_name.as_str() {
+        "ADBE HUE SATURATION" if matches!(param.id, 2 | 4..=6 | 8..=10) => {
+            on(read(7)) == matches!(param.id, 2 | 4..=6)
+        }
+        // Exposure: Channels Master greys the Red, Green and Blue groups,
+        // Individual Channels the Master group.
+        "ADBE Exposure2" if (2..=21).contains(&param.id) => {
+            let individual = read(1).and_then(|v| v.as_f64()).unwrap_or(1.0) >= 2.0;
+            individual == (param.id <= 6)
+        }
+        _ => false,
+    }
+}
+
+/// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
+/// default.
+fn shown_value(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    id: u32,
+    now: Time,
+) -> Option<Value> {
+    session
+        .lock()
+        .scrub
+        .as_ref()
+        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .cloned()
+        .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
+        .or_else(|| def.param(id).and_then(|p| p.default.clone()))
 }
 
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
@@ -151,10 +198,9 @@ fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize)
     })
 }
 
-/// Hue/Saturation's Channel Range bars and its Hue dial and Saturation and
-/// Lightness sliders start twirled open in AE.
-fn hue_saturation_open(def: &EffectDef, param: &EffectParamDef) -> bool {
-    def.match_name == "ADBE HUE SATURATION" && matches!(param.id, 3..=6)
+/// Hue/Saturation's Channel Range bars (a custom control AE starts open).
+fn is_hue_range(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE HUE SATURATION" && param.id == 3
 }
 
 /// The Histogram row of Levels and of Levels (Individual Controls), which
@@ -635,9 +681,18 @@ fn params(
                                 state.twirl_params(effect, def, std::slice::from_ref(param), open);
                             }
                         }
-                        // AE: a group's name follows its twirl.
+                        // AE: a group's name follows its twirl (greyed with
+                        // what switches it off).
                         goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
-                        ui.label(super::param_label(&def.match_name, param));
+                        let greyed = greyed_by(def, param, &mut |id| {
+                            shown_value(session, eval, cx.stage, effect, def, id, now)
+                        });
+                        let name = super::param_label(&def.match_name, param);
+                        if greyed {
+                            ui.colored_label(color::TEXT_DISABLED, name);
+                        } else {
+                            ui.label(name);
+                        }
                     });
                     if !open {
                         hidden_from = Some(depth + 1);
@@ -759,6 +814,9 @@ fn param_row(
             .and_then(|v| v.as_f64())
             .map_or(0, |c| (c as usize).clamp(1, 7) - 1)
     });
+    let greyed = greyed_by(def, param, &mut |id| {
+        shown_value(session, eval, cx.stage, effect, def, id, now)
+    });
     let label = hue_channel
         .and_then(|c| hue_saturation_label(def, param, c))
         .unwrap_or_else(|| super::param_label(&def.match_name, param));
@@ -798,7 +856,7 @@ fn param_row(
     let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
-    let hue_range = def.match_name == "ADBE HUE SATURATION" && param.id == 3;
+    let hue_range = is_hue_range(def, param);
     let levels = is_levels_histogram(def, param);
     let curves = is_curves(def, param);
     let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || levels || curves;
@@ -856,7 +914,11 @@ fn param_row(
                 pos2(r.left(), r.center().y),
                 &label,
                 theme::body(),
-                color::TEXT,
+                if greyed {
+                    color::TEXT_DISABLED
+                } else {
+                    color::TEXT
+                },
                 r.width(),
             );
         }
@@ -921,8 +983,8 @@ fn param_row(
                 return;
             }
         }
-        let disabled = param.flags.disabled;
-        if disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
+        let disabled = param.flags.disabled || greyed;
+        if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
         } else {
@@ -1046,11 +1108,18 @@ fn param_row(
             }
             _ => bae_effects::HueSaturationRange::default(),
         };
+        // Colorize on: the output bar is the one colour it makes.
+        let colorize = match read(7) {
+            Some(Value::Bool(true)) => {
+                Some([8, 9, 10].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0)))
+            }
+            _ => None,
+        };
         // The shown range's values are Hue, Saturation and Lightness.
         ranges.values[channel] =
             [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
         let id = ui.id().with(("fx-hue-range", effect.as_str()));
-        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges) {
+        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges, colorize) {
             common::apply_edit(cx, session, effect, &attr, now, edit);
         }
         return;
@@ -1842,6 +1911,44 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2's Exposure greys the groups Channels does not use.
+    #[test]
+    fn exposure_channels_grey_the_unused_groups() {
+        let exposure = bae_effects::get("ADBE Exposure2").unwrap().def().clone();
+        for (channels, greyed) in [(1, 7..=21), (2, 2..=6)] {
+            for p in exposure.params.iter().filter(|p| (2..=21).contains(&p.id)) {
+                let mut read = |id: u32| (id == 1).then_some(Value::Int(channels));
+                assert_eq!(
+                    greyed_by(&exposure, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{channels} {}",
+                    p.id
+                );
+            }
+        }
+    }
+
+    /// AE 26.2 greys Hue/Saturation's Colorize rows while Colorize is off,
+    /// and Channel Control and the range values while it is on.
+    #[test]
+    fn colorize_greys_the_rows_it_switches_off() {
+        let hue = bae_effects::get("ADBE HUE SATURATION")
+            .unwrap()
+            .def()
+            .clone();
+        for (colorize, greyed) in [(false, &[8, 9, 10][..]), (true, &[2, 4, 5, 6][..])] {
+            for p in &hue.params {
+                let mut read = |id: u32| (id == 7).then_some(Value::Bool(colorize));
+                assert_eq!(
+                    greyed_by(&hue, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{colorize} {}",
+                    p.id
+                );
+            }
+        }
+    }
 
     /// AE 26.2 shows Levels' levels in the project's units.
     #[test]

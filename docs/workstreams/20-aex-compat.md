@@ -195,6 +195,7 @@
   - Layer Render Options suite v1/v2：NewFromLayer、NewFromUpstreamOfEffect、NewFromDownstreamOfEffect，以及时间、位深、分辨率、蒙版模式。Render suite v4/v5：RenderAndCheckoutLayerFrame、CheckinFrame、GetReceiptWorld、GetRenderedRegion。World suite v2/v3。
   - 流程照 ROI 和其他时间的做法：BAE 只问边界时（SMART_PRE_RENDER），runner 记下插件要的图层渲染，回执里没有 world。BAE 用已有的图层依赖把它渲出来（图层加蒙版和前 N 个效果；调整图层在效果之前就是它下面的合成），随帧发过去。正式渲染时插件拿到的 world 按它要的位深转换，要求 STRAIGHT 时转成直通 alpha。BAE 没发的渲染、分辨率和这一帧不同的渲染、绕着自己效果的渲染，都报“不支持”。
   - 测试插件（不在仓库里）照 Liquid Glass 的取法：按 id 找到下一层，取它的第 1 个效果，在效果之前渲 32 bpc、直通 alpha。下一层是调整图层时拿到下面的红色，是纯色层时拿到纯色本身（它的反相效果之前）。8/16/32 bpc 都对。
+- [x] Windows 实机验证 FMT Liquid Glass（2026-12-15）。脚本可读写并保存图层注释，重复同步时复用同一个背景取样层。二维文字和形状上的 SmartFX 在实际引用其他图层时按合成坐标取样，以完整图层尺寸作为参考。SmartFX 的二维文字、形状边界向外取整，边界为空时采用输入的全分辨率尺寸。MCP 快照刷新沿用 #977。验证了 1280×720 彩条上的圆形折射和 4K Deep Glow 2 的 30 帧预读，后者复用 29 帧、丢弃 0 帧。
 - [x] 插件的空闲时间和 AEGP_ExecuteScript（2026-12-14；FMT Liquid Glass 靠它在下面建背景层）：
   - 插件注册的空闲回调（AEGP_RegisterIdleHook）现在会被调用。BAE 在界面线程的空闲时，给要了空闲时间的插件发送当前合成和工程的时间戳；只在它们变了以后才发。插件正在渲染时跳过，下一次再给，界面不会等渲染。
   - 回调里的 AEGP_ExecuteScript 通过 runner 交给 BAE，在 ExtendScript 的 main 引擎里运行，和 AE 一样，也和 CEP 的 evalScript 走同一条路。结果和错误按 AE 的格式放进 MemHandle（UTF-8，或者平台编码），alert 照常显示。
@@ -265,7 +266,14 @@
   - 渲染器给效果的合成图层多带一份信息（`SceneLayer` 的混合模式、保留基础透明度、轨道遮罩、显示开关和是否激活，以及 `CompFrames::layer_facts` 从工程读出的名称、父级、标签、各个开关、帧混合、自动定向、品质、采样和源条目），随合成图层一起发给 runner（`CompLayer.facts`）。
   - Layer 套件渲染时可答：名称和源名称、转换模式（BAE 的混合模式按 AE 的 PF_Xfer 对应，舞动溶解带随机标志，保留基础透明度对应 PRESERVE_ALPHA，并带轨道遮罩类型）、轨道遮罩图层、是否被当作遮罩、父级、标签、品质、采样品质、是否真的显示、源条目和源条目 ID；图层标志改为按工程里的开关给全（以前只有显示、效果、调整、3D）。空闲图层的转换模式经脚本读出。
   - Item 套件改为全表按函数名排槽位：类型（纯色也是素材，和 AE 一样）、ID、标志（视频、音频、静帧）、名称（第 8 版起 UTF-16）、尺寸、像素宽高比、时长；合成条目从合成信息回答，图层的源条目从 BAE 发来的信息回答。
-- [ ] 下一批：空闲图层的流；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；效果摄像机；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] 效果摄像机（2026-12-16，FMT Real Screen 用）：
+  - PF Interface 套件的 GetEffectCamera：按 AE 的规则取合成的活动摄像机（最上面、开着、在时间范围内的摄像机图层），没有时为空；GetEffectCameraMatrix 给出摄像机矩阵、到成像平面的距离（缩放）和合成尺寸，没有摄像机时是 AE 的默认摄像机（36 mm 胶片上的 50 mm 镜头，位于合成中心前方"缩放"距离处）。
+  - AEGP Camera 套件：GetCameraType（摄像机图层是透视摄像机）、GetDefaultCameraDistanceToImagePlane（宽 × 像素宽高比 × 50/36）。
+  - 摄像机和灯光图层发给插件的世界矩阵改为它们自己的（摄像机朝向目标点；`RenderLayer.world_3d`）。以前没有像素的图层退回二维变换，摄像机的 z 丢了。摄像机、灯光图层的对象类型也按 AE 报。
+  - 实测（bae mcp + InData Probe，三维纯色层）：没有摄像机时得到默认摄像机 (160, 90, −444.44)、距离 444.44；加一个摄像机图层后得到它的 ID 和 (160, 90, −444.44)（新摄像机在 AE 里的默认位置）。
+- [x] 空闲图层的流（2026-12-16）：插件在空闲时拿到的图层，变换属性的流（锚点、位置、缩放、X/Y/Z 旋转、方向、不透明度）可以经 BAE 脚本取值（任意时间，表达式前后都可）、改值、读写表达式和表达式开关，以及问是否随时间变化；名称、单位、类型、范围、可用插值和渲染时一样。摄像机、灯光、材质的流在空闲时还不提供（BAE 脚本没有这些属性组），明确报"空闲时还不提供"。渲染中改值、改表达式仍按 AE 的做法拒绝。Stream 套件第 5 版起表达式是 UTF-16，之前按系统代码页。
+  - Mac 实测（Idle Layers 测试插件）：新建空对象的位置读到 (64, 32, 0)（合成中心）；设表达式 "[100, 50]" 后读到 (100, 50, 0)，表达式前仍是 (64, 32, 0)。
+- [ ] 下一批：Deep Glow 2 等 5090 的日志；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

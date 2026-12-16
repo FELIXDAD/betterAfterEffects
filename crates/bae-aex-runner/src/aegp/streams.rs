@@ -79,6 +79,79 @@ fn layer_stream_type(which: i32) -> ae::AEGP_StreamType {
     }) as ae::AEGP_StreamType
 }
 
+/// The transform property layer stream `which` is, by AE match name: the
+/// layer streams idle layers have (BAE's scripting reads and changes
+/// transform properties).
+fn idle_property(which: i32) -> Option<&'static str> {
+    Some(match which {
+        0 => "ADBE Anchor Point",
+        1 => "ADBE Position",
+        2 => "ADBE Scale",
+        3 => "ADBE Rotate Z",
+        4 => "ADBE Opacity",
+        8 => "ADBE Rotate X",
+        9 => "ADBE Rotate Y",
+        10 => "ADBE Orientation",
+        _ => return None,
+    })
+}
+
+/// Runs the ExtendScript `body` in idle time with `p` the property of
+/// layer `layer`'s stream `which` (`l` the layer, `j` writing JSON): what
+/// it returns.
+fn on_property(layer: u32, which: i32, body: &str) -> Result<String, ae::A_Err> {
+    let Some(name) = idle_property(which) else {
+        return Err(not_given("that layer stream in idle time"));
+    };
+    super::idle::run(&format!(
+        "(function () {{ {} var l = app.project.layerByID({layer}); \
+         if (!l) throw new Error('the layer is gone'); \
+         var p = l.property('ADBE Transform Group').property('{name}'); {body} }})()",
+        super::idle::TO_JSON
+    ))
+}
+
+/// Layer `layer`'s stream `which` at `t` (in `mode`), in idle time.
+fn idle_value(
+    layer: u32,
+    which: i32,
+    mode: ae::AEGP_LTimeMode,
+    t: &ae::A_Time,
+    pre_expression: ae::A_Boolean,
+) -> Result<ae::AEGP_StreamVal2, ae::A_Err> {
+    let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
+    let comp = if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+        format!("l.startTime + {seconds} * l.stretch / 100")
+    } else {
+        seconds.to_string()
+    };
+    let body = format!(
+        "return j([].concat(p.valueAtTime({comp}, {})));",
+        pre_expression != 0
+    );
+    let text = on_property(layer, which, &body)?;
+    let v: Vec<f64> = serde_json::from_str(&text).map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+    let mut value = [0.0; 4];
+    for (to, from) in value.iter_mut().zip(v) {
+        *to = from;
+    }
+    Ok(layer_value(which, &value))
+}
+
+/// Units of layer stream `which`: % for percentages, ° for angles.
+fn layer_units(which: i32) -> &'static str {
+    match which {
+        2 | 4 | 16 | 19 | 20 | 24..=27 | 29 | 30 | 43 | 46 => "%",
+        3 | 8 | 9 | 10 | 18 | 33 => "°",
+        _ => "",
+    }
+}
+
+/// Layer stream `which` can only hold its value between keyframes.
+fn layer_hold_only(which: i32) -> bool {
+    [22, 23, 28, 32, 56].contains(&which)
+}
+
 fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
     let t = def.param_type;
     let one_d = [
@@ -279,12 +352,15 @@ fn value_at(
     }
 }
 
-/// Fails as unsupported (BAE does not give it yet), or bad outside a command.
+/// Fails as unsupported (BAE does not give it yet), reported.
 fn not_given(what: &str) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     match unsafe { running() } {
         Some(call) => crate::host::unsupported(call, what),
-        None => bad(),
+        None => {
+            eprintln!("bae-aex-runner: BAE does not give {what} in idle time yet");
+            ae::A_Err_GENERIC as ae::A_Err
+        }
     }
 }
 
@@ -306,32 +382,37 @@ unsafe extern "C" fn is_legal(
     which: ae::AEGP_LayerStream,
     legal: *mut ae::A_Boolean,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(id), Some(out)) =
-        (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
-            legal.as_mut()
-        })
-    else {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(id), Some(out)) = (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
+        legal.as_mut()
+    }) else {
         return bad();
     };
-    let has = layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which as i32));
+    let which = which as i32;
+    let has = match frame {
+        Some(frame) => layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)),
+        None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
+    };
     *out = ae::A_Boolean::from(has);
     ok()
 }
 
 /// AEGP_CanVaryOverTime.
 unsafe extern "C" fn can_vary(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
-    let vary = match s {
-        StreamRef::Param(i) => frame
+    let vary = match (s, frame) {
+        (StreamRef::Param(i), Some(frame)) => frame
             .defs
             .get(i)
             .is_some_and(|d| ![ae::PF_Param_LAYER, ae::PF_Param_NO_DATA].contains(&d.param_type)),
+        (StreamRef::Param(_), None) => return bad(),
         _ => true,
     };
     *out = ae::A_Boolean::from(vary);
@@ -343,23 +424,26 @@ unsafe extern "C" fn interpolations(
     h: ae::AEGP_StreamRefH,
     out: *mut ae::AEGP_KeyInterpolationMask,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
     let hold_only = match s {
-        StreamRef::Param(i) => frame.defs.get(i).is_some_and(|d| {
-            [
-                ae::PF_Param_CHECKBOX,
-                ae::PF_Param_POPUP,
-                ae::PF_Param_LAYER,
-                ae::PF_Param_ARBITRARY_DATA,
-            ]
-            .contains(&d.param_type)
+        StreamRef::Param(i) => frame.is_some_and(|frame| {
+            frame.defs.get(i).is_some_and(|d| {
+                [
+                    ae::PF_Param_CHECKBOX,
+                    ae::PF_Param_POPUP,
+                    ae::PF_Param_LAYER,
+                    ae::PF_Param_ARBITRARY_DATA,
+                ]
+                .contains(&d.param_type)
+            })
         }),
-        StreamRef::Layer { which, .. } => [22, 23, 28, 32, 56].contains(&which),
+        StreamRef::Layer { which, .. } => layer_hold_only(which),
         StreamRef::Mask { .. } => false,
     };
     let all =
@@ -379,16 +463,19 @@ unsafe extern "C" fn new_layer_stream(
     which: ae::AEGP_LayerStream,
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(id), Some(out)) =
-        (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
-            out.as_mut()
-        })
-    else {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(id), Some(out)) = (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
+        out.as_mut()
+    }) else {
         return bad();
     };
     let which = which as i32;
-    if !layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)) {
+    let has = match frame {
+        Some(frame) => layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)),
+        None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
+    };
+    if !has {
         return not_given("that layer stream");
     }
     *out = new_stream(StreamRef::Layer { layer: id, which });
@@ -531,14 +618,15 @@ unsafe extern "C" fn stream_name(
     _: ae::A_Boolean,
     out: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
     let name = match s {
-        StreamRef::Param(i) => match frame.defs.get(i) {
+        StreamRef::Param(i) => match frame.and_then(|f| f.defs.get(i)) {
             Some(d) => crate::host::c_text(&d.name_do_not_use_directly),
             None => return bad(),
         },
@@ -561,23 +649,19 @@ unsafe extern "C" fn units_text(
     _: ae::A_Boolean,
     units: *mut ae::A_char,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle.
-    let (Some(frame), Some(s)) = (unsafe { frame() }, unsafe { stream(h) }) else {
+    // SAFETY: called in a command or idle hook; the plug-in's handle.
+    let (frame, Some(s)) = (unsafe { frame() }, unsafe { stream(h) }) else {
         return bad();
     };
     if units.is_null() {
         return bad();
     }
     let text = match s {
-        StreamRef::Param(i) => match frame.defs.get(i) {
+        StreamRef::Param(i) => match frame.and_then(|f| f.defs.get(i)) {
             Some(d) if d.param_type == ae::PF_Param_ANGLE => "°",
             _ => "",
         },
-        StreamRef::Layer { which, .. } => match which {
-            2 | 4 | 16 | 19 | 20 | 24..=27 | 29 | 30 | 43 | 46 => "%",
-            3 | 8 | 9 | 10 | 18 | 33 => "°",
-            _ => "",
-        },
+        StreamRef::Layer { which, .. } => layer_units(which),
         StreamRef::Mask {
             which: MASK_OPACITY,
             ..
@@ -601,8 +685,9 @@ unsafe extern "C" fn properties(
     min: *mut ae::A_FpLong,
     max: *mut ae::A_FpLong,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out values.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out values.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         flags.as_mut()
     }) else {
         return bad();
@@ -610,7 +695,7 @@ unsafe extern "C" fn properties(
     let spatial = ae::AEGP_StreamFlag_IS_SPATIAL as ae::AEGP_StreamFlags;
     let (f, range): (ae::AEGP_StreamFlags, Option<(f64, f64)>) = match s {
         StreamRef::Param(i) => {
-            let Some(d) = frame.defs.get(i) else {
+            let Some(d) = frame.and_then(|f| f.defs.get(i)) else {
                 return bad();
             };
             let t = d.param_type;
@@ -663,20 +748,29 @@ unsafe extern "C" fn properties(
 
 /// AEGP_IsStreamTimevarying.
 unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
-    let varying = match s {
-        StreamRef::Param(i) => i
+    let varying = match (s, frame) {
+        (StreamRef::Param(i), Some(frame)) => i
             .checked_sub(1)
             .is_some_and(|p| frame.animation.params.iter().any(|k| k.param as usize == p)),
-        StreamRef::Layer { layer, which } => layer_streams(frame, layer)
+        (StreamRef::Layer { layer, which }, Some(frame)) => layer_streams(frame, layer)
             .and_then(|st| st.iter().find(|x| x.which == which))
             .is_some_and(|x| x.animated),
-        StreamRef::Mask { .. } => false,
+        (StreamRef::Layer { layer, which }, None) => {
+            let body = "return p.numKeys > 0 || (p.expressionEnabled && p.expression !== '');";
+            match on_property(layer, which, body) {
+                Ok(t) => t.trim() == "true",
+                Err(e) => return e,
+            }
+        }
+        (StreamRef::Mask { .. }, _) => false,
+        (StreamRef::Param(_), None) => return bad(),
     };
     *out = ae::A_Boolean::from(varying);
     ok()
@@ -687,13 +781,19 @@ unsafe extern "C" fn stream_type(
     h: ae::AEGP_StreamRefH,
     out: *mut ae::AEGP_StreamType,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
-    match stream_type_of(frame, s) {
+    let ty = match (s, frame) {
+        (StreamRef::Layer { which, .. }, None) => Some(layer_stream_type(which)),
+        (_, None) => None,
+        (s, Some(frame)) => stream_type_of(frame, s),
+    };
+    match ty {
         Some(t) => {
             *out = t;
             ok()
@@ -708,17 +808,30 @@ unsafe extern "C" fn new_value(
     h: ae::AEGP_StreamRefH,
     mode: ae::AEGP_LTimeMode,
     time: *const ae::A_Time,
-    _pre_expression: ae::A_Boolean,
+    pre_expression: ae::A_Boolean,
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle, time and out value.
-    let (Some(frame), Some(s), Some(t), Some(out)) = (
+    // SAFETY: called in a command or idle hook; the plug-in's handle, time
+    // and out value.
+    let (frame, Some(s), Some(t), Some(out)) = (
         unsafe { frame() },
         unsafe { stream(h) },
         unsafe { time.as_ref() },
         unsafe { value.as_mut() },
     ) else {
         return bad();
+    };
+    let Some(frame) = frame else {
+        let StreamRef::Layer { layer, which } = s else {
+            return bad();
+        };
+        return match idle_value(layer, which, mode, t, pre_expression) {
+            Ok(val) => {
+                *out = ae::AEGP_StreamValue2 { streamH: h, val };
+                ok()
+            }
+            Err(e) => e,
+        };
     };
     match value_at(frame, s, mode, t) {
         Ok(val) => {
@@ -752,12 +865,13 @@ unsafe extern "C" fn layer_stream_value(
     which: ae::AEGP_LayerStream,
     mode: ae::AEGP_LTimeMode,
     time: *const ae::A_Time,
-    _pre_expression: ae::A_Boolean,
+    pre_expression: ae::A_Boolean,
     value: *mut ae::AEGP_StreamVal2,
     ty: *mut ae::AEGP_StreamType,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle, time and out values.
-    let (Some(frame), Some(id), Some(t), Some(out)) = (
+    // SAFETY: called in a command or idle hook; the plug-in's handle, time
+    // and out values.
+    let (frame, Some(id), Some(t), Some(out)) = (
         unsafe { frame() },
         unsafe { layer_id(layer) },
         unsafe { time.as_ref() },
@@ -769,7 +883,14 @@ unsafe extern "C" fn layer_stream_value(
         layer: id,
         which: which as i32,
     };
-    match value_at(frame, s, mode, t) {
+    let value = match frame {
+        Some(frame) => value_at(frame, s, mode, t).map_err(not_given),
+        None if super::idle::layer(layer).is_some() => {
+            idle_value(id, which as i32, mode, t, pre_expression)
+        }
+        None => Err(bad()),
+    };
+    match value {
         Ok(val) => {
             *out = val;
             // SAFETY: the plug-in's optional out value.
@@ -778,7 +899,7 @@ unsafe extern "C" fn layer_stream_value(
             }
             ok()
         }
-        Err(what) => not_given(what),
+        Err(e) => e,
     }
 }
 
@@ -788,13 +909,25 @@ unsafe extern "C" fn expression_state(
     h: ae::AEGP_StreamRefH,
     enabled: *mut ae::A_Boolean,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         enabled.as_mut()
     }) else {
         return bad();
     };
-    *out = ae::A_Boolean::from(expression(frame, s).is_some());
+    let on = match (frame, s) {
+        (Some(frame), s) => expression(frame, s).is_some(),
+        (None, StreamRef::Layer { layer, which }) => {
+            let body = "return p.expressionEnabled && p.expression !== '';";
+            match on_property(layer, which, body) {
+                Ok(t) => t.trim() == "true",
+                Err(e) => return e,
+            }
+        }
+        (None, _) => return bad(),
+    };
+    *out = ae::A_Boolean::from(on);
     ok()
 }
 
@@ -819,19 +952,104 @@ unsafe extern "C" fn get_expression(
     h: ae::AEGP_StreamRefH,
     out: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
-    // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
+    // SAFETY: called in a command or idle hook; the plug-in's handle and
+    // out value.
+    let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
         out.as_mut()
     }) else {
         return bad();
     };
-    *out = utf16_handle(expression(frame, s).unwrap_or(""));
+    let text = match (frame, s) {
+        (Some(frame), s) => expression(frame, s).unwrap_or("").to_owned(),
+        (None, StreamRef::Layer { layer, which }) => {
+            let body = format!("{} return j(p.expression);", super::idle::TO_JSON);
+            match on_property(layer, which, &body).map(|t| serde_json::from_str::<String>(&t)) {
+                Ok(Ok(text)) => text,
+                Ok(Err(_)) => return ae::A_Err_GENERIC as ae::A_Err,
+                Err(e) => return e,
+            }
+        }
+        (None, _) => return bad(),
+    };
+    *out = utf16_handle(&text);
     ok()
 }
 
-/// SetStreamValue, SetExpressionState, SetExpression.
-unsafe extern "C" fn change() -> ae::A_Err {
-    no_change()
+/// Changes layer stream `s` with the ExtendScript `body` (`p` the
+/// property): in idle time; AE refuses changes while a frame renders.
+///
+/// # Safety
+/// Called while the plug-in runs a command or an idle hook.
+unsafe fn change(s: Option<StreamRef>, body: &str) -> ae::A_Err {
+    // SAFETY: as the caller accepts.
+    if unsafe { frame() }.is_some() {
+        return no_change();
+    }
+    match s {
+        Some(StreamRef::Layer { layer, which }) => match on_property(layer, which, body) {
+            Ok(_) => ok(),
+            Err(e) => e,
+        },
+        _ => bad(),
+    }
+}
+
+/// AEGP_SetStreamValue (AEGP_StreamSuite3 on).
+unsafe extern "C" fn set_stream_value(
+    _: ae::AEGP_PluginID,
+    h: ae::AEGP_StreamRefH,
+    value: *mut ae::AEGP_StreamValue2,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's handle and value.
+    let (s, v) = unsafe { (stream(h), value.as_ref()) };
+    let (Some(StreamRef::Layer { which, .. }), Some(v)) = (s, v) else {
+        // SAFETY: called in a command or idle hook.
+        return unsafe { change(s, "") };
+    };
+    // SAFETY: the union member of the stream's type.
+    let js = unsafe {
+        match layer_stream_type(which) as u32 {
+            t if t == ae::AEGP_StreamType_ThreeD_SPATIAL as u32
+                || t == ae::AEGP_StreamType_ThreeD as u32 =>
+            {
+                let d = v.val.three_d;
+                format!("[{}, {}, {}]", d.x, d.y, d.z)
+            }
+            t if t == ae::AEGP_StreamType_COLOR as u32 => {
+                let c = v.val.color;
+                format!("[{}, {}, {}, {}]", c.redF, c.greenF, c.blueF, c.alphaF)
+            }
+            _ => v.val.one_d.to_string(),
+        }
+    };
+    // SAFETY: called in a command or idle hook.
+    unsafe { change(s, &format!("p.setValue({js});")) }
+}
+
+/// AEGP_SetExpressionState.
+unsafe extern "C" fn set_expression_state(
+    _: ae::AEGP_PluginID,
+    h: ae::AEGP_StreamRefH,
+    on: ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's handle; called in a command or idle hook.
+    unsafe { change(stream(h), &format!("p.expressionEnabled = {};", on != 0)) }
+}
+
+/// AEGP_SetExpression: UTF-16 (`WIDE`, AEGP_StreamSuite5 on) or the
+/// system's code page.
+unsafe extern "C" fn set_expression<const WIDE: bool>(
+    _: ae::AEGP_PluginID,
+    h: ae::AEGP_StreamRefH,
+    text: *const std::ffi::c_void,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's NUL-terminated text.
+    let Some(text) = (unsafe { super::idle::name(text, WIDE) }) else {
+        return bad();
+    };
+    let quoted = super::idle::quoted(&text);
+    // SAFETY: the plug-in's handle; called in a command or idle hook.
+    unsafe { change(stream(h), &format!("p.expression = {quoted};")) }
 }
 
 /// AEGP_DuplicateStreamRef.
@@ -877,8 +1095,18 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
     type S = ae::AEGP_StreamRefH;
     type E = ae::A_Err;
     type P = ae::AEGP_PluginID;
-    type Change = unsafe extern "C" fn() -> E;
-    let change = slot!(change, Change);
+    let wide = version >= ae::kAEGPStreamSuiteVersion5 as i32;
+    let set_expression = if wide {
+        slot!(
+            set_expression::<true>,
+            unsafe extern "C" fn(P, S, *const std::ffi::c_void) -> E
+        )
+    } else {
+        slot!(
+            set_expression::<false>,
+            unsafe extern "C" fn(P, S, *const std::ffi::c_void) -> E
+        )
+    };
     let given = [
         (
             "AEGP_IsStreamLegal",
@@ -995,7 +1223,13 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
                 unsafe extern "C" fn(*mut ae::AEGP_StreamValue2) -> E
             ),
         ),
-        ("AEGP_SetStreamValue", change),
+        (
+            "AEGP_SetStreamValue",
+            slot!(
+                set_stream_value,
+                unsafe extern "C" fn(P, S, *mut ae::AEGP_StreamValue2) -> E
+            ),
+        ),
         (
             "AEGP_GetLayerStreamValue",
             slot!(
@@ -1018,7 +1252,13 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
                 unsafe extern "C" fn(P, S, *mut ae::A_Boolean) -> E
             ),
         ),
-        ("AEGP_SetExpressionState", change),
+        (
+            "AEGP_SetExpressionState",
+            slot!(
+                set_expression_state,
+                unsafe extern "C" fn(P, S, ae::A_Boolean) -> E
+            ),
+        ),
         (
             "AEGP_GetExpression",
             slot!(
@@ -1026,7 +1266,7 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
                 unsafe extern "C" fn(P, S, *mut ae::AEGP_MemHandle) -> E
             ),
         ),
-        ("AEGP_SetExpression", change),
+        ("AEGP_SetExpression", set_expression),
         (
             "AEGP_DuplicateStreamRef",
             slot!(duplicate, unsafe extern "C" fn(P, S, *mut S) -> E),

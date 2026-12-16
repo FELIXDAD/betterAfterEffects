@@ -170,7 +170,7 @@ impl Effect for Distortion {
         &self.def
     }
 
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         self.kind == Kind::Transform
     }
 
