@@ -48,6 +48,12 @@
     {"name": "ls_chart_edges_135", "effect": "CC Light Sweep", "input": "chart", "params": {"5": 0, "6": 100, "2": 135}, "tolerance": 3, "mean": 0.1},
     {"name": "ls_soft_comp", "effect": "CC Light Sweep", "input": "soft", "params": {"9": 2}, "tolerance": 3, "mean": 0.15},
     {"name": "ls_alpha_cut_edges", "effect": "CC Light Sweep", "input": "alpha", "params": {"9": 3, "5": 0, "6": 100}, "tolerance": 3, "mean": 0.3},
-    {"name": "ls_chart_comp_strong", "effect": "CC Light Sweep", "input": "chart", "params": {"9": 2, "5": 150, "6": 100}, "tolerance": 2, "mean": 0.05}
+    {"name": "ls_chart_comp_strong", "effect": "CC Light Sweep", "input": "chart", "params": {"9": 2, "5": 150, "6": 100}, "tolerance": 2, "mean": 0.05},
+    {"name": "tint_16", "effect": "ADBE Tint", "input": "chart", "params": {"1": [0.1, 0, 0.3, 1], "2": [1, 0.9, 0.2, 1], "3": 70}, "bpc": 16, "tolerance": 1, "mean": 0.45},
+    {"name": "tint_32", "effect": "ADBE Tint", "input": "chart", "params": {"1": [0.1, 0, 0.3, 1], "2": [1, 0.9, 0.2, 1]}, "bpc": 32, "tolerance": 1, "mean": 0.2},
+    {"name": "tint_soft", "effect": "ADBE Tint", "input": "soft", "params": {"1": [0.2, 0.1, 0, 1], "2": [0.9, 1, 0.8, 1]}, "tolerance": 1, "mean": 0.15},
+    {"name": "ramp_colors_diag", "effect": "ADBE Ramp", "input": "chart", "params": {"1": [20, 10], "2": [0.9, 0.2, 0.1, 1], "3": [230, 120], "4": [0.1, 0.3, 0.9, 1]}, "tolerance": 1, "mean": 0.05},
+    {"name": "ramp_radial_soft", "effect": "ADBE Ramp", "input": "soft", "params": {"5": 2, "1": [128, 64], "3": [200, 64]}, "tolerance": 1, "mean": 0.05},
+    {"name": "ramp_32", "effect": "ADBE Ramp", "input": "chart", "params": {"2": [0, 0, 0, 1], "4": [1, 1, 1, 1], "1": [0, 0], "3": [256, 0]}, "bpc": 32, "tolerance": 1, "mean": 0.08}
   ]
 }

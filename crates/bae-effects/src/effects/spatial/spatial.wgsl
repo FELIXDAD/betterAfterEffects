@@ -203,12 +203,19 @@ fn shadow(@builtin(global_invocation_id) id:vec3<u32>) {
     store(p,c+shadow_color*(1.0-c.a));
 }
 
+fn luma(c: vec3<f32>) -> f32 { return dot(c,vec3<f32>(0.299,0.587,0.114)); }
+
+// AE 26.2: phase in whole cycles before the loops, a cycle ending at 1
+// rather than wrapping to 0, and the A & B Midpoint m mirrored: half way
+// between the colours at 1 - m.
 fn glow_ramp(x: f32) -> vec3<f32> {
-    let cycle = fract(x * f.arg[1].w + f.arg[2].x);
+    let c = (x + f.arg[2].x) * f.arg[1].w;
+    var cycle = fract(c);
+    if cycle == 0.0 && c > 0.0 { cycle = 1.0; }
     var t = cycle;
     if f.arg[1].z >= 3.0 { t = 1.0 - abs(2.0 * cycle - 1.0); }
     if f.arg[1].z == 2.0 || f.arg[1].z == 4.0 { t = 1.0 - t; }
-    let mid = clamp(f.arg[2].y,0.009995,0.990005);
+    let mid = 1.0 - clamp(f.arg[2].y,0.009995,0.990005);
     t = select(0.5 + 0.5*(t-mid)/(1.0-mid), 0.5*t/mid, t<mid);
     return mix(f.arg[4].rgb, f.arg[3].rgb, t);
 }
@@ -219,7 +226,10 @@ fn glow_extract(@builtin(global_invocation_id) id:vec3<u32>) {
     if any(p >= f.out.zw) { return; }
     let c = load(src,f.src,p);
     let alpha_channel = f.arg[0].x == 1.0;
-    let signal = select(straight(c),vec3<f32>(c.a),alpha_channel);
+    // A & B Colors grade one intensity: the colour's luma (AE 26.2).
+    let graded = f.arg[1].y == 2.0;
+    var signal = select(straight(c),vec3<f32>(c.a),alpha_channel);
+    if graded && !alpha_channel { signal = vec3<f32>(luma(straight(c))); }
     let threshold = f.arg[0].y;
     // AE's radius-zero ramp opens 16 code values either side of the
     // threshold (the transition narrows at the ends of the 8-bit range). In
@@ -231,21 +241,23 @@ fn glow_extract(@builtin(global_invocation_id) id:vec3<u32>) {
     let uncapped = f.arg[2].z == 1.0 && !alpha_channel;
     let bright = select(saturate(ramp), max(ramp, vec3<f32>(0.0)), uncapped);
     let a = select(c.a, 1.0, alpha_channel);
-    store(p,vec4<f32>(bright*a,select(c.a,bright.r,alpha_channel)));
+    let alpha = select(c.a, bright.r * a, alpha_channel || graded);
+    store(p,vec4<f32>(bright*a,alpha));
 }
 
-fn luma(c: vec3<f32>) -> f32 { return dot(c,vec3<f32>(0.299,0.587,0.114)); }
 fn chroma(c: vec3<f32>) -> f32 { return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); }
 fn with_chroma(c: vec3<f32>, s: f32) -> vec3<f32> {
     return (c-min(c.r,min(c.g,c.b)))*(s/max(1e-6,chroma(c)));
 }
+// The compositor's HSL modes (bae-render composite.wgsl), as AE's.
+fn blend_luma(c: vec3<f32>) -> f32 { return dot(c,vec3<f32>(0.30,0.59,0.11)); }
 fn with_luma(c: vec3<f32>, y: f32) -> vec3<f32> {
-    var v = c+y-luma(c);
+    var v = c+y-blend_luma(c);
     let lo = min(v.r,min(v.g,v.b));
     let hi = max(v.r,max(v.g,v.b));
-    if lo<0.0 && lo<y { v=y+(v-y)*(y/(y-lo)); }
+    if lo<0.0 && y>lo { v=y+(v-y)*(y/(y-lo)); }
     if hi>1.0 && hi>y { v=y+(v-y)*((1.0-y)/(hi-y)); }
-    return v;
+    return saturate(v);
 }
 fn hard_light(b:vec3<f32>,s:vec3<f32>) -> vec3<f32> {
     return select(1.0-2.0*(1.0-b)*(1.0-s),2.0*b*s,s<=vec3<f32>(0.5));
@@ -266,10 +278,10 @@ fn overlap(op:u32,b:vec3<f32>,s:vec3<f32>)->vec3<f32>{
         case 10u: { return min(b,s); }
         case 11u: { return max(b,s); }
         case 12u: { return abs(b-s); }
-        case 13u: { return with_luma(with_chroma(s,chroma(b)),luma(b)); }
-        case 14u: { return with_luma(with_chroma(b,chroma(s)),luma(b)); }
-        case 15u: { return with_luma(s,luma(b)); }
-        case 16u: { return with_luma(b,luma(s)); }
+        case 13u: { return with_luma(with_chroma(s,chroma(b)),blend_luma(b)); }
+        case 14u: { return with_luma(with_chroma(b,chroma(s)),blend_luma(b)); }
+        case 15u: { return with_luma(s,blend_luma(b)); }
+        case 16u: { return with_luma(b,blend_luma(s)); }
         case 17u: { return 1.0-burn_color(1.0-b,1.0-s); }
         case 18u: { return burn_color(b,s); }
         case 19u: { return b+s-2.0*b*s; }
@@ -284,36 +296,50 @@ fn place_original(p:vec2<i32>,result:vec4<f32>,orig:vec4<f32>,placement:u32) {
     store(p,color);
 }
 
+// AE 26.2: the glow is the backdrop and the original the source of the Glow
+// Operation (Normal shows the original over the glow). Intensity scales the
+// glow's straight colour, capped at 1 below 32 bpc, not its alpha. Alpha
+// glows and A & B Colors colour the intensity x with the A-B gradient.
 @compute @workgroup_size(8,8)
 fn glow_composite(@builtin(global_invocation_id) id:vec3<u32>) {
     let p = f.out.xy+vec2<i32>(id.xy);
     if any(p>=f.out.zw) { return; }
     let orig = load(src,f.src,p);
-    let soft = load(aux,f.aux,p)*f.arg[0].z;
-    var glow = vec4<f32>(soft.rgb,saturate(soft.a));
-    if f.arg[1].y == 2.0 {
-        glow = vec4<f32>(glow_ramp(soft.a) * soft.a,glow.a);
+    let raw = load(aux,f.aux,p);
+    let k = f.arg[0].z;
+    var glow: vec4<f32>;
+    if f.arg[1].y == 2.0 || f.arg[0].x == 1.0 {
+        let x = saturate(raw.a * k);
+        glow = vec4<f32>(glow_ramp(x) * x, x);
+    } else {
+        let alpha = saturate(raw.a);
+        var color = raw.rgb / max(raw.a, 1e-6) * k;
+        if f.arg[2].z == 0.0 { color = min(color, vec3<f32>(1.0)); }
+        glow = vec4<f32>(color * alpha, alpha);
     }
     let placement = u32(f.arg[0].w);
     let op = u32(f.arg[1].x);
     if op == 1u { place_original(p,glow,orig,placement); return; }
-    var s = glow;
-    let b = orig;
+    let s = orig;
+    var b = glow;
+    // Hue, Saturation, Color, Luminosity: any glow counts as opaque.
+    if op>=13u && op<=16u && b.a>0.0 { b = vec4<f32>(straight(b),1.0); }
     if op>=20u && op<=23u {
         var mask=saturate(select(s.a,luma(s.rgb),op==21u || op==23u));
         if op>=22u {mask=1.0-mask;}
         place_original(p,b*mask,orig,placement);return;
     }
+    var src_layer = s;
     if op==5u {
         if random(p,0u)>=s.a { place_original(p,b,orig,placement); return; }
-        s=vec4<f32>(straight(s),1.0);
+        src_layer=vec4<f32>(straight(s),1.0);
     }
-    var a=s.a+b.a*(1.0-s.a);
-    let blended=overlap(op,straight(b),straight(s));
-    var rgb=s.rgb*(1.0-b.a)+b.rgb*(1.0-s.a)+s.a*b.a*blended;
-    if op==3u {rgb=s.rgb+b.rgb;}
-    if op==24u {rgb=s.rgb+b.rgb*(1.0-s.a);}
-    if op==25u {a=min(1.0,s.a+b.a);rgb=s.rgb+straight(b)*(a-s.a);}
+    var a=src_layer.a+b.a*(1.0-src_layer.a);
+    let blended=overlap(op,straight(b),straight(src_layer));
+    var rgb=src_layer.rgb*(1.0-b.a)+b.rgb*(1.0-src_layer.a)+src_layer.a*b.a*blended;
+    if op==3u {rgb=src_layer.rgb+b.rgb;}
+    if op==24u {rgb=src_layer.rgb+b.rgb*(1.0-src_layer.a);}
+    if op==25u {a=min(1.0,src_layer.a+b.a);rgb=src_layer.rgb+straight(b)*(a-src_layer.a);}
     place_original(p,vec4<f32>(rgb,a),orig,placement);
 }
 

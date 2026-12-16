@@ -65,7 +65,7 @@ impl DocState {
                 depends_on_mergeable_edge = true;
             }
             if let Some(parent_idx) = self.arena.get_parent(idx) {
-                if !self.contains_logical_child(parent_idx, &id) {
+                if !self.contains_logical_child(parent_idx, idx, &id) {
                     break (true, Some(parent_idx));
                 }
 

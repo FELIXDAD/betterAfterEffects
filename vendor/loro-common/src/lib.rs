@@ -347,6 +347,18 @@ mod memo {
             map.insert(address, (name.clone(), value.clone()));
             value
         }
+
+        /// Remember `value` for `name`, when the name is interned.
+        pub(crate) fn put(&self, name: &InternalString, value: T) {
+            let Some(address) = name.interned_address() else {
+                return;
+            };
+            let mut map = self.0.borrow_mut();
+            if map.len() >= LIMIT {
+                map.clear();
+            }
+            map.insert(address, (name.clone(), value));
+        }
     }
 }
 
@@ -1238,9 +1250,30 @@ mod container {
             push_mergeable_parent(&mut name, parent);
             name.push('>');
             push_mergeable_escaped(&mut name, key);
+            let name: InternalString = name.into();
+
+            // BAE patch: the payload is the parent's (or its base segment) plus one
+            // escaped key, so it is valid exactly when the parent can be a mergeable
+            // parent, and it parses back to `(parent, key)`. Remember both, instead
+            // of parsing the new name again on first use.
+            let valid = can_be_mergeable_parent(parent);
+            #[cfg(debug_assertions)]
+            {
+                let payload = name.strip_prefix(MERGEABLE_NAMESPACE_PREFIX).unwrap();
+                assert_eq!(valid, validate_mergeable_payload(payload).is_some());
+                if valid {
+                    assert_eq!(
+                        parse_mergeable_payload(payload),
+                        Some((parent.clone(), key.to_owned()))
+                    );
+                }
+            }
+            PAYLOAD_VALID.with(|memo| memo.put(&name, valid));
+            PARSED_MERGEABLE
+                .with(|memo| memo.put(&name, valid.then(|| (parent.clone(), key.to_owned()))));
 
             Self::Root {
-                name: name.into(),
+                name,
                 container_type,
             }
         }

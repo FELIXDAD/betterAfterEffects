@@ -141,6 +141,21 @@ fn greyed_by(
     super::greyed::greyed(&def.match_name, param.id, read)
 }
 
+/// Whether AE 26.2 leaves `param` out of Effect Controls for now: Roto
+/// Brush shows Quality only for Version 2.0, and never its Strokes (a Timeline
+/// group).
+fn hidden_by(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    read: &mut dyn FnMut(u32) -> Option<Value>,
+) -> bool {
+    match (def.match_name.as_str(), param.id) {
+        (bae_vision::ROTO, 2) => read(1).and_then(|v| v.as_f64()) != Some(2.0),
+        (bae_vision::ROTO, 44) => true,
+        _ => false,
+    }
+}
+
 /// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
 /// default.
 fn shown_value(
@@ -691,6 +706,11 @@ fn params(
             _ => {}
         }
         if param.flags.hidden || hidden_from.is_some_and(|d| depth >= d) {
+            continue;
+        }
+        if hidden_by(def, param, &mut |id| {
+            shown_value(session, eval, cx.stage, effect, def, id, now)
+        }) {
             continue;
         }
         if def.match_name == bae_motion::camera_track::MATCH_NAME && param.id == 313 {
@@ -1906,6 +1926,30 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2's Roto Brush shows Quality only for Version 2.0 (4.0 by
+    /// default) and never its Strokes.
+    #[test]
+    fn roto_brush_hides_quality_but_for_version_2() {
+        let roto = bae_effects::get(bae_vision::ROTO).unwrap().def().clone();
+        let quality = roto.param(2).unwrap();
+        for (version, hidden) in [
+            (None, true),
+            (Some(1), true),
+            (Some(2), false),
+            (Some(4), true),
+        ] {
+            let mut read = |id: u32| {
+                (id == 1)
+                    .then(|| version.map(Value::Int))
+                    .flatten()
+                    .or_else(|| roto.param(id).and_then(|p| p.default.clone()))
+            };
+            assert_eq!(hidden_by(&roto, quality, &mut read), hidden, "{version:?}");
+        }
+        assert!(hidden_by(&roto, roto.param(44).unwrap(), &mut |_| None));
+        assert_eq!(roto.param(1).unwrap().default, Some(Value::Int(4)));
+    }
 
     /// AE 26.2's Exposure greys the groups Channels does not use.
     #[test]
