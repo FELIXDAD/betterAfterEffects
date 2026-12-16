@@ -406,13 +406,20 @@ struct State {
 impl State {
     /// The loaded effect and instance `id` (set up on first use, on the
     /// layer of `when`).
-    fn instance(&mut self, id: u64, when: &When, input: [i32; 2]) -> Result<(&Module, &mut Instance), String> {
+    fn instance(
+        &mut self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+    ) -> Result<(&Module, &mut Instance), String> {
         let module = self.module.as_ref().ok_or("no effect loaded")?;
         let instance = match self.instances.entry(id) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(module.instance(id, when, input).map_err(|e| e.to_string())?)
-            }
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                module
+                    .instance(id, when, input)
+                    .map_err(|e| e.to_string())?,
+            ),
         };
         Ok((module, instance))
     }

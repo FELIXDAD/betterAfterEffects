@@ -19,8 +19,8 @@ use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
-    Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind, LayerRender,
-    LayerTime, MaskPath, PreRendered, Rect,
+    Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind,
+    LayerRender, LayerTime, MaskPath, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
