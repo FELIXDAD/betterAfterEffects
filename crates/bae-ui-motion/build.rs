@@ -73,6 +73,18 @@ fn script_command_ids(out: &std::path::Path) {
         }
     }
     reference(&data["menus"], "", &mut found);
+    // The same preference pages are under Edit > Preferences on Windows
+    // and After Effects > Settings on macOS. Only the Windows entries have
+    // native command numbers. Match both by their common page titles.
+    let settings: Vec<_> = found
+        .iter()
+        .filter_map(|(path, id)| {
+            path.strip_prefix("/After Effects/Settings.../")
+                .map(|title| (title, *id))
+        })
+        .collect();
+    std::fs::write(out.join("settings_ids.rs"), format!("&{settings:?}"))
+        .expect("settings command IDs");
     let mut ids = BTreeMap::new();
     for &(name, nodes) in menu::MENUS {
         catalog(nodes, &format!("/{name}"), &found, &mut ids);

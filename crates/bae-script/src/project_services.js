@@ -18,10 +18,29 @@
   function homeDir() { if (home === null) home = host("knownFolder",{name:"home"}) || ""; return home; }
   function decode(s) { try { return decodeURI(s); } catch (e) { return s; } }
   function absolute(path) {
-    var s = decode(String(path));
+    var s = String(path);
+    if (File.fs === "Windows") {
+      s = s.replace(/\\/g,"/").replace(/^file:\/\/\//i,"/");
+      try { s = decodeURIComponent(s); } catch (e) { /* A literal percent in a native filename. */ }
+      s = s.replace(/^\/([A-Za-z]):?(?=\/|$)/, "$1:");
+      if (/^[A-Za-z]:($|\/)/.test(s)) {
+        s = s[0].toUpperCase() + ":" + (s.slice(2) || "/");
+      }
+      if (/^[A-Z]:\//.test(s) && !/(^|\/)\.\.?(\/|$)/.test(s)) {
+        s = s.replace(/\/+/g,"\\");
+        return s.length > 3 ? s.replace(/\\$/,"") : s;
+      }
+      return host("absolute", {path:s.replace(/\//g,"\\")});
+    }
+    s = decode(s);
     return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(s) && !/(^|[\\/])\.\.?([\\/]|$)/.test(s) ? s : host("absolute", {path:s});
   }
-  function tilde(p) {
+  function fullName(p) {
+    p = p.replace(/\\/g,"/");
+    if (File.fs === "Windows") {
+      if (/^[A-Za-z]:\//.test(p)) p = "/" + p[0].toLowerCase() + (p.length === 3 ? "" : p.slice(2));
+      return encode(p);
+    }
     var h = homeDir().replace(/\\/g,"/");
     return h && (p === h || p.indexOf(h + "/") === 0) ? "~" + p.slice(h.length) : p;
   }
@@ -36,12 +55,24 @@
   function File(path) {
     if (!(this instanceof File)) return new File(path);
     this.fsName = absolute(path === undefined ? "" : path);
-    this.encoding = "UTF-8";
-    this.lineFeed = "Unix";
+    this._encoding = null;
+    this.lineFeed = File.fs === "Windows" ? "Windows" : "Unix";
     this.error = "";
     this._mode = null;
     this._pos = 0;
   }
+  // Reading a preset by its absolute path also works outside the desktop.
+  // Ask for the ANSI code page only when a script needs text I/O.
+  var defaultEncoding = null;
+  function systemEncoding() {
+    if (defaultEncoding === null)
+      defaultEncoding = File.fs === "Windows" ? host("fileEncoding") : "UTF-8";
+    return defaultEncoding;
+  }
+  Object.defineProperty(File.prototype, "encoding", {
+    get:function () {return this._encoding === null ? systemEncoding() : this._encoding;},
+    set:function (name) {this._encoding = String(name);}
+  });
   function Folder(path) {
     if (!(this instanceof Folder)) return new Folder(path);
     this.fsName = absolute(path === undefined ? "" : path);
@@ -51,8 +82,8 @@
     var proto = ctor.prototype;
     proto.toString = function () {return this.absoluteURI;};
     Object.defineProperties(proto, {
-      fullName: {get:function () {return tilde(this.fsName.replace(/\\/g,"/"));}},
-      absoluteURI: {get:function () {return encode(this.fullName);}},
+      fullName: {get:function () {return fullName(this.fsName);}},
+      absoluteURI: {get:function () {return File.fs === "Windows" ? this.fullName : encode(this.fullName);}},
       name: {get:function () {return encode(this.displayName);}},
       displayName: {get:function () {return this.fsName.replace(/\\/g,"/").split("/").pop();}},
       path: {get:function () {var p = this.parent;return p ? p.absoluteURI : "";}},
@@ -74,7 +105,12 @@
     proto.getRelativeURI = function () {return this.absoluteURI;};
     ctor.encode = function (s) {return encodeURIComponent(String(s));};
     ctor.decode = function (s) {return decode(String(s)).replace(/%2F/gi,"/");};
-    ctor.isEncodingAvailable = function (name) {return /^(utf-?8|binary|ascii|iso-8859-1|latin1)$/i.test(String(name));};
+    ctor.isEncodingAvailable = function (name) {
+      name = String(name).toUpperCase();
+      return /^(UTF-?8|BINARY|ASCII|ISO-8859-1|LATIN1)$/.test(name) ||
+        File.fs === "Windows" && (/^(GBK|CP936|GB2312|WINDOWS-936|GB-2312-80|ISO-IR-58|CHINESE)$/.test(name) ||
+          name === systemEncoding());
+    };
   });
   var fs = null;
   [File, Folder].forEach(function (ctor) {
@@ -123,6 +159,10 @@
     if (value === null) {this.error = "File or folder does not exist"; return false;}
     this.error = "";
     this._mode = mode;
+    if (mode === "r" && typeof value === "object") {
+      this.encoding = value.encoding;
+      value = value.text;
+    }
     this._text = mode === "r" ? value : "";
     this._pos = 0;
     return true;
@@ -160,6 +200,16 @@
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   function ImportOptions(file) {this.file = file || null; this.sequence = false;}
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;
+  // The native engine reads OS paths. A File stringifies as an escaped
+  // URI, while relative strings use the engine's script search path.
+  if (typeof __hostValue === "function") {
+    var evalFile = g.$.evalFile;
+    g.$.evalFile = function (file) {
+      if (file instanceof File) return evalFile(file.fsName);
+      var path = String(file);
+      return evalFile(File.fs === "Windows" && /^(?:file:|\/|~)/i.test(path) ? absolute(path) : path);
+    };
+  }
   var project = g.app.project;
   Object.defineProperty(g.app,"activeItem",{get:function () {return project.activeItem;}});
   project.importFile = function (options) {

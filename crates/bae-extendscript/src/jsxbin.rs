@@ -1,4 +1,4 @@
-//! JSXBIN: ExtendScript's compiled scripts (`@JSXBIN@ES@2.0@…`, also 1.0),
+//! JSXBIN: ExtendScript's compiled scripts (`@JSXBIN@ES@2.0@…`, also 1.0 and 2.1),
 //! read straight into the syntax tree ([`read`]). No JavaScript text is ever
 //! made from it; the tree stays in memory.
 //!
@@ -76,7 +76,7 @@ fn read_here(source: &str) -> Result<Node, String> {
     let (version, body) = rest.split_once('@').ok_or("the JSXBIN header is damaged")?;
     let v1 = match version {
         "1.0" => true,
-        "2.0" => false,
+        "2.0" | "2.1" => false,
         _ => return Err(format!("JSXBIN version {version} is not supported")),
     };
     let mut r = Reader {

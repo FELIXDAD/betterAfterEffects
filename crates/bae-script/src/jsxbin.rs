@@ -1,4 +1,4 @@
-//! JSXBIN: ExtendScript's compiled scripts (`@JSXBIN@ES@2.0@…`, also 1.0),
+//! JSXBIN: ExtendScript's compiled scripts (`@JSXBIN@ES@2.0@…`, also 1.0 and 2.1),
 //! turned back into JavaScript in memory so the QuickJS engine runs them like
 //! `.jsx` files (until `bae-extendscript` runs them from its syntax tree).
 //! The JavaScript only ever goes to the engine: it is not written to disk,
