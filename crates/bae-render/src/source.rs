@@ -58,13 +58,6 @@ pub struct GpuImage {
     pub alpha: ImageAlpha,
     /// Space pixels per texel (1 at full resolution, 2 at half …).
     pub pixel_scale: f64,
-    /// Where texel `(0, 0)` of the image is in its texture: a part of a
-    /// texture shared with other images ([`EncodeContext::allocate_many`]),
-    /// `[0, 0]` otherwise. Only composites read parts; the executor gives
-    /// every other reader an image of its own.
-    pub origin: [u32; 2],
-    /// A part of a shared texture (its bytes are its own texels).
-    part: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
     _lease: Option<Arc<()>>,
 }
@@ -92,24 +85,8 @@ impl GpuImage {
             rect,
             alpha,
             pixel_scale,
-            origin: [0, 0],
-            part: false,
             _lease: None,
             channels: None,
-        }
-    }
-
-    /// The part of this image's texture from texel `origin` on, holding `rect`
-    /// at `pixel_scale` (the texture and its pool lease are shared).
-    pub fn part(&self, origin: [u32; 2], rect: IRect, pixel_scale: f64) -> GpuImage {
-        GpuImage {
-            content_key: None,
-            channels: None,
-            rect,
-            pixel_scale,
-            origin,
-            part: true,
-            ..self.clone()
         }
     }
 
@@ -154,53 +131,11 @@ impl GpuImage {
         [self.texture.width(), self.texture.height()]
     }
 
-    /// GPU bytes of the texture (of the image's own texels for a part of a
-    /// shared texture).
+    /// GPU bytes of the texture.
     pub fn byte_size(&self) -> u64 {
         let bpp = self.texture.format().block_copy_size(None).unwrap_or(8);
-        let [w, h] = if self.part {
-            self.texel_size()
-        } else {
-            self.texture_size()
-        };
-        u64::from(w) * u64::from(h) * u64::from(bpp)
+        u64::from(self.texture.width()) * u64::from(self.texture.height()) * u64::from(bpp)
     }
-}
-
-/// Texels left free between the parts of a shared texture.
-pub const PART_GAP: u32 = 2;
-
-/// Places parts of `sizes` texels in one texture, side by side in rows
-/// (tallest first) with [`PART_GAP`] texels around each: their origins, in
-/// the order given, and the texture's size; `None` when the texture would be
-/// more than `limit` texels on a side.
-pub fn pack_parts(sizes: &[[u32; 2]], limit: u32) -> Option<(Vec<[u32; 2]>, [u32; 2])> {
-    let padded = |s: [u32; 2]| [s[0] + PART_GAP, s[1] + PART_GAP];
-    let area: u64 = sizes
-        .iter()
-        .map(|&s| {
-            let [w, h] = padded(s);
-            u64::from(w) * u64::from(h)
-        })
-        .sum();
-    let widest = sizes.iter().map(|&s| padded(s)[0]).max()?;
-    let width = ((area as f64).sqrt().ceil() as u32).max(widest).min(limit);
-    let mut by_height: Vec<usize> = (0..sizes.len()).collect();
-    by_height.sort_by_key(|&i| std::cmp::Reverse(sizes[i][1]));
-    let mut origins = vec![[0, 0]; sizes.len()];
-    let (mut x, mut y, mut row, mut used) = (0u32, 0u32, 0u32, 0u32);
-    for i in by_height {
-        let [w, h] = padded(sizes[i]);
-        if x + w > width {
-            (x, y, row) = (0, y + row, 0);
-        }
-        origins[i] = [x, y];
-        x += w;
-        row = row.max(h);
-        used = used.max(x);
-    }
-    let size = [used.max(1), (y + row).max(1)];
-    (size[0] <= limit && size[1] <= limit).then_some((origins, size))
 }
 
 /// Texels needed to cover `rect` (pixels) at `pixel_scale` pixels per texel.
@@ -290,28 +225,6 @@ impl EncodeContext<'_> {
     /// and returns there when every clone of the image is dropped.
     pub fn allocate(&mut self, rect: IRect, pixel_scale: f64) -> Result<GpuImage, RenderError> {
         self.allocate_format(rect, pixel_scale, self.format)
-    }
-
-    /// Images of `regions` (rect, pixel scale), parts of one pooled texture
-    /// ([`pack_parts`]): for effects that write many images in one dispatch
-    /// ([`crate::Effect::render_batch`]). Each part is
-    /// [`GpuImage::origin`] texels into the texture; separate textures when
-    /// they do not fit in one.
-    pub fn allocate_many(
-        &mut self,
-        regions: &[(IRect, f64)],
-    ) -> Result<Vec<GpuImage>, RenderError> {
-        let sizes: Vec<_> = regions.iter().map(|&(r, s)| texels_for(r, s)).collect();
-        let limit = self.gpu.device().limits().max_texture_dimension_2d;
-        let Some((origins, [w, h])) = pack_parts(&sizes, limit) else {
-            return regions.iter().map(|&(r, s)| self.allocate(r, s)).collect();
-        };
-        let texture = self.allocate(IRect::from_size(w, h), 1.0)?;
-        Ok(regions
-            .iter()
-            .zip(origins)
-            .map(|(&(r, s), origin)| texture.part(origin, r, s))
-            .collect())
     }
 
     /// A pooled intermediate with the attachment format required by the effect.

@@ -1883,10 +1883,10 @@ fn let_and_const_match_javascript() {
         "let x; x = 4; x + 1",
         "let a = value; if (time > 1) { const b = a * 2; a = b; } a",
         "var v = 1; { let w = v + 1; v = w * 2; } v",
+        "function g() { var h = () => arguments[0]; return h(9); } g(4)",
     ];
     // Left to JavaScript, which reports the errors: temporal dead zone, a
-    // const assigned, a lone declaration; per-iteration `let` and arrows'
-    // `this` / `arguments` need closures.
+    // const assigned, a lone declaration; arrays of functions and `this`.
     let javascript: &[&str] = &[
         "let a = b + 1; let b = 2; a",
         "let a = a + 1; a",
@@ -1895,7 +1895,6 @@ fn let_and_const_match_javascript() {
         "if (time > 0) let x = 1; 2",
         "var fs = []; for (let i = 0; i < 3; i++) fs.push(function () { return i; }); fs[0]() + fs[1]() * 10 + fs[2]() * 100",
         "var o = { v: 3, f: function () { return [1].map(x => this.v)[0]; } }; o.f()",
-        "function g() { var h = () => arguments[0]; return h(9); } g(4)",
     ];
     for src in compiled {
         assert!(bae_anim::expression_compiles(src), "compiles: {src}");
@@ -2092,6 +2091,714 @@ fn time_invariant_expressions_follow_edits() {
 /// indices, another layer's `sourceText`, numbers and booleans on Source
 /// Text; Expression Selectors with `textIndex`, `textTotal`, `selectorValue`
 /// and per-unit random numbers. Everything equals JavaScript.
+#[test]
+fn try_source_rect_and_string_methods_match_javascript() {
+    // Source Text results.
+    let texts: &[&str] = &[
+        "'a b  c'.split(' ')[2] + '|' + 'a,b,c'.split(',').length + '|' + 'abc'.split('').join('-') + '|' + 'x'.split().length + '|' + ''.split('').length",
+        "'a,b,c,d'.split(',', 2).join('+') + '|' + 'a,b'.split(',', 0).length",
+        "'  pad\\t'.trim() + '|' + '\\u00a0x\\ufeff'.trim().length + '|' + '\\u0085y'.trim().length",
+        "'\\x41\\u0042' + '\\b\\f\\v\\0'.length + '\\u4e16'.length",
+        "'banana'.lastIndexOf('an') + ' ' + 'banana'.lastIndexOf('an', 2) + ' ' + 'banana'.lastIndexOf('x') + ' ' + 'ab'.lastIndexOf('') + ' ' + 'ab'.lastIndexOf('b', -5)",
+        "'Hello World'.replace('o', '0') + '|' + 'abc'.replace('', '-') + '|' + 'abc'.replace('z', 'y')",
+        // These run in JavaScript (a `$` pattern, an array of booleans).
+        "'a'.replace('a', '$&$&')",
+        "[time < 1, 2].join()",
+        "[1, 2.5, 3].join(' / ') + '|' + [4, 5].join()",
+        "try { thisComp.layer('Src').text.sourceText + '!' } catch (e) { 'err' }",
+        "try { thisComp.layer('nope').name } catch (e) { 'caught' }",
+        "try { thisComp.layer('nope').name } catch { 'caught' }",
+        "'abc'.includes('b') + '|' + 'abc'.includes('a', 1) + '|' + 'abc'.includes('') + '|' + 'abc'.startsWith('b', 1) + '|' + 'abc'.endsWith('b', 2) + '|' + 'abc'.endsWith('abcd')",
+        "'5'.padStart(3, '0') + '|' + 'ab'.padEnd(5, 'xy') + '|' + 'ab'.padStart(1) + '|' + 'ab'.padStart(4) + '|' + 'ab'.padEnd(4, '') + '|' + '-'.repeat(3) + '|' + 'x'.repeat(0)",
+        "'A'.charCodeAt(0) + ' ' + 'A'.charCodeAt(5) + ' ' + '世'.charCodeAt() + '|' + 'a'.concat('b', 1, true) + '|' + String.fromCharCode(72, 105, 65536 + 33)",
+        "var s = thisComp.layer('Src').text.sourceText.value; s.split('世')[0] + s.split('世').length",
+    ];
+    // Numbers.
+    let numbers: &[&str] = &[
+        "try { value * 2 } catch (e) { 0 }",
+        "var x = 1; try { x = 2; } catch (e) { x = 3; } x",
+        "try { throw 5 } catch (e) { 9 }",
+        "var a = 1; try { a = thisComp.layer('Src').sourceRectAtTime().width } catch { a = 2 } a",
+        "('abc'.includes('c') ? 7 : 3) + 'abc'.charCodeAt(1) + 'x'.repeat(2).length",
+        "var r = thisComp.layer('Src').sourceRectAtTime(); r.width + r.height * 2 + r.top + r.left",
+        "thisComp.layer('Src').sourceRectAtTime(time, true).top + sourceRectAtTime().width + sourceRectAtTime(0).height",
+        "'a-b-c'.split('-').length * 10 + 'abcabc'.lastIndexOf('c')",
+    ];
+    for src in texts.iter().chain(numbers) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "try { 1 } finally { 2 }",
+        "'abc'.replace(/b/, 'x')",
+        "try { 1 } catch (if) { 2 }",
+        "'\\01'",
+        "'\\u{41}'",
+        "'\\ud83d\\ude00'",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("你好世界Abc", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
+fn loops_markers_and_time_functions_match_javascript() {
+    // Numbers, on layers with markers and keyframes.
+    let numbers: &[&str] = &[
+        "var s = 0; for (var i = 0; i < 10; i++) { if (i == 3) continue; if (i == 7) break; s += i; } s",
+        "var s = 0, i = 0; while (i < 5) { s += i * i; i += 1; } s",
+        "var n = 0; do { n++; } while (n < 3); n",
+        "var n = 10; do n--; while (false) n",
+        "var s = 0; for (var i = 0; i < 3; i++) { let x; if (i == 0) x = 5; s = s + (x || 1); } s",
+        "var s = 0; for (var i = 0; i < 6; i++) { switch (i % 3) { case 0: continue; case 1: s += 10; break; default: s += 1; } s += 100; } s",
+        "var s = 0; switch (1) { case 1: for (var i = 0; i < 9; i++) { if (i > 2) break; s += i; } s += 50; } s",
+        "var s = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j > i) break; s += 1; } s",
+        "var s = 0; for (;;) { s++; if (s > 4) break; } s",
+        "var i = 5; var a = i++; var b = ++i; var c = i--; var d = --i; a * 1000 + b * 100 + c * 10 + d",
+        "var x = 7; x %= 4; x",
+        "var t = posterizeTime(4); t + time * 10",
+        "posterizeTime(3); value",
+        "posterizeTime(5); random() + wiggle(2, 10)",
+        "posterizeTime(0); time + 1",
+        "posterizeTime(-1) + time",
+        "framesToTime(12) + framesToTime(12, 24) * 10 + timeToFrames() * 100",
+        "timeToFrames(1.5, 24, true) + timeToFrames(0.1 * 3, 10) * 10 + timeToFrames(time, 30, true) * 100",
+        "marker.numKeys * 1000 + marker.key(1).time * 100 + marker.key('late').time * 10 + thisComp.marker.key('intro').duration + marker.nearestKey(time).index / 10",
+        "thisComp.marker.nearestKey(time).time + (marker.key(2).protectedRegion ? 1 : 0) + (marker.key(1).eventCuePoint ? 10 : 0)",
+        "nearestKey(time).time * 10 + nearestKey(time).index + thisProperty.nearestKey(2).value",
+        "var n = 0; for (var i = 1; i <= marker.numKeys; i++) n += marker.key(i).time; n",
+    ];
+    let texts: &[&str] = &[
+        "var s = ''; for (var i = 0; i < 3; i++) s += i; s",
+        "marker.key(1).comment + '|' + marker.key(1).chapter + '|' + thisComp.marker.key(1).value + '|' + marker.key(2).url + marker.key(2).cuePointName + marker.key(2).frameTarget",
+        "var w = thisComp.layer('Src').text.sourceText.value.split(' '); var s = ''; for (var i = w.length - 1; i >= 0; i--) s += w[i] + (i ? ' ' : ''); s",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "for (var k in [1, 2]) {}",
+        "outer: for (;;) break outer;",
+        "var o; o.a++",
+        "undeclared++",
+        "const c = 1; c++",
+        "for (var i = 0; i < 2; i++, i++) {}",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let marked = |b: &mut B<'_, '_>, l: &str| {
+        b.set(l, "start_time", Value::Time(secs(0.25)))
+            .prim(&format!("{l}/markers"), PrimType::FOLDER)
+            .prim(&format!("{l}/markers/a"), PrimType::MARKER)
+            .set(&format!("{l}/markers/a"), "time", Value::Time(secs(3.0)))
+            .set(&format!("{l}/markers/a"), "comment", "late")
+            .prim(&format!("{l}/markers/b"), PrimType::MARKER)
+            .set(&format!("{l}/markers/b"), "time", Value::Time(secs(0.5)))
+            .set(&format!("{l}/markers/b"), "chapter", "One")
+            .set(&format!("{l}/markers/b"), "url", "u")
+            .set(&format!("{l}/markers/b"), "cue_point_name", "cue")
+            .set(&format!("{l}/markers/b"), "frame_target", "f")
+            .set(&format!("{l}/markers/b"), "protected_region", true);
+    };
+    let s = stage(|b| {
+        b.set(MAIN, "display_start_time", Value::Time(secs(2.0)))
+            .prim(&format!("{MAIN}/markers"), PrimType::FOLDER)
+            .prim(&format!("{MAIN}/markers/m1"), PrimType::MARKER)
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "time",
+                Value::Time(secs(2.0)),
+            )
+            .set(&format!("{MAIN}/markers/m1"), "comment", "intro")
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "duration",
+                Value::Time(secs(0.5)),
+            )
+            .prim(&format!("{MAIN}/markers/m2"), PrimType::MARKER)
+            .set(
+                &format!("{MAIN}/markers/m2"),
+                "time",
+                Value::Time(secs(0.75)),
+            );
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two three", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            marked(b, &l);
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            marked(b, &l);
+            let mut rotation = AttrSpec::default();
+            rotation.keyframes.insert(secs(1.0), Keyframe::linear(0.0));
+            rotation
+                .keyframes
+                .insert(secs(3.0), Keyframe::linear(100.0));
+            rotation.expression = Some(Expression::new(*src));
+            b.spec(&l, "transform:rotation", rotation);
+        }
+    });
+    for t in [0.0, 0.4, 1.25, 2.6, 3.9] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
+fn functions_and_closures_match_javascript() {
+    let numbers: &[&str] = &[
+        "function sq(x) { return x * x; } sq(3) + sq(time)",
+        "function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); } fact(6)",
+        "var f = function (a, b) { return a + b; }; f(1, 2) + f(time, 4)",
+        "var g = function me(n) { return n > 0 ? me(n - 1) + 2 : 0; }; g(5)",
+        "const sq = x => x * x; const plus = (a, b) => a + b; plus(sq(2), sq(time))",
+        "const k = () => { let s = 0; for (let i = 0; i < 4; i++) s += i; return s; }; k()",
+        "function counter() { var c = 0; return function () { c++; return c; }; } var a = counter(), b = counter(); a(); a(); b(); a() * 10 + b()",
+        "var f0, f1, f2; for (let i = 0; i < 3; i++) { if (i == 0) f0 = () => i; if (i == 1) f1 = () => i; if (i == 2) f2 = () => i; } f0() + f1() * 10 + f2() * 100",
+        "var f0, f1, f2; for (var i = 0; i < 3; i++) { if (i == 0) f0 = () => i; if (i == 1) f1 = () => i; if (i == 2) f2 = () => i; } f0() + f1() * 10 + f2() * 100",
+        "var g; for (var i = 0; i < 3; i++) { let x = i * 2; if (i == 1) g = () => x; } g()",
+        "function sum() { var s = 0; for (var i = 0; i < arguments.length; i++) s += arguments[i]; return s; } sum(1, 2, 3, time)",
+        "function outer(a) { const inner = () => arguments[0] + arguments.length; return inner(); } outer(5, 6)",
+        "var total = 0; function put(x) { total += x; } put(2); put(time); total",
+        "function setIt() { made = 4; } setIt(); made",
+        "function first(a, b) { return a; } first(3)",
+        "function a(x) { function b(y) { function c(z) { return x + y + z; } return c(3); } return b(2); } a(1)",
+        "function mk(a) { return b => a * b; } mk(3)(time + 1)",
+        "var x = 1; function f() { var x = 2; return x; } f() * 10 + x",
+        "const f = () => later; const later = 4; f()",
+        "function d(n) { return n == 0 ? 0 : 1 + d(n - 1); } d(5)",
+        "function early(n) { for (var i = 0; i < 10; i++) { if (i == n) return i * 100; } return -1; } early(3) + early(20)",
+        "function pick(n) { switch (n) { case 1: return 10; default: return 20; } } pick(1) + pick(2)",
+        "var r = wiggle(1, 5); function w() { return wiggle(2, 3); } w() - r",
+        "function lin(t) { return linear(t, 0, 2, 0, 100); } lin(time) + thisComp.layer('Src').index",
+    ];
+    let texts: &[&str] = &[
+        "function pad(n) { return n < 10 ? '0' + n : '' + n; } pad(Math.floor(time * 10)) + ':' + pad(12)",
+        "const up = s => s.toUpperCase(); up('abc') + up(thisComp.layer('Src').text.sourceText.value)",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "function f(a) { a = 2; return arguments[0]; } f(1)",
+        "if (true) { function f() { return 1; } } 1",
+        "function f() { return this; } f()",
+        "arguments.length",
+        "const g = () => arguments[0]; g(1)",
+        "function index(a) { return a; } index(1)",
+        "return 1",
+        "var h = function me() { me = 1; return 2; }; h()",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+        // Errors: the same in both (the compiled path leaves them to JS).
+        for (i, src) in [
+            "const f = () => later; f(); const later = 4",
+            "function d(n) { return 1 + d(n + 1); } d(0)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let l = b.layer(MAIN, &format!("e{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert_eq!(js.errors.len(), 2, "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
+fn destructuring_and_spread_match_javascript() {
+    let numbers: &[&str] = &[
+        "var [a, b] = [3, 4]; a * 10 + b",
+        "let [x, y] = thisComp.layer('P').position.value; x + y * time",
+        "const [w, h] = [thisComp.width, thisComp.height]; w / h",
+        "var [, b] = [1, 2]; b",
+        "var [a, ...r] = [1, 2, 3]; r.length * 10 + r[1]",
+        "var [a = 5, b = 6] = [1]; a * 10 + b",
+        "var a = 1, b = 2; [a, b] = [b, a]; a * 10 + b",
+        "function f(a, b, c) { return a + b * 10 + c * 100; } f(...[1, 2], 3)",
+        "function f([a, b]) { return a * 10 + b; } f([3, 4])",
+        "var [kx] = thisComp.layer('P').position.valueAtTime(0); kx",
+        "Math.max(...toComp([1, 2]))",
+        "Math.max(...[1, 7, 3]) + Math.min(...[4, 2])",
+        "[...[1, 2], 5][2] + [0, ...thisComp.layer('P').position.value][2]",
+        "function sum(...xs) { var s = 0; for (const x of xs) s += x; return s; } sum(1, 2, 3, time)",
+        "var s = 0; for (const v of [1, 2, 3]) s += v * time; s",
+        "var s = 0; for (let v of thisComp.layer('P').position.value) { if (v > 15) break; s += v; } s",
+        "var fs = 0; for (const v of [1, 2]) { const g = () => v; fs += g(); } fs",
+        "const f = (a = 2, [b, c] = [3, 4]) => a + b * c; f() + f(1, [5, 6])",
+        "var [a, b = 9] = [1]; b",
+        "var r = [1, 2]; var [p] = r; p + r.length",
+        "var d = 0; for (var k of [3, 4]) d = k; d + k",
+        "var [a, b] = value; a",
+        "var [p, q] = [1, 2], [m] = [time]; p + q + m",
+    ];
+    let texts: &[&str] = &[
+        "var [first, second] = 'one two'.split(' '); second + first",
+        "var out = ''; for (const w of thisComp.layer('Src').text.sourceText.value.split(' ')) out += w.charAt(0); out",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "var {a} = {a: 1}; a",
+        "var x; for (x of [1]) {} x",
+        "var a = 1; [a += 1] = [2]; a",
+        "function f(a, a) {} 1",
+        "function f(...r, b) {} 1",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("one two three", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            // `value` is a vector here (the position).
+            let attr = if src.contains("= value") {
+                "transform:position"
+            } else {
+                "transform:rotation"
+            };
+            b.expr(&l, attr, Value::Vec3([7.0, 8.0, 0.0]), src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(a.transform, b.transform, "{} at {t}", a.path);
+        }
+    }
+}
+
+/// A value AE's JavaScript engine cannot iterate (destructuring, spread,
+/// `for…of`): its error word for word, as measured in AE 26.2.1 (V8 prints
+/// the site: a name, a member chain, a call's callee, or the value's type).
+#[test]
+fn iteration_errors_are_worded_as_ae() {
+    let cases: &[(&str, &str)] = &[
+        ("var [a] = position; a", "position is not iterable"),
+        (
+            "var [a] = thisLayer.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = transform.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = thisComp.layer(\"P\").position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var p = thisComp.layer(\"P\").position; var [a] = p; a",
+            "p is not iterable",
+        ),
+        ("var [a] = 5; a", "5 is not iterable"),
+        ("var [a] = time; a", "time is not iterable"),
+        ("var [a] = thisLayer; a", "thisLayer is not iterable"),
+        ("let [a] = position; a", "position is not iterable"),
+        (
+            "var a; [a] = position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("[...position][0]", "position is not iterable"),
+        (
+            "[...thisLayer.position][0]",
+            "thisLayer.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\").position][0]",
+            "thisComp.layer.position is not iterable",
+        ),
+        (
+            "Math.max(...position)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        (
+            "function f(a) { return a; } f(...position)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        ("for (var v of position) {} 1", "position is not iterable"),
+        (
+            "for (var v of thisComp.layer(\"P\").position) {} 1",
+            "thisComp.layer.position is not iterable",
+        ),
+        (
+            "var [a] = \"xy\".length; a",
+            "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var [a] = null; a", "null is not iterable"),
+        ("var [a] = undefined; a", "undefined is not iterable"),
+        ("var [a] = {}; a", "{} is not iterable"),
+        ("var [a] = value; a", "value is not iterable"),
+        (
+            "var [a] = effect(\"S\")(1); a",
+            "effect is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var [a] = thisComp.layer(1); a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var x = position; [...x][0]", "x is not iterable"),
+        (
+            "var [a] = transform[\"position\"]; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {p: 3}; var [a] = o.p; a",
+            "number 3 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var o = {p: 3}; var [a] = o; a", "o is not iterable"),
+        (
+            "var [a] = 1 + 2; a",
+            "__add is not a function or its return value is not iterable",
+        ),
+        (
+            "var [a] = Math.PI; a",
+            "number 3.141592653589793 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "function g() { return 4; } var [a] = g(); a",
+            "g is not a function or its return value is not iterable",
+        ),
+        ("var b = 1, [a] = position; a", "position is not iterable"),
+        (
+            "Math.max(...5)",
+            "Spread syntax requires ...iterable[Symbol.iterator] to be a function",
+        ),
+        ("[...5][0]", "5 is not iterable"),
+        ("var [a] = true; a", "true is not iterable"),
+        (
+            "var [a] = -1; a",
+            "__mul is not a function or its return value is not iterable",
+        ),
+        ("var [a] = 1.5; a", "1.5 is not iterable"),
+        ("var [a] = index; a", "index is not iterable"),
+        ("var [a] = thisComp; a", "thisComp is not iterable"),
+        (
+            "var [a] = effect(\"S\"); a",
+            "effect is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b - 1; a",
+            "__sub is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b * 2; a",
+            "__mul is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b / 2; a",
+            "__div is not a function or its return value is not iterable",
+        ),
+        (
+            "var b = 3; var [a] = b % 2; a",
+            "number 1 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var b = 3; var [a] = +b; a", "(+b) is not iterable"),
+        ("var b = 3; var [a] = !b; a", "(!b) is not iterable"),
+        (
+            "var b = 3; var [a] = b < 2; a",
+            "boolean false is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var b = 3; var [a] = b ? 1 : 2; a",
+            "(intermediate value)(intermediate value)(intermediate value) is not iterable",
+        ),
+        (
+            "[...transform[\"position\"]][0]",
+            "transform.position is not iterable",
+        ),
+        (
+            "[...effect(\"S\")(1)][0]",
+            "effect is not a function or its return value is not iterable",
+        ),
+        (
+            "function g() { return 4; } [...g()][0]",
+            "g is not a function or its return value is not iterable",
+        ),
+        (
+            "function g() { return 4; } for (var v of g()) {} 1",
+            "g is not a function or its return value is not iterable",
+        ),
+        ("[...(position)][0]", "position is not iterable"),
+        (
+            "Math.max(...null)",
+            "null is not iterable (cannot read property null)",
+        ),
+        (
+            "function g() { return 4; } var [a] = g; a",
+            "g is not iterable",
+        ),
+        (
+            "var [a] = thisComp.layer(1).nope; a",
+            "undefined is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {p: {}}; var [a] = o.p; a",
+            "object is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {t: true}; var [a] = o.t; a",
+            "boolean true is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "var o = {n: null}; var [a] = o.n; a",
+            "object null is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "[...thisLayer.transform.position][0]",
+            "thisLayer.transform.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(1)][0]",
+            "thisComp.layer is not a function or its return value is not iterable",
+        ),
+        ("var o = {p: 5}; [...o.p][0]", "o.p is not iterable"),
+        ("[...5.5][0]", "5.5 is not iterable"),
+        (
+            "var b = 3; [...b + 1][0]",
+            "__add is not a function or its return value is not iterable",
+        ),
+        ("[...time][0]", "time is not iterable"),
+        (
+            "var x; [x] = 5; x",
+            "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "let [a] = thisComp.layer(\"P\").position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        (
+            "const [a] = transform.position; a",
+            "function is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+        ("var [a = 1] = position; a", "position is not iterable"),
+        ("var [a, ...r] = position; a", "position is not iterable"),
+        ("var [] = position; 1", "position is not iterable"),
+        (
+            "for (const v of thisLayer.position) {} 1",
+            "thisLayer.position is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\")][0]",
+            "thisComp.layer is not a function or its return value is not iterable",
+        ),
+        (
+            "[...thisComp.layer(\"P\").effect(\"S\")(1)][0]",
+            "thisComp.layer.effect is not a function or its return value is not iterable",
+        ),
+        (
+            "var e = effect(\"S\"); [...e(1)][0]",
+            "e is not a function or its return value is not iterable",
+        ),
+        ("[...thisComp][0]", "thisComp is not iterable"),
+        (
+            "var [a] = Math.max(1, 2); a",
+            "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
+        ),
+    ];
+    let s = stage(|b| {
+        let fx = |b: &mut B<'_, '_>, l: &str| {
+            b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                .prim(&format!("{l}/effects/s"), PrimType::EFFECT)
+                .set(
+                    &format!("{l}/effects/s"),
+                    "match_name",
+                    "ADBE Slider Control",
+                )
+                .set(&format!("{l}/effects/s"), "name", "S")
+                .set(&format!("{l}/effects/s"), "param:0001", 0.0);
+        };
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        fx(b, &p);
+        for (i, (src, _)) in cases.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("c{i}"), "null");
+            b.set(&l, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+            fx(b, &l);
+            b.expr(&l, "transform:rotation", 0.0, src);
+        }
+    });
+    for compiled in [false, true] {
+        bae_anim::set_compiled_expressions(compiled);
+        let ec = eval(&s, 0.0);
+        bae_anim::set_compiled_expressions(true);
+        for (i, (src, message)) in cases.iter().enumerate() {
+            let path = format!("{MAIN}/layers/c{i}");
+            let e = ec
+                .errors
+                .iter()
+                .find(|e| e.prim.as_str() == path)
+                .unwrap_or_else(|| panic!("no error: {src}"));
+            assert_eq!(
+                (e.message.as_str(), e.line),
+                (format!("TypeError: {message}").as_str(), Some(1)),
+                "{src}"
+            );
+        }
+    }
+}
+
 #[test]
 fn compiled_text_and_selectors_match_javascript() {
     let texts: &[&str] = &[

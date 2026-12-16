@@ -21,7 +21,13 @@ members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe"]
 default-members = ["apps/bae"]
 # Vendored third-party crates are `[patch.crates-io]` targets, not BAE crates: they keep
 # their upstream lints and formatting (see the `[patch.crates-io]` section below).
-exclude = ["vendor/epaint", "vendor/loro-common", "vendor/vello_shaders", "vendor/wgpu-hal"]
+exclude = [
+    "vendor/epaint",
+    "vendor/loro-common",
+    "vendor/loro-internal",
+    "vendor/vello_shaders",
+    "vendor/wgpu-hal",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -130,6 +136,7 @@ wry = { version = "=0.57.3", default-features = false }
 
 # ---- document model, collaboration, scripting ----
 loro = "1.18.0"
+loro-internal = "1.18.0"
 rquickjs = "0.14.0"
 rquickjs-sys = "0.14.0"
 
@@ -256,6 +263,11 @@ vello_shaders = { path = "vendor/vello_shaders" }
 # the marker/name scans walking bytes: the same results and bytes, a fraction of the time
 # (half of an .aep import went there). Re-apply on upgrade: vendor/loro-common/BAE-PATCH.md.
 loro-common = { path = "vendor/loro-common" }
+# loro-internal 1.18.0 with a way to encode a document for export in small steps that
+# leave the document's locks between them (and wait while an edit is open), so encoding a
+# just-imported project in the background never holds up an edit on the UI thread.
+# Re-apply on upgrade: vendor/loro-internal/BAE-PATCH.md.
+loro-internal = { path = "vendor/loro-internal" }
 
 # ---------------------------------------------------------------------------
 # Profiles (ARCHITECTURE §11)
