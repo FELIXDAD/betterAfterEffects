@@ -13,6 +13,8 @@
 
 4. 按名字记忆的结果（`mod memo` 和四个 `thread_local!` 表）：Loro 每应用一个操作都要把各级 mergeable 祖先的容器名重新解析、校验一遍，名字随嵌套层数变长。超过 7 字节的名字在 loro-common 里是全局驻留的（`InternalString` 的 `get_or_init_internalized_string`），相同内容共用一个 `Arc`，所以按它的地址查表；表项里留着名字的一个克隆，表项在时这个地址不会被别的字符串用。表满 16384 项就清空。记的是：`ContainerID::parse_mergeable` 的 `(parent, key)`、`can_be_mergeable_parent`、名字是否通过 `validate_mergeable_payload`（`is_mergeable` 和 `mergeable_payload_for_parent` 用）、以及 `mergeable_marker_crc24` 里 CRC 寄存器在“域名 + 父容器”这一段之后的值（CRC 是逐字节递推的，之后只算短的键和类型，结果完全相同）。这些都是纯函数的结果，只省重复计算。
 
+5. `ContainerID::new_mergeable` 造出新名字时顺手把第 4 条里的两项记下：新名字的载荷就是父容器的载荷（或父容器的基段）加一个转义过的键，所以它有效当且仅当父容器能当 mergeable 父容器（`can_be_mergeable_parent`，按父容器名记忆），解析回来就是 `(parent, key)`。读入工程时几乎每个名字都是刚造出来的，原来第一次用时要整段校验、解析一遍（还要 `format!` 父容器名并驻留）。debug 构建里每次都和真正校验、解析的结果比较。
+
 另外加了一个单元测试 `crc32_table_matches_bitwise`（本目录不在工作区里，CI 不跑它；跑法：把本目录拷到仓库外，在拷贝的 `Cargo.toml` 的 `[dependencies.serde]` 加上 `features = ["derive"]`（工作区里由别的 crate 打开），再 `cargo test --lib crc32`）。
 
 ## 为什么
