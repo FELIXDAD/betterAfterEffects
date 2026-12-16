@@ -14,7 +14,11 @@
 
 已经编好的容器或块之后又被改动时，Loro 本来就会把它标回未编码（`get_state_mut`、块的追加），导出时再编一次，和两次导出之间的情况一样；版本向量和 frontiers 两个键仍只在导出时写。所以最后导出的字节和不分步时完全相同。
 
+4. `InnerStore::kv_written`（`src/state/container_store/inner_store.rs`）：kv 存储只有 `flush`、`flush_some`、`decode`、`decode_twice` 会往里写（它是私有字段，别处拿到的都是深拷贝，`decode` 给父容器解析器的共享引用只读）。在第一次写之前它是空的，内存里找不到的容器就是新容器，不必把容器 ID 编码成字节再去 kv 里找；读入工程时每个新容器要找两次（`insert_with_txn` 比较旧值、`get_or_create_mut` 建状态），每次都要分配、编码一个很长的 mergeable 名字。第一次写之后照旧去找。
+
 ## 为什么
+
+第 4 条：同一读入的 CPU 时间再少约 4%（交替 5 对，整轮 30 次读入的 user+sys）。
 
 第 3 条：读入审计工程（1040 层）时，这一检查占读入时间的 14%（其中 CRC 一半）；改后读入从 277–297 ms 降到 233–249 ms（连同 loro-common 第 5 条和 .aep 文字解析的改动，交替 5 对，各 30 次取最小）。
 
@@ -34,7 +38,7 @@
 - `encoding_ahead_waits_for_open_edits`：有未提交的操作时返回 `Busy`，之后提交，两次插入仍在同一个变更里。
 - `vendored_loro_writes_the_bytes_of_upstream`：与 crates.io 原版算出的哈希比较（见 `vendor/loro-common/BAE-PATCH.md`）。
 
-第 3 条不改变任何结果：debug 构建里每次查边都和原来的解析结果比较（不同就 panic）。用 crates.io 上 loro-internal 1.18.0 自带的全部测试跑过一遍（542 个单元测试和 `tests/` 下的集成测试，含 mergeable 容器的删除、换类型、重新激活、checkout、导入），全部通过。跑法：把本目录和 `vendor/loro-common` 拷到仓库外的一个新工作区（根 `Cargo.toml` 里 `[patch.crates-io] loro-common = { path = … }`，带上仓库的 `rust-toolchain.toml` 和 `Cargo.lock`），换回注册表里原版的 `Cargo.toml` 并拷回 `tests/`，给测试用的 `dev_utils`（loro 仓库内部的 crate）写个桩（`ByteSize`、`setup_test_log`、`get_mem_usage`），然后 `cargo test -p loro-internal --features counter --lib --tests`。
+第 3、4 条不改变任何结果：第 3 条在 debug 构建里每次查边都和原来的解析结果比较（不同就 panic）。两条都用 crates.io 上 loro-internal 1.18.0 自带的全部测试跑过一遍（542 个单元测试和 `tests/` 下的集成测试，含 mergeable 容器的删除、换类型、重新激活、checkout、导入），全部通过。跑法：把本目录和 `vendor/loro-common` 拷到仓库外的一个新工作区（根 `Cargo.toml` 里 `[patch.crates-io] loro-common = { path = … }`，带上仓库的 `rust-toolchain.toml` 和 `Cargo.lock`），换回注册表里原版的 `Cargo.toml` 并拷回 `tests/`，给测试用的 `dev_utils`（loro 仓库内部的 crate）写个桩（`ByteSize`、`setup_test_log`、`get_mem_usage`），然后 `cargo test -p loro-internal --features counter --lib --tests`。
 
 ## 以后升级 Loro 怎么办
 
