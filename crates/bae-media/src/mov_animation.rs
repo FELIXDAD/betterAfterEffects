@@ -25,6 +25,10 @@ use crate::export::{
     check_frame_size, convert_frame_cow, sequence_threads,
 };
 use crate::pcm::Pcm;
+use crate::quicktime::{
+    SoundTrack, atom, chunk_offsets, data_header, file_type, mac_time, matrix, media_header,
+    media_info, put16, put32, sat32, sound_track, track_header,
+};
 use crate::source::{check_index, sniff_iso_bmff};
 use crate::{
     AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
@@ -176,24 +180,6 @@ enum Pending {
     Audio(Vec<u8>, u32),
 }
 
-struct SoundTrack {
-    rate: u32,
-    channels: u16,
-    pcm: Pcm,
-    /// `(offset, sample frames)` of each chunk.
-    chunks: Vec<(u64, u32)>,
-}
-
-impl SoundTrack {
-    fn bytes_per_frame(&self) -> u32 {
-        u32::from(self.pcm.bytes()) * u32::from(self.channels)
-    }
-
-    fn frames(&self) -> u64 {
-        self.chunks.iter().map(|&(_, n)| u64::from(n)).sum()
-    }
-}
-
 /// An Animation movie being written.
 pub struct AnimationEncoder {
     settings: EncodeSettings,
@@ -236,16 +222,9 @@ impl AnimationEncoder {
         let file = File::create(&path).map_err(|e| MediaError::write(&path, e))?;
         let mut out = BufWriter::with_capacity(1 << 20, file);
         let mut header = Vec::with_capacity(36);
-        atom(&mut header, b"ftyp", |b| {
-            b.extend_from_slice(b"qt  ");
-            put32(b, 0x0000_0200);
-            b.extend_from_slice(b"qt  ");
-        });
+        file_type(&mut header);
         let wide_at = header.len() as u64;
-        atom(&mut header, b"wide", |_| {});
-        // `mdat`'s size is set by `finish`.
-        put32(&mut header, 8);
-        header.extend_from_slice(b"mdat");
+        data_header(&mut header, 0);
         out.write_all(&header)
             .map_err(|e| MediaError::write(&path, e))?;
         let frame_bytes = u64::from(settings.width) * u64::from(settings.height) * 4;
@@ -418,52 +397,40 @@ impl AnimationEncoder {
             );
             atom(t, b"mdia", |d| {
                 media_header(d, timescale, duration, now);
-                handler(d, b"mhlr", b"vide", "VideoHandler");
-                atom(d, b"minf", |i| {
-                    atom(i, b"vmhd", |b| {
-                        put32(b, 1);
-                        put16(b, 0x40);
-                        for _ in 0..3 {
-                            put16(b, 0x8000);
+                media_info(d, true, |b| {
+                    atom(b, b"stsd", |d| {
+                        put32(d, 0);
+                        put32(d, 1);
+                        self.rle_entry(d);
+                    });
+                    let count = self.video.len() as u64;
+                    atom(b, b"stts", |d| {
+                        put32(d, 0);
+                        if count == 0 {
+                            put32(d, 0);
+                        } else {
+                            put32(d, 1);
+                            put32(d, sat32(count));
+                            put32(d, delta);
                         }
                     });
-                    handler(i, b"dhlr", b"alis", "DataHandler");
-                    data_info(i);
-                    atom(i, b"stbl", |b| {
-                        atom(b, b"stsd", |d| {
-                            put32(d, 0);
-                            put32(d, 1);
-                            self.rle_entry(d);
-                        });
-                        let count = self.video.len() as u64;
-                        atom(b, b"stts", |d| {
-                            put32(d, 0);
-                            if count == 0 {
-                                put32(d, 0);
-                            } else {
-                                put32(d, 1);
-                                put32(d, sat32(count));
-                                put32(d, delta);
-                            }
-                        });
-                        // One frame per chunk.
-                        atom(b, b"stsc", |d| {
-                            put32(d, 0);
-                            put32(d, 1);
-                            put32(d, 1);
-                            put32(d, 1);
-                            put32(d, 1);
-                        });
-                        atom(b, b"stsz", |d| {
-                            put32(d, 0);
-                            put32(d, 0);
-                            put32(d, sat32(count));
-                            for &(_, size) in &self.video {
-                                put32(d, size);
-                            }
-                        });
-                        chunk_offsets(b, self.video.iter().map(|&(at, _)| at));
+                    // One frame per chunk.
+                    atom(b, b"stsc", |d| {
+                        put32(d, 0);
+                        put32(d, 1);
+                        put32(d, 1);
+                        put32(d, 1);
+                        put32(d, 1);
                     });
+                    atom(b, b"stsz", |d| {
+                        put32(d, 0);
+                        put32(d, 0);
+                        put32(d, sat32(count));
+                        for &(_, size) in &self.video {
+                            put32(d, size);
+                        }
+                    });
+                    chunk_offsets(b, self.video.iter().map(|&(at, _)| at));
                 });
             });
         });
@@ -501,221 +468,6 @@ impl AnimationEncoder {
             }
         });
     }
-}
-
-fn sound_track(m: &mut Vec<u8>, sound: &SoundTrack, duration: u64, now: u32) {
-    let frames = sound.frames();
-    atom(m, b"trak", |t| {
-        track_header(t, 2, duration, now, true, 0.0, 0.0);
-        atom(t, b"mdia", |d| {
-            media_header(d, sound.rate, frames, now);
-            handler(d, b"mhlr", b"soun", "SoundHandler");
-            atom(d, b"minf", |i| {
-                atom(i, b"smhd", |b| {
-                    put32(b, 0);
-                    put16(b, 0);
-                    put16(b, 0);
-                });
-                handler(i, b"dhlr", b"alis", "DataHandler");
-                data_info(i);
-                atom(i, b"stbl", |b| {
-                    atom(b, b"stsd", |d| {
-                        put32(d, 0);
-                        put32(d, 1);
-                        lpcm_entry(d, sound);
-                    });
-                    atom(b, b"stts", |d| {
-                        put32(d, 0);
-                        put32(d, u32::from(frames > 0));
-                        if frames > 0 {
-                            put32(d, sat32(frames));
-                            put32(d, 1);
-                        }
-                    });
-                    // Runs of chunks with the same frame count.
-                    let mut runs: Vec<(u32, u32)> = Vec::new();
-                    for (i, &(_, n)) in sound.chunks.iter().enumerate() {
-                        if runs.last().is_none_or(|&(_, last)| last != n) {
-                            runs.push((i as u32 + 1, n));
-                        }
-                    }
-                    atom(b, b"stsc", |d| {
-                        put32(d, 0);
-                        put32(d, runs.len() as u32);
-                        for &(first, n) in &runs {
-                            put32(d, first);
-                            put32(d, n);
-                            put32(d, 1);
-                        }
-                    });
-                    atom(b, b"stsz", |d| {
-                        put32(d, 0);
-                        put32(d, sound.bytes_per_frame());
-                        put32(d, sat32(frames));
-                    });
-                    chunk_offsets(b, sound.chunks.iter().map(|&(at, _)| at));
-                });
-            });
-        });
-    });
-}
-
-/// Version 2 `lpcm` sound description: packed, little-endian, signed integer
-/// or float samples.
-fn lpcm_entry(d: &mut Vec<u8>, sound: &SoundTrack) {
-    atom(d, b"lpcm", |e| {
-        e.extend_from_slice(&[0; 6]);
-        put16(e, 1);
-        put16(e, 2);
-        put16(e, 0);
-        put32(e, 0);
-        put16(e, 3);
-        put16(e, 16);
-        put16(e, 0xFFFE);
-        put16(e, 0);
-        put32(e, 0x0001_0000);
-        put32(e, 72);
-        e.extend_from_slice(&f64::from(sound.rate).to_bits().to_be_bytes());
-        put32(e, u32::from(sound.channels));
-        put32(e, 0x7F00_0000);
-        put32(e, u32::from(sound.pcm.bits()));
-        // kAudioFormatFlagIsFloat or kAudioFormatFlagIsSignedInteger, with
-        // kAudioFormatFlagIsPacked.
-        put32(e, if sound.pcm.is_float() { 0x1 } else { 0x4 } | 0x8);
-        put32(e, sound.bytes_per_frame());
-        put32(e, 1);
-        atom(e, b"chan", |c| {
-            put32(c, 0);
-            // kAudioChannelLayoutTag_Mono / _Stereo.
-            put32(
-                c,
-                if sound.channels == 1 {
-                    (100 << 16) | 1
-                } else {
-                    (101 << 16) | 2
-                },
-            );
-            put32(c, 0);
-            put32(c, 0);
-        });
-    });
-}
-
-fn track_header(
-    t: &mut Vec<u8>,
-    id: u32,
-    duration: u64,
-    now: u32,
-    sound: bool,
-    width: f64,
-    height: f64,
-) {
-    atom(t, b"tkhd", |b| {
-        // Enabled, in movie.
-        put32(b, 0x3);
-        put32(b, now);
-        put32(b, now);
-        put32(b, id);
-        put32(b, 0);
-        put32(b, sat32(duration));
-        b.extend_from_slice(&[0; 8]);
-        put16(b, 0);
-        put16(b, 0);
-        put16(b, if sound { 0x0100 } else { 0 });
-        put16(b, 0);
-        matrix(b);
-        put32(b, (width * 65536.0).round() as u32);
-        put32(b, (height * 65536.0).round() as u32);
-    });
-}
-
-fn media_header(d: &mut Vec<u8>, timescale: u32, duration: u64, now: u32) {
-    atom(d, b"mdhd", |b| {
-        put32(b, 0);
-        put32(b, now);
-        put32(b, now);
-        put32(b, timescale);
-        put32(b, sat32(duration));
-        // Macintosh language code 0 (English), normal quality.
-        put16(b, 0);
-        put16(b, 0);
-    });
-}
-
-fn handler(d: &mut Vec<u8>, kind: &[u8; 4], subtype: &[u8; 4], name: &str) {
-    atom(d, b"hdlr", |b| {
-        put32(b, 0);
-        b.extend_from_slice(kind);
-        b.extend_from_slice(subtype);
-        b.extend_from_slice(&[0; 12]);
-        // A Pascal string.
-        b.push(name.len() as u8);
-        b.extend_from_slice(name.as_bytes());
-    });
-}
-
-/// The samples are in this file.
-fn data_info(i: &mut Vec<u8>) {
-    atom(i, b"dinf", |d| {
-        atom(d, b"dref", |r| {
-            put32(r, 0);
-            put32(r, 1);
-            atom(r, b"alis", |a| put32(a, 1));
-        });
-    });
-}
-
-/// `stco`, or `co64` once an offset passes 4 GiB.
-fn chunk_offsets(b: &mut Vec<u8>, offsets: impl Iterator<Item = u64> + Clone) {
-    let wide = offsets.clone().any(|at| at > u64::from(u32::MAX));
-    let count = offsets.clone().count();
-    atom(b, if wide { b"co64" } else { b"stco" }, |d| {
-        put32(d, 0);
-        put32(d, sat32(count as u64));
-        for at in offsets {
-            if wide {
-                d.extend_from_slice(&at.to_be_bytes());
-            } else {
-                put32(d, at as u32);
-            }
-        }
-    });
-}
-
-fn matrix(b: &mut Vec<u8>) {
-    for v in [0x0001_0000, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000u32] {
-        put32(b, v);
-    }
-}
-
-fn atom(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
-    let start = out.len();
-    out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(kind);
-    body(out);
-    let size = (out.len() - start) as u32;
-    out[start..start + 4].copy_from_slice(&size.to_be_bytes());
-}
-
-fn put16(b: &mut Vec<u8>, v: u16) {
-    b.extend_from_slice(&v.to_be_bytes());
-}
-
-fn put32(b: &mut Vec<u8>, v: u32) {
-    b.extend_from_slice(&v.to_be_bytes());
-}
-
-fn sat32(v: u64) -> u32 {
-    u32::try_from(v).unwrap_or(u32::MAX)
-}
-
-/// Seconds since 1904 (QuickTime's epoch).
-fn mac_time() -> u32 {
-    let unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    (unix + 2_082_844_800) as u32
 }
 
 /// The video track's time scale and frame duration: whole rates in
@@ -768,23 +520,8 @@ impl Encoder for AnimationEncoder {
                 "this movie has no sound track".into(),
             ));
         };
-        let pcm = sound.pcm;
-        if audio.sample_rate != sound.rate
-            || audio.channels != sound.channels
-            || !audio
-                .samples
-                .len()
-                .is_multiple_of(usize::from(sound.channels.max(1)))
-        {
-            return Err(MediaError::Unsupported(
-                "audio buffer does not match the movie".into(),
-            ));
-        }
-        let frames = u32::try_from(audio.frames())
-            .map_err(|_| MediaError::Unsupported("audio buffer too long".into()))?;
+        let (bytes, frames) = sound.encode(audio)?;
         if frames > 0 {
-            let mut bytes = Vec::new();
-            pcm.write(&audio.samples, &mut bytes);
             self.queue.push_back(Pending::Audio(bytes, frames));
             self.drain(self.max_queued());
         }
@@ -813,21 +550,10 @@ impl Encoder for AnimationEncoder {
             let mut file = out.into_inner().map_err(|e| io(e.into_error()))?;
             let data = self.wide_at + 16;
             let mdat = self.pos - moov.len() as u64 - data;
-            match u32::try_from(8 + mdat) {
-                Ok(size) => {
-                    file.seek(SeekFrom::Start(self.wide_at + 8)).map_err(io)?;
-                    file.write_all(&size.to_be_bytes()).map_err(io)?;
-                }
-                Err(_) => {
-                    // `wide` + `mdat` become one 64-bit `mdat` header.
-                    let mut header = Vec::with_capacity(16);
-                    put32(&mut header, 1);
-                    header.extend_from_slice(b"mdat");
-                    header.extend_from_slice(&(16 + mdat).to_be_bytes());
-                    file.seek(SeekFrom::Start(self.wide_at)).map_err(io)?;
-                    file.write_all(&header).map_err(io)?;
-                }
-            }
+            let mut header = Vec::with_capacity(16);
+            data_header(&mut header, mdat);
+            file.seek(SeekFrom::Start(self.wide_at)).map_err(io)?;
+            file.write_all(&header).map_err(io)?;
             file.flush().map_err(io)
         });
         if let Some(error) = self.error.take() {

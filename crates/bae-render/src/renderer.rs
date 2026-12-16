@@ -671,6 +671,12 @@ impl Renderer {
         self.layers.as_ref()
     }
 
+    /// Uses `cache` as its layered cache (`None`: none), e.g. a
+    /// [`LayerCache::private`] one.
+    pub fn set_layer_cache(&mut self, cache: Option<LayerCache>) {
+        self.layers = cache;
+    }
+
     /// Drops the layered cache (what its keys stand for changed).
     fn clear_layers(&self) {
         if let Some(layers) = &self.layers {

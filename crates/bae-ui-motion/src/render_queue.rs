@@ -44,9 +44,9 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Exr,
     ExportFormat::H264,
     ExportFormat::Hevc,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     ExportFormat::QuickTimeH264,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     ExportFormat::QuickTimeHevc,
     #[cfg(target_os = "macos")]
     ExportFormat::ProRes422,
@@ -220,17 +220,20 @@ fn template_menu(
     picked
 }
 
+#[cfg(windows)]
+fn mf_codec(format: ExportFormat) -> Option<bae_media::VideoCodec> {
+    match format {
+        ExportFormat::H264 | ExportFormat::QuickTimeH264 => Some(bae_media::VideoCodec::H264),
+        ExportFormat::Hevc | ExportFormat::QuickTimeHevc => Some(bae_media::VideoCodec::Hevc),
+        _ => None,
+    }
+}
+
 /// Formats the host can encode.
 pub fn format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    match format {
-        ExportFormat::H264 => {
-            return bae_media::media_foundation::encoder_available(bae_media::VideoCodec::H264);
-        }
-        ExportFormat::Hevc => {
-            return bae_media::media_foundation::encoder_available(bae_media::VideoCodec::Hevc);
-        }
-        _ => {}
+    if let Some(codec) = mf_codec(format) {
+        return bae_media::media_foundation::encoder_available(codec);
     }
     // Animation movies are written by BAE itself on every platform.
     format == ExportFormat::Wav
@@ -260,16 +263,8 @@ fn probe_movie_formats() {
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    match format {
-        ExportFormat::H264 | ExportFormat::Hevc => {
-            let codec = if format == ExportFormat::H264 {
-                bae_media::VideoCodec::H264
-            } else {
-                bae_media::VideoCodec::Hevc
-            };
-            return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
-        }
-        _ => {}
+    if let Some(codec) = mf_codec(format) {
+        return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
     }
     format_available(format)
 }
@@ -3834,7 +3829,12 @@ mod tests {
     fn movie_formats_channels_and_names() {
         for &f in FORMATS {
             #[cfg(windows)]
-            if matches!(f, ExportFormat::H264 | ExportFormat::Hevc) {
+            if let Some(codec) = mf_codec(f) {
+                assert_eq!(
+                    format_available(f),
+                    bae_media::media_foundation::encoder_available(codec)
+                );
+                assert_eq!(ui_format_available(f), format_available(f));
                 continue;
             }
             assert_eq!(
@@ -3989,9 +3989,9 @@ mod tests {
             ExportFormat::ProRes4444,
             #[cfg(target_os = "macos")]
             ExportFormat::ProRes422,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeH264,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeHevc,
             ExportFormat::Hevc,
         ]
