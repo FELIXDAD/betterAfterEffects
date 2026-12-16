@@ -607,6 +607,7 @@ dependencies = [
  "bae-plugin",
  "bae-render",
  "half",
+ "libc",
  "parking_lot",
  "pollster 0.4.0",
  "rayon",
