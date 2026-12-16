@@ -352,11 +352,12 @@ impl Widget for HotNumber<'_> {
             let mut job = LayoutJob::default();
             job.append(&text, 0.0, TextFormat::simple(self.font.clone(), tint));
             if !self.suffix.is_empty() && !self.mixed {
-                job.append(
-                    self.suffix,
-                    0.0,
-                    TextFormat::simple(self.font.clone(), color::TEXT),
-                );
+                let ink = if tint == NUMBER_DISABLED {
+                    NUMBER_DISABLED
+                } else {
+                    color::TEXT
+                };
+                job.append(self.suffix, 0.0, TextFormat::simple(self.font.clone(), ink));
             }
             painter.layout_job(job)
         };
@@ -407,12 +408,19 @@ impl Widget for HotNumber<'_> {
         ui.data_mut(|d| d.insert_temp(id, state));
 
         if ui.is_rect_visible(rect) {
-            let galley = if resp_hover && self.tint == color::ACCENT {
+            let enabled = ui.is_enabled();
+            let galley = if !enabled {
+                layout(NUMBER_DISABLED)
+            } else if resp_hover && self.tint == color::ACCENT {
                 layout(color::ACCENT_HOVER)
             } else {
                 galley
             };
-            let p = ui.painter();
+            // AE greys a disabled value instead of fading its blue.
+            let mut p = ui.painter().clone();
+            if !enabled {
+                p.set_opacity(1.0);
+            }
             let galley_pos = pos2(rect.left() + 1.5, rect.center().y - galley.size().y / 2.0);
             p.galley(galley_pos, galley, color::ACCENT);
             if self.width.is_some() {
@@ -748,6 +756,9 @@ impl Toggle {
         );
     }
 }
+
+/// AE 26.2's disabled value (a row another parameter greys in Effect Controls).
+const NUMBER_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
 /// AE 26's checkbox ring and label while disabled, and its ring while hovered.
 const TOGGLE_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
