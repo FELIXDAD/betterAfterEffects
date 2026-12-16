@@ -8,6 +8,8 @@ use std::sync::{Mutex, OnceLock};
 
 use after_effects_sys as ae;
 
+use crate::trace::trace;
+
 pub(crate) use bae_aex_host::gpu_enabled as enabled;
 
 /// The runner's GPU device, opened on first use; `None` without one (the
@@ -197,6 +199,7 @@ pub(crate) fn is_gpu(world: &ae::PF_EffectWorld) -> bool {
 
 /// GetDeviceCount: one once the device is open.
 unsafe extern "C" fn device_count(_: ae::PF_ProgPtr, count: *mut ae::A_u_long) -> ae::PF_Err {
+    trace!("gpu device_count");
     // SAFETY: `count` is the plug-in's out value.
     match unsafe { count.as_mut() } {
         Some(out) => {
@@ -213,6 +216,7 @@ unsafe extern "C" fn device_info(
     index: ae::A_u_long,
     info: *mut ae::PF_GPUDeviceInfo,
 ) -> ae::PF_Err {
+    trace!("gpu device_info index={index}");
     // SAFETY: `info` is the plug-in's out value.
     match (device(), unsafe { info.as_mut() }) {
         (Some(d), Some(out)) if index == 0 => {
@@ -226,6 +230,7 @@ unsafe extern "C" fn device_info(
 /// Acquire / ReleaseExclusiveDeviceAccess: the runner runs one command at a
 /// time.
 unsafe extern "C" fn exclusive(_: ae::PF_ProgPtr, index: ae::A_u_long) -> ae::PF_Err {
+    trace!("gpu exclusive index={index}");
     if index == 0 && device().is_some() {
         ae::PF_Err_NONE as ae::PF_Err
     } else {
@@ -240,6 +245,7 @@ unsafe extern "C" fn alloc_device(
     bytes: usize,
     memory: *mut *mut c_void,
 ) -> ae::PF_Err {
+    trace!("gpu alloc_device index={index} bytes={bytes}");
     // SAFETY: `memory` is the plug-in's out value.
     match (device(), unsafe { memory.as_mut() }) {
         (Some(d), Some(out)) if index == 0 => match d.alloc(bytes) {
@@ -262,6 +268,7 @@ unsafe extern "C" fn free_device(
     index: ae::A_u_long,
     memory: *mut c_void,
 ) -> ae::PF_Err {
+    trace!("gpu free_device index={index}");
     match device() {
         Some(d) if index == 0 => {
             d.free(memory);
@@ -278,6 +285,7 @@ unsafe extern "C" fn purge(
     _: usize,
     purged: *mut usize,
 ) -> ae::PF_Err {
+    trace!("gpu purge");
     // SAFETY: the plug-in's optional out value.
     if let Some(out) = unsafe { purged.as_mut() } {
         *out = 0;
@@ -292,6 +300,7 @@ unsafe extern "C" fn alloc_host(
     bytes: usize,
     memory: *mut *mut c_void,
 ) -> ae::PF_Err {
+    trace!("gpu alloc_host index={index} bytes={bytes}");
     // SAFETY: `memory` is the plug-in's out value.
     match (device(), unsafe { memory.as_mut() }) {
         (Some(d), Some(out)) if index == 0 => {
@@ -308,6 +317,7 @@ unsafe extern "C" fn free_host(
     _: ae::A_u_long,
     memory: *mut c_void,
 ) -> ae::PF_Err {
+    trace!("gpu free_host");
     match device() {
         Some(d) if d.free_host(memory) => ae::PF_Err_NONE as ae::PF_Err,
         _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
@@ -327,6 +337,7 @@ unsafe extern "C" fn create_world(
     clear: ae::PF_Boolean,
     world: *mut *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!("gpu create_world index={index} {width}x{height} format={format} clear={clear}");
     // SAFETY: `world` is the plug-in's out value.
     let (Some(d), Some(out)) = (device(), unsafe { world.as_mut() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
@@ -351,6 +362,7 @@ unsafe extern "C" fn dispose_world(
     _: ae::PF_ProgPtr,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!("gpu dispose_world {}", crate::trace::world(world));
     if world.is_null() {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     }
@@ -368,6 +380,7 @@ unsafe extern "C" fn world_data(
     world: *mut ae::PF_EffectWorld,
     data: *mut *mut c_void,
 ) -> ae::PF_Err {
+    trace!("gpu world_data {}", crate::trace::world(world));
     // SAFETY: the plug-in's world and out value.
     match unsafe { (world.as_ref(), data.as_mut()) } {
         (Some(w), Some(out)) if is_gpu(w) => {
@@ -384,6 +397,7 @@ unsafe extern "C" fn world_size(
     world: *mut ae::PF_EffectWorld,
     size: *mut usize,
 ) -> ae::PF_Err {
+    trace!("gpu world_size {}", crate::trace::world(world));
     // SAFETY: the plug-in's world and out value.
     match unsafe { (world.as_ref(), size.as_mut()) } {
         (Some(w), Some(out)) if is_gpu(w) => {
@@ -400,6 +414,7 @@ unsafe extern "C" fn world_device(
     world: *mut ae::PF_EffectWorld,
     index: *mut ae::A_u_long,
 ) -> ae::PF_Err {
+    trace!("gpu world_device {}", crate::trace::world(world));
     // SAFETY: the plug-in's world and out value.
     match unsafe { (world.as_ref(), index.as_mut()) } {
         (Some(w), Some(out)) if is_gpu(w) => {
