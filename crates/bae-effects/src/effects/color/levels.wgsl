@@ -3,8 +3,8 @@
 struct Channel {
     // Input black, input white, gamma, output black.
     a: vec4<f32>,
-    // Output white.
-    b: vec4<f32>,
+    output_white: f32,
+    inverted_dx12: u32,
 }
 struct Levels {
     origin: vec2<i32>,
@@ -21,7 +21,7 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     let ib = ch.a.x;
     let iw = ch.a.y;
     let ob = ch.a.w;
-    let ow = ch.b.x;
+    let ow = ch.output_white;
     var t: f32;
     if iw == ib {
         t = select(0.0, 1.0, x >= ib);
@@ -32,6 +32,11 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     // black keep falling instead of stopping at output black).
     t = sign(t) * pow(abs(t), 1.0 / max(ch.a.z, 1e-4));
     var y = ob + (ow - ob) * t;
+    // On D3D12 a fused multiply-add can round an inverted highlight to
+    // the wrong side of an 8-bit half step. Interpolate from the nearer end.
+    if ch.inverted_dx12 != 0u && t > 0.5 {
+        y = ow + (ob - ow) * (1.0 - t);
+    }
     if u.clip_black != 0u {
         y = max(y, min(ob, ow));
     }

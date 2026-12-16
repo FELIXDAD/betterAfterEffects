@@ -152,9 +152,12 @@ impl TargetEffect for Levels {
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
             .u32(8, clips(8))
             .u32(12, clips(9));
+        let dx12 = target.gpu().adapter_info().backend == bae_gpu::wgpu::Backend::Dx12;
         for (ch, v) in c.iter().enumerate() {
             let v = v.map(|x| x as f32);
-            u.f32s(16 + ch * 32, &v[..4]).f32(32 + ch * 32, v[4]);
+            u.f32s(16 + ch * 32, &v[..4])
+                .f32(32 + ch * 32, v[4])
+                .u32(36 + ch * 32, u32::from(dx12 && v[3] > v[4]));
         }
         super::dispatch(target, "levels", &u, &[&input], &out, roi.size())?;
         Ok(out)
