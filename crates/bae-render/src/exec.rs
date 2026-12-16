@@ -371,6 +371,7 @@ pub(crate) fn execute(
     let mut incomplete = false;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
     let order = schedule(graph);
+    let parts = part_readers(graph);
     for (position, &index) in order.iter().enumerate() {
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
@@ -783,11 +784,18 @@ pub(crate) fn execute(
                 .map(|m| m.image.clone())
                 .ok_or_else(|| RenderError::Other("mask not encoded".into()))?,
         };
+        // A part of a shared texture (a raster of the frame's vector atlas)
+        // is only drawn by composites; anything else, and the caches below
+        // (which would keep the whole shared texture), gets an image of its own.
+        if image.is_part() && (!parts[index] || surface_key.is_some()) {
+            image = whole(&mut encoder, pool, device, &image)?;
+        }
         if let Some(key) = surface_key {
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
         }
         if !from_layers
+            && !image.is_part()
             && let Some(l) = &layers
             && let Some(key) = l.keys[index]
             && crate::layer_cache::keeps(&node.kind)
@@ -937,6 +945,85 @@ fn effect_params<'a>(
         params.document = samples.document;
     }
     params
+}
+
+/// Nodes whose every reader is a composite drawing them: their images may be
+/// parts of a shared texture ([`GpuImage::part`]). Mattes, masks, lighting,
+/// effects and the frame's output read whole textures.
+fn part_readers(graph: &RenderGraph) -> Vec<bool> {
+    let mut parts = vec![true; graph.nodes.len()];
+    parts[graph.output.index()] = false;
+    for node in &graph.nodes {
+        if let NodeKind::Composite(c) = &node.kind {
+            for op in &c.ops {
+                let mut whole = |id: NodeId| parts[id.index()] = false;
+                if let Some(m) = &op.matte {
+                    whole(m.node);
+                }
+                if let Some(m) = &op.mask {
+                    whole(m.node);
+                }
+                if let Some(o) = &op.occlusion {
+                    whole(o.mesh);
+                }
+                if let Some(lighting) = &op.lighting {
+                    if let Some(map) = lighting.shadow_map {
+                        whole(map);
+                    }
+                    for caster in lighting.casters.iter() {
+                        if let crate::light::CasterPixels::Image(id) = caster.pixels {
+                            whole(id);
+                        }
+                    }
+                }
+            }
+        } else {
+            node.kind.for_each_input(|id| parts[id.index()] = false);
+        }
+    }
+    parts
+}
+
+/// `image` (a part of a shared texture) copied into a texture of its own.
+fn whole(
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &mut TexturePool,
+    device: &wgpu::Device,
+    image: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    let mut own = pool.acquire(
+        device,
+        image.texture.format(),
+        image.rect,
+        image.pixel_scale,
+    )?;
+    let [w, h] = image.texel_size();
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &image.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: image.origin[0],
+                y: image.origin[1],
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: &own.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    own.alpha = image.alpha;
+    own.content_key = image.content_key;
+    Ok(own)
 }
 
 /// The order the nodes execute in: by dependency depth (one more than the
@@ -1635,17 +1722,23 @@ fn plan_op(
                 .as_ref()
                 .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
             // Input texel t → input space px: rect origin + t · pixel_scale.
+            // Texel t of a part of a shared texture is texture texel
+            // t + `img.origin`; draws address the texture.
             let origin = DVec2::new(f64::from(img.rect.x0), f64::from(img.rect.y0));
             let s = img.pixel_scale;
-            // Coverage edges: the layer's content bounds (in input texels).
+            let part = DVec2::new(f64::from(img.origin[0]), f64::from(img.origin[1]));
+            // Coverage edges: the layer's content bounds (in input texels),
+            // which also keep the area filter inside a part.
             let c = &op.content;
             (
-                DAffine2::from_translation(origin) * DAffine2::from_scale(DVec2::splat(s)),
+                DAffine2::from_translation(origin)
+                    * DAffine2::from_scale(DVec2::splat(s))
+                    * DAffine2::from_translation(-part),
                 [
-                    (c.x0 - origin.x) / s,
-                    (c.y0 - origin.y) / s,
-                    (c.x1 - origin.x) / s,
-                    (c.y1 - origin.y) / s,
+                    (c.x0 - origin.x) / s + part.x,
+                    (c.y0 - origin.y) / s + part.y,
+                    (c.x1 - origin.x) / s + part.x,
+                    (c.y1 - origin.y) / s + part.y,
                 ],
                 Some(img),
             )
@@ -1782,9 +1875,13 @@ fn plan_op(
                 let img = outputs[id.index()]
                     .as_ref()
                     .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
+                let s = img.pixel_scale;
                 (
-                    img.pixel_scale,
-                    [f64::from(img.rect.x0), f64::from(img.rect.y0)],
+                    s,
+                    [
+                        f64::from(img.rect.x0) - f64::from(img.origin[0]) * s,
+                        f64::from(img.rect.y0) - f64::from(img.origin[1]) * s,
+                    ],
                 )
             }
         };

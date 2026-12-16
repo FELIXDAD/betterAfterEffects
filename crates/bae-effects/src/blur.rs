@@ -60,6 +60,9 @@ pub enum Shape {
     /// sampled at whole pixels and normalised; flatter on top than a Gaussian,
     /// with a −1 % lobe near 3.7σ. Taps to 7σ.
     AeGaussianBlur,
+    /// exp(−x²/2σ²) with taps only to 2.25σ (Lumetri's HSL Secondary mask
+    /// blur in AE 26.2: its blurred mask ends there).
+    ShortGaussian,
 }
 
 impl Shape {
@@ -70,13 +73,15 @@ impl Shape {
             Shape::AeGaussianBlur if radius(sigma) == 0 => 0,
             // The planner keeps σ below 6 per pass: within `conv_line`'s taps.
             Shape::AeGaussianBlur => (7.0 * sigma + 1e-9).floor() as i32,
+            Shape::ShortGaussian if sigma <= 0.0 => 0,
+            Shape::ShortGaussian => (2.25 * sigma + 1e-9).floor() as i32,
         }
     }
 
     /// Normalised weights for offsets 0..=r (the kernel spans -r..=r).
     pub fn weights(self, sigma: f64, r: i32) -> Vec<f32> {
         match self {
-            Shape::Gaussian => gaussian_weights(sigma, r),
+            Shape::Gaussian | Shape::ShortGaussian => gaussian_weights(sigma, r),
             Shape::AeGaussianBlur if r == 0 => vec![1.0],
             Shape::AeGaussianBlur => {
                 let w: Vec<f64> = (0..=r).map(|k| ae_gaussian(f64::from(k) / sigma)).collect();
@@ -96,6 +101,8 @@ impl Shape {
         match self {
             Shape::Gaussian => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
+            // A normal distribution cut at ±2.25σ.
+            Shape::ShortGaussian => 0.8536,
         }
     }
 }
