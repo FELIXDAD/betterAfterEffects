@@ -129,6 +129,27 @@ fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     }
 }
 
+/// Whether AE greys `param` because another parameter switches it off:
+/// Hue/Saturation's Colorize rows while Colorize is off, and Channel Control
+/// and the Hue, Saturation and Lightness of the ranges while it is on.
+fn greyed_by(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    read: &mut dyn FnMut(u32) -> Option<Value>,
+) -> bool {
+    let on = |v: Option<Value>| match v {
+        Some(Value::Bool(b)) => b,
+        Some(v) => v.as_f64().is_some_and(|x| x != 0.0),
+        None => false,
+    };
+    match def.match_name.as_str() {
+        "ADBE HUE SATURATION" if matches!(param.id, 2 | 4..=6 | 8..=10) => {
+            on(read(7)) == matches!(param.id, 2 | 4..=6)
+        }
+        _ => false,
+    }
+}
+
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
 /// range Channel Control shows (AE: Master Hue, Red Hue … Magenta Hue).
 fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize) -> Option<String> {
@@ -711,6 +732,18 @@ fn param_row(
             .and_then(|v| v.as_f64())
             .map_or(0, |c| (c as usize).clamp(1, 7) - 1)
     });
+    let greyed = greyed_by(def, param, &mut |id| {
+        session
+            .lock()
+            .scrub
+            .as_ref()
+            .and_then(|s| s.value_for(effect, &param_attr(id)))
+            .cloned()
+            .or_else(|| {
+                common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(id), now)
+            })
+            .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+    });
     let label = hue_channel
         .and_then(|c| hue_saturation_label(def, param, c))
         .unwrap_or_else(|| super::param_label(&def.match_name, param));
@@ -807,7 +840,11 @@ fn param_row(
                 pos2(r.left(), r.center().y),
                 &label,
                 theme::body(),
-                color::TEXT,
+                if greyed {
+                    color::TEXT_DISABLED
+                } else {
+                    color::TEXT
+                },
                 r.width(),
             );
         }
@@ -872,8 +909,8 @@ fn param_row(
                 return;
             }
         }
-        let disabled = param.flags.disabled;
-        if disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
+        let disabled = param.flags.disabled || greyed;
+        if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
         } else {
@@ -997,11 +1034,18 @@ fn param_row(
             }
             _ => bae_effects::HueSaturationRange::default(),
         };
+        // Colorize on: the output bar is the one colour it makes.
+        let colorize = match read(7) {
+            Some(Value::Bool(true)) => {
+                Some([8, 9, 10].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0)))
+            }
+            _ => None,
+        };
         // The shown range's values are Hue, Saturation and Lightness.
         ranges.values[channel] =
             [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
         let id = ui.id().with(("fx-hue-range", effect.as_str()));
-        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges) {
+        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges, colorize) {
             common::apply_edit(cx, session, effect, &attr, now, edit);
         }
         return;
@@ -1719,6 +1763,27 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2 greys Hue/Saturation's Colorize rows while Colorize is off,
+    /// and Channel Control and the range values while it is on.
+    #[test]
+    fn colorize_greys_the_rows_it_switches_off() {
+        let hue = bae_effects::get("ADBE HUE SATURATION")
+            .unwrap()
+            .def()
+            .clone();
+        for (colorize, greyed) in [(false, &[8, 9, 10][..]), (true, &[2, 4, 5, 6][..])] {
+            for p in &hue.params {
+                let mut read = |id: u32| (id == 7).then_some(Value::Bool(colorize));
+                assert_eq!(
+                    greyed_by(&hue, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{colorize} {}",
+                    p.id
+                );
+            }
+        }
+    }
 
     #[test]
     fn effect_text_previews_while_typing_and_commits_once_on_enter() {
