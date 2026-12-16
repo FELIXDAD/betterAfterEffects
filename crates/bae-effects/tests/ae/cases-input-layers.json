@@ -27,7 +27,10 @@
     {"name":"inputs_fill_one","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":1},"2":[0.8,0.2,0.6,1]}},
     {"name":"inputs_fill_all","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"7":1,"5":0.4}},
     {"name":"inputs_fill_invert","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":2},"6":1}},
-    {"name":"inputs_fill_feather_x","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":1},"3":20},"tolerance":4,"mean":0.500},
-    {"name":"inputs_fill_feather_y","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":2},"4":20},"tolerance":4,"mean":0.500}
+    {"name":"inputs_fill_feather_x","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":1},"3":20},"tolerance":1,"mean":0.05},
+    {"name":"inputs_fill_feather_y","effect":"ADBE Fill","input":"white","masks":[[24,15,92,66],[120,50,200,112]],"params":{"1":{"mask":2},"4":20},"tolerance":1,"mean":0.05},
+    {"name": "fill_feather_both", "effect": "ADBE Fill", "input": "white", "masks": [[24, 15, 92, 66], [120, 50, 200, 112]], "params": {"1": {"mask": 1}, "3": 15, "4": 15}, "tolerance": 1, "mean": 0.05},
+    {"name": "fill_feather_invert", "effect": "ADBE Fill", "input": "white", "masks": [[24, 15, 92, 66], [120, 50, 200, 112]], "params": {"1": {"mask": 2}, "6": 1, "4": 12}, "tolerance": 1, "mean": 0.05},
+    {"name": "fill_all_feather", "effect": "ADBE Fill", "input": "chart", "masks": [[24, 15, 92, 66], [120, 50, 200, 112]], "params": {"7": 1, "3": 8, "4": 8}, "tolerance": 1, "mean": 0.06}
   ]
 }

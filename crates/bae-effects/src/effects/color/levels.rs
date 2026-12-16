@@ -5,6 +5,12 @@
 //! (`param 2`: big-endian floats, five per channel from byte 8); the five
 //! controls show the channel Channel selects, so they stand for that one.
 //! Red, Green and Blue apply before RGB; Alpha to the alpha.
+//!
+//! BAE keeps the data as 25 numbers (the five settings of RGB, Red, Green,
+//! Blue, Alpha) so that it animates as AE's does, linearly per number. While
+//! the data is keyframed it gives every channel's settings, the shown one
+//! included (Effect Controls edits it then); otherwise the five controls give
+//! the shown channel's, as before.
 use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::params::Params;
@@ -32,26 +38,31 @@ pub fn channels(data: Option<&[u8]>) -> [[f64; 5]; 5] {
     })
 }
 
-/// `data` with `values` as channel `c`'s settings (a new layout without data).
-pub fn with_channel(data: Option<&[u8]>, c: usize, values: &[f64]) -> Vec<u8> {
-    let mut out = match data {
-        Some(d) if d.len() >= FIRST + 100 => d.to_vec(),
-        _ => {
-            let mut d = vec![0; FIRST + 100];
-            for ch in 0..5 {
-                for (i, v) in DEFAULT.iter().enumerate() {
-                    let at = FIRST + ch * 20 + i * 4;
-                    d[at..at + 4].copy_from_slice(&(*v as f32).to_be_bytes());
-                }
-            }
-            d
-        }
-    };
-    for (i, v) in values.iter().take(5).enumerate() {
-        let at = FIRST + c.min(4) * 20 + i * 4;
-        out[at..at + 4].copy_from_slice(&(*v as f32).to_be_bytes());
+/// The five channels' settings in an instance's data: BAE's 25 numbers or
+/// AE's bytes; defaults where there is none.
+pub fn channels_in(data: Option<&Value>) -> [[f64; 5]; 5] {
+    match data {
+        Some(Value::FloatList(v)) => std::array::from_fn(|c| {
+            std::array::from_fn(|i| v.get(c * 5 + i).copied().unwrap_or(DEFAULT[i]))
+        }),
+        Some(Value::Bytes(b)) => channels(Some(b)),
+        _ => channels(None),
     }
-    out
+}
+
+/// Data as BAE keeps it (25 numbers) for these settings.
+pub fn numbers(c: &[[f64; 5]; 5]) -> Value {
+    Value::FloatList(c.iter().flatten().copied().collect())
+}
+
+/// `data` (numbers, AE's bytes or none) as numbers with `values` as channel
+/// `c`'s settings.
+pub fn with_channel(data: Option<&Value>, c: usize, values: &[f64]) -> Value {
+    let mut all = channels_in(data);
+    for (i, v) in values.iter().take(5).enumerate() {
+        all[c.min(4)][i] = *v;
+    }
+    numbers(&all)
 }
 
 #[derive(Debug)]
@@ -78,7 +89,13 @@ impl Levels {
             1,
             &["RGB", "Red", "Green", "Blue", "Alpha"],
         );
-        b.push(2, "Histogram", "直方图", ParamKind::ArbitraryData, None);
+        b.push(
+            2,
+            "Histogram",
+            "直方图",
+            ParamKind::ArbitraryData,
+            Some(numbers(&[DEFAULT; 5])),
+        );
         b = value(b, 3, "Input Black", "输入黑色", 0.0);
         b = value(b, 4, "Input White", "输入白色", 1.0);
         b = b.slider(
@@ -99,8 +116,9 @@ impl Levels {
             .popup(9, "Clip To Output White", "剪切以输出白色", 3, &clip);
         let (mut def, zh) = b.build();
         for p in &mut def.params {
-            // AE: the settings live in the Histogram data, not animatable.
-            if (2..=7).contains(&p.id) {
+            // AE: the settings live in the Histogram data, which animates;
+            // the controls do not.
+            if (3..=7).contains(&p.id) {
                 p.flags.cannot_animate = true;
                 p.flags.cannot_time_vary = true;
             }
@@ -112,6 +130,14 @@ impl Levels {
 impl Effect for Levels {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+    // Whether the Histogram data is keyframed decides where the shown
+    // channel's settings come from.
+    fn parameter_keys(&self) -> bool {
+        true
+    }
+    fn parameter_ids(&self) -> &'static [u32] {
+        &[2]
     }
     fn render(
         &self,
@@ -135,12 +161,10 @@ impl TargetEffect for Levels {
         let roi = roi.intersect(&input.rect);
         let float = p.float;
         let p = Params::new(&self.0, p);
-        let data = match p.value(2) {
-            Some(Value::Bytes(b)) => Some(b.as_slice()),
-            _ => None,
-        };
-        let mut c = channels(data);
-        c[(p.popup(1).clamp(1, 5) - 1) as usize] = [p.f(3), p.f(4), p.f(5), p.f(6), p.f(7)];
+        let mut c = channels_in(p.raw(2));
+        if !p.p.parameter_keys.iter().any(|k| k.id == 2) {
+            c[(p.popup(1).clamp(1, 5) - 1) as usize] = [p.f(3), p.f(4), p.f(5), p.f(6), p.f(7)];
+        }
         if roi.is_empty() || c.iter().all(|v| *v == DEFAULT) {
             return Ok(input.clone());
         }
@@ -168,8 +192,21 @@ mod tests {
     #[test]
     fn a_channel_is_written_where_it_is_read() {
         let data = with_channel(None, 1, &[0.0, 0.6, 1.0, 0.0, 1.0]);
-        let c = channels(Some(&data));
-        assert_eq!(c[1], [0.0, f64::from(0.6f32), 1.0, 0.0, 1.0]);
+        let c = channels_in(Some(&data));
+        assert_eq!(c[1], [0.0, 0.6, 1.0, 0.0, 1.0]);
         assert_eq!(c[0], DEFAULT);
+        // AE's bytes become numbers on the first edit.
+        let mut bytes = vec![0u8; FIRST + 100];
+        for (k, v) in [0.0f32, 0.5, 1.0, 0.0, 1.0]
+            .iter()
+            .cycle()
+            .take(25)
+            .enumerate()
+        {
+            bytes[FIRST + 4 * k..FIRST + 4 * k + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        let edited = with_channel(Some(&Value::Bytes(bytes)), 4, &DEFAULT);
+        assert_eq!(channels_in(Some(&edited))[2], [0.0, 0.5, 1.0, 0.0, 1.0]);
+        assert_eq!(channels_in(Some(&edited))[4], DEFAULT);
     }
 }

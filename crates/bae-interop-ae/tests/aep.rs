@@ -1095,7 +1095,12 @@ fn hue_saturation_shows_the_selected_range() {
         Some(2.0)
     );
     assert_eq!(hue(&reds), Some(90.0));
-    assert!(matches!(value(&reds, "param:0003"), Some(Value::Bytes(b)) if b.len() == 180));
+    // The Channel Range data as the 45 numbers BAE keeps (so it animates):
+    // Reds' hue follows Master's three values and Reds' four range points.
+    let Some(Value::FloatList(data)) = value(&reds, "param:0003") else {
+        panic!("no Channel Range data");
+    };
+    assert_eq!((data.len(), data[7]), (45, 90.0));
 }
 
 /// `levels_channels.aep`: AE 26.2 Levels set per channel (comp "combo":
@@ -1122,9 +1127,10 @@ fn levels_keep_every_channel() {
     let num = |id: &str| value(effect, id).and_then(Value::as_f64);
     assert_eq!(num("param:0005"), Some(f64::from(1.6f32)));
     assert_eq!(num("param:0004"), Some(1.0));
-    let Some(Value::Bytes(data)) = value(effect, "param:0002") else {
+    let Some(Value::FloatList(data)) = value(effect, "param:0002") else {
         panic!("no Histogram data");
     };
-    // Red's input white (channel 1, second value) is kept in the data.
-    assert_eq!(f32::from_be_bytes(data[32..36].try_into().unwrap()), 0.6);
+    // Red's input white (channel 1, second value) is kept in the data, which
+    // BAE keeps as 25 numbers so that it animates.
+    assert_eq!((data.len(), data[6]), (25, f64::from(0.6f32)));
 }

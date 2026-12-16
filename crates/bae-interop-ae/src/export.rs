@@ -246,6 +246,30 @@ fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
 }
 
 /// The settings both BAE and the file call the same (interchange §6).
+/// A layer's unset attributes that AE has a property or setting for, at
+/// their schema default (for the layer's kind).
+fn unset_layer_defaults(tree: &PrimTree) -> Vec<(String, AttrSpec)> {
+    let kind = static_value(tree, "kind")
+        .and_then(Value::as_str)
+        .unwrap_or("solid");
+    bae_model::schema::attr_defs(&PrimType::LAYER)
+        .into_iter()
+        .filter(|d| d.kinds.is_empty() || d.kinds.contains(&kind))
+        .filter(|d| !tree.spec.attrs.contains_key(d.name))
+        .filter(|d| {
+            mapping::property_of_attr("Layer", d.name).is_some()
+                || mapping::setting_of_attr("Layer", d.name).is_some()
+                || shared_setting("Layer", d.name)
+        })
+        .filter_map(|d| {
+            Some((
+                d.name.to_owned(),
+                AttrSpec::with_value(d.default.to_value()?),
+            ))
+        })
+        .collect()
+}
+
 fn shared_setting(prim_type: &str, attr: &str) -> bool {
     const PROJECT: &[&str] = &[
         "bit_depth",
@@ -555,7 +579,19 @@ impl Exporter {
                 Some("camera" | "light")
             );
         let layout = selector_layout(tree);
-        for (name, spec) in &tree.spec.attrs {
+        // A layer's unset attributes are at their default (see
+        // `bae_model::schema`): AE gets them written out, as AE wrote them.
+        let defaults = if prim_type == "Layer" {
+            unset_layer_defaults(tree)
+        } else {
+            Vec::new()
+        };
+        for (name, spec) in tree
+            .spec
+            .attrs
+            .iter()
+            .chain(defaults.iter().map(|(n, a)| (n, a)))
+        {
             // A pre-comp layer's value for a published property: in AE's
             // units of that property.
             if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX) {

@@ -198,9 +198,11 @@ impl TargetEffect for Compound {
                 ];
             }
             Mode::Fill => {
-                let sigma = [v.f(3), v.f(4)].map(|r| r * p.scale * grid / map.pixel_scale * 0.4);
-                if has_mask && sigma.map(blur::radius) != [0, 0] {
-                    map = blur::plan_gaussian(map.rect, sigma, Edge::Transparent, map.rect)
+                // AE 26.2: three box passes of radius 0.37 x Feather over the
+                // mask, like the wipes' feather.
+                let r = [v.f(3), v.f(4)].map(|f| f * p.scale * grid / map.pixel_scale * 0.37);
+                if has_mask && r != [0., 0.] {
+                    map = blur::plan_box(map.rect, r, 3, Edge::Transparent, map.rect)
                         .encode(target, &map)?;
                 }
                 flags[1] = u32::from(v.b(6));
