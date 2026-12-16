@@ -490,8 +490,17 @@ fn held_time(p: &EffectParams<'_>, fps: f64) -> Time {
     local_offset(p, held - seconds)
 }
 
+/// AE keeps Echo Time as an f32 (-2/30 reads back as -0.0666666701), yet
+/// its echoes land on frames, the layer's first included: a time within a
+/// thousandth of a frame of a frame is that frame.
 fn echo_time(p: &EffectParams<'_>, v: Params<'_>, index: i32) -> Time {
-    local_offset(p, f64::from(index) * v.f(1))
+    let time = local_offset(p, f64::from(index) * v.f(1));
+    let step = p.time_step.as_seconds();
+    let frames = time.as_seconds() / step;
+    if (frames - frames.round()).abs() < 1e-3 {
+        return Time::from_seconds(frames.round() * step);
+    }
+    time
 }
 
 /// The frames (comp times) and weights that Wide Time, Force Motion Blur and
