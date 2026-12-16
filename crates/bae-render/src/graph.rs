@@ -645,6 +645,8 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
                 .iter()
                 .map(|e| (e.path.clone(), e.effect.clone()))
                 .collect(),
+            properties: Vec::new(),
+            ae_id: None,
         })
         .collect()
 }
@@ -675,6 +677,11 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         (l.adjustment, l.three_d, l.kind).hash(h);
         l.world.to_cols_array().map(f64::to_bits).hash(h);
         l.effects.hash(h);
+        for p in &l.properties {
+            (p.attr, p.animated).hash(h);
+            crate::input::hash_value(&p.value, h);
+        }
+        l.ae_id.hash(h);
     }
 }
 
@@ -814,6 +821,21 @@ pub trait CompFrames {
     /// comp ([`Effect::uses_comp_layers`]).
     fn comp_facts(&self, _comp: &PrimPath) -> Option<crate::effect::CompFacts> {
         None
+    }
+
+    /// The AE id of `layer` (`Layer.id`), when it has one.
+    fn ae_id(&self, _layer: &PrimPath) -> Option<u32> {
+        None
+    }
+
+    /// The properties of `layer` at comp time `time`, for effects that read
+    /// layers' properties ([`Effect::uses_comp_layers`]).
+    fn layer_properties(
+        &self,
+        _layer: &PrimPath,
+        _time: Time,
+    ) -> Vec<crate::effect::LayerProperty> {
+        Vec::new()
     }
 
     /// Whether a sampled control may vary with time.
@@ -1095,6 +1117,8 @@ struct Builder<'a, 'f> {
     keyed: FxHashMap<PrimPath, Arc<[crate::effect::ParameterKeys]>>,
     /// Comp settings for effects that look at the comp, by comp prim.
     comps: FxHashMap<PrimPath, Option<Arc<crate::effect::CompFacts>>>,
+    /// Layer tables with properties, by comp prim and time.
+    tables: FxHashMap<(PrimPath, Time), Arc<[crate::effect::SceneLayer]>>,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -1143,6 +1167,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             sampled: FxHashMap::default(),
             keyed: FxHashMap::default(),
             comps: FxHashMap::default(),
+            tables: FxHashMap::default(),
             time_dependent: false,
             incomplete: false,
             owner: None,
@@ -2417,7 +2442,7 @@ impl Builder<'_, '_> {
         let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
-            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -2537,7 +2562,7 @@ impl Builder<'_, '_> {
         }
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
-            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -3212,7 +3237,10 @@ impl Builder<'_, '_> {
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
         for i in (0..effects.len()).rev() {
-            let table = effects[i].0.uses_comp_layers().then(|| scene_layers(comp));
+            let table = effects[i]
+                .0
+                .uses_comp_layers()
+                .then(|| self.scene_table(comp));
             let (keys, document) = self.effect_keys(&*effects[i].0, &effects[i].1);
             let facts = self.comp_facts(&*effects[i].0, &comp.path);
             let params = EffectParams {
@@ -3385,7 +3413,7 @@ impl Builder<'_, '_> {
         };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
-        let comp_layers = effect.uses_comp_layers().then(|| scene_layers(comp));
+        let comp_layers = effect.uses_comp_layers().then(|| self.scene_table(comp));
         if let Some(table) = &comp_layers {
             hash_scene_layers(table, &mut h);
         }
@@ -3760,7 +3788,7 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             for (effect, instance) in effects {
-                let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+                let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
                 let (keys, document) = self.effect_keys(&*effect, &instance);
                 let facts = self.comp_facts(&*effect, &comp.path);
                 let params = EffectParams {
@@ -3989,6 +4017,24 @@ impl Builder<'_, '_> {
             .into();
         self.keyed.insert(instance.path.clone(), keys.clone());
         (keys, document)
+    }
+
+    /// `comp`'s layers with their properties, for effects that read them.
+    fn scene_table(&mut self, comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
+        let key = (comp.path.clone(), comp.time);
+        if let Some(table) = self.tables.get(&key) {
+            return table.clone();
+        }
+        let mut layers = scene_layers(comp).to_vec();
+        if let Some(frames) = self.frames.as_ref() {
+            for l in &mut layers {
+                l.properties = frames.layer_properties(&l.path, comp.time);
+                l.ae_id = frames.ae_id(&l.path);
+            }
+        }
+        let table: Arc<[_]> = layers.into();
+        self.tables.insert(key, table.clone());
+        table
     }
 
     /// The settings of `comp` for an effect that looks at the comp

@@ -70,7 +70,7 @@ fn hash_param(frame: &FrameCall, index: usize, h: &mut impl Hasher) {
         return;
     }
     match keys(frame, index) {
-        Some(k) if k.expression => frame.animation.document.hash(h),
+        Some(k) if k.expression.is_some() => frame.animation.document.hash(h),
         Some(k) => format!("{:?}", k.keys).hash(h),
         None => format!("{:?}", frame.values.get(index - 1)).hash(h),
     }
@@ -284,7 +284,7 @@ unsafe extern "C" fn identical_checkout(
         || (!is_layer(frame, i)
             && match keys(frame, i) {
                 None => true,
-                Some(k) => !k.expression && same_value(&k.keys, a, b),
+                Some(k) => k.expression.is_none() && same_value(&k.keys, a, b),
             });
     *out = ae::PF_Boolean::from(same);
     ok()
@@ -572,7 +572,7 @@ mod tests {
                             hold: false,
                         },
                     ],
-                    expression: false,
+                    expression: None,
                 }],
             };
             f((call as *mut Call).cast())

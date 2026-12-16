@@ -230,6 +230,22 @@ pub struct MaskPath {
     /// Vertices in layer pixels at full resolution: position, then the in
     /// and out tangents relative to it.
     pub vertices: Vec<[f64; 6]>,
+    /// Mask Opacity, 0–100.
+    #[serde(default)]
+    pub opacity: f64,
+    /// Mask Feather (x, y), pixels.
+    #[serde(default)]
+    pub feather: [f64; 2],
+    /// Mask Expansion, pixels.
+    #[serde(default)]
+    pub expansion: f64,
+    /// Linear feather falloff (else smooth).
+    #[serde(default)]
+    pub linear_falloff: bool,
+    /// Variable-width feather points: segment, position in it (0–1),
+    /// radius, corner angle, tension, then 1 for hold and 1 for inner.
+    #[serde(default)]
+    pub feathers: Vec<[f64; 7]>,
 }
 
 /// A comp as AEGP's comp queries see it.
@@ -294,8 +310,8 @@ pub struct ParamKeys {
     pub param: u32,
     /// Its keyframes in time order.
     pub keys: Vec<ParamKey>,
-    /// An expression drives it.
-    pub expression: bool,
+    /// The expression that drives it, if one does.
+    pub expression: Option<String>,
 }
 
 /// One keyframe.
@@ -334,6 +350,21 @@ pub struct CompLayer {
     pub to_world: Option<[[f64; 4]; 4]>,
     /// Its effects in stack order (their AE match names).
     pub effects: Vec<String>,
+    /// Its layer streams at the frame's time, before expressions.
+    #[serde(default)]
+    pub streams: Vec<LayerStream>,
+}
+
+/// A layer stream's value (AEGP_LayerStream `which`), its components in
+/// AE's units (colours alpha first), and whether it is animated.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerStream {
+    /// The AEGP_LayerStream.
+    pub which: i32,
+    /// Its components (one to four).
+    pub value: [f64; 4],
+    /// Keyframed or driven by an expression.
+    pub animated: bool,
 }
 
 /// A layer rendered for a plug-in through AEGP's layer render options: the

@@ -65,6 +65,8 @@ WORKFLOW = [
     "Launch",
     # The Properties panel.
     "InfoOutline", "Settings", "Add",
+    # The Curves effect's curve and pencil tools.
+    "GraphTrend", "Draw",
 ]
 # Large art (the empty Composition panel's buttons, the Home screen's line art): the 24 px set (dist/24), whose
 # strokes are thinner for their size.

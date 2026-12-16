@@ -585,6 +585,11 @@ mod tests {
                 [10.0, 10.0, 5.0, 0.0, 0.0, 0.0],
                 [0.0, 10.0, 0.0, 0.0, 0.0, 0.0],
             ],
+            opacity: 100.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            feathers: Vec::new(),
         };
         let path: ae::PF_PathOutlinePtr = std::ptr::from_ref(&m).cast_mut().cast();
         let fx = std::ptr::null_mut();
