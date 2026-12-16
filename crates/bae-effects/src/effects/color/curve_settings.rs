@@ -212,6 +212,56 @@ impl CurveSettings {
         Self::Map(maps)
     }
 
+    /// AE's Auto for `channel`, from the effect input's histogram (`bins`:
+    /// red, green, blue, alpha counts per level; RGB uses the three colour
+    /// channels together). The input's darkest and lightest levels (0.1 %
+    /// of the pixels clipped at each end) stretch to 0 and 255, and the
+    /// channel becomes nine points as AE writes them; the other channels
+    /// keep their curves as nine points too. AE 26.2 bends the stretch (by
+    /// up to 22 levels on the measured inputs; `docs/effects/ae-accuracy.md`).
+    pub fn auto(&self, channel: usize, bins: &[[u32; MAP_LEN]; 4]) -> Self {
+        let counts: Vec<u64> = (0..MAP_LEN)
+            .map(|i| match channel {
+                0 => (0..3).map(|c| u64::from(bins[c][i])).sum(),
+                4 => u64::from(bins[3][i]),
+                c => u64::from(bins[c - 1][i]),
+            })
+            .collect();
+        let total: u64 = counts.iter().sum();
+        let clip = total / 1000;
+        // The first level from either end past the clipped pixels.
+        let edge = |order: &[usize]| {
+            let mut seen = 0;
+            order.iter().copied().find(|&i| {
+                seen += counts[i];
+                seen > clip
+            })
+        };
+        let up: Vec<usize> = (0..MAP_LEN).collect();
+        let down: Vec<usize> = (0..MAP_LEN).rev().collect();
+        let (Some(lo), Some(hi)) = (edge(&up), edge(&down)) else {
+            return self.clone();
+        };
+        let (lo, hi) = (lo as f64, hi as f64);
+        let Self::Points(mut points) = self.to_pencil().to_points() else {
+            unreachable!("to_points makes points")
+        };
+        points[channel] = (0..=8)
+            .map(|k| {
+                let x = (k as f64 * 255.0 / 8.0).round();
+                let y = if hi > lo {
+                    ((x - lo) / (hi - lo)).clamp(0.0, 1.0)
+                } else if x < lo {
+                    0.0
+                } else {
+                    1.0
+                };
+                [x / 255.0, step(y)]
+            })
+            .collect();
+        Self::Points(points)
+    }
+
     /// A Photoshop/AE curves file (.acv): version, count, then per curve its
     /// point count and (output, input) pairs, big-endian 16-bit, 0–255. The
     /// first five curves are RGB, Red, Green, Blue, Alpha.
@@ -379,6 +429,37 @@ mod tests {
         assert_eq!(s.to_amp().len(), 1280);
         assert_eq!(CurveSettings::from_amp(&s.to_amp()), Some(s));
         assert_eq!(CurveSettings::from_amp(&[0; 100]), None);
+    }
+
+    /// AE 26.2's Auto on two flat tones (64 and 192): they become black and
+    /// white, nine points (AE bends the middle up to 147 at 128).
+    #[test]
+    fn auto_stretches_the_input_levels() {
+        let mut bins = [[0u32; MAP_LEN]; 4];
+        for channel in bins.iter_mut().take(3) {
+            channel[64] = 1000;
+            channel[192] = 1000;
+        }
+        let CurveSettings::Points(p) = CurveSettings::default().auto(0, &bins) else {
+            unreachable!()
+        };
+        let levels: Vec<(u8, u8)> = p[0].iter().map(|q| (level(q[0]), level(q[1]))).collect();
+        assert_eq!(
+            levels,
+            [
+                (0, 0),
+                (32, 0),
+                (64, 0),
+                (96, 64),
+                (128, 128),
+                (159, 189),
+                (191, 253),
+                (223, 255),
+                (255, 255)
+            ]
+        );
+        // The other channels keep their (straight) curves as nine points.
+        assert_eq!(p[1].len(), 9);
     }
 
     /// AE 26.2's Smooth on a 64 → 192 step at level 128 (one press).

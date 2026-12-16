@@ -613,9 +613,10 @@ pub struct EffectFrame {
     pub motion_blur: bool,
 }
 
-/// `layer`'s pixels to comp pixels: its 3D matrix, or its 2D transform.
+/// `layer`'s pixels to comp pixels: its 3D matrix (a camera's or light's world),
+/// or its 2D transform.
 fn layer_world(layer: &RenderLayer) -> DMat4 {
-    layer.matrix_3d.unwrap_or_else(|| {
+    layer.matrix_3d.or(layer.world_3d).unwrap_or_else(|| {
         let m = layer.transform;
         DMat4::from_cols(
             m.matrix2.x_axis.extend(0.).extend(0.),
@@ -2408,9 +2409,11 @@ impl Builder<'_, '_> {
         let effects = self.plan_effects(layer);
         // AE rasterizes 2D text/shape outlines after their transform. Filter
         // kernels and Transform effect control points use composition pixels.
+        // Vector footage too when its Continuously Rasterize switch is on.
         let vector_effects = flat
             && matches!(&layer.content, LayerContent::Custom(c) if matches!(
-                c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
+                c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER)
+                || (c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER && layer.continuous))
             && matches!(&content, Content::Source(..))
             && effects
                 .iter()
@@ -2649,6 +2652,14 @@ impl Builder<'_, '_> {
         .round_out();
         // Texels per layer pixel the content should be rendered at.
         let density = match &placement {
+            // Without Continuously Rasterize, AE rasterizes vector footage at
+            // its own size, like any footage, and transforms the pixels.
+            _ if matches!(&layer.content, LayerContent::Custom(c)
+                if c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER)
+                && !layer.continuous =>
+            {
+                1.0 / scale
+            }
             Placement::Affine(t) => source_density(t, scale, roi_px),
             Placement::General { .. } => clamp_density(magnification / scale, scale, roi_px),
         };

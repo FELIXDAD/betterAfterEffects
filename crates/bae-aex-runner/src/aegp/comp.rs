@@ -28,7 +28,7 @@ use crate::host::{When, running, unsupported};
 ///
 /// # Safety
 /// `comp` is null or a comp handle the runner gave out.
-unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
+pub(super) unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
     if comp.is_null() {
         return None;
     }
@@ -45,7 +45,7 @@ unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
 }
 
 /// The comp of an effect rendered on its own: its layer's.
-fn alone(when: &When) -> CompInfo {
+pub(super) fn alone(when: &When) -> CompInfo {
     let [x0, y0, x1, y1] = when.layer.bounds;
     CompInfo {
         id: 0,

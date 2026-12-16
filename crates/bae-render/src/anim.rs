@@ -581,6 +581,7 @@ impl AnimEvaluator {
             _ => inherited.quality.min(l.switches.quality),
         };
         out.bicubic = l.switches.bicubic;
+        out.continuous = l.switches.collapse_transformation;
         out.time = l.layer_time;
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;
@@ -591,6 +592,11 @@ impl AnimEvaluator {
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
         out.transform = affine_2d(&l.world_matrix);
         out.matrix_3d = matrix_3d(l);
+        out.world_3d = match (&l.kind, &l.camera) {
+            (LayerKind::Camera, Some(c)) => Some(c.world_matrix),
+            (LayerKind::Light, _) => Some(l.world_matrix),
+            _ => None,
+        };
         if out.matrix_3d.is_some()
             && let Some(m) = &l.material
         {
