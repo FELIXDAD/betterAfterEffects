@@ -1158,6 +1158,7 @@ mod tests {
             streams: Vec::new(),
             facts: Some(facts),
             tree: None,
+            text_outlines: Vec::new(),
         };
         let base = LayerFacts {
             enabled: true,

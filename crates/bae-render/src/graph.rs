@@ -658,6 +658,7 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
             active: l.active,
             facts: None,
             tree: None,
+            text_outlines: None,
         })
         .collect()
 }
@@ -697,6 +698,19 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         l.track_matte.hash(h);
         if let Some(f) = &l.facts {
             f.hash_into(h);
+        }
+        if let Some(paths) = &l.text_outlines {
+            for p in paths.iter() {
+                p.closed.hash(h);
+                for v in p
+                    .vertices
+                    .iter()
+                    .chain(&p.in_tangents)
+                    .chain(&p.out_tangents)
+                {
+                    v.map(f64::to_bits).hash(h);
+                }
+            }
         }
         if let Some(t) = &l.tree {
             t.hash_into(h);
@@ -793,6 +807,11 @@ pub trait SourceResolver {
     /// The filled outlines of custom content (3D extrusion); `None` when its
     /// provider has none.
     fn outlines(&mut self, _content: &CustomContent) -> Option<Arc<crate::source::Outlines>> {
+        None
+    }
+
+    /// The contours of custom content as bezier paths ([`crate::source::SourceProvider::paths`]).
+    fn paths(&mut self, _content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
         None
     }
 
@@ -4130,6 +4149,15 @@ impl Builder<'_, '_> {
                 l.facts = frames.layer_facts(&l.path).map(Arc::new);
                 if trees {
                     l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
+                }
+            }
+        }
+        if trees {
+            for (l, layer) in layers.iter_mut().zip(&comp.layers) {
+                if let crate::input::LayerContent::Custom(c) = &layer.content
+                    && c.provider == crate::anim::TEXT_PROVIDER
+                {
+                    l.text_outlines = self.sources.paths(c);
                 }
             }
         }
