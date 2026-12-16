@@ -183,12 +183,12 @@ impl Pipeline {
             (f64::from(image.rect.height()) / image.pixel_scale).ceil() as u32,
         ];
         let size = [
-            size[0].min(image.texture.width().saturating_sub(image.origin[0])),
-            size[1].min(image.texture.height().saturating_sub(image.origin[1])),
+            size[0].min(image.texture.width()),
+            size[1].min(image.texture.height()),
         ];
         let words = [
-            image.origin[0],
-            image.origin[1],
+            0,
+            0,
             size[0],
             size[1],
             u32::from(image.alpha != ImageAlpha::Premultiplied),

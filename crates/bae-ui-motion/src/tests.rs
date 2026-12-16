@@ -4069,6 +4069,36 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
     assert!(h.session().lock().expr_errors.is_empty());
 }
 
+/// A property cannot be destructured (AE's are functions): the banner reads as
+/// AE 26.2.1's, word for word.
+#[test]
+fn a_destructured_property_errors_in_the_banner_as_in_ae() {
+    let mut h = Harness::new();
+    let (comp, _solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set_expression",
+        json!({"path": shape, "attr": "transform:rotation", "source": "var x = 1;\nvar [a] = position; a"}),
+    );
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let errors = h.session().lock().expr_errors.clone();
+    let index = query::comp_layers(&h.stage, &comp)
+        .iter()
+        .position(|l| *l == shape)
+        .unwrap()
+        + 1;
+    let layer = query::display_name_of(&h.stage, &shape);
+    let comp_name = query::display_name_of(&h.stage, &comp);
+    assert_eq!(
+        crate::viewer::errors::describe(&h.stage, &errors[0]),
+        format!(
+            "Error at line 2 in property \u{2018}Rotation\u{2019} of layer {index} \
+             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}. TypeError: position \
+             is not iterable, an expression was disabled as a result of an error."
+        )
+    );
+}
+
 /// File ▸ New Comp from Selection…: the dialog opens for the selected items;
 /// one comp with them as layers, in sequence with a cross dissolve, or one comp
 /// per item.

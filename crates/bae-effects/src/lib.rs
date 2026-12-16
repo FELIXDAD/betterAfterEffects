@@ -62,6 +62,7 @@ pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
+pub use effects::color::curve_settings::{self as curves, CurveSettings};
 
 /// Effects whose controls show one of several stored sets (AE's Hue/Saturation
 /// ranges, Levels' channels): the selector, the data and the shown parameters.
@@ -295,18 +296,6 @@ impl Effect for Forward {
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         self.0.encode(ctx, params, input, output_roi)
-    }
-
-    fn batches(&self) -> bool {
-        self.0.batches()
-    }
-
-    fn render_batch(
-        &self,
-        ctx: &mut bae_render::EncodeContext<'_>,
-        jobs: &[bae_render::effect::BatchJob<'_>],
-    ) -> Result<Vec<GpuImage>, RenderError> {
-        self.0.render_batch(ctx, jobs)
     }
 }
 

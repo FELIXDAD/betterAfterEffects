@@ -120,7 +120,7 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_levels_histogram(def, param) {
+    } else if is_curves(def, param) || is_levels_histogram(def, param) {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(false)
@@ -172,6 +172,11 @@ fn display_scale(
         16 => (32768.0, 1),
         _ => (1.0, 4),
     })
+}
+
+/// Curves' Curves row, which twirls AE's curves control open.
+fn is_curves(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE CurvesCustom" && param.id == 1
 }
 
 /// The group starting at `params[start]` with everything inside it, up to
@@ -751,7 +756,8 @@ fn param_row(
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let levels = is_levels_histogram(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || levels;
+    let curves = is_curves(def, param);
+    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || levels || curves;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -1009,6 +1015,35 @@ fn param_row(
             super::levels_ui::area(ui, id, histogram.as_deref(), channel, values)
         {
             common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit);
+        }
+        return;
+    }
+    if curves && open_now {
+        let channel = session
+            .lock()
+            .scrub
+            .as_ref()
+            .and_then(|s| s.value_for(effect, &param_attr(2)))
+            .cloned()
+            .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(2), now))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0);
+        let id = ui.id().with(("fx-curves", effect.as_str()));
+        let out =
+            super::curves_ui::area(ui, id, value.as_ref(), (channel as usize).clamp(1, 5) - 1);
+        for (target, edit) in out.edits {
+            common::apply_edit(cx, session, effect, &param_attr(target), now, edit);
+        }
+        let time = query::to_key_time(stage, effect, now);
+        match out.file {
+            Some(super::curves_ui::FileAction::Open) => cx.invoke_with(
+                "motion.effect.curves_open",
+                json!({"path": effect, "attr": attr, "time": time}),
+            ),
+            Some(super::curves_ui::FileAction::Save) => {
+                cx.invoke_with("motion.effect.curves_save", json!({"value": value}))
+            }
+            None => {}
         }
         return;
     }
