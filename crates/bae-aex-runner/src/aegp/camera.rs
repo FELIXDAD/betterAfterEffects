@@ -256,6 +256,7 @@ mod tests {
                 ..LayerFacts::default()
             }),
             tree: None,
+            text_outlines: Vec::new(),
         };
         let zoom = LayerStream {
             which: ae::AEGP_LayerStream_ZOOM as i32,

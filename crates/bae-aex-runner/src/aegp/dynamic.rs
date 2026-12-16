@@ -441,6 +441,7 @@ mod tests {
             streams: Vec::new(),
             facts: None,
             tree,
+            text_outlines: Vec::new(),
         }
     }
 

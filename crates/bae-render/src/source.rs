@@ -504,6 +504,13 @@ pub trait SourceProvider: Send + Sync {
         None
     }
 
+    /// The contours of `content` as bezier paths in layer pixels, in
+    /// drawing order (AE's text outlines, AEGP_GetNewTextOutlines); `None`
+    /// when the provider has none.
+    fn paths(&self, _content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        None
+    }
+
     /// `content` drawn as several 3D planes instead of one (a text layer's
     /// Per-character 3D); `None` when it is one plane.
     fn planes(&self, _content: &CustomContent) -> Option<Arc<[ContentPlane]>> {

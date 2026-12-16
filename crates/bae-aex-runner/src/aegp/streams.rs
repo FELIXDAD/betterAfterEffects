@@ -123,7 +123,9 @@ fn tree_value(node: &StreamNode) -> Result<ae::AEGP_StreamVal2, &'static str> {
         StreamKind::Path => ae::AEGP_StreamVal2 {
             mask: new_outline(node.path.as_ref().ok_or("that path")?),
         },
-        StreamKind::Text => return Err("text documents"),
+        StreamKind::Text => ae::AEGP_StreamVal2 {
+            text_documentH: super::text::new_document(node.text.as_deref().unwrap_or("")),
+        },
         StreamKind::NoData => return Err("a value of a property without one"),
     })
 }
@@ -945,14 +947,23 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         return bad();
     };
     // SAFETY: as above: its stream is still a live handle.
-    let outline = match unsafe { stream(v.streamH) } {
-        Some(StreamRef::Mask { which: OUTLINE, .. }) => true,
+    let kind = match unsafe { stream(v.streamH) } {
+        Some(StreamRef::Mask { which: OUTLINE, .. }) => Some(StreamKind::Path),
         // SAFETY: called while the plug-in runs a command.
         Some(StreamRef::Tree { layer, index }) => unsafe { frame() }
             .and_then(|f| super::dynamic::entry(f, layer, index))
-            .is_some_and(|e| e.node.kind == StreamKind::Path),
-        _ => false,
+            .map(|e| e.node.kind),
+        _ => None,
     };
+    if kind == Some(StreamKind::Text) {
+        // SAFETY: a text value's member is `text_documentH`, from
+        // `new_document`.
+        unsafe {
+            super::text::free_document(v.val.text_documentH);
+            v.val.text_documentH = std::ptr::null_mut();
+        }
+    }
+    let outline = kind == Some(StreamKind::Path);
     if outline {
         // SAFETY: an outline value's member is `mask`, from `new_outline`.
         unsafe {
@@ -1449,6 +1460,7 @@ mod tests {
             ],
             facts: None,
             tree: None,
+            text_outlines: Vec::new(),
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {

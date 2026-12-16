@@ -721,6 +721,8 @@ pub(crate) struct CompSlot {
     /// Its property tree, flattened (the root first; empty when BAE sent
     /// none).
     pub(crate) tree: Vec<TreeEntry>,
+    /// A text layer's character contours (sent with the tree).
+    pub(crate) text_outlines: Vec<MaskPath>,
 }
 
 /// A node of a layer's property tree: the node (its members left out),
@@ -795,6 +797,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
         streams: layer.streams.clone(),
         facts: layer.facts.clone(),
         tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
+        text_outlines: layer.text_outlines.clone(),
     }
 }
 
