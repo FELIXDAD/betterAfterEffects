@@ -40,6 +40,8 @@ pub enum Error {
         code: i32,
         message: String,
     },
+    /// The plug-in walked a layer's properties BAE did not send.
+    NeedsLayerTrees,
 }
 
 impl fmt::Display for Error {
@@ -57,6 +59,7 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Error::NeedsLayerTrees => write!(f, "the plug-in walks layers' properties"),
         }
     }
 }
@@ -534,6 +537,7 @@ impl Call {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                trees_wanted: false,
                 rendering,
             }),
             ..Call::default()
@@ -648,6 +652,8 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The plug-in walked the properties of a layer BAE sent no tree for.
+    pub(crate) trees_wanted: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -662,6 +668,46 @@ pub(crate) struct CompSlot {
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
+    /// Its property tree, flattened (the root first; empty when BAE sent
+    /// none).
+    pub(crate) tree: Vec<TreeEntry>,
+}
+
+/// A node of a layer's property tree: the node (its members left out),
+/// its group's index and its members' indices in the flattened tree.
+pub(crate) struct TreeEntry {
+    pub(crate) node: bae_aex_host::ipc::StreamNode,
+    pub(crate) parent: Option<u32>,
+    pub(crate) children: Vec<u32>,
+}
+
+/// `root` and everything under it, the root first.
+fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
+    fn add(
+        out: &mut Vec<TreeEntry>,
+        node: &bae_aex_host::ipc::StreamNode,
+        parent: Option<u32>,
+    ) -> u32 {
+        let at = out.len() as u32;
+        out.push(TreeEntry {
+            node: bae_aex_host::ipc::StreamNode {
+                children: Vec::new(),
+                ..node.clone()
+            },
+            parent,
+            children: Vec::new(),
+        });
+        let children = node
+            .children
+            .iter()
+            .map(|c| add(out, c, Some(at)))
+            .collect();
+        out[at as usize].children = children;
+        at
+    }
+    let mut out = Vec::new();
+    add(&mut out, root, None);
+    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -698,6 +744,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
         facts: layer.facts.clone(),
+        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
     }
 }
 
@@ -3447,6 +3494,7 @@ impl Module {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                trees_wanted: false,
                 rendering: false,
             }),
             ..Call::default()
@@ -3457,7 +3505,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported) = unsafe {
+        let (made, unsupported, trees) = unsafe {
             (
                 (*call)
                     .frame
@@ -3465,9 +3513,13 @@ impl Module {
                     .map(|f| std::mem::take(&mut f.arbitrary))
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
+                (*call).frame.as_ref().is_some_and(|f| f.trees_wanted),
             )
         };
         self.dispose_arbitrary(made);
+        if trees {
+            return Err(Error::NeedsLayerTrees);
+        }
         finish(result, unsupported)
     }
 

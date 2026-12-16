@@ -1154,6 +1154,7 @@ mod tests {
             effects: Vec::new(),
             streams: Vec::new(),
             facts: Some(facts),
+            tree: None,
         };
         let base = LayerFacts {
             enabled: true,

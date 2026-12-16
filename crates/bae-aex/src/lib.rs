@@ -10,6 +10,7 @@
 pub mod catalog;
 pub mod effect;
 pub mod gpu_frame;
+mod tree;
 
 use std::path::PathBuf;
 use std::sync::Arc;
