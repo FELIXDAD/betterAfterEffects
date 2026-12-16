@@ -757,7 +757,10 @@ impl Shell {
         #[cfg(target_os = "macos")]
         let attributes = attributes.with_theme(Some(winit::window::Theme::Dark));
         #[cfg(windows)]
-        let attributes = with_exe_icon(attributes);
+        let attributes = {
+            let (title, _) = menu::native_themes(bae_ui::theme::appearance());
+            with_exe_icon(attributes.with_theme(Some(title)))
+        };
         let window = event_loop
             .create_window(attributes)
             .context("cannot create the main window")?;
