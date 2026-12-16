@@ -175,7 +175,7 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
 }
 
 impl Effect for GaussianBlur {
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         true
     }
 
@@ -329,7 +329,7 @@ impl Default for BoxBlur {
 }
 
 impl Effect for BoxBlur {
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         true
     }
 

@@ -74,7 +74,7 @@ impl AppModule for EffectsModule {
                 if let Err(e) = tx.register(
                     owner.clone(),
                     registry_id(&b.info.match_name),
-                    b.def().clone(),
+                    b.registered_def(),
                 ) {
                     tracing::warn!("effect definition not registered: {e}");
                 }

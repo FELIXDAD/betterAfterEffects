@@ -94,6 +94,8 @@ pub struct SceneLayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerFacts {
     pub name: String,
+    /// The layer's kind (`solid`, `camera`, `light`, `null` …).
+    pub kind: String,
     pub parent: Option<PrimPath>,
     /// Label colour, 0 none.
     pub label: i64,
@@ -128,7 +130,7 @@ impl LayerFacts {
     /// on them).
     pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        (&self.name, &self.parent, self.label).hash(h);
+        (&self.name, &self.kind, &self.parent, self.label).hash(h);
         (
             self.audio,
             self.effects,
@@ -818,7 +820,7 @@ pub trait Effect: Send + Sync {
 
     /// A spatial filter whose points, distances and directions follow composition axes
     /// when applied to continuously rasterized 2D text or shapes.
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
         false
     }
 
