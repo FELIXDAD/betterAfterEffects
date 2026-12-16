@@ -145,6 +145,21 @@ impl Sublayer {
         }
     }
 
+    /// A sublayer over `doc` (a document of its own, e.g. a copy made for a
+    /// background renderer), its mirror read from it.
+    pub fn from_doc(id: SublayerId, doc: LoroDoc) -> Self {
+        let mut layer = Self {
+            tree: doc.get_tree(TREE),
+            doc,
+            id,
+            by_path: FxHashMap::default(),
+            nodes: FxHashMap::default(),
+            kids: FxHashMap::default(),
+        };
+        layer.rebuild();
+        layer
+    }
+
     /// Load from a Loro snapshot (or any update blob).
     pub fn from_snapshot(id: SublayerId, bytes: &[u8]) -> Result<Self> {
         let mut layer = Sublayer::new(id);

@@ -355,12 +355,20 @@ pub struct RenderLayer {
     /// plane seen through [`RenderComp::camera`] and depth sorted with the
     /// adjacent 3D layers. `None` for 2D layers, which use `transform`.
     pub matrix_3d: Option<DMat4>,
+    /// A camera's or light's world matrix (they draw nothing, so have no
+    /// `matrix_3d`): a camera's aims at its point of interest. What effects
+    /// that look at other layers see of them.
+    pub world_3d: Option<DMat4>,
     /// Motion blur (AE-CMP-064): the layer's placement at each of the comp's
     /// sample times ([`RenderComp::motion_blur`]); empty when the layer is not
     /// blurred (its switch or the comp's is off).
     pub motion_samples: Arc<[LayerSample]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
+    /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
+    /// footage is drawn at the layer's composition transform instead of at
+    /// its own size and then transformed. Shape and text layers always are.
+    pub continuous: bool,
 }
 
 impl RenderLayer {
@@ -513,8 +521,10 @@ impl RenderLayer {
             effects: Vec::new(),
             layer_styles: None,
             matrix_3d: None,
+            world_3d: None,
             motion_samples: Arc::new([]),
             material: Material::default(),
+            continuous: false,
         }
     }
 

@@ -140,6 +140,13 @@ pub trait MediaSource: Send {
         gpu.upload(&frame, request)
     }
 
+    /// A GPU delivery from a picture passed on a previous seek, without
+    /// advancing this decoder. Only Windows retains native DXVA preroll.
+    #[cfg(windows)]
+    fn preroll_frame(&mut self, _request: &FrameRequest, _gpu: &MediaGpu) -> Option<GpuFrame> {
+        None
+    }
+
     /// The frame index shown at `time` (measured from the start of the source).
     /// Stills always return 0. Follows from [`Self::info`] alone
     /// ([`frame_at`]), which [`crate::MediaLibrary`] relies on.
