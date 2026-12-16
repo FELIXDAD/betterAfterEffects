@@ -22,7 +22,12 @@ fn faded_film(rgb:vec3f)->vec3f {
     let a=mix(film_sample(0u,i),film_sample(0u,i+1u),x-f32(i));
     let b=mix(film_sample(1u,i),film_sample(1u,i+1u),x-f32(i));
     let k=mix(a,b,min(1.,u.creative.x*10.-min(14.,floor(u.creative.x*10.))));
-    return k.x*rgb+k.y;
+    // Where the table maps full scale to within 0.02 of 1, AE keeps exactly 1
+    // (Faded Film 32: 255 stays 255; at 84 white drops to 212). A later
+    // Vignette treats such channels as clipped whites (255 -> 238 at -1.2,
+    // while 0.99 would drop to 143).
+    let out=k.x*rgb+k.y;
+    return select(out,rgb,rgb>=vec3f(1.)&abs(out-1.)<vec3f(.02));
 }
 fn extrema(row:u32,hi:u32,lo:u32)->vec2f {
     let i=528u*row+hi*(hi+1u)/2u+lo;
@@ -181,7 +186,8 @@ fn vignette(rgb:vec3f,pos:vec2f)->vec3f {
     let normal=pow(xy/max(radius,.00001),vec2f(n-1.))/axes;
     let distance=(radius-1.)/max(.00001,length(normal));
     let width=1.+1.72*min(axes.x,axes.y)*u.vignette.w*min(1.,1.2+u.vignette.z);
-    let mask=smoothstep(-.5*width,.5*width,distance);
+    // At Feather 0 AE 26.2's edge starts at the ellipse and is 3/4 px wide.
+    let mask=select(smoothstep(-.5*width,.5*width,distance),smoothstep(0.,.76,distance),u.vignette.w<=0.);
     let c=linear(rgb);
     let y=dot(c,luma);
     let x=clamp(pow(max(y,0.),1./2.4),0.,1.)*63.;
