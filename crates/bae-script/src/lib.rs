@@ -252,6 +252,8 @@ fn new_state<'a, 'e, 't>(
         tx,
         env,
         access,
+        sessions: None,
+        engine_name: None,
         application: None,
         selected: env.selected_layers.clone(),
         selected_props: Vec::new(),
@@ -481,6 +483,8 @@ impl bae_model::Command for RunScript {
             state.selected_keys = selection.keys;
         }
         state.application = self.application.as_deref();
+        state.sessions = Some(&self.sessions);
+        state.engine_name = p.session.as_deref();
         state.effect_defs = Some(self.defs.clone());
         state.file = p.file;
         let result = if let Some(session) = &p.session {

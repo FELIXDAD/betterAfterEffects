@@ -27,12 +27,79 @@ struct Session {
 
 /// The open sessions, by name (an app resource).
 #[derive(Clone, Default)]
-pub struct ScriptSessions(Arc<Mutex<HashMap<String, Session>>>);
+pub struct ScriptSessions {
+    sessions: Arc<Mutex<HashMap<String, Session>>>,
+    tasks: Arc<Mutex<Tasks>>,
+}
+
+#[derive(Default)]
+struct Tasks {
+    next: u64,
+    pending: Vec<Task>,
+}
+
+struct Task {
+    id: u64,
+    when: Instant,
+    repeat: Option<Duration>,
+    params: Value,
+}
 
 impl ScriptSessions {
     /// Ends session `name`: its globals go.
     pub fn close(&self, name: &str) {
-        self.0.lock().unwrap().remove(name);
+        self.sessions.lock().unwrap().remove(name);
+        self.tasks
+            .lock()
+            .unwrap()
+            .pending
+            .retain(|t| t.params["session"] != name);
+    }
+
+    pub(crate) fn schedule(
+        &self,
+        args: &Value,
+        session: &str,
+        file: Option<&str>,
+    ) -> Result<Value, String> {
+        let delay = Duration::from_millis(args["delay"].as_u64().ok_or("invalid delay")?);
+        let when = Instant::now().checked_add(delay).ok_or("invalid delay")?;
+        let mut tasks = self.tasks.lock().unwrap();
+        tasks.next += 1;
+        let id = tasks.next;
+        tasks.pending.push(Task {
+            id, when,
+            repeat: (args["repeat"] == true).then_some(delay.max(Duration::from_millis(1))),
+            params: serde_json::json!({"name":"app.scheduleTask","source":args["source"],"session":session,"file":file}),
+        });
+        Ok(id.into())
+    }
+
+    pub(crate) fn cancel(&self, id: u64) {
+        self.tasks.lock().unwrap().pending.retain(|t| t.id != id);
+    }
+
+    /// Poll on the application thread. Each due task becomes an ordinary
+    /// script.run command; missed intervals never build up while the UI is busy.
+    pub fn due_tasks(&self, now: Instant) -> (Vec<Value>, Option<Duration>) {
+        let mut tasks = self.tasks.lock().unwrap();
+        let mut due = Vec::new();
+        tasks.pending.retain_mut(|task| {
+            if task.when <= now {
+                due.push(task.params.clone());
+                let Some(interval) = task.repeat else {
+                    return false;
+                };
+                task.when = now + interval;
+            }
+            true
+        });
+        let next = tasks
+            .pending
+            .iter()
+            .map(|task| task.when.saturating_duration_since(now))
+            .min();
+        (due, next)
     }
 
     pub(crate) fn run(
@@ -42,7 +109,7 @@ impl ScriptSessions {
         source: String,
     ) -> Reply {
         let limit = state.env.time_limit.unwrap_or(crate::TIME_LIMIT);
-        let taken = self.0.lock().unwrap().remove(name);
+        let taken = self.sessions.lock().unwrap().remove(name);
         let session = match taken {
             Some(session) => session,
             None => Session::start(limit)?,
@@ -52,7 +119,10 @@ impl ScriptSessions {
         }
         let result = session.serve(state, limit);
         if result.as_ref().err().is_none_or(|e| e != ENDED) {
-            self.0.lock().unwrap().insert(name.to_owned(), session);
+            self.sessions
+                .lock()
+                .unwrap()
+                .insert(name.to_owned(), session);
         }
         result
     }

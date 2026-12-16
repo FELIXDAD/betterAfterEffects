@@ -3,7 +3,7 @@
 (function (g) {
   "use strict";
   var next = 0, palette = null;
-  var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|slider|progressbar)$/;
+  var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|treeview|scrollbar|slider|progressbar)$/;
 
   // ---- images ----------------------------------------------------------------
   // A source is PNG bytes in a string (as scripts embed their icons), a path or a
@@ -86,7 +86,8 @@
     this.properties = options || {};
     this.helpTip = "";
     this.image = null;
-    if (Array.isArray(text)) text.forEach(function (s) { this.add("item", s); }, this);
+    var items = Array.isArray(text) ? text : this.properties.items;
+    if (Array.isArray(items)) items.forEach(function (s) { this.add("item", s); }, this);
   }
   Object.defineProperty(Control.prototype, "icon", {
     get: function () { return this.image; },
@@ -103,17 +104,110 @@
     var list = this._listeners && this._listeners[type];
     if (list) this._listeners[type] = list.filter(function (h) { return h !== handler; });
   };
-  Control.prototype.remove = function (what) {
-    var i = typeof what === "number" ? what : this.children.indexOf(what);
-    if (typeof what === "string") {
-      for (var k = 0; k < this.children.length; k++) if (this.children[k].name === what) i = k;
+  Object.defineProperty(Control.prototype, "window", {
+    get: function () {
+      var root = this;
+      while (root.parent) root = root.parent;
+      return root;
     }
-    if (i >= 0 && i < this.children.length) this.children.splice(i, 1);
+  });
+  Control.prototype.notify = function (event) {
+    if (!event) event = /^(button|iconbutton|checkbox|radiobutton)$/.test(this.type) ? "onClick" : "onChange";
+    if (typeof this[event] === "function") this[event]();
+    if (event === "onClick") listen(this, "click", g.ScriptUI.environment.keyboardState);
+  };
+  function listRoot(item) {
+    while (item.type === "node") item = item.parent;
+    return item;
+  }
+  function rows(owner, visibleOnly) {
+    var result = [];
+    owner.items.forEach(function (item) {
+      result.push(item);
+      if (item.type === "node" && (item.expanded || !visibleOnly)) result = result.concat(rows(item, visibleOnly));
+    });
+    return result;
+  }
+  Control.prototype.find = function (text) {
+    var all = rows(this, false);
+    for (var i = 0; i < all.length; i++) if (all[i].text === text) return all[i];
+    return null;
+  };
+  function reindex(owner) {
+    owner.items.forEach(function (item, i) { item.index = i; });
+    var root = listRoot(owner);
+    // Run the setter again to drop removed rows and preserve item identity.
+    var selected = root.selection;
+    if (selected) root.selection = selected;
+  }
+  Control.prototype.remove = function (what) {
+    var list = /^(listbox|dropdownlist|treeview|node)$/.test(this.type);
+    var entries = list ? this.items : this.children;
+    var i = typeof what === "number" ? what : entries.indexOf(what);
+    if (typeof what === "string") {
+      for (var k = 0; k < entries.length; k++) if ((list ? entries[k].text : entries[k].name) === what) { i = k; break; }
+    }
+    if (i < 0 || i >= entries.length) return;
+    var removed = entries.splice(i, 1)[0];
+    if (list) reindex(this);
+    else {
+      if (this[removed.name] === removed) delete this[removed.name];
+      if (this.selection === removed) this.selection = entries[0] || null;
+    }
   };
   Object.defineProperty(Control.prototype, "selection", {
     get: function () { return this._selection; },
-    set: function (v) { this._selection = typeof v === "number" ? (this.type === "tabbedpanel" ? this.children : this.items)[v] || null : v; }
+    set: function (v) {
+      var entries = this.type === "tabbedpanel" ? this.children : this.type === "treeview" ? rows(this, false) : this.items;
+      var values = Array.isArray(v) ? v : [v];
+      var selected = entries.filter(function (entry, i) {
+        return entry.type !== "separator" && (values.indexOf(i) >= 0 || values.indexOf(entry) >= 0);
+      });
+      this._selection = selected.length && this.properties.multiselect ? selected : selected[0] || null;
+    }
   });
+  function addItem(owner, type, text, index) {
+    var item = type === "node" ? new Control(type, owner, text) : { type: type, text: String(text), parent: owner };
+    if (type === "node") item.expanded = false;
+    item.subItems = [];
+    for (var i = 1; i < owner.properties.numberOfColumns; i++) item.subItems.push({ text: "" });
+    var root = listRoot(owner);
+    Object.defineProperty(item, "selected", {
+      get: function () {
+        var s = root.selection;
+        return Array.isArray(s) ? s.indexOf(item) >= 0 : s === item;
+      },
+      set: function (value) {
+        if (this.selected === !!value) return;
+        if (root.properties.multiselect) {
+          var selected = root.selection || [];
+          root.selection = value ? selected.concat([item]) : selected.filter(function (other) { return other !== item; });
+        } else root.selection = value ? item : null;
+      }
+    });
+    if (typeof index === "number" && index >= 0 && index < owner.items.length) {
+      owner.items.splice(index, 0, item);
+      reindex(owner);
+    } else {
+      item.index = owner.items.length;
+      owner.items.push(item);
+    }
+    return item;
+  }
+  function choose(control, index, keys) {
+    var items = control.type === "treeview" ? rows(control, true) : control.items;
+    var item = items[index];
+    if (control.properties.multiselect && keys.shift && control._anchor) {
+      var anchor = items.indexOf(control._anchor);
+      if (anchor >= 0) {
+        control.selection = items.slice(Math.min(anchor, index), Math.max(anchor, index) + 1);
+        return;
+      }
+    }
+    if (control.properties.multiselect && (keys.ctrl || keys.meta)) item.selected = !item.selected;
+    else control.selection = item;
+    control._anchor = item;
+  }
   // ScriptUI resource strings are data, not executable JavaScript.
   // A named child has a type before its braces: "go: Button {text:'Go'}".
   function resource(parent, source) {
@@ -159,11 +253,14 @@
     }
     function build(owner, spec) {
       var fields = spec.fields;
-      var c = owner.add(spec.kind, fields.bounds, fields.text, fields.properties);
+      var c = owner ? owner.add(spec.kind, fields.bounds, fields.text, fields.properties)
+        : new Window(spec.kind, fields.text, fields.bounds, fields.properties);
       Object.keys(fields).forEach(function (key) {
         var v = fields[key];
+        if (key === "__proto__") return;
         if (v && v.kind && v.fields) c[key] = build(c, v);
-        else if (key !== "properties" && key !== "text" && key !== "bounds" && key !== "__proto__") c[key] = v;
+        else if (key === "items" && Array.isArray(v)) v.forEach(function (text) { c.add("item", text); });
+        else if (key !== "properties" && key !== "text" && key !== "bounds") c[key] = v;
       });
       return c;
     }
@@ -174,23 +271,18 @@
 
   Control.prototype.removeAll = function () {
     this.items.length = 0;
-    this.selection = null;
+    reindex(this);
   };
   Control.prototype.add = function (type, bounds, text, options, maximum) {
     if (typeof type === "string" && type.indexOf("{") >= 0) return resource(this, type);
     type = String(type).toLowerCase();
-    if (type === "item") {
-      var item = { text: String(bounds), index: this.items.length, subItems: [] };
-      for (var i = 1; i < this.properties.numberOfColumns; i++) item.subItems.push({ text: "" });
-      this.items.push(item);
-      return item;
-    }
+    if (type === "item" || type === "node" || type === "separator") return addItem(this, type, bounds, text);
     if (!CONTROLS.test(type)) throw new Error("unknown ScriptUI control " + type);
     var picture = type === "iconbutton" || type === "image";
-    var child = type === "panel" ? new Panel(text, this) : new Control(type, this, picture ? "" : text, options);
+    var child = type === "panel" ? new Panel(text, this, options) : new Control(type, this, picture ? "" : text, options);
     if (picture) child.image = text;
     if (bounds) child.bounds = bounds;
-    if (type === "slider" || type === "progressbar") {
+    if (type === "slider" || type === "scrollbar" || type === "progressbar") {
       child.value = Number(text) || 0;
       child.minvalue = Number(options) || 0;
       child.maxvalue = maximum === undefined ? 100 : Number(maximum);
@@ -208,11 +300,13 @@
     this._container._layout = Math.max(this._container._layout || 0, recalculate ? 2 : 1);
   };
   LayoutManager.prototype.resize = function () { this.layout(false); };
-  function Panel(text, parent) { Control.call(this, "panel", parent || null, text); }
+  function Panel(text, parent, options) { Control.call(this, "panel", parent || null, text, options); }
   Panel.prototype = Object.create(Control.prototype);
   Panel.prototype.constructor = Panel;
-  function Window(type, title) {
-    Control.call(this, type, null, title);
+  function Window(type, title, bounds, options) {
+    if (typeof type === "string" && type.indexOf("{") >= 0) return resource(null, type);
+    Control.call(this, type, null, title, options);
+    if (bounds) this.bounds = bounds;
     if (!/^(dialog|palette|window)$/.test(this.type)) throw new Error("unknown ScriptUI window type");
   }
   Window.prototype = Object.create(Control.prototype);
@@ -249,14 +343,24 @@
     var margins = Array.isArray(node.margins) ? node.margins : Array(4).fill(node.margins);
     var listeners = node._listeners || {}, gr = node._graphics;
     var props = node.properties || {};
-    var tabs = node.type === "tabbedpanel";
+    var tabs = node.type === "tabbedpanel", tree = node.type === "treeview";
+    var items = tabs ? node.children : tree ? rows(node, true) : node.items;
+    var selection = node.selection;
     return {id: node.id, type: node.type, text: String(node.text), enabled: !!node.enabled,
       orientation: node.orientation, alignChildren: node.alignChildren, margins: margins, spacing: node.spacing,
       value: node.value, min: node.minvalue, max: node.maxvalue,
-      items: (tabs ? node.children : node.items).map(function (i) {
+      items: items.map(function (i) {
+        if (i.type === "separator") return null;
+        if (tree) {
+          var depth = 0;
+          for (var p = i.parent; p !== node; p = p.parent) depth++;
+          return {text: i.text, depth: depth, expanded: i.expanded};
+        }
         return i.subItems ? [i.text].concat(i.subItems.map(function (cell) { return cell.text; })).join("  ") : i.text;
       }),
-      selection: tabs ? node.children.indexOf(node.selection) : node.selection && node.selection.index,
+      selection: Array.isArray(selection) ? selection.map(function (i) { return items.indexOf(i); })
+        : selection && items.indexOf(selection),
+      multiline: !!props.multiline, readonly: !!props.readonly, password: !!props.noecho,
       translate: !!node._translate,
       icon: imageStates(node.image), tip: String(node.helpTip || ""),
       size: preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
@@ -320,15 +424,23 @@
         else if (event.kind === "onChange" && !c._edited) continue;
         else c._edited = false;
       }
-      else if (c.type === "listbox" || c.type === "dropdownlist" || c.type === "tabbedpanel") c.selection = event.value;
-      else if (c.type === "checkbox" || c.type === "radiobutton" || c.type === "slider") c.value = event.value;
+      else if (c.type === "treeview" && (event.kind === "onExpand" || event.kind === "onCollapse")) {
+        var branch = rows(c, true)[event.value];
+        branch.expanded = event.kind === "onExpand";
+      }
+      else if (c.type === "listbox" || c.type === "treeview") choose(c, event.value, keys);
+      else if (c.type === "dropdownlist" || c.type === "tabbedpanel") c.selection = event.value;
+      else if (c.type === "checkbox" || c.type === "radiobutton" || c.type === "slider" || c.type === "scrollbar") c.value = event.value;
       if (c.type === "radiobutton" && c.value)
         c.parent.children.forEach(function (other) { if (other !== c && other.type === c.type) other.value = false; });
       var fn = c[event.kind];
       var clicks = event.kind === "onClick" && c._listeners && c._listeners.click && c._listeners.click.length;
       if (typeof fn === "function" || clicks) {
         try {
-          if (typeof fn === "function") fn.call(c);
+          if (typeof fn === "function") {
+            if (event.kind === "onExpand" || event.kind === "onCollapse") fn.call(c, branch);
+            else fn.call(c);
+          }
           if (clicks) listen(c, "click", g.ScriptUI.environment.keyboardState);
         } catch (e) {
           if (!root.visible) throw e;
@@ -348,6 +460,7 @@
   };
   Window.prototype.show = function () {
     this.layout.layout(false);
+    if (typeof this.onShow === "function") this.onShow();
     if (this.type === "dialog") return interact(this);
     palette = this;
     this.visible = true;

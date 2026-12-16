@@ -831,6 +831,7 @@ impl PageInfo {
             resource_bundle: json!(loaded.bundle.messages),
             title: loaded.extension.menu.clone().unwrap_or_default(),
             host_origin: PAGE_ORIGIN.to_owned(),
+            visible: !loaded.is_background(),
             node: loaded.extension.node(),
             file_access: loaded.extension.file_access(),
             platform: if cfg!(windows) { "win32" } else { "darwin" }.to_owned(),
@@ -885,6 +886,7 @@ pub struct PageCalls {
     host: Arc<HostCalls>,
     panel: PanelId,
     network: Option<Arc<bae_cep::net::Network>>,
+    files: Option<bae_cep::descriptors::Descriptors>,
 }
 
 impl PageCalls {
@@ -893,6 +895,11 @@ impl PageCalls {
             let net = self.network.as_ref()?;
             let args = serde_json::from_slice(body).ok()?;
             return Some(net.call(op, &args));
+        }
+        if let Some(op) = path.strip_prefix("fd/") {
+            let files = self.files.as_ref()?;
+            let args = serde_json::from_slice(body).ok()?;
+            return Some(files.call(op, &args));
         }
         self.host.call(&self.panel, path, body)
     }
@@ -912,6 +919,7 @@ impl HostCalls {
             host: self.clone(),
             panel: panel.clone(),
             network,
+            files: node.then(bae_cep::descriptors::Descriptors::default),
         })
     }
 

@@ -1,5 +1,6 @@
 //! Desktop services for user-run JSX files. Plugin entries have no access to these.
 mod actions;
+mod sockets;
 pub use actions::Requests;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -255,6 +256,8 @@ struct State {
     prefs: Mutex<Weak<bae_prefs::PrefsStore>>,
     /// `Folder.current`, once a script sets it.
     current: Mutex<Option<PathBuf>>,
+    sockets: Mutex<sockets::Clients>,
+    events: Mutex<Vec<(String, String)>>,
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
@@ -309,6 +312,8 @@ impl Desktop {
         Self(Arc::new(State {
             prefs: Mutex::default(),
             current: Mutex::default(),
+            sockets: Mutex::default(),
+            events: Mutex::default(),
             settings: Mutex::new(settings),
             settings_file: file,
             queue,
@@ -455,6 +460,11 @@ impl Desktop {
         *self.0.prefs.lock().unwrap() = Arc::downgrade(prefs);
     }
 
+    /// Events dispatched by PlugPlug in this application since the last frame.
+    pub fn take_cep_events(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.0.events.lock().unwrap())
+    }
+
     /// Whether scripts may write files, run commands and use the network.
     pub fn may_write(&self) -> bool {
         self.0
@@ -520,6 +530,12 @@ impl Desktop {
                 }
                 *self.0.current.lock().unwrap() = Some(path);
                 Ok(json!(true))
+            }
+            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
+                if op != "socketClose" {
+                    self.check_write()?;
+                }
+                self.0.sockets.lock().unwrap().call(op, args)
             }
             "mayWrite" => Ok(json!(self.may_write())),
             #[cfg(windows)]
@@ -795,6 +811,12 @@ impl bae_script::ScriptApplication for Desktop {
 
     fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
         match op {
+            "dispatchEvent" => {
+                let kind = args["type"].as_str().filter(|s| !s.is_empty()).ok_or("missing event type")?;
+                let data = args["data"].as_str().ok_or("missing event data")?;
+                self.0.events.lock().unwrap().push((kind.to_owned(),data.to_owned()));
+                Ok(Value::Null)
+            }
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
             "saveFrameToPng" => self.save_frame(stage, args),
