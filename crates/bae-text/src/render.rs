@@ -846,6 +846,13 @@ impl SourceProvider for TextProvider {
         Some(Arc::new(text_outlines(&layout)))
     }
 
+    /// Every drawn character's contours, in text order (AE's text
+    /// outlines for plug-ins).
+    fn paths(&self, content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        let source = self.text_source(content).ok()?;
+        Some(text_paths(&source.layout))
+    }
+
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
         Ok(self.text_source(content)?)
     }
@@ -1010,9 +1017,38 @@ fn text_outlines(text: &TextLayout) -> bae_render::source::Outlines {
     out
 }
 
+/// Every drawn character's contours as bezier paths, in text order.
+fn text_paths(layout: &TextLayout) -> Arc<[bae_model::BezierPath]> {
+    crate::outline::char_outlines(layout)
+        .iter()
+        .flat_map(|c| bae_vector::path::from_bez_path(&c.path))
+        .collect()
+}
+
 #[cfg(test)]
 mod outline_tests {
     use super::*;
+
+    /// The letter O as bezier paths: its outside and its hole, closed and
+    /// curved.
+    #[test]
+    fn letters_give_their_bezier_paths() {
+        let mut fonts = crate::FontSystem::new();
+        let doc = bae_model::TextDocument::new("O", "ArialMT", 40.0);
+        let layout = crate::layout_text(&mut fonts, &doc);
+        if layout.runs.is_empty() {
+            return; // no font here
+        }
+        let paths = text_paths(&layout);
+        assert_eq!(paths.len(), 2, "outside and hole");
+        for p in paths.iter() {
+            assert!(p.closed);
+            assert!(
+                p.out_tangents.iter().any(|t| t[0] != 0.0 || t[1] != 0.0),
+                "curved"
+            );
+        }
+    }
 
     /// The letter O: its outside and its hole, in layer pixels around the
     /// baseline.

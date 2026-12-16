@@ -161,6 +161,33 @@ fn effect_leaves(node: &mut StreamNode, prim: &TreeNode) {
     }
 }
 
+/// A bezier path as the runner's path outlines hold it.
+pub(crate) fn outline(path: &bae_model::BezierPath) -> MaskPath {
+    MaskPath {
+        id: 0,
+        name: String::new(),
+        closed: path.closed,
+        inverted: false,
+        mode: 0,
+        vertices: (0..path.vertices.len())
+            .map(|i| {
+                let at = |v: &[[f64; 2]]| v.get(i).copied().unwrap_or([0.0; 2]);
+                let ([x, y], [ix, iy], [ox, oy]) = (
+                    path.vertices[i],
+                    at(&path.in_tangents),
+                    at(&path.out_tangents),
+                );
+                [x, y, ix, iy, ox, oy]
+            })
+            .collect(),
+        opacity: 100.0,
+        feather: [0.0; 2],
+        expansion: 0.0,
+        linear_falloff: false,
+        feathers: Vec::new(),
+    }
+}
+
 /// A property `match_name` holding `value`.
 fn leaf_node(match_name: &str, value: &Value, animated: bool) -> StreamNode {
     let spatial = ["Position", "Anchor", "Point"]
@@ -198,29 +225,7 @@ fn leaf_node(match_name: &str, value: &Value, animated: bool) -> StreamNode {
         }
         Value::Bezier(path) => {
             node.kind = StreamKind::Path;
-            node.path = Some(MaskPath {
-                id: 0,
-                name: String::new(),
-                closed: path.closed,
-                inverted: false,
-                mode: 0,
-                vertices: (0..path.vertices.len())
-                    .map(|i| {
-                        let at = |v: &[[f64; 2]]| v.get(i).copied().unwrap_or([0.0; 2]);
-                        let ([x, y], [ix, iy], [ox, oy]) = (
-                            path.vertices[i],
-                            at(&path.in_tangents),
-                            at(&path.out_tangents),
-                        );
-                        [x, y, ix, iy, ox, oy]
-                    })
-                    .collect(),
-                opacity: 100.0,
-                feather: [0.0; 2],
-                expansion: 0.0,
-                linear_falloff: false,
-                feathers: Vec::new(),
-            });
+            node.path = Some(outline(path));
         }
         Value::TextDocument(doc) => {
             node.kind = StreamKind::Text;

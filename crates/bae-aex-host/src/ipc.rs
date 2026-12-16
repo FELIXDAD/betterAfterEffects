@@ -379,6 +379,10 @@ pub struct CompLayer {
     /// layers' properties.
     #[serde(default)]
     pub tree: Option<StreamNode>,
+    /// A text layer's character contours in its pixels (AE's text
+    /// outlines; mode, opacity and feathers unused), sent with the tree.
+    #[serde(default)]
+    pub text_outlines: Vec<MaskPath>,
 }
 
 /// A property group or property of a layer as AE's Dynamic Stream suite

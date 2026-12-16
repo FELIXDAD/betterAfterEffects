@@ -90,6 +90,9 @@ pub struct SceneLayer {
     /// Its prims and their properties, for effects that walk them
     /// ([`Effect::uses_layer_trees`]).
     pub tree: Option<Arc<TreeNode>>,
+    /// A text layer's character contours in layer pixels, for effects that
+    /// walk layers (AE's text outlines).
+    pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
 }
 
 /// A prim of a layer (the layer itself at the root) as effects that walk

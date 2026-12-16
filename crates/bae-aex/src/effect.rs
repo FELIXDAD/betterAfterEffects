@@ -574,6 +574,11 @@ impl AexEffect {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
                     crate::tree::stream_tree(kind, t)
                 }),
+                text_outlines: l
+                    .text_outlines
+                    .iter()
+                    .flat_map(|paths| paths.iter().map(crate::tree::outline))
+                    .collect(),
             })
             .collect()
     }

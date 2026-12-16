@@ -503,6 +503,10 @@ impl SourceResolver for Resolver<'_> {
         self.providers.get(&content.provider)?.outlines(content)
     }
 
+    fn paths(&mut self, content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        self.providers.get(&content.provider)?.paths(content)
+    }
+
     fn planes(&mut self, content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
         self.providers.get(&content.provider)?.planes(content)
     }
