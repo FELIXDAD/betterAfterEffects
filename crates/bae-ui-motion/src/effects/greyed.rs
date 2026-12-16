@@ -154,6 +154,56 @@ pub(super) fn greyed(match_name: &str, id: u32, read: Read<'_>) -> bool {
             12 => menu(read, 8) == 2,
             _ => false,
         },
+        // Particle Type: Line 1, …, Textured Tri- and QuadPolygon 14–15, the
+        // lenses 17–21. Color Map: Birth to Death, Origin to Death, Birth to
+        // Origin, Origin Constant. Transfer Mode 4 is Black Matte.
+        "CC Particle Systems II" => match id {
+            19..=21 => menu(read, 18) == 1,
+            25 | 26 => {
+                let by_map = match id {
+                    25 => matches!(menu(read, 24), 2 | 4),
+                    _ => matches!(menu(read, 24), 3 | 4),
+                };
+                matches!(menu(read, 18), 14 | 15 | 17..=21) || menu(read, 28) == 4 || by_map
+            }
+            _ => false,
+        },
+        "CSRainfall" => id == 21 && !on(read, 16),
+        "CSSnowfall" => id == 30 && !on(read, 26),
+        "APC Shatter" => match id {
+            74 | 76 | 78 | 80 | 82 | 84 | 86 | 146 => menu(read, 72) != 1,
+            88 | 90 | 92 | 94 | 96 | 98 | 148 => menu(read, 72) != 2,
+            100 | 102 | 104 | 106 => menu(read, 108) == 3,
+            _ => false,
+        },
+        "APC CardDanceCam" => match id {
+            68 | 70 | 72 | 74 | 76 | 78 | 80 | 112 => menu(read, 66) != 1,
+            82 | 84 | 86 | 88 | 90 | 92 | 114 => menu(read, 66) != 2,
+            94 | 96 | 98 | 100 => menu(read, 102) == 3,
+            6 => menu(read, 2) == 2,
+            _ => false,
+        },
+        // Wave Type: Polygon, Image Contours, Mask; each greys the others'
+        // groups.
+        "APC Radio Waves" => match id {
+            8 | 10 | 12 | 14 | 68 => menu(read, 2) != 1,
+            16 => menu(read, 2) != 1 || !on(read, 14),
+            18 | 20 | 22 | 24 | 26 | 28 | 30 | 32 | 70 => menu(read, 2) != 2,
+            66 | 72 => menu(read, 2) != 3,
+            _ => false,
+        },
+        // Stroke: Image Contours, Mask/Path.
+        "APC Vegas" => match id {
+            2 | 4 | 6 | 10 | 12 | 14 | 16 | 44 | 46 | 48 | 54 => menu(read, 52) != 1,
+            50 | 56 => menu(read, 52) != 2,
+            _ => false,
+        },
+        // Time Source: Layer Source, Composition, Custom.
+        "ADBE Timecode" => match id {
+            3 | 4 | 8 | 13 => menu(read, 9) != 3,
+            11 => !on(read, 10),
+            _ => false,
+        },
         "ADBE Lumetri" => lumetri(id, read),
         "CC Particle World" => particle_world(id, read),
         _ => false,
@@ -298,6 +348,14 @@ mod tests {
             ("ADBE RefineRBMatte", ""),
             ("APC CardWipeCam", "44 46 48 50 52 54 100"),
             ("ADBE Lumetri", ""),
+            ("CC Particle Systems II", "19-21"),
+            ("CSRainfall", ""),
+            ("CSSnowfall", ""),
+            ("APC Shatter", "88 90 92 94 96 98 148"),
+            ("APC CardDanceCam", "82 84 86 88 90 92 114"),
+            ("APC Radio Waves", "16 18 20 22 24 26 28 30 32 66 70 72"),
+            ("ADBE Timecode", "3-4 8 13"),
+            ("APC Vegas", "50 56"),
             (
                 "CC Particle World",
                 "24-26 42-43 45-47 49 57 67-69 71 74-78 83-84 95-97",
@@ -384,6 +442,58 @@ mod tests {
                 "CC Particle World",
                 vec![(66, int(4)), (28, int(1)), (82, int(3))],
                 "24-26 29-30 41-43 45-47 49 57 71 95-97",
+            ),
+            (
+                "CC Particle Systems II",
+                vec![(18, int(14)), (24, int(3))],
+                "25-26",
+            ),
+            (
+                "CC Particle Systems II",
+                vec![(18, int(2)), (24, int(2))],
+                "25",
+            ),
+            (
+                "CC Particle Systems II",
+                vec![(18, int(4)), (28, int(4))],
+                "25-26",
+            ),
+            ("CSRainfall", vec![(16, Value::Bool(false))], "21"),
+            ("CSSnowfall", vec![(26, Value::Bool(false))], "30"),
+            (
+                "APC Shatter",
+                vec![(72, int(2)), (108, int(3))],
+                "74 76 78 80 82 84 86 100 102 104 106 146",
+            ),
+            (
+                "APC CardDanceCam",
+                vec![(66, int(3)), (2, int(2))],
+                "6 68 70 72 74 76 78 80 82 84 86 88 90 92 112 114",
+            ),
+            (
+                "APC Radio Waves",
+                vec![(14, Value::Bool(true))],
+                "18 20 22 24 26 28 30 32 66 70 72",
+            ),
+            (
+                "APC Radio Waves",
+                vec![(2, int(2))],
+                "8 10 12 14 16 66 68 72",
+            ),
+            (
+                "APC Radio Waves",
+                vec![(2, int(3))],
+                "8 10 12 14 16 18 20 22 24 26 28 30 32 68 70",
+            ),
+            (
+                "ADBE Timecode",
+                vec![(9, int(3)), (10, Value::Bool(false))],
+                "11",
+            ),
+            (
+                "APC Vegas",
+                vec![(52, int(2))],
+                "2 4 6 10 12 14 16 44 46 48 54",
             ),
         ];
         for (match_name, set, want) in cases {
