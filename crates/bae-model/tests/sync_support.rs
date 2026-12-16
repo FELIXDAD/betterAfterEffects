@@ -192,7 +192,8 @@ fn layers_made_at_once_on_two_machines_get_distinct_ae_ids() {
         p("/comps/main/layers/from_a"),
         p("/comps/main/layers/from_b"),
     );
-    assert_eq!((a.ae_id(&la), b.ae_id(&lb)), (Some(1), Some(1)));
+    // The comp is 1 (items and layers share AE's count).
+    assert_eq!((a.ae_id(&la), b.ae_id(&lb)), (Some(2), Some(2)));
     let to_b = a.sublayer(&root).unwrap().export_updates(&va).unwrap();
     let to_a = b.sublayer(&root).unwrap().export_updates(&vb).unwrap();
     a.import_updates_batch(&root, &[to_a]).unwrap();
@@ -200,12 +201,12 @@ fn layers_made_at_once_on_two_machines_get_distinct_ae_ids() {
     let ids = |s: &Stage| (s.ae_id(&la).unwrap(), s.ae_id(&lb).unwrap());
     assert_eq!(ids(&a), ids(&b));
     let (x, y) = ids(&a);
-    assert_eq!((x.min(y), x.max(y)), (1, 2));
+    assert_eq!((x.min(y), x.max(y)), (2, 3));
     run(
         &reg,
         &mut a,
         "prim.create",
         json!({"path": "/comps/main/layers/later", "prim_type": "Layer"}),
     );
-    assert_eq!(a.ae_id(&p("/comps/main/layers/later")), Some(3));
+    assert_eq!(a.ae_id(&p("/comps/main/layers/later")), Some(4));
 }
