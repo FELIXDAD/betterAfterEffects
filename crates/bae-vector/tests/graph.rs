@@ -84,12 +84,17 @@ fn shape_layer_centred_on_its_position_is_not_clipped() {
             _ => None,
         })
         .expect("a source node");
-    // The whole square around the layer origin is requested, negative half included.
+    // The whole square around the layer origin is requested, negative half
+    // included: drawn at its composition transform (AE rasterizes shape layers
+    // after it), so 270..370 × 190..290.
     assert!(
-        request.roi.x0 <= -50 && request.roi.y0 <= -50,
+        request.roi.x0 <= 270 && request.roi.y0 <= 190,
         "{request:?}"
     );
-    assert!(request.roi.x1 >= 50 && request.roi.y1 >= 50, "{request:?}");
+    assert!(
+        request.roi.x1 >= 370 && request.roi.y1 >= 290,
+        "{request:?}"
+    );
 
     // Sources are cached by content hash.
     let LayerContent::Custom(c) = &comp.layers[0].content else {
@@ -156,5 +161,68 @@ fn overlapping_affine_images_keep_their_coverage_in_one_draw() {
             image.pixel(x, y)[3].abs_diff(alpha) <= 1,
             "pixel ({x}, {y})"
         );
+    }
+}
+
+/// A sharp mask on a shape layer is drawn at the layer's composition
+/// transform with it (as AE does): at a quarter-pixel position both the
+/// shape's edge and the mask's cover exactly their share of the pixel.
+#[cfg(target_os = "macos")]
+#[test]
+fn masks_of_placed_shapes_keep_sharp_edges() {
+    use bae_render::{MaskMode, OutputAlpha, RenderMask, Renderer};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    if gpu.adapter_info().backend != bae_gpu::wgpu::Backend::Metal {
+        return;
+    }
+    let mut renderer = Renderer::new(gpu);
+    renderer
+        .providers_mut()
+        .register(Arc::new(ShapeProvider::new()));
+    let path = PrimPath::new("/comps/main/layers/shape").unwrap();
+    let content = CustomContent {
+        provider: SHAPE_PROVIDER.into(),
+        prim: path.clone(),
+        size: None,
+        hash: 7,
+        data: Arc::new(square_scene()),
+    };
+    let mut layer = RenderLayer::new(path.clone(), LayerContent::Custom(content));
+    layer.transform = DAffine2::from_translation(glam::DVec2::new(60.25, 50.0));
+    // The square's left part, x from -60 to 0.5 (layer pixels): an edge off
+    // the layer's pixel grid, which a layer-space raster moved by a quarter
+    // pixel spreads over two pixels (159 and 32 instead of 191 and 0).
+    let half = bae_model::BezierPath {
+        vertices: vec![[-60.0, -60.0], [0.5, -60.0], [0.5, 60.0], [-60.0, 60.0]],
+        in_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[0.0, 0.0]; 4],
+        closed: true,
+        feather: Vec::new(),
+    };
+    layer.masks.push(RenderMask {
+        path: path.child("Mask_1").unwrap(),
+        shape: half,
+        mode: MaskMode::Add,
+        inverted: false,
+        opacity: 1.0,
+        feather: [0.0, 0.0],
+        expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
+    });
+    let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), 120, 100);
+    comp.layers.push(layer);
+    let frame = renderer
+        .render_frame(&comp, &RenderRequest::full())
+        .unwrap();
+    let image = renderer
+        .read_rgba8(&frame, OutputAlpha::Premultiplied)
+        .unwrap();
+    // Shape edge at 10.25, mask edge at 60.75.
+    for (x, alpha) in [(9, 0), (10, 191), (11, 255), (59, 255), (60, 191), (61, 0)] {
+        let got = image.pixel(x, 50)[3];
+        assert!(got.abs_diff(alpha) <= 1, "pixel {x}: {got}, want {alpha}");
     }
 }
