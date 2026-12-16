@@ -59,6 +59,14 @@ AE 的脚本读不到某一行是否变灰，只能看屏幕。方法如下：
 - Point Light：灯光方向 14 变灰，灯光位置可用。
 - AE Lights：灯光强度 9、灯光颜色 10、灯光类型 11、灯光高度 12、灯光位置 13、灯光方向 14 全部变灰。
 
+### CC Drizzle `CC Drizzle`、CC Mr. Mercury `CC Mr. Mercury`
+灯光组和 CC Glass 完全一样（Using：Effect Light / AE Lights；Light Type：Distant Light / Point Light）：
+- CC Drizzle：Using 22，灯光各行 Light Intensity 8、Light Color 9、Light Type 10、Light Height 11、Light Position 12、Light Direction 13。Distant 时 12 变灰，Point 时 13 变灰，AE Lights 时 8–13 全部变灰。
+- CC Mr. Mercury：Using 31，灯光各行 17–22（顺序同上）。Animation、Influence Map 不影响变灰。
+
+### CC Force Motion Blur `CC Force Motion Blur`
+- Override Shutter Settings（2）关：Shutter Angle 3、Shutter Phase 5 变灰（默认开）。Native Motion Blur 不影响变灰。
+
 ### CC Page Turn `CC Page Turn`
 控制（8）：1 Classic UI、2 分隔线、3 Top Left Corner、4 Top Right Corner、5 Bottom Left Corner、6 Bottom Right Corner（默认）。
 - 四个角的模式：折叠方向 2 变灰。
@@ -223,8 +231,8 @@ Particle Type（18）：Line 1（默认）、Star 2、Shaded Sphere 4、Faded Sp
 
 ## 没有变灰的行
 
-每个复选框和下拉菜单的每个值都试过：发光（含发光颜色）、色阶（换通道只重画直方图）、曲线（换通道只重画曲线）、快速方框模糊、高斯模糊、投影、色调、三色调、色彩平衡、阈值、梯度渐变、4 色渐变、相机镜头模糊、径向擦除、线性擦除、百叶窗、定向模糊、亮度和对比度、自然饱和度、黑白、设置遮罩、置换图、波形变形、残影、动态拼贴、镜像、极坐标、镜头光晕、CC Light Sweep、CC Radial Blur、CC Vignette、CC Bend It、CC Radial Fast Blur、CC Vector Blur、简单阻塞工具、频闪灯、书写、卡通（渲染选“填充”或“边缘”也不变灰）。
+每个复选框和下拉菜单的每个值都试过：发光（含发光颜色）、色阶（换通道只重画直方图）、曲线（换通道只重画曲线）、快速方框模糊、高斯模糊、投影、色调、三色调、色彩平衡、阈值、梯度渐变、4 色渐变、相机镜头模糊、径向擦除、线性擦除、百叶窗、定向模糊、亮度和对比度、自然饱和度、黑白、设置遮罩、置换图、波形变形、残影、动态拼贴、镜像、极坐标、镜头光晕、CC Light Sweep、CC Radial Blur、CC Vignette、CC Bend It、CC Radial Fast Blur、CC Vector Blur、简单阻塞工具、频闪灯、书写、卡通（渲染选“填充”或“边缘”也不变灰）、CC Ball Action、CC Bubbles、CC Composite、CC Flo Motion、CC Griddler、CC Hair、CC Kaleida、CC Pixel Polly、CC Wide Time。CC Lens、CC Star Burst、CC Tiler 没有开关或菜单。
 
 ## 还没测
 
-音频频谱/波形、添加/移除颜色颗粒、线性颜色键（默认状态没有变灰的行，开关没测完）、粒子运动场（只有图层映射类菜单，暂缓）和其余 CC 效果。
+音频频谱/波形、添加/移除颜色颗粒、线性颜色键（默认状态没有变灰的行，开关没测完）、粒子运动场（只有图层映射类菜单，暂缓），以及 CC Blobbylize、CC Burn Film、CC Color Offset、CC Cylinder、CC Environment、CC Glue Gun、CC Kernel、CC Light Burst 2.5、CC Mr. Smoothie、CC Plastic、CC RepeTile、CC Smear、CC Split 2、CC Threshold RGB、CC Twister、CC WarpoMatic。
