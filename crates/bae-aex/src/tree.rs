@@ -230,3 +230,87 @@ fn leaf_node(match_name: &str, value: &Value, animated: bool) -> StreamNode {
     }
     node
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_render::effect::TreeAttr;
+
+    fn prim(prim_type: &str, attrs: Vec<(&str, Value, bool)>, children: Vec<TreeNode>) -> TreeNode {
+        TreeNode {
+            prim_type: prim_type.into(),
+            attrs: attrs
+                .into_iter()
+                .map(|(attr, value, animated)| TreeAttr {
+                    attr: attr.into(),
+                    value,
+                    animated,
+                })
+                .collect(),
+            children,
+        }
+    }
+
+    /// The node at match-name path `path` under `node`.
+    fn at<'a>(node: &'a StreamNode, path: &[&str]) -> &'a StreamNode {
+        path.iter().fold(node, |n, name| {
+            n.children
+                .iter()
+                .find(|c| c.match_name == *name)
+                .unwrap_or_else(|| panic!("no {name} under {}", n.match_name))
+        })
+    }
+
+    /// A shape layer's transform, contents and masks land in AE's groups
+    /// under AE's match names, with their values and kinds.
+    #[test]
+    fn a_shape_layer_reads_as_aes_tree() {
+        let rect = prim(
+            "Rect",
+            vec![("size", Value::Vec2([40.0, 20.0]), false)],
+            Vec::new(),
+        );
+        let group = prim("ShapeGroup", Vec::new(), vec![rect]);
+        let path = bae_model::BezierPath {
+            closed: true,
+            vertices: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+            in_tangents: vec![[0.0; 2]; 3],
+            out_tangents: vec![[0.0; 2]; 3],
+            ..Default::default()
+        };
+        let mask = prim(
+            "Mask",
+            vec![("path", Value::Bezier(path), false)],
+            Vec::new(),
+        );
+        let layer = prim(
+            "Layer",
+            vec![("transform:position", Value::Vec2([100.0, 50.0]), true)],
+            vec![group, mask],
+        );
+        let tree = stream_tree("shape", &layer);
+        assert_eq!(tree.match_name, "ADBE Vector Layer");
+        let position = at(&tree, &["ADBE Transform Group", "ADBE Position"]);
+        assert_eq!(position.kind, StreamKind::TwoDSpatial);
+        assert_eq!(position.value, [100.0, 50.0, 0.0, 0.0]);
+        assert!(position.animated);
+        let contents = at(&tree, &["ADBE Root Vectors Group"]);
+        assert_eq!(contents.group, StreamGroup::Indexed);
+        let size = at(
+            contents,
+            &[
+                "ADBE Vector Group",
+                "ADBE Vectors Group",
+                "ADBE Vector Shape - Rect",
+                "ADBE Vector Rect Size",
+            ],
+        );
+        assert_eq!((size.kind, size.value[0]), (StreamKind::TwoD, 40.0));
+        let shape = at(
+            &tree,
+            &["ADBE Mask Parade", "ADBE Mask Atom", "ADBE Mask Shape"],
+        );
+        assert_eq!(shape.kind, StreamKind::Path);
+        assert_eq!(shape.path.as_ref().map(|p| p.vertices.len()), Some(3));
+    }
+}

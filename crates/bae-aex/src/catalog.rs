@@ -106,6 +106,9 @@ pub fn register_installed(
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
     }
+    let learned = Arc::new(crate::learned::Learned::load(
+        cache_file.with_file_name("aex-learned.json"),
+    ));
     let mut changed = false;
     for (path, effects) in files {
         let stamp = stamp(&path);
@@ -152,7 +155,7 @@ pub fn register_installed(
                 None => continue,
             };
             let name = installed.descriptor.match_name.as_str();
-            match register(registries, notices, runner_exe, &installed, info) {
+            match register(registries, notices, runner_exe, &installed, info, &learned) {
                 Ok(true) => {
                     tracing::debug!("AE plug-in effect {name} registered");
                     done.effects += 1;
@@ -186,6 +189,7 @@ fn register(
     runner_exe: &Path,
     installed: &Installed,
     info: &EffectInfo,
+    learned: &Arc<crate::learned::Learned>,
 ) -> Result<bool, String> {
     let name = installed.descriptor.match_name.as_str();
     let mut def = effect_def(&installed.descriptor, &info.caps, &info.params)
@@ -203,6 +207,8 @@ fn register(
         def.name.clone(),
         runner_exe.to_owned(),
         notices.clone(),
+        name.to_owned(),
+        learned.clone(),
     ));
     Plugin::track(&plugin);
     let effect: Arc<dyn Effect> = Arc::new(AexEffect::new(

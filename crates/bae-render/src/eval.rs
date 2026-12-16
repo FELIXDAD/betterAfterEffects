@@ -898,9 +898,30 @@ pub fn layer_tree(stage: &Stage, layer: &PrimPath, time: Time) -> Option<crate::
     let local = layer_time(time, start, stretch);
     fn node(stage: &Stage, path: &PrimPath, t: Time) -> Option<crate::effect::TreeNode> {
         let view = stage.prim(path)?;
-        let attrs = view
-            .attr_names()
+        // AE's properties exist whether set or not: the schema's animatable
+        // attributes (of the layer's kind) in the schema's order, at their
+        // defaults when not set, then the other attributes that are set.
+        let kind = sample(&view, "kind", t).and_then(|v| v.as_str().map(str::to_owned));
+        let mut names: Vec<String> = view
+            .prim_type()
+            .map(schema::attr_defs)
+            .unwrap_or_default()
             .into_iter()
+            .filter(|def| {
+                def.animatable
+                    && (def.kinds.is_empty()
+                        || kind.as_deref().is_some_and(|k| def.kinds.contains(&k)))
+            })
+            .map(|def| def.name.to_owned())
+            .collect();
+        for attr in view.attr_names() {
+            if !names.iter().any(|n| n == attr) {
+                names.push(attr.to_owned());
+            }
+        }
+        let attrs = names
+            .iter()
+            .map(String::as_str)
             .filter_map(|attr| {
                 let value = sample(&view, attr, t)?;
                 let animated = view

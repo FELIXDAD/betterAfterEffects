@@ -46,8 +46,11 @@ pub struct Plugin {
     state: Mutex<State>,
     ahead: Mutex<Ahead>,
     /// The plug-in walks layers' properties (AE's Dynamic Stream suite):
-    /// learned the first time it asked for a tree BAE did not send.
+    /// learned the first time it asked for a tree BAE did not send, kept
+    /// for the next sessions.
     walks_layers: std::sync::atomic::AtomicBool,
+    match_name: String,
+    learned: Arc<crate::learned::Learned>,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -165,6 +168,8 @@ impl Plugin {
         name: String,
         runner_exe: PathBuf,
         notices: Notices,
+        match_name: String,
+        learned: Arc<crate::learned::Learned>,
     ) -> Self {
         Plugin {
             path,
@@ -174,7 +179,9 @@ impl Plugin {
             notices,
             state: Mutex::default(),
             ahead: Mutex::default(),
-            walks_layers: std::sync::atomic::AtomicBool::new(false),
+            walks_layers: std::sync::atomic::AtomicBool::new(learned.walks_layers(&match_name)),
+            match_name,
+            learned,
         }
     }
 
@@ -248,6 +255,7 @@ impl Plugin {
             Err(RunnerError::NeedsLayerTrees) => {
                 self.walks_layers
                     .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.learned.learn_walks_layers(&self.match_name);
                 Err(RunnerError::NeedsLayerTrees.to_string())
             }
             Err(e) => {

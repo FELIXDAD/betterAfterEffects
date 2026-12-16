@@ -403,3 +403,177 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
         &TABLES,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{Call, World};
+    use bae_aex_host::ipc::{
+        CompLayer, Depth, FrameTime, IDENTITY, LayerInfo, LayerKind, StreamKind, StreamNode,
+    };
+
+    fn node(match_name: &str, group: StreamGroup, children: Vec<StreamNode>) -> StreamNode {
+        StreamNode {
+            match_name: match_name.into(),
+            name: match_name.trim_start_matches("ADBE ").into(),
+            group,
+            kind: StreamKind::NoData,
+            value: [0.0; 4],
+            path: None,
+            text: None,
+            animated: false,
+            children,
+        }
+    }
+
+    fn layer(id: u32, tree: Option<StreamNode>) -> CompLayer {
+        CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Av,
+            to_world: Some(IDENTITY),
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: None,
+            tree,
+        }
+    }
+
+    /// A plug-in walks layer 1's tree (Transform › Position, an animated
+    /// Opacity) by match name and index and reads a property; walking layer
+    /// 2, sent without a tree, fails and asks for the trees.
+    #[test]
+    fn a_layer_tree_is_walked_and_a_missing_one_asked_for() {
+        let position = StreamNode {
+            kind: StreamKind::TwoDSpatial,
+            value: [64.0, 32.0, 0.0, 0.0],
+            ..node("ADBE Position", StreamGroup::Leaf, Vec::new())
+        };
+        let opacity = StreamNode {
+            kind: StreamKind::OneD,
+            value: [50.0, 0.0, 0.0, 0.0],
+            animated: true,
+            ..node("ADBE Opacity", StreamGroup::Leaf, Vec::new())
+        };
+        let transform = node(
+            "ADBE Transform Group",
+            StreamGroup::Named,
+            vec![position, opacity],
+        );
+        let masks = node("ADBE Mask Parade", StreamGroup::Indexed, Vec::new());
+        let root = node("ADBE AV Layer", StreamGroup::Named, vec![masks, transform]);
+        let comp = [layer(1, Some(root)), layer(2, None)];
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 10.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 4.0, 4.0],
+                comp_background: [0.0; 3],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        let mut pixels = [0u8; 64];
+        let mut input = World {
+            width: 4,
+            height: 4,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        type Value = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_StreamRefH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            ae::A_Boolean,
+            *mut ae::AEGP_StreamValue2,
+        ) -> ae::A_Err;
+        type Varying = unsafe extern "C" fn(ae::AEGP_StreamRefH, *mut ae::A_Boolean) -> ae::A_Err;
+        let stream_suite = ae::kAEGPStreamSuite;
+        let version = ae::kAEGPStreamSuiteVersion5 as i32;
+        // SAFETY: the slots hold the functions of those names, with the
+        // SDK's signatures.
+        let (value, varying): (Value, Varying) = unsafe {
+            (
+                std::mem::transmute(super::super::function(
+                    stream_suite,
+                    version,
+                    "AEGP_GetNewStreamValue",
+                )),
+                std::mem::transmute(super::super::function(
+                    stream_suite,
+                    version,
+                    "AEGP_IsStreamTimevarying",
+                )),
+            )
+        };
+        Call::running_frame(when, &mut input, &mut [], &comp, true, |call| {
+            let frame = call.frame.as_mut().unwrap();
+            let one = frame.layer_handle(1).unwrap();
+            let two = frame.layer_handle(2).unwrap();
+            // SAFETY: handles of the running frame; out values are locals.
+            unsafe {
+                let mut root = std::ptr::null_mut();
+                assert_eq!(for_layer(0, one, &mut root), ok());
+                let mut n = 0;
+                assert_eq!(count(root, &mut n), ok());
+                assert_eq!(n, 2);
+                let mut g: ae::AEGP_StreamGroupingType = 0;
+                assert_eq!(grouping(root, &mut g), ok());
+                assert_eq!(
+                    g,
+                    ae::AEGP_StreamGroupingType_NAMED_GROUP as ae::AEGP_StreamGroupingType
+                );
+                let mut group = std::ptr::null_mut();
+                assert_eq!(
+                    by_match_name(0, root, c"ADBE Transform Group".as_ptr(), &mut group),
+                    ok()
+                );
+                let mut leaf = std::ptr::null_mut();
+                assert_eq!(by_index(0, group, 0, &mut leaf), ok());
+                let mut name = [0 as c_char; ae::AEGP_MAX_STREAM_MATCH_NAME_SIZE as usize + 1];
+                assert_eq!(match_name(leaf, name.as_mut_ptr()), ok());
+                assert_eq!(CStr::from_ptr(name.as_ptr()), c"ADBE Position");
+                let mut d = 0;
+                assert_eq!(depth(leaf, &mut d), ok());
+                assert_eq!(d, 2);
+                let mut up = std::ptr::null_mut();
+                assert_eq!(parent(0, leaf, &mut up), ok());
+                assert_eq!(match_name(up, name.as_mut_ptr()), ok());
+                assert_eq!(CStr::from_ptr(name.as_ptr()), c"ADBE Transform Group");
+                let t = ae::A_Time { value: 0, scale: 1 };
+                let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
+                assert_eq!(value(0, leaf, layer_time, &t, 0, &mut v), ok());
+                assert_eq!((v.val.two_d.x, v.val.two_d.y), (64.0, 32.0));
+                let mut on = 1;
+                assert_eq!(varying(leaf, &mut on), ok());
+                assert_eq!(on, 0);
+                // A group varies when a member does.
+                assert_eq!(varying(group, &mut on), ok());
+                assert_eq!(on, 1);
+                let mut none = std::ptr::null_mut();
+                assert_ne!(for_layer(0, two, &mut none), ok());
+            }
+            assert!(call.frame.as_ref().unwrap().trees_wanted);
+        });
+    }
+}
