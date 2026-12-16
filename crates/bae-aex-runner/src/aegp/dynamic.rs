@@ -513,12 +513,12 @@ mod tests {
         // SDK's signatures.
         let (value, varying): (Value, Varying) = unsafe {
             (
-                std::mem::transmute(super::super::function(
+                std::mem::transmute::<Stub, Value>(super::super::function(
                     stream_suite,
                     version,
                     "AEGP_GetNewStreamValue",
                 )),
-                std::mem::transmute(super::super::function(
+                std::mem::transmute::<Stub, Varying>(super::super::function(
                     stream_suite,
                     version,
                     "AEGP_IsStreamTimevarying",
