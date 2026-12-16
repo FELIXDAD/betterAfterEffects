@@ -152,6 +152,22 @@ impl std::fmt::Debug for Closure {
     }
 }
 
+/// An array the script changes in place.
+#[derive(Clone)]
+pub(crate) struct List(Rc<RefCell<Vec<V>>>);
+
+impl PartialEq for List {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for List {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("array")
+    }
+}
+
 /// An object made by the script (shared, as in JavaScript).
 #[derive(Clone)]
 pub(crate) struct Obj(Rc<RefCell<Fields>>);
@@ -318,6 +334,8 @@ enum Expr {
     SetIndex(Box<Expr>, Box<Expr>, Option<Op>, Box<Expr>),
     UpdateField(Box<Expr>, Arc<str>, f64, bool),
     UpdateIndex(Box<Expr>, Box<Expr>, f64, bool),
+    /// A value for a changed array's variable: an array becomes a list.
+    ToList(Box<Expr>),
     /// `let x;`, which each turn of a loop starts again.
     Undefined,
     Time,
@@ -490,6 +508,20 @@ enum Method {
     NearestKey,
     /// An array's method taking a callback.
     Each(ArrFn),
+    /// An array's method changing it in place.
+    Mut(MutFn),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum MutFn {
+    Push,
+    Pop,
+    Shift,
+    Unshift,
+    Splice,
+    Sort,
+    Reverse,
+    Fill,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -904,6 +936,8 @@ pub(crate) enum V {
     Hole,
     Null,
     Obj(Obj),
+    /// An array the script changes in place (shared, as in JavaScript).
+    List(List),
     /// A layer's or comp's `marker`.
     Markers(Markers),
     /// One of them (0-based).
@@ -1018,7 +1052,10 @@ impl Fast {
         while p.i < tokens.len() {
             stmts.push(p.stmt()?);
         }
-        let mut r = Resolver::default();
+        let mut r = Resolver {
+            arrays: Rc::new(ArrayVars::of(&stmts)),
+            ..Resolver::default()
+        };
         for s in &stmts {
             r.declare(s);
         }
@@ -1064,6 +1101,7 @@ impl Fast {
             stack_top,
             made: Vec::new(),
             objects: Vec::new(),
+            lists: Vec::new(),
         };
         run.enter(&self.cells, &self.hoisted)?;
         run.block(&self.stmts)?;
@@ -2216,6 +2254,198 @@ impl Parser<'_> {
     }
 }
 
+/// The methods that change an array in place.
+const MUTATORS: &[(&str, MutFn)] = &[
+    ("push", MutFn::Push),
+    ("pop", MutFn::Pop),
+    ("shift", MutFn::Shift),
+    ("unshift", MutFn::Unshift),
+    ("splice", MutFn::Splice),
+    ("sort", MutFn::Sort),
+    ("reverse", MutFn::Reverse),
+    ("fill", MutFn::Fill),
+];
+
+/// Variables holding arrays the script changes in place (`a.push(…)`,
+/// `a[i] = …`, `a.length = …`), and the functions' parameter names. Such a
+/// variable holds a shared list; it may only be given a new array or
+/// another such variable's (anything else could be a second name for an
+/// array the change must show through: JS runs it).
+#[derive(Default)]
+struct ArrayVars {
+    changed: std::collections::HashSet<String>,
+    params: std::collections::HashSet<String>,
+    /// `a = b` between variables: when `a` is changed, `b` holds a list too
+    /// (the two share it).
+    aliases: Vec<(String, String)>,
+}
+
+impl ArrayVars {
+    fn of(stmts: &[S]) -> Self {
+        let mut a = ArrayVars::default();
+        stmts.iter().for_each(|s| a.stmt(s));
+        while let Some(source) = a
+            .aliases
+            .iter()
+            .find(|(t, s)| a.changed.contains(t) && !a.changed.contains(s))
+            .map(|(_, s)| s.clone())
+        {
+            a.changed.insert(source);
+        }
+        a
+    }
+
+    fn given(&mut self, name: &str, e: &E) {
+        if let E::Ident(source) = e {
+            self.aliases.push((name.to_owned(), source.clone()));
+        }
+    }
+
+    fn stmt(&mut self, s: &S) {
+        match s {
+            S::Var(decls) | S::Let(_, decls) => {
+                for (name, e) in decls {
+                    if let Some(e) = e {
+                        self.given(name, e);
+                        self.expr(e);
+                    }
+                }
+            }
+            S::Expr(e) | S::Return(Some(e)) => self.expr(e),
+            S::If(c, a, b) => {
+                self.expr(c);
+                a.iter().chain(b).for_each(|s| self.stmt(s));
+            }
+            S::Block(b) => b.iter().for_each(|s| self.stmt(s)),
+            S::Try(a, b) => a.iter().chain(b).for_each(|s| self.stmt(s)),
+            S::Switch(d, cases) => {
+                self.expr(d);
+                for (t, body) in cases {
+                    t.iter().for_each(|e| self.expr(e));
+                    body.iter().for_each(|s| self.stmt(s));
+                }
+            }
+            S::Func(_, f) => self.function(f),
+            S::Loop {
+                init,
+                cond,
+                update,
+                body,
+                ..
+            } => {
+                init.iter().for_each(|s| self.stmt(s));
+                cond.iter().chain(update).for_each(|e| self.expr(e));
+                body.iter().for_each(|s| self.stmt(s));
+            }
+            S::Return(None) | S::Break | S::Throw | S::Continue => {}
+        }
+    }
+
+    fn function(&mut self, f: &FnSyn) {
+        self.params.extend(f.params.iter().chain(&f.rest).cloned());
+        f.body.iter().for_each(|s| self.stmt(s));
+    }
+
+    fn changes(&mut self, target: &E) {
+        if let E::Ident(name) = target {
+            self.changed.insert(name.clone());
+        }
+    }
+
+    fn expr(&mut self, e: &E) {
+        match e {
+            E::Call(callee, args) => {
+                if let E::Member(obj, m) = &**callee
+                    && MUTATORS.iter().any(|(n, _)| n == m)
+                {
+                    self.changes(obj);
+                }
+                self.expr(callee);
+                args.iter().for_each(|a| self.expr(a));
+            }
+            E::SetIndex(o, k, _, v) => {
+                self.changes(o);
+                [o, k, v].into_iter().for_each(|e| self.expr(e));
+            }
+            E::UpdateIndex(o, k, ..) => {
+                self.changes(o);
+                self.expr(o);
+                self.expr(k);
+            }
+            E::SetField(o, name, _, v) => {
+                if name == "length" {
+                    self.changes(o);
+                }
+                self.expr(o);
+                self.expr(v);
+            }
+            E::Func(f) => self.function(f),
+            E::Assign(name, a) => {
+                self.given(name, a);
+                self.expr(a);
+            }
+            E::Iter(a)
+            | E::Elem(a, _)
+            | E::Rest(a, _)
+            | E::Spread(a)
+            | E::Neg(a)
+            | E::Not(a)
+            | E::Member(a, _)
+            | E::UpdateField(a, ..) => self.expr(a),
+            E::IfUndef(a, b)
+            | E::Bin(_, a, b)
+            | E::Cmp(_, a, b)
+            | E::Logic(_, a, b)
+            | E::Index(a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            E::Cond(c, a, b) => [c, a, b].into_iter().for_each(|e| self.expr(e)),
+            E::Seq(items) | E::Arr(items) => items.iter().for_each(|e| self.expr(e)),
+            E::Object(props) => {
+                for p in props {
+                    match p {
+                        OProp::Field(_, e) | OProp::Spread(e) => self.expr(e),
+                        OProp::Computed(k, e) => {
+                            self.expr(k);
+                            self.expr(e);
+                        }
+                    }
+                }
+            }
+            E::Num(_)
+            | E::Str(_)
+            | E::Bool(_)
+            | E::Ident(_)
+            | E::Update(..)
+            | E::Null
+            | E::Undefined => {}
+        }
+    }
+
+    /// Whether a value given to a changed array's variable is safe: a new
+    /// array or object (or no array), or another changed array's variable.
+    fn fresh(&self, e: &E) -> bool {
+        match e {
+            E::Arr(_)
+            | E::Object(_)
+            | E::Num(_)
+            | E::Str(_)
+            | E::Bool(_)
+            | E::Null
+            | E::Undefined => true,
+            E::Ident(n) => n == "value" || (self.changed.contains(n) && !self.params.contains(n)),
+            E::Member(_, m) => m == "value",
+            E::Call(callee, _) => matches!(
+                &**callee,
+                E::Member(_, m) if matches!(m.as_str(), "map" | "filter" | "slice" | "concat" | "split")
+            ),
+            E::Cond(_, a, b) => self.fresh(a) && self.fresh(b),
+            _ => false,
+        }
+    }
+}
+
 /// `++x`, `o.a--`, `o[k]++` …
 fn update(target: E, by: f64, prefix: bool) -> Option<E> {
     Some(match target {
@@ -2321,6 +2551,7 @@ struct Resolver<'o> {
     own_name: Option<usize>,
     /// Compound statements around: a function declaration in one runs in JS.
     nesting: usize,
+    arrays: Rc<ArrayVars>,
 }
 
 /// The functions around a function being resolved, as it sees them.
@@ -2439,6 +2670,7 @@ impl Resolver<'_> {
     /// is its own inside it.
     fn function(&mut self, f: FnSyn, expression: bool) -> Option<Arc<FuncDef>> {
         let mut c = Resolver {
+            arrays: self.arrays.clone(),
             outer: Some(self as &mut dyn Outer),
             has_arguments: !f.arrow,
             params: f.params.len(),
@@ -2720,7 +2952,7 @@ impl Resolver<'_> {
                     .into_iter()
                     .map(|(name, init)| {
                         let init = match init {
-                            Some(e) => self.expr(e)?,
+                            Some(e) => self.value_for(&name, e)?,
                             None => Expr::Undefined,
                         };
                         let b = self
@@ -2739,7 +2971,7 @@ impl Resolver<'_> {
                     .map(|(name, init)| {
                         let slot = self.slot(&name);
                         let init = match init {
-                            Some(e) => Some(self.expr(e)?),
+                            Some(e) => Some(self.value_for(&name, e)?),
                             None => None,
                         };
                         Some((slot, init))
@@ -2870,6 +3102,18 @@ impl Resolver<'_> {
         })
     }
 
+    /// A value given to variable `name`: a changed array's variable gets a
+    /// list of its own.
+    fn value_for(&mut self, name: &str, e: E) -> Option<Expr> {
+        if !self.arrays.changed.contains(name) {
+            return self.expr(e);
+        }
+        if !self.arrays.fresh(&e) {
+            return None;
+        }
+        Some(Expr::ToList(Box::new(self.expr(e)?)))
+    }
+
     fn stmts(&mut self, s: Vec<S>) -> Option<Vec<Stmt>> {
         s.into_iter().map(|s| self.stmt(s)).collect()
     }
@@ -2889,7 +3133,7 @@ impl Resolver<'_> {
             E::Bool(b) => Expr::Bool(b),
             E::Ident(name) => self.ident(&name)?,
             E::Assign(name, rhs) => {
-                let rhs = self.boxed(*rhs)?;
+                let rhs = Box::new(self.value_for(&name, *rhs)?);
                 Expr::Assign(self.target(&name, true)?, rhs)
             }
             E::Update(name, by, prefix) => Expr::Update(self.target(&name, false)?, by, prefix),
@@ -3000,6 +3244,10 @@ impl Resolver<'_> {
                             "animator" => Some(Method::Animator),
                             "selector" => Some(Method::Selector),
                             "sourceRectAtTime" => Some(Method::SourceRect),
+                            n if MUTATORS.iter().any(|(m, _)| *m == n) => MUTATORS
+                                .iter()
+                                .find(|(m, _)| *m == n)
+                                .map(|(_, f)| Method::Mut(*f)),
                             n => arr_fn(n).map(Method::Each).or_else(|| match str_fn(n) {
                                 Some(f) => Some(Method::Str(f)),
                                 None => XFORMS
@@ -3192,6 +3440,7 @@ struct Run<'a> {
     /// holds the function, which holds the cell).
     made: Vec<Shared>,
     objects: Vec<Obj>,
+    lists: Vec<List>,
 }
 
 impl Drop for Run<'_> {
@@ -3201,6 +3450,9 @@ impl Drop for Run<'_> {
         }
         for o in self.objects.drain(..) {
             o.0.borrow_mut().clear();
+        }
+        for l in self.lists.drain(..) {
+            l.0.borrow_mut().clear();
         }
     }
 }
@@ -3468,7 +3720,7 @@ impl Run<'_> {
                 let item = env.selector_of(c, l, &a.path, self.which(args)?.as_ref())?;
                 V::Selector(c, l, Arc::new(item))
             }
-            (Method::Each(f), arr @ (V::A(_) | V::Strings(_) | V::Args(_))) => {
+            (Method::Each(f), arr @ (V::A(_) | V::Strings(_) | V::Args(_) | V::List(_))) => {
                 let mut args = self.args(args)?.into_iter();
                 let V::Func(callback) = args.next()? else {
                     return None;
@@ -3481,6 +3733,10 @@ impl Run<'_> {
                     return None;
                 }
                 self.each(*f, arr, &callback, init)?
+            }
+            (Method::Mut(f), V::List(l)) => {
+                let args = self.args(args)?;
+                self.mutate(*f, &l, args)?
             }
             (Method::Str(f), obj) => {
                 // A property's own methods: `toString` (its value's),
@@ -3704,6 +3960,117 @@ impl Run<'_> {
         })
     }
 
+    /// `push`, `pop`, `sort` … of a list.
+    fn mutate(&mut self, f: MutFn, l: &List, args: Vec<V>) -> Option<V> {
+        let len = l.0.borrow().len();
+        let rel = |x: f64| {
+            if x < 0.0 {
+                (len as f64 + x).max(0.0) as usize
+            } else {
+                x.min(len as f64) as usize
+            }
+        };
+        Some(match f {
+            MutFn::Push => {
+                let mut items = l.0.borrow_mut();
+                items.extend(args);
+                V::N(items.len() as f64)
+            }
+            MutFn::Unshift => {
+                let mut items = l.0.borrow_mut();
+                items.splice(0..0, args);
+                V::N(items.len() as f64)
+            }
+            MutFn::Pop => l.0.borrow_mut().pop().unwrap_or(V::Undef),
+            MutFn::Shift => {
+                let mut items = l.0.borrow_mut();
+                if items.is_empty() {
+                    V::Undef
+                } else {
+                    items.remove(0)
+                }
+            }
+            MutFn::Splice => {
+                if args.is_empty() {
+                    return Some(V::A(Nums::new()));
+                }
+                let start = rel(int_arg(&args, 0, 0.0)?);
+                let count = match args.get(1) {
+                    None => len - start,
+                    Some(_) => int_arg(&args, 1, 0.0)?.clamp(0.0, (len - start) as f64) as usize,
+                };
+                let inserted = args.into_iter().skip(2);
+                let removed: Vec<V> =
+                    l.0.borrow_mut()
+                        .splice(start..start + count, inserted)
+                        .collect();
+                array_of(removed)
+            }
+            MutFn::Reverse => {
+                l.0.borrow_mut().reverse();
+                V::List(l.clone())
+            }
+            MutFn::Fill => {
+                let v = args.first().cloned().unwrap_or(V::Undef);
+                let a = rel(int_arg(&args, 1, 0.0)?);
+                let b = rel(int_arg(&args, 2, len as f64)?);
+                for x in l.0.borrow_mut().get_mut(a..b.max(a)).unwrap_or_default() {
+                    *x = v.clone();
+                }
+                V::List(l.clone())
+            }
+            MutFn::Sort => {
+                let compare = match args.first() {
+                    None | Some(V::Undef) => None,
+                    Some(V::Func(f)) => Some(f.clone()),
+                    // Not a function: JS's TypeError.
+                    Some(_) => return None,
+                };
+                let items = std::mem::take(&mut *l.0.borrow_mut());
+                // `undefined` goes last, unsorted (JS).
+                let (rest, undefined): (Vec<V>, Vec<V>) =
+                    items.into_iter().partition(|v| !matches!(v, V::Undef));
+                let mut sorted = self.sort(rest, compare.as_ref())?;
+                sorted.extend(undefined);
+                *l.0.borrow_mut() = sorted;
+                V::List(l.clone())
+            }
+        })
+    }
+
+    /// A stable merge sort with JS's comparison (a compare function, else
+    /// the elements as strings); an inconsistent compare function cannot
+    /// make it fail.
+    fn sort(&mut self, mut items: Vec<V>, compare: Option<&Rc<Closure>>) -> Option<Vec<V>> {
+        if items.len() < 2 {
+            return Some(items);
+        }
+        let right = items.split_off(items.len() / 2);
+        let left = self.sort(items, compare)?;
+        let right = self.sort(right, compare)?;
+        let mut out = Vec::with_capacity(left.len() + right.len());
+        let (mut l, mut r) = (left.into_iter().peekable(), right.into_iter().peekable());
+        while let (Some(a), Some(b)) = (l.peek(), r.peek()) {
+            let after = match compare {
+                Some(f) => {
+                    let v = self.call(f, vec![a.clone(), b.clone()])?;
+                    match self.operand(v)? {
+                        V::N(n) => n > 0.0,
+                        _ => return None,
+                    }
+                }
+                None => {
+                    let (a, b) = (js_string(a)?, js_string(b)?);
+                    a.encode_utf16().cmp(b.encode_utf16()).is_gt()
+                }
+            };
+            out.push(if after { r.next()? } else { l.next()? });
+        }
+        out.extend(l);
+        out.extend(r);
+        Some(out)
+    }
+
     fn call(&mut self, f: &Rc<Closure>, args: Vec<V>) -> Option<V> {
         // Deep recursion runs in QuickJS (it has its own limit).
         let here = 0u8;
@@ -3880,6 +4247,8 @@ impl Run<'_> {
             V::Own => self.own(self.now),
             V::Key(_, value, _) => unwrap(value),
             V::Undef => return None,
+            // Arithmetic and AE's functions read its elements as they are.
+            V::List(l) => array_of(l.0.borrow().clone()),
             v => v,
         })
     }
@@ -3966,8 +4335,6 @@ impl Run<'_> {
             Expr::TextIndex => V::N(env.selector()?.0),
             Expr::TextTotal => V::N(env.selector()?.1),
             Expr::SelectorValue => V::A(Nums::from_slice(&env.selector()?.2)),
-            // An array keeps its booleans as booleans in JavaScript (they
-            // print as `true`), which a number array cannot.
             Expr::Update(var, by, prefix) => {
                 let old = self.get(*var)?;
                 let V::N(n) = self.operand(old)? else {
@@ -4021,55 +4388,110 @@ impl Run<'_> {
                 }
                 v => self.method(m.as_ref()?, v, args)?,
             },
-            Expr::SetField(obj, name, op, rhs) => {
-                let V::Obj(o) = self.eval(obj)? else {
-                    return None;
-                };
-                self.set_field(&o, name, *op, rhs)?
-            }
-            Expr::SetIndex(obj, k, op, rhs) => {
-                let V::Obj(o) = self.eval(obj)? else {
-                    return None;
-                };
-                let k = self.eval(k)?;
-                let key = key_of(&self.val(k)?)?;
-                self.set_field(&o, &key, *op, rhs)?
-            }
+            Expr::SetField(obj, name, op, rhs) => match self.eval(obj)? {
+                V::Obj(o) => self.set_field(&o, name, *op, rhs)?,
+                // `a.length = n` shortens it (a longer one has holes: JS).
+                V::List(l) if &**name == "length" && op.is_none() => {
+                    let V::N(n) = self.eval(rhs)? else {
+                        return None;
+                    };
+                    let mut items = l.0.borrow_mut();
+                    if n < 0.0 || n.fract() != 0.0 || n > items.len() as f64 {
+                        return None;
+                    }
+                    items.truncate(n as usize);
+                    V::N(n)
+                }
+                _ => return None,
+            },
+            Expr::SetIndex(obj, k, op, rhs) => match self.eval(obj)? {
+                V::Obj(o) => {
+                    let k = self.eval(k)?;
+                    let key = key_of(&self.val(k)?)?;
+                    self.set_field(&o, &key, *op, rhs)?
+                }
+                V::List(l) => {
+                    let k = self.eval(k)?;
+                    let i = list_index(&l, &self.val(k)?, true)?;
+                    let v = match op {
+                        None => self.eval(rhs)?,
+                        Some(op) => {
+                            let old = l.0.borrow().get(i).cloned()?;
+                            let r = self.eval(rhs)?;
+                            self.binary(*op, old, r)?
+                        }
+                    };
+                    let mut items = l.0.borrow_mut();
+                    // The right side may have changed the list.
+                    match i.cmp(&items.len()) {
+                        std::cmp::Ordering::Less => items[i] = v.clone(),
+                        std::cmp::Ordering::Equal => items.push(v.clone()),
+                        std::cmp::Ordering::Greater => return None,
+                    }
+                    v
+                }
+                _ => return None,
+            },
             Expr::UpdateField(obj, name, by, prefix) => {
                 let V::Obj(o) = self.eval(obj)? else {
                     return None;
                 };
                 Self::update_field(&o, name, *by, *prefix)?
             }
-            Expr::UpdateIndex(obj, k, by, prefix) => {
-                let V::Obj(o) = self.eval(obj)? else {
-                    return None;
-                };
-                let k = self.eval(k)?;
-                let key = key_of(&self.val(k)?)?;
-                Self::update_field(&o, &key, *by, *prefix)?
+            Expr::UpdateIndex(obj, k, by, prefix) => match self.eval(obj)? {
+                V::Obj(o) => {
+                    let k = self.eval(k)?;
+                    let key = key_of(&self.val(k)?)?;
+                    Self::update_field(&o, &key, *by, *prefix)?
+                }
+                V::List(l) => {
+                    let k = self.eval(k)?;
+                    let i = list_index(&l, &self.val(k)?, false)?;
+                    let mut items = l.0.borrow_mut();
+                    let V::N(n) = items[i] else {
+                        return None;
+                    };
+                    items[i] = V::N(n + by);
+                    V::N(if *prefix { n + by } else { n })
+                }
+                _ => return None,
+            },
+            Expr::ToList(e) => match self.eval(e)? {
+                v @ (V::A(_) | V::Strings(_) | V::Args(_)) => {
+                    let l = List(Rc::new(RefCell::new(spread(v)?)));
+                    self.lists.push(l.clone());
+                    V::List(l)
+                }
+                v => v,
+            },
+            Expr::Arr(items) => {
+                // A one-number property in an array reads as its number (a
+                // vector one stays the property, which is not an array).
+                // Numbers make a number array, anything else a general one.
+                let mut items = self.args(items)?;
+                for v in &mut items {
+                    if matches!(v, V::Prop(_) | V::Own | V::Key(..))
+                        && let n @ V::N(_) = self.val(v.clone())?
+                    {
+                        *v = n;
+                    }
+                }
+                array_of(items)
             }
-            Expr::Arr(items) => V::A(
-                self.args(items)?
-                    .into_iter()
-                    .map(|v| match self.val(v)? {
-                        V::N(n) => Some(n),
-                        _ => None,
-                    })
-                    .collect::<Option<_>>()?,
-            ),
             Expr::Iter(e) => match self.eval(e)? {
-                v @ (V::A(_) | V::Args(_) | V::Strings(_)) => v,
+                v @ (V::A(_) | V::Args(_) | V::Strings(_) | V::List(_)) => v,
                 // A property, a number …: JS's TypeError (AE's wording there).
                 _ => return None,
             },
             Expr::Elem(e, i) => match self.eval(e)? {
+                V::List(l) => l.0.borrow().get(*i).cloned().unwrap_or(V::Undef),
                 V::A(a) => a.get(*i).map_or(V::Undef, |n| V::N(*n)),
                 V::Args(a) => a.get(*i).cloned().unwrap_or(V::Undef),
                 V::Strings(a) => a.get(*i).map_or(V::Undef, |s| V::S(s.clone())),
                 _ => return None,
             },
             Expr::Rest(e, i) => match self.eval(e)? {
+                V::List(l) => array_of(l.0.borrow().get(*i..).unwrap_or_default().to_vec()),
                 V::A(a) => V::A(a.get(*i..).unwrap_or_default().into()),
                 V::Args(a) => V::Args(a.get(*i..).unwrap_or_default().into()),
                 V::Strings(a) => V::Strings(a.get(*i..).unwrap_or_default().into()),
@@ -4103,7 +4525,25 @@ impl Run<'_> {
             }
             Expr::Cmp(op, a, b) => {
                 let (a, b) = (self.eval(a)?, self.eval(b)?);
-                V::B(compare(*op, &a, &b)?)
+                let object = |v: &V| matches!(v, V::Prop(_) | V::Own | V::Key(..));
+                let primitive =
+                    |v: &V| matches!(v, V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null);
+                match op {
+                    // An AE object is never `===` a number or string.
+                    Cmp::StrictEq | Cmp::StrictNe
+                        if (object(&a) && primitive(&b)) || (primitive(&a) && object(&b)) =>
+                    {
+                        V::B(*op == Cmp::StrictNe)
+                    }
+                    Cmp::StrictEq | Cmp::StrictNe => V::B(compare(*op, &a, &b)?),
+                    // `==` and `<` … read an AE object as its value
+                    // (`checkbox == 1`).
+                    _ => {
+                        let a = if object(&a) { self.val(a)? } else { a };
+                        let b = if object(&b) { self.val(b)? } else { b };
+                        V::B(compare(*op, &a, &b)?)
+                    }
+                }
             }
             Expr::Logic(and, a, b) => {
                 let a = self.eval(a)?;
@@ -4122,6 +4562,16 @@ impl Run<'_> {
                 if let V::Obj(o) = &a {
                     let key = key_of(&self.val(i)?)?;
                     return o.get(&key);
+                }
+                if let V::List(l) = &a {
+                    let V::N(i) = self.val(i)? else {
+                        return None;
+                    };
+                    // Out of range: `undefined`, which JS reports.
+                    if i < 0.0 || i.fract() != 0.0 {
+                        return None;
+                    }
+                    return l.0.borrow().get(i as usize).cloned();
                 }
                 let (a, V::N(i)) = (self.val(a)?, i) else {
                     return None;
@@ -4450,6 +4900,7 @@ impl Run<'_> {
                 prim: None,
                 attr: Attr::Static("text:source"),
             }),
+            (V::List(l), Member::Length) => V::N(l.0.borrow().len() as f64),
             (
                 v @ (V::S(_) | V::A(_) | V::Strings(_) | V::Args(_) | V::Prop(_) | V::Own),
                 Member::Length,
@@ -4574,8 +5025,11 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
                 (V::S(x), V::S(y)) => x == y,
                 (V::Undef, V::Undef) | (V::Null, V::Null) => true,
                 (V::Obj(x), V::Obj(y)) => x == y,
-                (V::Obj(_), V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null)
-                | (V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null, V::Obj(_)) => false,
+                (V::List(x), V::List(y)) => x == y,
+                (V::Obj(_) | V::List(_), V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null)
+                | (V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null, V::Obj(_) | V::List(_)) => {
+                    false
+                }
                 (
                     V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null,
                     V::N(_) | V::B(_) | V::S(_) | V::Undef | V::Null,
@@ -4590,7 +5044,9 @@ fn compare(op: Cmp, a: &V, b: &V) -> Option<bool> {
                 // `null == undefined`, and neither equals anything else.
                 (V::Undef | V::Null, V::Undef | V::Null) => true,
                 (V::Obj(x), V::Obj(y)) => x == y,
-                (V::Obj(_), V::Undef | V::Null) | (V::Undef | V::Null, V::Obj(_)) => false,
+                (V::List(x), V::List(y)) => x == y,
+                (V::Obj(_) | V::List(_), V::Undef | V::Null)
+                | (V::Undef | V::Null, V::Obj(_) | V::List(_)) => false,
                 (V::Undef | V::Null, V::N(_) | V::B(_) | V::S(_))
                 | (V::N(_) | V::B(_) | V::S(_), V::Undef | V::Null) => false,
                 _ => n(a)? == n(b)?,
@@ -5061,6 +5517,16 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
     })
 }
 
+/// An index into a list: a whole number below its length (`append`: or at
+/// it). Anything else JS decides (properties, holes).
+fn list_index(l: &List, i: &V, append: bool) -> Option<usize> {
+    let V::N(i) = *i else {
+        return None;
+    };
+    let len = l.0.borrow().len() as f64;
+    (i >= 0.0 && i.fract() == 0.0 && (i < len || (append && i == len))).then_some(i as usize)
+}
+
 /// An array of these values: numbers or strings when all are.
 fn array_of(items: Vec<V>) -> V {
     if items.iter().all(|v| matches!(v, V::N(_))) {
@@ -5160,6 +5626,7 @@ fn array_method(f: StrFn, arr: V, args: &[V]) -> Option<V> {
 /// A spread value's elements: an array's (anything else is JS's TypeError).
 fn spread(v: V) -> Option<Vec<V>> {
     Some(match v {
+        V::List(l) => l.0.borrow().clone(),
         V::A(a) => a.into_iter().map(V::N).collect(),
         V::Args(a) => a.to_vec(),
         V::Strings(a) => a.iter().map(|s| V::S(s.clone())).collect(),
