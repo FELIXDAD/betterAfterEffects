@@ -63,6 +63,7 @@ pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::curve_settings::{self as curves, CurveSettings};
+pub use effects::color::hue_saturation::ChannelRange as HueSaturationRange;
 
 /// Effects whose controls show one of several stored sets (AE's Hue/Saturation
 /// ranges, Levels' channels): the selector, the data and the shown parameters.

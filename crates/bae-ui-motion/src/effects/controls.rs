@@ -120,13 +120,38 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param) {
+    } else if is_curves(def, param) || hue_saturation_open(def, param) {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(false)
     } else {
         None
     }
+}
+
+/// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
+/// range Channel Control shows (AE: Master Hue, Red Hue … Magenta Hue).
+fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize) -> Option<String> {
+    if def.match_name != "ADBE HUE SATURATION" || !matches!(param.id, 4..=6) {
+        return None;
+    }
+    const EN: [&str; 7] = [
+        "Master", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta",
+    ];
+    const ZH: [&str; 7] = ["主", "红色", "黄色", "绿色", "青色", "蓝色", "洋红"];
+    let what = (param.id - 4) as usize;
+    let c = channel.min(6);
+    Some(if super::chinese() {
+        format!("{}{}", ZH[c], ["色相", "饱和度", "亮度"][what])
+    } else {
+        format!("{} {}", EN[c], ["Hue", "Saturation", "Lightness"][what])
+    })
+}
+
+/// Hue/Saturation's Channel Range bars and its Hue dial and Saturation and
+/// Lightness sliders start twirled open in AE.
+fn hue_saturation_open(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE HUE SATURATION" && matches!(param.id, 3..=6)
 }
 
 /// Curves' Curves row, which twirls AE's curves control open.
@@ -673,7 +698,22 @@ fn param_row(
 ) {
     let stage = cx.stage;
     let attr = param_attr(param.id);
-    let label = super::param_label(&def.match_name, param);
+    let hue_channel = (def.match_name == "ADBE HUE SATURATION").then(|| {
+        session
+            .lock()
+            .scrub
+            .as_ref()
+            .and_then(|s| s.value_for(effect, &param_attr(2)))
+            .cloned()
+            .or_else(|| {
+                common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(2), now)
+            })
+            .and_then(|v| v.as_f64())
+            .map_or(0, |c| (c as usize).clamp(1, 7) - 1)
+    });
+    let label = hue_channel
+        .and_then(|c| hue_saturation_label(def, param, c))
+        .unwrap_or_else(|| super::param_label(&def.match_name, param));
     let spec = query::attr_spec(stage, effect, &attr)
         .cloned()
         .unwrap_or_default();
@@ -710,8 +750,9 @@ fn param_row(
     let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
+    let hue_range = def.match_name == "ADBE HUE SATURATION" && param.id == 3;
     let curves = is_curves(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || curves;
+    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || curves;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -935,6 +976,35 @@ fn param_row(
     // An expression pick whip dragged from the Timeline.
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
+    }
+    if hue_range && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        };
+        let channel = hue_channel.unwrap_or(0);
+        let mut ranges = match read(3) {
+            Some(Value::Bytes(b)) => {
+                bae_effects::HueSaturationRange::from_bytes(&b).unwrap_or_default()
+            }
+            _ => bae_effects::HueSaturationRange::default(),
+        };
+        // The shown range's values are Hue, Saturation and Lightness.
+        ranges.values[channel] =
+            [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        let id = ui.id().with(("fx-hue-range", effect.as_str()));
+        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges) {
+            common::apply_edit(cx, session, effect, &attr, now, edit);
+        }
+        return;
     }
     if curves && open_now {
         let channel = session
