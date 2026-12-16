@@ -37,6 +37,8 @@ mod save_guard;
 mod script_bindings;
 pub(crate) mod system_color;
 #[cfg(windows)]
+mod win_dpi;
+#[cfg(windows)]
 mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
@@ -2947,6 +2949,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
                     font_changes::watch(hwnd);
+                    win_dpi::watch(hwnd);
                 }
                 let software = view.gpu.capabilities().software;
                 self.view = Some(view);
