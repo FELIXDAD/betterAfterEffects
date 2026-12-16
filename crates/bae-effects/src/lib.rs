@@ -32,6 +32,7 @@
 #![warn(missing_docs)]
 
 mod ae_static;
+mod ae_twirl;
 mod blur;
 pub mod catalog;
 mod categories;
@@ -163,10 +164,12 @@ impl Builtin {
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
-    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE).
+    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE), and its
+    /// groups, sliders and angles starting twirled open or closed as AE's.
     pub fn registered_def(&self) -> EffectDef {
         let mut def = self.def().clone();
         ae_static::apply(&mut def);
+        ae_twirl::apply(&mut def);
         def
     }
 
@@ -207,8 +210,8 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
-    fn filters_transformed_vectors(&self) -> bool {
-        self.0.filters_transformed_vectors()
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.0.filters_transformed_vectors(instance)
     }
 
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {

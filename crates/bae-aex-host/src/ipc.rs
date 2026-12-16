@@ -316,6 +316,21 @@ pub struct ParamKeys {
     pub keys: Vec<ParamKey>,
     /// The expression that drives it, if one does.
     pub expression: Option<String>,
+    /// Its keyframes as BAE evaluates them, for its value between them
+    /// (none for a layer parameter).
+    pub curve: Option<ParamCurve>,
+}
+
+/// A parameter's keyframes in BAE's terms: `bae_anim::Curve` of them gives
+/// its value (BAE's) at every time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParamCurve {
+    /// Keyframes by layer time, BAE's values.
+    pub keys: Vec<(bae_model::Time, bae_model::Keyframe)>,
+    /// Interpolated along a spatial path (`bae_anim::CurveKind::Spatial`).
+    pub spatial: bool,
+    /// BAE layer pixels per plug-in pixel ([`ParamValue::of`]).
+    pub s: f64,
 }
 
 /// One keyframe.

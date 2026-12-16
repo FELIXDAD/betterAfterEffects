@@ -12,26 +12,28 @@
 //!   `\r`), `/0/5/0` paragraph runs and `/0/6/0` character runs (`/0/0/5` or
 //!   `/0/0/6` the style, `/1` the length in UTF-16 units), `/1/0/0/0` the frame.
 
+use std::borrow::Cow;
+
 use bae_model::{
     BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument, TextJoin, TextStyle,
 };
 
-/// One engine data value.
+/// One engine data value. Keys and names borrow from the data.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Cos {
-    Dict(Vec<(String, Cos)>),
-    Array(Vec<Cos>),
+pub(crate) enum Cos<'a> {
+    Dict(Vec<(Cow<'a, str>, Cos<'a>)>),
+    Array(Vec<Cos<'a>>),
     Text(String),
     Bytes(Vec<u8>),
-    Name(String),
+    Name(Cow<'a, str>),
     Number(f64),
     Bool(bool),
 }
 
-impl Cos {
+impl<'a> Cos<'a> {
     /// The value at a path of dictionary keys (`"3"`) and array indices
     /// (`"[2]"`).
-    pub(crate) fn at(&self, path: &[&str]) -> Option<&Cos> {
+    pub(crate) fn at(&self, path: &[&str]) -> Option<&Cos<'a>> {
         let mut v = self;
         for step in path {
             v = match (v, step.strip_prefix('[').and_then(|s| s.strip_suffix(']'))) {
@@ -60,7 +62,7 @@ impl Cos {
             _ => None,
         }
     }
-    fn array(&self) -> &[Cos] {
+    fn array(&self) -> &[Cos<'a>] {
         match self {
             Cos::Array(a) => a,
             _ => &[],
@@ -72,25 +74,46 @@ impl Cos {
 const MAX_DEPTH: usize = 128;
 
 /// Parses engine data (the top level is a dictionary without brackets).
-pub(crate) fn parse(data: &[u8]) -> Option<Cos> {
-    let mut p = Parser { data, at: 0 };
-    let mut entries = Vec::new();
+pub(crate) fn parse(data: &[u8]) -> Option<Cos<'_>> {
+    let mut p = Parser {
+        data,
+        at: 0,
+        entries: Vec::new(),
+        items: Vec::new(),
+    };
     loop {
         p.space();
         if p.at >= data.len() {
-            return Some(Cos::Dict(entries));
+            return Some(Cos::Dict(p.entries));
         }
         let key = p.key()?;
-        entries.push((key, p.value(0)?));
+        let value = p.value(0)?;
+        p.entries.push((key, value));
     }
 }
+
+/// The bytes that end a token.
+const DELIMITERS: [bool; 256] = {
+    let mut table = [false; 256];
+    let delimiters = b" \t\r\n\0/<>[]()";
+    let mut i = 0;
+    while i < delimiters.len() {
+        table[delimiters[i] as usize] = true;
+        i += 1;
+    }
+    table
+};
 
 struct Parser<'a> {
     data: &'a [u8],
     at: usize,
+    /// The entries and items of the dictionaries and arrays being read, each
+    /// moved into a vector of its own size when it closes.
+    entries: Vec<(Cow<'a, str>, Cos<'a>)>,
+    items: Vec<Cos<'a>>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn space(&mut self) {
         while self
             .data
@@ -104,53 +127,55 @@ impl Parser<'_> {
         self.data.get(self.at..self.at + s.len()) == Some(s)
     }
     /// A run of characters up to a delimiter.
-    fn token(&mut self) -> &[u8] {
+    fn token(&mut self) -> &'a [u8] {
         let start = self.at;
         while self
             .data
             .get(self.at)
-            .is_some_and(|b| !b" \t\r\n\0/<>[]()".contains(b))
+            .is_some_and(|&b| !DELIMITERS[b as usize])
         {
             self.at += 1;
         }
         &self.data[start..self.at]
     }
-    fn key(&mut self) -> Option<String> {
+    fn key(&mut self) -> Option<Cow<'a, str>> {
         if !self.peek(b"/") {
             return None;
         }
         self.at += 1;
-        Some(String::from_utf8_lossy(self.token()).into_owned())
+        Some(String::from_utf8_lossy(self.token()))
     }
-    fn value(&mut self, depth: usize) -> Option<Cos> {
+    fn value(&mut self, depth: usize) -> Option<Cos<'a>> {
         if depth > MAX_DEPTH {
             return None;
         }
         self.space();
         if self.peek(b"<<") {
             self.at += 2;
-            let mut entries = Vec::new();
+            let mark = self.entries.len();
             loop {
                 self.space();
                 if self.peek(b">>") {
                     self.at += 2;
-                    return Some(Cos::Dict(entries));
+                    return Some(Cos::Dict(self.entries.split_off(mark)));
                 }
                 let key = self.key()?;
-                entries.push((key, self.value(depth + 1)?));
+                let value = self.value(depth + 1)?;
+                self.entries.push((key, value));
             }
         }
         match *self.data.get(self.at)? {
             b'[' => {
                 self.at += 1;
-                let mut items = Vec::new();
+                let mark = self.items.len();
                 loop {
                     self.space();
                     if self.peek(b"]") {
                         self.at += 1;
-                        return Some(Cos::Array(items));
+                        return Some(Cos::Array(self.items.split_off(mark)));
                     }
-                    items.push(self.value(depth + 1)?);
+                    let item = self.value(depth + 1)?;
+                    self.items.push(item);
                 }
             }
             b'(' => {
@@ -231,7 +256,7 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         .iter()
         .map(|f| f.at(&["0", "0", "0"]).and_then(Cos::text).unwrap_or(""))
         .collect();
-    let sheets = |at: &str, style: &str| -> Vec<&Cos> {
+    let sheets = |at: &str, style: &str| -> Vec<&Cos<'_>> {
         root.at(&["0", at, "0"])
             .map_or(&[][..], Cos::array)
             .iter()
@@ -294,12 +319,12 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
 
 /// A run's style: its own value for a key, else its style sheet's.
 struct Lookup<'a> {
-    own: Option<&'a Cos>,
-    sheet: Option<&'a Cos>,
+    own: Option<&'a Cos<'a>>,
+    sheet: Option<&'a Cos<'a>>,
 }
 
 impl<'a> Lookup<'a> {
-    fn get(&self, key: &str) -> Option<&'a Cos> {
+    fn get(&self, key: &str) -> Option<&'a Cos<'a>> {
         self.own
             .and_then(|s| s.at(&[key]))
             .or_else(|| self.sheet.and_then(|s| s.at(&[key])))
@@ -315,10 +340,10 @@ impl<'a> Lookup<'a> {
 /// A document's runs (`/0/<list>/0`), each style looked up in the run, then
 /// in its style sheet; starts in characters (AE counts UTF-16 units).
 fn runs<'a, T>(
-    doc: &'a Cos,
+    doc: &'a Cos<'a>,
     list: &str,
     style_key: &str,
-    sheets: &[&'a Cos],
+    sheets: &[&'a Cos<'a>],
     text: &str,
     style: impl Fn(&Lookup<'a>) -> T,
 ) -> Vec<StyleRun<T>> {

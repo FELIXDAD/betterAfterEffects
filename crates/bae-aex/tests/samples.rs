@@ -117,10 +117,11 @@ fn an_installed_plugin_is_registered_and_renders() {
     let out = testing::render_effect(gpu, &*effect, &params, &input, input.rect).unwrap();
     let pixels = testing::read_pixels(gpu, &out).unwrap();
     let [r, g, b, a] = pixels[0];
-    // 8 bits: alpha 255 → 127; the colour is left as it was.
+    // 8 bits: alpha 255 → 127; the straight colour AE's worlds hold is left
+    // as it was (premultiplied in BAE's image).
     assert!((a - 127.0 / 255.0).abs() < 1e-3, "{:?}", pixels[0]);
     assert!(
-        (r - 0.2).abs() < 3e-3 && (g - 0.4).abs() < 3e-3 && (b - 0.6).abs() < 3e-3,
+        (r / a - 0.2).abs() < 3e-3 && (g / a - 0.4).abs() < 3e-3 && (b / a - 0.6).abs() < 3e-3,
         "{:?}",
         pixels[0]
     );
