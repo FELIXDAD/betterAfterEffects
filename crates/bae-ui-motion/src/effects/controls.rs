@@ -120,13 +120,18 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param) {
+    } else if is_curves(def, param) || is_output_cycle(def, param) {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(false)
     } else {
         None
     }
+}
+
+/// Colorama's Output Cycle row, which twirls AE's colour wheel open.
+fn is_output_cycle(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "APC Colorama" && param.id == 12
 }
 
 /// Curves' Curves row, which twirls AE's curves control open.
@@ -711,7 +716,8 @@ fn param_row(
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let curves = is_curves(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || curves;
+    let output_cycle = is_output_cycle(def, param);
+    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || curves || output_cycle;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -935,6 +941,39 @@ fn param_row(
     // An expression pick whip dragged from the Timeline.
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
+    }
+    if output_cycle && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        };
+        let preset = read(10).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64;
+        let blend = !matches!(read(14), Some(Value::Bool(false)));
+        let stops = bae_effects::colorama_output_cycle(preset, value.as_ref());
+        let id = ui.id().with(("fx-output-cycle", effect.as_str()));
+        if let Some(edit) = super::colorama_ui::area(ui, id, &stops, blend) {
+            // An edited wheel is the effect's own palette ([none]).
+            if preset != 1 && matches!(edit, Edit::Commit(_)) {
+                common::apply_edit(
+                    cx,
+                    session,
+                    effect,
+                    &param_attr(10),
+                    now,
+                    Edit::Commit(Value::Int(1)),
+                );
+            }
+            common::apply_edit(cx, session, effect, &attr, now, edit);
+        }
+        return;
     }
     if curves && open_now {
         let channel = session

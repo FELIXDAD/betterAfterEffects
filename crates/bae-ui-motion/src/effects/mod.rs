@@ -7,6 +7,7 @@
 //! like AE shows unavailable items. Applying runs `effect.apply` (bae-motion).
 
 pub(crate) mod browser;
+mod colorama_ui;
 pub(crate) mod controls;
 mod curves_ui;
 mod eq_response;

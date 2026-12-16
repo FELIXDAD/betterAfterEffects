@@ -62,6 +62,9 @@ pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
+pub use effects::color::colorama::{
+    output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
+};
 pub use effects::color::curve_settings::{self as curves, CurveSettings};
 
 /// Effects whose controls show one of several stored sets (AE's Hue/Saturation
