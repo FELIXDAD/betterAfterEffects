@@ -112,6 +112,122 @@ fn assert_picture(frame: &CpuFrame, index: i64) {
 }
 
 #[test]
+fn failed_preroll_copy_keeps_the_current_and_next_picture() {
+    if !hardware() {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let Some(_ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.sample(0).unwrap();
+    if texture(&first, source.layout).unwrap().is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires a DXVA texture and available GPU memory");
+        return;
+    }
+    drop(first);
+    // Make the optional copy reject the NV12 surface, without changing the
+    // reader's media type. Neither the seek nor a subsequent read should fail.
+    let layout = source.layout;
+    source.layout.bits = 10;
+    source.read_picture(9, true).unwrap();
+    assert!(source.preroll.is_none());
+    source.layout = layout;
+    for index in [9, 10, 3] {
+        assert_picture(
+            &source.decode_cpu(&FrameRequest::new(index)).unwrap(),
+            index,
+        );
+    }
+}
+
+#[test]
+fn forward_scrub_keeps_the_warm_reader() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let library = crate::MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
+    );
+    let options = OpenOptions::default();
+    let info = library.info(&path, &options).unwrap();
+    let rate = info.video.unwrap().frame_rate.unwrap();
+    for index in [0, 47] {
+        let frame = library
+            .frame_at(
+                &path,
+                &options,
+                &FrameRequest::new(index),
+                rate.frame_to_time(index),
+                &gpu,
+            )
+            .unwrap();
+        assert_picture(&gpu.read_back(&frame).unwrap(), index);
+        assert_eq!(library.decoder_count(&path, &options), 1);
+    }
+}
+
+#[test]
+fn dxva_preroll_rewinds_without_moving_the_playhead() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.decode_gpu(&FrameRequest::new(9), &gpu).unwrap();
+    assert_picture(&gpu.read_back(&first).unwrap(), 9);
+    if source.shared_picture.is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires DXVA sharing and available GPU memory");
+        return;
+    }
+    let layout = source.layout;
+    let pictures = source.preroll.as_mut().unwrap();
+    // Adjacent pictures share storage but address different array slices.
+    let (one, a) = pictures.get(1, layout).unwrap();
+    let (two, b) = pictures.get(2, layout).unwrap();
+    assert_eq!(one, two);
+    assert_ne!(a, b);
+    assert!(pictures.get(9, layout).is_some());
+    let before = timing::thread_events();
+    // Re-use the ring several times, including a different delivery, then
+    // request the original picture again and resume the physical reader.
+    let mut next = 10;
+    for index in [8, 7, 6, 5, 4, 3, 8, 9, 10, 9] {
+        let mut request = FrameRequest::new(index);
+        if index == 7 {
+            request.downscale = 2;
+        }
+        let frame = source.decode_gpu(&request, &gpu).unwrap();
+        let pixels = gpu.read_back(&frame).unwrap();
+        assert_eq!(pixels.width, 192 / u32::from(request.downscale));
+        assert_picture(&pixels, index);
+        if index == 10 {
+            next = 11;
+        }
+        assert_eq!(source.next, Some(next));
+    }
+    let after = timing::thread_events();
+    assert_eq!((after.seeks, after.passed), (before.seeks, before.passed));
+}
+
+#[test]
 fn seek_across_gops_and_resume_playback() {
     if !hardware() {
         return;
