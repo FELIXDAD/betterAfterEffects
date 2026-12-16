@@ -58,6 +58,14 @@ pub struct GpuImage {
     pub alpha: ImageAlpha,
     /// Space pixels per texel (1 at full resolution, 2 at half …).
     pub pixel_scale: f64,
+    /// Where texel `(0, 0)` of the image is in its texture: a part of a
+    /// texture shared with other images ([`GpuImage::part`], e.g. a raster of
+    /// a frame's vector atlas), `[0, 0]` otherwise. Only composites read
+    /// parts; the executor gives every other reader, and the layer cache, an
+    /// image of its own.
+    pub origin: [u32; 2],
+    /// A part of a shared texture (its bytes are its own texels).
+    part: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
     _lease: Option<Arc<()>>,
 }
@@ -85,9 +93,30 @@ impl GpuImage {
             rect,
             alpha,
             pixel_scale,
+            origin: [0, 0],
+            part: false,
             _lease: None,
             channels: None,
         }
+    }
+
+    /// The part of this image's texture from texel `origin` on, holding `rect`
+    /// at `pixel_scale` (the texture and its pool lease are shared).
+    pub fn part(&self, origin: [u32; 2], rect: IRect, pixel_scale: f64) -> GpuImage {
+        GpuImage {
+            content_key: None,
+            channels: None,
+            rect,
+            pixel_scale,
+            origin,
+            part: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether this is a part of a shared texture ([`GpuImage::part`]).
+    pub fn is_part(&self) -> bool {
+        self.part
     }
 
     pub(crate) fn pooled(
@@ -131,10 +160,16 @@ impl GpuImage {
         [self.texture.width(), self.texture.height()]
     }
 
-    /// GPU bytes of the texture.
+    /// GPU bytes of the texture (of the image's own texels for a part of a
+    /// shared texture).
     pub fn byte_size(&self) -> u64 {
         let bpp = self.texture.format().block_copy_size(None).unwrap_or(8);
-        u64::from(self.texture.width()) * u64::from(self.texture.height()) * u64::from(bpp)
+        let [w, h] = if self.part {
+            self.texel_size()
+        } else {
+            self.texture_size()
+        };
+        u64::from(w) * u64::from(h) * u64::from(bpp)
     }
 }
 
