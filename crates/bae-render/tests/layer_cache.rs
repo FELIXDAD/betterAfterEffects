@@ -92,14 +92,15 @@ impl Setup {
     }
 
     fn renderer(&self, frames: u64, layers: bool) -> Renderer {
-        let mut r = Renderer::with_config(
-            self.gpu.clone(),
-            RendererConfig {
-                frame_cache_bytes: frames,
-                layer_cache: layers,
-                ..RendererConfig::default()
-            },
-        );
+        self.renderer_with(RendererConfig {
+            frame_cache_bytes: frames,
+            layer_cache: layers,
+            ..RendererConfig::default()
+        })
+    }
+
+    fn renderer_with(&self, config: RendererConfig) -> Renderer {
+        let mut r = Renderer::with_config(self.gpu.clone(), config);
         for (id, timed) in [("test.tint", false), ("test.tint_timed", true)] {
             r.effects_mut().register(Arc::new(Tint {
                 def: EffectDef {
@@ -244,6 +245,29 @@ fn edits_that_draw_nothing_new_keep_the_frame() {
         }
     }
     assert_eq!(s.renders(), 3);
+}
+
+/// An export: what changes every frame is not kept (it would only hold
+/// textures); what stays the same is drawn twice, then found.
+#[test]
+fn a_batch_render_keeps_only_what_stays_the_same() {
+    let Some(s) = Setup::new("/comps/batch") else {
+        return;
+    };
+    let mut r = s.renderer_with(RendererConfig {
+        frame_cache_bytes: 0,
+        batch: true,
+        ..RendererConfig::default()
+    });
+    let mut comp = s.comp(vec![
+        s.layer(0, 0.5, "test.tint"),
+        s.layer(1, 0.25, "test.tint_timed"),
+    ]);
+    for t in 0..4 {
+        comp.time = Time::from_seconds(f64::from(t));
+        assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
+    }
+    assert_eq!(s.renders(), 2 + 4);
 }
 
 #[test]

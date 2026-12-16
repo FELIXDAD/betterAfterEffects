@@ -69,6 +69,22 @@ pub struct SceneLayer {
     pub world: glam::DMat4,
     /// Its effects in stack order: the prim and the effect ID.
     pub effects: Vec<(PrimPath, String)>,
+    /// Its properties at the frame's time, for effects that read layers'
+    /// properties ([`Effect::uses_comp_layers`]).
+    pub properties: Vec<LayerProperty>,
+    /// Its AE id (`Layer.id`), when it has one.
+    pub ae_id: Option<u32>,
+}
+
+/// A layer property at the frame's time, before expressions (what AE's
+/// layer streams read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerProperty {
+    /// The attribute (`transform:position`, `light:intensity` …).
+    pub attr: &'static str,
+    pub value: Value,
+    /// It is keyframed or has an expression.
+    pub animated: bool,
 }
 
 /// Composition projection and lighting for effects with an internal 3D scene.
@@ -230,8 +246,8 @@ pub struct ParameterKeys {
     pub id: u32,
     /// Its keyframes in time order.
     pub keys: Vec<ParameterKey>,
-    /// An expression drives it.
-    pub expression: bool,
+    /// The expression that drives it, if one does.
+    pub expression: Option<String>,
 }
 
 /// One keyframe of a control.
@@ -254,6 +270,44 @@ impl ParameterKeys {
             crate::input::hash_value(&k.value, h);
             k.hold.hash(h);
         }
+    }
+}
+
+/// The comp an effect's layer is in, as AE's comp queries tell plug-ins
+/// ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompFacts {
+    /// The comp prim.
+    pub path: PrimPath,
+    pub name: String,
+    pub size: [u32; 2],
+    pub pixel_aspect: f64,
+    pub frame_rate: FrameRate,
+    pub duration: Time,
+    /// Background colour (RGB).
+    pub background: [f32; 3],
+    /// Work area start and duration.
+    pub work_area: [Time; 2],
+    /// The time its first frame shows as.
+    pub display_start: Time,
+    /// Shutter angle and phase (degrees).
+    pub shutter: [f64; 2],
+    /// Enable Motion Blur (the comp switch).
+    pub motion_blur: bool,
+    pub motion_blur_samples: u32,
+    pub motion_blur_adaptive_limit: u32,
+    /// Enable Frame Blending (the comp switch).
+    pub frame_blending: bool,
+    pub draft_3d: bool,
+    pub hide_shy_layers: bool,
+    /// Preserve resolution when nested.
+    pub preserve_resolution: bool,
+}
+
+impl CompFacts {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        format!("{self:?}").hash(h);
     }
 }
 
@@ -375,6 +429,9 @@ pub struct EffectParams<'a> {
     /// not known), for an effect that asks ([`Effect::parameter_keys`]):
     /// the same state, the same inputs at every time.
     pub document: u64,
+    /// Its comp, for an effect that looks at the comp
+    /// ([`Effect::uses_comp_layers`]).
+    pub comp: Option<&'a CompFacts>,
 }
 
 impl<'a> EffectParams<'a> {
@@ -420,6 +477,7 @@ impl<'a> EffectParams<'a> {
             seed: h.finish(),
             parameter_keys: &[],
             document: 0,
+            comp: None,
         }
     }
 }
@@ -679,36 +737,6 @@ pub trait Effect: Send + Sync {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError>;
-
-    /// Whether [`Effect::render_batch`] does better than one
-    /// [`Effect::render`] per instance: the executor batches this effect's
-    /// nodes then.
-    fn batches(&self) -> bool {
-        false
-    }
-
-    /// Encodes several instances of this effect from one frame that need
-    /// nothing from each other (the executor batches nodes of one effect at
-    /// one depth without feedback, layer or mask inputs): one output per job,
-    /// in order. An effect can record them together (one dispatch per step
-    /// for all of them), its images side by side in one texture
-    /// ([`EncodeContext::allocate_many`]); outputs may be such parts.
-    fn render_batch(
-        &self,
-        ctx: &mut EncodeContext<'_>,
-        jobs: &[BatchJob<'_>],
-    ) -> Result<Vec<GpuImage>, RenderError> {
-        jobs.iter()
-            .map(|job| self.render(ctx, &job.params, job.input, job.output_roi))
-            .collect()
-    }
-}
-
-/// One instance in [`Effect::render_batch`].
-pub struct BatchJob<'a> {
-    pub params: EffectParams<'a>,
-    pub input: &'a GpuImage,
-    pub output_roi: IRect,
 }
 
 impl fmt::Debug for dyn Effect {

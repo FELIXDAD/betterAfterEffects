@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 
 use bae_aex_host::ipc::{
-    Animation, Depth, EffectInfo, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect,
+    Depth, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect,
     Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
@@ -253,7 +253,7 @@ fn try_cli(path: &Path) -> u8 {
                     None,
                     depth,
                     &[],
-                    &Animation::default(),
+                    &FrameContext::default(),
                 )
                 .and_then(|pre| {
                     let bounds = pre.bounds;
@@ -301,7 +301,7 @@ fn try_cli(path: &Path) -> u8 {
                             &mut others,
                             &mut [],
                             &[],
-                            &Animation::default(),
+                            &FrameContext::default(),
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -439,7 +439,7 @@ impl State {
                 others,
                 shm,
                 comp,
-                animation,
+                context,
             } => {
                 if let Some(spec) = shm {
                     match spec.open() {
@@ -506,7 +506,7 @@ impl State {
                                     &mut other_worlds,
                                     &mut renders,
                                     &comp,
-                                    &animation,
+                                    &context,
                                     &mut output,
                                 )
                                 .map_err(|e| e.to_string())
@@ -524,7 +524,7 @@ impl State {
                 values,
                 frame,
                 comp,
-                animation,
+                context,
             } => {
                 let input = Rect {
                     left: frame.origin[0],
@@ -552,7 +552,7 @@ impl State {
                                     .then_some(frame.output),
                                 frame.depth,
                                 &comp,
-                                &animation,
+                                &context,
                             )
                             .map_err(|e| e.to_string())
                     }) {

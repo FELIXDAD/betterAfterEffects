@@ -3297,6 +3297,68 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             return true;
         }
+        // Curves' Open… and Save…: AE's .acv curves and .amp maps.
+        "motion.effect.curves_open" => {
+            use bae_ui::files::{OpenRequest, SharedFilePicker};
+            let curve = (bae_ui::tr("Curve Files").to_owned(), vec!["acv".to_owned()]);
+            let map = (bae_ui::tr("Map Files").to_owned(), vec!["amp".to_owned()]);
+            let request = OpenRequest {
+                title: bae_ui::tr("Load Curve/Map Settings").into(),
+                filters: vec![curve, map],
+                ..Default::default()
+            };
+            if let Some(path) = SharedFilePicker::open(cx.resources, &request).first() {
+                let bytes = std::fs::read(path).unwrap_or_default();
+                let amp = path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("amp"));
+                let settings = if amp {
+                    bae_effects::CurveSettings::from_amp(&bytes)
+                } else {
+                    bae_effects::CurveSettings::from_acv(&bytes)
+                };
+                match settings {
+                    Some(s) => cx.invoke_with(
+                        "attr.set_at",
+                        json!({"path": inv.params["path"], "attr": inv.params["attr"], "time": inv.params["time"], "value": s.to_value()}),
+                    ),
+                    None => crate::dialogs::alert(
+                        cx,
+                        bae_ui::tr("Curves"),
+                        bae_ui::tr("File version not recognized").to_owned(),
+                    ),
+                }
+            }
+            return true;
+        }
+        "motion.effect.curves_save" => {
+            use bae_ui::files::{SaveRequest, SharedFilePicker};
+            let value =
+                serde_json::from_value::<bae_model::Value>(inv.params["value"].clone()).ok();
+            let settings = bae_effects::CurveSettings::from_value(value.as_ref());
+            let (title, label, ext, name) = if settings.is_pencil() {
+                ("Save Map Settings", "Map Files", "amp", "Pencil.AMP")
+            } else {
+                ("Save Curve Settings", "Curve Files", "acv", "Curve.ACV")
+            };
+            let request = SaveRequest {
+                title: bae_ui::tr(title).into(),
+                filters: vec![(bae_ui::tr(label).into(), vec![ext.to_owned()])],
+                directory: None,
+                file_name: bae_ui::tr(name).into(),
+            };
+            if let Some(path) = SharedFilePicker::save(cx.resources, &request) {
+                let bytes = if settings.is_pencil() {
+                    settings.to_amp()
+                } else {
+                    settings.to_acv()
+                };
+                if let Err(error) = std::fs::write(&path, bytes) {
+                    crate::dialogs::alert(cx, bae_ui::tr("Curves"), error.to_string());
+                }
+            }
+            return true;
+        }
         ids::IMPORT_FILE => {
             if let Some(paths) = inv.params.get("paths") {
                 if let Ok(paths) = serde_json::from_value::<Vec<std::path::PathBuf>>(paths.clone())

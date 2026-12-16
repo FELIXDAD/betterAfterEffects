@@ -62,6 +62,7 @@ pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
+pub use effects::color::curve_settings::{self as curves, CurveSettings};
 
 /// Effects whose controls show one of several stored sets (AE's Hue/Saturation
 /// ranges, Levels' channels): the selector, the data and the shown parameters.
@@ -209,6 +210,13 @@ impl Effect for Forward {
         self.0.renders_pixels()
     }
 
+    fn resolve_alias(
+        &self,
+        instance: &bae_render::RenderEffect,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        self.0.resolve_alias(instance)
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         self.0.output_bounds(params, input)
     }
@@ -217,12 +225,24 @@ impl Effect for Forward {
         self.0.input_roi(params, output_roi)
     }
 
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
+        self.0.required_input(params, output, available)
+    }
+
     fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
         self.0.uses_scene(p)
     }
 
+    fn uses_comp_layers(&self) -> bool {
+        self.0.uses_comp_layers()
+    }
+
     fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<bae_model::Time> {
         self.0.parameter_times(p)
+    }
+
+    fn parameter_keys(&self) -> bool {
+        self.0.parameter_keys()
     }
     fn parameter_ids(&self) -> &'static [u32] {
         self.0.parameter_ids()
