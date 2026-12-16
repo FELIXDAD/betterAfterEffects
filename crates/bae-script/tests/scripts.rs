@@ -591,6 +591,23 @@ fn active_comp_selection_alerts_and_commands() {
 }
 
 #[test]
+fn layer_comment_survives_another_script_and_a_reorder() {
+    let mut fx = Fx::new();
+    let first = fx.ok(r#"
+        var c = app.project.items.addComp("Main", 640, 360, 1, 4, 24);
+        var layer = c.layers.addNull(), before = layer.comment;
+        layer.comment = "Backdrop:42";
+        c.layers.addNull();
+        before
+    "#);
+    assert_eq!(first, json!(""));
+    assert_eq!(
+        fx.ok("app.project.item(1).layer(2).comment"),
+        json!("Backdrop:42")
+    );
+}
+
+#[test]
 fn effects_text_and_expressions() {
     let mut fx = Fx::new();
     let out = fx.ok(r#"

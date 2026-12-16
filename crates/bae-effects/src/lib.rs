@@ -204,8 +204,8 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
-    fn filters_transformed_vectors(&self) -> bool {
-        self.0.filters_transformed_vectors()
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.0.filters_transformed_vectors(instance)
     }
 
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
