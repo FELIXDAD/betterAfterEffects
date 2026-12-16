@@ -18,6 +18,7 @@ bae-platform.workspace = true
 bae-plugin.workspace = true
 bae-render.workspace = true
 half.workspace = true
+libc.workspace = true
 parking_lot.workspace = true
 pollster.workspace = true
 rayon.workspace = true
