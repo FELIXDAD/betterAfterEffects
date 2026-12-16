@@ -44,6 +44,8 @@
 
 ## 进度
 
+- 2026-12-16：恢复 Windows 离线重连摘要测试（#998）。先由第三个客户端确认能从共享目录读到改名，再让离线客户端重连。
+
 - 2026-12-03：Agent 渲染测试改为复用进程内的测试 GPU。Windows 同时执行对象遮罩冻结验收时，两者使用同一 D3D12 设备和调试层设置。
 
 - [x] 工作区与工具链：虚拟工作区（`apps/*`、`crates/*`、`services/*`、`xtask`、`tools/dep-probe`）、统一依赖版本（见 `docs/spec/dependencies.md`）、`rust-toolchain.toml`（1.100）、dev/release/bench 配置。
