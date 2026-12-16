@@ -290,6 +290,8 @@ const STEP: f32 = 17.0;
 const DEPTH_WARNING: Color32 = Color32::from_rgb(0xe8, 0xc4, 0x1c);
 /// A twirled-open slider: its range's row and the slider (AE: 17 + 24 pt).
 const SLIDER_AREA_H: f32 = 41.0;
+/// The text of a row another parameter greys (AE 26.2.1).
+const GREYED_TEXT: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -691,7 +693,7 @@ fn params(
                         });
                         let name = super::param_label(&def.match_name, param);
                         if greyed {
-                            ui.colored_label(color::TEXT_DISABLED, name);
+                            ui.colored_label(GREYED_TEXT, name);
                         } else {
                             ui.label(name);
                         }
@@ -929,11 +931,7 @@ fn param_row(
                 pos2(r.left(), r.center().y),
                 if unnamed { "" } else { &label },
                 theme::body(),
-                if greyed {
-                    color::TEXT_DISABLED
-                } else {
-                    color::TEXT
-                },
+                if greyed { GREYED_TEXT } else { color::TEXT },
                 r.width(),
             );
         }
@@ -1265,21 +1263,27 @@ fn param_row(
         }
         return;
     }
+    // AE dims a greyed row's twirled-open slider or dial too, and it cannot
+    // be dragged.
     if open_now {
-        if let Some(range) = super::slider_range(stage, effect, param) {
-            let indent = STEP * depth.saturating_sub(1) as f32;
-            let shown = display_scale(stage, def, param);
-            if let Some(e) = slider_area(ui, shown, param, &label, range, value.as_ref(), indent) {
-                edit = e;
-            }
-        } else {
-            ae_row(ui, |ui, left| {
-                goto(ui, left + VALUE_X);
-                if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+        ui.add_enabled_ui(!greyed, |ui| {
+            if let Some(range) = super::slider_range(stage, effect, param) {
+                let indent = STEP * depth.saturating_sub(1) as f32;
+                let shown = display_scale(stage, def, param);
+                if let Some(e) =
+                    slider_area(ui, shown, param, &label, range, value.as_ref(), indent)
+                {
                     edit = e;
                 }
-            });
-        }
+            } else {
+                ae_row(ui, |ui, left| {
+                    goto(ui, left + VALUE_X);
+                    if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+                        edit = e;
+                    }
+                });
+            }
+        });
     }
     if def.match_name == "ADBE Lumetri"
         && let Edit::Commit(Value::Color(sample)) = &edit
@@ -1689,7 +1693,11 @@ fn slider_area(
             align,
             format!("{:.decimals$}", end * scale),
             theme::body(),
-            color::TEXT,
+            if ui.is_enabled() {
+                color::TEXT
+            } else {
+                GREYED_TEXT
+            },
         );
     }
     let track = Rect::from_min_max(pos2(left, rect.top() + ROW_H), pos2(right, rect.bottom()));
@@ -2030,6 +2038,53 @@ mod tests {
                 }
                 assert_eq!(display_scale(&stage, &pro, pro.param(gamma).unwrap()), None);
             }
+        }
+    }
+
+    /// AE 26.2 dims a greyed row's twirled-open slider, and dragging it does
+    /// nothing.
+    #[test]
+    fn a_greyed_rows_open_slider_ignores_drags() {
+        let grid = bae_effects::get("ADBE Grid").unwrap().def().clone();
+        let width = grid.param(4).unwrap().clone();
+        for enabled in [true, false] {
+            let ctx = egui::Context::default();
+            let top = std::cell::Cell::new(0.0);
+            let edits = std::cell::Cell::new(0);
+            let frame = |events: Vec<Event>| {
+                let raw = RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600., 200.))),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        top.set(ui.cursor().top());
+                        let value = Value::Float(32.0);
+                        if slider_area(ui, None, &width, "Width", [0.0, 100.0], Some(&value), 0.0)
+                            .is_some()
+                        {
+                            edits.set(edits.get() + 1);
+                        }
+                    });
+                });
+                output.textures_delta.clear();
+            };
+            frame(vec![]);
+            let y = top.get() + ROW_H + (SLIDER_AREA_H - ROW_H) / 2.0;
+            let button = |x: f32, pressed| Event::PointerButton {
+                pos: egui::pos2(x, y),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(vec![
+                Event::PointerMoved(egui::pos2(200.0, y)),
+                button(200.0, true),
+            ]);
+            frame(vec![Event::PointerMoved(egui::pos2(400.0, y))]);
+            frame(vec![button(400.0, false)]);
+            assert_eq!(edits.get() > 0, enabled, "enabled {enabled}");
         }
     }
 
