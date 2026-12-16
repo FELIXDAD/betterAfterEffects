@@ -136,6 +136,9 @@ struct Source {
 /// Frames a seek costs beyond decoding from the keyframe (flushing and
 /// refilling the decoder): reading on wins unless a seek saves more.
 const SEEK_FRAMES: i64 = 4;
+/// A short rewind should hit the cache. Bound the copies on the seek's
+/// critical path independently of the distance to the preceding keyframe.
+const PREROLL_FRAMES: i64 = 64;
 
 // SAFETY: the synchronous MF reader is free-threaded; MediaSource serializes reads.
 // The platform holds an MTA usage reference across thread moves.
@@ -548,6 +551,7 @@ impl Source {
         self.current = None;
         self.shared_picture = None;
         let _timed = timing::Timed::new(Stage::Decode);
+        let first_to_keep = (index - PREROLL_FRAMES).max(0);
         let mut saving = None;
         self.configure()?;
         let next = self.next.take();
@@ -588,18 +592,18 @@ impl Source {
                 }
                 if let Some(sample) = sample {
                     let n = frame_index(pts - self.start, self.rate);
-                    // Keep the end of a preroll run too. Delivered RGBA frames
-                    // can leave the renderer cache long before the next scrub.
-                    // Ordinary sequential reads never start a run.
+                    // Skip the rest of the GOP before touching the GPU cache.
+                    // Include the target only if we passed pictures on the way:
+                    // ordinary sequential reads never start a run.
                     if retain_preroll
-                        && n >= 0
+                        && (first_to_keep..=index).contains(&n)
                         && let Some(cache) = &mut self.preroll
                     {
                         if n < index && saving.is_none() {
                             saving = Some(cache.begin(self.layout));
                         }
                         if saving == Some(true)
-                            && let Err(error) = cache.save(n, &sample, self.layout)
+                            && let Err(error) = cache.save(n, index, &sample, self.layout)
                         {
                             self.disable_preroll(error);
                         }
@@ -811,13 +815,13 @@ impl MediaSource for Source {
         if !self.can_retain_preroll(gpu) {
             return None;
         }
-        let texture = self.preroll.as_mut()?.get(request.index, self.layout)?;
+        let (texture, slice) = self.preroll.as_mut()?.get(request.index, self.layout)?;
         // The ring can reuse the slot of the current sample. Leave the reader
         // and its physical cursor alone; re-share that sample if requested.
         self.shared_picture = None;
         let shared = {
             let _upload = timing::Timed::new(Stage::Upload);
-            self.share_texture(gpu, &texture, 0)
+            self.share_texture(gpu, &texture, slice)
         };
         match shared.and_then(|frame| self.convert_picture(&frame, request, gpu)) {
             Ok(frame) => Some(frame),

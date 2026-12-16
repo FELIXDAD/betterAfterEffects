@@ -644,6 +644,20 @@ impl MediaLibrary {
             let found = match (continuing, oldest) {
                 (Some((_, s)), _) => Found::Use(take(s)),
                 _ if pick == Pick::Continuing => Found::Nothing,
+                // A forward jump on a single idle MF playhead can seek on
+                // its warm decoder. Keep distinct readers for concurrent
+                // work and for a second playhead returning to earlier time.
+                #[cfg(windows)]
+                (None, Some(s))
+                    if file.info.format == "mediafoundation"
+                        && sessions.len() == 1
+                        && index > s.asked.load(Ordering::Relaxed)
+                        && s.decoded.load(Ordering::Relaxed) == s.asked.load(Ordering::Relaxed)
+                        && !s.busy()
+                        && !s.prefetching.load(Ordering::Relaxed) =>
+                {
+                    Found::Use(take(&s))
+                }
                 (None, Some(s))
                     if pick == Pick::Any
                         || !movie

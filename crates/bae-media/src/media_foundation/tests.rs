@@ -146,6 +146,38 @@ fn failed_preroll_copy_keeps_the_current_and_next_picture() {
 }
 
 #[test]
+fn forward_scrub_keeps_the_warm_reader() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let library = crate::MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
+    );
+    let options = OpenOptions::default();
+    let info = library.info(&path, &options).unwrap();
+    let rate = info.video.unwrap().frame_rate.unwrap();
+    for index in [0, 47] {
+        let frame = library
+            .frame_at(
+                &path,
+                &options,
+                &FrameRequest::new(index),
+                rate.frame_to_time(index),
+                &gpu,
+            )
+            .unwrap();
+        assert_picture(&gpu.read_back(&frame).unwrap(), index);
+        assert_eq!(library.decoder_count(&path, &options), 1);
+    }
+}
+
+#[test]
 fn dxva_preroll_rewinds_without_moving_the_playhead() {
     if !hardware() {
         return;
@@ -165,6 +197,14 @@ fn dxva_preroll_rewinds_without_moving_the_playhead() {
         eprintln!("SKIP: requires DXVA sharing and available GPU memory");
         return;
     }
+    let layout = source.layout;
+    let pictures = source.preroll.as_mut().unwrap();
+    // Adjacent pictures share storage but address different array slices.
+    let (one, a) = pictures.get(1, layout).unwrap();
+    let (two, b) = pictures.get(2, layout).unwrap();
+    assert_eq!(one, two);
+    assert_ne!(a, b);
+    assert!(pictures.get(9, layout).is_some());
     let before = timing::thread_events();
     // Re-use the ring several times, including a different delivery, then
     // request the original picture again and resume the physical reader.

@@ -53,6 +53,7 @@ pub(super) struct SharedFrames {
     context: ID3D11DeviceContext,
     query: ID3D11Query,
     layout: YuvLayout,
+    d3d12: ID3D12Device,
     slots: Vec<Slot>,
     next: usize,
 }
@@ -125,14 +126,12 @@ impl SharedFrames {
             )?;
             (context, query.unwrap())
         };
-        let slots = (0..SLOTS)
-            .map(|_| slot(gpu, device, &d3d12, layout))
-            .collect::<Result<_, _>>()?;
         Ok(Self {
             context,
             query,
             layout,
-            slots,
+            d3d12,
+            slots: Vec::with_capacity(SLOTS),
             next: 0,
         })
     }
@@ -150,8 +149,16 @@ impl SharedFrames {
         texture: &ID3D11Texture2D,
         index: u32,
     ) -> Result<SharedFrame, MediaError> {
+        // A new playhead only needs one shared texture to deliver its first
+        // picture. Grow the ring as pictures arrive, then reuse its slots.
+        if self.next == self.slots.len() {
+            // SAFETY: the source texture belongs to this reader's device.
+            let device = unsafe { texture.GetDevice()? };
+            self.slots
+                .push(slot(gpu, &device, &self.d3d12, self.layout)?);
+        }
         let slot = &self.slots[self.next];
-        self.next = (self.next + 1) % self.slots.len();
+        self.next = (self.next + 1) % SLOTS;
         // Its last conversion usually finished long ago (the flag clears
         // when the device is polled); wait for the GPU only when it has not,
         // and only for that conversion.
