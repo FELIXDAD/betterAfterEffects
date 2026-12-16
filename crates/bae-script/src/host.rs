@@ -1313,7 +1313,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
-            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale"
         )
     {
         return Err("this plugin has no project access".into());
@@ -1336,6 +1336,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
+        // File.fs and Folder.fs are also available to scripts without a
+        // desktop, e.g. a preset with an absolute path.
+        "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
+            Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            }))
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
@@ -1350,6 +1361,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
+        "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
             "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),

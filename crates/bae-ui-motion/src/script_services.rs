@@ -121,9 +121,9 @@ fn known_folder(name: &str) -> Option<PathBuf> {
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
-        // System32: AE's on Windows (FMT starts
+        // AE 26 on Windows returns an uppercase final component (FMT starts
         // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
-        "system" => env("SystemRoot")?.join("System32"),
+        "system" => env("SystemRoot")?.join("SYSTEM32"),
         "startup" => exe?.parent()?.to_path_buf(),
         "appPackage" => {
             let exe = exe?;
@@ -144,6 +144,67 @@ fn binary(args: &Value) -> bool {
     args["encoding"]
         .as_str()
         .is_some_and(|e| e.eq_ignore_ascii_case("BINARY"))
+}
+
+#[cfg(windows)]
+fn code_page(args: &Value) -> u32 {
+    let Some(name) = args["encoding"].as_str() else {
+        return bae_platform::code_page::ansi();
+    };
+    match name.to_ascii_uppercase().as_str() {
+        "GBK" | "CP936" | "GB2312" | "WINDOWS-936" | "GB-2312-80" | "ISO-IR-58" | "CHINESE" => 936,
+        "UTF-8" | "UTF8" => 65001,
+        "ASCII" => 20127,
+        "ISO-8859-1" | "LATIN1" => 28591,
+        _ => bae_platform::code_page::ansi(),
+    }
+}
+
+fn read_text(bytes: &[u8], args: &Value) -> Result<Value> {
+    if binary(args) {
+        return Ok(json!(
+            bytes.iter().map(|&b| char::from(b)).collect::<String>()
+        ));
+    }
+    #[cfg(windows)]
+    {
+        let page = code_page(args);
+        if page == 65001 {
+            return Ok(json!(
+                String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+            ));
+        }
+        if let Some(utf8) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(utf8)}));
+        }
+        // ExtendScript probes the first 2 KiB. A multi-byte character
+        // can straddle the boundary of that sample.
+        let sample = &bytes[..bytes.len().min(2048)];
+        if !sample.is_ascii()
+            && !std::str::from_utf8(sample)
+                .is_err_and(|e| e.error_len().is_some() || bytes.len() == sample.len())
+        {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(bytes)}));
+        }
+        let text = bae_platform::code_page::decode(page, bytes).map_err(|e| e.to_string())?;
+        Ok(json!(text))
+    }
+    #[cfg(not(windows))]
+    Ok(json!(
+        String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+    ))
+}
+
+fn encode_text(text: &str, args: &Value) -> Result<Vec<u8>> {
+    if binary(args) {
+        return Ok(text.encode_utf16().map(|c| c as u8).collect());
+    }
+    #[cfg(windows)]
+    {
+        bae_platform::code_page::encode(code_page(args), text).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    Ok(text.as_bytes().to_vec())
 }
 
 fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> Value {
@@ -461,12 +522,10 @@ impl Desktop {
                 Ok(json!(true))
             }
             "mayWrite" => Ok(json!(self.may_write())),
-            "knownFolder" if args["name"] == "fs" => Ok(json!(if cfg!(windows) {
-                "Windows"
-            } else if cfg!(target_os = "macos") {
-                "Macintosh"
-            } else {
-                "Unix"
+            #[cfg(windows)]
+            "fileEncoding" => Ok(json!(match bae_platform::code_page::ansi() {
+                65001 => "UTF-8".to_owned(),
+                page => format!("CP{page}"),
             })),
             "knownFolder" => Ok(json!(known_folder(
                 args["name"].as_str().ok_or("expected a folder name")?
@@ -525,13 +584,7 @@ impl Desktop {
                         if bytes.len() > READ_LIMIT {
                             return Err("script text file exceeds 16 MiB".into());
                         }
-                        if binary(args) {
-                            return Ok(json!(
-                                bytes.iter().map(|&b| char::from(b)).collect::<String>()
-                            ));
-                        }
-                        let text = String::from_utf8_lossy(&bytes);
-                        Ok(json!(text.trim_start_matches('\u{feff}')))
+                        read_text(&bytes, args)
                     }
                     // Like AE, opening succeeds without the preference; the
                     // first write is refused.
@@ -550,11 +603,7 @@ impl Desktop {
             "append" => {
                 self.check_write()?;
                 let text = args["text"].as_str().ok_or("expected text")?;
-                let bytes: Vec<u8> = if binary(args) {
-                    text.chars().map(|c| c as u32 as u8).collect()
-                } else {
-                    text.as_bytes().to_vec()
-                };
+                let bytes = encode_text(text, args)?;
                 std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -653,10 +702,25 @@ impl Desktop {
     }
 }
 
-fn script_id(native: u32) -> u32 {
+fn script_id(item: &crate::catalog::Item) -> u32 {
+    if item.action == "app.settings" {
+        const PAGES: &[(&str, u32)] = include!(concat!(env!("OUT_DIR"), "/settings_ids.rs"));
+        return PAGES
+            .iter()
+            .find(|(name, _)| *name == item.title)
+            .map_or(0, |(_, id)| *id);
+    }
+    let native = item.ae;
     const IDS: &[(u32, u32)] = include!(concat!(env!("OUT_DIR"), "/script_ids.rs"));
     IDS.binary_search_by_key(&native, |&(key, _)| key)
         .map_or(0, |index| IDS[index].1)
+}
+
+fn menu_command(id: u64) -> Option<crate::catalog::Item> {
+    // AE 26 executes both IDs for Scripting & Expressions. Menu lookup
+    // returns 3216, even when a script invokes the page via 3131.
+    let command = if id == 3131 { 3216 } else { id };
+    menu_item(&|item| u64::from(script_id(item)) == command)
 }
 
 pub(crate) fn menu_item(
@@ -669,7 +733,7 @@ pub(crate) fn menu_item(
         for node in nodes {
             match node {
                 crate::catalog::Node::Item(i)
-                    if script_id(i.ae) != 0 && i.platform.current() && check(i) =>
+                    if script_id(i) != 0 && i.platform.current() && check(i) =>
                 {
                     return Some(*i);
                 }
@@ -693,7 +757,26 @@ pub(crate) fn menu_item(
         })
 }
 
+#[test]
+fn script_commands_open_the_named_preference_page() {
+    for id in [3131, 3216] {
+        let item = menu_command(id).unwrap();
+        assert_eq!(item.action, "app.settings");
+        assert_eq!(item.params, r#"{"page":"scripting_expressions"}"#);
+        assert_eq!(script_id(&item), 3216);
+    }
+    assert_eq!(
+        menu_command(3203).unwrap().params,
+        r#"{"page":"composition"}"#
+    );
+    assert!(menu_command(0).is_none());
+}
+
 impl bae_script::ScriptApplication for Desktop {
+    fn locale(&self) -> &'static str {
+        bae_ui::i18n::lang().locale()
+    }
+
     fn render_samples(
         &self,
         stage: &Stage,
@@ -724,7 +807,7 @@ impl bae_script::ScriptApplication for Desktop {
             )),
             "menuItem" => {
                 let id = args["id"].as_u64().ok_or("expected a menu command id")?;
-                Ok(menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                Ok(menu_command(id)
                     .map_or(Value::Null, |i| json!({"action": i.action, "params": i.params})))
             }
             // A script session's Save, Render or menu command (no window to
@@ -732,7 +815,7 @@ impl bae_script::ScriptApplication for Desktop {
             "post" => match args["op"].as_str() {
                 Some("menu") => {
                     let id = args["args"]["id"].as_u64().ok_or("expected a menu command id")?;
-                    let item = menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                    let item = menu_command(id)
                         .ok_or("unknown menu command")?;
                     let params = if item.params.is_empty() {
                         Value::Null
@@ -772,7 +855,7 @@ impl bae_script::ScriptApplication for Desktop {
                 let name = args["name"].as_str().ok_or("expected menu title")?;
                 Ok(json!(
                     menu_item(&|i| i.title == name || bae_ui::tr(i.title) == name)
-                        .map_or(0, |i| script_id(i.ae))
+                        .map_or(0, |i| script_id(&i))
                 ))
             }
             "queueRunning" => Ok(json!(self.0.queue.lock().is_running())),
@@ -929,7 +1012,7 @@ mod file_tests {
         assert_eq!(d.resolve("~"), home);
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
         if cfg!(windows) {
-            assert!(known_folder("system").unwrap().ends_with("System32"));
+            assert!(known_folder("system").unwrap().ends_with("SYSTEM32"));
         }
     }
 

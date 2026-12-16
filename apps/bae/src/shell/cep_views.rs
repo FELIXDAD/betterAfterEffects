@@ -217,8 +217,7 @@ impl CepViews {
             .map(url_path)
             .unwrap_or_default();
         let (inbox, panel, wake) = (self.inbox.clone(), panel.clone(), wake.clone());
-        let host = pages.host.clone();
-        let caller = panel.clone();
+        let host = pages.host.page(&panel, loaded.extension.node());
         let [r, g, b, _] = bae_ui::theme::color::PANEL.to_array();
         let [x, y, w, h] = bounds.unwrap_or_default();
         wry::WebViewBuilder::new()
@@ -233,7 +232,7 @@ impl CepViews {
                 true,
             )
             .with_asynchronous_custom_protocol(SCHEME.to_owned(), move |_, request, responder| {
-                serve(&folder, file_access, &host, &caller, request, responder)
+                serve(&folder, file_access, &host, request, responder)
             })
             .with_ipc_handler(move |request: Request<String>| {
                 inbox
@@ -551,21 +550,20 @@ fn show(view: &mut View, state: Option<([f64; 4], bool)>) {
 fn serve(
     folder: &std::path::Path,
     file_access: bool,
-    host: &Arc<crate::cep::HostCalls>,
-    panel: &PanelId,
+    host: &Arc<crate::cep::PageCalls>,
     request: Request<Vec<u8>>,
     responder: wry::RequestAsyncResponder,
 ) {
     let path = request.uri().path().to_owned();
     if path.starts_with("/__host/dialog/") {
-        responder.respond(answer(host, panel, &path, request.body()));
+        responder.respond(answer(host, &path, request.body()));
         return;
     }
-    let (folder, host, panel) = (folder.to_owned(), host.clone(), panel.clone());
+    let (folder, host) = (folder.to_owned(), host.clone());
     std::thread::spawn(move || {
         let local = path.strip_prefix("/__file/").filter(|_| file_access);
         responder.respond(if path.starts_with("/__host/") {
-            answer(&host, &panel, &path, request.body())
+            answer(&host, &path, request.body())
         } else {
             let file = match local {
                 Some(encoded) => crate::cep::local_file(encoded),
@@ -584,14 +582,9 @@ fn serve(
 }
 
 /// The answer to synchronous call `path` (`/__host/<call>`).
-fn answer(
-    host: &crate::cep::HostCalls,
-    panel: &PanelId,
-    path: &str,
-    body: &[u8],
-) -> Response<Vec<u8>> {
+fn answer(host: &crate::cep::PageCalls, path: &str, body: &[u8]) -> Response<Vec<u8>> {
     let call = &path["/__host/".len()..];
-    match host.call(panel, call, body) {
+    match host.call(call, body) {
         Some(answer) => Response::builder()
             .status(200)
             .header(CONTENT_TYPE, "application/json; charset=utf-8")

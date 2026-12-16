@@ -74,6 +74,116 @@ pub struct SceneLayer {
     pub properties: Vec<LayerProperty>,
     /// Its AE id (`Layer.id`), when it has one.
     pub ae_id: Option<u32>,
+    /// Its blending mode.
+    pub blend_mode: crate::BlendMode,
+    /// Preserve Underlying Transparency.
+    pub preserve_transparency: bool,
+    /// Its track matte: the matte layer and the mode.
+    pub track_matte: Option<(PrimPath, crate::TrackMatteMode)>,
+    /// Video switch.
+    pub visible: bool,
+    /// Within its in and out points at the frame's time, and not left out
+    /// by another layer's solo.
+    pub active: bool,
+    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]).
+    pub facts: Option<Arc<LayerFacts>>,
+}
+
+/// What a layer is besides its pixels, for effects that look at other
+/// layers (AE's Layer and Item suites): its name, switches and source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerFacts {
+    pub name: String,
+    pub parent: Option<PrimPath>,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub audio: bool,
+    /// The effects switch (fx).
+    pub effects: bool,
+    pub solo: bool,
+    pub shy: bool,
+    pub locked: bool,
+    pub motion_blur: bool,
+    /// Collapse Transformations / Continuous Rasterization.
+    pub collapse: bool,
+    pub guide: bool,
+    pub environment: bool,
+    pub markers_locked: bool,
+    pub hide_locked_masks: bool,
+    pub time_remap: bool,
+    /// A null object.
+    pub null: bool,
+    /// `off`, `frame_mix`, `pixel_motion`.
+    pub frame_blending: String,
+    /// `off`, `along_path`, `towards_point_of_interest`.
+    pub auto_orient: String,
+    /// `best`, `draft`, `wireframe`.
+    pub quality: String,
+    pub bicubic: bool,
+    pub source: Option<SourceFacts>,
+}
+
+impl LayerFacts {
+    /// Hashes everything an effect sees of these facts (effect caches key
+    /// on them).
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (&self.name, &self.parent, self.label).hash(h);
+        (
+            self.audio,
+            self.effects,
+            self.solo,
+            self.shy,
+            self.locked,
+            self.motion_blur,
+            self.collapse,
+        )
+            .hash(h);
+        (
+            self.guide,
+            self.environment,
+            self.markers_locked,
+            self.hide_locked_masks,
+            self.time_remap,
+            self.null,
+        )
+            .hash(h);
+        (
+            &self.frame_blending,
+            &self.auto_orient,
+            &self.quality,
+            self.bicubic,
+        )
+            .hash(h);
+        if let Some(s) = &self.source {
+            (&s.path, s.ae_id, s.kind, &s.name, s.size, s.duration).hash(h);
+            (
+                s.frame_rate,
+                s.pixel_aspect.to_bits(),
+                s.has_video,
+                s.has_audio,
+            )
+                .hash(h);
+        }
+    }
+}
+
+/// A layer's source item: a comp, footage or a solid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceFacts {
+    pub path: PrimPath,
+    /// Its AE item id.
+    pub ae_id: u32,
+    /// `comp`, `footage` or `solid`.
+    pub kind: &'static str,
+    pub name: String,
+    pub size: [u32; 2],
+    /// Zero for stills.
+    pub duration: Time,
+    pub frame_rate: FrameRate,
+    pub pixel_aspect: f64,
+    pub has_video: bool,
+    pub has_audio: bool,
 }
 
 /// A layer property at the frame's time, before expressions (what AE's

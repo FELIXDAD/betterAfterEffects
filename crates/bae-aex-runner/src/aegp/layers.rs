@@ -1,9 +1,9 @@
-//! The AEGP Layer suite, every version, by function name. Timing, kind and
-//! flags are answered for the layers of a frame from what BAE sent (the
-//! functions in the parent module) and for idle layers from what BAE's
-//! scripting said; names, parents, labels, track mattes, the selection and
-//! every change are idle time's, through BAE's scripting, as AE runs them
-//! on its main thread and refuses changes while it renders.
+//! The AEGP Layer suite, every version, by function name. The layers of a
+//! frame are answered from what BAE sent (timing, kind, compositing,
+//! switches, names, parents, sources: [`bae_aex_host::ipc::LayerFacts`]),
+//! idle layers from what BAE's scripting says; the selection and every
+//! change are idle time's, through BAE's scripting, as AE runs them on its
+//! main thread and refuses changes while it renders.
 
 // SDK constants are u32 on macOS and i32 on Windows: casts are uniform.
 #![allow(clippy::unnecessary_cast)]
@@ -13,8 +13,10 @@ use std::sync::Mutex;
 
 use after_effects_sys as ae;
 
+use bae_aex_host::ipc::{LayerFacts, SourceItem};
+
 use super::idle::{self, IdleLayer, give, layer_handle, quoted};
-use super::script::{item_id, utf16_handle};
+use super::script::{item_id, source_handle, utf16_handle};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
 use crate::host::{When, running, unsupported};
 
@@ -24,6 +26,90 @@ fn not_while_rendering(what: &str) -> ae::A_Err {
     // SAFETY: called while the plug-in runs a command or an idle hook.
     match unsafe { running() } {
         Some(call) => unsupported(call, what),
+        None => bad(),
+    }
+}
+
+/// What BAE sent about frame layer `layer` besides its pixels: its id and
+/// facts (`None` for an idle layer, or when BAE sent the comp without them).
+pub(super) fn sent(layer: ae::AEGP_LayerH) -> Option<(u32, LayerFacts)> {
+    if idle::layer(layer).is_some() {
+        return None;
+    }
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }?.frame.as_ref()?;
+    // SAFETY: frame layer handles are `When`s.
+    let id = unsafe { layer.cast::<When>().as_ref() }?.layer.id;
+    let slot = frame.comp.iter().find(|s| s.when.layer.id == id)?;
+    Some((id, slot.facts.clone()?))
+}
+
+/// AE's layer flags of a frame's layer from what BAE sent (`when`: its
+/// kind, adjustment and 3D switches).
+pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
+    use bae_aex_host::ipc::LayerKind;
+    let points = matches!(when.layer.kind, LayerKind::Camera | LayerKind::Light);
+    let all = [
+        (f.enabled, ae::AEGP_LayerFlag_VIDEO_ACTIVE),
+        // The audio switch shows only for layers with audio.
+        (
+            f.audio && f.source.as_ref().is_some_and(|s| s.has_audio),
+            ae::AEGP_LayerFlag_AUDIO_ACTIVE,
+        ),
+        (f.effects, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
+        (f.motion_blur, ae::AEGP_LayerFlag_MOTION_BLUR),
+        (f.frame_blending != "off", ae::AEGP_LayerFlag_FRAME_BLENDING),
+        (
+            f.frame_blending == "pixel_motion",
+            ae::AEGP_LayerFlag_ADVANCED_FRAME_BLENDING,
+        ),
+        (f.locked, ae::AEGP_LayerFlag_LOCKED),
+        (f.shy, ae::AEGP_LayerFlag_SHY),
+        (f.collapse, ae::AEGP_LayerFlag_COLLAPSE),
+        (
+            f.auto_orient == "along_path",
+            ae::AEGP_LayerFlag_AUTO_ORIENT_ROTATION,
+        ),
+        (
+            f.auto_orient == "towards_point_of_interest" && !points,
+            ae::AEGP_LayerFlag_LOOK_AT_CAMERA,
+        ),
+        (
+            f.auto_orient == "towards_point_of_interest" && points,
+            ae::AEGP_LayerFlag_LOOK_AT_POI,
+        ),
+        (when.layer.adjustment, ae::AEGP_LayerFlag_ADJUSTMENT_LAYER),
+        (f.time_remap, ae::AEGP_LayerFlag_TIME_REMAPPING),
+        (when.layer.three_d, ae::AEGP_LayerFlag_LAYER_IS_3D),
+        (f.solo, ae::AEGP_LayerFlag_SOLO),
+        (f.markers_locked, ae::AEGP_LayerFlag_MARKERS_LOCKED),
+        (f.null, ae::AEGP_LayerFlag_NULL_LAYER),
+        (f.hide_locked_masks, ae::AEGP_LayerFlag_HIDE_LOCKED_MASKS),
+        (f.guide, ae::AEGP_LayerFlag_GUIDE_LAYER),
+        (f.environment, ae::AEGP_LayerFlag_ENVIRONMENT_LAYER),
+    ];
+    all.into_iter()
+        .filter(|(on, _)| *on)
+        .fold(0u32, |acc, (_, flag)| acc | flag as u32) as ae::AEGP_LayerFlags
+}
+
+/// The handle of the frame's layer `id`.
+fn frame_layer(id: u32) -> Option<ae::AEGP_LayerH> {
+    // SAFETY: called while the plug-in runs a command.
+    unsafe { running() }?.frame.as_mut()?.layer_handle(id)
+}
+
+/// Writes `v` to the plug-in's out value `out`.
+///
+/// # Safety
+/// `out` is null or the plug-in's out value.
+unsafe fn put<T>(out: *mut T, v: T) -> ae::A_Err {
+    // SAFETY: as the caller accepts.
+    match unsafe { out.as_mut() } {
+        Some(out) => {
+            *out = v;
+            ok()
+        }
         None => bad(),
     }
 }
@@ -95,6 +181,10 @@ unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
 
 /// AEGP_GetLayerSourceItemID: 0 for layers without a source.
 unsafe extern "C" fn source_item_id(layer: ae::AEGP_LayerH, id: *mut ae::A_long) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(id, f.source.map_or(0, |s| s.id as ae::A_long)) };
+    }
     let body = "return l.source ? l.source.id : 0;";
     // SAFETY: the plug-in's out value.
     unsafe { answer(layer, "a layer's source", body, id, |t| t.parse().ok()) }
@@ -102,6 +192,9 @@ unsafe extern "C" fn source_item_id(layer: ae::AEGP_LayerH, id: *mut ae::A_long)
 
 /// The layer's and its source's names (empty without a source).
 fn names(layer: ae::AEGP_LayerH) -> Result<(String, String), ae::A_Err> {
+    if let Some((_, f)) = sent(layer) {
+        return Ok((f.name, f.source.map(|s| s.name).unwrap_or_default()));
+    }
     let l = idle_layer(layer, "a layer's name")?;
     let body = format!(
         "{} return j([l.name, l.source ? l.source.name : '']);",
@@ -350,6 +443,14 @@ unsafe extern "C" fn reorder(layer: ae::AEGP_LayerH, index: ae::A_long) -> ae::A
 
 /// AEGP_GetLayerParent: null without one.
 unsafe extern "C" fn parent(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        let to = f
+            .parent
+            .and_then(frame_layer)
+            .unwrap_or(std::ptr::null_mut());
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(out, to) };
+    }
     // SAFETY: the plug-in's out value.
     unsafe { give(related(layer, "a layer's parent", "l.parent"), out) }
 }
@@ -384,6 +485,10 @@ unsafe extern "C" fn duplicate(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH
 
 /// AEGP_GetLayerLabel.
 unsafe extern "C" fn label(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LabelID) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(out, f.label as ae::AEGP_LabelID) };
+    }
     // SAFETY: the plug-in's out value.
     match (idle_layer(layer, "a layer's label"), unsafe {
         out.as_mut()
@@ -467,6 +572,10 @@ unsafe extern "C" fn add_layer(
 
 /// AEGP_IsLayerVideoReallyOn: on, and not hidden by another layer's solo.
 unsafe extern "C" fn video_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(on, ae::A_Boolean::from(f.enabled && f.active)) };
+    }
     let body = "var solo = false; for (var i = 1; i <= c.numLayers; i++) \
                 if (c.layer(i).solo) solo = true; \
                 return l.enabled && l.hasVideo && (!solo || l.solo);";
@@ -485,6 +594,18 @@ unsafe extern "C" fn used_as_matte(
     fill_active: ae::A_Boolean,
     used: *mut ae::A_Boolean,
 ) -> ae::A_Err {
+    if let Some((id, _)) = sent(layer) {
+        // SAFETY: called while the plug-in runs a command.
+        let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+        let is = frame.is_some_and(|frame| {
+            frame.comp.iter().filter_map(|s| s.facts.as_ref()).any(|f| {
+                f.matte.as_ref().is_some_and(|(m, _)| *m == id)
+                    && (fill_active == 0 || (f.enabled && f.active))
+            })
+        });
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(used, ae::A_Boolean::from(is)) };
+    }
     let body = format!(
         "for (var i = 1; i <= c.numLayers; i++) {{ var f = c.layer(i); \
          var m = f.hasTrackMatte ? f.trackMatteLayer : null; \
@@ -501,6 +622,10 @@ unsafe extern "C" fn used_as_matte(
 
 /// AEGP_DoesLayerHaveTrackMatte.
 unsafe extern "C" fn has_matte(layer: ae::AEGP_LayerH, has: *mut ae::A_Boolean) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(has, ae::A_Boolean::from(f.matte.is_some())) };
+    }
     // SAFETY: the plug-in's out value.
     unsafe {
         answer(
@@ -515,6 +640,14 @@ unsafe extern "C" fn has_matte(layer: ae::AEGP_LayerH, has: *mut ae::A_Boolean) 
 
 /// AEGP_GetTrackMatteLayer: null without one.
 unsafe extern "C" fn matte_layer(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    if let Some((_, f)) = sent(layer) {
+        let to = f
+            .matte
+            .and_then(|(id, _)| frame_layer(id))
+            .unwrap_or(std::ptr::null_mut());
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(out, to) };
+    }
     let of = "l.hasTrackMatte ? l.trackMatteLayer : null";
     // SAFETY: the plug-in's out value.
     unsafe { give(related(layer, "track mattes", of), out) }
@@ -548,6 +681,177 @@ unsafe extern "C" fn set_matte(
 /// AEGP_RemoveTrackMatte.
 unsafe extern "C" fn remove_matte(layer: ae::AEGP_LayerH) -> ae::A_Err {
     change(layer, "l.removeTrackMatte();")
+}
+
+/// AE's transfer mode for blending mode token `blend`, and whether it is
+/// Dancing Dissolve (Dissolve with a random seed per frame).
+fn xfer(blend: &str) -> Option<(u32, bool)> {
+    Some(match blend {
+        "normal" => (ae::PF_Xfer_IN_FRONT as u32, false),
+        "dissolve" => (ae::PF_Xfer_DISSOLVE as u32, false),
+        "dancing_dissolve" => (ae::PF_Xfer_DISSOLVE as u32, true),
+        "darken" => (ae::PF_Xfer_DARKEN as u32, false),
+        "multiply" => (ae::PF_Xfer_MULTIPLY as u32, false),
+        "color_burn" => (ae::PF_Xfer_COLOR_BURN2 as u32, false),
+        "classic_color_burn" => (ae::PF_Xfer_COLOR_BURN as u32, false),
+        "linear_burn" => (ae::PF_Xfer_LINEAR_BURN as u32, false),
+        "darker_color" => (ae::PF_Xfer_DARKER_COLOR as u32, false),
+        "add" => (ae::PF_Xfer_ADD as u32, false),
+        "lighten" => (ae::PF_Xfer_LIGHTEN as u32, false),
+        "screen" => (ae::PF_Xfer_SCREEN as u32, false),
+        "color_dodge" => (ae::PF_Xfer_COLOR_DODGE2 as u32, false),
+        "classic_color_dodge" => (ae::PF_Xfer_COLOR_DODGE as u32, false),
+        "linear_dodge" => (ae::PF_Xfer_LINEAR_DODGE as u32, false),
+        "lighter_color" => (ae::PF_Xfer_LIGHTER_COLOR as u32, false),
+        "overlay" => (ae::PF_Xfer_OVERLAY as u32, false),
+        "soft_light" => (ae::PF_Xfer_SOFT_LIGHT as u32, false),
+        "hard_light" => (ae::PF_Xfer_HARD_LIGHT as u32, false),
+        "linear_light" => (ae::PF_Xfer_LINEAR_LIGHT as u32, false),
+        "vivid_light" => (ae::PF_Xfer_VIVID_LIGHT as u32, false),
+        "pin_light" => (ae::PF_Xfer_PIN_LIGHT as u32, false),
+        "hard_mix" => (ae::PF_Xfer_HARD_MIX as u32, false),
+        "difference" => (ae::PF_Xfer_DIFFERENCE2 as u32, false),
+        "classic_difference" => (ae::PF_Xfer_DIFFERENCE as u32, false),
+        "exclusion" => (ae::PF_Xfer_EXCLUSION as u32, false),
+        "subtract" => (ae::PF_Xfer_SUBTRACT as u32, false),
+        "divide" => (ae::PF_Xfer_DIVIDE as u32, false),
+        "hue" => (ae::PF_Xfer_HUE as u32, false),
+        "saturation" => (ae::PF_Xfer_SATURATION as u32, false),
+        "color" => (ae::PF_Xfer_COLOR as u32, false),
+        "luminosity" => (ae::PF_Xfer_LUMINOSITY as u32, false),
+        "stencil_alpha" => (ae::PF_Xfer_MULTIPLY_ALPHA as u32, false),
+        "stencil_luma" => (ae::PF_Xfer_MULTIPLY_ALPHA_LUMA as u32, false),
+        "silhouette_alpha" => (ae::PF_Xfer_MULTIPLY_NOT_ALPHA as u32, false),
+        "silhouette_luma" => (ae::PF_Xfer_MULTIPLY_NOT_ALPHA_LUMA as u32, false),
+        "alpha_add" => (ae::PF_Xfer_ALPHA_ADD as u32, false),
+        "luminescent_premul" => (ae::PF_Xfer_ADDITIVE_PREMUL as u32, false),
+        _ => return None,
+    })
+}
+
+/// AE's track matte for matte mode token `mode` (`None`: no matte).
+fn matte_kind(mode: Option<&str>) -> ae::AEGP_TrackMatte {
+    (match mode {
+        Some("alpha") => ae::AEGP_TrackMatte_ALPHA,
+        Some("alpha_inverted") => ae::AEGP_TrackMatte_NOT_ALPHA,
+        Some("luma") => ae::AEGP_TrackMatte_LUMA,
+        Some("luma_inverted") => ae::AEGP_TrackMatte_NOT_LUMA,
+        _ => ae::AEGP_TrackMatte_NO_TRACK_MATTE,
+    }) as ae::AEGP_TrackMatte
+}
+
+/// A layer's transfer mode from its blending mode, Preserve Underlying
+/// Transparency and matte mode.
+fn transfer(
+    blend: &str,
+    preserve: bool,
+    matte: Option<&str>,
+) -> Option<ae::AEGP_LayerTransferMode> {
+    let (mode, random) = xfer(blend)?;
+    let mut flags = 0;
+    if preserve {
+        flags |= ae::AEGP_TransferFlag_PRESERVE_ALPHA as u32;
+    }
+    if random {
+        flags |= ae::AEGP_TransferFlag_RANDOMIZE_DISSOLVE as u32;
+    }
+    Some(ae::AEGP_LayerTransferMode {
+        mode: mode as ae::PF_TransferMode,
+        flags: flags as ae::AEGP_TransferFlags,
+        track_matte: matte_kind(matte),
+    })
+}
+
+/// AEGP_GetLayerTransferMode: blending mode, Preserve Underlying
+/// Transparency and the track matte's mode.
+unsafe extern "C" fn transfer_mode(
+    layer: ae::AEGP_LayerH,
+    out: *mut ae::AEGP_LayerTransferMode,
+) -> ae::A_Err {
+    let mode = match sent(layer) {
+        Some((_, f)) => transfer(
+            &f.blend,
+            f.preserve_transparency,
+            f.matte.as_ref().map(|(_, m)| m.as_str()),
+        ),
+        None => {
+            let l = match idle_layer(layer, "a layer's blending mode") {
+                Ok(l) => l,
+                Err(e) => return e,
+            };
+            // TrackMatteType.NO_TRACK_MATTE … LUMA_INVERTED (BAE's
+            // BlendingMode values are its tokens).
+            let body = format!(
+                "{} return j([String(l.blendingMode), !!l.preserveTransparency, \
+                 l.trackMatteType || 5012]);",
+                idle::TO_JSON
+            );
+            let read =
+                idle::ask_layer(l, &body).map(|t| serde_json::from_str::<(String, bool, i64)>(&t));
+            match read {
+                Ok(Ok((blend, preserve, matte))) => {
+                    let mode = ["alpha", "alpha_inverted", "luma", "luma_inverted"]
+                        .get(usize::try_from(matte - 5013).unwrap_or(usize::MAX))
+                        .copied();
+                    transfer(&blend, preserve, mode)
+                }
+                Ok(Err(_)) => None,
+                Err(e) => return e,
+            }
+        }
+    };
+    match mode {
+        // SAFETY: the plug-in's out value.
+        Some(m) => unsafe { put(out, m) },
+        None => ae::A_Err_GENERIC as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerQuality (what BAE sent for a frame's layer).
+unsafe extern "C" fn quality(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerQuality) -> ae::A_Err {
+    let Some((_, f)) = sent(layer) else {
+        return not_while_rendering("a layer's quality in idle time");
+    };
+    let q = match f.quality.as_str() {
+        "wireframe" => ae::AEGP_LayerQual_WIREFRAME,
+        "draft" => ae::AEGP_LayerQual_DRAFT,
+        _ => ae::AEGP_LayerQual_BEST,
+    };
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, q as ae::AEGP_LayerQuality) }
+}
+
+/// AEGP_GetLayerSamplingQuality (what BAE sent for a frame's layer).
+unsafe extern "C" fn sampling_quality(
+    layer: ae::AEGP_LayerH,
+    out: *mut ae::AEGP_LayerSamplingQuality,
+) -> ae::A_Err {
+    let Some((_, f)) = sent(layer) else {
+        return not_while_rendering("a layer's sampling quality in idle time");
+    };
+    let q = if f.bicubic {
+        ae::AEGP_LayerSamplingQual_BICUBIC
+    } else {
+        ae::AEGP_LayerSamplingQual_BILINEAR
+    };
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, q as ae::AEGP_LayerSamplingQuality) }
+}
+
+/// AEGP_GetLayerSourceItem: null for a layer without a source.
+unsafe extern "C" fn source_item(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_ItemH) -> ae::A_Err {
+    let source = match sent(layer) {
+        Some((_, f)) => f.source,
+        None => match idle_layer(layer, "a layer's source").and_then(idle::source_of) {
+            Ok(s) => s,
+            Err(e) => return e,
+        },
+    };
+    let item = source
+        .as_ref()
+        .map_or(std::ptr::null_mut(), |s: &SourceItem| source_handle(s));
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, item) }
 }
 
 /// The functions given at `version`, by name: the rest are reporting stubs.
@@ -590,6 +894,26 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             "AEGP_GetLayerSourceItemID",
             source_item_id,
             unsafe extern "C" fn(L, *mut ae::A_long) -> E
+        ),
+        f!(
+            "AEGP_GetLayerSourceItem",
+            source_item,
+            unsafe extern "C" fn(L, *mut ae::AEGP_ItemH) -> E
+        ),
+        f!(
+            "AEGP_GetLayerTransferMode",
+            transfer_mode,
+            unsafe extern "C" fn(L, *mut ae::AEGP_LayerTransferMode) -> E
+        ),
+        f!(
+            "AEGP_GetLayerQuality",
+            quality,
+            unsafe extern "C" fn(L, *mut ae::AEGP_LayerQuality) -> E
+        ),
+        f!(
+            "AEGP_GetLayerSamplingQuality",
+            sampling_quality,
+            unsafe extern "C" fn(L, *mut ae::AEGP_LayerSamplingQuality) -> E
         ),
         f!(
             "AEGP_GetLayerParentComp",
@@ -810,6 +1134,174 @@ pub(super) fn suite(version: i32) -> Option<*const c_void> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::{Call, World};
+    use bae_aex_host::ipc::{CompLayer, Depth, FrameTime, IDENTITY, LayerInfo, LayerKind};
+
+    /// The effect's layer 1 (Screen, preserving transparency, luma-matted
+    /// by layer 2, parented to it, a still footage source) above layer 2
+    /// (its eye off).
+    fn comp_layers() -> [CompLayer; 2] {
+        let layer = |id: u32, facts: LayerFacts| CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Av,
+            to_world: Some(IDENTITY),
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: Some(facts),
+        };
+        let base = LayerFacts {
+            enabled: true,
+            active: true,
+            effects: true,
+            blend: "normal".into(),
+            frame_blending: "off".into(),
+            auto_orient: "off".into(),
+            quality: "best".into(),
+            ..LayerFacts::default()
+        };
+        [
+            layer(
+                1,
+                LayerFacts {
+                    name: "Glass".into(),
+                    blend: "screen".into(),
+                    preserve_transparency: true,
+                    matte: Some((2, "luma".into())),
+                    parent: Some(2),
+                    solo: true,
+                    label: 5,
+                    source: Some(SourceItem {
+                        id: 14,
+                        kind: "footage".into(),
+                        name: "plate.png".into(),
+                        size: [100, 50],
+                        duration: 0.0,
+                        frame_rate: [25, 1],
+                        pixel_aspect: 1.0,
+                        has_video: true,
+                        has_audio: false,
+                    }),
+                    ..base.clone()
+                },
+            ),
+            layer(
+                2,
+                LayerFacts {
+                    name: "Matte".into(),
+                    enabled: false,
+                    ..base
+                },
+            ),
+        ]
+    }
+
+    /// While a frame renders, a plug-in reads the comp's layers' names,
+    /// compositing, mattes, parents, flags and sources from what BAE sent.
+    #[test]
+    fn frame_layers_answer_from_what_bae_sent() {
+        let when = When {
+            at: FrameTime {
+                time: 15,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 10.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 4.0, 4.0],
+                comp_background: [0.0; 3],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        let mut pixels = [0u8; 64];
+        let mut input = World {
+            width: 4,
+            height: 4,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        let comp = comp_layers();
+        Call::running_frame(when, &mut input, &mut [], &comp, true, |call| {
+            let frame = call.frame.as_mut().unwrap();
+            let glass = frame.layer_handle(1).unwrap();
+            let matte = frame.layer_handle(2).unwrap();
+            // SAFETY: handles of the running frame; out values are locals.
+            unsafe {
+                let mut mode: ae::AEGP_LayerTransferMode = std::mem::zeroed();
+                assert_eq!(transfer_mode(glass, &mut mode), ok());
+                assert_eq!(mode.mode, ae::PF_Xfer_SCREEN as ae::PF_TransferMode);
+                assert_eq!(
+                    mode.flags,
+                    ae::AEGP_TransferFlag_PRESERVE_ALPHA as ae::AEGP_TransferFlags
+                );
+                assert_eq!(
+                    mode.track_matte,
+                    ae::AEGP_TrackMatte_LUMA as ae::AEGP_TrackMatte
+                );
+                let mut h = std::ptr::null_mut();
+                assert_eq!(matte_layer(glass, &mut h), ok());
+                assert_eq!(h, matte);
+                assert_eq!(parent(glass, &mut h), ok());
+                assert_eq!(h, matte);
+                let mut b = 0;
+                assert_eq!(used_as_matte(matte, 0, &mut b), ok());
+                assert_eq!(b, 1);
+                assert_eq!(video_really_on(matte, &mut b), ok());
+                assert_eq!(b, 0);
+                let mut label_id = 0;
+                assert_eq!(label(glass, &mut label_id), ok());
+                assert_eq!(label_id, 5);
+                assert_eq!(names(glass).unwrap(), ("Glass".into(), "plate.png".into()));
+                let mut flags = 0;
+                assert_eq!(super::super::layer_flags(glass, &mut flags), ok());
+                let want = ae::AEGP_LayerFlag_VIDEO_ACTIVE
+                    | ae::AEGP_LayerFlag_EFFECTS_ACTIVE
+                    | ae::AEGP_LayerFlag_SOLO;
+                assert_eq!(flags as u32, want as u32);
+                let mut item = std::ptr::null_mut();
+                assert_eq!(source_item(glass, &mut item), ok());
+                type Kind =
+                    unsafe extern "C" fn(ae::AEGP_ItemH, *mut ae::AEGP_ItemType) -> ae::A_Err;
+                type Size = unsafe extern "C" fn(
+                    ae::AEGP_ItemH,
+                    *mut ae::A_long,
+                    *mut ae::A_long,
+                ) -> ae::A_Err;
+                let version = ae::kAEGPItemSuiteVersion9 as i32;
+                let kind: Kind = std::mem::transmute(crate::aegp::function(
+                    ae::kAEGPItemSuite,
+                    version,
+                    "AEGP_GetItemType",
+                ));
+                let size: Size = std::mem::transmute(crate::aegp::function(
+                    ae::kAEGPItemSuite,
+                    version,
+                    "AEGP_GetItemDimensions",
+                ));
+                let mut ty = 0;
+                assert_eq!(kind(item, &mut ty), ok());
+                assert_eq!(ty, ae::AEGP_ItemType_FOOTAGE as ae::AEGP_ItemType);
+                let (mut w, mut hgt) = (0, 0);
+                assert_eq!(size(item, &mut w, &mut hgt), ok());
+                assert_eq!((w, hgt), (100, 50));
+            }
+        });
+    }
     use crate::aegp::function;
     use crate::aegp::script::{item_handle, with_idle};
     use bae_aex_host::ipc::CompInfo;

@@ -620,6 +620,14 @@ fn global_functions() {
             "return localize('x %1 %2 %3', 'y', 3) + ' ' + localize({en: 'E', de: 'D'}) + localize({en_US: 'U', en: 'E'})",
             "x y 3 %3 EU",
         ),
+        (
+            "function f(x) { this.x = x; } return new f(Math.max(1, 2,),).x",
+            "2",
+        ),
+        (
+            "return localize('$$$/Script/Panel/Title=Page %1', 2)",
+            "Page 2",
+        ),
     ] {
         assert_eq!(run(src), result, "{src}");
     }

@@ -261,7 +261,11 @@
   - 修正：第 2 批里有几个 Comp 套件设置函数（降采样、运动模糊采样和上限、工作区、显示起始、丢帧）写的脚本属性 BAE 脚本里没有，以前报成功但什么都没改。现在 BAE 脚本的 CompItem 补上了 AE 的这些属性（`resolutionFactor`、`shutterAngle`/`shutterPhase`、`motionBlurSamplesPerFrame`、`motionBlurAdaptiveSampleLimit`、`motionBlur`、`frameBlending`、`draft3d`、`hideShyLayers`、`preserveNestedResolution`、`dropFrame`，以及可写的 `workAreaStart`/`workAreaDuration`/`displayStartTime`），脚本也能用。设置函数也不再只能改当前合成。
   - 空闲时的合成句柄是项目条目句柄，以前 GetNewWorkingSpaceColorProfile 会把它当成渲染时的句柄去读；现在明确报"空闲时还不提供"。
   - 还没做：空闲图层的流（取值、改值）、GetNewCompMarkerStream（要 Marker 套件）、图层的质量、采样质量和混合模式（BAE 脚本还没有对应属性）、空闲时的图层变换矩阵、文件夹和素材条目句柄。
-- [ ] 下一批：空闲图层的流；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] 渲染时其他图层的信息（2026-12-16，FMT Swarm Builder / Real Screen 渲染时会问）：
+  - 渲染器给效果的合成图层多带一份信息（`SceneLayer` 的混合模式、保留基础透明度、轨道遮罩、显示开关和是否激活，以及 `CompFrames::layer_facts` 从工程读出的名称、父级、标签、各个开关、帧混合、自动定向、品质、采样和源条目），随合成图层一起发给 runner（`CompLayer.facts`）。
+  - Layer 套件渲染时可答：名称和源名称、转换模式（BAE 的混合模式按 AE 的 PF_Xfer 对应，舞动溶解带随机标志，保留基础透明度对应 PRESERVE_ALPHA，并带轨道遮罩类型）、轨道遮罩图层、是否被当作遮罩、父级、标签、品质、采样品质、是否真的显示、源条目和源条目 ID；图层标志改为按工程里的开关给全（以前只有显示、效果、调整、3D）。空闲图层的转换模式经脚本读出。
+  - Item 套件改为全表按函数名排槽位：类型（纯色也是素材，和 AE 一样）、ID、标志（视频、音频、静帧）、名称（第 8 版起 UTF-16）、尺寸、像素宽高比、时长；合成条目从合成信息回答，图层的源条目从 BAE 发来的信息回答。
+- [ ] 下一批：空闲图层的流；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；效果摄像机；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

@@ -660,6 +660,8 @@ pub(crate) struct CompSlot {
     pub(crate) effects: Vec<String>,
     /// Its layer streams now.
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
+    /// What BAE said it is besides its pixels.
+    pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -695,6 +697,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
         },
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
+        facts: layer.facts.clone(),
     }
 }
 

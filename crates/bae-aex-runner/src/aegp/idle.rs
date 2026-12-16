@@ -362,3 +362,38 @@ pub(super) unsafe fn name(name: *const std::ffi::c_void, wide: bool) -> Option<S
         Some(crate::host::from_platform_text(bytes))
     }
 }
+
+/// Idle layer `l`'s source item, read through a script (`None` without one).
+pub(super) fn source_of(l: &IdleLayer) -> Result<Option<bae_aex_host::ipc::SourceItem>, ae::A_Err> {
+    let body = format!(
+        "{TO_JSON} var s = l.source; if (!s) return 'null'; \
+         var kind = s instanceof CompItem ? 'comp' : \
+         (s.mainSource instanceof SolidSource ? 'solid' : 'footage'); \
+         return j([s.id, kind, s.name, s.width, s.height, s.duration, s.frameRate, \
+         s.pixelAspect, !!s.hasVideo, !!s.hasAudio]);"
+    );
+    let text = ask_layer(l, &body)?;
+    let facts: Option<Vec<Json>> =
+        serde_json::from_str(&text).map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+    let Some(f) = facts else {
+        return Ok(None);
+    };
+    let num = |i: usize| f.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+    let text_at = |i: usize| {
+        f.get(i)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(Some(bae_aex_host::ipc::SourceItem {
+        id: num(0) as u32,
+        kind: text_at(1),
+        name: text_at(2),
+        size: [num(3) as u32, num(4) as u32],
+        duration: num(5),
+        frame_rate: ratio(num(6)),
+        pixel_aspect: num(7),
+        has_video: f.get(8).and_then(Json::as_bool).unwrap_or(false),
+        has_audio: f.get(9).and_then(Json::as_bool).unwrap_or(false),
+    }))
+}
