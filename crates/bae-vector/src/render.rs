@@ -730,7 +730,16 @@ impl<T> SourceCache<T> {
 /// same: layers that only move, turn or fade are rasterized once, not every
 /// frame (the image is only ever read).
 #[derive(Debug, Default)]
-pub struct RenderMemo(Mutex<Weak<MemoEntry>>);
+pub struct RenderMemo {
+    entry: Mutex<Weak<MemoEntry>>,
+    /// A raster handed out to this frame's sources without being kept: a
+    /// part of the frame's vector atlas ([`crate::batch::VectorBatch`]), and
+    /// how many more sources take it.
+    once: Mutex<Option<(IRect, u64, GpuImage, u32)>>,
+    /// Whether it was drawn before: a layer drawn again at the same
+    /// transform is likely to stay there, so that raster is kept.
+    drawn: std::sync::atomic::AtomicBool,
+}
 
 // Hundreds of content versions can survive a source-cache sweep. Keep the
 // rasters separately so an animated shape or text layer cannot pin a full
@@ -764,7 +773,7 @@ impl Rasters {
 
 impl Drop for RenderMemo {
     fn drop(&mut self) {
-        RASTERS.lock().forget(self.0.get_mut());
+        RASTERS.lock().forget(self.entry.get_mut());
     }
 }
 
@@ -794,11 +803,48 @@ impl RenderMemo {
         Ok(image)
     }
 
-    /// The remembered image for `roi` at `scale` on `gpu`.
+    /// The remembered image for `roi` at `scale` on `gpu` (or the one handed
+    /// out once, which it gives up).
     pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+        let mut once = self.once.lock();
+        if let Some((r, s, image, uses)) = once.as_mut()
+            && *r == roi
+            && *s == scale.to_bits()
+        {
+            if *uses > 1 {
+                *uses -= 1;
+                return Some(image.clone());
+            }
+            return once.take().map(|(_, _, image, _)| image);
+        }
+        drop(once);
+        self.kept(gpu, roi, scale)
+    }
+
+    /// Whether [`RenderMemo::get`] has an image for `roi` at `scale`.
+    pub fn has(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> bool {
+        self.once
+            .lock()
+            .as_ref()
+            .is_some_and(|(r, s, _, _)| *r == roi && *s == scale.to_bits())
+            || self.kept(gpu, roi, scale).is_some()
+    }
+
+    /// Hands `image` out for `roi` at `scale` to the next `uses`
+    /// [`RenderMemo::get`]s, without keeping it.
+    pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
+        *self.once.lock() = Some((roi, scale.to_bits(), image, uses.max(1)));
+    }
+
+    /// Marks it drawn; whether it was drawn before.
+    pub fn drawn_again(&self) -> bool {
+        self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
-        let e = self.0.lock().upgrade()?;
+        let e = self.entry.lock().upgrade()?;
         (e.gpu.ptr_eq(&gpu)
             && e.roi == roi
             && e.scale == scale.to_bits()
@@ -814,7 +860,7 @@ impl RenderMemo {
         const RASTER_LIMIT: u64 = 128 << 20;
         if bytes <= RASTER_LIMIT {
             let mut rasters = RASTERS.lock();
-            let mut remembered = self.0.lock();
+            let mut remembered = self.entry.lock();
             rasters.forget(&remembered);
             while rasters.bytes + bytes > RASTER_LIMIT {
                 rasters.remove(0);
