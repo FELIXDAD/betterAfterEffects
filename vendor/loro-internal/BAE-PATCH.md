@@ -10,7 +10,6 @@
    - 变更块：`ChangeStore::flush_some`（`src/oplog/change_store.rs`，`flush_and_compact` 里循环的那一段，从 cursor 记的块往后），由 `OpLog::flush_change_blocks`（`src/oplog.rs`）调用；
    - 容器：`InnerStore::flush_some`（`src/state/container_store/inner_store.rs`，`flush` 的那一段，从 cursor 记的槽位往后；已删除的根容器留给 `flush`），由 `ContainerStore::flush_some` 调用。
 2. 事务里有未提交的操作时返回 `Busy`，什么也不做：导出会先把它提交掉，把界面上的一次编辑拆成两个变更（前一半没有提交信息）。分离（detached）或浅（shallow）文档直接返回 `Done`：导出对它们走别的路。
-3. `LoroDoc::export_updates_in_range_if_idle(spans)`（`src/loro.rs`）：和 `export(ExportMode::updates_in_range(spans))` 导出同样的字节，但不提交未提交的事务，事务里有操作时返回 `None`。回放的后台副本（`crates/bae-ui-motion/src/preview_snapshot.rs` 的 `copy_up_to`）用它一段一段（每段 8192 个操作）从活文档复制，不再在活文档上做整份状态导出：读入 1040 层的 .aep 后，界面上第一次编辑从等 460–590 ms 变成 26–56 ms 就完成，回放恢复工程的时间不变（约 0.85–1 s，都在后台）。
 
 已经编好的容器或块之后又被改动时，Loro 本来就会把它标回未编码（`get_state_mut`、块的追加），导出时再编一次，和两次导出之间的情况一样；版本向量和 frontiers 两个键仍只在导出时写。所以最后导出的字节和不分步时完全相同。
 
@@ -20,7 +19,7 @@
 
 分步以后（`Sublayer::encode_ahead`：每步 1 个变更块或 256 个容器，步间停 50 µs，让等锁的线程先拿到），每步拿锁 0.2–0.9 ms；读入后 250 ms 内每 2 ms 改一次属性，最慢的一次 0.33–0.62 ms。后台约 75 ms 做完，之后第一次保存约 30 ms（只剩两个 kv 存储建表），不预先编码时约 105 ms。
 
-这两个接口不改变任何行为，也可以提给上游 loro（loro-dev/loro 的 `crates/loro-internal`）。
+这个接口不改变任何行为，也可以提给上游 loro（loro-dev/loro 的 `crates/loro-internal`）。
 
 ## 怎么确认字节不变
 

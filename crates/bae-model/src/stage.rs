@@ -686,6 +686,24 @@ impl Stage {
         }))
     }
 
+    /// Moves a stage built from mirrors ([`crate::Sublayer::from_mirror`],
+    /// a background reader's) to `mirror`, a later or earlier mirror of the
+    /// same sublayer, and publishes what changed.
+    pub fn set_mirror(&mut self, mirror: crate::SublayerMirror) -> Result<StageEvent> {
+        let sublayer = mirror.id().clone();
+        let layer = self
+            .sublayers
+            .get_mut(&sublayer)
+            .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
+        let changes = layer.set_mirror(mirror);
+        Ok(self.publish(StageEvent {
+            origin: EventOrigin::Remote,
+            author: None,
+            sublayers: vec![sublayer],
+            changes,
+        }))
+    }
+
     pub fn import_updates(&mut self, sublayer: &SublayerId, bytes: &[u8]) -> Result<StageEvent> {
         let layer = self
             .sublayers

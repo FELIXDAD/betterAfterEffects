@@ -1,7 +1,7 @@
 //! `bae --expr-corpus <folder>`: which expressions of the AE projects under
 //! a folder BAE compiles to Rust, and what keeps the others in JavaScript,
-//! counted by construct and sorted. Prints no expression text, project name
-//! or path (the projects are clients').
+//! counted by construct and by the compiler's first refusal, sorted. Prints
+//! no expression text, project name or path (the projects are clients').
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -25,12 +25,16 @@ pub(crate) fn run(root: &Path) -> std::process::ExitCode {
     let total: usize = sources.values().sum();
     let mut compiled = (0, 0);
     let mut blockers: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut refusals: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for (src, n) in &sources {
-        if bae_anim::expression_compiles(src) {
+        let Some(refusal) = bae_anim::expression_refusal(src) else {
             compiled.0 += 1;
             compiled.1 += n;
             continue;
-        }
+        };
+        let e = refusals.entry(refusal).or_default();
+        e.0 += 1;
+        e.1 += n;
         for b in constructs(src) {
             let e = blockers.entry(b).or_default();
             e.0 += 1;
@@ -45,12 +49,18 @@ pub(crate) fn run(root: &Path) -> std::process::ExitCode {
         compiled.0
     );
     println!("left to JavaScript, by construct (an expression counts once per construct it has):");
-    let mut rows: Vec<_> = blockers.into_iter().collect();
+    table(blockers);
+    println!("left to JavaScript, by the compiler's first refusal:");
+    table(refusals);
+    std::process::ExitCode::SUCCESS
+}
+
+fn table(counts: BTreeMap<String, (usize, usize)>) {
+    let mut rows: Vec<_> = counts.into_iter().collect();
     rows.sort_by_key(|(_, (_, occurrences))| std::cmp::Reverse(*occurrences));
     for (name, (distinct, occurrences)) in rows {
         println!("  {occurrences:6} occurrences {distinct:5} distinct  {name}");
     }
-    std::process::ExitCode::SUCCESS
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -237,5 +247,20 @@ mod tests {
             "Math.atan2(y, x) + Math.sqrt(2) + Math.myOwn(1) + myMath.cos(1) + Math.atan2(1, 2)",
         );
         assert_eq!(found, ["Math.atan2", "Math.sqrt", "Math.(other)"]);
+    }
+
+    #[test]
+    fn refusals_name_the_stage_and_token_kind_only() {
+        let refusal = bae_anim::expression_refusal;
+        assert_eq!(refusal("value + 1"), None);
+        assert_eq!(
+            refusal("with (thisComp) myName").as_deref(),
+            Some("parser at 'with'")
+        );
+        assert_eq!(refusal("`${secret}`").as_deref(), Some("lexer"));
+        assert_eq!(
+            refusal("var time = 1; time").as_deref(),
+            Some("a variable named like an AE name")
+        );
     }
 }
