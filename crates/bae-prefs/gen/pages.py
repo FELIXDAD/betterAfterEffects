@@ -168,7 +168,7 @@ def opts(options):
 # owns (Cmd+H, Cmd+Q, ...) stay the system's unless the user turns it off.
 DEFAULTS = {"composition.use_system_shortcut_keys": True}
 # Settings BAE shows but does not do yet: the dialog draws them greyed.
-UNSUPPORTED = {"project.dynamic_link_highest_number", "export.preview_output_during_render_queue"}
+UNSUPPORTED = {"project.dynamic_link_highest_number"}
 UNSUPPORTED_GROUPS = {"Mercury Transmit"}
 # Labels naming AE's apps, in BAE's words (with their Chinese).
 LABELS = {"RAM Available for [AE/Pr/AME/Au]:": ("RAM Available for BAE:", "BAE 可用的 RAM:")}

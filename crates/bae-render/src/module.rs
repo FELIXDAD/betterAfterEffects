@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! bae render <PROJECT> --comp <PATH|NAME> [--frame N | --time S | --frames A-B|all]
-//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|mov-animation|prores|prores4444]
+//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|mov-h264|mov-hevc|mov-animation|prores|prores4444]
 //!            [--compression LEVEL] [--bits 8|16|32] [--threads N]
 //!            [--resolution full|half|third|quarter|N] [--depth 8|16|32]
 //!            [--alpha straight|premultiplied|background] [--roi X,Y,W,H] [--json]
@@ -203,7 +203,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("FORMAT")
             .value_parser(ExportFormat::NAMES)
             .help(
-                "png | tiff | exr image sequences, wav, h264 | hevc | mov-animation movies, or prores (422 HQ) | \
+                "png | tiff | exr image sequences, wav, h264 | hevc | mov-h264 | mov-hevc | mov-animation movies, or prores (422 HQ) | \
                  prores4444 on macOS. Default: from the -o extension, else png",
             ),
     )
@@ -443,12 +443,12 @@ fn run(
             format.name()
         );
     }
-    // Animation uses BAE's own QuickTime writer. Only the other MOV codecs
-    // require AVFoundation.
-    if format.is_quicktime()
-        && format != ExportFormat::QuickTimeAnimation
-        && !cfg!(target_os = "macos")
-    {
+    let needs_avfoundation = match format {
+        ExportFormat::QuickTimeAnimation => false,
+        ExportFormat::QuickTimeH264 | ExportFormat::QuickTimeHevc => !cfg!(windows),
+        _ => format.is_quicktime(),
+    };
+    if needs_avfoundation && !cfg!(target_os = "macos") {
         anyhow::bail!("{} export needs macOS", format.name());
     }
     let out_pattern = m.get_one::<PathBuf>("out").cloned().unwrap_or_else(|| {
@@ -495,6 +495,7 @@ fn run(
         RendererConfig {
             // Every frame is new: no point caching for a batch render.
             frame_cache_bytes: 0,
+            batch: true,
             ..RendererConfig::default()
         },
     );

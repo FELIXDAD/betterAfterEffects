@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use bae_aex_host::ipc::{
-    Animation, Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, Rect, Runner,
+    Depth, Frame, FrameContext, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, Rect, Runner,
 };
 use bae_aex_host::params::{ParamKind, ParamValue};
 use bae_aex_runner::host::{Module, When, World};
@@ -124,7 +124,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
                 &mut [],
                 &mut [],
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
                 &mut world(&mut out),
             )
             .unwrap();
@@ -166,7 +166,7 @@ fn simplest_renders_in_the_runner_process() {
                 &input(depth),
                 &[],
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
             )
             .unwrap();
         assert_eq!(first(depth, out), (opaque / 4, red), "{depth:?}");
@@ -204,7 +204,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
                     &mut [],
                     &mut [],
                     &[],
-                    &Animation::default(),
+                    &FrameContext::default(),
                     &mut world(&mut out),
                 )
                 .unwrap_or_else(|e| panic!("{depth:?} {noise}: {e}"));
@@ -270,7 +270,7 @@ fn every_sample_renders_with_its_defaults() {
                 None,
                 depth,
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
             ) {
                 Ok(pre) => pre.times,
                 Err(e) => {
@@ -301,7 +301,7 @@ fn every_sample_renders_with_its_defaults() {
                 &mut other_worlds,
                 &mut [],
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
                 &mut world(&mut out),
             ) {
                 failed.push(format!("{} {depth:?}: {e}", path.display()));
@@ -332,7 +332,7 @@ fn resizer_output_reaches_past_its_input() {
             None,
             Depth::Eight,
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
         )
         .unwrap()
         .bounds;
@@ -357,7 +357,7 @@ fn resizer_output_reaches_past_its_input() {
             &mut [],
             &mut [],
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
             &mut World {
                 width: bounds.width(),
                 height: bounds.height(),
@@ -417,7 +417,7 @@ fn arbitrary_data_reaches_the_plugin() {
                 &mut [],
                 &mut [],
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
                 &mut world(&mut out),
             )
             .unwrap();
@@ -455,7 +455,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             None,
             Depth::Eight,
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
         )
         .unwrap();
     assert_eq!(pre.times, [LayerTime { time: 9, scale: 30 }]);
@@ -480,7 +480,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             &mut [(0, pre.times[0], world(&mut before))],
             &mut [],
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
             &mut world(&mut out),
         )
         .unwrap();
@@ -493,7 +493,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
         &mut [],
         &mut [],
         &[],
-        &Animation::default(),
+        &FrameContext::default(),
         &mut world(&mut out),
     );
     assert!(
@@ -549,7 +549,7 @@ fn layer_parameters_check_out_the_layer_they_are_set_to() {
                 &mut others,
                 &mut [],
                 &[],
-                &Animation::default(),
+                &FrameContext::default(),
                 &mut world(&mut out),
             )
             .unwrap();
@@ -585,7 +585,7 @@ fn smartfx_effects_say_what_input_an_output_needs() {
             None,
             Depth::Eight,
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
         )
         .unwrap();
     assert_eq!(whole.input, Some(input));
@@ -598,7 +598,7 @@ fn smartfx_effects_say_what_input_an_output_needs() {
             Some(asked),
             Depth::Eight,
             &[],
-            &Animation::default(),
+            &FrameContext::default(),
         )
         .unwrap();
     assert_eq!(part.input, Some(asked));

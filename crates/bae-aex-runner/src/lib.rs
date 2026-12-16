@@ -39,6 +39,7 @@ mod aegp;
 mod gpu;
 pub mod host;
 mod param_utils;
+mod paths;
 #[rustfmt::skip]
 mod suite_table;
 

@@ -91,6 +91,11 @@ pub struct Sublayer {
     tree: LoroTree,
     by_path: FxHashMap<PrimPath, TreeID>,
     nodes: FxHashMap<TreeID, Node>,
+    /// Each node's children in Loro's order (no entry: none), so reading the
+    /// prim hierarchy never takes the document's lock: a background export
+    /// holds it for as long as it runs, and the UI thread reads children
+    /// every frame.
+    kids: FxHashMap<TreeParentId, Vec<TreeID>>,
 }
 
 impl std::fmt::Debug for Sublayer {
@@ -116,6 +121,7 @@ impl Sublayer {
             tree,
             by_path: FxHashMap::default(),
             nodes: FxHashMap::default(),
+            kids: FxHashMap::default(),
         }
     }
 
@@ -132,6 +138,7 @@ impl Sublayer {
                 id,
                 by_path: FxHashMap::default(),
                 nodes: FxHashMap::default(),
+                kids: FxHashMap::default(),
             };
             layer.rebuild();
             Ok(layer)
@@ -165,6 +172,51 @@ impl Sublayer {
         Ok((layer, used))
     }
 
+    /// Encodes the document's new operations and containers for export on a
+    /// thread of its own, a few at a time: Loro keeps what it encoded, so the
+    /// next save has only its tables left to write. After a big import the
+    /// first export otherwise encodes everything (about 110 ms for 1040 layers,
+    /// which an edit made meanwhile would wait for). Each step holds the
+    /// document for well under a millisecond and none runs while an edit is
+    /// open (the vendored Loro's `flush_for_export_step`).
+    pub fn encode_ahead(&self) {
+        use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
+        use std::time::Duration;
+        /// Per step (each about 0.2-0.4 ms): change blocks (an .aep import
+        /// writes ~120 of thousands of operations each), or else containers.
+        const BLOCKS: usize = 1;
+        const CONTAINERS: usize = 256;
+        /// Steps in a row it waits 1 ms for an open edit (5 s) before leaving
+        /// the rest to the save.
+        const PATIENCE: u32 = 5000;
+        let doc = self.doc.clone();
+        // Without a thread the next save simply encodes it.
+        let _ = std::thread::Builder::new()
+            .name("bae-model-encode".into())
+            .spawn(move || {
+                let mut cursor = ExportFlushCursor::default();
+                let mut busy = 0;
+                loop {
+                    match doc
+                        .inner()
+                        .flush_for_export_step(&mut cursor, BLOCKS, CONTAINERS)
+                    {
+                        ExportFlushStep::More => {
+                            busy = 0;
+                            // Not just a yield: a thread waiting for the document
+                            // gets it before the next step takes it again.
+                            std::thread::sleep(Duration::from_micros(50));
+                        }
+                        ExportFlushStep::Busy if busy < PATIENCE => {
+                            busy += 1;
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        _ => break,
+                    }
+                }
+            });
+    }
+
     /// The mirror (every spec with its tree node) and the version it shows,
     /// for [`Sublayer::from_snapshot_with_mirror`].
     pub fn export_mirror(&self) -> Vec<u8> {
@@ -190,7 +242,11 @@ impl Sublayer {
         let Ok(file) = serde_json::from_slice::<MirrorFile>(bytes) else {
             return false;
         };
-        if file.format != MIRROR_FORMAT || file.version != self.doc.oplog_vv().encode() {
+        // Compared as version vectors: their encoding lists peers in hash map
+        // order, which differs between a document and its reloaded copy once
+        // it has edits from more than one peer.
+        let version = VersionVector::decode(&file.version);
+        if file.format != MIRROR_FORMAT || version.ok() != Some(self.doc.oplog_vv()) {
             return false;
         }
         self.by_path.clear();
@@ -209,6 +265,7 @@ impl Sublayer {
                 },
             );
         }
+        self.read_order();
         true
     }
 
@@ -256,8 +313,8 @@ impl Sublayer {
             return Vec::new();
         };
         self.child_ids(parent)
-            .into_iter()
-            .filter_map(|id| self.nodes.get(&id).map(|n| n.path.clone()))
+            .iter()
+            .filter_map(|id| self.nodes.get(id).map(|n| n.path.clone()))
             .collect()
     }
 
@@ -277,8 +334,8 @@ impl Sublayer {
     /// All top-level spec trees, in order.
     pub fn to_trees(&self) -> Vec<PrimTree> {
         self.child_ids(TreeParentId::Root)
-            .into_iter()
-            .map(|id| self.tree_of(id))
+            .iter()
+            .map(|id| self.tree_of(*id))
             .collect()
     }
 
@@ -437,7 +494,11 @@ impl Sublayer {
                 let index = self.child_index(path);
                 let ids = self.subtree_ids(id);
                 self.tree.delete(id)?;
+                if let Some(parent) = path.parent().and_then(|p| self.parent_id(&p)) {
+                    self.forget_child(parent, id);
+                }
                 for id in ids {
+                    self.kids.remove(&TreeParentId::Node(id));
                     if let Some(node) = self.nodes.remove(&id) {
                         self.by_path.remove(&node.path);
                     }
@@ -651,6 +712,10 @@ impl Sublayer {
                 }
                 None => self.tree.mov(id, new_parent)?,
             }
+            // Where a move puts the node is Loro's to say (fractional indexes).
+            let old_parent_id = self.parent_id(&old_parent).expect("has parent");
+            self.read_children(old_parent_id);
+            self.read_children(new_parent);
         }
         if from.name() != to.name() {
             self.tree.get_meta(id)?.insert(K_NAME, to.name())?;
@@ -707,13 +772,14 @@ impl Sublayer {
         }
         validate_tree(children)?;
 
+        let siblings = self.child_ids(parent).len();
+        let at = index.map_or(siblings, |i| i.min(siblings));
         let id = match index {
-            Some(i) => {
-                let len = self.child_ids(parent).len();
-                self.tree.create_at(parent, i.min(len))?
-            }
+            Some(_) => self.tree.create_at(parent, at)?,
             None => self.tree.create(parent)?,
         };
+        // A new node goes exactly there (`create` appends).
+        self.kids.entry(parent).or_default().insert(at, id);
         let meta = self.tree.get_meta(id)?;
         write_spec(&meta, path.name(), spec)?;
         self.by_path.insert(path.clone(), id);
@@ -754,15 +820,51 @@ impl Sublayer {
         }
     }
 
-    fn child_ids(&self, parent: TreeParentId) -> Vec<TreeID> {
-        self.tree.children(parent).unwrap_or_default()
+    /// Children of `parent` in order, from the mirror.
+    fn child_ids(&self, parent: TreeParentId) -> &[TreeID] {
+        self.kids.get(&parent).map_or(&[], Vec::as_slice)
+    }
+
+    /// Takes `parent`'s children from Loro again.
+    fn read_children(&mut self, parent: TreeParentId) {
+        match self.tree.children(parent) {
+            Some(ids) if !ids.is_empty() => {
+                self.kids.insert(parent, ids);
+            }
+            _ => {
+                self.kids.remove(&parent);
+            }
+        }
+    }
+
+    fn forget_child(&mut self, parent: TreeParentId, id: TreeID) {
+        if let Some(ids) = self.kids.get_mut(&parent) {
+            ids.retain(|c| *c != id);
+            if ids.is_empty() {
+                self.kids.remove(&parent);
+            }
+        }
+    }
+
+    /// Every node's children from Loro (the mirror's specs came from elsewhere).
+    fn read_order(&mut self) {
+        self.kids.clear();
+        let mut stack = vec![TreeParentId::Root];
+        while let Some(parent) = stack.pop() {
+            self.read_children(parent);
+            stack.extend(
+                self.child_ids(parent)
+                    .iter()
+                    .map(|id| TreeParentId::Node(*id)),
+            );
+        }
     }
 
     fn subtree_ids(&self, id: TreeID) -> Vec<TreeID> {
         let mut out = vec![id];
         let mut i = 0;
         while i < out.len() {
-            out.extend(self.child_ids(TreeParentId::Node(out[i])));
+            out.extend_from_slice(self.child_ids(TreeParentId::Node(out[i])));
             i += 1;
         }
         out
@@ -775,9 +877,9 @@ impl Sublayer {
             spec: node.spec.clone(),
             children: self
                 .child_ids(TreeParentId::Node(id))
-                .into_iter()
+                .iter()
                 .filter(|c| self.nodes.contains_key(c))
-                .map(|c| self.tree_of(c))
+                .map(|c| self.tree_of(*c))
                 .collect(),
         }
     }
@@ -807,9 +909,11 @@ impl Sublayer {
         REBUILDS.with(|r| r.set(r.get() + 1));
         self.by_path.clear();
         self.nodes.clear();
+        self.kids.clear();
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
-            for id in self.child_ids(parent) {
+            self.read_children(parent);
+            for id in self.child_ids(parent).to_vec() {
                 let Ok(meta) = self.tree.get_meta(id) else {
                     continue;
                 };
@@ -1073,6 +1177,122 @@ mod tests {
     use super::*;
     use crate::{AuthorId, CommandRegistry, Stage, StageEvent};
     use serde_json::json;
+
+    impl Sublayer {
+        /// The mirror's child order is the Loro tree's, for every node.
+        fn assert_order_is_loros(&self) {
+            let parents = std::iter::once(TreeParentId::Root)
+                .chain(self.nodes.keys().map(|id| TreeParentId::Node(*id)));
+            for parent in parents {
+                let loro = self.tree.children(parent).unwrap_or_default();
+                assert_eq!(self.child_ids(parent), loro.as_slice(), "{parent:?}");
+            }
+            for parent in self.kids.keys() {
+                if let TreeParentId::Node(id) = parent {
+                    assert!(self.nodes.contains_key(id), "children of a removed node");
+                }
+            }
+        }
+
+        fn names(&self, path: &str) -> Vec<String> {
+            self.children(&PrimPath::new(path).unwrap())
+                .iter()
+                .map(|p| p.name().to_owned())
+                .collect()
+        }
+    }
+
+    /// Children come from the mirror in Loro's order after every kind of
+    /// structural edit, its undo, and imports (also concurrent ones).
+    #[test]
+    fn child_order_is_mirrored() {
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let create = |layer: &mut Sublayer, path: &str, index: Option<usize>| {
+            layer
+                .apply(&Op::CreatePrim {
+                    path: p(path),
+                    specifier: Specifier::Def,
+                    prim_type: Some(PrimType::LAYER),
+                    index,
+                })
+                .unwrap();
+            layer.assert_order_is_loros();
+        };
+        let mov = |layer: &mut Sublayer, from: &str, to: &str, index: Option<usize>| {
+            let applied = layer
+                .apply(&Op::MovePrim {
+                    from: p(from),
+                    to: p(to),
+                    index,
+                })
+                .unwrap();
+            layer.assert_order_is_loros();
+            applied.inverse
+        };
+        let mut layer = Sublayer::new(SublayerId::root());
+        for (path, index) in [
+            ("/c", None),
+            ("/d", None),
+            ("/c/a", None),
+            ("/c/b", None),
+            ("/c/c", None),
+            ("/c/x", Some(1)),
+            ("/c/y", Some(0)),
+            ("/c/z", Some(99)),
+            ("/c/a/inner", None),
+        ] {
+            create(&mut layer, path, index);
+        }
+        assert_eq!(layer.names("/c"), ["y", "a", "x", "b", "c", "z"]);
+        let undo = mov(&mut layer, "/c/a", "/c/a", Some(3));
+        assert_eq!(layer.names("/c"), ["y", "x", "b", "a", "c", "z"]);
+        mov(&mut layer, "/c/c", "/c/c", Some(0));
+        mov(&mut layer, "/c/b", "/d/b", None);
+        mov(&mut layer, "/c/x", "/d/x", Some(0));
+        mov(&mut layer, "/c/y", "/c/w", None);
+        assert_eq!(layer.names("/c"), ["c", "w", "a", "z"]);
+        assert_eq!(layer.names("/d"), ["x", "b"]);
+        layer.apply(&undo).unwrap();
+        layer.assert_order_is_loros();
+        let deleted = layer.apply(&Op::DeletePrim { path: p("/c/a") }).unwrap();
+        layer.assert_order_is_loros();
+        assert!(layer.names("/c/a").is_empty());
+        layer.apply(&deleted.inverse).unwrap();
+        layer.assert_order_is_loros();
+        assert_eq!(layer.names("/c/a"), ["inner"]);
+        layer.commit("edits");
+
+        // Another peer gets all of it, then both add children to /c at once.
+        let mut other = Sublayer::new(SublayerId::root());
+        other
+            .import(&layer.export_updates(&VersionVector::default()).unwrap())
+            .unwrap();
+        other.assert_order_is_loros();
+        assert_eq!(other.names("/c"), layer.names("/c"));
+        let (mine, theirs) = (layer.version(), other.version());
+        create(&mut layer, "/c/mine", Some(1));
+        create(&mut other, "/c/theirs", Some(1));
+        layer.commit("mine");
+        other.commit("theirs");
+        layer
+            .import(&other.export_updates(&theirs).unwrap())
+            .unwrap();
+        other.import(&layer.export_updates(&mine).unwrap()).unwrap();
+        layer.assert_order_is_loros();
+        other.assert_order_is_loros();
+        assert_eq!(layer.names("/c"), other.names("/c"));
+
+        // A mirror loaded from the cache takes the order from Loro.
+        let (cached, used) = Sublayer::from_snapshot_with_mirror(
+            SublayerId::root(),
+            &layer.export_snapshot().unwrap(),
+            Some(&layer.export_mirror()),
+        )
+        .unwrap();
+        assert!(used);
+        cached.assert_order_is_loros();
+        assert_eq!(cached.names("/c"), layer.names("/c"));
+    }
 
     /// A mirror exported at the snapshot's version replaces reading Loro and
     /// gives the same sublayer; one from another version is ignored.
