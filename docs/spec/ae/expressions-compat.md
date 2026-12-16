@@ -25,7 +25,16 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - 读法是 `sourceText.valueAtTime(t)`；`!` 开头的用例不加包装，记录源文本显示的文字和 AE 的表达式错误。
   - 让 AE 崩溃的用例记在 `ae_crash.txt`，以后不再求值。
 - BAE 一侧：`cargo test -p bae-anim --test expr_compat` 逐项比较。加 `BAE_UPDATE_DOCS=1` 会重写本文的表格。
-- 编译路径：常见写法（`var`、`if`/`switch`、图层和效果引用、`wiggle`、`linear`、`random`、字符串和 `toFixed`、`text.sourceText`、表达式选择器的 `textIndex` 等）在 Rust 里编译执行，其余交给 QuickJS。`compiled_expressions_match_javascript` 把每个能编译的用例分别放到数值、向量和源文本属性上，用编译路径和 QuickJS 各算一次，结果和报错必须完全一样。编译路径只接受两种 AE 表达式引擎都支持的 ES3 写法，旧版 ExtendScript 工程的结果因此不受影响。
+- 编译路径：常见写法在 Rust 里编译执行，其余交给 QuickJS。
+  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`）、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
+  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）。
+  - 函数的写法：
+    - 闭包捕获外层变量（按引用）。循环头里的 `let` 每一轮是新的绑定，块里的 `let` 每次进入块是新的绑定，和 JavaScript 一样。
+    - 箭头函数没有自己的 `arguments`，读外层函数的。
+    - 函数体里的表达式语句不影响整条表达式的结果值。
+    - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
+  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript` 和 `functions_and_closures_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
+  - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
 
 ## 比较规则
 
