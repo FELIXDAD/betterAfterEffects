@@ -94,7 +94,7 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     }
 
     fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
-        u32::try_from(self.stage.ae_id(layer)?).ok()
+        u32::try_from(self.stage.persistent_id(layer)).ok()
     }
 
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
@@ -842,6 +842,7 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
     };
     Some(crate::effect::CompFacts {
         path: path.clone(),
+        ae_id: u32::try_from(stage.persistent_id(path)).unwrap_or(0),
         name: string(&view, "name", t).unwrap_or_default(),
         size: [count("width", 1920), count("height", 1080)],
         pixel_aspect: float(&view, "pixel_aspect", t).unwrap_or(1.0),

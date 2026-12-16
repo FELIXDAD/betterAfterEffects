@@ -141,6 +141,10 @@ pub enum LayerKind {
     Shape,
     /// A 3D model.
     Model,
+    /// A camera.
+    Camera,
+    /// A light.
+    Light,
 }
 
 /// [`LayerInfo::to_world`] of a layer placed as its comp.

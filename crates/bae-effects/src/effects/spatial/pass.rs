@@ -30,6 +30,8 @@ const ENTRIES: &[&str] = &[
     "motion_tile",
     "radial_shadow_project",
     "radial_shadow_over",
+    "wipe_matte",
+    "wipe_apply",
 ];
 
 fn pipeline(

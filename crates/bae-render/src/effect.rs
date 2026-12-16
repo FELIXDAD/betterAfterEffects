@@ -279,6 +279,8 @@ impl ParameterKeys {
 pub struct CompFacts {
     /// The comp prim.
     pub path: PrimPath,
+    /// Its AE item id (`Item.id`, AEGP's).
+    pub ae_id: u32,
     pub name: String,
     pub size: [u32; 2],
     pub pixel_aspect: f64,
