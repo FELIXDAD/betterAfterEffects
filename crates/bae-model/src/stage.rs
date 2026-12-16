@@ -94,7 +94,7 @@ pub struct Stage {
     /// after structural changes; used to report changes at referencing paths.
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
     /// The layers' AE ids as resolved at a revision ([`Stage::ae_ids`]).
-    ae_ids: std::sync::Mutex<Option<(u64, std::sync::Arc<FxHashMap<PrimPath, i64>>)>>,
+    ae_ids: std::sync::Mutex<Option<(u64, AeIds)>>,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -442,6 +442,7 @@ impl Stage {
             undo_group: None,
             undo_label: None,
             memo: FxHashMap::default(),
+            restored: Vec::new(),
         };
         let done = f(&mut tx).and_then(|r| tx.number_new_layers().map(|()| r).map_err(E::from));
         match done {
@@ -710,7 +711,12 @@ pub struct Transaction<'s> {
     undo_label: Option<String>,
     /// [`Transaction::memo`].
     memo: FxHashMap<TypeId, Box<dyn Any>>,
+    /// Prims made inside [`Transaction::restoring`].
+    restored: Vec<PrimPath>,
 }
+
+/// The layers' AE ids by path ([`Stage::ae_ids`]).
+pub type AeIds = std::sync::Arc<FxHashMap<PrimPath, i64>>;
 
 /// The attribute holding a layer's AE id (`Layer.id`, `AEGP_GetLayerID`).
 /// Only what BAE shows outside (scripts, plug-ins, .aep files) uses it;
@@ -729,7 +735,7 @@ impl Stage {
     /// (node counter, then peer) keeps it, and the others take the ids
     /// after the largest, in that order: the same on every machine, with
     /// no edit.
-    pub fn ae_ids(&self) -> std::sync::Arc<FxHashMap<PrimPath, i64>> {
+    pub fn ae_ids(&self) -> AeIds {
         let mut cache = self.ae_ids.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((revision, ids)) = cache.as_ref()
             && *revision == self.revision
@@ -758,7 +764,7 @@ impl Stage {
                 Some((id, (node.counter, node.peer), path))
             })
             .collect();
-        stored.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        stored.sort_by_key(|s| (s.0, s.1));
         let mut next = stored.last().map_or(0, |s| s.0);
         let mut ids = FxHashMap::default();
         let mut taken: Option<i64> = None;
@@ -771,7 +777,7 @@ impl Stage {
                 ids.insert(path, id);
             }
         }
-        again.sort_by(|a, b| a.0.cmp(&b.0));
+        again.sort_by_key(|a| a.0);
         for (_, path) in again {
             next += 1;
             ids.insert(path, next);
@@ -786,11 +792,12 @@ impl Transaction<'_> {
     /// one, counted over the project's layers as AE counts them. An id
     /// stays with its layer.
     fn number_new_layers(&mut self) -> Result<()> {
+        let restored = |p: &PrimPath| self.restored.iter().any(|r| r == p || r.is_ancestor_of(p));
         let created: Vec<PrimPath> = self
             .changes
             .iter()
             .filter_map(|c| match c {
-                Change::PrimCreated { path } => Some(path.clone()),
+                Change::PrimCreated { path } if !restored(path) => Some(path.clone()),
                 _ => None,
             })
             .collect();
@@ -942,6 +949,21 @@ impl Transaction<'_> {
         let before = std::mem::replace(&mut self.allow_locked, true);
         let r = f(self);
         self.allow_locked = before;
+        r
+    }
+
+    /// Run `f` to bring back content as it was at an earlier version: the
+    /// layers it makes keep the AE ids they had then, even one another layer
+    /// has taken since ([`Stage::ae_ids`] tells them apart), so the result is
+    /// that version again.
+    pub fn restoring<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let from = self.changes.len();
+        let r = f(self);
+        let made = self.changes[from..].iter().filter_map(|c| match c {
+            Change::PrimCreated { path } => Some(path.clone()),
+            _ => None,
+        });
+        self.restored.extend(made);
         r
     }
 
