@@ -496,6 +496,11 @@ pub(crate) struct Call {
     unsupported: Option<String>,
 }
 
+/// Tests that need the process's running call (a frame, or none for idle
+/// time) take it one at a time.
+#[cfg(test)]
+pub(crate) static ONE_CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 impl Call {
     /// A frame being rendered of `input` (an empty output), with `comp` and
@@ -508,9 +513,7 @@ impl Call {
         rendering: bool,
         f: impl FnOnce(&mut Call) -> T,
     ) -> T {
-        // The running call is the process's: one test frame at a time.
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let mut call = Call {
             frame: Some(FrameCall {
                 when,
@@ -659,6 +662,8 @@ pub(crate) struct CompSlot {
     pub(crate) effects: Vec<String>,
     /// Its layer streams now.
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
+    /// What BAE said it is besides its pixels.
+    pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -694,6 +699,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
         },
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
+        facts: layer.facts.clone(),
     }
 }
 

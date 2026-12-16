@@ -69,6 +69,9 @@ pub(super) struct Output {
     /// Parameter id (1 Curves, 2 Channel) and its edit.
     pub edits: Vec<(u32, Edit)>,
     pub file: Option<FileAction>,
+    /// Auto was pressed: the panel applies it once the effect's input
+    /// histogram arrives ([`bae_effects::CurveSettings::auto`]).
+    pub auto: bool,
 }
 
 /// View state kept per control: graph size, the selected point and how many
@@ -328,8 +331,10 @@ pub(super) fn area(ui: &mut Ui, id: Id, value: Option<&Value>, channel: usize) -
     if pill(ui, cell(0, 0), "Open...", true) {
         out.file = Some(FileAction::Open);
     }
-    // Auto reads the effect's input histogram (not in BAE yet).
-    pill(ui, cell(1, 0), "Auto", false);
+    if pill(ui, cell(1, 0), "Auto", true) {
+        out.auto = true;
+        view.smoothed = 0;
+    }
     if pill(ui, cell(2, 0), "Smooth", true) {
         view.smoothed += 1;
         let next = settings.smooth(channel, view.smoothed);
