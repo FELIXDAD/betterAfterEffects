@@ -2,6 +2,23 @@ use super::*;
 use bae_motion::query;
 use serde_json::json;
 
+#[test]
+fn script_locale_follows_the_desktop_in_file_and_session_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ui = desktop_with(dir.path(), false);
+    let locale = bae_ui::i18n::lang().locale();
+    let source = r#"[app.isoLanguage, $.locale, BridgeTalk.appLocale,
+        localize({zh_CN:"zh_CN", en_US:"en_US"}), localize({zh:"zh_CN", en:"en_US"})].join("|")"#;
+    for args in [
+        json!({"source": source}),
+        json!({"source": source, "session": "main"}),
+    ] {
+        let inv = Invocation::with_params(bae_script::RUN_SCRIPT, args);
+        let out = ui.state_mut().doc.run_with_output(&inv).1;
+        assert_eq!(out["result"], [locale; 5].join("|"), "{out}");
+    }
+}
+
 struct FolderPicker(PathBuf);
 impl bae_ui::files::FilePicker for FolderPicker {
     fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<PathBuf> {

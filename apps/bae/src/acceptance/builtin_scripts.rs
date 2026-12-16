@@ -460,8 +460,8 @@ fn docked_script_tabs_select_the_visible_page() {
             data.link = data;
             var copy = eval(data.toSource());
             if (copy.name !== "Panel" || copy.values[1] !== 2 || copy.link === data) throw Error("toSource");
-            $.locale = app.isoLanguage;
-            if ($.locale.split("_")[0] !== "en" || BridgeTalk.appLocale !== app.isoLanguage) {
+            if ($.locale !== app.isoLanguage || BridgeTalk.appLocale !== app.isoLanguage ||
+                localize({en:"en_US", zh:"zh_CN"}) !== app.isoLanguage) {
                 throw Error("Inconsistent script locale");
             }
             var tabs = panel.add("tabbedpanel");

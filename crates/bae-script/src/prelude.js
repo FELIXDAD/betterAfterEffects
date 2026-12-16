@@ -1406,7 +1406,7 @@
     // Scripts check the After Effects version they run in: BAE answers as the
     // After Effects it matches (26.2.1); bae.version is BAE's own.
     get version() { return "26.2.1x2"; },
-    get isoLanguage() { return "en_US"; },
+    get isoLanguage() { return H("locale"); },
     get buildName() { return "BAE " + H("context").version; },
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
@@ -1500,7 +1500,7 @@
   g.Item = Item;
   g.BridgeTalk = {
     appName: "aftereffects",
-    appLocale: app.isoLanguage,
+    get appLocale() { return app.isoLanguage; },
     appVersion: app.version,
     appSpecifier: "aftereffects-" + parseInt(app.version, 10)
   };
@@ -1574,6 +1574,7 @@
   g.prompt = function (msg, def) { return def === undefined ? null : def; };
   var log = function () { H("log", { text: text(arguments) }); };
   g.console = { log: log, info: log, warn: log, error: log, debug: log };
+  var localeOverride;
   // The native engine has its own `$`, AE's.
   if (typeof $ === "undefined") g.$ = {
     writeln: log,
@@ -1581,7 +1582,8 @@
     sleep: function () {},
     global: g,
     get os() { return "BAE"; },
-    locale: app.isoLanguage,
+    get locale() { return localeOverride || app.isoLanguage; },
+    set locale(value) { localeOverride = value === app.isoLanguage ? "" : String(value); },
     // ExtendScript's version in After Effects 26.
     get version() { return "4.5.6"; },
     get fileName() { return H("context").file || ""; },

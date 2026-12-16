@@ -702,10 +702,25 @@ impl Desktop {
     }
 }
 
-fn script_id(native: u32) -> u32 {
+fn script_id(item: &crate::catalog::Item) -> u32 {
+    if item.action == "app.settings" {
+        const PAGES: &[(&str, u32)] = include!(concat!(env!("OUT_DIR"), "/settings_ids.rs"));
+        return PAGES
+            .iter()
+            .find(|(name, _)| *name == item.title)
+            .map_or(0, |(_, id)| *id);
+    }
+    let native = item.ae;
     const IDS: &[(u32, u32)] = include!(concat!(env!("OUT_DIR"), "/script_ids.rs"));
     IDS.binary_search_by_key(&native, |&(key, _)| key)
         .map_or(0, |index| IDS[index].1)
+}
+
+fn menu_command(id: u64) -> Option<crate::catalog::Item> {
+    // AE 26 executes both IDs for Scripting & Expressions. Menu lookup
+    // returns 3216, even when a script invokes the page via 3131.
+    let command = if id == 3131 { 3216 } else { id };
+    menu_item(&|item| u64::from(script_id(item)) == command)
 }
 
 pub(crate) fn menu_item(
@@ -718,7 +733,7 @@ pub(crate) fn menu_item(
         for node in nodes {
             match node {
                 crate::catalog::Node::Item(i)
-                    if script_id(i.ae) != 0 && i.platform.current() && check(i) =>
+                    if script_id(i) != 0 && i.platform.current() && check(i) =>
                 {
                     return Some(*i);
                 }
@@ -742,7 +757,26 @@ pub(crate) fn menu_item(
         })
 }
 
+#[test]
+fn script_commands_open_the_named_preference_page() {
+    for id in [3131, 3216] {
+        let item = menu_command(id).unwrap();
+        assert_eq!(item.action, "app.settings");
+        assert_eq!(item.params, r#"{"page":"scripting_expressions"}"#);
+        assert_eq!(script_id(&item), 3216);
+    }
+    assert_eq!(
+        menu_command(3203).unwrap().params,
+        r#"{"page":"composition"}"#
+    );
+    assert!(menu_command(0).is_none());
+}
+
 impl bae_script::ScriptApplication for Desktop {
+    fn locale(&self) -> &'static str {
+        bae_ui::i18n::lang().locale()
+    }
+
     fn render_samples(
         &self,
         stage: &Stage,
@@ -773,7 +807,7 @@ impl bae_script::ScriptApplication for Desktop {
             )),
             "menuItem" => {
                 let id = args["id"].as_u64().ok_or("expected a menu command id")?;
-                Ok(menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                Ok(menu_command(id)
                     .map_or(Value::Null, |i| json!({"action": i.action, "params": i.params})))
             }
             // A script session's Save, Render or menu command (no window to
@@ -781,7 +815,7 @@ impl bae_script::ScriptApplication for Desktop {
             "post" => match args["op"].as_str() {
                 Some("menu") => {
                     let id = args["args"]["id"].as_u64().ok_or("expected a menu command id")?;
-                    let item = menu_item(&|i| u64::from(script_id(i.ae)) == id)
+                    let item = menu_command(id)
                         .ok_or("unknown menu command")?;
                     let params = if item.params.is_empty() {
                         Value::Null
@@ -821,7 +855,7 @@ impl bae_script::ScriptApplication for Desktop {
                 let name = args["name"].as_str().ok_or("expected menu title")?;
                 Ok(json!(
                     menu_item(&|i| i.title == name || bae_ui::tr(i.title) == name)
-                        .map_or(0, |i| script_id(i.ae))
+                        .map_or(0, |i| script_id(&i))
                 ))
             }
             "queueRunning" => Ok(json!(self.0.queue.lock().is_running())),

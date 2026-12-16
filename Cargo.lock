@@ -686,6 +686,7 @@ dependencies = [
 name = "bae-cep"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "md5",
  "roxmltree",
  "serde",
