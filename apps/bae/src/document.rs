@@ -298,12 +298,11 @@ impl Document {
         }
     }
 
-    /// Whether the project or its versions changed since it was opened or
-    /// last saved; while it is shared, whether some local edits (to either)
-    /// are not in the folder yet.
+    /// Whether the project or its versions have unsaved changes.
+    /// While connected, this tracks local edits waiting to be pumped or
+    /// flagged as unsynced. The link may still be writing accepted edits.
     pub fn is_dirty(&self) -> bool {
         match &self.sharing {
-            // Unsynced: edits not pumped yet, or not confirmed by the remote.
             Some(Sharing {
                 connection: Some(c),
                 ..
@@ -1901,8 +1900,6 @@ mod tests {
     /// Work Offline, edit, Work Online: what merged meanwhile is
     /// summarized (Alice's offline rename kept, Bob's rename merged).
     #[test]
-    // Windows CI sometimes summarizes before Bob's ops arrive (#998).
-    #[cfg_attr(windows, ignore = "#998")]
     fn working_offline_then_online_summarizes_the_merge() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Shared.bae");
@@ -1916,7 +1913,8 @@ mod tests {
             .unwrap();
         let mut bob = Document::new(None);
         bob.open(&path).unwrap();
-        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake.clone())
+            .unwrap();
         let online = |d: &Document| d.sharing().unwrap().connection().unwrap().is_online();
         sync_until(&mut alice, &mut bob, |a, b| online(a) && online(b));
 
@@ -1929,7 +1927,15 @@ mod tests {
         rename(&mut alice, "/Comp1", "Alice offline");
         assert!(alice.is_dirty());
         rename(&mut bob, "/Comp2", "Bob's");
-        sync_until(&mut alice, &mut bob, |_, b| !b.is_dirty());
+
+        // Bob's link can accept the rename before its I/O thread publishes it.
+        // Wait for a peer to read it from the folder before Alice's first scan.
+        let mut carol = Document::new(None);
+        carol.open(&path).unwrap();
+        carol.share(ClientId::new("carol").unwrap(), wake).unwrap();
+        sync_until(&mut bob, &mut carol, |b, c| {
+            !b.is_dirty() && name_of(c, "/Comp2") == "Bob's"
+        });
         assert_eq!(name_of(&alice, "/Comp2"), "Comp2");
 
         alice.work_online();
@@ -1964,7 +1970,7 @@ mod tests {
         sync_until(&mut alice, &mut bob, |_, b| {
             name_of(b, "/Comp1") == "Alice offline"
         });
-        for doc in [&mut alice, &mut bob] {
+        for doc in [&mut alice, &mut bob, &mut carol] {
             doc.stop_sharing()
                 .unwrap()
                 .wait(std::time::Duration::from_secs(10));
@@ -2134,10 +2140,15 @@ mod tests {
         assert_eq!(alice.undo_state().0.as_deref(), Some("Merge “Client A”"));
 
         bob.switch_line(&Line::Main).unwrap();
-        sync_until(&mut alice, &mut bob, |_, b| has(b, "/FromBob"));
+        // The main line and its merge history sync as separate documents.
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/FromBob") && !b.versions().lock().history.merges().is_empty()
+        });
         assert_eq!(name_of(&bob, "/Comp1"), "Client cut");
         let history = bob.versions().lock().history.merges();
         assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source, line);
+        assert_eq!(history[0].target, Line::Main);
 
         // Undo takes it back (here and, by sync, at Bob's); Redo brings it.
         assert!(matches!(
