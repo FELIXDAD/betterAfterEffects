@@ -48,6 +48,15 @@ pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
 
 /// The top-level `moov` box: file offset, box size and body (at most 64 MB).
 fn locate_moov(file: &mut std::fs::File) -> Option<(u64, u64, Vec<u8>)> {
+    let (offset, size, header_len) = locate_box(file, b"moov")?;
+    let body_len = usize::try_from(size - header_len).ok()?.min(64 << 20);
+    let mut body = vec![0; body_len];
+    file.read_exact(&mut body).ok()?;
+    Some((offset, size, body))
+}
+
+/// Offset, size and header length. Leaves the cursor at the first payload byte.
+pub(crate) fn locate_box(file: &mut std::fs::File, kind: &[u8; 4]) -> Option<(u64, u64, u64)> {
     let len = file.metadata().ok()?.len();
     let mut offset = 0_u64;
     while offset + 8 <= len {
@@ -63,15 +72,11 @@ fn locate_moov(file: &mut std::fs::File) -> Option<(u64, u64, Vec<u8>)> {
         } else if size == 0 {
             size = len - offset;
         }
-        if size < header_len {
+        if size < header_len || size > len - offset {
             return None;
         }
-        if &header[4..8] == b"moov" {
-            // A movie header larger than 64 MB is not something to parse here.
-            let body_len = usize::try_from(size - header_len).ok()?.min(64 << 20);
-            let mut body = vec![0; body_len];
-            file.read_exact(&mut body).ok()?;
-            return Some((offset, size, body));
+        if &header[4..8] == kind {
+            return Some((offset, size, header_len));
         }
         offset += size;
     }
