@@ -1470,10 +1470,486 @@
 
   // ---- require ----
 
+  // The legacy stream base class used by filesystem libraries.
+  function Stream() {
+    EventEmitter.call(this);
+  }
+  nodeUtil.inherits(Stream, EventEmitter);
+  Stream.Stream = Stream;
+  Stream.prototype.pipe = function (dest, options) {
+    var source = this;
+    function data(chunk) {
+      if (dest.write(chunk) === false && source.pause) source.pause();
+    }
+    function drain() {
+      if (source.resume) source.resume();
+    }
+    function end() {
+      cleanup();
+      if (!options || options.end !== false) dest.end();
+    }
+    function cleanup() {
+      source.off("data", data);
+      source.off("end", end);
+      source.off("close", cleanup);
+      dest.off("drain", drain);
+      dest.off("close", cleanup);
+    }
+    source.on("data", data);
+    source.on("end", end);
+    source.on("close", cleanup);
+    dest.on("drain", drain);
+    dest.on("close", cleanup);
+    dest.emit("pipe", source);
+    return dest;
+  };
+
+  // Node wrappers and transpilers inspect exports before deciding whether
+  // to call them. Preserve identity, including for detached methods.
+  function core(name, exports) {
+    var methods = new Map();
+    return new Proxy(exports || Object.create(null), {
+      get: function (target, key, receiver) {
+        if (typeof key === "symbol" || ["__esModule", "default", "then", "toJSON"].includes(key)) {
+          return undefined;
+        }
+        if (key in target) return Reflect.get(target, key, receiver);
+        if (!methods.has(key)) {
+          methods.set(key, function () {
+            var error = new Error("The " + name + "." + key + " method is not implemented");
+            error.code = "ERR_METHOD_NOT_IMPLEMENTED";
+            throw error;
+          });
+        }
+        return methods.get(key);
+      },
+    });
+  }
+
+  // Byte streams for panel packages. Queued writes let a transform
+  // finish asynchronously before the next chunk or the final flush.
+  function Readable(options) {
+    if (!(this instanceof Readable)) return new Readable(options);
+    Stream.call(this);
+    this.readable = true;
+    this._chunks = [];
+    this._flowing = false;
+    this._objectMode = !!(options && options.objectMode);
+    if (options && options.read) this._read = options.read;
+  }
+  nodeUtil.inherits(Readable, Stream);
+  Readable.prototype.setEncoding = function (encoding) {
+    this._decoder = new StringDecoder(encoding);
+    return this;
+  };
+  Readable.prototype.push = function (chunk, encoding) {
+    if (chunk === null) {
+      var rest = this._decoder && this._decoder.end();
+      if (rest) this._chunks.push(rest);
+      this._chunks.push(null);
+    } else if (this._objectMode) {
+      this._chunks.push(chunk);
+    } else {
+      var bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
+      var value = this._decoder ? this._decoder.write(bytes) : bytes;
+      if (value.length) this._chunks.push(value);
+    }
+    this._drain();
+    return this._flowing;
+  };
+  Readable.prototype._drain = function () {
+    while (this._flowing && this._chunks.length) {
+      var chunk = this._chunks.shift();
+      if (chunk === null) {
+        this.readable = false;
+        this.readableEnded = true;
+        this.emit("end");
+        return;
+      }
+      this.emit("data", chunk);
+    }
+  };
+  Readable.prototype.pause = function () { this._flowing = false; return this; };
+  Readable.prototype.resume = function () {
+    this._flowing = true;
+    this._drain();
+    if (this.readable && !this._chunks.length && this._read) this._read(16384);
+    return this;
+  };
+  Readable.prototype.on = Readable.prototype.addListener = function (type, listener) {
+    Stream.prototype.on.call(this, type, listener);
+    if (type === "data") queueMicrotask(() => this.resume());
+    return this;
+  };
+  Readable.from = function (iterable, options) {
+    var stream = new Readable(Object.assign({ objectMode: true }, options));
+    queueMicrotask(function () {
+      if (typeof iterable === "string" || Buffer.isBuffer(iterable)) stream.push(iterable);
+      else for (var chunk of iterable) stream.push(chunk);
+      stream.push(null);
+    });
+    return stream;
+  };
+  Stream.prototype.destroy = function (error) {
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    this.readable = this.writable = false;
+    if (error) this.emit("error", error);
+    this.emit("close");
+    return this;
+  };
+  function Writable(options) {
+    if (!(this instanceof Writable || this instanceof Duplex)) return new Writable(options);
+    if (!(this instanceof Duplex)) Stream.call(this);
+    this.writable = true;
+    this._writes = [];
+    this._objectMode = !!(options && options.objectMode);
+    if (options && options.write) this._write = options.write;
+    if (options && options.final) this._final = options.final;
+  }
+  nodeUtil.inherits(Writable, Stream);
+  Writable.prototype.write = function (chunk, encoding, callback) {
+    if (typeof encoding === "function") { callback = encoding; encoding = undefined; }
+    if (this.writableEnded) throw Object.assign(new Error("write after end"), { code: "ERR_STREAM_WRITE_AFTER_END" });
+    if (!this._objectMode && !Buffer.isBuffer(chunk)) chunk = Buffer.from(chunk, encoding);
+    this._writes.push({ chunk, callback });
+    if (this._writes.length === 1) this._nextWrite();
+    return true;
+  };
+  Writable.prototype._nextWrite = function () {
+    var item = this._writes[0];
+    if (item) {
+      this._write(item.chunk, "buffer", (err) => {
+        if (item.callback) item.callback(err);
+        this._writes.shift();
+        if (err) this.destroy(err);
+        else this._nextWrite();
+      });
+    } else if (this.writableEnded) {
+      var finish = (err) => {
+        if (err) return this.destroy(err);
+        this.writable = false;
+        this.writableFinished = true;
+        this.emit("finish");
+      };
+      if (this._final) this._final(finish);
+      else finish();
+    }
+  };
+  Writable.prototype.end = function (chunk, encoding, callback) {
+    if (typeof chunk === "function") { callback = chunk; chunk = undefined; }
+    if (typeof encoding === "function") { callback = encoding; encoding = undefined; }
+    if (callback) this.once("finish", callback);
+    if (chunk !== undefined && chunk !== null) this.write(chunk, encoding);
+    this.writableEnded = true;
+    if (!this._writes.length) this._nextWrite();
+    return this;
+  };
+  function Duplex(options) {
+    if (!(this instanceof Duplex)) return new Duplex(options);
+    Readable.call(this, options);
+    Writable.call(this, options);
+  }
+  nodeUtil.inherits(Duplex, Readable);
+  Object.assign(Duplex.prototype, Writable.prototype);
+  function Transform(options) {
+    if (!(this instanceof Transform)) return new Transform(options);
+    Duplex.call(this, options);
+    if (options && options.transform) this._transform = options.transform;
+    if (options && options.flush) this._flush = options.flush;
+  }
+  nodeUtil.inherits(Transform, Duplex);
+  Transform.prototype._write = function (chunk, encoding, next) {
+    this._transform(chunk, encoding, (error, data) => {
+      if (!error && data != null) this.push(data);
+      next(error);
+    });
+  };
+  Transform.prototype._final = function (next) {
+    var done = (error, data) => {
+      if (!error && data != null) this.push(data);
+      if (!error) this.push(null);
+      next(error);
+    };
+    if (this._flush) this._flush(done);
+    else done();
+  };
+  function PassThrough(options) {
+    if (!(this instanceof PassThrough)) return new PassThrough(options);
+    Transform.call(this, options);
+  }
+  nodeUtil.inherits(PassThrough, Transform);
+  PassThrough.prototype._transform = function (chunk, encoding, next) { next(null, chunk); };
+  Object.assign(Stream, { Readable, Writable, Duplex, Transform, PassThrough });
+
+  function later(fn, callback) {
+    queueMicrotask(function () {
+      var value;
+      try { value = fn(); }
+      catch (error) { callback(error); return; }
+      callback(null, value);
+    });
+  }
+
+  // zlib codecs run in Rust. A transform buffers its input until end(),
+  // so it emits one complete compressed stream, not one per write().
+  var zlib = { constants: {
+    Z_NO_FLUSH: 0, Z_PARTIAL_FLUSH: 1, Z_SYNC_FLUSH: 2, Z_FULL_FLUSH: 3, Z_FINISH: 4, Z_BLOCK: 5,
+    Z_OK: 0, Z_STREAM_END: 1, Z_DATA_ERROR: -3, Z_DEFAULT_COMPRESSION: -1,
+    Z_NO_COMPRESSION: 0, Z_BEST_SPEED: 1, Z_BEST_COMPRESSION: 9, Z_DEFAULT_STRATEGY: 0,
+  } };
+  Object.assign(zlib, zlib.constants);
+  ["deflate", "inflate", "deflateRaw", "inflateRaw", "gzip", "gunzip", "unzip"].forEach(function (op) {
+    function sync(input, options) {
+      var data = Buffer.from(input).toString("base64");
+      var result = host("util/zlib", {
+        op, data, level: options && options.level, maxOutputLength: options && options.maxOutputLength,
+      });
+      if (result.err) throw Object.assign(new Error(op + ": " + result.err), { code: result.err });
+      return Buffer.from(result.data, "base64");
+    }
+    function Codec(options) {
+      if (!(this instanceof Codec)) return new Codec(options);
+      Transform.call(this, options);
+      this._input = [];
+      this._options = options;
+    }
+    nodeUtil.inherits(Codec, Transform);
+    Codec.prototype._transform = function (chunk, encoding, next) {
+      this._input.push(chunk);
+      next();
+    };
+    Codec.prototype._flush = function (next) {
+      var input = Buffer.concat(this._input);
+      this._input.length = 0;
+      later(() => sync(input, this._options), next);
+    };
+    Codec.prototype.close = function () { this.destroy(); };
+    var name = op[0].toUpperCase() + op.slice(1);
+    zlib[name] = Codec;
+    zlib["create" + name] = (options) => new Codec(options);
+    zlib[op + "Sync"] = sync;
+    zlib[op] = function (input, options, callback) {
+      if (typeof options === "function") { callback = options; options = undefined; }
+      later(() => sync(input, options), callback);
+    };
+  });
+
+  // Local TCP sockets. Bytes travel as base64; events use the same page
+  // outbox as child_process. Only the owning WebView can use its handles.
+  var endpoints = new Map();
+  function socketError(op, code) {
+    return Object.assign(new Error(op + " " + code), { code, syscall: op });
+  }
+  function tcp(op, args) {
+    var result = host("net/" + op, args);
+    if (result.err) throw socketError(op, result.err);
+    return result;
+  }
+  function endpointOptions(port, host) {
+    if (typeof port === "object") return { port: Number(port.port), host: port.host };
+    return { port: Number(port), host: typeof host === "string" ? host : undefined };
+  }
+  function Server(options, listener) {
+    if (!(this instanceof Server)) return new Server(options, listener);
+    EventEmitter.call(this);
+    if (typeof options === "function") listener = options;
+    if (listener) this.on("connection", listener);
+    this.listening = false;
+  }
+  nodeUtil.inherits(Server, EventEmitter);
+  Server.prototype.listen = function (port, host) {
+    if (this.listening) throw socketError("listen", "ERR_SERVER_ALREADY_LISTEN");
+    var callback = arguments[arguments.length - 1];
+    if (typeof callback === "function") this.once("listening", callback);
+    var info;
+    try { info = tcp("listen", endpointOptions(port, host)); }
+    catch (error) { queueMicrotask(() => this.emit("error", error)); return this; }
+    this._info = info;
+    endpoints.set(info.id, this);
+    this.listening = true;
+    queueMicrotask(() => { if (this.listening) this.emit("listening"); });
+    return this;
+  };
+  Server.prototype.address = function () { return this.listening ? this._info.local : null; };
+  Server.prototype.close = function (callback) {
+    if (callback) this.once("close", callback);
+    if (this.listening) {
+      this.listening = false;
+      endpoints.delete(this._info.id);
+      tcp("close", { id: this._info.id });
+    }
+    queueMicrotask(() => this.emit("close"));
+    return this;
+  };
+  function Socket() {
+    if (!(this instanceof Socket)) return new Socket();
+    Duplex.call(this);
+    this.connecting = false;
+    this.on("end", () => { if (!this.writableEnded) this.end(); this.destroy(); });
+  }
+  nodeUtil.inherits(Socket, Duplex);
+  Socket.prototype._attach = function (info) {
+    this._info = info;
+    this.remoteAddress = info.peer.address;
+    this.remotePort = info.peer.port;
+    this.remoteFamily = info.peer.family;
+    this.localAddress = info.local.address;
+    this.localPort = info.local.port;
+    endpoints.set(info.id, this);
+    if (this._flowing) this._read();
+  };
+  Socket.prototype._read = function () {
+    if (this._info && !this._reading) {
+      this._reading = true;
+      tcp("read", { id: this._info.id });
+    }
+  };
+  Socket.prototype.connect = function (port, host) {
+    var callback = arguments[arguments.length - 1];
+    if (typeof callback === "function") this.once("connect", callback);
+    this.connecting = true;
+    queueMicrotask(() => {
+      if (this.destroyed) return;
+      this.connecting = false;
+      try { this._attach(tcp("connect", endpointOptions(port, host))); }
+      catch (error) { this.destroy(error); return; }
+      this.emit("connect");
+      this.emit("ready");
+    });
+    return this;
+  };
+  Socket.prototype.address = function () { return this._info ? this._info.local : {}; };
+  Socket.prototype.setNoDelay = function (value) {
+    if (this._info) tcp("noDelay", { id: this._info.id, value: value !== false });
+    return this;
+  };
+  Socket.prototype._write = function (chunk, encoding, next) {
+    if (this.connecting) { this.once("connect", () => this._write(chunk, encoding, next)); return; }
+    if (!this._info) return next(socketError("write", "ERR_SOCKET_CLOSED"));
+    try { tcp("write", { id: this._info.id, data: chunk.toString("base64") }); }
+    catch (error) { next(error); return; }
+    next();
+  };
+  Socket.prototype._final = function (next) {
+    if (this.connecting) { this.once("connect", () => this._final(next)); return; }
+    if (this._info) tcp("end", { id: this._info.id });
+    next();
+  };
+  Socket.prototype.destroy = function (error) {
+    if (this._info) {
+      endpoints.delete(this._info.id);
+      tcp("close", { id: this._info.id });
+      this._info = null;
+    }
+    return Stream.prototype.destroy.call(this, error);
+  };
+  window.__baeSocket = function (event) {
+    var endpoint = endpoints.get(event.id);
+    if (!endpoint) {
+      if (event.socket) tcp("close", { id: event.socket.id });
+      return;
+    }
+    if (event.error) {
+      var error = socketError("read", event.error.err);
+      if (endpoint instanceof Socket) endpoint.destroy(error);
+      else endpoint.emit("error", error);
+    } else if (event.socket) {
+      var socket = new Socket();
+      socket._attach(event.socket);
+      endpoint.emit("connection", socket);
+    } else if (event.end) {
+      endpoint.push(null);
+    } else {
+      endpoint._reading = false;
+      if (endpoint.push(Buffer.from(event.data, "base64"))) endpoint._read();
+    }
+  };
+  if (window.addEventListener) window.addEventListener("pagehide", function () {
+    if (endpoints.size) tcp("reset", {});
+    endpoints.clear();
+  });
+  function isIPv4(s) {
+    return typeof s === "string" && s.split(".").length === 4 &&
+      s.split(".").every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) < 256);
+  }
+  function isIPv6(s) {
+    if (typeof s !== "string" || !s.includes(":") || !/^[\da-f:.]+$/i.test(s)) return false;
+    try { return new URL("http://[" + s + "]/").hostname.startsWith("["); }
+    catch (_) { return false; }
+  }
+  function connect() { return Socket.prototype.connect.apply(new Socket(), arguments); }
+  var net = { Socket, Server, connect, createConnection: connect, createServer: Server, isIPv4, isIPv6,
+    isIP: (s) => isIPv4(s) ? 4 : isIPv6(s) ? 6 : 0 };
+  function lookup(hostname, options, callback) {
+    if (typeof options === "function") { callback = options; options = {}; }
+    var family = typeof options === "number" ? options : options && options.family;
+    queueMicrotask(function () {
+      var response = host("net/lookup", { host: hostname });
+      var addresses = (response.data || []).filter(a => !family || family === a.family);
+      if (!addresses.length) callback(socketError("getaddrinfo", response.err || "ENOTFOUND"));
+      else if (options && options.all) callback(null, addresses);
+      else callback(null, addresses[0].address, addresses[0].family);
+    });
+  }
+  var dnsPromises = {
+    lookup: (name, options) => new Promise((resolve, reject) => {
+      lookup(name, options, (err, address, family) => {
+        if (err) reject(err);
+        else resolve(Array.isArray(address) ? address : { address, family });
+      });
+    }),
+  };
+
+  // The system WebView handles TLS, certificates and origin policy.
+  function httpModule(protocol) {
+    function request(input, options, callback) {
+      if (typeof options === "function") { callback = options; options = undefined; }
+      var url;
+      if (typeof input === "string" || input instanceof URL) url = new URL(input);
+      else options = input;
+      options = options || {};
+      if (!url) url = new URL(protocol + "//" + (options.hostname || options.host || "localhost"));
+      if (url.protocol !== protocol) throw socketError("request", "ERR_INVALID_PROTOCOL");
+      if (options.port) url.port = options.port;
+      if (options.path) url = new URL(options.path, url);
+      var headers = Object.assign({}, options.headers);
+      var chunks = [];
+      var controller = new AbortController();
+      var req = new Writable({
+        write: function (chunk, encoding, next) { chunks.push(chunk); next(); },
+        final: function (next) {
+          fetch(url, { method: req.method, headers, signal: controller.signal,
+            body: chunks.length ? Buffer.concat(chunks) : undefined, redirect: "manual" })
+            .then(async function (response) {
+              var incoming = new Readable();
+              incoming.statusCode = response.status;
+              incoming.statusMessage = response.statusText;
+              incoming.headers = Object.fromEntries(response.headers.entries());
+              req.emit("response", incoming);
+              incoming.push(Buffer.from(await response.arrayBuffer()));
+              incoming.push(null);
+              req.emit("close");
+            }).catch(error => req.emit("error", error));
+          next();
+        },
+      });
+      req.method = String(options.method || "GET").toUpperCase();
+      req.setHeader = function (key, value) { headers[key] = value; return this; };
+      req.getHeader = function (key) { return headers[key]; };
+      req.removeHeader = function (key) { delete headers[key]; };
+      req.abort = function () { controller.abort(); };
+      if (callback) req.once("response", callback);
+      return req;
+    }
+    return { request, get: function () { return request.apply(null, arguments).end(); } };
+  }
+
   var builtins = {
     assert: assert,
     buffer: { Buffer: Buffer, kMaxLength: 4294967296, constants: { MAX_LENGTH: 4294967296 } },
     child_process: childProcess,
+    constants: nodeFs.constants,
     crypto: nodeCrypto,
     events: EventEmitter,
     fs: nodeFs,
@@ -1484,11 +1960,107 @@
     "path/win32": nodePath,
     process: nodeProcess,
     querystring: nodeQuerystring,
+    stream: Stream,
     string_decoder: { StringDecoder: StringDecoder },
     timers: nodeTimers,
     url: nodeUrl,
     util: nodeUtil,
   };
+  function createInterface(input, output) {
+    if (input.input) { output = input.output; input = input.input; }
+    var lines = new EventEmitter();
+    var decoder = new StringDecoder("utf8"), pending = "", lastCR = false;
+    function data(chunk) {
+      var text = typeof chunk === "string" ? chunk : decoder.write(chunk);
+      if (lastCR && text.startsWith("\n")) text = text.slice(1);
+      lastCR = text.endsWith("\r");
+      var parts = (pending + text).split(/\r\n|[\r\n]/);
+      pending = parts.pop();
+      parts.forEach(line => lines.emit("line", line));
+    }
+    function end() {
+      pending += decoder.end();
+      if (pending) lines.emit("line", pending);
+      lines.close();
+    }
+    lines.close = function () {
+      if (lines.closed) return;
+      lines.closed = true;
+      input.off("data", data);
+      input.off("end", end);
+      lines.emit("close");
+    };
+    lines.question = function (prompt, callback) {
+      if (output) output.write(prompt);
+      lines.once("line", callback);
+    };
+    input.on("data", data);
+    input.on("end", end);
+    return lines;
+  }
+
+  function Script(code) { this.code = String(code); }
+  Script.prototype.runInThisContext = function () { return (0, eval)(this.code); };
+  var cluster = Object.assign(new EventEmitter(), {
+    isMaster: true, isPrimary: true, isWorker: false, worker: undefined, workers: {}, settings: {},
+    SCHED_NONE: 1, SCHED_RR: 2, schedulingPolicy: windows ? 1 : 2,
+  });
+  // Match Node's platform-specific open flags, including the flags used
+  // by graceful-fs to identify file types and to retry exclusive opens.
+  Object.assign(nodeFs.constants, {
+    O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2, O_CREAT: windows ? 256 : 512, O_EXCL: windows ? 1024 : 2048,
+    O_TRUNC: windows ? 512 : 1024, O_APPEND: 8, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384,
+    S_IFCHR: 8192, S_IFLNK: 40960, S_IWUSR: 128, S_IRUSR: 256, S_IXUSR: 64, S_IRWXU: 448,
+    COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4,
+  });
+  var v8 = {};
+  if (performance.memory) {
+    v8.getHeapStatistics = function () {
+      var memory = performance.memory;
+      return { total_heap_size: memory.totalJSHeapSize, used_heap_size: memory.usedJSHeapSize,
+        heap_size_limit: memory.jsHeapSizeLimit };
+    };
+  }
+  Object.assign(builtins, {
+    "assert/strict": assert.strict,
+    console: window.console,
+    "util/types": nodeUtil.types,
+    "stream/web": {
+      ReadableStream: window.ReadableStream, WritableStream: window.WritableStream,
+      TransformStream: window.TransformStream, TextEncoderStream: window.TextEncoderStream,
+      TextDecoderStream: window.TextDecoderStream,
+    },
+    "timers/promises": {
+      setTimeout: (delay, value) => new Promise(resolve => setTimeout(resolve, delay, value)),
+      setImmediate: value => new Promise(resolve => window.setImmediate(resolve, value)),
+    },
+    cluster: core("cluster", cluster),
+    dns: core("dns", { lookup, promises: dnsPromises }),
+    "dns/promises": dnsPromises,
+    http: core("http", httpModule("http:")),
+    https: core("https", httpModule("https:")),
+    net: core("net", net),
+    perf_hooks: core("perf_hooks", { performance, PerformanceObserver: window.PerformanceObserver,
+      PerformanceEntry: window.PerformanceEntry }),
+    readline: core("readline", { createInterface, Interface: createInterface }),
+    tty: core("tty", { isatty: () => false }),
+    v8: core("v8", v8),
+    vm: core("vm", {
+      Script,
+      createScript: code => new Script(code),
+      runInThisContext: code => new Script(code).runInThisContext(),
+    }),
+    worker_threads: core("worker_threads", {
+      isMainThread: true, threadId: 0, parentPort: null, workerData: null, resourceLimits: {},
+      MessageChannel: window.MessageChannel, MessagePort: window.MessagePort,
+    }),
+    zlib: core("zlib", zlib),
+  });
+  ["async_hooks", "dgram", "diagnostics_channel", "domain", "http2", "inspector",
+    "punycode", "readline/promises", "repl", "stream/consumers", "stream/promises",
+    "tls", "trace_events", "wasi"].forEach(function (name) {
+    builtins[name] = core(name);
+  });
   builtins.module = { builtinModules: Object.keys(builtins).concat(["module"]).sort() };
 
   function stat(path) {

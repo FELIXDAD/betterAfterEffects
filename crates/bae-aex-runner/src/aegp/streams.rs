@@ -1134,6 +1134,7 @@ mod tests {
                     animated: false,
                 },
             ],
+            facts: None,
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {

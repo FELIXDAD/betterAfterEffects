@@ -149,6 +149,13 @@ fn still_video(
     }
 }
 
+/// No label means the importer decides how to interpret the alpha channel.
+/// Until then, expose the stored samples as straight, as AE does.
+fn set_still_alpha(video: &mut VideoInfo, label: Option<AlphaMode>) {
+    video.alpha_unlabeled = label.is_none();
+    video.alpha = label.unwrap_or(AlphaMode::Straight);
+}
+
 // ---- PNG -------------------------------------------------------------------
 
 /// PNG (8 and 16 bit, palette, gray, alpha; color tags from `cICP`, `sRGB`,
@@ -494,9 +501,8 @@ struct TiffLayout {
     samples: usize,
     bits: u8,
     float: bool,
-    alpha: AlphaMode,
-    /// The alpha is neither associated nor unassociated.
-    unlabeled: bool,
+    /// None for an alpha channel without an association label.
+    alpha: Option<AlphaMode>,
     /// The alpha sample is tagged "unspecified", which the `tiff` decoder
     /// drops; decoding works on a copy tagged "associated".
     unspecified_alpha: bool,
@@ -547,9 +553,10 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         .map_err(err)?
         .and_then(|v| v.first().copied());
     let alpha = match extra {
-        _ if samples == color_samples => AlphaMode::Opaque,
-        Some(1) => AlphaMode::Premultiplied,
-        _ => AlphaMode::Straight,
+        _ if samples == color_samples => Some(AlphaMode::Opaque),
+        Some(1) => Some(AlphaMode::Premultiplied),
+        Some(2) => Some(AlphaMode::Straight),
+        _ => None,
     };
     let icc = decoder.get_tag_u8_vec(Tag::IccProfile).ok();
     Ok(TiffLayout {
@@ -559,7 +566,6 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
         bits: bits.min(32) as u8,
         float,
         alpha,
-        unlabeled: samples > color_samples && !matches!(extra, Some(1 | 2)),
         unspecified_alpha: samples > color_samples && extra == Some(0),
         icc,
     })
@@ -656,8 +662,7 @@ impl MediaFormat for TiffFormat {
             sample_type,
             "tiff",
         );
-        video.alpha = layout.alpha;
-        video.alpha_unlabeled = layout.unlabeled;
+        set_still_alpha(&mut video, layout.alpha);
         video.color.matrix = MatrixCoefficients::Identity;
         if layout.float {
             video.color.transfer = TransferFunction::Linear;

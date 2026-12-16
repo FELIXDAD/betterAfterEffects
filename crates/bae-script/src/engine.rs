@@ -111,6 +111,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
 /// `$._include`, on the same line.
 fn strip_directives(source: &str) -> String {
     source
+        .trim_start_matches('\u{feff}')
         .lines()
         .map(|l| {
             let t = l.trim_start();
@@ -303,7 +304,9 @@ pub(crate) fn panel_source(source: &str) -> Result<String, String> {
 /// `eval("@JSXBIN@…")` calls of a `.jsx` expanded, preprocessor lines blanked.
 pub(crate) fn script_text(source: &str) -> Result<String, String> {
     if crate::jsxbin::is_jsxbin(source) {
-        return crate::jsxbin::decode(source);
+        // Compiled panels can themselves evaluate a JSXBIN literal.
+        let js = crate::jsxbin::decode(source)?;
+        return Ok(crate::jsxbin::expand_embedded(&js).unwrap_or(js));
     }
     let expanded = crate::jsxbin::expand_embedded(source);
     Ok(strip_directives(expanded.as_deref().unwrap_or(source)))
@@ -555,7 +558,7 @@ mod directive_tests {
     fn include_lines_run_the_file_and_other_directives_are_blank() {
         assert_eq!(
             super::strip_directives(
-                "#target aftereffects\n  #include \"lib/a b.jsx\"\n//@include 'c.jsx'\nx();"
+                "\u{feff}#target aftereffects\n  #include \"lib/a b.jsx\"\n//@include 'c.jsx'\nx();"
             ),
             "\n$._include(\"lib/a b.jsx\");\n$._include(\"c.jsx\");\nx();"
         );
