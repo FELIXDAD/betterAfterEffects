@@ -36,6 +36,7 @@ mod comp_navigation;
 mod dialogs;
 mod essential_graphics;
 mod export_preferences;
+mod expression_coverage;
 mod expression_preferences;
 #[cfg(target_os = "macos")]
 mod files_flow;

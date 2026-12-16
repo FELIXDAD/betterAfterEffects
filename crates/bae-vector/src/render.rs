@@ -599,10 +599,14 @@ pub struct ShapeSource {
     #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
     /// Rasters of [`LayerSource::placed`] copies by their transform to the
-    /// texel grid: layers with this content at the same sub-texel position,
-    /// turn and scale share one, wherever they are moved by whole texels.
-    placed: Mutex<FxHashMap<[u64; 6], Arc<RenderMemo>>>,
+    /// texel grid (and clip): layers with this content at the same sub-texel
+    /// position, turn and scale share one, wherever they are moved by whole
+    /// texels.
+    placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
 }
+
+/// A placed raster's transform to the texel grid and clip, as bits.
+type PlacedKey = ([u64; 6], Option<[u64; 4]>);
 
 /// Placed rasters a [`ShapeSource`] keeps (an animated layer makes a new one
 /// every frame); past it they start over.
@@ -617,6 +621,8 @@ struct PlacedShape {
     scene: Arc<VectorScene>,
     /// Layer pixels to the texels of `bounds` (its corner at the origin).
     transform: Affine,
+    /// Only this part is drawn (layer pixels), e.g. vector footage's artboard.
+    clip: Option<Rect>,
     bounds: IRect,
     hash: u64,
     memo: Arc<RenderMemo>,
@@ -624,11 +630,27 @@ struct PlacedShape {
 
 impl VectorDraw for PlacedShape {
     fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
-        encode(scene, &self.scene, to_texels * self.transform, viewport);
+        let transform = to_texels * self.transform;
+        if let Some(clip) = &self.clip {
+            scene.push_clip_layer(peniko::Fill::NonZero, transform, clip);
+        }
+        encode(scene, &self.scene, transform, viewport);
+        if self.clip.is_some() {
+            scene.pop_layer();
+        }
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
-        draw_cpu(ctx, &self.scene, to_texels * self.transform);
+        let transform = to_texels * self.transform;
+        if let Some(clip) = &self.clip {
+            use kurbo::Shape as _;
+            ctx.set_transform(transform);
+            ctx.push_clip_layer(&clip.to_path(0.1));
+        }
+        draw_cpu(ctx, &self.scene, transform);
+        if self.clip.is_some() {
+            ctx.pop_layer();
+        }
     }
 }
 
@@ -957,11 +979,40 @@ impl LayerSource for ShapeSource {
     }
 
     fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        Some(self.placed_within(matrix, bounds, None))
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        self.render_on(ctx.gpu, request.roi, request.scale)
+    }
+}
+
+impl ShapeSource {
+    /// [`LayerSource::placed`], drawing only the part inside `clip` (layer
+    /// pixels) when given: vector footage shows its artboard.
+    pub fn placed_within(
+        &self,
+        matrix: [f64; 6],
+        bounds: IRect,
+        clip: Option<Rect>,
+    ) -> Arc<dyn LayerSource> {
         use std::hash::{Hash, Hasher};
         let transform =
             Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let clip_bits = clip.map(|c| [c.x0, c.y0, c.x1, c.y1].map(f64::to_bits));
         let mut h = rustc_hash::FxHasher::default();
-        ("placed shape", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
+        (
+            "placed shape",
+            self.hash,
+            matrix.map(f64::to_bits),
+            bounds,
+            clip_bits,
+        )
+            .hash(&mut h);
         // A move by whole render texels only changes where the image is used.
         let memo = {
             #[cfg(any(windows, target_os = "macos"))]
@@ -971,27 +1022,20 @@ impl LayerSource for ShapeSource {
             };
             #[cfg(not(any(windows, target_os = "macos")))]
             let mut rasters = self.placed.lock();
-            let key = transform.as_coeffs().map(f64::to_bits);
+            let key = (transform.as_coeffs().map(f64::to_bits), clip_bits);
             if rasters.len() >= PLACED_RASTERS && !rasters.contains_key(&key) {
                 rasters.clear();
             }
             rasters.entry(key).or_default().clone()
         };
-        Some(Arc::new(PlacedShape {
+        Arc::new(PlacedShape {
             scene: self.scene.clone(),
             transform,
+            clip,
             bounds,
             hash: h.finish(),
             memo,
-        }))
-    }
-
-    fn render(
-        &self,
-        ctx: &mut EncodeContext<'_>,
-        request: &SourceRequest,
-    ) -> Result<GpuImage, RenderError> {
-        self.render_on(ctx.gpu, request.roi, request.scale)
+        })
     }
 }
 
@@ -1004,7 +1048,7 @@ struct SharedDrawing {
     memo: RenderMemo,
     /// Placed rasters, as [`ShapeSource`]'s own: equal drawings at the same
     /// sub-texel transform share one (one texture, one composite draw).
-    placed: Mutex<FxHashMap<[u64; 6], Arc<RenderMemo>>>,
+    placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
