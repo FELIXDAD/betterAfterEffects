@@ -32,6 +32,7 @@ const ENTRIES: &[&str] = &[
     "radial_shadow_over",
     "wipe_matte",
     "wipe_apply",
+    "radial_fast",
 ];
 
 fn pipeline(
