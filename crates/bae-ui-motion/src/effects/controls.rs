@@ -234,6 +234,10 @@ fn display_scale(
     def: &EffectDef,
     param: &EffectParamDef,
 ) -> Option<(f64, usize)> {
+    // CC Power Pin's Perspective is a fraction AE shows as a percentage.
+    if def.match_name == "CC Power Pin" && param.id == 6 {
+        return Some((100.0, 1));
+    }
     let level = match def.match_name.as_str() {
         "ADBE Easy Levels2" => matches!(param.id, 3 | 4 | 6 | 7),
         "ADBE Pro Levels2" => {
