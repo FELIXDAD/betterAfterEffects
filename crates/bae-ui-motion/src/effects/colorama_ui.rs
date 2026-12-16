@@ -5,8 +5,11 @@
 //! Measured in AE 26.2 at 100 %: the wheel's centre 176 pt in, outer radius
 //! 60 pt, hole 18 pt; the triangles 68 pt out; the strip 145 × 15 pt.
 //! Clicking a triangle selects it, dragging it around the wheel moves its
-//! colour, letting it go far off the wheel removes it; the strip sets the
-//! selected colour's opacity.
+//! colour (Shift: in 45° steps; Cmd: a copy), letting it go far off the
+//! wheel removes it; the strip sets the selected colour's opacity. As AE's
+//! manual says, clicking in or near the wheel adds a colour there (chosen
+//! in the colour picker), double-clicking a triangle changes its colour, and
+//! a wheel holds 1–64 colours.
 
 use bae_ui::theme::color;
 use bae_ui::{Accessible as _, tr};
@@ -61,9 +64,21 @@ fn polar(c: Pos2, r: f32, phase: f32) -> Pos2 {
     pos2(c.x + r * a.sin(), c.y - r * a.cos())
 }
 
+/// The colour picker is open to add a colour at a phase or to change one.
+#[derive(Clone, Copy)]
+enum Picking {
+    Add(f32),
+    Recolor(usize),
+}
+
+/// AE's limit of colours on a wheel.
+const MAX_STOPS: usize = 64;
+
 #[derive(Clone, Copy)]
 enum Drag {
     Stop(usize),
+    /// Cmd-drag: a copy of this colour.
+    Copy(usize),
     Opacity,
 }
 
@@ -200,7 +215,72 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
         .interact(hit, id.with("wheel"), Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, tr("Output Cycle"));
     let drag_id = id.with("drag");
+    let picking_id = id.with("picking");
+    if let Some(picking) = ui.data(|d| d.get_temp::<Picking>(picking_id)) {
+        let start = match picking {
+            Picking::Add(phase) => at(stops, phase, blend),
+            Picking::Recolor(k) => stops.get(k).map_or([1.0; 4], |s| [s[1], s[2], s[3], s[4]]),
+        };
+        let title = tr("Color");
+        let rgb = [
+            f64::from(start[0]),
+            f64::from(start[1]),
+            f64::from(start[2]),
+            1.0,
+        ];
+        match bae_ui::color_picker::picker(ui.ctx(), id.with("picker"), title, rgb) {
+            bae_ui::color_picker::ColorEdit::Commit(c) => {
+                ui.data_mut(|d| d.remove::<Picking>(picking_id));
+                let [r, g, b] = [c[0] as f32, c[1] as f32, c[2] as f32];
+                let mut next = stops.to_vec();
+                match picking {
+                    Picking::Add(phase) => {
+                        next.push([phase, r, g, b, 1.0]);
+                        ui.data_mut(|d| d.insert_temp(view, next.len() - 1));
+                    }
+                    Picking::Recolor(k) => {
+                        if let Some(s) = next.get_mut(k) {
+                            [s[1], s[2], s[3]] = [r, g, b];
+                        }
+                    }
+                }
+                return Some(Edit::Commit(bae_effects::colorama_output_cycle_value(
+                    &next,
+                )));
+            }
+            bae_ui::color_picker::ColorEdit::Cancel => {
+                ui.data_mut(|d| d.remove::<Picking>(picking_id));
+            }
+            _ => {}
+        }
+        return None;
+    }
     let pointer = ui.input(|i| i.pointer.interact_pos())?;
+    let phase_at = |p: Pos2| {
+        let v = p - center;
+        (v.x.atan2(-v.y) / std::f32::consts::TAU).rem_euclid(1.0)
+    };
+    let on_triangle = tips
+        .iter()
+        .enumerate()
+        .map(|(k, t)| (k, t.distance(pointer)))
+        .filter(|(_, d)| *d <= 9.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k);
+    if response.double_clicked()
+        && let Some(k) = on_triangle
+    {
+        ui.data_mut(|d| d.insert_temp(picking_id, Picking::Recolor(k)));
+        return None;
+    }
+    if response.clicked()
+        && on_triangle.is_none()
+        && pointer.distance(center) <= MARKER + 12.0
+        && stops.len() < MAX_STOPS
+    {
+        ui.data_mut(|d| d.insert_temp(picking_id, Picking::Add(phase_at(pointer))));
+        return None;
+    }
     if ui.input(|i| i.pointer.primary_pressed()) && response.hovered() {
         let near = tips
             .iter()
@@ -209,7 +289,12 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
             .filter(|(_, d)| *d <= 9.0)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(k, _)| k);
+        let copy = ui.input(|i| i.modifiers.command) && stops.len() < MAX_STOPS;
         let drag = match near {
+            Some(k) if copy => {
+                ui.data_mut(|d| d.insert_temp(view, stops.len()));
+                Some(Drag::Copy(k))
+            }
             Some(k) => {
                 ui.data_mut(|d| d.insert_temp(view, k));
                 Some(Drag::Stop(k))
@@ -223,10 +308,22 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
     }
     let drag = ui.data(|d| d.get_temp::<Drag>(drag_id))?;
     let mut next = stops.to_vec();
+    // Shift: 45° steps.
+    let snap = |phase: f32| {
+        if ui.input(|i| i.modifiers.shift) {
+            (phase * 8.0).round().rem_euclid(8.0) / 8.0
+        } else {
+            phase
+        }
+    };
     match drag {
         Drag::Stop(k) if k < next.len() => {
-            let v = pointer - center;
-            next[k][0] = (v.x.atan2(-v.y) / std::f32::consts::TAU).rem_euclid(1.0);
+            next[k][0] = snap(phase_at(pointer));
+        }
+        Drag::Copy(k) if k < next.len() => {
+            let mut copy = next[k];
+            copy[0] = snap(phase_at(pointer));
+            next.push(copy);
         }
         Drag::Opacity => {
             if let Some(s) = next.get_mut(selected) {
@@ -237,8 +334,13 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
     }
     let released = ui.input(|i| i.pointer.primary_released());
     // AE: a triangle let go far off the wheel is removed (one stays).
+    let dragged = match drag {
+        Drag::Stop(k) => Some(k),
+        Drag::Copy(_) => Some(next.len() - 1),
+        Drag::Opacity => None,
+    };
     if released
-        && let Drag::Stop(k) = drag
+        && let Some(k) = dragged
         && pointer.distance(center) > REMOVE
         && next.len() > 1
         && k < next.len()
