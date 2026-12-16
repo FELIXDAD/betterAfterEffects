@@ -15,6 +15,8 @@
 //! * [`console`] — Windows console attachment for the GUI-subsystem binary.
 
 pub mod cli;
+#[cfg(windows)]
+pub mod code_page;
 pub mod console;
 pub mod crash;
 pub mod dirs;
