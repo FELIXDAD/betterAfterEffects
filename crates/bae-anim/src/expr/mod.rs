@@ -773,6 +773,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
         let comp = scope_comp(comp)?;
         note_read(|| ExprRead::prim(comp.path.clone(), ReadKind::Prim, None));
         Some(fast::CompFacts {
+            display_start: comp.display_start.as_seconds(),
             width: f64::from(comp.width),
             height: f64::from(comp.height),
             duration: comp.duration.as_seconds(),
@@ -848,6 +849,27 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             return None;
         }
         layer_xform(self.cx.js, &comp, c, layer, t, i32::from(kind), p).map(fast::Nums::from_vec)
+    }
+
+    fn source_rect(&self, c: usize, layer: usize, t: f64, extents: bool) -> Option<[f64; 4]> {
+        let comp = scope_comp(c)?;
+        (layer < comp.layers.len()).then(|| source_rect(self.cx.js, &comp, c, layer, t, extents))
+    }
+
+    fn markers(&self, c: usize, layer: Option<usize>) -> Option<fast::Markers> {
+        let comp = scope_comp(c)?;
+        let layer = match layer {
+            Some(li) => Some(comp.layers.get(li)?),
+            None => None,
+        };
+        let owner = layer.map_or(&comp.path, |l| &l.path);
+        if let Ok(folder) = owner.child("markers") {
+            note_read(|| ExprRead::prim(folder, ReadKind::Subtree, None));
+        }
+        Some(fast::Markers {
+            list: layer.map_or(&comp.markers, |l| &l.markers).clone(),
+            timing: layer.map(|l| l.timing),
+        })
     }
 
     fn own_animated(&self) -> bool {
@@ -2213,6 +2235,52 @@ fn own<'a>(prim: &'a str, layer: &'a crate::eval::CompiledLayer) -> &'a str {
     }
 }
 
+/// `sourceRectAtTime`: a layer's content bounds at comp time `t` (left, top,
+/// width, height).
+pub(crate) fn source_rect(
+    js: Option<&Ctx<'_>>,
+    comp: &CompiledComp,
+    c: usize,
+    li: usize,
+    t: f64,
+    extents: bool,
+) -> [f64; 4] {
+    let layer = &comp.layers[li];
+    note_dependency(c, li);
+    let ct = Time::from_seconds(t);
+    note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Subtree, Some(ct)));
+    let cx = Cx {
+        comp: c,
+        layer: li,
+        ct,
+        lt: layer.timing.layer_time(ct),
+        js,
+    };
+    use bae_model::LayerKind as K;
+    let measured = match layer.kind {
+        K::Text => layer.text.as_ref().and_then(|p| match p.sample(&cx) {
+            Value::TextDocument(doc) => crate::bounds::source_bounds()?.text(&doc, extents),
+            _ => None,
+        }),
+        K::Shape => {
+            let contents =
+                crate::eval::sample_prims(&layer.contents, layer.fixed_contents.as_ref(), &cx);
+            crate::bounds::source_bounds().and_then(|b| b.shapes(&contents, extents))
+        }
+        _ => None,
+    };
+    // Without content (or a measurer): AE's empty rect; a null is
+    // 100 × 100; footage, solids and comps their source size.
+    measured.unwrap_or_else(|| match layer.kind {
+        K::Text | K::Shape | K::Camera | K::Light => [0.0; 4],
+        K::Null => [0.0, 0.0, 100.0, 100.0],
+        _ => {
+            let (w, h) = layer.source_size(comp);
+            [0.0, 0.0, f64::from(w), f64::from(h)]
+        }
+    })
+}
+
 /// A vector through `m` as a surface normal: `m⁻ᵀ·v` (`forward`) or `mᵀ·v`.
 fn normal_xform(m: glam::DMat4, forward: bool, v: glam::DVec3) -> glam::DVec3 {
     let linear = glam::DMat3::from_mat4(m);
@@ -2819,45 +2887,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             |ctx: Ctx<'js>, c: i32, l: i32, t: f64, extents: bool| {
                 let comp = comp_or_throw(&ctx, c)?;
                 let li = layer_or_throw(&ctx, &comp, l)?;
-                let layer = &comp.layers[li];
-                note_dependency(c as usize, li);
-                let ct = Time::from_seconds(t);
-                note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Subtree, Some(ct)));
-                let cx = Cx {
-                    comp: c as usize,
-                    layer: li,
-                    ct,
-                    lt: layer.timing.layer_time(ct),
-                    js: Some(&ctx),
-                };
-                use bae_model::LayerKind as K;
-                let measured = match layer.kind {
-                    K::Text => layer.text.as_ref().and_then(|p| match p.sample(&cx) {
-                        Value::TextDocument(doc) => {
-                            crate::bounds::source_bounds()?.text(&doc, extents)
-                        }
-                        _ => None,
-                    }),
-                    K::Shape => {
-                        let contents = crate::eval::sample_prims(
-                            &layer.contents,
-                            layer.fixed_contents.as_ref(),
-                            &cx,
-                        );
-                        crate::bounds::source_bounds().and_then(|b| b.shapes(&contents, extents))
-                    }
-                    _ => None,
-                };
-                // Without content (or a measurer): AE's empty rect; a null is
-                // 100 × 100; footage, solids and comps their source size.
-                let r = measured.unwrap_or_else(|| match layer.kind {
-                    K::Text | K::Shape | K::Camera | K::Light => [0.0; 4],
-                    K::Null => [0.0, 0.0, 100.0, 100.0],
-                    _ => {
-                        let (w, h) = layer.source_size(&comp);
-                        [0.0, 0.0, f64::from(w), f64::from(h)]
-                    }
-                });
+                let r = source_rect(Some(&ctx), &comp, c as usize, li, t, extents);
                 Ok::<_, rquickjs::Error>(r.to_vec())
             },
         )?,
@@ -2884,11 +2914,11 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 let o = Object::new(ctx.clone())?;
                 o.set("time", comp_time(m.time).as_seconds())?;
                 o.set("duration", m.duration.as_seconds())?;
-                o.set("comment", m.comment.as_str())?;
-                o.set("chapter", m.chapter.as_str())?;
-                o.set("url", m.url.as_str())?;
-                o.set("frameTarget", m.frame_target.as_str())?;
-                o.set("cuePointName", m.cue_point_name.as_str())?;
+                o.set("comment", &*m.comment)?;
+                o.set("chapter", &*m.chapter)?;
+                o.set("url", &*m.url)?;
+                o.set("frameTarget", &*m.frame_target)?;
+                o.set("cuePointName", &*m.cue_point_name)?;
                 o.set("protectedRegion", m.protected_region)?;
                 out.set(i, o)?;
             }

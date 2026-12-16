@@ -297,18 +297,6 @@ impl Effect for Forward {
     ) -> Result<GpuImage, RenderError> {
         self.0.encode(ctx, params, input, output_roi)
     }
-
-    fn batches(&self) -> bool {
-        self.0.batches()
-    }
-
-    fn render_batch(
-        &self,
-        ctx: &mut bae_render::EncodeContext<'_>,
-        jobs: &[bae_render::effect::BatchJob<'_>],
-    ) -> Result<Vec<GpuImage>, RenderError> {
-        self.0.render_batch(ctx, jobs)
-    }
 }
 
 type Prewarm = fn(&gpu::Runtime, wgpu::TextureFormat) -> Result<(), RenderError>;

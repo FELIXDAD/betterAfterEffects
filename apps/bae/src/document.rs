@@ -915,6 +915,8 @@ impl Document {
     pub fn replace_from_ae(&mut self, opened: OpenedProject, origin: &Path) {
         self.replace(opened);
         self.origin = Some(origin.to_owned());
+        // Every layer is a new operation to encode: do it before the user saves.
+        self.project.encode_ahead();
     }
 
     /// Replace the open project with a loaded one (unsaved changes are dropped:

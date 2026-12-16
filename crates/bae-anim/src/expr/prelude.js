@@ -29,6 +29,39 @@ function __noMember(name, cls) {
     "It may have been renamed, moved, deleted, or the name may have been mistyped");
 }
 
+// ---- iteration (destructuring, spread, for…of) with AE's (V8's) errors ----
+// AE's layers, comps, property groups and properties are functions: never
+// iterable, and V8 calls their type "function".
+function __aeFunction(v) {
+  return typeof v === "function" || v instanceof Property || v instanceof Comp ||
+    v instanceof __Transform || v instanceof MarkerProperty || v instanceof __TextAnimator ||
+    v instanceof __TextSelector || (v instanceof String && typeof v.valueAtTime === "function");
+}
+// V8's call site from the value alone.
+function __typeSite(v) {
+  if (v === null) return "object null";
+  if (__aeFunction(v)) return "function";
+  var t = typeof v;
+  if (t === "number" || t === "boolean") return t + " " + String(v);
+  return t === "string" ? t + ' "' + v + '"' : t;
+}
+// `v` where it is iterated; `how` and `site` (from the rewrite) pick V8's
+// wording for the site when it cannot be.
+function __iter(v, how, site) {
+  if (v != null && !__aeFunction(v) && typeof v[Symbol.iterator] === "function") return v;
+  if (how === 3) site = __typeSite(v);
+  else if (how === 4) site = String(v);
+  throw new TypeError(site + (how === 1 ? " is not a function or its return value is not iterable"
+    : how === 2 || how === 3 ? " is not iterable (cannot read property Symbol(Symbol.iterator))"
+    : " is not iterable"));
+}
+// A spread argument of a call.
+function __spreadArgs(v) {
+  if (v == null) throw new TypeError(v + " is not iterable (cannot read property " + v + ")");
+  if (!__aeFunction(v) && typeof v[Symbol.iterator] === "function") return v;
+  throw new TypeError("Spread syntax requires ...iterable[Symbol.iterator] to be a function");
+}
+
 // ---- vector arithmetic (operator rewriting targets, AE semantics) ----
 // Property objects stand for their value in arithmetic and library calls (AE).
 function __val(a) {

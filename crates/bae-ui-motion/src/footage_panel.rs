@@ -114,6 +114,7 @@ impl Gpu {
                 frame_cache_bytes: 128 << 20,
                 pool_idle_bytes: 32 << 20,
                 layer_cache: false,
+                batch: false,
             },
         );
         Gpu {

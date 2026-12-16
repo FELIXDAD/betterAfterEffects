@@ -36,6 +36,11 @@ pub struct RendererConfig {
     /// Keep what layers and composites rendered in the GPU's layered cache
     /// ([`crate::layer_cache`]) and draw only what changed.
     pub layer_cache: bool,
+    /// Frames are rendered one after another, each once (export): the
+    /// layered cache only gets what this renderer drew the same in the frame
+    /// before (what stays the same over time). What changes every frame
+    /// would only hold textures the pool then has to make again.
+    pub batch: bool,
 }
 
 impl Default for RendererConfig {
@@ -46,6 +51,7 @@ impl Default for RendererConfig {
             frame_cache_bytes: 256 << 20,
             pool_idle_bytes: 128 << 20,
             layer_cache: true,
+            batch: false,
         }
     }
 }
@@ -376,6 +382,9 @@ pub struct Renderer {
     probe: Option<(PrimPath, Option<u64>)>,
     probe_pass: crate::probe::HistogramPass,
     histogram: Arc<parking_lot::Mutex<Option<Arc<crate::probe::Histogram>>>>,
+    /// Batch renderers ([`RendererConfig::batch`]): the content keys of what
+    /// the last frame drew.
+    drawn_before: Option<rustc_hash::FxHashSet<u64>>,
     footage: FootageCache,
     /// AE's colour bars for footage that is missing or cannot be read.
     placeholders: Placeholders,
@@ -526,6 +535,7 @@ impl Renderer {
             probe: None,
             probe_pass: Default::default(),
             histogram: Default::default(),
+            drawn_before: config.batch.then(Default::default),
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -982,6 +992,7 @@ impl Renderer {
                     keys,
                     // The frame cache keeps the frame itself.
                     keep_output: lookup.is_none(),
+                    only: self.drawn_before.as_ref(),
                 }),
             &mut self.shadow_maps,
             crate::exec::Timing {
@@ -1003,6 +1014,10 @@ impl Renderer {
             if let Some(times) = timer.collect(self.gpu.device(), period) {
                 self.gpu_times = times;
             }
+        }
+        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &keys) {
+            before.clear();
+            before.extend(keys.iter().flatten());
         }
         let encode = encode_start.elapsed();
         self.pool.end_frame();

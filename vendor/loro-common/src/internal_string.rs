@@ -90,6 +90,16 @@ impl Default for InternalString {
 }
 
 impl InternalString {
+    /// BAE patch: the address of an interned string (strings over 7 bytes):
+    /// equal strings share it while any of them is alive, so a memo that keeps
+    /// a clone can key on it (see `memo` in lib.rs).
+    pub(crate) fn interned_address(&self) -> Option<usize> {
+        match &self.data {
+            InternalStringData::Inline(_) => None,
+            InternalStringData::Dynamic(dynamic) => Some(Arc::as_ptr(dynamic) as usize),
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match &self.data {
             InternalStringData::Inline(inline) => unsafe {

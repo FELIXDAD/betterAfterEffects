@@ -66,27 +66,6 @@ pub trait EffectTarget {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError>;
-    /// Working-format images of `regions` (rect, pixel scale), parts of one
-    /// texture ([`bae_render::pack_parts`]; [`GpuImage::origin`] says where
-    /// each is), for writing many images in one dispatch
-    /// ([`bae_render::Effect::render_batch`]); separate textures when they do
-    /// not fit in one.
-    fn allocate_many(&mut self, regions: &[(IRect, f64)]) -> Result<Vec<GpuImage>, RenderError> {
-        let sizes: Vec<_> = regions
-            .iter()
-            .map(|&(r, s)| bae_render::source::texels_for(r, s))
-            .collect();
-        let limit = self.gpu().device().limits().max_texture_dimension_2d;
-        let Some((origins, [w, h])) = bae_render::pack_parts(&sizes, limit) else {
-            return regions.iter().map(|&(r, s)| self.allocate(r, s)).collect();
-        };
-        let texture = self.allocate(IRect::from_size(w, h), 1.0)?;
-        Ok(regions
-            .iter()
-            .zip(origins)
-            .map(|(&(r, s), origin)| texture.part(origin, r, s))
-            .collect())
-    }
 }
 
 impl EffectTarget for EncodeContext<'_> {
