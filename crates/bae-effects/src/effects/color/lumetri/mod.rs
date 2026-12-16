@@ -7,7 +7,7 @@ pub use secondary_curve::LumetriCurve;
 
 pub use key::lumetri_key_edits;
 
-use crate::blur::{self, Edge};
+use crate::blur::{self, Edge, Shape};
 use crate::effects::{
     image_grid,
     lut::{LutCache, LutSource},
@@ -159,13 +159,26 @@ fn sharpen_radius(amount: f64) -> i32 {
     }
 }
 
+/// σ of the HSL Secondary mask blur (AE 26.2, measured on the blurred mask
+/// at Blur 10 and 30: a Gaussian of 1.05 × Blur that ends at 2.25σ).
+fn mask_sigma(blur: f64) -> f64 {
+    1.05 * blur
+}
+
 fn secondary_roi(v: Params<'_>, roi: IRect) -> IRect {
     if !v.b(68) {
         return roi;
     }
-    let sigma = v.f(82) * v.p.scale;
+    let sigma = mask_sigma(v.f(82)) * v.p.scale;
     let mask = if sigma > 0. {
-        blur::plan_gaussian(IRect::EMPTY, [sigma; 2], Edge::Repeat, roi).read
+        blur::plan_shape(
+            Shape::ShortGaussian,
+            IRect::EMPTY,
+            [sigma; 2],
+            Edge::Repeat,
+            roi,
+        )
+        .read
     } else {
         roi
     };
@@ -714,8 +727,14 @@ impl TargetEffect for Lumetri {
         }
         let mut mask = None;
         if refine {
-            let sigma = v.f(82) * p.scale;
-            let plan = blur::plan_gaussian(input_grid, [sigma; 2], Edge::Repeat, roi);
+            let sigma = mask_sigma(v.f(82)) * p.scale;
+            let plan = blur::plan_shape(
+                Shape::ShortGaussian,
+                input_grid,
+                [sigma; 2],
+                Edge::Repeat,
+                roi,
+            );
             let mask_rect = plan.read.intersect(&input_grid);
             let mut settings = UniformWriter {
                 bytes: u.bytes.clone(),
