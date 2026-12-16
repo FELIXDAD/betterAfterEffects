@@ -166,11 +166,14 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 }
 
 /// AEGP_GetActiveLayer: the active comp's selected layer when exactly one
-/// is selected, otherwise null.
+/// is selected, otherwise null. A command answers null: its output must
+/// not depend on the selection (AE's answer with no single layer selected,
+/// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return not_while_rendering("the active layer while rendering");
+        // SAFETY: the plug-in's out value.
+        return unsafe { give(Ok(std::ptr::null_mut()), out) };
     }
     let expr = "(function (c) { if (!(c instanceof CompItem)) return null; \
                 var s = c.selectedLayers; return s.length === 1 ? s[0] : null; })\
@@ -1202,7 +1205,8 @@ mod tests {
     }
 
     /// While a frame renders, a plug-in reads the comp's layers' names,
-    /// compositing, mattes, parents, flags and sources from what BAE sent.
+    /// compositing, mattes, parents, flags and sources from what BAE sent;
+    /// no layer is active.
     #[test]
     fn frame_layers_answer_from_what_bae_sent() {
         let when = When {
@@ -1258,6 +1262,8 @@ mod tests {
                 assert_eq!(h, matte);
                 assert_eq!(parent(glass, &mut h), ok());
                 assert_eq!(h, matte);
+                assert_eq!(active_layer(&mut h), ok());
+                assert!(h.is_null());
                 let mut b = 0;
                 assert_eq!(used_as_matte(matte, 0, &mut b), ok());
                 assert_eq!(b, 1);
@@ -1344,7 +1350,119 @@ mod tests {
         if source.contains("c.selectedLayers") {
             return Ok("5".to_owned());
         }
+        if source.contains("p.valueAtTime(") {
+            return Ok("[10, 20]".to_owned());
+        }
         Ok(String::new())
+    }
+
+    /// In idle time a plug-in reads and sets a new null's Position through
+    /// the Stream suite, and gives it an expression: scripts on the
+    /// layer's transform property.
+    #[test]
+    fn idle_layer_streams_go_through_bae() {
+        type Create = unsafe extern "C" fn(
+            *const u16,
+            ae::AEGP_CompH,
+            *const ae::A_Time,
+            *mut ae::AEGP_LayerH,
+        ) -> ae::A_Err;
+        type NewStream = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_LayerH,
+            ae::AEGP_LayerStream,
+            *mut ae::AEGP_StreamRefH,
+        ) -> ae::A_Err;
+        type Value = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_StreamRefH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            ae::A_Boolean,
+            *mut ae::AEGP_StreamValue2,
+        ) -> ae::A_Err;
+        type Set = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_StreamRefH,
+            *mut ae::AEGP_StreamValue2,
+        ) -> ae::A_Err;
+        type Expr =
+            unsafe extern "C" fn(ae::AEGP_PluginID, ae::AEGP_StreamRefH, *const u16) -> ae::A_Err;
+        let streams = ae::kAEGPStreamSuite;
+        let version = ae::kAEGPStreamSuiteVersion6 as i32;
+        let mut sent: Vec<String> = Vec::new();
+        let mut script = |source: &str| {
+            sent.push(source.to_owned());
+            bae(source)
+        };
+        let _one = crate::host::ONE_CALL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        with_idle(Some(comp()), 1, &mut script, || {
+            // SAFETY: each slot holds the function of that name, with the
+            // SDK's signature; every pointer is a local.
+            unsafe {
+                let create: Create = std::mem::transmute(function(
+                    ae::kAEGPCompSuite,
+                    ae::kAEGPCompSuiteVersion12 as i32,
+                    "AEGP_CreateNullInComp",
+                ));
+                let new_stream: NewStream =
+                    std::mem::transmute(function(streams, version, "AEGP_GetNewLayerStream"));
+                let value: Value =
+                    std::mem::transmute(function(streams, version, "AEGP_GetNewStreamValue"));
+                let set: Set =
+                    std::mem::transmute(function(streams, version, "AEGP_SetStreamValue"));
+                let expr: Expr =
+                    std::mem::transmute(function(streams, version, "AEGP_SetExpression"));
+                let mut layer = std::ptr::null_mut();
+                let name = wide("Ctrl");
+                assert_eq!(
+                    create(
+                        name.as_ptr(),
+                        item_handle(9).cast(),
+                        std::ptr::null(),
+                        &mut layer
+                    ),
+                    ok()
+                );
+                let mut stream = std::ptr::null_mut();
+                let position = ae::AEGP_LayerStream_POSITION as ae::AEGP_LayerStream;
+                assert_eq!(new_stream(1, layer, position, &mut stream), ok());
+                let t = ae::A_Time { value: 2, scale: 1 };
+                let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                let comp_time = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+                assert_eq!(value(1, stream, comp_time, &t, 0, &mut v), ok());
+                let d = v.val.three_d;
+                assert_eq!((d.x, d.y, d.z), (10.0, 20.0, 0.0));
+                v.val.three_d = ae::AEGP_ThreeDVal {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0,
+                };
+                assert_eq!(set(1, stream, &mut v), ok());
+                let text = wide("wiggle(2, 10)");
+                assert_eq!(expr(1, stream, text.as_ptr()), ok());
+                // Not a transform stream: not given in idle time yet.
+                let zoom = ae::AEGP_LayerStream_ZOOM as ae::AEGP_LayerStream;
+                assert_ne!(new_stream(1, layer, zoom, &mut stream), ok());
+            }
+        });
+        let position = "property('ADBE Transform Group').property('ADBE Position')";
+        assert!(
+            sent.iter()
+                .any(|s| s.contains(position) && s.contains("p.valueAtTime(2, false)")),
+            "{sent:#?}"
+        );
+        assert!(
+            sent.iter().any(|s| s.contains("p.setValue([1, 2, 3]);")),
+            "{sent:#?}"
+        );
+        assert!(
+            sent.iter()
+                .any(|s| s.contains(r#"p.expression = "wiggle(2, 10)";"#)),
+            "{sent:#?}"
+        );
     }
 
     fn wide(text: &str) -> Vec<u16> {

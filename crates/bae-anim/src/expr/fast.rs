@@ -1039,7 +1039,14 @@ pub(crate) trait Env {
 
 impl Fast {
     pub(crate) fn compile(source: &str) -> Option<Fast> {
-        let tokens = lex(source)?;
+        Fast::build(source).ok()
+    }
+
+    /// The compiled expression, or why the compiler refused it: the stage,
+    /// and for the parser the kind of token it stopped at (never the
+    /// source's own names or text).
+    pub(crate) fn build(source: &str) -> Result<Fast, String> {
+        let tokens = lex(source).ok_or("lexer")?;
         let mut p = Parser {
             t: &tokens,
             i: 0,
@@ -1050,7 +1057,8 @@ impl Fast {
         };
         let mut stmts = Vec::new();
         while p.i < tokens.len() {
-            stmts.push(p.stmt()?);
+            let at = |p: &Parser<'_>| format!("parser at {}", token_kind(tokens.get(p.i)));
+            stmts.push(p.stmt().ok_or_else(|| at(&p))?);
         }
         let mut r = Resolver {
             arrays: Rc::new(ArrayVars::of(&stmts)),
@@ -1059,15 +1067,16 @@ impl Fast {
         for s in &stmts {
             r.declare(s);
         }
+        let reserved_name = "a variable named like an AE name";
         if r.names.iter().any(|n| reserved(n)) {
-            return None;
+            return Err(reserved_name.into());
         }
-        let (stmts, _) = r.scoped(stmts)?;
+        let (stmts, _) = r.scoped(stmts).ok_or("resolver")?;
         // Functions may have made more of the script's variables.
         if r.names.iter().any(|n| reserved(n)) {
-            return None;
+            return Err(reserved_name.into());
         }
-        Some(Fast {
+        Ok(Fast {
             stmts,
             slots: r.names.len(),
             cells: r.cells(),
@@ -1120,6 +1129,85 @@ impl Fast {
 
 /// Names the compiler gives meanings: a script declaring or assigning one
 /// (shadowing `position` …) runs in JS.
+/// A token as the corpus tool may print it: punctuators, keywords and
+/// standard names as they are, other names, numbers and strings by kind.
+fn token_kind(t: Option<&Token>) -> String {
+    const NAMES: &[&str] = &[
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "debugger",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "export",
+        "extends",
+        "finally",
+        "for",
+        "function",
+        "if",
+        "import",
+        "in",
+        "instanceof",
+        "let",
+        "new",
+        "return",
+        "super",
+        "switch",
+        "this",
+        "throw",
+        "try",
+        "typeof",
+        "var",
+        "void",
+        "while",
+        "with",
+        "yield",
+        "async",
+        "await",
+        "of",
+        "get",
+        "set",
+        "null",
+        "true",
+        "false",
+        "undefined",
+        "NaN",
+        "Infinity",
+        "arguments",
+        "Math",
+        "JSON",
+        "Object",
+        "Array",
+        "String",
+        "Number",
+        "Boolean",
+        "Date",
+        "RegExp",
+        "Symbol",
+        "Map",
+        "Set",
+        "Intl",
+        "Promise",
+        "Error",
+        "eval",
+        "parseInt",
+        "parseFloat",
+    ];
+    match t.map(|t| &t.tok) {
+        None => "end of input".into(),
+        Some(Tok::P(p)) => format!("'{p}'"),
+        Some(Tok::Num(_)) => "a number".into(),
+        Some(Tok::Str(_)) => "a string".into(),
+        Some(Tok::Ident(n)) if NAMES.contains(&n.as_str()) || reserved(n) => format!("'{n}'"),
+        Some(Tok::Ident(_)) => "a name".into(),
+    }
+}
+
 fn reserved(name: &str) -> bool {
     matches!(
         name,

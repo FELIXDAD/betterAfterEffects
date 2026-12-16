@@ -606,6 +606,7 @@ dependencies = [
  "bae-plugin",
  "bae-render",
  "half",
+ "libc",
  "parking_lot",
  "pollster 0.4.0",
  "rayon",
@@ -630,7 +631,9 @@ version = "0.1.0"
 dependencies = [
  "after-effects-sys",
  "bae-aex-host",
+ "bae-anim",
  "bae-ipc",
+ "bae-model",
  "libloading",
  "objc2 0.6.5",
  "objc2-metal 0.3.2",

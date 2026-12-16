@@ -195,6 +195,7 @@
   - Layer Render Options suite v1/v2：NewFromLayer、NewFromUpstreamOfEffect、NewFromDownstreamOfEffect，以及时间、位深、分辨率、蒙版模式。Render suite v4/v5：RenderAndCheckoutLayerFrame、CheckinFrame、GetReceiptWorld、GetRenderedRegion。World suite v2/v3。
   - 流程照 ROI 和其他时间的做法：BAE 只问边界时（SMART_PRE_RENDER），runner 记下插件要的图层渲染，回执里没有 world。BAE 用已有的图层依赖把它渲出来（图层加蒙版和前 N 个效果；调整图层在效果之前就是它下面的合成），随帧发过去。正式渲染时插件拿到的 world 按它要的位深转换，要求 STRAIGHT 时转成直通 alpha。BAE 没发的渲染、分辨率和这一帧不同的渲染、绕着自己效果的渲染，都报“不支持”。
   - 测试插件（不在仓库里）照 Liquid Glass 的取法：按 id 找到下一层，取它的第 1 个效果，在效果之前渲 32 bpc、直通 alpha。下一层是调整图层时拿到下面的红色，是纯色层时拿到纯色本身（它的反相效果之前）。8/16/32 bpc 都对。
+- [x] Windows 实机验证 FMT Liquid Glass（2026-12-15）。脚本可读写并保存图层注释，重复同步时复用同一个背景取样层。二维文字和形状上的 SmartFX 在实际引用其他图层时按合成坐标取样，以完整图层尺寸作为参考。SmartFX 的二维文字、形状边界向外取整，边界为空时采用输入的全分辨率尺寸。MCP 快照刷新沿用 #977。验证了 1280×720 彩条上的圆形折射和 4K Deep Glow 2 的 30 帧预读，后者复用 29 帧、丢弃 0 帧。
 - [x] 插件的空闲时间和 AEGP_ExecuteScript（2026-12-14；FMT Liquid Glass 靠它在下面建背景层）：
   - 插件注册的空闲回调（AEGP_RegisterIdleHook）现在会被调用。BAE 在界面线程的空闲时，给要了空闲时间的插件发送当前合成和工程的时间戳；只在它们变了以后才发。插件正在渲染时跳过，下一次再给，界面不会等渲染。
   - 回调里的 AEGP_ExecuteScript 通过 runner 交给 BAE，在 ExtendScript 的 main 引擎里运行，和 AE 一样，也和 CEP 的 evalScript 走同一条路。结果和错误按 AE 的格式放进 MemHandle（UTF-8，或者平台编码），alert 照常显示。
@@ -270,8 +271,10 @@
   - AEGP Camera 套件：GetCameraType（摄像机图层是透视摄像机）、GetDefaultCameraDistanceToImagePlane（宽 × 像素宽高比 × 50/36）。
   - 摄像机和灯光图层发给插件的世界矩阵改为它们自己的（摄像机朝向目标点；`RenderLayer.world_3d`）。以前没有像素的图层退回二维变换，摄像机的 z 丢了。摄像机、灯光图层的对象类型也按 AE 报。
   - 实测（bae mcp + InData Probe，三维纯色层）：没有摄像机时得到默认摄像机 (160, 90, −444.44)、距离 444.44；加一个摄像机图层后得到它的 ID 和 (160, 90, −444.44)（新摄像机在 AE 里的默认位置）。
+- [x] 空闲图层的流（2026-12-16）：插件在空闲时拿到的图层，变换属性的流（锚点、位置、缩放、X/Y/Z 旋转、方向、不透明度）可以经 BAE 脚本取值（任意时间，表达式前后都可）、改值、读写表达式和表达式开关，以及问是否随时间变化；名称、单位、类型、范围、可用插值和渲染时一样。摄像机、灯光、材质的流在空闲时还不提供（BAE 脚本没有这些属性组），明确报"空闲时还不提供"。渲染中改值、改表达式仍按 AE 的做法拒绝。Stream 套件第 5 版起表达式是 UTF-16，之前按系统代码页。
+  - Mac 实测（Idle Layers 测试插件）：新建空对象的位置读到 (64, 32, 0)（合成中心）；设表达式 "[100, 50]" 后读到 (100, 50, 0)，表达式前仍是 (64, 32, 0)。
 - [x] 插件调用日志开关 `BAE_AEX_TRACE=1`（2026-12-16，查 Deep Glow 2 整帧全白，不按插件名特判）：runner 在错误输出（BAE 的日志）里逐行记下每个命令的 in_data 关键字段、输出世界和返回值（含 out_flags/out_flags2），每帧渲染后输入和输出世界每个通道的最小、最大、平均值和全白不透明像素的比例，以及每次调用宿主像素工具（iterate、copy、fill、transform_world、blend、convolve、transfer_rect、composite_rect、预乘、checkout）和 GPU 设备套件时的参数和世界格式。关掉时不计算任何东西。
-- [ ] 下一批：空闲图层的流；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）
