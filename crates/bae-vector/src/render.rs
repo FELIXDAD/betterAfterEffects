@@ -964,12 +964,12 @@ impl LayerSource for ShapeSource {
         ("placed shape", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
         // A move by whole render texels only changes where the image is used.
         let memo = {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             let mut rasters = match &self.shared {
                 Some(shared) => shared.placed.lock(),
                 None => self.placed.lock(),
             };
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(windows, target_os = "macos")))]
             let mut rasters = self.placed.lock();
             let key = transform.as_coeffs().map(f64::to_bits);
             if rasters.len() >= PLACED_RASTERS && !rasters.contains_key(&key) {
