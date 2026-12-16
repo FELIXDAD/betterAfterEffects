@@ -1286,13 +1286,11 @@ impl ExecCtx<'_> {
             } else {
                 Variant::Plain
             };
-            // Metal and D3D12 can supply the affine image parameters from the vertex
+            // Metal can supply the affine image parameters from the vertex
             // stage rather than fetching the full draw record for each fragment.
-            #[cfg(any(windows, target_os = "macos"))]
-            let variant = if matches!(
-                self.gpu.adapter_info().backend,
-                wgpu::Backend::Metal | wgpu::Backend::Dx12
-            ) && variant == Variant::Plain
+            #[cfg(target_os = "macos")]
+            let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
+                && variant == Variant::Plain
                 && kind == BlendKind::Normal
                 && fl & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
                 && data.extra[0] == 0
@@ -1418,10 +1416,10 @@ impl ExecCtx<'_> {
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
                 let batchable = p.textures.is_none();
-                #[cfg(any(windows, target_os = "macos"))]
+                #[cfg(target_os = "macos")]
                 let batchable = batchable || p.variant == Variant::AffineImage;
                 let same_textures = |next: &Planned| {
-                    #[cfg(any(windows, target_os = "macos"))]
+                    #[cfg(target_os = "macos")]
                     if p.variant == Variant::AffineImage {
                         return next.textures == p.textures;
                     }

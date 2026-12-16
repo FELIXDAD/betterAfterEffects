@@ -1,6 +1,6 @@
 // Affine, source-over RGBA images without masks or layer intersections.
 // Compute the sampling footprint once per vertex and pass the small draw
-// constants directly to the fragment stage.
+// constants directly to the fragment stage on Apple's tile-based GPU.
 struct ImageVertex {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>, // source texels
