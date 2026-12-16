@@ -600,6 +600,7 @@ dependencies = [
  "bae-aex-host",
  "bae-app",
  "bae-gpu",
+ "bae-interop-ae",
  "bae-ipc",
  "bae-model",
  "bae-platform",

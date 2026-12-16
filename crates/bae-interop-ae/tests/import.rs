@@ -476,6 +476,47 @@ fn aep_effects_import_as_bae_effects() {
 }
 
 #[test]
+fn aep_layers_leave_ae_defaults_unset_and_export_them() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t4");
+    let path = PrimPath::new("/t4_aep/Effects/layers/blurred").unwrap();
+    let layer = r.stage.prim(&path).unwrap();
+    // AE writes every property; at their default BAE leaves them unset, as
+    // its own new layers have them, and reads give the schema default.
+    for attr in ["shy", "material:accepts_lights", "blend_mode"] {
+        assert!(layer.attr(attr).is_none(), "{attr} is set");
+        assert!(
+            bae_model::schema::attr_def(&bae_model::PrimType::LAYER, attr)
+                .and_then(|d| d.default.to_value())
+                .is_some(),
+            "{attr} has no default"
+        );
+    }
+    // What says what the layer is stays.
+    for attr in ["kind", "name", "ae_id", "in_point", "out_point"] {
+        assert!(layer.attr(attr).is_some(), "{attr} is unset");
+    }
+    // The export writes them out at their default, as AE had them.
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    fn find<'a>(trees: &'a [bae_model::PrimTree], name: &str) -> Option<&'a bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            if t.name == name && t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+                Some(t)
+            } else {
+                find(&t.children, name)
+            }
+        })
+    }
+    let out = find(&doc.prims, "blurred").unwrap();
+    assert_eq!(out.spec.attrs["shy"].value, Some(Value::Bool(false)));
+    let lights = bae_interop_ae::names::encode_names(&[
+        "ADBE Material Options Group",
+        "ADBE Accepts Lights",
+    ]);
+    assert!(out.spec.attrs[&lights].value.is_some(), "{lights}");
+}
+
+#[test]
 fn aep_masks_import_as_bae_masks() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t5");

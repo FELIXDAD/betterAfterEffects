@@ -20,6 +20,15 @@ use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
+/// The reply for a frame's failure: BAE renders again with the layers'
+/// trees when the plug-in walked properties it had not sent.
+fn failure(e: bae_aex_runner::host::Error) -> Reply {
+    match e {
+        bae_aex_runner::host::Error::NeedsLayerTrees => Reply::NeedsLayerTrees,
+        e => Reply::Failed(e.to_string()),
+    }
+}
+
 fn main() {
     #[cfg(windows)]
     find_ae_libraries();
@@ -503,23 +512,22 @@ impl State {
                     };
                     match self
                         .instance(instance, &when, [frame.width as i32, frame.height as i32])
+                        .map_err(bae_aex_runner::host::Error::Load)
                         .and_then(|(module, instance)| {
-                            module
-                                .render(
-                                    instance,
-                                    &when,
-                                    &values,
-                                    &mut input,
-                                    &mut other_worlds,
-                                    &mut renders,
-                                    &comp,
-                                    &context,
-                                    &mut output,
-                                )
-                                .map_err(|e| e.to_string())
+                            module.render(
+                                instance,
+                                &when,
+                                &values,
+                                &mut input,
+                                &mut other_worlds,
+                                &mut renders,
+                                &comp,
+                                &context,
+                                &mut output,
+                            )
                         }) {
                         Ok(()) => Reply::Rendered,
-                        Err(e) => Reply::Failed(e),
+                        Err(e) => failure(e),
                     }
                 };
                 self.shm = Some(shm);
@@ -547,24 +555,23 @@ impl State {
                 };
                 match self
                     .instance(instance, &when, [frame.width as i32, frame.height as i32])
+                    .map_err(bae_aex_runner::host::Error::Load)
                     .and_then(|(module, instance)| {
-                        module
-                            .bounds(
-                                instance,
-                                &when,
-                                &values,
-                                input,
-                                // An empty output asks for all it can make.
-                                (frame.output.width() > 0 && frame.output.height() > 0)
-                                    .then_some(frame.output),
-                                frame.depth,
-                                &comp,
-                                &context,
-                            )
-                            .map_err(|e| e.to_string())
+                        module.bounds(
+                            instance,
+                            &when,
+                            &values,
+                            input,
+                            // An empty output asks for all it can make.
+                            (frame.output.width() > 0 && frame.output.height() > 0)
+                                .then_some(frame.output),
+                            frame.depth,
+                            &comp,
+                            &context,
+                        )
                     }) {
                     Ok(r) => Reply::Bounds(r),
-                    Err(e) => Reply::Failed(e),
+                    Err(e) => failure(e),
                 }
             }
             Request::Idle { .. } | Request::ScriptDone { .. } => {

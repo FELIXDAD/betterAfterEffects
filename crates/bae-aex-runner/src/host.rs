@@ -29,6 +29,8 @@ use bae_aex_host::params::{
 use bae_aex_host::pipl::PluginDescriptor;
 use bae_aex_host::scan::ARCH;
 
+use crate::trace::{self, trace};
+
 /// What went wrong.
 #[derive(Debug)]
 pub enum Error {
@@ -40,6 +42,8 @@ pub enum Error {
         code: i32,
         message: String,
     },
+    /// The plug-in walked a layer's properties BAE did not send.
+    NeedsLayerTrees,
 }
 
 impl fmt::Display for Error {
@@ -57,6 +61,7 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Error::NeedsLayerTrees => write!(f, "the plug-in walks layers' properties"),
         }
     }
 }
@@ -557,6 +562,7 @@ impl Call {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                trees_wanted: false,
                 rendering,
             }),
             ..Call::default()
@@ -698,6 +704,8 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The plug-in walked the properties of a layer BAE sent no tree for.
+    pub(crate) trees_wanted: bool,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
@@ -712,6 +720,46 @@ pub(crate) struct CompSlot {
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
+    /// Its property tree, flattened (the root first; empty when BAE sent
+    /// none).
+    pub(crate) tree: Vec<TreeEntry>,
+}
+
+/// A node of a layer's property tree: the node (its members left out),
+/// its group's index and its members' indices in the flattened tree.
+pub(crate) struct TreeEntry {
+    pub(crate) node: bae_aex_host::ipc::StreamNode,
+    pub(crate) parent: Option<u32>,
+    pub(crate) children: Vec<u32>,
+}
+
+/// `root` and everything under it, the root first.
+fn flatten(root: &bae_aex_host::ipc::StreamNode) -> Vec<TreeEntry> {
+    fn add(
+        out: &mut Vec<TreeEntry>,
+        node: &bae_aex_host::ipc::StreamNode,
+        parent: Option<u32>,
+    ) -> u32 {
+        let at = out.len() as u32;
+        out.push(TreeEntry {
+            node: bae_aex_host::ipc::StreamNode {
+                children: Vec::new(),
+                ..node.clone()
+            },
+            parent,
+            children: Vec::new(),
+        });
+        let children = node
+            .children
+            .iter()
+            .map(|c| add(out, c, Some(at)))
+            .collect();
+        out[at as usize].children = children;
+        at
+    }
+    let mut out = Vec::new();
+    add(&mut out, root, None);
+    out
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -748,6 +796,7 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
         facts: layer.facts.clone(),
+        tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
     }
 }
 
@@ -1158,6 +1207,17 @@ unsafe extern "C" fn checkout_layer(
     time_scale: ae::A_u_long,
     result: *mut ae::PF_CheckoutResult,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's request, or null.
+    let traced = unsafe { req.as_ref() }.map(|r| {
+        (
+            [r.rect.left, r.rect.top, r.rect.right, r.rect.bottom],
+            r.channel_mask,
+            r.preserve_rgb_of_zero_alpha,
+        )
+    });
+    trace!(
+        "checkout_layer index={index} id={checkout_id} time={what_time}/{time_scale} request={traced:?}"
+    );
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
     let Some(frame) = call.frame.as_mut() else {
@@ -1246,6 +1306,7 @@ unsafe extern "C" fn checkout_layer_pixels(
     checkout_id: ae::A_long,
     pixels: *mut *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!("checkout_layer_pixels id={checkout_id}");
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
     // SAFETY: `pixels` is the plug-in's out pointer.
@@ -1272,6 +1333,7 @@ unsafe extern "C" fn checkout_output(
     effect_ref: ae::PF_ProgPtr,
     output: *mut *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!("checkout_output");
     // SAFETY: `effect_ref` is this command's `Call`.
     let frame = unsafe { call(effect_ref) }.frame.as_mut();
     // SAFETY: `output` is the plug-in's out pointer.
@@ -1429,6 +1491,12 @@ unsafe extern "C" fn iterate8(
     pix: ae::PF_IteratePixel8Func,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "iterate8 src={} area={} dst={}",
+        trace::world(src),
+        trace::rect(area),
+        trace::world(dst)
+    );
     let Some(pix) = pix else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -1446,6 +1514,12 @@ unsafe extern "C" fn iterate16(
     pix: ae::PF_IteratePixel16Func,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "iterate16 src={} area={} dst={}",
+        trace::world(src),
+        trace::rect(area),
+        trace::world(dst)
+    );
     let Some(pix) = pix else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -1617,6 +1691,13 @@ unsafe extern "C" fn copy(
     src_r: *mut ae::PF_Rect,
     dst_r: *mut ae::PF_Rect,
 ) -> ae::PF_Err {
+    trace!(
+        "copy src={} {} dst={} {}",
+        trace::world(src),
+        trace::rect(src_r),
+        trace::world(dst),
+        trace::rect(dst_r)
+    );
     // SAFETY: the plug-in passes worlds the host gave it, and null or rects.
     unsafe { copy_world(src, dst, src_r, dst_r, false) }
 }
@@ -1628,6 +1709,13 @@ unsafe extern "C" fn copy_hq(
     src_r: *mut ae::PF_Rect,
     dst_r: *mut ae::PF_Rect,
 ) -> ae::PF_Err {
+    trace!(
+        "copy_hq src={} {} dst={} {}",
+        trace::world(src),
+        trace::rect(src_r),
+        trace::world(dst),
+        trace::rect(dst_r)
+    );
     // SAFETY: as in `copy`.
     unsafe { copy_world(src, dst, src_r, dst_r, true) }
 }
@@ -1671,6 +1759,14 @@ unsafe extern "C" fn fill8(
     rect: *const ae::PF_Rect,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "fill8 color={:?} rect={} world={}",
+        traced,
+        trace::rect(rect),
+        trace::world(world)
+    );
     // SAFETY: the plug-in passes null or a pixel, null or a rect, a world.
     unsafe {
         let c = fill_color(color, |c| {
@@ -1686,6 +1782,14 @@ unsafe extern "C" fn fill16(
     rect: *const ae::PF_Rect,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "fill16 color={:?} rect={} world={}",
+        traced,
+        trace::rect(rect),
+        trace::world(world)
+    );
     // SAFETY: as in `fill8`.
     unsafe {
         let c = fill_color(color, |c| {
@@ -1701,6 +1805,14 @@ unsafe extern "C" fn fill_float(
     rect: *const ae::PF_Rect,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "fill_float color={:?} rect={} world={}",
+        traced,
+        trace::rect(rect),
+        trace::world(world)
+    );
     // SAFETY: as in `fill8`.
     unsafe {
         let c = fill_color(color, |c| [c.alpha, c.red, c.green, c.blue]);
@@ -2019,6 +2131,12 @@ unsafe extern "C" fn transform_world(
     dest_rect: *const ae::PF_Rect,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "transform_world quality={quality} flags={m_flags:#x} matrices={count} src2dst={src2dst} rect={} src={} dst={}",
+        trace::rect(dest_rect),
+        trace::world(src),
+        trace::world(dst)
+    );
     // SAFETY: `effect_ref` is this command's `Call`; the rest the plug-in's.
     let (call, src, dst, mode, mask) = unsafe {
         (
@@ -2102,6 +2220,12 @@ unsafe extern "C" fn blend(
     ratio: ae::PF_Fixed,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "blend ratio={ratio} src1={} src2={} dst={}",
+        trace::world(src1),
+        trace::world(src2),
+        trace::world(dst)
+    );
     // SAFETY: the plug-in passes worlds the host gave it.
     let (Some(a), Some(b), Some(dst)) =
         (unsafe { src1.as_ref() }, unsafe { src2.as_ref() }, unsafe {
@@ -2178,6 +2302,12 @@ unsafe extern "C" fn convolve(
     b_kernel: *mut c_void,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "convolve flags={flags:#x} size={size} area={} src={} dst={}",
+        trace::rect(area),
+        trace::world(src),
+        trace::world(dst)
+    );
     // SAFETY: the plug-in passes worlds the host gave it.
     let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
@@ -2292,6 +2422,15 @@ unsafe extern "C" fn transfer_rect(
     dest_y: ae::A_long,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's mode, or null.
+    let mode = unsafe { comp_mode.as_ref() }.map(|m| (m.xfer, m.opacity, m.opacitySu, m.rgb_only));
+    trace!(
+        "transfer_rect flags={m_flags:#x} mode(xfer,opacity,su,rgb_only)={mode:?} mask={} src_rect={} src={} at={dest_x},{dest_y} dst={}",
+        !mask.is_null(),
+        trace::rect(src_rect),
+        trace::world(src),
+        trace::world(dst)
+    );
     // SAFETY: `effect_ref` is this command's `Call`; the plug-in passes its
     // mode, worlds and rects.
     unsafe {
@@ -2325,6 +2464,12 @@ unsafe extern "C" fn composite_rect(
     xfer: ae::PF_XferMode,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "composite_rect xfer={xfer} opacity={src_opacity} src_rect={} src={} at={dest_x},{dest_y} dst={}",
+        trace::rect(src_rect),
+        trace::world(src),
+        trace::world(dst)
+    );
     let opacity = src_opacity.clamp(0, 255);
     let mode = ae::PF_CompositeMode {
         xfer: xfer as _,
@@ -2484,6 +2629,12 @@ unsafe extern "C" fn iterate_lut(
     b: *mut ae::A_u_char,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "iterate_lut src={} area={} dst={}",
+        trace::world(src),
+        trace::rect(area),
+        trace::world(dst)
+    );
     let luts = [a, r, g, b];
     unsafe extern "C" fn through(
         refcon: *mut c_void,
@@ -2523,6 +2674,7 @@ unsafe extern "C" fn iterate_generic(
     refcon: *mut c_void,
     f: Option<GenericFn>,
 ) -> ae::PF_Err {
+    trace!("iterate_generic iterations={iterations}");
     let Some(f) = f else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -2757,6 +2909,10 @@ unsafe extern "C" fn premultiply(
     forward: ae::A_long,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "premultiply forward={forward} world={}",
+        trace::world(world)
+    );
     // SAFETY: the plug-in passes a world the host gave it, both ways.
     unsafe { premultiply_with(world, [0.0; 3], forward != 0, world) }
 }
@@ -2808,6 +2964,14 @@ unsafe extern "C" fn premultiply_color8(
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "premultiply_color8 forward={forward} color={:?} src={} dst={}",
+        traced,
+        trace::world(src),
+        trace::world(dst)
+    );
+    // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -2825,6 +2989,14 @@ unsafe extern "C" fn premultiply_color16(
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "premultiply_color16 forward={forward} color={:?} src={} dst={}",
+        traced,
+        trace::world(src),
+        trace::world(dst)
+    );
+    // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -2841,6 +3013,14 @@ unsafe extern "C" fn premultiply_color_float(
     forward: ae::A_long,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    // SAFETY: the plug-in's colour, or null.
+    let traced = unsafe { color.as_ref() }.map(|c| [c.alpha, c.red, c.green, c.blue]);
+    trace!(
+        "premultiply_color_float forward={forward} color={:?} src={} dst={}",
+        traced,
+        trace::world(src),
+        trace::world(dst)
+    );
     // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
@@ -2938,6 +3118,12 @@ unsafe extern "C" fn iterate_float(
     pix: ae::PF_IteratePixelFloatFunc,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
+    trace!(
+        "iterate_float src={} area={} dst={}",
+        trace::world(src),
+        trace::rect(area),
+        trace::world(dst)
+    );
     let Some(pix) = pix else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
@@ -3572,11 +3758,24 @@ impl Module {
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
         let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        trace!(
+            "{name} {} output={}",
+            trace::in_data(in_data),
+            trace::world(output)
+        );
         let outer = RUNNING.swap(in_data.effect_ref.cast(), Ordering::Relaxed);
         // SAFETY: the protocol call; every pointer is valid for its duration.
         let code =
             unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
         RUNNING.store(outer, Ordering::Relaxed);
+        trace!(
+            "{name} -> {code} out_flags={:#x} out_flags2={:#x} width={} height={} message={:?}",
+            out.out_flags,
+            out.out_flags2,
+            out.width,
+            out.height,
+            c_text(&out.return_msg)
+        );
         if code != ae::PF_Err_NONE as ae::PF_Err {
             return Err(Error::Plugin {
                 command: name,
@@ -3713,6 +3912,7 @@ impl Module {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                trees_wanted: false,
                 rendering: false,
             }),
             ..Call::default()
@@ -3723,7 +3923,7 @@ impl Module {
     /// plug-in asked for that BAE does not give.
     fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
         // SAFETY: the frame's commands are over; `call` is live.
-        let (made, unsupported) = unsafe {
+        let (made, unsupported, trees) = unsafe {
             (
                 (*call)
                     .frame
@@ -3731,9 +3931,13 @@ impl Module {
                     .map(|f| std::mem::take(&mut f.arbitrary))
                     .unwrap_or_default(),
                 (*call).unsupported.take(),
+                (*call).frame.as_ref().is_some_and(|f| f.trees_wanted),
             )
         };
         self.dispose_arbitrary(made);
+        if trees {
+            return Err(Error::NeedsLayerTrees);
+        }
         finish(result, unsupported)
     }
 
@@ -3946,6 +4150,20 @@ impl Module {
             }
             self.render_frame(&mut in_data, frame)
         };
+        if trace::on() {
+            // SAFETY: `frame` is the live call's frame.
+            let f = unsafe { &*frame };
+            trace!(
+                "frame input: {} {}",
+                trace::world(&raw const f.input),
+                trace::pixels(&raw const f.input)
+            );
+            trace!(
+                "frame output: {} {}",
+                trace::world(&raw const f.output),
+                trace::pixels(&raw const f.output)
+            );
+        }
         self.end_frame(call, rendered)
     }
 

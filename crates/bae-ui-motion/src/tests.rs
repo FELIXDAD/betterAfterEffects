@@ -6887,3 +6887,74 @@ fn shift_click_on_the_preview_frame_buttons_steps_ten_frames() {
     click(&h, &mut preview, prev, egui::Modifiers::SHIFT);
     assert_eq!(frame(&h), 1);
 }
+
+/// AE 26.2 animates Levels' Histogram data per number, linearly (measured:
+/// Input Black 0 → 100 levels over 30 frames reads 26.7 / 50 / 76.7 at
+/// frames 8 / 15 / 23). A new Levels holds its data as numbers, so keys on it
+/// interpolate the same way.
+#[test]
+fn levels_data_keys_interpolate_per_number() {
+    let mut h = Harness::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    let defs = app.registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let comp = h.run("comp.create", json!({"width": 64, "height": 36}))["path"].clone();
+    let solid = h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "color": [0.5, 0.5, 0.5, 1.0]}),
+    )["path"]
+        .clone();
+    let fx = h.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "ADBE Easy Levels2"}),
+    )["effects"][0]
+        .clone();
+    let path = PrimPath::new(fx.as_str().unwrap()).unwrap();
+    let data = |h: &Harness, frames: i64| {
+        let t = Time::from_flicks(Time::FLICKS_PER_SECOND * frames / 30);
+        match bae_motion::query::sample_attr(&h.stage, &path, "param:0002", t) {
+            Some(Value::FloatList(v)) => v,
+            other => panic!("data at {frames}: {other:?}"),
+        }
+    };
+    assert_eq!(data(&h, 0).len(), 25);
+    let from = [0.0, 1.0, 1.0, 0.0, 1.0].repeat(5);
+    let mut to = from.clone();
+    to[0] = 100.0 / 255.0;
+    h.run(
+        "attr.set_animated",
+        json!({"path": fx, "attr": "param:0002", "animated": true, "time": 0}),
+    );
+    for (time, value) in [(0, from), (Time::FLICKS_PER_SECOND, to)] {
+        h.run(
+            "attr.set_at",
+            json!({"path": fx, "attr": "param:0002", "time": time, "value": Value::FloatList(value)}),
+        );
+    }
+    for (frame, levels) in [(8, 26.7), (15, 50.0), (23, 76.7)] {
+        assert!(
+            (data(&h, frame)[0] * 255.0 - levels).abs() < 0.05,
+            "frame {frame}"
+        );
+    }
+    // Effect Controls shows RGB's settings from the data at the current
+    // time, and an edit of Input Black becomes an edit of the data.
+    let session = SharedSession::default();
+    let mut eval = crate::common::EvalCache::default();
+    let def = bae_effects::get("ADBE Easy Levels2")
+        .unwrap()
+        .registered_def();
+    let half = Time::from_flicks(Time::FLICKS_PER_SECOND / 2);
+    let shown =
+        crate::effects::controls::stored_shown(&session, &mut eval, &h.stage, &path, &def, 3, half)
+            .expect("shown from the data");
+    assert!((shown.3[0] * 255.0 - 50.0).abs() < 0.05);
+    let edit = crate::common::Edit::Commit(Value::Float(0.25));
+    let (attr, edit) = crate::effects::controls::stored_edit(&def, shown, &edit).unwrap();
+    let crate::common::Edit::Commit(Value::FloatList(v)) = edit else {
+        panic!("the data is edited");
+    };
+    assert_eq!((attr.as_str(), v[0], v[1]), ("param:0002", 0.25, 1.0));
+}

@@ -190,6 +190,26 @@ fn levels() {
     }
 }
 
+/// BAE's numbers in the Histogram data keep the other channels (Red here);
+/// the controls give the shown one (RGB) while the data is not keyframed.
+#[test]
+fn levels_numbers_keep_the_other_channels() {
+    let v = [0.1, 0.8, 1.7, 0.05, 0.95];
+    let mut numbers = [0.0, 1.0, 1.0, 0.0, 1.0].repeat(5);
+    numbers[..5].copy_from_slice(&[0.5, 0.5, 1.0, 0.5, 0.5]);
+    numbers[5..10].copy_from_slice(&v);
+    let params = vec![
+        (1, Value::Int(1)),
+        (2, Value::FloatList(numbers)),
+        (8, Value::Int(3)),
+        (9, Value::Int(3)),
+    ];
+    check("ADBE Easy Levels2", params, |s| {
+        let m = |x| levels_map(x, v, [3, 3]);
+        [m(s[0]), s[1], s[2], s[3]]
+    });
+}
+
 #[test]
 fn pro_levels() {
     let rgb = [0.0, 0.9, 1.2, 0.0, 1.0];

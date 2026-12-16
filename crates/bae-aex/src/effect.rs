@@ -45,6 +45,12 @@ pub struct Plugin {
     notices: Notices,
     state: Mutex<State>,
     ahead: Mutex<Ahead>,
+    /// The plug-in walks layers' properties (AE's Dynamic Stream suite):
+    /// learned the first time it asked for a tree BAE did not send, kept
+    /// for the next sessions.
+    walks_layers: std::sync::atomic::AtomicBool,
+    match_name: String,
+    learned: Arc<crate::learned::Learned>,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -162,6 +168,8 @@ impl Plugin {
         name: String,
         runner_exe: PathBuf,
         notices: Notices,
+        match_name: String,
+        learned: Arc<crate::learned::Learned>,
     ) -> Self {
         Plugin {
             path,
@@ -171,6 +179,9 @@ impl Plugin {
             notices,
             state: Mutex::default(),
             ahead: Mutex::default(),
+            walks_layers: std::sync::atomic::AtomicBool::new(learned.walks_layers(&match_name)),
+            match_name,
+            learned,
         }
     }
 
@@ -238,6 +249,14 @@ impl Plugin {
                     self.notice(NoticeKind::Crashed, why.clone());
                 }
                 Err(why)
+            }
+            // Effect caches key on the trees: the frame renders again
+            // with them when asked for next.
+            Err(RunnerError::NeedsLayerTrees) => {
+                self.walks_layers
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.learned.learn_walks_layers(&self.match_name);
+                Err(RunnerError::NeedsLayerTrees.to_string())
             }
             Err(e) => {
                 self.notice(NoticeKind::RenderFailed, e.to_string());
@@ -551,6 +570,10 @@ impl AexEffect {
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
                 facts: l.facts.as_deref().map(|f| layer_facts(params, l, f)),
+                tree: l.tree.as_deref().map(|t| {
+                    let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
+                    crate::tree::stream_tree(kind, t)
+                }),
             })
             .collect()
     }
@@ -1405,6 +1428,12 @@ impl Effect for AexEffect {
     /// Plug-ins may look other layers up and render them through AEGP.
     fn uses_comp_layers(&self) -> bool {
         true
+    }
+
+    fn uses_layer_trees(&self) -> bool {
+        self.plugin
+            .walks_layers
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Plug-ins may read keyframes and ask whether their inputs changed
