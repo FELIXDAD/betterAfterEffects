@@ -14,6 +14,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Enable Selection Mode and click an object in the viewer",
         "启用选择模式后，在查看器中点击物体",
     ),
+    // The Curves control (AE 26 zh_CN $$$/AE/Curves/...).
+    ("Curves", "曲线"),
+    ("Pencil", "铅笔"),
+    ("Open...", "打开..."),
+    ("Load Curve/Map Settings", "加载曲线/映射设置"),
+    ("Save Curve Settings", "保存曲线设置"),
+    ("Save Map Settings", "保存映射设置"),
+    ("Curve Files", "曲线设置"),
+    ("Map Files", "映射设置"),
+    ("Curve.ACV", "曲线.ACV"),
+    ("Pencil.AMP", "铅笔.AMP"),
+    ("File version not recognized", "文件版本未被识别"),
     // Effect Controls / Effects & Presets.
     ("Swap Colors", "交换颜色"),
     ("Missing effect", "缺失效果"),

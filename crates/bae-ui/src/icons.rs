@@ -64,6 +64,10 @@ pub enum Icon {
     Launch,
     /// Save (a floppy disk), e.g. Save Preset in Composition Settings.
     Save,
+    /// The Curves effect's curve tool (a line through points).
+    CurveTool,
+    /// The Curves effect's pencil.
+    CurvePencil,
     // Tools
     Home,
     Selection,
@@ -253,6 +257,8 @@ impl Icon {
         Icon::Trash,
         Icon::Launch,
         Icon::Save,
+        Icon::CurveTool,
+        Icon::CurvePencil,
         Icon::Home,
         Icon::Selection,
         Icon::Hand,
