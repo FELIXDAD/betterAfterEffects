@@ -497,6 +497,25 @@ pub(crate) struct Call {
     unsupported: Option<String>,
 }
 
+/// A float parameter's curve with keyframes `(seconds, value, hold)`.
+#[cfg(test)]
+pub(crate) fn float_curve(keys: &[(f64, f64, bool)]) -> bae_aex_host::ipc::ParamCurve {
+    bae_aex_host::ipc::ParamCurve {
+        keys: keys
+            .iter()
+            .map(|&(t, v, hold)| {
+                let mut k = bae_model::Keyframe::linear(bae_model::Value::Float(v));
+                if hold {
+                    k.interp_out = bae_model::Interpolation::Hold;
+                }
+                (bae_model::Time::from_seconds(t), k)
+            })
+            .collect(),
+        spatial: false,
+        s: 1.0,
+    }
+}
+
 /// Tests that need the process's running call (a frame, or none for idle
 /// time) take it one at a time.
 #[cfg(test)]
@@ -520,6 +539,7 @@ impl Call {
                 when,
                 instance: 0,
                 animation: Animation::default(),
+                curves: std::sync::OnceLock::new(),
                 values: Vec::new(),
                 comp_info: None,
                 masks: Vec::new(),
@@ -640,6 +660,9 @@ pub(crate) struct FrameCall {
     pub(crate) instance: u64,
     /// The parameters over time.
     pub(crate) animation: Animation,
+    /// Curves of `animation`'s parameters that have one, made when first
+    /// sampled.
+    pub(crate) curves: std::sync::OnceLock<Vec<(u32, bae_anim::Curve)>>,
     /// The parameters' values now (the input layer left out).
     pub(crate) values: Vec<ParamValue>,
     /// The effect's comp, as BAE sent it.
@@ -735,25 +758,52 @@ impl FrameCall {
         i64::from(time) * i64::from(at.scale) == i64::from(at.time) * i64::from(scale)
     }
 
-    /// Parameter `index`'s definition at layer seconds `t`, where what BAE
-    /// sent tells it: a parameter that is not animated, a keyframe's time
-    /// (within `eps`), a hold keyframe's span. A layer parameter's holds
-    /// its layer as it is now.
+    /// Parameter `index`'s definition at layer seconds `t`, unless an
+    /// expression drives it: as it is now when it is not animated, else
+    /// its keyframes' value there as BAE evaluates them. A layer parameter
+    /// holds its layer as it is now, and its keyframes' layer at a
+    /// keyframe (within `eps`) or in a hold keyframe's span.
     pub(crate) fn def_at(&self, index: usize, t: f64, eps: f64) -> Option<ae::PF_ParamDef> {
         let def = self.defs.get(index)?;
         let keys = index
             .checked_sub(1)
             .and_then(|p| self.animation.params.iter().find(|k| k.param as usize == p));
-        match keys {
-            None => Some(*def),
-            Some(k) if k.expression.is_some() => None,
-            Some(k) => {
-                let key = known_key(&k.keys, t, eps)?;
-                let mut copy = *def;
-                set_value(&mut copy, &key.value);
-                Some(copy)
-            }
+        let Some(k) = keys else {
+            return Some(*def);
+        };
+        if k.expression.is_some() {
+            return None;
         }
+        let value = match &k.curve {
+            Some(c) => {
+                let (_, curve) = self.curves().iter().find(|(p, _)| *p == k.param)?;
+                let v = curve.sample(bae_model::Time::from_seconds(t));
+                ParamValue::of(&descriptor(index as u32, def).kind, &v, c.s)?
+            }
+            None => known_key(&k.keys, t, eps)?.value.clone(),
+        };
+        let mut copy = *def;
+        set_value(&mut copy, &value);
+        Some(copy)
+    }
+
+    fn curves(&self) -> &[(u32, bae_anim::Curve)] {
+        self.curves.get_or_init(|| {
+            self.animation
+                .params
+                .iter()
+                .filter_map(|k| {
+                    let c = k.curve.as_ref()?;
+                    let keys = c.keys.iter().cloned().collect();
+                    let kind = if c.spatial {
+                        bae_anim::CurveKind::Spatial
+                    } else {
+                        bae_anim::CurveKind::PerDimension
+                    };
+                    Some((k.param, bae_anim::Curve::new(&keys, kind)?))
+                })
+                .collect()
+        })
     }
 
     /// Whether layer parameter `index` is the effect's own layer.
@@ -953,7 +1003,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
         let scale = f64::from(time_scale.max(1));
         match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
             Some(def) => Some(def),
-            None => return unsupported(call, "animated parameter values at another time"),
+            None => return unsupported(call, "an expression's value at another time"),
         }
     };
     // SAFETY: `param` is the plug-in's out definition.
@@ -3643,6 +3693,7 @@ impl Module {
                 when,
                 instance: instance.id,
                 animation: context.animation.clone(),
+                curves: std::sync::OnceLock::new(),
                 values: values.to_vec(),
                 comp_info: context.comp.clone(),
                 masks: context.masks.clone(),

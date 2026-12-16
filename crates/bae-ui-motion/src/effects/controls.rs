@@ -131,31 +131,14 @@ fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     }
 }
 
-/// Whether AE greys `param` because another parameter switches it off:
-/// Hue/Saturation's Colorize rows while Colorize is off, and Channel Control
-/// and the Hue, Saturation and Lightness of the ranges while it is on.
+/// Whether AE greys `param` because another parameter switches it off (see
+/// `greyed`).
 fn greyed_by(
     def: &EffectDef,
     param: &EffectParamDef,
     read: &mut dyn FnMut(u32) -> Option<Value>,
 ) -> bool {
-    let on = |v: Option<Value>| match v {
-        Some(Value::Bool(b)) => b,
-        Some(v) => v.as_f64().is_some_and(|x| x != 0.0),
-        None => false,
-    };
-    match def.match_name.as_str() {
-        "ADBE HUE SATURATION" if matches!(param.id, 2 | 4..=6 | 8..=10) => {
-            on(read(7)) == matches!(param.id, 2 | 4..=6)
-        }
-        // Exposure: Channels Master greys the Red, Green and Blue groups,
-        // Individual Channels the Master group.
-        "ADBE Exposure2" if (2..=21).contains(&param.id) => {
-            let individual = read(1).and_then(|v| v.as_f64()).unwrap_or(1.0) >= 2.0;
-            individual == (param.id <= 6)
-        }
-        _ => false,
-    }
+    super::greyed::greyed(&def.match_name, param.id, read)
 }
 
 /// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
@@ -821,8 +804,16 @@ fn param_row(
     let greyed = greyed_by(def, param, &mut |id| {
         shown_value(session, eval, cx.stage, effect, def, id, now)
     });
+    let unnamed = super::greyed::unnamed(&def.match_name, param.id, &mut |id| {
+        shown_value(session, eval, cx.stage, effect, def, id, now)
+    });
     let label = hue_channel
         .and_then(|c| hue_saturation_label(def, param, c))
+        .or_else(|| {
+            super::greyed::label(&def.match_name, param.id, &mut |id| {
+                shown_value(session, eval, cx.stage, effect, def, id, now)
+            })
+        })
         .unwrap_or_else(|| super::param_label(&def.match_name, param));
     let spec = query::attr_spec(stage, effect, &attr)
         .cloned()
@@ -916,7 +907,7 @@ fn param_row(
             widgets::clipped_text(
                 ui.painter(),
                 pos2(r.left(), r.center().y),
-                &label,
+                if unnamed { "" } else { &label },
                 theme::body(),
                 if greyed {
                     color::TEXT_DISABLED
