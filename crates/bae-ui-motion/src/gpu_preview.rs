@@ -1,5 +1,5 @@
 //! The viewer's GPU preview: 04's compositor (`bae_render::Renderer`) renders the
-//! evaluated comp, converts it to an 8-bit texture on the GPU and publishes it in
+//! evaluated comp, converts it to a display texture on the GPU and publishes it in
 //! the shell's `ViewportTextureRegistry`; the viewer draws it with
 //! `egui::TextureId::User`. Pixels never leave the GPU.
 //!
@@ -695,7 +695,7 @@ impl GpuPreview {
             let shown = self.shown.filter(|_| self.last_view == Some(view));
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
-            let old_size = self.target.as_ref().map(OutputTarget::size);
+            let old_texture = self.target.as_ref().map(|t| t.view().texture().clone());
             let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
@@ -733,21 +733,10 @@ impl GpuPreview {
             let (target, source, _) = rendered;
             self.preparing = source.is_none();
             let Some(source) = source else {
-                // The published target (if any) still shows the last complete
-                // frame; a new one holds the incomplete frame and is dropped.
-                if old_size.is_some() {
-                    self.target = Some(target);
-                }
-                return Some(PreviewImage {
-                    viewport: self.id,
-                    handle: self.registry.display_handle(self.id)?,
-                    rect: self.rect?,
-                });
+                return self.incomplete_frame(old_texture.as_ref(), target);
             };
-            // Display-encoded 8-bit values, sampled as they are (egui blends in
-            // gamma space, see docs/spec/app-shell.md §5).
-            // Egui keeps the same view until the render dimensions change.
-            if (old_size != Some(target.size()) || !self.target_shown)
+            // Switching between SDR and HDR can replace the target at the same size.
+            if (old_texture.as_ref() != Some(target.view().texture()) || !self.target_shown)
                 && let Err(e) = self.registry.publish_view(
                     self.id,
                     target.view().clone(),
@@ -773,6 +762,21 @@ impl GpuPreview {
             self.pending_pixel = None;
         }
         self.image()
+    }
+
+    /// Keep displaying the last complete picture. Only its original texture
+    /// can be reused without publishing a new one on the next complete frame.
+    fn incomplete_frame(
+        &mut self,
+        previous: Option<&wgpu::Texture>,
+        target: OutputTarget,
+    ) -> Option<PreviewImage> {
+        self.target = (previous == Some(target.view().texture())).then_some(target);
+        Some(PreviewImage {
+            viewport: self.id,
+            handle: self.registry.display_handle(self.id)?,
+            rect: self.rect?,
+        })
     }
 
     /// Whether `image` is this preview's own picture (rendered here, live or
@@ -1443,6 +1447,71 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
 #[cfg(test)]
 mod hdr_tests {
     use super::*;
+
+    /// Leaving HDR keeps the comp size, but the renderer replaces the float target.
+    #[test]
+    fn viewer_republishes_after_leaving_hdr_at_the_same_size() {
+        check_hdr_transition(false);
+    }
+
+    #[test]
+    fn viewer_republishes_after_an_incomplete_first_frame() {
+        check_hdr_transition(true);
+    }
+
+    fn check_hdr_transition(incomplete_first: bool) {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let mut preview = GpuPreview::with(gpu.clone(), registry.clone());
+        let id = preview.viewport();
+        registry.set_display_handle(id, Some(1));
+
+        // Start with a float frame without changing the process-wide display mode.
+        preview.target = Some(OutputTarget::with_format(
+            gpu.device(),
+            [40, 24],
+            wgpu::TextureFormat::Rgba16Float,
+        ));
+        preview.rect = Some(IRect::from_size(40, 24));
+        preview.image().unwrap();
+        let original = registry.get(id).unwrap();
+        assert_eq!(original.format, wgpu::TextureFormat::Rgba16Float);
+
+        if incomplete_first {
+            let previous = original.view.texture();
+            let reused = preview.target.take().unwrap();
+            preview.incomplete_frame(Some(previous), reused).unwrap();
+            assert_eq!(preview.target.take().unwrap().view().texture(), previous);
+
+            let replacement = OutputTarget::new(gpu.device(), [40, 24]);
+            preview
+                .incomplete_frame(Some(previous), replacement)
+                .unwrap();
+            assert!(preview.target.is_none());
+            assert_eq!(registry.get(id).unwrap().view.texture(), previous);
+        }
+
+        let mut builder = bae_render::fixture::SceneBuilder::new();
+        let comp = builder
+            .comp(
+                "main",
+                40,
+                24,
+                bae_model::FrameRate::FPS_30,
+                Time::ONE_SECOND,
+            )
+            .unwrap();
+        let stage = builder.into_stage();
+        let frame = bae_anim::evaluate_comp(&stage, &comp, Time::ZERO).unwrap();
+        preview
+            .frame(&Resources::new(), &stage, &frame, [1; 2], None, false)
+            .unwrap();
+        let published = registry.get(id).unwrap();
+        assert_eq!(published.format, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(published.view.texture(), &preview.output().unwrap().0);
+    }
 
     /// The Info panel reads a float (HDR) frame as the 8-bit display values
     /// it shows in SDR: linear mid grey reads 188 (sRGB-encoded), a
