@@ -248,6 +248,7 @@
   - 脚本的 `Layer.id`（以及 `layerByID`）和 AEGP 的 `GetLayerID`、图层参数的值都读这个属性，三者一致。还没有 ID 的旧工程图层仍用原来的哈希值。
   - 实测：测试插件通过 AEGP 读到的图层 ID 从 4095646577 变成 1。
   - 协作（领导要求）：两人同时在共享工程里新建图层，会各自分到同一个号。合并后读取时按确定的规则解决（`Stage::ae_ids`）：节点较早的（先比节点计数，再比 peer）保留这个号，其余按同样顺序取当前最大号之后的号。每台机器从同一状态得出同样结果，不产生新的编辑；之后新建的图层排在这些号后面。BAE 内部一律用路径引用图层（父子关系、图层参数、表达式），`ae_id` 只对外：脚本、AEGP 和 .aep。测试：两个 stage 互换更新后，两边的 ID 一致且不同。
+- [x] 插件调用日志开关 `BAE_AEX_TRACE=1`（2026-12-16，查 Deep Glow 2 整帧全白，不按插件名特判）：runner 在错误输出（BAE 的日志）里逐行记下每个命令的 in_data 关键字段、输出世界和返回值（含 out_flags/out_flags2），每帧渲染后输入和输出世界每个通道的最小、最大、平均值和全白不透明像素的比例，以及每次调用宿主像素工具（iterate、copy、fill、transform_world、blend、convolve、transfer_rect、composite_rect、预乘、checkout）和 GPU 设备套件时的参数和世界格式。关掉时不计算任何东西。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
