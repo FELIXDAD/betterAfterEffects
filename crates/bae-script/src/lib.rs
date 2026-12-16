@@ -174,6 +174,9 @@ pub enum ScriptClipboard {
 /// Desktop services available to user-run JSX files, including the live queue
 /// and the directory the user selected for script file I/O.
 pub trait ScriptApplication: Send + Sync {
+    /// The current UI language, including changes between script runs.
+    fn locale(&self) -> &'static str;
+
     fn call(
         &self,
         stage: &Stage,

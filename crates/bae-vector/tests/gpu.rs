@@ -97,7 +97,7 @@ fn at(img: &Image, rect: IRect, x: i32, y: i32) -> [u8; 4] {
     img.texel((x - rect.x0) as u32, (y - rect.y0) as u32)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn identical_drawings_share_a_texture_and_keep_each_layers_scale() {
     use bae_render::{CustomContent, SourceProvider};

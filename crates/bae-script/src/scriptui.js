@@ -3,7 +3,7 @@
 (function (g) {
   "use strict";
   var next = 0, palette = null;
-  var CONTROLS = /^(panel|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|slider|progressbar)$/;
+  var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|slider|progressbar)$/;
 
   // ---- images ----------------------------------------------------------------
   // A source is PNG bytes in a string (as scripts embed their icons), a path or a
@@ -76,6 +76,8 @@
     this.spacing = win ? 15 : 10;
     this.margins = this.type === "group" ? 0 : win ? 15 : this.type !== "panel" ? 0 : parent ? [15, 10, 15, 10] : 5;
     this.layout = new LayoutManager(this);
+    this.preferredSize = {width: -1, height: -1};
+    this.minimumSize = {width: 0, height: 0};
     this.value = this.type === "checkbox" || this.type === "radiobutton" ? false : 0;
     this.items = [];
     this.minvalue = 0;
@@ -110,12 +112,76 @@
   };
   Object.defineProperty(Control.prototype, "selection", {
     get: function () { return this._selection; },
-    set: function (v) { this._selection = typeof v === "number" ? this.items[v] || null : v; }
+    set: function (v) { this._selection = typeof v === "number" ? (this.type === "tabbedpanel" ? this.children : this.items)[v] || null : v; }
   });
+  // ScriptUI resource strings are data, not executable JavaScript.
+  // A named child has a type before its braces: "go: Button {text:'Go'}".
+  function resource(parent, source) {
+    var at = 0;
+    function take(re) {
+      var m = re.exec(source.slice(at));
+      if (!m) return null;
+      at += m[0].length;
+      return m[1];
+    }
+    function need(re) {
+      var value = take(re);
+      if (value === null) throw new Error("invalid ScriptUI resource at " + at);
+      return value;
+    }
+    function value(depth) {
+      if (depth > 64) throw new Error("ScriptUI resource nested too deeply");
+      var quoted = take(/^\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/);
+      if (quoted !== null) return quoted.slice(1, -1).replace(/\\(.)/g, function (_, c) {
+        return c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c;
+      });
+      if (take(/^\s*(\[)/)) {
+        var list = [];
+        while (!take(/^\s*(\])/)) {
+          list.push(value(depth + 1));
+          take(/^\s*(,)/);
+        }
+        return list;
+      }
+      var token = take(/^\s*([$\w.-]+)/);
+      if (!take(/^\s*(\{)/)) {
+        if (token === null) throw new Error("expected a ScriptUI value at " + at);
+        if (token === "true" || token === "false") return token === "true";
+        return isNaN(Number(token)) ? token : Number(token);
+      }
+      var fields = Object.create(null);
+      while (!take(/^\s*(\})/)) {
+        var key = need(/^\s*([$\w]+)\s*:/);
+        fields[key] = value(depth + 1);
+        take(/^\s*(,)/);
+      }
+      return token ? {kind: token, fields: fields} : fields;
+    }
+    function build(owner, spec) {
+      var fields = spec.fields;
+      var c = owner.add(spec.kind, fields.bounds, fields.text, fields.properties);
+      Object.keys(fields).forEach(function (key) {
+        var v = fields[key];
+        if (v && v.kind && v.fields) c[key] = build(c, v);
+        else if (key !== "properties" && key !== "text" && key !== "bounds" && key !== "__proto__") c[key] = v;
+      });
+      return c;
+    }
+    var spec = value(0);
+    if (!spec || !spec.kind || /\S/.test(source.slice(at))) throw new Error("invalid ScriptUI resource");
+    return build(parent, spec);
+  }
+
+  Control.prototype.removeAll = function () {
+    this.items.length = 0;
+    this.selection = null;
+  };
   Control.prototype.add = function (type, bounds, text, options, maximum) {
+    if (typeof type === "string" && type.indexOf("{") >= 0) return resource(this, type);
     type = String(type).toLowerCase();
     if (type === "item") {
-      var item = { text: String(bounds), index: this.items.length };
+      var item = { text: String(bounds), index: this.items.length, subItems: [] };
+      for (var i = 1; i < this.properties.numberOfColumns; i++) item.subItems.push({ text: "" });
       this.items.push(item);
       return item;
     }
@@ -130,6 +196,7 @@
       child.maxvalue = maximum === undefined ? 100 : Number(maximum);
     }
     this.children.push(child);
+    if (type === "tab" && !this.selection) this.selection = child;
     if (child.name) this[child.name] = child;
     return child;
   };
@@ -168,9 +235,10 @@
     var p = node.preferredSize;
     if (!p) return null;
     var w = Number(p[0] !== undefined ? p[0] : p.width), h = Number(p[1] !== undefined ? p[1] : p.height);
-    return w > 0 || h > 0 ? [w, h] : null;
+    // A negative dimension asks for the control's natural size.
+    return w > 0 || h > 0 ? [w > 0 ? w : 0, h > 0 ? h : 0] : null;
   }
-  var CONTAINERS = /^(dialog|palette|window|panel|group)$/;
+  var CONTAINERS = /^(dialog|palette|window|panel|tabbedpanel|tab|group)$/;
   // `mode` is the layout that reached this node (see LayoutManager). Without
   // one, children sit at their bounds and those without bounds are not shown.
   function snapshot(node, nodes, mode) {
@@ -181,11 +249,15 @@
     var margins = Array.isArray(node.margins) ? node.margins : Array(4).fill(node.margins);
     var listeners = node._listeners || {}, gr = node._graphics;
     var props = node.properties || {};
+    var tabs = node.type === "tabbedpanel";
     return {id: node.id, type: node.type, text: String(node.text), enabled: !!node.enabled,
       orientation: node.orientation, alignChildren: node.alignChildren, margins: margins, spacing: node.spacing,
       value: node.value, min: node.minvalue, max: node.maxvalue,
-      items: node.items.map(function (i) { return i.text; }),
-      selection: node.selection && node.selection.index, translate: !!node._translate,
+      items: (tabs ? node.children : node.items).map(function (i) {
+        return i.subItems ? [i.text].concat(i.subItems.map(function (cell) { return cell.text; })).join("  ") : i.text;
+      }),
+      selection: tabs ? node.children.indexOf(node.selection) : node.selection && node.selection.index,
+      translate: !!node._translate,
       icon: imageStates(node.image), tip: String(node.helpTip || ""),
       size: preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
       at: box && [box[0], box[1]], flow: flow,
@@ -194,7 +266,7 @@
       flat: props.style === "toolbutton", toggle: !!props.toggle,
       background: gr ? solid(gr.backgroundColor) : null, foreground: gr ? solid(gr.foregroundColor) : null,
       hover: !!((listeners.mouseover && listeners.mouseover.length) || (listeners.mouseout && listeners.mouseout.length)),
-      children: node.children.filter(function (c) { return c.visible && (flow || rect(c.bounds)); })
+      children: node.children.filter(function (c) { return c.visible && (tabs ? c === node.selection : flow || rect(c.bounds)); })
         .map(function (c) { return snapshot(c, nodes, flow ? mode : 0); })
     };
   }
@@ -248,7 +320,7 @@
         else if (event.kind === "onChange" && !c._edited) continue;
         else c._edited = false;
       }
-      else if (c.type === "listbox" || c.type === "dropdownlist") c.selection = event.value;
+      else if (c.type === "listbox" || c.type === "dropdownlist" || c.type === "tabbedpanel") c.selection = event.value;
       else if (c.type === "checkbox" || c.type === "radiobutton" || c.type === "slider") c.value = event.value;
       if (c.type === "radiobutton" && c.value)
         c.parent.children.forEach(function (other) { if (other !== c && other.type === c.type) other.value = false; });
@@ -270,6 +342,10 @@
     }
     return root._result;
   }
+  Panel.prototype.show = function () {
+    this.visible = true;
+    this.layout.layout(false);
+  };
   Window.prototype.show = function () {
     this.layout.layout(false);
     if (this.type === "dialog") return interact(this);

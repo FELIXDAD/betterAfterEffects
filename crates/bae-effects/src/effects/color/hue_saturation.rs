@@ -80,6 +80,63 @@ impl ChannelRange {
         words.iter().flat_map(|w| w.to_be_bytes()).collect()
     }
 
+    /// Range `r`'s (0 Reds … 5 Magentas) outer, inner, inner and outer
+    /// points in degrees.
+    pub fn points(&self, r: usize) -> [i32; 4] {
+        self.ranges[r.min(5)]
+    }
+
+    /// Moves point `k` of range `r` to `deg`, keeping the points in their
+    /// order around the circle (each stops at its neighbours).
+    pub fn move_point(&mut self, r: usize, k: usize, deg: i32) {
+        let p = self.ranges[r.min(5)];
+        // The points unwrapped from the first: increasing, within a turn.
+        let mut u = [0i32; 4];
+        for i in 1..4 {
+            u[i] = u[i - 1] + (p[i] - p[i - 1]).rem_euclid(360);
+        }
+        let near = u[k] + ((deg - p[k] + 180).rem_euclid(360) - 180);
+        let lo = if k == 0 { u[3] - 360 } else { u[k - 1] };
+        let hi = if k == 3 { u[0] + 360 } else { u[k + 1] };
+        let moved = near.clamp(lo, hi);
+        self.ranges[r.min(5)][k] = (p[0] + moved).rem_euclid(360);
+    }
+
+    /// How much range `r` covers `hue`: 1 between its inner points, falling
+    /// to 0 at the outer ones.
+    fn weight(&self, r: usize, hue: f64) -> f64 {
+        let [o0, i0, i1, o1] = self.ranges[r].map(f64::from);
+        let at = |deg: f64| (deg - o0).rem_euclid(360.0);
+        let (u, a, b, c) = (at(hue), at(i0), at(i1), at(o1));
+        if u <= a {
+            if a > 0.0 { u / a } else { 1.0 }
+        } else if u <= b {
+            1.0
+        } else if u <= c && c > b {
+            (c - u) / (c - b)
+        } else {
+            0.0
+        }
+    }
+
+    /// What the settings make of the fully saturated `hue`: its hue in
+    /// degrees, saturation (0–1) and lightness (−1 black … 1 white), for
+    /// Effect Controls' output bar.
+    pub fn output(&self, hue: f64) -> [f64; 3] {
+        let mut out = self.values[0];
+        for r in 0..6 {
+            let w = self.weight(r, hue);
+            for k in 0..3 {
+                out[k] += w * self.values[r + 1][k];
+            }
+        }
+        [
+            (hue + out[0]).rem_euclid(360.0),
+            (1.0 + out[1] / 100.0).clamp(0.0, 1.0),
+            (out[2] / 100.0).clamp(-1.0, 1.0),
+        ]
+    }
+
     /// Channel Control going from slot `from` (Hue, Saturation and Lightness
     /// showing `shown`) to slot `to` (0 = Master): the data keeping `shown` in
     /// `from`, and the values the controls show for `to`.
@@ -191,9 +248,6 @@ impl HueSaturation {
                 p.flags.cannot_animate = true;
                 p.flags.cannot_time_vary = true;
             }
-            if p.id == 3 {
-                p.flags.hidden = true;
-            }
         }
         (Self(def), zh)
     }
@@ -275,6 +329,28 @@ mod tests {
     use super::*;
 
     /// Choosing Reds keeps Master's shown values and shows Reds' stored ones.
+    #[test]
+    fn range_points_keep_their_order() {
+        let mut c = ChannelRange::default();
+        // Reds: 315, 345, 15, 45. The inner left stops at the inner right.
+        c.move_point(0, 1, 30);
+        assert_eq!(c.points(0), [315, 15, 15, 45]);
+        // The outer left moves freely to the left, across 0°.
+        c.move_point(0, 0, 300);
+        assert_eq!(c.points(0), [300, 15, 15, 45]);
+        // Reds' middle is all Reds.
+        let c = ChannelRange {
+            values: {
+                let mut v = [[0.0; 3]; 7];
+                v[1][0] = 90.0;
+                v
+            },
+            ..ChannelRange::default()
+        };
+        assert_eq!(c.output(0.0)[0], 90.0);
+        assert_eq!(c.output(180.0)[0], 180.0);
+    }
+
     #[test]
     fn switching_ranges_keeps_each_slot() {
         let mut stored = ChannelRange::default();

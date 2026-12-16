@@ -365,6 +365,10 @@ pub struct RenderLayer {
     pub motion_samples: Arc<[LayerSample]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
+    /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
+    /// footage is drawn at the layer's composition transform instead of at
+    /// its own size and then transformed. Shape and text layers always are.
+    pub continuous: bool,
 }
 
 impl RenderLayer {
@@ -520,6 +524,7 @@ impl RenderLayer {
             world_3d: None,
             motion_samples: Arc::new([]),
             material: Material::default(),
+            continuous: false,
         }
     }
 
