@@ -49,7 +49,9 @@ pub(super) fn paint(v: Params<'_>) -> Paint {
     let paths: Vec<_> = v.p.mask_paths.iter().map(Path::from_mask).collect();
     let step = radius * 2. * v.f(6).clamp(1., 100.) * 0.01;
     for (_, path, from, to) in ranges(&paths, trim(v, 8, 9), v.b(10) && v.b(11)) {
-        let first = (from / step).floor() as usize;
+        // AE 26.2: the first dab is the last one strictly before Start (one
+        // step earlier when Start falls exactly on a dab).
+        let first = ((from / step).ceil() as usize).saturating_sub(1);
         let last = (to / step).floor() as usize;
         for i in first..last.max(first + 1) {
             let center = path.at(i as f64 * step);
