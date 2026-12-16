@@ -373,9 +373,16 @@ pub(crate) struct LayerLookup<'a> {
     pub keys: &'a [Option<u64>],
     /// Keep the frame itself too (not when a frame cache keeps it).
     pub keep_output: bool,
+    /// Keep only these keys (a batch renderer: what the frame before drew).
+    pub only: Option<&'a rustc_hash::FxHashSet<u64>>,
 }
 
 impl LayerLookup<'_> {
+    /// Whether the frame's image under `key` goes into the cache.
+    pub(crate) fn keeps(&self, key: u64) -> bool {
+        self.only.is_none_or(|only| only.contains(&key))
+    }
+
     /// Finds the nodes the frame needs in the cache, from the output down: a
     /// node found there is not drawn, nor is anything only it reads
     /// (`needed` is cleared for those). Returns the images found, by node.

@@ -684,6 +684,7 @@ impl Parser {
             match p {
                 "..." => self.es3(".. does not have a value"),
                 "=>" => self.es3("> does not have a value"),
+                "?." => self.es3(". does not have a value"),
                 _ => {}
             }
             self.bump();
@@ -695,7 +696,12 @@ impl Parser {
 
     /// Notes syntax ExtendScript lacks at the current token.
     fn es3(&mut self, message: impl Into<String>) {
-        let i = self.i.min(self.t.len().saturating_sub(1));
+        self.es3_at(self.i, message);
+    }
+
+    /// Notes syntax ExtendScript lacks at token `i`.
+    fn es3_at(&mut self, i: usize, message: impl Into<String>) {
+        let i = i.min(self.t.len().saturating_sub(1));
         if self.es3_error.as_ref().is_none_or(|(at, ..)| i < *at) {
             let line = self.t.get(i).map_or(1, |t| t.line);
             self.es3_error = Some((i, line, message.into()));
@@ -859,6 +865,8 @@ impl Parser {
                             self.declare(&p);
                             param = Some(p);
                             self.expect_punct(")")?;
+                        } else {
+                            self.es3("Expected: (");
                         }
                         handler = Some(self.block()?);
                     }
@@ -1312,6 +1320,12 @@ impl Parser {
                     | "??="
             )
         {
+            match op {
+                "**=" => self.es3("*= does not have a value"),
+                "&&=" | "||=" => self.es3("= does not have a value"),
+                "??=" => self.es3("? does not have a value"),
+                _ => {}
+            }
             self.bump();
             if let Expr::Atom(a) = &lhs {
                 self.assigned.push(a.clone());
@@ -1389,6 +1403,11 @@ impl Parser {
         while let Some((op, prec)) = self.binary_op() {
             if prec < min_prec {
                 break;
+            }
+            match op {
+                BinOp::Punct("??") => self.es3("? does not have a value"),
+                BinOp::Punct("**") => self.es3("Expected: ;"),
+                _ => {}
             }
             self.bump();
             // `**` is right-associative.
@@ -1587,6 +1606,11 @@ impl Parser {
     fn primary(&mut self) -> PResult<Expr> {
         match self.peek().clone() {
             Tok::Num(n) => {
+                if n.starts_with("0b") || n.starts_with("0B") {
+                    self.es3("Bad digit in number");
+                } else if n.contains('_') || n.starts_with("0o") || n.starts_with("0O") {
+                    self.es3("Expected: ;");
+                }
                 self.bump();
                 Ok(Expr::Atom(n))
             }
@@ -1659,11 +1683,14 @@ impl Parser {
                     && !matches!(self.peek_at(1), Tok::Punct(":" | "(" | "," | "}"))
                 {
                     self.bump();
+                    self.es3("Expected: :");
                     kind = Some(w);
                 }
+                let at = self.i;
                 let key = match self.bump() {
                     Tok::Ident(s) | Tok::Str(s) | Tok::Num(s) => PropKey::Atom(s),
                     Tok::Punct("[") => {
+                        self.es3_at(at, "Variable expected");
                         let e = self.assignment()?;
                         self.expect_punct("]")?;
                         PropKey::Computed(e)
@@ -1675,6 +1702,7 @@ impl Parser {
                     }
                 };
                 if self.is_punct("(") {
+                    self.es3("Expected: :");
                     let params = self.params()?;
                     let body = self.block()?;
                     props.push(PropDef::Method {
@@ -1686,6 +1714,7 @@ impl Parser {
                 } else if self.eat_punct(":") {
                     props.push(PropDef::KeyValue(key, self.assignment()?));
                 } else if let PropKey::Atom(name) = key {
+                    self.es3("Expected: :");
                     if self.eat_punct("=") {
                         // Shorthand with default (only valid in patterns).
                         let d = self.assignment()?;
@@ -1780,6 +1809,121 @@ fn vector_fn(op: &str) -> Option<&'static str> {
     })
 }
 
+/// How AE's JavaScript engine (V8) words a value it cannot iterate: `__iter`'s
+/// `how` (0 "… is not iterable", 1 "… is not a function or its return value
+/// is not iterable", 2 "… is not iterable (cannot read property
+/// Symbol(Symbol.iterator))", 3 the same with the value's type, 4 the
+/// literal's value) and the call site as V8 prints it. AE turns `+ - * /`
+/// and unary minus into calls of `__add` … (they show in its messages).
+/// Measured in AE 26.2.1.
+type IterSite = (u8, String);
+
+fn ae_operator(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "+" => "__add",
+        "-" => "__sub",
+        "*" => "__mul",
+        "/" => "__div",
+        _ => return None,
+    })
+}
+
+fn is_name(a: &str) -> bool {
+    a.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
+}
+
+fn is_number(a: &str) -> bool {
+    a.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+}
+
+/// A member chain as V8 prints it at a call site: calls lose their
+/// arguments, `a["b"]` reads `a.b`.
+fn printed(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Atom(a) if is_name(a) => Some(a.clone()),
+        Expr::Member {
+            obj,
+            prop,
+            optional: false,
+        } => Some(format!("{}.{prop}", printed(obj)?)),
+        Expr::Index {
+            obj,
+            index,
+            optional: false,
+        } => match &**index {
+            Expr::Atom(k) if k.len() >= 2 && k.starts_with(['"', '\'']) => {
+                Some(format!("{}.{}", printed(obj)?, &k[1..k.len() - 1]))
+            }
+            _ => None,
+        },
+        Expr::Call { callee, .. } => printed(callee),
+        _ => None,
+    }
+}
+
+/// `s` as a JavaScript string literal.
+fn js_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The operators V8 prints the same at every site.
+fn operator_site(e: &Expr) -> Option<IterSite> {
+    Some(match e {
+        Expr::Binary(op, ..) => (1, ae_operator(op)?.to_owned()),
+        Expr::Unary("-", _) => (1, "__mul".to_owned()),
+        Expr::Unary(op, x) => (0, format!("({op}{})", printed(x)?)),
+        Expr::Cond(..) => (
+            0,
+            "(intermediate value)(intermediate value)(intermediate value)".to_owned(),
+        ),
+        Expr::Object(_) => (0, "{}".to_owned()),
+        _ => return None,
+    })
+}
+
+/// `var [a] = e`: V8 prints a name or literal, a call's callee; anything else
+/// is the value's type.
+fn declaration_site(e: &Expr) -> IterSite {
+    match e {
+        Expr::Atom(a) if is_number(a) => (4, String::new()),
+        Expr::Atom(a) if is_name(a) => (0, a.clone()),
+        Expr::Call { callee, .. } => match &**callee {
+            Expr::Atom(f) if is_name(f) => (1, f.clone()),
+            Expr::Call { callee, .. } => match &**callee {
+                Expr::Atom(f) if is_name(f) => (2, f.clone()),
+                _ => (3, String::new()),
+            },
+            _ => (3, String::new()),
+        },
+        e => operator_site(e).unwrap_or((3, String::new())),
+    }
+}
+
+/// `[...e]` and `for (… of e)`: V8 prints the whole member chain.
+fn spread_site(e: &Expr) -> IterSite {
+    match e {
+        Expr::Atom(a) if is_number(a) => (4, String::new()),
+        Expr::Call { callee, .. } => printed(callee).map_or((3, String::new()), |f| (1, f)),
+        e => operator_site(e)
+            .or_else(|| printed(e).map(|t| (0, t)))
+            .unwrap_or((3, String::new())),
+    }
+}
+
 impl Printer<'_> {
     fn w(&mut self, s: &str) {
         self.out.push_str(s);
@@ -1858,8 +2002,13 @@ impl Printer<'_> {
                     self.w(" ");
                 }
                 self.pattern(target);
-                self.w(if *of { " of " } else { " in " });
-                self.expr(iter);
+                if *of {
+                    self.w(" of ");
+                    self.iterated(iter, spread_site(iter));
+                } else {
+                    self.w(" in ");
+                    self.expr(iter);
+                }
                 self.w(")");
                 self.stmt_as_block(body, completion);
             }
@@ -2013,6 +2162,21 @@ impl Printer<'_> {
                 self.w("...");
                 self.pattern(t);
             }
+            Expr::Array(items) => {
+                self.w("[");
+                for (i, it) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.w(",");
+                    }
+                    if let Some(it) = it {
+                        self.pattern(it);
+                    }
+                }
+                if matches!(items.last(), Some(None)) {
+                    self.w(",");
+                }
+                self.w("]");
+            }
             _ => self.expr(e),
         }
     }
@@ -2042,9 +2206,20 @@ impl Printer<'_> {
             self.pattern(t);
             if let Some(e) = init {
                 self.w("=");
-                self.expr(e);
+                if matches!(t, Expr::Array(_)) {
+                    self.iterated(e, declaration_site(e));
+                } else {
+                    self.expr(e);
+                }
             }
         }
+    }
+
+    /// `e` where it is iterated: AE's error when it cannot be.
+    fn iterated(&mut self, e: &Expr, (how, site): IterSite) {
+        self.w("__iter(");
+        self.expr(e);
+        let _ = write!(self.out, ",{how},{})", js_string(&site));
     }
 
     fn list(&mut self, items: &[Expr]) {
@@ -2052,7 +2227,15 @@ impl Printer<'_> {
             if i > 0 {
                 self.w(",");
             }
-            self.expr(a);
+            match a {
+                // V8's wording for a spread argument it cannot iterate.
+                Expr::Spread(e) => {
+                    self.w("...__spreadArgs(");
+                    self.expr(e);
+                    self.w(")");
+                }
+                a => self.expr(a),
+            }
         }
     }
 
@@ -2074,8 +2257,13 @@ impl Printer<'_> {
                     if i > 0 {
                         self.w(",");
                     }
-                    if let Some(it) = it {
-                        self.expr(it);
+                    match it {
+                        Some(Expr::Spread(e)) => {
+                            self.w("...");
+                            self.iterated(e, spread_site(e));
+                        }
+                        Some(it) => self.expr(it),
+                        None => {}
                     }
                 }
                 if matches!(items.last(), Some(None)) {
@@ -2229,6 +2417,14 @@ impl Printer<'_> {
                 self.expr(a);
                 let _ = write!(self.out, " {w} ");
                 self.expr(b);
+                self.w(")");
+            }
+            // `[a] = e`: V8 always words it with the value's type.
+            Expr::Assign("=", target, value) if matches!(**target, Expr::Array(_)) => {
+                self.w("(");
+                self.pattern(target);
+                self.w("=");
+                self.iterated(value, (3, String::new()));
                 self.w(")");
             }
             Expr::Assign(op, target, value) => {

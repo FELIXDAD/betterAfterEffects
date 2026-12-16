@@ -495,6 +495,7 @@ fn run(
         RendererConfig {
             // Every frame is new: no point caching for a batch render.
             frame_cache_bytes: 0,
+            batch: true,
             ..RendererConfig::default()
         },
     );

@@ -28,7 +28,6 @@ const ACCEPTED: &[(&str, &str)] = &[
     ("error.numberCall", ENGINE_WORDING),
     ("error.range", ENGINE_WORDING),
     ("error.constAssign", ENGINE_WORDING),
-    ("error.notIterable", ENGINE_WORDING),
     ("!raw.syntax", ENGINE_WORDING),
     ("err.points.notPath", ENGINE_WORDING),
     ("err.random.args", RANDOM),
