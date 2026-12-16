@@ -613,9 +613,10 @@ pub struct EffectFrame {
     pub motion_blur: bool,
 }
 
-/// `layer`'s pixels to comp pixels: its 3D matrix, or its 2D transform.
+/// `layer`'s pixels to comp pixels: its 3D matrix (a camera's or light's world),
+/// or its 2D transform.
 fn layer_world(layer: &RenderLayer) -> DMat4 {
-    layer.matrix_3d.unwrap_or_else(|| {
+    layer.matrix_3d.or(layer.world_3d).unwrap_or_else(|| {
         let m = layer.transform;
         DMat4::from_cols(
             m.matrix2.x_axis.extend(0.).extend(0.),

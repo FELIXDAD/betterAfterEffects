@@ -551,7 +551,11 @@ impl AexEffect {
                 stretch: l.time_scale,
                 adjustment: l.adjustment,
                 three_d: l.three_d,
-                kind: kind_of(l.kind),
+                kind: match l.facts.as_deref().map(|f| f.kind.as_str()) {
+                    Some("camera") => LayerKind::Camera,
+                    Some("light") => LayerKind::Light,
+                    _ => kind_of(l.kind),
+                },
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
                 streams: l.properties.iter().filter_map(layer_stream).collect(),

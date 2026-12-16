@@ -266,7 +266,12 @@
   - 渲染器给效果的合成图层多带一份信息（`SceneLayer` 的混合模式、保留基础透明度、轨道遮罩、显示开关和是否激活，以及 `CompFrames::layer_facts` 从工程读出的名称、父级、标签、各个开关、帧混合、自动定向、品质、采样和源条目），随合成图层一起发给 runner（`CompLayer.facts`）。
   - Layer 套件渲染时可答：名称和源名称、转换模式（BAE 的混合模式按 AE 的 PF_Xfer 对应，舞动溶解带随机标志，保留基础透明度对应 PRESERVE_ALPHA，并带轨道遮罩类型）、轨道遮罩图层、是否被当作遮罩、父级、标签、品质、采样品质、是否真的显示、源条目和源条目 ID；图层标志改为按工程里的开关给全（以前只有显示、效果、调整、3D）。空闲图层的转换模式经脚本读出。
   - Item 套件改为全表按函数名排槽位：类型（纯色也是素材，和 AE 一样）、ID、标志（视频、音频、静帧）、名称（第 8 版起 UTF-16）、尺寸、像素宽高比、时长；合成条目从合成信息回答，图层的源条目从 BAE 发来的信息回答。
-- [ ] 下一批：空闲图层的流；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；效果摄像机；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] 效果摄像机（2026-12-16，FMT Real Screen 用）：
+  - PF Interface 套件的 GetEffectCamera：按 AE 的规则取合成的活动摄像机（最上面、开着、在时间范围内的摄像机图层），没有时为空；GetEffectCameraMatrix 给出摄像机矩阵、到成像平面的距离（缩放）和合成尺寸，没有摄像机时是 AE 的默认摄像机（36 mm 胶片上的 50 mm 镜头，位于合成中心前方"缩放"距离处）。
+  - AEGP Camera 套件：GetCameraType（摄像机图层是透视摄像机）、GetDefaultCameraDistanceToImagePlane（宽 × 像素宽高比 × 50/36）。
+  - 摄像机和灯光图层发给插件的世界矩阵改为它们自己的（摄像机朝向目标点；`RenderLayer.world_3d`）。以前没有像素的图层退回二维变换，摄像机的 z 丢了。摄像机、灯光图层的对象类型也按 AE 报。
+  - 实测（bae mcp + InData Probe，三维纯色层）：没有摄像机时得到默认摄像机 (160, 90, −444.44)、距离 444.44；加一个摄像机图层后得到它的 ID 和 (160, 90, −444.44)（新摄像机在 AE 里的默认位置）。
+- [ ] 下一批：Deep Glow 2 整帧全白的日志开关（领导排在空闲图层流之前）；空闲图层的流；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）
