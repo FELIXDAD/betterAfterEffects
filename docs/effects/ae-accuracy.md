@@ -34,7 +34,7 @@
 | 8 | Keylight (1.2) | `Keylight 906` | 258 (6) | 已对照 13 组：屏幕平衡方向原来反了（BAE 平衡 0 用蓝，AE 用红），屏幕增益在 AE 里是平方作用；改后平衡 20/80 最大差 74→6，增益 80 从 44→16。默认设置最大差 6 | 其余通道很亮时 AE 的屏幕遮罩有拐点（另一通道超过约 0.9×主通道后按斜率 1 下降），G=1 时封顶约 0.92；预模糊（147）、柔化、收缩、去溢色偏差 |
 | 9 | 伪效果（`Pseudo/…`） | — | 240 (16) | 导入保留参数 | 只有参数，没有像素 |
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
-| 11 | Lumetri Color | `ADBE Lumetri` | — | 最大差 65 | 曲线、色轮的计算；参数格式和 K 做的效果控件曲线编辑器一致 |
+| 11 | Lumetri Color | `ADBE Lumetri` | — | 39 组，平均差最大的原来是 HSL 辅助蒙版的模糊（模糊 30 平均差 4.09）。照 AE 实测改：蒙版模糊是 σ = 1.05 × 模糊值、只到 2.25σ 就截断的高斯（AE 的模糊蒙版在那之外是 0），模糊 10 / 30 最大差 28 / 30 → 21 / 10，平均差 1.57 / 4.09 → 0.88 / 1.26。淡化胶片的表格把满幅通道算成 0.99 左右，AE 在 32 时保持 1（84 时白色降到 212），后面的晕影把满幅通道当作剪切的白色（-1.2 时 255 → 238，0.99 却会降到 143）：现在表格结果离 1 不到 0.02 时保持 1，淡化胶片加晕影 90 → 20，淡化胶片单独 5 → 4。单项都一致；组合里还差的（都量过）：曝光加黑色 12（单独都一致：AE 对中间通道只加大约六成的黑色偏移，几种管线模型都对不上）；负的晕影对高饱和色，AE 最低的通道留 30–40，BAE 是 0（满强度最大差 30–39）；羽化 0 时 AE 的边是硬的，BAE 有 1 像素过渡（窄环上最大差 74）；groups 36（晕影对已经去饱和、低于 1 的通道仍按白色处理）；all_six 64 来自 HSL 辅助和其他调整的组合（去掉辅助后 17） | 晕影的颜色模型；曝光和黑色的组合；辅助与其他调整的组合 |
 | 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
 | 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
 | 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
@@ -183,7 +183,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Leave Color | `ADBE Leave Color` | 声明式（逐像素） | 有对照 8 组，最大差 5 / 平均差 0.88（有偏差） |
 | Levels | `ADBE Easy Levels2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
 | Levels (Individual Controls) | `ADBE Pro Levels2` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
-| Lumetri Color | `ADBE Lumetri` | Rust | 有对照 39 组，最大差 65 / 平均差 4.08（有偏差） |
+| Lumetri Color | `ADBE Lumetri` | Rust | 有对照 39 组，最大差 64 / 平均差 1.68（有偏差） |
 | OCIO CDL Transform | `ADBE OCIO CDL Transform` | Rust | 有实现，没对照 |
 | OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 有实现，没对照 |
 | OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 有实现，没对照 |

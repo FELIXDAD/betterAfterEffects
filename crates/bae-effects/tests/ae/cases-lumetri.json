@@ -9,7 +9,7 @@
     {"name": "lumetri_whites", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"15": 67}, "tolerance": 2, "mean": 0.095},
     {"name": "lumetri_blacks", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"16": -63}, "tolerance": 5, "mean": 0.456},
     {"name": "lumetri_saturation", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"20": 147}, "tolerance": 6, "mean": 0.798},
-    {"name": "lumetri_film", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"28": 84}, "tolerance": 5, "mean": 0.282},
+    {"name": "lumetri_film", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"28": 84}, "tolerance": 4, "mean": 0.197},
     {"name": "lumetri_vibrance", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"30": 70}, "tolerance": 11, "mean": 0.681},
     {"name": "lumetri_soften", "input": "lineg", "effect": "ADBE Lumetri", "params": {"29": -36}, "tolerance": 1, "mean": 0.09},
     {"name": "lumetri_sharpen", "input": "chart", "effect": "ADBE Lumetri", "params": {"29": 32}, "tolerance": 1, "mean": 0.09},
@@ -18,7 +18,7 @@
     {"name": "lumetri_mask", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1}, "tolerance": 26, "mean": 0.11},
     {"name": "lumetri_secondary", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "86": 85, "90": 55}, "tolerance": 12, "mean": 0.105},
     {"name": "lumetri_basic_mix", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"7": 32, "8": -17, "11": 0.7, "12": 35, "13": -17, "14": 13, "15": 8, "16": -5, "20": 80}, "tolerance": 13, "mean": 0.42},
-    {"name": "lumetri_creative_mix", "input": "chart", "effect": "ADBE Lumetri", "params": {"28": 32, "29": 20, "30": 22, "31": 85}, "tolerance": 4, "mean": 0.304},
+    {"name": "lumetri_creative_mix", "input": "chart", "effect": "ADBE Lumetri", "params": {"28": 32, "29": 20, "30": 22, "31": 85}, "tolerance": 3, "mean": 0.210},
     {"name": "lumetri_groups", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"7": 32, "8": 14, "11": 0.25, "12": 20, "20": 75, "28": 32, "30": 22, "31": 85, "51": -1.2}, "tolerance": 37, "mean": 1.768},
     {"name": "lumetri_bypass", "input": "chart", "effect": "ADBE Lumetri", "params": {"3": 0, "7": 160, "23": 0, "28": 100, "50": 0, "51": -3}, "tolerance": 1, "mean": 0.09},
     {"name": "lumetri_16", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"7": 50, "11": 0.6, "13": -21, "20": 80}, "bpc": 16, "tolerance": 2, "mean": 0.338},
@@ -35,8 +35,8 @@
     {"name": "lumetri_secondary_sharpen", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"76": 1, "89": 50}, "tolerance": 1, "mean": 0.09},
     {"name": "lumetri_secondary_saturation", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"76": 1, "90": 150}, "tolerance": 6, "mean": 0.796},
     {"name": "lumetri_mask_denoise", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "81": 30}, "tolerance": 9, "mean": 0.188},
-    {"name": "lumetri_mask_blur10", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 10}, "tolerance": 28, "mean": 1.567},
-    {"name": "lumetri_mask_blur30", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 30}, "tolerance": 30, "mean": 4.085},
+    {"name": "lumetri_mask_blur10", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 10}, "tolerance": 21, "mean": 0.883},
+    {"name": "lumetri_mask_blur30", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 30}, "tolerance": 10, "mean": 1.264},
     {"name": "lumetri_all_six", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"1004": [1, 0.75, 0.75, 1], "1014": 40, "1001": [1, 0.75, 0.75, 1], "1002": [0.75, 1, 0.75, 1], "7": 17, "11": -0.3, "28": 16, "30": 18, "51": -0.8, "70": [1, 0, 0, 1], "90": 35}, "points": {"39": [0, 0, 0, 0, 0.5, 0.72, 0, 1, 1]}, "wheels": [{"id": 47, "offset": 24, "values": [0, 0.7, 0.25]}, {"id": 32, "offset": 0, "values": [0, 0.25, 120, 0.25]}], "tolerance": 65, "mean": 1.602},
     {"name": "lumetri_alpha", "input": "soft", "effect": "ADBE Lumetri", "params": {"7": 30, "11": 1, "29": 18, "51": -1}, "tolerance": 4, "mean": 0.184}
   ]
