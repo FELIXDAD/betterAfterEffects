@@ -215,7 +215,9 @@ pub(super) fn greyed(match_name: &str, id: u32, read: Read<'_>) -> bool {
 fn lumetri(id: u32, read: Read<'_>) -> bool {
     match id {
         5 => !on(read, 3) || on(read, 62),
-        6..=8 | 10..=16 | 20 | 94 => !on(read, 3),
+        6..=8 | 10..=16 | 17 | 20 | 94 => !on(read, 3),
+        // Basic Correction's Auto; HDR greys it but not Reset.
+        18 => !on(read, 3) || on(read, 62),
         22 | 23 => on(read, 62),
         25..=33 => !on(read, 23) || on(read, 62),
         39 => !on(read, 37) || !on(read, 118),
@@ -225,7 +227,7 @@ fn lumetri(id: u32, read: Read<'_>) -> bool {
         110 | 116 => !on(read, 37) || !on(read, 109),
         112 | 117 => !on(read, 37) || !on(read, 111),
         47 => !on(read, 46),
-        70..=76 | 80..=82 | 84 | 86..=90 => !on(read, 68),
+        70..=77 | 80..=82 | 84 | 86..=90 => !on(read, 68),
         51..=54 => !on(read, 50),
         _ => false,
     }
@@ -421,12 +423,12 @@ mod tests {
             (
                 "ADBE Lumetri",
                 vec![(3, Value::Bool(false))],
-                "5-8 10-16 20 94",
+                "5-8 10-18 20 94",
             ),
             (
                 "ADBE Lumetri",
                 vec![(62, Value::Bool(true))],
-                "5 22-23 25-33",
+                "5 18 22-23 25-33",
             ),
             (
                 "ADBE Lumetri",
@@ -494,6 +496,11 @@ mod tests {
                 "APC Vegas",
                 vec![(52, int(2))],
                 "2 4 6 10 12 14 16 44 46 48 54",
+            ),
+            (
+                "ADBE Lumetri",
+                vec![(68, Value::Bool(false))],
+                "70-77 80-82 84 86-90",
             ),
         ];
         for (match_name, set, want) in cases {
