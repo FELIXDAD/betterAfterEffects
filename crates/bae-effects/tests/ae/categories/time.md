@@ -17,5 +17,6 @@
 - 自动色阶、自动对比度与自动颜色在 GPU 直方图校正前，对附近帧的黑白点按距离加权。启用对齐中性中间调时，对校正曲线加权。场景检测以 16 × 16 图像采样比较相邻帧，遇到明显切换后停止累计。AE 的权重和场景阈值仍有偏差。
 - 阴影/高光对邻帧的自动数量与裁剪统计加权。同一输入关闭平滑时最大差 74、平均差 38.524，现有单帧自动数量和局部色调近似贡献了较大的偏差。跨帧调色校准见 [#284](https://github.com/FELIXDAD/betterAfterEffects/issues/284)。
 - GPU 图测试覆盖抽帧读当前效果之前的堆栈和图层时间伸缩、两个方向的时间置换、残影，以及四种颜色效果的场景切换。
+- 残影时间在 AE 里存成 32 位浮点（-2/30 读回 -0.0666666701），残影仍落在整帧上，包括图层第一帧；`time_echo_first_frame`（相加、混合）用这个值验证第一帧的残影不被丢掉（BAE 原来丢掉，差 50 / 58）。
 
 [Adobe 时间效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/time-effects.html) · [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)
