@@ -647,6 +647,15 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
                 .collect(),
             properties: Vec::new(),
             ae_id: None,
+            blend_mode: l.blend_mode,
+            preserve_transparency: l.preserve_transparency,
+            track_matte: l
+                .track_matte
+                .as_ref()
+                .map(|m| (comp.layers[m.layer].path.clone(), m.mode)),
+            visible: l.visible,
+            active: l.active,
+            facts: None,
         })
         .collect()
 }
@@ -825,6 +834,12 @@ pub trait CompFrames {
 
     /// The AE id of `layer` (`Layer.id`), when it has one.
     fn ae_id(&self, _layer: &PrimPath) -> Option<u32> {
+        None
+    }
+
+    /// Layer `layer`'s name, switches and source, for effects that read
+    /// the comp's layers ([`Effect::uses_comp_layers`]).
+    fn layer_facts(&self, _layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
         None
     }
 
@@ -4030,6 +4045,7 @@ impl Builder<'_, '_> {
             for l in &mut layers {
                 l.properties = frames.layer_properties(&l.path, comp.time);
                 l.ae_id = frames.ae_id(&l.path);
+                l.facts = frames.layer_facts(&l.path).map(Arc::new);
             }
         }
         let table: Arc<[_]> = layers.into();

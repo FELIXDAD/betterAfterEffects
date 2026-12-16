@@ -43,10 +43,18 @@ pub(super) struct Stamps {
 
 static IDLE: Mutex<Option<Idle>> = Mutex::new(None);
 
-/// One handle per comp id a plug-in was told is active: AE's item handles
-/// stay the same for an item (boxed: they stay valid as more are added).
+/// An item handle's item: its id, and for a layer's source what BAE said
+/// of it (comps are read from the comp facts).
+#[repr(C)]
+pub(super) struct Item {
+    pub id: u32,
+    pub source: Option<bae_aex_host::ipc::SourceItem>,
+}
+
+/// One handle per item a plug-in was given: AE's item handles stay the
+/// same for an item (boxed: they stay valid as more are added).
 #[allow(clippy::vec_box)]
-static ITEMS: Mutex<Vec<Box<u32>>> = Mutex::new(Vec::new());
+static ITEMS: Mutex<Vec<Box<Item>>> = Mutex::new(Vec::new());
 
 thread_local! {
     /// How the running idle hooks' scripts reach BAE.
@@ -370,27 +378,52 @@ pub(super) fn idle_stamp() -> Option<Stamps> {
         })
 }
 
-/// The item handle of comp `id`: the same for the same item.
-pub(super) fn item_handle(id: u32) -> ae::AEGP_ItemH {
+/// The handle of item `id`, with what BAE said of it when it is a layer's
+/// source: the same handle for the same item.
+fn handle(id: u32, source: Option<bae_aex_host::ipc::SourceItem>) -> ae::AEGP_ItemH {
     let mut items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
-    let at = match items.iter().position(|b| **b == id) {
+    let at = match items.iter().position(|b| b.id == id) {
         Some(i) => i,
         None => {
-            items.push(Box::new(id));
+            items.push(Box::new(Item { id, source: None }));
             items.len() - 1
         }
     };
-    (&raw const *items[at]).cast_mut().cast()
+    if source.is_some() {
+        items[at].source = source;
+    }
+    (&raw mut *items[at]).cast()
 }
 
-/// The comp id of an item handle [`item_handle`] gave.
-pub(super) fn item_id(item: ae::AEGP_ItemH) -> Option<u32> {
+/// The item handle of comp `id`: the same for the same item.
+pub(super) fn item_handle(id: u32) -> ae::AEGP_ItemH {
+    handle(id, None)
+}
+
+/// The item handle of a layer's source.
+pub(super) fn source_handle(source: &bae_aex_host::ipc::SourceItem) -> ae::AEGP_ItemH {
+    handle(source.id, Some(source.clone()))
+}
+
+/// The item an item handle is: its id and, for a layer's source, what BAE
+/// said of it.
+pub(super) fn item_of(
+    item: ae::AEGP_ItemH,
+) -> Option<(u32, Option<bae_aex_host::ipc::SourceItem>)> {
     ITEMS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
-        .find(|b| std::ptr::eq(&***b, item.cast::<u32>()))
-        .map(|b| **b)
+        .find(|b| std::ptr::eq(&***b, item.cast::<Item>()))
+        .map(|b| (b.id, b.source.clone()))
+}
+
+/// The id of a comp's item handle (not a layer's footage source).
+pub(super) fn item_id(item: ae::AEGP_ItemH) -> Option<u32> {
+    match item_of(item)? {
+        (id, None) => Some(id),
+        (id, Some(s)) => (s.kind == "comp").then_some(id),
+    }
 }
 
 /// Runs `source` in BAE as the idle hooks' scripts run (`None` outside
@@ -400,49 +433,6 @@ pub(super) fn run_script(source: &str) -> Option<Result<String, String>> {
     // SAFETY: set by `idle` for the hooks' duration, on this thread.
     Some(unsafe { (*script)(source) })
 }
-
-/// AEGP_GetActiveItem: the active comp BAE said, in idle time.
-unsafe extern "C" fn active_item(item: *mut ae::AEGP_ItemH) -> ae::A_Err {
-    // SAFETY: the plug-in's out value.
-    let Some(out) = (unsafe { item.as_mut() }) else {
-        return bad();
-    };
-    *out = idle_comp().map_or(std::ptr::null_mut(), |c| item_handle(c.id));
-    ok()
-}
-
-/// AEGP_GetItemType: the items handed out are comps.
-unsafe extern "C" fn item_type(item: ae::AEGP_ItemH, ty: *mut ae::AEGP_ItemType) -> ae::A_Err {
-    let known = item_id(item).is_some();
-    // SAFETY: the plug-in's out value.
-    match (known, unsafe { ty.as_mut() }) {
-        (true, Some(out)) => {
-            *out = ae::AEGP_ItemType_COMP as ae::AEGP_ItemType;
-            ok()
-        }
-        _ => bad(),
-    }
-}
-
-type Active = unsafe extern "C" fn(*mut ae::AEGP_ItemH) -> ae::A_Err;
-type ItemType = unsafe extern "C" fn(ae::AEGP_ItemH, *mut ae::AEGP_ItemType) -> ae::A_Err;
-
-/// The Item suite: GetFirstProjItem and GetNextProjItem came first from
-/// version 6 (AEGP_ItemSuite6) on, before GetActiveItem and GetItemType.
-fn item_table(first_slots: usize) -> [Stub; STUB_SLOTS] {
-    table(
-        stubs_of(ae::kAEGPItemSuite),
-        &[
-            (1 + first_slots, slot!(active_item, Active)),
-            (4 + first_slots, slot!(item_type, ItemType)),
-        ],
-    )
-}
-
-pub(super) static ITEM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| item_table(1));
-pub(super) static ITEM_SUITE_OLD: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
-    std::sync::LazyLock::new(|| item_table(0));
 
 /// AEGP_GetCurrentTimestamp: changes when the project does.
 pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp) -> ae::A_Err {
