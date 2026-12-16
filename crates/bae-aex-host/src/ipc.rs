@@ -357,6 +357,91 @@ pub struct CompLayer {
     /// Its layer streams at the frame's time, before expressions.
     #[serde(default)]
     pub streams: Vec<LayerStream>,
+    /// What it is besides its pixels (AE's Layer and Item suites).
+    #[serde(default)]
+    pub facts: Option<LayerFacts>,
+}
+
+/// A layer's name, switches, compositing and source, as AE's Layer suite
+/// reports them. Modes are BAE's project tokens.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayerFacts {
+    /// Its name.
+    pub name: String,
+    /// Blending mode (`normal`, `classic_color_burn` …).
+    pub blend: String,
+    /// Preserve Underlying Transparency.
+    pub preserve_transparency: bool,
+    /// Its track matte: the matte layer's id and the mode (`alpha` …).
+    pub matte: Option<(u32, String)>,
+    /// Its parent layer's id.
+    pub parent: Option<u32>,
+    /// Video switch.
+    pub enabled: bool,
+    /// Within its in and out points and not left out by another layer's
+    /// solo.
+    pub active: bool,
+    /// Audio switch.
+    pub audio: bool,
+    /// Effects switch (fx).
+    pub effects: bool,
+    /// Solo.
+    pub solo: bool,
+    /// Shy.
+    pub shy: bool,
+    /// Locked.
+    pub locked: bool,
+    /// Motion blur switch.
+    pub motion_blur: bool,
+    /// Collapse Transformations / Continuous Rasterization.
+    pub collapse: bool,
+    /// Guide layer.
+    pub guide: bool,
+    /// Environment layer.
+    pub environment: bool,
+    /// Lock Markers.
+    pub markers_locked: bool,
+    /// Hide Locked Masks.
+    pub hide_locked_masks: bool,
+    /// Time remapping is on.
+    pub time_remap: bool,
+    /// A null object.
+    pub null: bool,
+    /// `off`, `frame_mix`, `pixel_motion`.
+    pub frame_blending: String,
+    /// `off`, `along_path`, `towards_point_of_interest`.
+    pub auto_orient: String,
+    /// `best`, `draft`, `wireframe`.
+    pub quality: String,
+    /// Bicubic sampling (bilinear otherwise).
+    pub bicubic: bool,
+    /// Label colour, 0 none.
+    pub label: i32,
+    /// Its source item.
+    pub source: Option<SourceItem>,
+}
+
+/// A layer's source: a comp, footage or a solid.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SourceItem {
+    /// AE's item id.
+    pub id: u32,
+    /// `comp`, `footage` or `solid`.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// Width and height in pixels.
+    pub size: [u32; 2],
+    /// Seconds (0 for stills).
+    pub duration: f64,
+    /// Frames per second as a ratio.
+    pub frame_rate: [u32; 2],
+    /// Pixel aspect ratio.
+    pub pixel_aspect: f64,
+    /// It has video.
+    pub has_video: bool,
+    /// It has audio.
+    pub has_audio: bool,
 }
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
