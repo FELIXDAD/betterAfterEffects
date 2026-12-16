@@ -800,7 +800,7 @@ pub trait Effect: Send + Sync {
 
     /// A spatial filter whose points, distances and directions follow composition axes
     /// when applied to continuously rasterized 2D text or shapes.
-    fn filters_transformed_vectors(&self) -> bool {
+    fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
         false
     }
 
