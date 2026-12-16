@@ -2140,10 +2140,15 @@ mod tests {
         assert_eq!(alice.undo_state().0.as_deref(), Some("Merge “Client A”"));
 
         bob.switch_line(&Line::Main).unwrap();
-        sync_until(&mut alice, &mut bob, |_, b| has(b, "/FromBob"));
+        // The main line and its merge history sync as separate documents.
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/FromBob") && !b.versions().lock().history.merges().is_empty()
+        });
         assert_eq!(name_of(&bob, "/Comp1"), "Client cut");
         let history = bob.versions().lock().history.merges();
         assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source, line);
+        assert_eq!(history[0].target, Line::Main);
 
         // Undo takes it back (here and, by sync, at Bob's); Redo brings it.
         assert!(matches!(
