@@ -591,6 +591,11 @@ impl AnimEvaluator {
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
         out.transform = affine_2d(&l.world_matrix);
         out.matrix_3d = matrix_3d(l);
+        out.world_3d = match (&l.kind, &l.camera) {
+            (LayerKind::Camera, Some(c)) => Some(c.world_matrix),
+            (LayerKind::Light, _) => Some(l.world_matrix),
+            _ => None,
+        };
         if out.matrix_3d.is_some()
             && let Some(m) = &l.material
         {

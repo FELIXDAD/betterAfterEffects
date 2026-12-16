@@ -94,6 +94,8 @@ pub struct SceneLayer {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerFacts {
     pub name: String,
+    /// The layer's kind (`solid`, `camera`, `light`, `null` …).
+    pub kind: String,
     pub parent: Option<PrimPath>,
     /// Label colour, 0 none.
     pub label: i64,
