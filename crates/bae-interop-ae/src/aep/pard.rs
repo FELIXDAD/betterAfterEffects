@@ -167,7 +167,12 @@ fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectParamDef> {
                 slider_max: fixed(136)?,
                 precision: f.u16(144)?.min(u16::from(u8::MAX)) as u8,
                 integer: false,
-                display: display(146),
+                // AE shows a fixed slider's percent as its share of the valid
+                // range.
+                display: match display(146).as_str() {
+                    "percent" => "fraction".to_owned(),
+                    other => other.to_owned(),
+                },
             },
             Some(Value::Float(fixed(140)?)),
         ),
