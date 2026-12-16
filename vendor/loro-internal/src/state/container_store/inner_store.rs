@@ -46,6 +46,12 @@ pub(crate) struct InnerStore {
     /// a rolled back local transaction can remove them again
     /// (`DocState::begin_local_rollback`).
     created_journal: Option<Vec<ContainerIdx>>,
+    /// BAE patch: whether anything was ever put in `kv` (only `flush`,
+    /// `flush_some`, `decode` and `decode_twice` do). Until then it is empty,
+    /// and a container missing from `store` is new: looking it up in `kv`
+    /// would encode its ID for nothing, twice for every container an import
+    /// creates.
+    kv_written: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,15 +115,22 @@ impl InnerStore {
         store[slot].replace(container)
     }
 
+    /// The `kv` entry of a container (see `kv_written`).
+    fn kv_get(&self, idx: ContainerIdx) -> Option<Bytes> {
+        if !self.kv_written {
+            return None;
+        }
+        let id = self.arena.get_container_id(idx).unwrap();
+        self.kv.get(&id.to_bytes())
+    }
+
     pub(super) fn get_or_insert_with(
         &mut self,
         idx: ContainerIdx,
         f: impl FnOnce() -> ContainerWrapper,
     ) -> &mut ContainerWrapper {
         if self.get_entry_mut(idx).is_none() {
-            let id = self.arena.get_container_id(idx).unwrap();
-            let key = id.to_bytes();
-            let container = match self.kv.get(&key) {
+            let container = match self.kv_get(idx) {
                 Some(bytes) => ContainerWrapper::new_from_bytes(bytes),
                 None => {
                     if let Some(journal) = &mut self.created_journal {
@@ -140,10 +153,7 @@ impl InnerStore {
         if self.contains_idx(idx) {
             return;
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(v) = self.kv.get(&key) {
+        if let Some(v) = self.kv_get(idx) {
             let c = ContainerWrapper::new_from_bytes(v);
             Self::insert_entry(&mut self.store, idx, c);
             return;
@@ -184,9 +194,7 @@ impl InnerStore {
 
     pub(crate) fn get_mut(&mut self, idx: ContainerIdx) -> Option<&mut ContainerWrapper> {
         if self.get_entry_mut(idx).is_none() {
-            let id = self.arena.get_container_id(idx).unwrap();
-            let key = id.to_bytes();
-            if let Some(v) = self.kv.get(&key) {
+            if let Some(v) = self.kv_get(idx) {
                 let c = ContainerWrapper::new_from_bytes(v);
                 Self::insert_entry(&mut self.store, idx, c);
             }
@@ -205,10 +213,7 @@ impl InnerStore {
             self.track_value_cache(idx);
             return Some(ans);
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(v) = self.kv.get(&key) {
+        if let Some(v) = self.kv_get(idx) {
             let mut container = ContainerWrapper::new_from_bytes(v);
             let ans = f(&mut container);
             if container.has_cached_value() {
@@ -298,10 +303,7 @@ impl InnerStore {
         if let Some(entry) = self.get_entry_mut(idx) {
             return Ok(Some(f(entry)));
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(v) = self.kv.get(&key) {
+        if let Some(v) = self.kv_get(idx) {
             let mut container = ContainerWrapper::try_new_from_bytes(v)?;
             return Ok(Some(f(&mut container)));
         }
@@ -333,10 +335,7 @@ impl InnerStore {
         if let Some(entry) = self.get_entry_mut(idx) {
             return entry.try_get_value_ephemeral(idx, ctx).map(Some);
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(bytes) = self.kv.get(&key) {
+        if let Some(bytes) = self.kv_get(idx) {
             let mut container = ContainerWrapper::try_new_from_bytes(bytes)?;
             return container.try_get_value(idx, ctx).map(Some);
         }
@@ -360,10 +359,7 @@ impl InnerStore {
             let value = entry.try_get_value_ephemeral(idx, ctx)?;
             return Ok(Some((parent, value)));
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(value) = self.kv.get(&key) {
+        if let Some(value) = self.kv_get(idx) {
             let mut container = ContainerWrapper::try_new_from_bytes(value)?;
             let parent = container.parent().cloned();
             // This wrapper is already temporary, so decoding into it does not retain state in
@@ -387,10 +383,7 @@ impl InnerStore {
             let ids = entry.try_get_tree_meta_ids_ephemeral(idx, ctx)?;
             return Ok(Some((parent, ids)));
         }
-
-        let id = self.arena.get_container_id(idx).unwrap();
-        let key = id.to_bytes();
-        if let Some(value) = self.kv.get(&key) {
+        if let Some(value) = self.kv_get(idx) {
             let mut container = ContainerWrapper::try_new_from_bytes(value)?;
             let parent = container.parent().cloned();
             container.decode_state(idx, ctx)?;
@@ -425,6 +418,10 @@ impl InnerStore {
             }
         }
 
+        // BAE patch: see `kv_written`.
+        if !self.kv_written {
+            return false;
+        }
         let key = id.to_bytes();
         self.kv.contains_key(&key)
     }
@@ -496,6 +493,7 @@ impl InnerStore {
     }
 
     pub(crate) fn flush(&mut self) {
+        self.kv_written = true;
         let deleted = self.config.deleted_root_containers.lock();
         let mut updates = Vec::new();
         let mut deleted_roots = Vec::new();
@@ -535,6 +533,7 @@ impl InnerStore {
     /// changed later is unflushed again (`get_state_mut`) and `flush` writes it again,
     /// so the kv store ends up with what one `flush` would have written.
     pub(crate) fn flush_some(&mut self, from: usize, limit: usize) -> Option<usize> {
+        self.kv_written = true;
         let deleted = self.config.deleted_root_containers.lock();
         let mut updates = Vec::new();
         let mut next = None;
@@ -575,6 +574,7 @@ impl InnerStore {
     ) -> Result<Option<Frontiers>, loro_common::LoroError> {
         assert!(self.kv.is_empty());
         let mut fr = None;
+        self.kv_written = true;
         self.kv
             .import(bytes)
             .map_err(|e| loro_common::LoroError::DecodeError(e.into_boxed_str()))?;
@@ -605,6 +605,7 @@ impl InnerStore {
     ) -> Result<(), loro_common::LoroError> {
         assert!(self.kv.is_empty());
         // TODO: add assert that all containers in the store should be empty right now
+        self.kv_written = true;
         self.kv
             .import(bytes_a)
             .map_err(|e| loro_common::LoroError::DecodeError(e.into_boxed_str()))?;
@@ -732,6 +733,7 @@ impl InnerStore {
             value_cache_queue: VecDeque::new(),
             evicted_since_full_load: false,
             created_journal: None,
+            kv_written: false,
         }
     }
 
