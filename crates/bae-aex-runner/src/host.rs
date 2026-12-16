@@ -1351,6 +1351,20 @@ unsafe extern "C" fn iterate16(
 ///
 /// # Safety
 /// The pixel is inside the world.
+/// Straight colour (AE's worlds hold it) premultiplied: ARGB.
+fn premultiplied([a, r, g, b]: [f32; 4]) -> [f32; 4] {
+    [a, r * a, g * a, b * a]
+}
+
+/// Premultiplied colour back to straight (none where transparent).
+fn straight([a, r, g, b]: [f32; 4]) -> [f32; 4] {
+    if a > 0.0 {
+        [a, r / a, g / a, b / a]
+    } else {
+        [0.0; 4]
+    }
+}
+
 pub(crate) unsafe fn load_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f32; 4] {
     let format = world_format(world);
     let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
@@ -1728,7 +1742,8 @@ impl Compositing {
         v
     }
 
-    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`.
+    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`,
+    /// which holds straight colour as AE's worlds do; so does the result.
     fn apply(&self, s: [f32; 4], o: f32, d: [f32; 4]) -> [f32; 4] {
         let o = o * self.opacity;
         let sa = s[0] * o;
@@ -1740,35 +1755,36 @@ impl Compositing {
                 s[k + 1] * o
             }
         });
-        let da = d[0];
+        let [da, dr, dg, db] = premultiplied(d);
+        let dc = [dr, dg, db];
         let out: [f32; 4] = if self.copy {
             [sa, sc[0], sc[1], sc[2]]
         } else if self.behind {
             let k = 1.0 - da;
             [
                 da + sa * k,
-                d[1] + sc[0] * k,
-                d[2] + sc[1] * k,
-                d[3] + sc[2] * k,
+                dc[0] + sc[0] * k,
+                dc[1] + sc[1] * k,
+                dc[2] + sc[2] * k,
             ]
         } else if self.premul_add {
-            [da + sa, d[1] + sc[0], d[2] + sc[1], d[3] + sc[2]]
+            [da + sa, dc[0] + sc[0], dc[1] + sc[1], dc[2] + sc[2]]
         } else {
             let b = self.blend.unwrap_or(|s, _| s);
             let a = sa + da - sa * da;
             let c = |k: usize| {
                 let cs = if sa > 0.0 { sc[k] / sa } else { 0.0 };
-                let cd = if da > 0.0 { d[k + 1] / da } else { 0.0 };
-                let mut v = b(cs, cd);
+                let mut v = b(cs, d[k + 1]);
                 if !self.float {
                     v = v.clamp(0.0, 1.0);
                 }
-                sc[k] * (1.0 - da) + d[k + 1] * (1.0 - sa) + sa * da * v
+                sc[k] * (1.0 - da) + dc[k] * (1.0 - sa) + sa * da * v
             };
             [a, c(0), c(1), c(2)]
         };
+        let out = straight(out);
         if self.rgb_only {
-            [da, out[1], out[2], out[3]]
+            [d[0], out[1], out[2], out[3]]
         } else {
             out
         }
@@ -1924,8 +1940,9 @@ unsafe extern "C" fn transform_world(
         // A matrix that flattens the source: nothing lands.
         return ae::PF_Err_NONE as ae::PF_Err;
     };
-    let straight = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
-    let Some(how) = Compositing::new(mode, straight, dst) else {
+    let straight_src = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
+    // The source is sampled into premultiplied colour.
+    let Some(how) = Compositing::new(mode, false, dst) else {
         return unsupported(call, &format!("transfer mode {}", mode.xfer));
     };
     let smooth = quality as i32 != ae::PF_Quality_LO as i32;
@@ -1951,7 +1968,7 @@ unsafe extern "C" fn transform_world(
                 let mut s = [0.0f32; 4];
                 for m in &to_src {
                     let [u, v] = through(m, f64::from(x) + 0.5, f64::from(y) + 0.5);
-                    let p = sample_world(src, u - 0.5, v - 0.5, smooth);
+                    let p = sample_world(src, u - 0.5, v - 0.5, smooth, !straight_src);
                     for k in 0..4 {
                         s[k] += p[k] / n;
                     }
@@ -2037,8 +2054,8 @@ unsafe fn kernel_weights(kernel: *const c_void, flags: u32, count: usize) -> Vec
 /// kernel per channel into `dst`: 2D, or 1D across or down. Normalized
 /// kernels are weights in their type's units (65536, or 255 for bytes);
 /// others are divided by their sum. Outside the source is transparent, or
-/// its edge pixels repeated. Colours are premultiplied, so they are weighed
-/// by alpha either way (PF_KernelFlag_ALPHA_WEIGHT_CONVOLVE).
+/// its edge pixels repeated. Colours are straight, weighed by alpha only
+/// with PF_KernelFlag_ALPHA_WEIGHT_CONVOLVE.
 ///
 /// # Safety
 /// The worlds are valid; the kernels hold `size` (1D) or `size²` values.
@@ -2088,6 +2105,7 @@ unsafe extern "C" fn convolve(
         }
     });
     let replicate = flags & ae::PF_KernelFlag_REPLICATE_BORDERS != 0;
+    let weighed = flags & ae::PF_KernelFlag_ALPHA_WEIGHT_CONVOLVE != 0;
     let clamp = flags & ae::PF_KernelFlag_NO_CLAMP == 0 && world_format(dst) != ARGB128;
     // SAFETY: as above.
     let r = unsafe { area.as_ref() }.copied().unwrap_or(whole(src));
@@ -2103,7 +2121,7 @@ unsafe extern "C" fn convolve(
         // SAFETY: the worlds outlive the call; each band writes its rows.
         let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
         let at = |x: i32, y: i32| {
-            if replicate {
+            let p = if replicate {
                 // SAFETY: clamped into the source.
                 unsafe { load_pixel(src, x.clamp(0, src.width - 1), y.clamp(0, src.height - 1)) }
             } else if (0..src.width).contains(&x) && (0..src.height).contains(&y) {
@@ -2111,7 +2129,8 @@ unsafe extern "C" fn convolve(
                 unsafe { load_pixel(src, x, y) }
             } else {
                 [0.0; 4]
-            }
+            };
+            if weighed { premultiplied(p) } else { p }
         };
         for y in ya..yb {
             for x in x0..x1 {
@@ -2138,6 +2157,9 @@ unsafe extern "C" fn convolve(
                     }
                 }
                 let mut out: [f32; 4] = std::array::from_fn(|c| sum[c] * scale[c]);
+                if weighed {
+                    out = straight(out);
+                }
                 if clamp {
                     out = out.map(|v| v.clamp(0.0, 1.0));
                 }
@@ -2437,14 +2459,27 @@ unsafe extern "C" fn iterate_generic(
 }
 
 /// `world` at (`x`, `y`), pixel centres on whole numbers: the nearest
-/// pixel, or the four around it blended; outside is transparent.
-fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f32; 4] {
+/// pixel, or the four around it blended by their alpha; outside is
+/// transparent. Premultiplied colour, from a world of straight colour
+/// unless `premultiplied`.
+fn sample_world(
+    world: &ae::PF_EffectWorld,
+    x: f64,
+    y: f64,
+    smooth: bool,
+    premultiplied_world: bool,
+) -> [f32; 4] {
     let at = |px: i32, py: i32| {
         if px < 0 || py < 0 || px >= world.width || py >= world.height {
             [0.0; 4]
         } else {
             // SAFETY: (px, py) is inside the world.
-            unsafe { load_pixel(world, px, py) }
+            let p = unsafe { load_pixel(world, px, py) };
+            if premultiplied_world {
+                p
+            } else {
+                premultiplied(p)
+            }
         }
     };
     if !smooth {
@@ -2466,18 +2501,19 @@ fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f3
     })
 }
 
-/// The pixels of `world` within `rx`, `ry` of (`x`, `y`) averaged (the
-/// nearest one when that box holds none); outside counts as transparent.
+/// The pixels of `world` (straight colour) within `rx`, `ry` of (`x`, `y`)
+/// averaged by their alpha (the nearest one when that box holds none);
+/// outside counts as transparent. Premultiplied colour.
 fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
     let (x0, x1) = ((x - rx).ceil() as i32, (x + rx).floor() as i32);
     let (y0, y1) = ((y - ry).ceil() as i32, (y + ry).floor() as i32);
     if x1 < x0 || y1 < y0 {
-        return sample_world(world, x, y, false);
+        return sample_world(world, x, y, false, false);
     }
     let mut sum = [0.0f32; 4];
     for py in y0..=y1 {
         for px in x0..=x1 {
-            let p = sample_world(world, f64::from(px), f64::from(py), false);
+            let p = sample_world(world, f64::from(px), f64::from(py), false, false);
             for k in 0..4 {
                 sum[k] += p[k];
             }
@@ -2517,11 +2553,11 @@ unsafe fn sample_into<P>(
     };
     let (x, y) = (unfixed(x), unfixed(y));
     let v = match how {
-        Sampling::Nearest => sample_world(world, x, y, false),
-        Sampling::Bilinear => sample_world(world, x, y, true),
+        Sampling::Nearest => sample_world(world, x, y, false, false),
+        Sampling::Bilinear => sample_world(world, x, y, true, false),
         Sampling::Area => area_world(world, x, y, unfixed(p.x_radius), unfixed(p.y_radius)),
     };
-    *out = pixel(v);
+    *out = pixel(straight(v));
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -4610,6 +4646,8 @@ mod tests {
         };
         assert_eq!(sample(subpixel_sample8, 0.5), (255, 128));
         assert_eq!(sample(subpixel_sample8, -0.5), (128, 0));
+        // Fading out, white stays white (straight colour, weighed by alpha).
+        assert_eq!(sample(subpixel_sample8, 1.5), (128, 255));
         assert_eq!(sample(nn_sample8, 0.4), (255, 0));
         // Pixels 0 and 1 are within 1 of 0.5.
         assert_eq!(sample(area_sample8, 0.5), (255, 128));
@@ -4637,7 +4675,8 @@ mod tests {
     }
 
     /// PF_TRANSFER_RECT: normal over a red pixel, Add of straight colours,
-    /// and a source placed one pixel over at half opacity.
+    /// and a source placed one pixel over at half opacity (worlds hold
+    /// straight colour).
     #[test]
     fn transfer_rect_composites_like_ae() {
         // SAFETY: all-zero is a valid world; `make_world` fills it.
@@ -4663,8 +4702,11 @@ mod tests {
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.5]);
             let half = mode(ae::PF_Xfer_IN_FRONT as _, 128);
             transfer(&mut call, false, null, &src, &half, no_mask, 1, 0, &mut dst);
-            let a = load_pixel(&dst, 1, 0)[0];
+            let [a, _, _, blue] = load_pixel(&dst, 1, 0);
             assert!((a - 0.5 * 128.0 / 255.0).abs() < 1e-6, "{a}");
+            // The world holds straight colour: the premultiplied source's
+            // blue at full strength.
+            assert!((blue - 1.0).abs() < 1e-6, "{blue}");
             store_pixel(&dst, 0, 0, [1.0, 0.25, 0.25, 0.25]);
             store_pixel(&src, 0, 0, [1.0, 0.5, 0.5, 0.5]);
             let add = mode(ae::PF_Xfer_ADD as _, 255);
