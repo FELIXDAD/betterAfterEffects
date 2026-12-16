@@ -1135,6 +1135,10 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    curve: Some(crate::host::float_curve(&[
+                        (0.0, 1.0, true),
+                        (1.0, 2.0, false),
+                    ])),
                 }],
             };
             frame.masks = vec![MaskPath {
@@ -1214,7 +1218,7 @@ mod tests {
     }
 
     #[test]
-    fn parameters_at_other_times_when_known() {
+    fn parameters_at_other_times() {
         with_frame(|frame| {
             let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
             let at = |v| ae::A_Time {
@@ -1230,6 +1234,14 @@ mod tests {
                 assert_eq!(v.val.one_d, 1.0);
                 assert_eq!(new_value(0, h, layer_time, &at(60), 0, &mut v), ok());
                 assert_eq!(v.val.one_d, 2.0);
+                // Between keyframes that interpolate: BAE's curve there.
+                frame.animation.params[0].curve = Some(crate::host::float_curve(&[
+                    (0.0, 1.0, false),
+                    (1.0, 2.0, false),
+                ]));
+                frame.curves = std::sync::OnceLock::new();
+                assert_eq!(new_value(0, h, layer_time, &at(12), 0, &mut v), ok());
+                assert!((v.val.one_d - 1.4).abs() < 1e-9);
                 let mut varying = 0;
                 assert_eq!(is_timevarying(h, &mut varying), ok());
                 assert_eq!(varying, 1);

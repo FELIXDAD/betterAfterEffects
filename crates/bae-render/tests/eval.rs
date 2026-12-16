@@ -229,3 +229,59 @@ fn text_fill_and_stroke_order_changes_the_content_hash() {
     .unwrap();
     assert_ne!(hash(&b), per_character);
 }
+
+/// Plug-ins are told a control's whole keyframes (its eases too, for its
+/// value between them) and only expressions that run.
+#[test]
+fn parameter_keys_carry_whole_keyframes_and_running_expressions() {
+    use bae_model::{Ease, Interpolation, Keyframe};
+    use bae_render::graph::CompFrames;
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp(
+            "main",
+            100,
+            100,
+            FrameRate::FPS_30,
+            Time::from_flicks(4 * S),
+        )
+        .unwrap();
+    let layer = b
+        .solid_layer(&comp, "a", [1.0; 4], [10, 10], [50.0, 50.0])
+        .unwrap();
+    b.prim(&format!("{}/effects", layer.as_str()), "Folder")
+        .unwrap();
+    let fx = b
+        .prim(&format!("{}/effects/fx", layer.as_str()), "Effect")
+        .unwrap();
+    b.set(&fx, "match_name", Value::String("test.fx".into()))
+        .unwrap();
+    let mut eased = Keyframe::linear(Value::Float(2.0));
+    eased.interp_in = Interpolation::Bezier;
+    eased.ease_in = vec![Ease {
+        speed: 0.0,
+        influence: 75.0,
+    }];
+    b.key(&fx, "param:0001", Time::ZERO, Value::Float(1.0))
+        .unwrap();
+    b.key_with(&fx, "param:0001", t(1.0), eased.clone())
+        .unwrap();
+    b.set(&fx, "param:0002", Value::Float(5.0)).unwrap();
+    b.disabled_expression(&fx, "param:0002", "value * 2")
+        .unwrap();
+    b.set(&fx, "param:0003", Value::Float(5.0)).unwrap();
+    b.expression(&fx, "param:0003", "time").unwrap();
+    let stage = b.into_stage();
+    let mut eval = MockEvaluator::new(None);
+    let frames = bae_render::eval::EvaluatorFrames {
+        stage: &stage,
+        evaluator: &mut eval,
+    };
+    let keys = frames.parameter_keys(&fx, &[]);
+    let ids: Vec<u32> = keys.iter().map(|k| k.id).collect();
+    assert_eq!(ids, [1, 3]);
+    assert_eq!(keys[0].keys[1].time, t(1.0));
+    assert_eq!(keys[0].keys[1].keyframe, eased);
+    assert!(!keys[0].spatial && keys[0].expression.is_none());
+    assert_eq!(keys[1].expression.as_deref(), Some("time"));
+}

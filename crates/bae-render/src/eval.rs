@@ -59,7 +59,13 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
             .filter_map(|name| {
                 let id = bae_model::effect::param_id(name)?;
                 let spec = fx.attr(name)?;
-                let animated = spec.is_animated() || spec.expression.is_some();
+                // As bae-anim evaluates it: disabled or empty expressions
+                // do nothing.
+                let expression = spec
+                    .expression
+                    .as_ref()
+                    .filter(|e| e.enabled && !e.source.trim().is_empty());
+                let animated = spec.is_animated() || expression.is_some();
                 ((ids.is_empty() || ids.contains(&id)) && animated).then(|| {
                     crate::effect::ParameterKeys {
                         id,
@@ -68,11 +74,12 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
                             .iter()
                             .map(|(time, k)| crate::effect::ParameterKey {
                                 time: *time,
-                                value: k.value.clone(),
-                                hold: k.interp_out == bae_model::Interpolation::Hold,
+                                keyframe: k.clone(),
                             })
                             .collect(),
-                        expression: spec.expression.as_ref().map(|e| e.source.clone()),
+                        spatial: bae_anim::schema::curve_kind(name, spec)
+                            == bae_anim::CurveKind::Spatial,
+                        expression: expression.map(|e| e.source.clone()),
                     }
                 })
             })
