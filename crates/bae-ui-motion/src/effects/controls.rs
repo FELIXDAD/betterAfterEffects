@@ -309,18 +309,36 @@ fn levels_ids(def: &EffectDef, channel: usize) -> [u32; 5] {
 }
 
 /// How a slider shows its value when that differs from the stored one: the
-/// factor and decimals. AE 26.2 shows the Levels effects' input and output
-/// levels in the project's units: 0–255 (one decimal) at 8 bpc, 0–32768
-/// (one decimal) at 16 bpc, 0–1 (four decimals) at 32 bpc; the effects
-/// keep 0–1.
+/// factor, the decimals and the offset (shown = (stored − offset) × factor).
+/// AE 26.2 shows the Levels effects' input and output levels in the
+/// project's units: 0–255 (one decimal) at 8 bpc, 0–32768 (one decimal) at
+/// 16 bpc, 0–1 (four decimals) at 32 bpc; the effects keep 0–1. A fixed
+/// slider with the percent flag shows its share of the valid range (Fill's
+/// Opacity 0–1 as 0–100 %, Glow's Threshold 0–255 as 0–100 %).
 fn display_scale(
     stage: &bae_model::Stage,
     def: &EffectDef,
     param: &EffectParamDef,
-) -> Option<(f64, usize)> {
+) -> Option<(f64, usize, f64)> {
     // CC Power Pin's Perspective is a fraction AE shows as a percentage.
     if def.match_name == "CC Power Pin" && param.id == 6 {
-        return Some((100.0, 1));
+        return Some((100.0, 1, 0.0));
+    }
+    if let ParamKind::Slider {
+        valid_min,
+        valid_max,
+        precision,
+        display,
+        ..
+    } = &param.kind
+        && display == "fraction"
+        && valid_max > valid_min
+    {
+        return Some((
+            100.0 / (valid_max - valid_min),
+            usize::from(*precision),
+            *valid_min,
+        ));
     }
     let level = match def.match_name.as_str() {
         "ADBE Easy Levels2" => matches!(param.id, 3 | 4 | 6 | 7),
@@ -330,9 +348,9 @@ fn display_scale(
         _ => false,
     };
     level.then(|| match bae_motion::project_settings::bit_depth(stage) {
-        8 => (255.0, 1),
-        16 => (32768.0, 1),
-        _ => (1.0, 4),
+        8 => (255.0, 1, 0.0),
+        16 => (32768.0, 1, 0.0),
+        _ => (1.0, 4, 0.0),
     })
 }
 
@@ -1643,11 +1661,14 @@ fn value_control(
             display,
             ..
         } => {
-            let (scale, shown) = display_scale(cx.stage, def, param)
-                .unwrap_or((1.0, if *integer { 0 } else { usize::from(*precision) }));
-            let model = value.and_then(Value::as_f64).unwrap_or(0.0) * scale;
+            let (scale, shown, offset) = display_scale(cx.stage, def, param).unwrap_or((
+                1.0,
+                if *integer { 0 } else { usize::from(*precision) },
+                0.0,
+            ));
+            let model = (value.and_then(Value::as_f64).unwrap_or(0.0) - offset) * scale;
             let suffix = match display.as_str() {
-                "percent" => "%",
+                "percent" | "fraction" => "%",
                 "degrees" => "°",
                 _ => "",
             };
@@ -1655,7 +1676,7 @@ fn value_control(
                 if *integer {
                     Value::Int(v.round() as i64)
                 } else {
-                    Value::Float(v / scale)
+                    Value::Float(v / scale + offset)
                 }
             };
             match hot_number(
@@ -1663,7 +1684,7 @@ fn value_control(
                 id,
                 model,
                 shown,
-                *valid_min * scale..=*valid_max * scale,
+                (*valid_min - offset) * scale..=(*valid_max - offset) * scale,
                 suffix,
                 label,
                 expression,
@@ -1852,7 +1873,7 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 /// the panel below them.
 fn slider_area(
     ui: &mut Ui,
-    shown: Option<(f64, usize)>,
+    shown: Option<(f64, usize, f64)>,
     param: &EffectParamDef,
     label: &str,
     [min, max]: [f64; 2],
@@ -1865,7 +1886,7 @@ fn slider_area(
     else {
         return None;
     };
-    let (scale, decimals) = shown.unwrap_or((1.0, usize::from(*precision)));
+    let (scale, decimals, offset) = shown.unwrap_or((1.0, usize::from(*precision), 0.0));
     let left = ui.max_rect().left() + NAME_X + indent;
     let right = ui.max_rect().right() - GUTTER - 8.0;
     let (rect, _) =
@@ -1879,7 +1900,7 @@ fn slider_area(
         p.text(
             pos2(x, labels_y),
             align,
-            format!("{:.decimals$}", end * scale),
+            format!("{:.decimals$}", (end - offset) * scale),
             theme::body(),
             if ui.is_enabled() {
                 color::TEXT
@@ -2185,6 +2206,28 @@ mod tests {
         }
     }
 
+    /// AE 26.2 shows a fixed slider with the percent flag as its share of the
+    /// valid range: Change to Color's Hue tolerance 0.1 of 0–2 as 5.0 %,
+    /// Glow's A & B Midpoint 0.5 of 0.01–0.99 as 50 %.
+    #[test]
+    fn fixed_percent_sliders_show_their_share_of_the_range() {
+        let stage = bae_model::Stage::new();
+        for (name, id, stored, shown) in [
+            ("ADBE Change To Color", 5, 0.1, "5.0"),
+            ("ADBE Glo2", 11, 0.5, "50"),
+            ("ADBE Fill", 5, 1.0, "100.0"),
+        ] {
+            let def = bae_effects::get(name).unwrap().registered_def();
+            let param = def.param(id).unwrap();
+            let (scale, decimals, offset) = display_scale(&stage, &def, param).unwrap();
+            assert_eq!(
+                format!("{:.decimals$}", (stored - offset) * scale),
+                shown,
+                "{name}"
+            );
+        }
+    }
+
     /// AE 26.2 shows Levels' levels in the project's units.
     #[test]
     fn levels_levels_show_in_the_projects_units() {
@@ -2193,7 +2236,11 @@ mod tests {
         let mut reg = bae_model::CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let author = bae_model::AuthorId::new("user:test").unwrap();
-        for (depth, shown) in [("8", (255.0, 1)), ("16", (32768.0, 1)), ("32", (1.0, 4))] {
+        for (depth, shown) in [
+            ("8", (255.0, 1, 0.0)),
+            ("16", (32768.0, 1, 0.0)),
+            ("32", (1.0, 4, 0.0)),
+        ] {
             reg.execute(
                 &mut stage,
                 &author,

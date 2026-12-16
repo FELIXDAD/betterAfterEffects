@@ -31,6 +31,7 @@
 
 #![warn(missing_docs)]
 
+mod ae_sliders;
 mod ae_static;
 mod ae_twirl;
 mod blur;
@@ -197,12 +198,14 @@ impl Builtin {
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
-    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE), and its
-    /// groups, sliders and angles starting twirled open or closed as AE's.
+    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE), its groups,
+    /// sliders and angles starting twirled open or closed as AE's, and its
+    /// sliders' ranges, decimals and units as AE shows them.
     pub fn registered_def(&self) -> EffectDef {
         let mut def = self.def().clone();
         ae_static::apply(&mut def);
         ae_twirl::apply(&mut def);
+        ae_sliders::apply(&mut def);
         def
     }
 

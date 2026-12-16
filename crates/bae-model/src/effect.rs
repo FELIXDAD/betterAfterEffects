@@ -59,7 +59,9 @@ pub enum ParamKind {
         /// Integer slider (AE `PF_Param_SLIDER`).
         #[serde(default)]
         integer: bool,
-        /// `none`, `percent`, `pixels`, `degrees` (display only).
+        /// `none`, `percent`, `fraction` (the value's share of the valid
+        /// range, shown as a percentage: AE's fixed sliders with the percent
+        /// flag), `pixels`, `degrees` (display only).
         #[serde(default = "none_str")]
         display: String,
     },
