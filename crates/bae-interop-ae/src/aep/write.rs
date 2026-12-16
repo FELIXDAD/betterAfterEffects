@@ -6,6 +6,8 @@ use bae_model::{AttrSpec, FrameRate, Interpolation, PrimTree, Value};
 use std::collections::HashMap;
 
 mod property;
+mod streams;
+mod text;
 type Result<T> = std::result::Result<T, Error>;
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
@@ -64,11 +66,17 @@ impl Chunks {
         self.view();
     }
     fn records(&mut self, size: u32, alignment: u32, data: &[u8]) {
+        self.grouped_records(size, alignment, 1, data);
+    }
+    fn grouped_records(&mut self, size: u32, alignment: u32, group: u32, data: &[u8]) {
         let mut list = Self::default();
         let mut h = [0; 52];
         word(&mut h, 0, 0x00d00bee);
         word(&mut h, 8, (data.len() / size as usize) as u32);
-        for (i, n) in [1, size, alignment, 1, alignment].into_iter().enumerate() {
+        for (i, n) in [group, size, alignment, 1, alignment * group]
+            .into_iter()
+            .enumerate()
+        {
             word(&mut h, 12 + i * 4, n);
         }
         list.leaf(b"lhd3", &h);
@@ -392,6 +400,11 @@ impl<'a> Index<'a> {
             }
             l.leaf(b"ldta", &ld);
             l.text(label);
+            if i == 10 && !children(&t.children, "markers").is_empty() {
+                let mut group = Chunks::group("");
+                group.markers(t, clock)?;
+                l.list(b"tdgp", group.end());
+            }
             out.layer(
                 match i {
                     0 => b"DLay",
@@ -410,17 +423,25 @@ impl<'a> Index<'a> {
         let mut ld = [0; 164];
         let source = self.link(t, "source")?;
         let kind = string(t, "kind").unwrap_or("solid");
-        if !matches!(kind, "solid" | "null" | "adjustment" | "pre_comp") || source == 0 {
+        if !matches!(kind, "text" | "shape")
+            && (!matches!(
+                kind,
+                "solid" | "footage" | "null" | "adjustment" | "pre_comp"
+            ) || source == 0)
+        {
             return Err(format_error(format!(
                 "unsupported layer {} ({kind})",
                 name(t)
             )));
         }
-        if t.children.iter().any(|x| !x.children.is_empty()) {
-            return Err(format_error(format!(
-                "unsupported properties on {}",
-                name(t)
-            )));
+        if let Some(extra) = t.children.iter().find(|g| {
+            !g.children.is_empty()
+                && !matches!(
+                    g.name.as_str(),
+                    "masks" | "effects" | "markers" | "contents" | "animators"
+                )
+        }) {
+            return Err(format_error(format!("unsupported group {}", extra.name)));
         }
         let timing = Timing {
             start: time(t, "start_time", 0.),
@@ -473,16 +494,30 @@ impl<'a> Index<'a> {
             .iter()
             .position(|k| Some(*k) == string(t, "track_matte"))
             .unwrap_or(0) as u8;
+        ld[131] = match kind {
+            "text" => 3,
+            "shape" => 4,
+            _ => 0,
+        };
         word(&mut ld, 132, self.link(t, "parent")?);
         word(&mut ld, 160, self.link(t, "track_matte_layer")?);
         out.leaf(b"ldta", &ld);
         out.text(name(t));
         let mut root = Chunks::group("");
         let mut transform = Chunks::group("-_0_/-");
-        let (w, h) = size(
-            self.trees
-                [reference(t, "source").ok_or_else(|| format_error("missing layer source"))?],
-        )?;
+        let (w, h) = match reference(t, "source") {
+            Some(p) => size(self.trees[p])?,
+            None => (1, 1),
+        };
+        root.markers(t, timing)?;
+        root.masks(t, timing, [w.into(), h.into()])?;
+        root.effects(t, timing, id)?;
+        if kind == "shape" {
+            root.vectors(t, timing, true)?;
+        }
+        if kind == "text" {
+            root.text_layer(t, timing, id)?;
+        }
         for &mn in TRANSFORM {
             let key = names::encode_names(&["ADBE Transform Group", mn]);
             let Some(a) = t.spec.attrs.get(&key) else {
@@ -509,39 +544,69 @@ impl<'a> Index<'a> {
 }
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let (w, h) = size(t)?;
-    let Some(Value::Color(c)) = value(t, "solid_color") else {
-        return Err(format_error(format!("unsupported footage {}", name(t))));
-    };
     let mut pin = Chunks::default();
     let mut s = [0; 222];
-    put(&mut s, 22, *b"Soli");
+    let mut opt;
+    let mut alias = None;
+    if let Some(Value::Color(c)) = value(t, "solid_color") {
+        put(&mut s, 22, *b"Soli");
+        s[73] = 3;
+        s[105] = 1;
+        s[109] = 1;
+        s[134] = 1;
+        opt = vec![0; 282];
+        put(&mut opt, 0, *b"Soli");
+        opt[5] = 9;
+        word(&mut opt, 6, 282);
+        for (i, v) in [c[3], c[0], c[1], c[2]].into_iter().enumerate() {
+            put(&mut opt, 10 + i * 4, (v as f32).to_be_bytes());
+        }
+        fixed(&mut opt[26..], name(t));
+    } else if let Some(path) = string(t, "file:original") {
+        if !path.to_ascii_lowercase().ends_with(".png") || string(t, "kind") == Some("sequence") {
+            return Err(format_error("unsupported footage codec"));
+        }
+        put(&mut s, 22, *b"png!");
+        s[63] = 64;
+        s[64] = 1;
+        s[65] = 1;
+        s[79] = 1;
+        s[199] = 1;
+        s[201] = 2;
+        word(&mut s, 208, number(t, "file:size", 0.) as u32);
+        opt = vec![0; 322];
+        put(&mut opt, 0, *b"png!");
+        opt[5] = 1;
+        word(&mut opt, 6, 322);
+        opt[10] = 1;
+        opt[17] = 1;
+        word(&mut opt, 18, w.into());
+        word(&mut opt, 22, h.into());
+        opt[29] = 16;
+        opt[37] = 6;
+        opt[49] = 4;
+        opt[52] = 10;
+        fixed(&mut opt[58..], name(t));
+        let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
+        let mut file = Chunks::default();
+        file.leaf(b"alas",serde_json::json!({"ascendcount_base":1,"ascendcount_target":1,"fullpath":if windows{path.replace('/',"\\")}else{path.to_owned()},"platform":if windows{1}else{0},"server_name":"","server_volume_name":"","target_is_folder":false}).to_string().as_bytes());
+        alias = Some(file);
+    } else {
+        return Err(format_error("missing footage reference"));
+    }
     word(&mut s, 30, w.into());
     word(&mut s, 34, h.into());
-    for (offset, n) in [
-        (42, 1),
-        (50, 600),
-        (70, 3),
-        (102, 1),
-        (106, 1),
-        (122, 12),
-        (126, 1),
-    ] {
+    for (offset, n) in [(42, 1), (50, 600), (122, 12), (126, 1)] {
         word(&mut s, offset, n);
     }
-    s[134] = 1;
     aspect(&mut s, 136, t);
     s[188..196].fill(255);
     s[212] = 1;
     pin.leaf(b"sspc", &s);
     pin.text("");
-    let mut opt = [0; 282];
-    put(&mut opt, 0, *b"Soli");
-    opt[5] = 9;
-    word(&mut opt, 6, 282);
-    for (i, v) in [c[3], c[0], c[1], c[2]].into_iter().enumerate() {
-        put(&mut opt, 10 + i * 4, (v as f32).to_be_bytes());
+    if let Some(a) = alias {
+        pin.list(b"Als2", a);
     }
-    fixed(&mut opt[26..], name(t));
     pin.leaf(b"opti", &opt);
     pin.leaf(b"pgui", &u128::from(id).to_be_bytes());
     let mut colors = Chunks::default();

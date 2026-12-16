@@ -2,6 +2,8 @@ use super::*;
 
 fn components(v: &Value) -> Result<Vec<f64>> {
     match v {
+        Value::Color([r, g, b, a]) => Ok(vec![a * 255., r * 255., g * 255., b * 255.]),
+        Value::Bool(b) => Ok(vec![f64::from(u8::from(*b))]),
         Value::Vec2(x) => Ok(x.to_vec()),
         Value::Vec3(x) => Ok(x.to_vec()),
         Value::Float(x) => Ok(vec![*x]),
@@ -51,12 +53,10 @@ impl Chunks {
         else {
             return Err(format_error(format!("missing value for {mn}")));
         };
-        if a.expression.is_some() {
-            return Err(format_error(format!("expression on {mn}")));
-        }
         let values = components(v)?;
         let dims = values.len();
-        let spatial = matches!(mn, "ADBE Position" | "ADBE Anchor Point");
+        let color = matches!(v, Value::Color(_));
+        let spatial = color || matches!(mn, "ADBE Position" | "ADBE Anchor Point");
         let animated = !a.keyframes.is_empty();
         let mut prop = Self::group("-_0_/-");
         let mut info = [0; 124];
@@ -66,7 +66,11 @@ impl Chunks {
             info[7] = 3;
             info[8..12].fill(255);
         } else {
-            info[9] = 1;
+            if TRANSFORM.contains(&mn) {
+                info[9] = 1;
+            } else {
+                info[8..10].fill(255);
+            }
             info[10..12].fill(255);
         }
         word(&mut info, 12, timing.base);
@@ -77,6 +81,20 @@ impl Chunks {
         info[59] = 8;
         info[60] = 9;
         info[68] = u8::from(animated);
+        if color {
+            info[5] = 6 + u8::from(!animated);
+            info[7] = 0;
+            info[8] = 0;
+            info[9] = 2;
+            info[59] = 1;
+            info[60] = 1;
+        }
+        if a.expression.is_some() {
+            info[120] = 1;
+        }
+        if color {
+            info[79] = 1;
+        }
         prop.leaf(b"tdb4", &info);
         let unit = |i: usize| units[i.min(2)];
         if !animated {
@@ -135,12 +153,22 @@ impl Chunks {
             }
             prop.records(stride as u32, 4, &keys);
         }
-        if matches!(mn, "ADBE Scale" | "ADBE Opacity") {
-            prop.leaf(b"tdum", &[0; 8]);
-            prop.leaf(
-                b"tduM",
-                &(if mn == "ADBE Opacity" { 100f64 } else { 0. }).to_be_bytes(),
-            );
+        if let Some(expr) = &a.expression {
+            if !expr.enabled {
+                return Err(format_error("disabled expression"));
+            }
+            prop.text(&expr.source);
+        }
+        if !spatial && !mn.contains("Rotate") && !mn.contains("Rotation") && !mn.contains("Angle") {
+            let (min, max) = if mn.ends_with("Size") {
+                (-32000f64, 32000f64)
+            } else if mn.ends_with("Opacity") || mn.contains("-000") {
+                (0., 100.)
+            } else {
+                (0., 0.)
+            };
+            prop.leaf(b"tdum", &min.to_be_bytes());
+            prop.leaf(b"tduM", &max.to_be_bytes());
         }
         self.match_name(mn);
         self.list(b"tdbs", prop);
