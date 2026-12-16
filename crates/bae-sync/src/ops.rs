@@ -59,6 +59,8 @@ pub(crate) enum Target<'a> {
     },
     /// Anything else under the node: `name`, `spec`, `type`, `refs`, markers.
     Other(TreeID),
+    /// What BAE keeps for itself, not an edit anyone made (a layer's AE id).
+    Bookkeeping(TreeID),
 }
 
 impl Target<'_> {
@@ -69,7 +71,8 @@ impl Target<'_> {
             | Target::Move(n)
             | Target::Delete(n)
             | Target::Element { node: n, .. }
-            | Target::Other(n) => n,
+            | Target::Other(n)
+            | Target::Bookkeeping(n) => n,
         }
     }
 }
@@ -156,6 +159,11 @@ impl<'d> Walker<'d> {
                             _ => (None, None),
                         };
                         let target = match (place, k) {
+                            // A layer's AE id is bookkeeping BAE keeps, not
+                            // an edit anyone made.
+                            (Place::Attr(node, attr), _) if *attr == bae_model::AE_ID => {
+                                Target::Bookkeeping(*node)
+                            }
                             (Place::Attr(node, attr), Some(K_VALUE)) => Target::Element {
                                 node: *node,
                                 attr,

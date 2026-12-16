@@ -103,6 +103,8 @@ fn check(
         (Some(a), Some(b)) if !close(a, b) => {
             errors.push(format!("{place} {attr}: read {a:?}, AE {b:?}"));
         }
+        // AE's layer id: not in the scripted export.
+        (Some(_), None) if attr == bae_model::AE_ID => {}
         (Some(a), None) => errors.push(format!("{place} {attr}: read {a:?}, AE has none")),
         _ => {}
     }

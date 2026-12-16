@@ -1610,7 +1610,7 @@ fn summarize_layer(
                         );
                     }
                 }
-                Target::Move(_) | Target::Other(_) => {}
+                Target::Move(_) | Target::Other(_) | Target::Bookkeeping(_) => {}
             }
         });
     }
@@ -1635,7 +1635,10 @@ fn summarize_layer(
             walker.walk(span, |op| {
                 // Removing a prim we removed too is no conflict, and a failed
                 // transaction's rollback changed nothing anyone asked for.
-                if all && !op.rollback && !matches!(op.target, Target::Delete(_)) {
+                if all
+                    && !op.rollback
+                    && !matches!(op.target, Target::Delete(_) | Target::Bookkeeping(_))
+                {
                     let t = touched.entry(op.target.node()).or_default();
                     t.extend(op.author.cloned());
                 }
