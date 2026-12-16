@@ -63,6 +63,7 @@ pub mod paint;
 mod parameter_track;
 pub mod png_out;
 pub mod pool;
+pub mod probe;
 pub mod puppet;
 mod renderer;
 pub mod request;

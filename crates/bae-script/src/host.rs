@@ -253,6 +253,27 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "layers": layers,
             });
             merge(&mut out, o);
+            let at = |a: &str| query::static_value(&v, a);
+            let num = |a: &str, default: f64| at(a).and_then(|x| x.as_f64()).unwrap_or(default);
+            let on = |a: &str| at(a).and_then(|x| x.as_bool()).unwrap_or(false);
+            let resolution = match at("resolution") {
+                Some(Value::Vec2([h, v])) => [h, v],
+                _ => [1.0, 1.0],
+            };
+            let o = json!({
+                "resolutionFactor": resolution,
+                "shutterAngle": num("shutter_angle", 180.0),
+                "shutterPhase": num("shutter_phase", -90.0),
+                "motionBlurSamplesPerFrame": num("motion_blur_samples", 16.0),
+                "motionBlurAdaptiveSampleLimit": num("motion_blur_adaptive_limit", 128.0),
+                "motionBlur": on("motion_blur"),
+                "frameBlending": on("frame_blending"),
+                "draft3d": on("draft_3d"),
+                "hideShyLayers": on("hide_shy_layers"),
+                "preserveNestedResolution": on("preserve_resolution"),
+                "dropFrame": on("drop_frame"),
+            });
+            merge(&mut out, o);
         }
         "folder" => {}
         _ => {
@@ -1021,6 +1042,55 @@ impl RunState<'_, '_, '_> {
                 let [r, g, b] = [0, 1, 2].map(|i| n.get(i).copied().unwrap_or(0.0));
                 params["bg_color"] = json!([r, g, b, 1.0]);
             }
+            "displayStartTime" => {
+                params["start_timecode"] = json!(flicks(value.as_f64().ok_or("expected seconds")?))
+            }
+            "resolutionFactor" => {
+                let n: Vec<u32> = value
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Json::as_u64)
+                            .map(|x| x as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let [h, v] = [n.first(), n.get(1)].map(|x| x.copied().unwrap_or(0));
+                params["resolution"] = json!([h, v]);
+            }
+            "shutterAngle" => params["shutter_angle"] = value.clone(),
+            "shutterPhase" => params["shutter_phase"] = value.clone(),
+            "motionBlurSamplesPerFrame" => params["samples_per_frame"] = value.clone(),
+            "motionBlurAdaptiveSampleLimit" => params["adaptive_sample_limit"] = value.clone(),
+            "preserveNestedResolution" => params["preserve_resolution"] = value.clone(),
+            "dropFrame" => params["drop_frame"] = value.clone(),
+            "workAreaStart" | "workAreaDuration" => {
+                let info = query::comp_info(self.stage(), &comp).ok_or("expected composition")?;
+                let t = flicks(value.as_f64().ok_or("expected seconds")?);
+                let span = info.work_area.end - info.work_area.start;
+                let (start, end) = if field == "workAreaStart" {
+                    (t, t + span)
+                } else {
+                    (info.work_area.start, info.work_area.start + t)
+                };
+                return self.invoke(
+                    "comp.set_work_area",
+                    json!({ "comp": comp, "start": start, "end": end }),
+                );
+            }
+            "motionBlur" | "frameBlending" | "draft3d" | "hideShyLayers" => {
+                let attr = match field.as_str() {
+                    "motionBlur" => "motion_blur",
+                    "frameBlending" => "frame_blending",
+                    "draft3d" => "draft_3d",
+                    _ => "hide_shy_layers",
+                };
+                let on = value.as_bool().ok_or("expected a boolean")?;
+                return self.invoke(
+                    "attr.set",
+                    json!({ "path": comp, "attr": attr, "value": Value::Bool(on) }),
+                );
+            }
             other => return Err(format!("comp.{other} cannot be set from a script")),
         }
         self.invoke("comp.set_settings", params)
@@ -1213,28 +1283,10 @@ fn style_from_script(field: &layer_styles::Field, js: &Json) -> Result<Value, St
     })
 }
 
-/// AE's integer id of an item or layer (`item.id`, `itemByID`): the prim's
-/// node in the sublayer that has it, which stays through renames and moves
-/// and is saved with the project, mixed into 53 bits (a number scripts keep
-/// exactly); prims without a node (the root, referenced ones) by their path.
+/// AE's integer id of an item or layer (`item.id`, `itemByID`,
+/// `Layer.id`): the same as plug-ins see ([`Stage::persistent_id`]).
 fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
-    // A layer's AE id (`Layer.id`, the same as AEGP's).
-    if let Some(id) = stage.ae_id(path) {
-        return id as u64;
-    }
-    fn mix(mut z: u64) -> u64 {
-        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-    let seed = match stage.sublayers().find_map(|s| s.node_id(path)) {
-        Some(node) => node.peer ^ mix(u64::from(node.counter as u32)),
-        None => path.as_str().bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
-        }),
-    };
-    (mix(seed) >> 11).max(1)
+    stage.persistent_id(path) as u64
 }
 
 /// The effective track matte of a layer (`track_matte_layer`, else the layer
@@ -1262,7 +1314,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
-            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale"
         )
     {
         return Err("this plugin has no project access".into());
@@ -1285,6 +1337,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
+        // File.fs and Folder.fs are also available to scripts without a
+        // desktop, e.g. a preset with an absolute path.
+        "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
+            Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            }))
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
@@ -1299,6 +1362,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
+        "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
             "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),

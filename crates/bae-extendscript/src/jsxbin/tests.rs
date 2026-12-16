@@ -317,6 +317,8 @@ fn jsxbin_and_its_source_read_into_the_same_tree() {
     )
     .unwrap();
     assert_eq!(shape(&tree.body), shape(&source.body));
+    let v21 = script.replacen("@2.0@", "@2.1@", 1);
+    assert_eq!(shape(&read(&v21).unwrap().body), shape(&source.body));
     // Statements keep their source lines.
     let lines: Vec<u32> = tree.body.iter().map(|s| s.line).collect();
     assert_eq!(&lines[2..], [2, 3, 4, 5, 6]);

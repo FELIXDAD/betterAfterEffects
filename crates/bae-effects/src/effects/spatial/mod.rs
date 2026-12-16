@@ -24,6 +24,9 @@ enum Kind {
     Unsharp,
     Glow,
     Shadow,
+    LinearWipe,
+    VenetianBlinds,
+    RadialWipe,
 }
 
 #[derive(Debug)]
@@ -39,6 +42,21 @@ fn translated(r: IRect, d: [f64; 2]) -> IRect {
         r.x1 + d[0].ceil() as i32,
         r.y1 + d[1].ceil() as i32,
     )
+}
+
+/// Linear Wipe's, Venetian Blinds' and Radial Wipe's Feather, measured in AE
+/// 26.2: three box passes of radius 0.37 × Feather over the hard matte, its
+/// edges repeated at the layer's bounds.
+/// Radial Wipe blurs less below Feather 4 (radius 0.10 at 1, 0.35 at 2).
+fn wipe_radius(p: Params<'_>, feather: u32, radial: bool) -> f64 {
+    let f = p.f(feather).clamp(0., 32000.);
+    let r = match f {
+        _ if !radial || f >= 4. => 0.37 * f,
+        _ if f >= 2. => 0.35 + (f - 2.) * (1.48 - 0.35) / 2.,
+        _ if f >= 1. => 0.10 + (f - 1.) * 0.25,
+        _ => 0.10 * f,
+    };
+    r * p.p.scale
 }
 
 /// Drop Shadow's Softness, measured in AE 26.2.1: three box passes of radius
@@ -154,6 +172,8 @@ impl Effect for Spatial {
                     IRect::new(roi.x0 - x, roi.y0 - y, roi.x1 + x, roi.y1 + y)
                 }
             }
+            // The matte is computed, not read: only the layer under the ROI.
+            Kind::LinearWipe | Kind::VenetianBlinds | Kind::RadialWipe => roi,
             Kind::Shadow => {
                 let sample = translated(roi, offset(p).map(|v| -v));
                 let r = shadow_radius(p);
@@ -202,7 +222,15 @@ impl Spatial {
     ) -> Result<GpuImage, RenderError> {
         let p = Params::new(&self.def, params);
         let out = roi.intersect(&self.output_bounds(params, input.rect));
-        if out.is_empty() || (matches!(self.kind, Kind::Unsharp | Kind::Radial) && p.f(1) == 0.) {
+        let identity = matches!(
+            self.kind,
+            Kind::Unsharp
+                | Kind::Radial
+                | Kind::LinearWipe
+                | Kind::VenetianBlinds
+                | Kind::RadialWipe
+        ) && p.f(1) == 0.;
+        if out.is_empty() || identity {
             return Ok(input.clone());
         }
         let input = common::premultiplied(target, input)?;
@@ -294,6 +322,90 @@ impl Spatial {
                     &soft,
                     out,
                     &[[p.f(1) as f32 / 100., p.f(3) as f32, p.b(4) as u8 as f32, 0.]],
+                    float,
+                )
+            }
+            Kind::LinearWipe | Kind::VenetianBlinds | Kind::RadialWipe => {
+                let blinds = self.kind == Kind::VenetianBlinds;
+                let radial = self.kind == Kind::RadialWipe;
+                let kind = usize::from(blinds) + 2 * usize::from(radial);
+                let layer = if params.layer_bounds.is_empty() {
+                    input.rect
+                } else {
+                    let s = params.scale;
+                    let b = params.layer_bounds;
+                    IRect::new(
+                        (f64::from(b.x0) * s).floor() as i32,
+                        (f64::from(b.y0) * s).floor() as i32,
+                        (f64::from(b.x1) * s).ceil() as i32,
+                        (f64::from(b.y1) * s).ceil() as i32,
+                    )
+                };
+                let width = if blinds {
+                    p.f(3).max(1.) * p.p.scale
+                } else {
+                    0.
+                };
+                let r = wipe_radius(p, [3, 4, 5][kind], radial);
+                let center = match self.def.param(3) {
+                    Some(def) if radial => p
+                        .render_point(
+                            def,
+                            [f64::from(layer.x0), f64::from(layer.y0)],
+                            [f64::from(layer.width()), f64::from(layer.height())],
+                        )
+                        .unwrap_or_default()
+                        .map(|v| v as f32),
+                    _ => [0.; 2],
+                };
+                let args = |hard: bool| {
+                    [
+                        [
+                            kind as f32,
+                            (p.f(1).clamp(0., 100.) * 0.01) as f32,
+                            p.f(2).to_radians() as f32,
+                            width as f32,
+                        ],
+                        [layer.x0, layer.y0, layer.x1, layer.y1].map(|v| v as f32),
+                        [f32::from(u8::from(hard)), 0., 0., 0.],
+                        [
+                            center[0],
+                            center[1],
+                            p.f(2).to_radians() as f32,
+                            p.popup(4) as f32,
+                        ],
+                    ]
+                };
+                if r <= 0. {
+                    return dispatch(
+                        target,
+                        "wipe_apply",
+                        &input,
+                        &input,
+                        out,
+                        &args(true),
+                        float,
+                    );
+                }
+                let plan = blur::plan_box(layer, [r; 2], 3, Edge::Repeat, out);
+                let matte_rect = plan.read.intersect(&layer);
+                let matte = dispatch(
+                    target,
+                    "wipe_matte",
+                    &input,
+                    &input,
+                    matte_rect,
+                    &args(false),
+                    float,
+                )?;
+                let soft = plan.encode(target, &matte)?;
+                dispatch(
+                    target,
+                    "wipe_apply",
+                    &input,
+                    &soft,
+                    out,
+                    &args(false),
                     float,
                 )
             }
@@ -429,6 +541,7 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
         ("ADBE Glo2", 7) => &["原始颜色", "A 和 B 颜色", "任意映射"],
         ("ADBE Glo2", 8) => &["锯齿 A>B", "锯齿 B>A", "三角形 A>B>A", "三角形 B>A>B"],
         ("ADBE Glo2", 14) => &["水平和垂直", "水平", "垂直"],
+        ("ADBE Radial Wipe", 4) => &["顺时针", "逆时针", "两者兼有"],
         _ => return stylize::options_zh(match_name, param_id),
     })
 }

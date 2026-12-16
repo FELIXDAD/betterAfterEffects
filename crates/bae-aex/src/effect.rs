@@ -555,6 +555,7 @@ impl AexEffect {
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
+                facts: l.facts.as_deref().map(|f| layer_facts(params, l, f)),
             })
             .collect()
     }
@@ -1263,7 +1264,7 @@ fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
 /// A comp as AEGP's comp queries see it, rendered at `scale`.
 pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
     CompInfo {
-        id: layer_id(&c.path),
+        id: c.ae_id,
         name: c.name.clone(),
         width: c.size[0],
         height: c.size[1],
@@ -1294,6 +1295,55 @@ fn ae_layer_id(params: &EffectParams<'_>, layer: &PrimPath) -> u32 {
         .find(|l| &l.path == layer)
         .and_then(|l| l.ae_id)
         .unwrap_or_else(|| layer_id(layer))
+}
+
+/// What AE's Layer suite reports of comp layer `l` besides its pixels.
+fn layer_facts(
+    params: &EffectParams<'_>,
+    l: &bae_render::effect::SceneLayer,
+    f: &bae_render::effect::LayerFacts,
+) -> bae_aex_host::ipc::LayerFacts {
+    bae_aex_host::ipc::LayerFacts {
+        name: f.name.clone(),
+        blend: l.blend_mode.token().to_owned(),
+        preserve_transparency: l.preserve_transparency,
+        matte: l
+            .track_matte
+            .as_ref()
+            .map(|(path, mode)| (ae_layer_id(params, path), mode.token().to_owned())),
+        parent: f.parent.as_ref().map(|p| ae_layer_id(params, p)),
+        enabled: l.visible,
+        active: l.active,
+        audio: f.audio,
+        effects: f.effects,
+        solo: f.solo,
+        shy: f.shy,
+        locked: f.locked,
+        motion_blur: f.motion_blur,
+        collapse: f.collapse,
+        guide: f.guide,
+        environment: f.environment,
+        markers_locked: f.markers_locked,
+        hide_locked_masks: f.hide_locked_masks,
+        time_remap: f.time_remap,
+        null: f.null,
+        frame_blending: f.frame_blending.clone(),
+        auto_orient: f.auto_orient.clone(),
+        quality: f.quality.clone(),
+        bicubic: f.bicubic,
+        label: f.label as i32,
+        source: f.source.as_ref().map(|s| bae_aex_host::ipc::SourceItem {
+            id: s.ae_id,
+            kind: s.kind.to_owned(),
+            name: s.name.clone(),
+            size: s.size,
+            duration: s.duration.as_seconds(),
+            frame_rate: [s.frame_rate.num, s.frame_rate.den],
+            pixel_aspect: s.pixel_aspect,
+            has_video: s.has_video,
+            has_audio: s.has_audio,
+        }),
+    }
 }
 
 /// An AE layer id for `layer`: its path's hash, the same in every frame (0

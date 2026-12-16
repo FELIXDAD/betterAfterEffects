@@ -25,6 +25,7 @@ exclude = [
     "vendor/epaint",
     "vendor/loro-common",
     "vendor/loro-internal",
+    "vendor/vello_common",
     "vendor/vello_shaders",
     "vendor/wgpu-hal",
 ]
@@ -259,6 +260,9 @@ wgpu-hal = { path = "vendor/wgpu-hal" }
 # segments of a tile come in an atomics-set order, and the float sum made the same
 # scene render differently from run to run. Re-apply on upgrade: vendor/vello_shaders/BAE-PATCH.md.
 vello_shaders = { path = "vendor/vello_shaders" }
+# vello_common 0.1.0 (vello_cpu's core) with the same 0.02 px flattening tolerance, so the
+# software path draws shape edges where the GPU path does. vendor/vello_common/BAE-PATCH.md.
+vello_common = { path = "vendor/vello_common" }
 # loro-common 1.18.0 with the mergeable-container marker CRC computed from a table and
 # the marker/name scans walking bytes: the same results and bytes, a fraction of the time
 # (half of an .aep import went there). Re-apply on upgrade: vendor/loro-common/BAE-PATCH.md.

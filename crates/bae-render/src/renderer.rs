@@ -376,6 +376,12 @@ pub struct Renderer {
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
+    /// The effect whose input histogram Effect Controls shows
+    /// ([`Renderer::set_histogram_probe`]), and the content key of the input
+    /// the last histogram was taken of.
+    probe: Option<(PrimPath, Option<u64>)>,
+    probe_pass: crate::probe::HistogramPass,
+    histogram: Arc<parking_lot::Mutex<Option<Arc<crate::probe::Histogram>>>>,
     /// Batch renderers ([`RendererConfig::batch`]): the content keys of what
     /// the last frame drew.
     drawn_before: Option<rustc_hash::FxHashSet<u64>>,
@@ -526,6 +532,9 @@ impl Renderer {
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
             roots: Default::default(),
+            probe: None,
+            probe_pass: Default::default(),
+            histogram: Default::default(),
             drawn_before: config.batch.then(Default::default),
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
@@ -671,6 +680,12 @@ impl Renderer {
         self.layers.as_ref()
     }
 
+    /// Uses `cache` as its layered cache (`None`: none), e.g. a
+    /// [`LayerCache::private`] one.
+    pub fn set_layer_cache(&mut self, cache: Option<LayerCache>) {
+        self.layers = cache;
+    }
+
     /// Drops the layered cache (what its keys stand for changed).
     fn clear_layers(&self) {
         if let Some(layers) = &self.layers {
@@ -782,6 +797,37 @@ impl Renderer {
         Ok(self.content_keys(&graph, request)[graph.output.index()])
     }
 
+    /// Asks for the input histogram of the effect instance `effect` (AE's
+    /// Levels histogram in Effect Controls): frames draw that effect's input
+    /// again until a histogram of the current input is taken, then come from
+    /// the caches as usual. `None` stops.
+    pub fn set_histogram_probe(&mut self, effect: Option<PrimPath>) {
+        if effect.is_some() {
+            // Made in the background the first time.
+            self.probe_pass.ready(self.gpu.device());
+        }
+        if self.probe.as_ref().map(|(p, _)| p) != effect.as_ref() {
+            self.probe = effect.map(|e| (e, None));
+        }
+    }
+
+    /// Whether the probed effect's histogram is still to be taken and can be
+    /// (the next frame should be drawn).
+    pub fn histogram_pending(&self) -> bool {
+        self.probe.as_ref().is_some_and(|(_, key)| key.is_none()) && self.probe_pass.is_ready()
+    }
+
+    /// Whether the probed effect's histogram was taken of the input it had
+    /// in the frame drawn last.
+    pub fn histogram_taken(&self) -> bool {
+        self.probe.as_ref().is_some_and(|(_, key)| key.is_some())
+    }
+
+    /// The latest histogram taken ([`Renderer::set_histogram_probe`]).
+    pub fn histogram(&self) -> Option<Arc<crate::probe::Histogram>> {
+        self.histogram.lock().clone()
+    }
+
     /// While GPU memory is over BAE's limit the frame cache and the idle
     /// textures shrink (`bae_media::memory::cache_scale`), and grow back
     /// with it.
@@ -826,6 +872,7 @@ impl Renderer {
             )
         });
         if let Some((key, hash)) = &lookup
+            && !self.histogram_pending()
             && self.frames.content_hash(key) == Some(*hash)
             && let Some(image) = self.frames.get(key)
         {
@@ -866,9 +913,29 @@ impl Renderer {
         let keys =
             (self.layers.is_some() || lookup.is_some()).then(|| self.content_keys(&graph, request));
         let root = keys.as_ref().and_then(|k| k[graph.output.index()]);
+        // The probed effect's node, when its histogram is not of this input.
+        let probe = self.probe.as_ref().and_then(|(effect, taken)| {
+            let node = graph.nodes.iter().position(|n| {
+                matches!(&n.kind, crate::graph::NodeKind::Effect(fx) if fx.instance.path == *effect)
+            })?;
+            let crate::graph::NodeKind::Effect(fx) = &graph.nodes[node].kind else {
+                return None;
+            };
+            let input = keys.as_ref().and_then(|k| k[fx.input.index()]);
+            (input.is_none() || *taken != input).then_some((node, input))
+        });
+        if self.probe.is_some()
+            && probe.is_none()
+            && let Some((_, taken)) = &mut self.probe
+            && taken.is_none()
+        {
+            // Not in this frame (hidden, another comp): nothing to wait for.
+            *taken = Some(0);
+        }
         // Nothing drawn changed (an empty or invisible layer added, a hidden
         // one edited): the cached frame is the same picture.
         if let (Some((key, hash)), Some(root)) = (&lookup, root)
+            && probe.is_none()
             && self.roots.get(key) == Some(&root)
             && let Some(image) = self.frames.get(key).cloned()
         {
@@ -924,6 +991,7 @@ impl Renderer {
             tiles,
             self.layers
                 .as_ref()
+                .filter(|_| probe.is_none())
                 .zip(keys.as_deref())
                 .map(|(cache, keys)| crate::layer_cache::LayerLookup {
                     cache,
@@ -939,7 +1007,14 @@ impl Renderer {
                 slices: self.slicer.as_mut(),
             },
             output,
+            probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
+        if let (Some(read), Some((_, input)), Some((effect, taken))) =
+            (executed.histogram.clone(), probe, &mut self.probe)
+        {
+            crate::probe::finish(read, effect.clone(), comp.time, self.histogram.clone());
+            *taken = Some(input.unwrap_or(0));
+        }
         if let Some(timer) = &mut self.gpu_timer {
             let period = self.gpu.queue().get_timestamp_period();
             if let Some(times) = timer.collect(self.gpu.device(), period) {
@@ -1157,6 +1232,7 @@ impl Renderer {
                     gpu: None,
                     slices: None,
                 },
+                None,
                 None,
             )?
             .image;

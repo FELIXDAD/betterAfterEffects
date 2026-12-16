@@ -97,7 +97,7 @@ fn at(img: &Image, rect: IRect, x: i32, y: i32) -> [u8; 4] {
     img.texel((x - rect.x0) as u32, (y - rect.y0) as u32)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn identical_drawings_share_a_texture_and_keep_each_layers_scale() {
     use bae_render::{CustomContent, SourceProvider};
@@ -360,4 +360,67 @@ fn renders_are_deterministic() {
         let again = render(&gpu, &root, IRect::new(-48, -32, 48, 32), 1.37).0;
         assert!(first.texels == again.texels, "a render differs");
     }
+}
+
+fn ellipse(w: f64, h: f64) -> ShapeItem {
+    ShapeItem::Path(PathItem {
+        source: PathSource::Ellipse(EllipseShape {
+            size: [w, h],
+            position: [0.0, 0.0],
+        }),
+        direction: Direction::Normal,
+    })
+}
+
+/// Curves are flattened finely enough that a filled circle keeps its area:
+/// with Vello's 0.25 px tolerance a 40 px circle covered 1236 px² instead of
+/// 1257 (After Effects: 1260), its edge 0.17 px inside.
+#[test]
+fn circles_keep_their_area() {
+    let Some(gpu) = gpu() else { return };
+    let root = ShapeGroup::new().with(ellipse(40.0, 40.0)).with(fill(RED));
+    let (img, _) = render(&gpu, &root, IRect::new(-24, -24, 24, 24), 1.0);
+    let area: f64 = img.texels.iter().map(|p| f64::from(p[3])).sum();
+    // The Bézier circle (kappa 4(√2−1)/3) covers 1257.0 px².
+    assert!((area - 1257.0).abs() < 3.0, "area {area}");
+}
+
+/// A placed shape is drawn at its composition transform: an edge at a
+/// fractional position covers exactly its share of the pixel (a layer-space
+/// raster moved by a quarter pixel spread it over two pixels), a move by
+/// whole pixels reuses the raster, and a fractional move draws it again.
+#[test]
+fn placed_shapes_keep_sharp_edges_and_reuse_whole_pixel_moves() {
+    let Some(gpu) = gpu() else { return };
+    let source = ShapeSource::new(Arc::new(VectorScene::from_group(
+        &ShapeGroup::new()
+            .with(rect(20.0, 8.0, 0.0, 0.0))
+            .with(fill(RED)),
+    )));
+    let render = |origin: i32, phase: f64| {
+        let bounds = IRect::new(origin - 12, -6, origin + 12, 6);
+        let placed = source
+            .placed([1., 0., 0., 1., f64::from(origin) + phase, 0.], bounds)
+            .unwrap();
+        let request = SourceRequest {
+            roi: bounds,
+            scale: 1.0,
+            time: Time::ZERO,
+        };
+        let image = testing::render_source(&gpu, placed.as_ref(), &request).unwrap();
+        let texels = testing::read_pixels(&gpu, &image).unwrap();
+        (image, texels)
+    };
+    let (first, texels) = render(0, 0.25);
+    // Edges at -9.75 and 10.25: pixel -10 is 25 % covered, -9 fully, 10 25 %.
+    let alpha = |x: i32| (texels[(x + 12) as usize + 24 * 6][3] * 255.0).round() as i32;
+    assert!((alpha(-10) - 191).abs() <= 1, "{}", alpha(-10));
+    assert_eq!(alpha(-9), 255);
+    assert!((alpha(10) - 64).abs() <= 1, "{}", alpha(10));
+    assert_eq!(alpha(11), 0);
+    let (moved, _) = render(3, 0.25);
+    assert_eq!(first.texture, moved.texture);
+    assert_eq!(moved.rect.x0, -9);
+    let (subpixel, _) = render(3, 0.75);
+    assert_ne!(moved.texture, subpixel.texture);
 }
