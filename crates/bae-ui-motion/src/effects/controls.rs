@@ -120,13 +120,134 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param) {
+    } else if is_curves(def, param)
+        || is_levels_histogram(def, param)
+        || hue_saturation_open(def, param)
+    {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(false)
     } else {
         None
     }
+}
+
+/// Whether AE greys `param` because another parameter switches it off:
+/// Hue/Saturation's Colorize rows while Colorize is off, and Channel Control
+/// and the Hue, Saturation and Lightness of the ranges while it is on.
+fn greyed_by(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    read: &mut dyn FnMut(u32) -> Option<Value>,
+) -> bool {
+    let on = |v: Option<Value>| match v {
+        Some(Value::Bool(b)) => b,
+        Some(v) => v.as_f64().is_some_and(|x| x != 0.0),
+        None => false,
+    };
+    match def.match_name.as_str() {
+        "ADBE HUE SATURATION" if matches!(param.id, 2 | 4..=6 | 8..=10) => {
+            on(read(7)) == matches!(param.id, 2 | 4..=6)
+        }
+        // Exposure: Channels Master greys the Red, Green and Blue groups,
+        // Individual Channels the Master group.
+        "ADBE Exposure2" if (2..=21).contains(&param.id) => {
+            let individual = read(1).and_then(|v| v.as_f64()).unwrap_or(1.0) >= 2.0;
+            individual == (param.id <= 6)
+        }
+        _ => false,
+    }
+}
+
+/// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
+/// default.
+fn shown_value(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    id: u32,
+    now: Time,
+) -> Option<Value> {
+    session
+        .lock()
+        .scrub
+        .as_ref()
+        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .cloned()
+        .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
+        .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+}
+
+/// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
+/// range Channel Control shows (AE: Master Hue, Red Hue … Magenta Hue).
+fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize) -> Option<String> {
+    if def.match_name != "ADBE HUE SATURATION" || !matches!(param.id, 4..=6) {
+        return None;
+    }
+    const EN: [&str; 7] = [
+        "Master", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta",
+    ];
+    const ZH: [&str; 7] = ["主", "红色", "黄色", "绿色", "青色", "蓝色", "洋红"];
+    let what = (param.id - 4) as usize;
+    let c = channel.min(6);
+    Some(if super::chinese() {
+        format!("{}{}", ZH[c], ["色相", "饱和度", "亮度"][what])
+    } else {
+        format!("{} {}", EN[c], ["Hue", "Saturation", "Lightness"][what])
+    })
+}
+
+/// Hue/Saturation's Channel Range bars and its Hue dial and Saturation and
+/// Lightness sliders start twirled open in AE.
+fn hue_saturation_open(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE HUE SATURATION" && matches!(param.id, 3..=6)
+}
+
+/// The Histogram row of Levels and of Levels (Individual Controls), which
+/// twirls AE's histogram control open.
+fn is_levels_histogram(def: &EffectDef, param: &EffectParamDef) -> bool {
+    matches!(
+        def.match_name.as_str(),
+        "ADBE Easy Levels2" | "ADBE Pro Levels2"
+    ) && param.id == 2
+}
+
+/// The parameters with `channel`'s (0 RGB … 4 Alpha) input black, input
+/// white, gamma, output black and output white: Levels shows the chosen
+/// channel's in 3–7; Levels (Individual Controls) has a group per channel.
+fn levels_ids(def: &EffectDef, channel: usize) -> [u32; 5] {
+    if def.match_name == "ADBE Pro Levels2" {
+        let base = 4 + 7 * channel.min(4) as u32;
+        [base, base + 1, base + 2, base + 3, base + 4]
+    } else {
+        [3, 4, 5, 6, 7]
+    }
+}
+
+/// How a slider shows its value when that differs from the stored one: the
+/// factor and decimals. AE 26.2 shows the Levels effects' input and output
+/// levels in the project's units: 0–255 (one decimal) at 8 bpc, 0–32768
+/// (one decimal) at 16 bpc, 0–1 (four decimals) at 32 bpc; the effects
+/// keep 0–1.
+fn display_scale(
+    stage: &bae_model::Stage,
+    def: &EffectDef,
+    param: &EffectParamDef,
+) -> Option<(f64, usize)> {
+    let level = match def.match_name.as_str() {
+        "ADBE Easy Levels2" => matches!(param.id, 3 | 4 | 6 | 7),
+        "ADBE Pro Levels2" => {
+            (4..=36).contains(&param.id) && matches!((param.id - 4) % 7, 0 | 1 | 3 | 4)
+        }
+        _ => false,
+    };
+    level.then(|| match bae_motion::project_settings::bit_depth(stage) {
+        8 => (255.0, 1),
+        16 => (32768.0, 1),
+        _ => (1.0, 4),
+    })
 }
 
 /// Curves' Curves row, which twirls AE's curves control open.
@@ -562,9 +683,18 @@ fn params(
                                 state.twirl_params(effect, def, std::slice::from_ref(param), open);
                             }
                         }
-                        // AE: a group's name follows its twirl.
+                        // AE: a group's name follows its twirl (greyed with
+                        // what switches it off).
                         goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
-                        ui.label(super::param_label(&def.match_name, param));
+                        let greyed = greyed_by(def, param, &mut |id| {
+                            shown_value(session, eval, cx.stage, effect, def, id, now)
+                        });
+                        let name = super::param_label(&def.match_name, param);
+                        if greyed {
+                            ui.colored_label(color::TEXT_DISABLED, name);
+                        } else {
+                            ui.label(name);
+                        }
                     });
                     if !open {
                         hidden_from = Some(depth + 1);
@@ -673,7 +803,25 @@ fn param_row(
 ) {
     let stage = cx.stage;
     let attr = param_attr(param.id);
-    let label = super::param_label(&def.match_name, param);
+    let hue_channel = (def.match_name == "ADBE HUE SATURATION").then(|| {
+        session
+            .lock()
+            .scrub
+            .as_ref()
+            .and_then(|s| s.value_for(effect, &param_attr(2)))
+            .cloned()
+            .or_else(|| {
+                common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(2), now)
+            })
+            .and_then(|v| v.as_f64())
+            .map_or(0, |c| (c as usize).clamp(1, 7) - 1)
+    });
+    let greyed = greyed_by(def, param, &mut |id| {
+        shown_value(session, eval, cx.stage, effect, def, id, now)
+    });
+    let label = hue_channel
+        .and_then(|c| hue_saturation_label(def, param, c))
+        .unwrap_or_else(|| super::param_label(&def.match_name, param));
     let spec = query::attr_spec(stage, effect, &attr)
         .cloned()
         .unwrap_or_default();
@@ -710,8 +858,10 @@ fn param_row(
     let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
+    let hue_range = def.match_name == "ADBE HUE SATURATION" && param.id == 3;
+    let levels = is_levels_histogram(def, param);
     let curves = is_curves(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || curves;
+    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || levels || curves;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -766,7 +916,11 @@ fn param_row(
                 pos2(r.left(), r.center().y),
                 &label,
                 theme::body(),
-                color::TEXT,
+                if greyed {
+                    color::TEXT_DISABLED
+                } else {
+                    color::TEXT
+                },
                 r.width(),
             );
         }
@@ -831,8 +985,8 @@ fn param_row(
                 return;
             }
         }
-        let disabled = param.flags.disabled;
-        if disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
+        let disabled = param.flags.disabled || greyed;
+        if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
         } else {
@@ -936,6 +1090,78 @@ fn param_row(
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
+    if hue_range && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        };
+        let channel = hue_channel.unwrap_or(0);
+        let mut ranges = match read(3) {
+            Some(Value::Bytes(b)) => {
+                bae_effects::HueSaturationRange::from_bytes(&b).unwrap_or_default()
+            }
+            _ => bae_effects::HueSaturationRange::default(),
+        };
+        // Colorize on: the output bar is the one colour it makes.
+        let colorize = match read(7) {
+            Some(Value::Bool(true)) => {
+                Some([8, 9, 10].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0)))
+            }
+            _ => None,
+        };
+        // The shown range's values are Hue, Saturation and Lightness.
+        ranges.values[channel] =
+            [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        let id = ui.id().with(("fx-hue-range", effect.as_str()));
+        if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges, colorize) {
+            common::apply_edit(cx, session, effect, &attr, now, edit);
+        }
+        return;
+    }
+    if levels && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+                .and_then(|v| v.as_f64())
+        };
+        let channel = (read(1).unwrap_or(1.0) as usize).clamp(1, 5) - 1;
+        let ids = levels_ids(def, channel);
+        let values = ids.map(|id| read(id).unwrap_or(0.0));
+        let frame = ui.ctx().cumulative_frame_nr();
+        let histogram = {
+            let mut s = session.lock();
+            s.histogram_wanted = Some((effect.clone(), frame));
+            s.histogram.clone().filter(|h| h.effect == *effect)
+        };
+        if histogram.is_none() {
+            // The viewer takes it on its next frame.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        let id = ui.id().with(("fx-levels", effect.as_str()));
+        if let Some((which, edit)) =
+            super::levels_ui::area(ui, id, histogram.as_deref(), channel, values)
+        {
+            common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit);
+        }
+        return;
+    }
     if curves && open_now {
         let channel = session
             .lock()
@@ -947,10 +1173,45 @@ fn param_row(
             .and_then(|v| v.as_f64())
             .unwrap_or(1.0);
         let id = ui.id().with(("fx-curves", effect.as_str()));
-        let out =
-            super::curves_ui::area(ui, id, value.as_ref(), (channel as usize).clamp(1, 5) - 1);
+        let channel = (channel as usize).clamp(1, 5) - 1;
+        let out = super::curves_ui::area(ui, id, value.as_ref(), channel);
         for (target, edit) in out.edits {
             common::apply_edit(cx, session, effect, &param_attr(target), now, edit);
+        }
+        // Auto: the viewer takes the effect's input histogram, then the
+        // curve is set from it.
+        let pending = id.with("auto");
+        if out.auto {
+            let mut s = session.lock();
+            s.histogram = None;
+            s.histogram_stamp = None;
+            ui.data_mut(|d| d.insert_temp(pending, channel));
+        }
+        if let Some(auto) = ui.data(|d| d.get_temp::<usize>(pending)) {
+            let frame = ui.ctx().cumulative_frame_nr();
+            let histogram = {
+                let mut s = session.lock();
+                s.histogram_wanted = Some((effect.clone(), frame));
+                s.histogram.clone().filter(|h| h.effect == *effect)
+            };
+            match histogram {
+                Some(h) => {
+                    ui.data_mut(|d| d.remove::<usize>(pending));
+                    let settings = bae_effects::CurveSettings::from_value(value.as_ref());
+                    let next = settings.auto(auto, &h.bins);
+                    common::apply_edit(
+                        cx,
+                        session,
+                        effect,
+                        &attr,
+                        now,
+                        Edit::Commit(next.to_value()),
+                    );
+                }
+                None => ui
+                    .ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(30)),
+            }
         }
         let time = query::to_key_time(stage, effect, now);
         match out.file {
@@ -994,7 +1255,8 @@ fn param_row(
     if open_now {
         if let Some(range) = super::slider_range(stage, effect, param) {
             let indent = STEP * depth.saturating_sub(1) as f32;
-            if let Some(e) = slider_area(ui, param, &label, range, value.as_ref(), indent) {
+            let shown = display_scale(stage, def, param);
+            if let Some(e) = slider_area(ui, shown, param, &label, range, value.as_ref(), indent) {
                 edit = e;
             }
         } else {
@@ -1176,26 +1438,27 @@ fn value_control(
             display,
             ..
         } => {
-            let model = value.and_then(Value::as_f64).unwrap_or(0.0);
+            let (scale, shown) = display_scale(cx.stage, def, param)
+                .unwrap_or((1.0, if *integer { 0 } else { usize::from(*precision) }));
+            let model = value.and_then(Value::as_f64).unwrap_or(0.0) * scale;
             let suffix = match display.as_str() {
                 "percent" => "%",
                 "degrees" => "°",
                 _ => "",
             };
-            let decimals = if *integer { 0 } else { usize::from(*precision) };
             let to_value = |v: f64| {
                 if *integer {
                     Value::Int(v.round() as i64)
                 } else {
-                    Value::Float(v)
+                    Value::Float(v / scale)
                 }
             };
             match hot_number(
                 ui,
                 id,
                 model,
-                decimals,
-                *valid_min..=*valid_max,
+                shown,
+                *valid_min * scale..=*valid_max * scale,
                 suffix,
                 label,
                 expression,
@@ -1384,6 +1647,7 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 /// the panel below them.
 fn slider_area(
     ui: &mut Ui,
+    shown: Option<(f64, usize)>,
     param: &EffectParamDef,
     label: &str,
     [min, max]: [f64; 2],
@@ -1396,7 +1660,7 @@ fn slider_area(
     else {
         return None;
     };
-    let decimals = usize::from(*precision);
+    let (scale, decimals) = shown.unwrap_or((1.0, usize::from(*precision)));
     let left = ui.max_rect().left() + NAME_X + indent;
     let right = ui.max_rect().right() - GUTTER - 8.0;
     let (rect, _) =
@@ -1410,7 +1674,7 @@ fn slider_area(
         p.text(
             pos2(x, labels_y),
             align,
-            format!("{end:.decimals$}"),
+            format!("{:.decimals$}", end * scale),
             theme::body(),
             color::TEXT,
         );
@@ -1649,6 +1913,88 @@ fn effect_menu(
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// AE 26.2's Exposure greys the groups Channels does not use.
+    #[test]
+    fn exposure_channels_grey_the_unused_groups() {
+        let exposure = bae_effects::get("ADBE Exposure2").unwrap().def().clone();
+        for (channels, greyed) in [(1, 7..=21), (2, 2..=6)] {
+            for p in exposure.params.iter().filter(|p| (2..=21).contains(&p.id)) {
+                let mut read = |id: u32| (id == 1).then_some(Value::Int(channels));
+                assert_eq!(
+                    greyed_by(&exposure, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{channels} {}",
+                    p.id
+                );
+            }
+        }
+    }
+
+    /// AE 26.2 greys Hue/Saturation's Colorize rows while Colorize is off,
+    /// and Channel Control and the range values while it is on.
+    #[test]
+    fn colorize_greys_the_rows_it_switches_off() {
+        let hue = bae_effects::get("ADBE HUE SATURATION")
+            .unwrap()
+            .def()
+            .clone();
+        for (colorize, greyed) in [(false, &[8, 9, 10][..]), (true, &[2, 4, 5, 6][..])] {
+            for p in &hue.params {
+                let mut read = |id: u32| (id == 7).then_some(Value::Bool(colorize));
+                assert_eq!(
+                    greyed_by(&hue, p, &mut read),
+                    greyed.contains(&p.id),
+                    "{colorize} {}",
+                    p.id
+                );
+            }
+        }
+    }
+
+    /// AE 26.2 shows Levels' levels in the project's units.
+    #[test]
+    fn levels_levels_show_in_the_projects_units() {
+        let levels = bae_effects::get("ADBE Easy Levels2").unwrap().def().clone();
+        let mut stage = bae_model::Stage::new();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        for (depth, shown) in [("8", (255.0, 1)), ("16", (32768.0, 1)), ("32", (1.0, 4))] {
+            reg.execute(
+                &mut stage,
+                &author,
+                "project.set_settings",
+                json!({ "bit_depth": depth }),
+            )
+            .unwrap();
+            for id in [3, 4, 6, 7] {
+                let param = levels.param(id).unwrap();
+                assert_eq!(
+                    display_scale(&stage, &levels, param),
+                    Some(shown),
+                    "{depth} {id}"
+                );
+            }
+            // Gamma is shown as it is.
+            assert_eq!(
+                display_scale(&stage, &levels, levels.param(5).unwrap()),
+                None
+            );
+            // Levels (Individual Controls): every channel's group.
+            let pro = bae_effects::get("ADBE Pro Levels2").unwrap().def().clone();
+            for channel in 0..5 {
+                let [black, white, gamma, out_black, out_white] = levels_ids(&pro, channel);
+                for id in [black, white, out_black, out_white] {
+                    assert_eq!(
+                        display_scale(&stage, &pro, pro.param(id).unwrap()),
+                        Some(shown)
+                    );
+                }
+                assert_eq!(display_scale(&stage, &pro, pro.param(gamma).unwrap()), None);
+            }
+        }
+    }
 
     #[test]
     fn effect_text_previews_while_typing_and_commits_once_on_enter() {

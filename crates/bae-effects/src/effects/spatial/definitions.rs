@@ -261,6 +261,10 @@ fn glow() -> DefBuilder {
 
 fn make((kind, b, id, zh): (Kind, DefBuilder, &str, &str)) -> Builtin {
     let (mut def, names) = b.build();
+    if kind == Kind::RadialWipe {
+        // The default centre is a fraction of the layer (its middle).
+        def.params[2].flags.relative_default = true;
+    }
     if kind == Kind::Radial {
         let control = &mut def.params[0];
         control.flags.hidden = true;
@@ -312,7 +316,7 @@ pub(crate) fn stylize() -> [Builtin; 2] {
     .map(make)
 }
 
-pub(crate) fn transition() -> [Builtin; 2] {
+pub(crate) fn transition() -> [Builtin; 3] {
     let number = |b: DefBuilder, id, en, zh, value, range| {
         b.slider(id, en, zh, value, range, range, 2, "none")
     };
@@ -332,9 +336,32 @@ pub(crate) fn transition() -> [Builtin; 2] {
     .angle(2, "Direction", "方向", 0.);
     let blinds = number(blinds, 3, "Width", "宽度", 20., [1., 32000.]);
     let blinds = number(blinds, 4, "Feather", "羽化", 0., [0., 32000.]);
+    let radial = completion(DefBuilder::new(
+        "ADBE Radial Wipe",
+        "Radial Wipe",
+        "Transition",
+    ))
+    .angle(2, "Start Angle", "起始角度", 0.);
+    let radial = param(
+        radial,
+        3,
+        "Wipe Center",
+        "擦除中心",
+        ParamKind::Point,
+        Value::Vec2([0.5, 0.5]),
+    )
+    .popup(
+        4,
+        "Wipe",
+        "擦除",
+        1,
+        &["Clockwise", "Counterclockwise", "Both"],
+    );
+    let radial = number(radial, 5, "Feather", "羽化", 0., [0., 32000.]);
     [
         (Kind::LinearWipe, linear, "linear-wipe", "线性擦除"),
         (Kind::VenetianBlinds, blinds, "venetian-blinds", "百叶窗"),
+        (Kind::RadialWipe, radial, "radial-wipe", "径向擦除"),
     ]
     .map(make)
 }

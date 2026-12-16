@@ -1075,3 +1075,37 @@ fn constrain_proportions_off_imports_as_unlinked() {
         assert_ne!(r.value(&path, attr), unlinked, "{path} {attr}");
     }
 }
+
+/// An Illustrator or PDF item of an `.aep` comes in as vector footage, drawn
+/// as vectors (AE's project calls it footage; decoded as media it was colour
+/// bars).
+#[test]
+fn aep_pdf_footage_is_vector_footage() {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t10.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t10.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_project_into(&file, &mut stage, &effects).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    let pdf = stage
+        .sublayers()
+        .flat_map(|l| l.paths().cloned().collect::<Vec<_>>())
+        .find(|p| {
+            p.name().ends_with("_pdf")
+                && stage
+                    .prim(p)
+                    .is_some_and(|v| v.prim_type().is_some_and(|t| t.as_str() == "Asset"))
+        })
+        .expect("the PDF item");
+    assert_eq!(
+        stage.prim(&pdf).and_then(|v| v.value("kind").cloned()),
+        Some(Value::Enum("vector".into())),
+        "{pdf}"
+    );
+}

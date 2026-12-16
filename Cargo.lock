@@ -686,6 +686,7 @@ dependencies = [
 name = "bae-cep"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "md5",
  "roxmltree",
  "serde",
@@ -830,6 +831,7 @@ dependencies = [
  "bae-render",
  "bae-vector",
  "flate2",
+ "glam",
  "kurbo",
  "parking_lot",
  "rustc-hash 2.1.3",

@@ -25,6 +25,9 @@ const ATLAS_SIDE: u32 = 4096;
 /// Slots start and end on Vello's 16-texel tiles: rasters sharing a tile
 /// came out wrong in places (whole tiles of a glyph missing or doubled).
 const TILE: u32 = 16;
+/// Texels left free after each slot: composites read slots in place, and the
+/// filter there must not reach the next one.
+const PART_GAP: u32 = 2;
 
 /// A raster a source needs this frame.
 struct Job {
@@ -35,6 +38,9 @@ struct Job {
     scale: f64,
     /// Texels.
     size: [u32; 2],
+    /// Sources of this frame that asked for it (equal drawings at the same
+    /// sub-texel transform share a memo).
+    uses: u32,
 }
 
 /// Where a job goes in an atlas.
@@ -75,7 +81,15 @@ impl VectorBatch {
             (f64::from(roi.width()) * scale).ceil() as u32,
             (f64::from(roi.height()) * scale).ceil() as u32,
         ];
-        if size[0] == 0 || size[1] == 0 || memo.get(gpu, roi, scale).is_some() {
+        if size[0] == 0 || size[1] == 0 || memo.has(gpu, roi, scale) {
+            return;
+        }
+        if let Some(job) = self
+            .jobs
+            .iter_mut()
+            .find(|j| Arc::ptr_eq(&j.memo, memo) && j.roi == roi && j.scale == scale)
+        {
+            job.uses += 1;
             return;
         }
         self.jobs.push(Job {
@@ -84,6 +98,7 @@ impl VectorBatch {
             roi,
             scale,
             size,
+            uses: 1,
         });
     }
 }
@@ -103,7 +118,9 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
     let mut atlases: Vec<Atlas> = Vec::new();
     let (mut x, mut y, mut shelf) = (0u32, 0u32, 0u32);
     for i in order {
-        let [w, h] = jobs[i].size.map(|v| v.div_ceil(TILE) * TILE);
+        // At least `PART_GAP` free texels after each slot: composites draw
+        // the slots where they are.
+        let [w, h] = jobs[i].size.map(|v| (v + PART_GAP).div_ceil(TILE) * TILE);
         if x + w > ATLAS_SIDE {
             (x, y) = (0, y + shelf);
             shelf = 0;
@@ -174,6 +191,15 @@ impl FrameBatch for VectorBatch {
             let mut images = Vec::with_capacity(atlas.slots.len());
             for slot in &atlas.slots {
                 let job = &jobs[slot.job];
+                if !job.memo.drawn_again() {
+                    // Drawn for the first time at this transform (a moving
+                    // layer is, every frame): the frame's composite draws
+                    // its slot of the atlas, no copy and nothing kept.
+                    let mut part = texture.part(slot.at, job.roi, 1.0 / job.scale);
+                    part.alpha = ImageAlpha::Straight;
+                    job.memo.give_once(job.roi, job.scale, part, job.uses);
+                    continue;
+                }
                 let size = wgpu::Extent3d {
                     width: job.size[0],
                     height: job.size[1],
@@ -225,6 +251,7 @@ mod tests {
             roi: IRect::from_size(w, h),
             scale: 1.0,
             size: [w, h],
+            uses: 1,
         }
     }
 
