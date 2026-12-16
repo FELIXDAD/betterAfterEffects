@@ -10,17 +10,25 @@
    - 变更块：`ChangeStore::flush_some`（`src/oplog/change_store.rs`，`flush_and_compact` 里循环的那一段，从 cursor 记的块往后），由 `OpLog::flush_change_blocks`（`src/oplog.rs`）调用；
    - 容器：`InnerStore::flush_some`（`src/state/container_store/inner_store.rs`，`flush` 的那一段，从 cursor 记的槽位往后；已删除的根容器留给 `flush`），由 `ContainerStore::flush_some` 调用。
 2. 事务里有未提交的操作时返回 `Busy`，什么也不做：导出会先把它提交掉，把界面上的一次编辑拆成两个变更（前一半没有提交信息）。分离（detached）或浅（shallow）文档直接返回 `Done`：导出对它们走别的路。
-3. `LoroDoc::export_updates_in_range_if_idle(spans)`（`src/loro.rs`）：和 `export(ExportMode::updates_in_range(spans))` 导出同样的字节，但不提交未提交的事务，事务里有操作时返回 `None`。回放的后台副本（`crates/bae-ui-motion/src/preview_snapshot.rs` 的 `copy_up_to`）用它一段一段（每段 8192 个操作）从活文档复制，不再在活文档上做整份状态导出：读入 1040 层的 .aep 后，界面上第一次编辑从等 460–590 ms 变成 26–56 ms 就完成，回放恢复工程的时间不变（约 0.85–1 s，都在后台）。
+3. mergeable 子容器的父边按容器下标记住（`src/state/mergeable.rs` 的 `MergeableEdge`，`DocState::mergeable_edges`）。Loro 每应用一个本地操作都要检查目标容器没有被删（`DocState::is_deleted`），一路往上查每一级父容器还挂着它；对 mergeable 子容器，每一级都要重新解析容器名、算两次 CRC、分配几个字符串。现在每个容器只算一次：父容器下标、键、应有的标记值；之后每一级只查一次父 map 的这个键、比较 8 个字节。条目只取决于容器 ID，而容器下标永远对应同一个 ID（下标从不回收，见 `SharedArena::rollback`），所以不会过期。`get_logical_child_index` / `contains_logical_child` 多了子容器下标这个参数（调用处本来就有）。debug 构建里每次都和原来的解析结果比较。
 
 已经编好的容器或块之后又被改动时，Loro 本来就会把它标回未编码（`get_state_mut`、块的追加），导出时再编一次，和两次导出之间的情况一样；版本向量和 frontiers 两个键仍只在导出时写。所以最后导出的字节和不分步时完全相同。
 
+4. `InnerStore::kv_written`（`src/state/container_store/inner_store.rs`）：kv 存储只有 `flush`、`flush_some`、`decode`、`decode_twice` 会往里写（它是私有字段，别处拿到的都是深拷贝，`decode` 给父容器解析器的共享引用只读）。在第一次写之前它是空的，内存里找不到的容器就是新容器，不必把容器 ID 编码成字节再去 kv 里找；读入工程时每个新容器要找两次（`insert_with_txn` 比较旧值、`get_or_create_mut` 建状态），每次都要分配、编码一个很长的 mergeable 名字。第一次写之后照旧去找。
+
 ## 为什么
+
+第 4 条：同一读入的 CPU 时间再少约 4%（交替 5 对，整轮 30 次读入的 user+sys）。
+
+第 3 条：读入审计工程（1040 层）时，这一检查占读入时间的 14%（其中 CRC 一半）；改后读入从 277–297 ms 降到 233–249 ms（连同 loro-common 第 5 条和 .aep 文字解析的改动，交替 5 对，各 30 次取最小）。
+
+第 1、2 条：
 
 读入 .aep 后第一次导出（保存）要把所有新操作和容器都编码一遍：审计工程（1040 层）约 105 ms。75217288a 让后台线程直接调 `export` 先做掉，但 `export` 全程拿着文档的事务锁、操作日志锁和状态锁，期间界面线程上的编辑要等它：读入后 2 ms 改一个属性，等了 97–102 ms（平时 0.1 ms）。
 
 分步以后（`Sublayer::encode_ahead`：每步 1 个变更块或 256 个容器，步间停 50 µs，让等锁的线程先拿到），每步拿锁 0.2–0.9 ms；读入后 250 ms 内每 2 ms 改一次属性，最慢的一次 0.33–0.62 ms。后台约 75 ms 做完，之后第一次保存约 30 ms（只剩两个 kv 存储建表），不预先编码时约 105 ms。
 
-这两个接口不改变任何行为，也可以提给上游 loro（loro-dev/loro 的 `crates/loro-internal`）。
+这个接口不改变任何行为，也可以提给上游 loro（loro-dev/loro 的 `crates/loro-internal`）。
 
 ## 怎么确认字节不变
 
@@ -29,6 +37,8 @@
 - `encoding_ahead_in_steps_changes_no_bytes`：每次提交后编一部分（cursor 跨过后面的编辑继续用）、编完以后再改已经编过的 map、删一个子 map、加一个新的，导出的快照和更新与从不分步的同一串编辑逐字节相同；导出过一次再分步编、再导出，仍然相同。
 - `encoding_ahead_waits_for_open_edits`：有未提交的操作时返回 `Busy`，之后提交，两次插入仍在同一个变更里。
 - `vendored_loro_writes_the_bytes_of_upstream`：与 crates.io 原版算出的哈希比较（见 `vendor/loro-common/BAE-PATCH.md`）。
+
+第 3、4 条不改变任何结果：第 3 条在 debug 构建里每次查边都和原来的解析结果比较（不同就 panic）。两条都用 crates.io 上 loro-internal 1.18.0 自带的全部测试跑过一遍（542 个单元测试和 `tests/` 下的集成测试，含 mergeable 容器的删除、换类型、重新激活、checkout、导入），全部通过。跑法：把本目录和 `vendor/loro-common` 拷到仓库外的一个新工作区（根 `Cargo.toml` 里 `[patch.crates-io] loro-common = { path = … }`，带上仓库的 `rust-toolchain.toml` 和 `Cargo.lock`），换回注册表里原版的 `Cargo.toml` 并拷回 `tests/`，给测试用的 `dev_utils`（loro 仓库内部的 crate）写个桩（`ByteSize`、`setup_test_log`、`get_mem_usage`），然后 `cargo test -p loro-internal --features counter --lib --tests`。
 
 ## 以后升级 Loro 怎么办
 

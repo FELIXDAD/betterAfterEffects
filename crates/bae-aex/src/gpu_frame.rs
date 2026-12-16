@@ -1,7 +1,8 @@
 //! BAE's working pixels to and from the frames AE plug-ins render, on the GPU
 //! (spec §3.6, §6.4): compute passes write a texture as AE's ARGB pixels (8
-//! bits, 16 bits with white at 32768, or 32-bit float, premultiplied) into a
-//! buffer, and read them back into a texture. The buffer is the runner's
+//! bits, 16 bits with white at 32768, or 32-bit float, straight colour as
+//! AE's worlds hold it) into a buffer, and read them back into a texture
+//! (premultiplied, as BAE's images are). The buffer is the runner's
 //! frame memory itself where the GPU can address it, so a frame crosses to
 //! the plug-in with no copy on the CPU.
 
@@ -46,9 +47,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         a = 1.0;
     }
     var rgb = c.rgb;
-    // AE's worlds are premultiplied; straight colour is multiplied in.
-    if (p.alpha == 1u) {
-        rgb = rgb * a;
+    // AE's worlds hold straight colour: premultiplied colour is divided by
+    // its alpha (none where it is transparent).
+    if (p.alpha == 0u) {
+        rgb = select(vec3<f32>(0.0), rgb / c.a, c.a > 0.0);
     }
     let argb = vec4<f32>(a, rgb);
     let i = id.y * p.size.x + id.x;
@@ -95,7 +97,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             bitcast<f32>(src[4u * i + 2u]), bitcast<f32>(src[4u * i + 3u])
         );
     }
-    textureStore(dst, vec2<i32>(p.origin + vec2<u32>(id.x, id.y + p.first_row)), argb.yzwx);
+    // The plug-in's straight colour, premultiplied.
+    let rgba = vec4<f32>(argb.yzw * argb.x, argb.x);
+    textureStore(dst, vec2<i32>(p.origin + vec2<u32>(id.x, id.y + p.first_row)), rgba);
 }
 "#;
 
@@ -306,7 +310,7 @@ impl FramePasses {
     }
 
     /// Records: `size` texels of `src` from texel `origin` as AE pixels at
-    /// `depth` into `dst` from byte `offset` (rows packed, premultiplied).
+    /// `depth` into `dst` from byte `offset` (rows packed, straight colour).
     #[allow(clippy::too_many_arguments)]
     pub fn to_ae(
         &self,
@@ -345,7 +349,8 @@ impl FramePasses {
     }
 
     /// Records: `size` AE pixels at `depth` from `src` (byte `offset`, rows
-    /// packed) into `dst` (Rgba16Float or Rgba32Float) from texel `origin`.
+    /// packed, straight colour) into `dst` (Rgba16Float or Rgba32Float,
+    /// premultiplied) from texel `origin`.
     #[allow(clippy::too_many_arguments)]
     pub fn from_ae(
         &self,

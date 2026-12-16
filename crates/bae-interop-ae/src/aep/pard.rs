@@ -239,6 +239,7 @@ fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectParamDef> {
         name = pdnm.unwrap_or_default().to_owned();
     }
     let still = flags & CANNOT_TIME_VARY != 0;
+    let slider = matches!(kind, ParamKind::Slider { .. });
     Some(EffectParamDef {
         id,
         name,
@@ -251,7 +252,8 @@ fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectParamDef> {
             supervise: flags & SUPERVISE != 0,
             cannot_animate: still,
             cannot_time_vary: still,
-            collapsed: flags & COLLAPSE_TWIRLY != 0,
+            // AE starts a slider closed whatever the flag.
+            collapsed: flags & COLLAPSE_TWIRLY != 0 || slider,
             custom_ui: ui & PUI_CONTROL != 0,
             relative_default: relative,
             reference_point_default: false,

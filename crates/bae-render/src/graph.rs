@@ -2417,7 +2417,7 @@ impl Builder<'_, '_> {
             && matches!(&content, Content::Source(..))
             && effects
                 .iter()
-                .all(|(fx, _)| fx.filters_transformed_vectors());
+                .all(|(fx, instance)| fx.filters_transformed_vectors(instance));
         // Its masks go with it: AE draws a shape layer's mask edges at the
         // layer's transform too.
         let placed_masks = placed_masks(&layer.masks, &layer.transform);

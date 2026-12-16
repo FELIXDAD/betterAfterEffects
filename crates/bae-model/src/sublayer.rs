@@ -24,6 +24,7 @@
 //! local ops update incrementally and remote imports rebuild.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use loro::{
     ExportMode, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
@@ -51,6 +52,33 @@ const K_ATTRS: &str = "attrs";
 const K_VALUE: &str = "value";
 const K_EXPR: &str = "expr";
 const K_KEYS: &str = "keys";
+
+/// A sublayer's prim specs at one moment ([`Sublayer::mirror`]), for
+/// background readers: playback builds its stage from these instead of a
+/// copy of the document.
+#[derive(Clone)]
+pub struct SublayerMirror {
+    id: SublayerId,
+    nodes: FxHashMap<TreeID, Arc<Node>>,
+    by_path: FxHashMap<PrimPath, TreeID>,
+    kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+}
+
+impl SublayerMirror {
+    /// The sublayer it is of.
+    pub fn id(&self) -> &SublayerId {
+        &self.id
+    }
+}
+
+impl std::fmt::Debug for SublayerMirror {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SublayerMirror")
+            .field("id", &self.id)
+            .field("specs", &self.nodes.len())
+            .finish_non_exhaustive()
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Node {
@@ -90,7 +118,9 @@ pub struct Sublayer {
     doc: LoroDoc,
     tree: LoroTree,
     by_path: FxHashMap<PrimPath, TreeID>,
-    nodes: FxHashMap<TreeID, Node>,
+    /// Shared with [`SublayerMirror`]s taken from it: an edit copies only the
+    /// node it changes.
+    nodes: FxHashMap<TreeID, Arc<Node>>,
     /// Each node's children in Loro's order (no entry: none), so reading the
     /// prim hierarchy never takes the document's lock: a background export
     /// holds it for as long as it runs, and the UI thread reads children
@@ -145,19 +175,61 @@ impl Sublayer {
         }
     }
 
-    /// A sublayer over `doc` (a document of its own, e.g. a copy made for a
-    /// background renderer), its mirror read from it.
-    pub fn from_doc(id: SublayerId, doc: LoroDoc) -> Self {
-        let mut layer = Self {
+    /// The mirror as it is now, for a background reader (playback): its
+    /// prim specs are shared, so taking one costs a copy of the indexes only
+    /// (25 us for a 1040-layer After Effects project), and the next edits copy
+    /// just the specs they change.
+    pub fn mirror(&self) -> SublayerMirror {
+        SublayerMirror {
+            id: self.id.clone(),
+            nodes: self.nodes.clone(),
+            by_path: self.by_path.clone(),
+            kids: self.kids.clone(),
+        }
+    }
+
+    /// A read-only sublayer of `mirror` for a background reader: its specs
+    /// without a Loro document (an empty one stands in), so nothing is
+    /// decoded or copied. Only for reading; [`Sublayer::set_mirror`] moves it
+    /// on.
+    pub fn from_mirror(mirror: SublayerMirror) -> Self {
+        let doc = LoroDoc::new();
+        Self {
             tree: doc.get_tree(TREE),
             doc,
-            id,
-            by_path: FxHashMap::default(),
-            nodes: FxHashMap::default(),
-            kids: FxHashMap::default(),
-        };
-        layer.rebuild();
-        layer
+            id: mirror.id,
+            by_path: mirror.by_path,
+            nodes: mirror.nodes,
+            kids: mirror.kids,
+        }
+    }
+
+    /// Takes `mirror` (a later or earlier one of the same sublayer) as this
+    /// read-only sublayer's specs; what changed, for listeners.
+    pub fn set_mirror(&mut self, mirror: SublayerMirror) -> Vec<Change> {
+        let mut changes = diff(&self.nodes, &mirror.nodes);
+        // Reordered children (a move to the same path).
+        for (parent, ids) in &mirror.kids {
+            let old = self.kids.get(parent).map_or(&[][..], Vec::as_slice);
+            if old == ids.as_slice() {
+                continue;
+            }
+            for (i, id) in ids.iter().enumerate() {
+                if old.get(i) != Some(id)
+                    && old.contains(id)
+                    && let Some(node) = mirror.nodes.get(id)
+                {
+                    changes.push(Change::PrimMoved {
+                        from: node.path.clone(),
+                        to: node.path.clone(),
+                    });
+                }
+            }
+        }
+        self.nodes = mirror.nodes;
+        self.by_path = mirror.by_path;
+        self.kids = mirror.kids;
+        changes
     }
 
     /// Load from a Loro snapshot (or any update blob).
@@ -274,10 +346,10 @@ impl Sublayer {
             self.by_path.insert(node.path.clone(), id);
             self.nodes.insert(
                 id,
-                Node {
+                Arc::new(Node {
                     path: node.path,
                     spec: node.spec,
-                },
+                }),
             );
         }
         self.read_order();
@@ -461,7 +533,7 @@ impl Sublayer {
             }
             let path = node.path.clone();
             old.insert(id, node.clone());
-            new.insert(id, Node { path, spec });
+            new.insert(id, Arc::new(Node { path, spec }));
         }
         let changes = diff(&old, &new);
         self.nodes.extend(new);
@@ -535,7 +607,7 @@ impl Sublayer {
                     Some(t) => meta.insert(K_TYPE, t.as_str())?,
                     None => meta.delete(K_TYPE)?,
                 }
-                let node = self.nodes.get_mut(&id).expect("mirror");
+                let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.prim_type, prim_type.clone());
                 Ok(Applied {
                     inverse: Op::SetPrimType {
@@ -548,7 +620,7 @@ impl Sublayer {
             Op::SetSpecifier { path, specifier } => {
                 let id = self.editable_id(path)?;
                 self.tree.get_meta(id)?.insert(K_SPEC, specifier.as_str())?;
-                let node = self.nodes.get_mut(&id).expect("mirror");
+                let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.specifier, *specifier);
                 Ok(Applied {
                     inverse: Op::SetSpecifier {
@@ -566,7 +638,7 @@ impl Sublayer {
                 } else {
                     meta.insert(K_REFS, to_json(references))?;
                 }
-                let node = self.nodes.get_mut(&id).expect("mirror");
+                let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.references, references.clone());
                 Ok(Applied {
                     inverse: Op::SetReferences {
@@ -737,7 +809,7 @@ impl Sublayer {
         }
         if from != to {
             for sub in self.subtree_ids(id) {
-                let node = self.nodes.get_mut(&sub).expect("mirror");
+                let node = Arc::make_mut(self.nodes.get_mut(&sub).expect("mirror"));
                 let new_path = node.path.reparent(from, to).expect("in subtree");
                 self.by_path.remove(&node.path);
                 self.by_path.insert(new_path.clone(), sub);
@@ -800,10 +872,10 @@ impl Sublayer {
         self.by_path.insert(path.clone(), id);
         self.nodes.insert(
             id,
-            Node {
+            Arc::new(Node {
                 path: path.clone(),
                 spec: prune(spec.clone()),
-            },
+            }),
         );
         for child in children {
             let child_path = path.child_unchecked(&child.name);
@@ -909,7 +981,9 @@ impl Sublayer {
 
     /// Edit the mirrored attribute, dropping it again if it ends up empty.
     fn mirror_attr<R>(&mut self, id: TreeID, attr: &str, f: impl FnOnce(&mut AttrSpec) -> R) -> R {
-        let attrs = &mut self.nodes.get_mut(&id).expect("mirror").spec.attrs;
+        let attrs = &mut Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"))
+            .spec
+            .attrs;
         let a = attrs.entry(attr.to_owned()).or_default();
         let r = f(a);
         if a.is_empty() {
@@ -947,10 +1021,10 @@ impl Sublayer {
                 self.by_path.insert(path.clone(), id);
                 self.nodes.insert(
                     id,
-                    Node {
+                    Arc::new(Node {
                         path: path.clone(),
                         spec,
-                    },
+                    }),
                 );
                 stack.push((path, TreeParentId::Node(id)));
             }
@@ -1124,7 +1198,7 @@ fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
 }
 
 /// Changes between two mirror states (remote import).
-fn diff(old: &FxHashMap<TreeID, Node>, new: &FxHashMap<TreeID, Node>) -> Vec<Change> {
+fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) -> Vec<Change> {
     let mut changes = Vec::new();
     let mut moves: Vec<(PrimPath, PrimPath)> = Vec::new();
     for (id, o) in old {
@@ -1134,6 +1208,10 @@ fn diff(old: &FxHashMap<TreeID, Node>, new: &FxHashMap<TreeID, Node>) -> Vec<Cha
             });
             continue;
         };
+        // Shared since a mirror was taken: nothing changed.
+        if Arc::ptr_eq(o, n) {
+            continue;
+        }
         if o.path != n.path {
             moves.push((o.path.clone(), n.path.clone()));
         }
@@ -1215,6 +1293,83 @@ mod tests {
                 .map(|p| p.name().to_owned())
                 .collect()
         }
+    }
+
+    /// A read-only sublayer of a mirror moves to a later mirror and reports
+    /// what changed: created, removed, edited, moved and reordered prims.
+    /// Specs nobody edited stay shared.
+    #[test]
+    fn mirrors_move_read_only_sublayers_and_report_changes() {
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let create = |layer: &mut Sublayer, path: &str| {
+            layer
+                .apply(&Op::CreatePrim {
+                    path: p(path),
+                    specifier: Specifier::Def,
+                    prim_type: Some(PrimType::LAYER),
+                    index: None,
+                })
+                .unwrap();
+        };
+        let mut live = Sublayer::new(SublayerId::root());
+        for path in ["/c", "/c/a", "/c/b", "/c/gone"] {
+            create(&mut live, path);
+        }
+        let mut copy = Sublayer::from_mirror(live.mirror());
+        assert_eq!(copy.names("/c"), ["a", "b", "gone"]);
+        let before = live.mirror();
+        create(&mut live, "/c/new");
+        live.apply(&Op::DeletePrim { path: p("/c/gone") }).unwrap();
+        live.apply(&Op::SetValue {
+            path: p("/c/a"),
+            attr: "opacity".into(),
+            value: Some(Value::Float(50.0)),
+        })
+        .unwrap();
+        live.apply(&Op::MovePrim {
+            from: p("/c/b"),
+            to: p("/c/b"),
+            index: Some(0),
+        })
+        .unwrap();
+        // The snapshot taken before is untouched by the edits.
+        assert!(
+            before.nodes[&live.by_path[&p("/c/a")]]
+                .spec
+                .attrs
+                .is_empty()
+        );
+        assert!(!live.nodes[&live.by_path[&p("/c/a")]].spec.attrs.is_empty());
+        let changes = copy.set_mirror(live.mirror());
+        assert_eq!(copy.names("/c"), ["b", "a", "new"]);
+        let has = |want: &Change| changes.contains(want);
+        assert!(
+            has(&Change::PrimCreated { path: p("/c/new") }),
+            "{changes:?}"
+        );
+        assert!(
+            has(&Change::PrimRemoved { path: p("/c/gone") }),
+            "{changes:?}"
+        );
+        assert!(
+            has(&attr_changed(&p("/c/a"), "opacity", TimeRange::ALL)),
+            "{changes:?}"
+        );
+        assert!(
+            has(&Change::PrimMoved {
+                from: p("/c/b"),
+                to: p("/c/b")
+            }),
+            "{changes:?}"
+        );
+        assert!(
+            !changes.iter().any(|c| c.path() == &p("/c")),
+            "unchanged: {changes:?}"
+        );
+        assert!(Arc::ptr_eq(
+            &copy.nodes[&copy.by_path[&p("/c")]],
+            &live.nodes[&live.by_path[&p("/c")]]
+        ));
     }
 
     /// Children come from the mirror in Loro's order after every kind of

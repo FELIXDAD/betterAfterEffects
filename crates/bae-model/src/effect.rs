@@ -133,6 +133,9 @@ pub struct ParamFlags {
     /// The value never depends on time even if keyframed (AE `CANNOT_TIME_VARY`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cannot_time_vary: bool,
+    /// The row starts twirled closed in Effect Controls (AE
+    /// `COLLAPSE_TWIRLY` / `START_COLLAPSED`): a group's contents, a
+    /// slider's slider, an angle's dial.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
     /// Parameter has a custom-drawn UI (control panel or comp viewer).
