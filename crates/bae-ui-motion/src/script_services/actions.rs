@@ -159,8 +159,7 @@ impl Actions {
             }
             Some("menu") => {
                 let id = args["id"].as_u64().ok_or("expected menu command id")?;
-                let item = super::menu_item(&|i| u64::from(super::script_id(i.ae)) == id)
-                    .ok_or("unknown menu command")?;
+                let item = super::menu_command(id).ok_or("unknown menu command")?;
                 let params = if item.params.is_empty() {
                     Value::Null
                 } else {

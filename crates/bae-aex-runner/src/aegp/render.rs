@@ -660,6 +660,7 @@ mod tests {
             to_world: Some(IDENTITY),
             effects: effects.iter().map(|e| e.to_string()).collect(),
             streams: Vec::new(),
+            facts: None,
         }
     }
 

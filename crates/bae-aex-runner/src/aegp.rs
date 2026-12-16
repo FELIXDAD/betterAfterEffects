@@ -757,6 +757,7 @@ fn by_name(
 mod collections;
 mod comp;
 mod idle;
+mod items;
 mod layers;
 mod masks;
 mod render;
@@ -853,10 +854,7 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPMemorySuite && v(ae::kAEGPMemorySuiteVersion1) => {
             (&raw const *script::MEMORY_SUITE1).cast()
         }
-        n if n == ae::kAEGPItemSuite && version >= ae::kAEGPItemSuiteVersion6 as i32 => {
-            (&raw const *script::ITEM_SUITE).cast()
-        }
-        n if n == ae::kAEGPItemSuite => (&raw const *script::ITEM_SUITE_OLD).cast(),
+        n if n == ae::kAEGPItemSuite => items::suite(version)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -898,6 +896,10 @@ unsafe extern "C" fn layer_flags(
         (Some(when), Some(out)) => {
             if let Some(l) = idle::layer(layer) {
                 *out = l.flags;
+                return ok();
+            }
+            if let Some((_, facts)) = layers::sent(layer) {
+                *out = layers::flags_of(&facts, when);
                 return ok();
             }
             let mut f = ae::AEGP_LayerFlag_VIDEO_ACTIVE | ae::AEGP_LayerFlag_EFFECTS_ACTIVE;
