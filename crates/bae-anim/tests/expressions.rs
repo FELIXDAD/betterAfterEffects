@@ -2050,6 +2050,102 @@ fn time_invariant_expressions_follow_edits() {
 /// Text; Expression Selectors with `textIndex`, `textTotal`, `selectorValue`
 /// and per-unit random numbers. Everything equals JavaScript.
 #[test]
+fn try_source_rect_and_string_methods_match_javascript() {
+    // Source Text results.
+    let texts: &[&str] = &[
+        "'a b  c'.split(' ')[2] + '|' + 'a,b,c'.split(',').length + '|' + 'abc'.split('').join('-') + '|' + 'x'.split().length + '|' + ''.split('').length",
+        "'a,b,c,d'.split(',', 2).join('+') + '|' + 'a,b'.split(',', 0).length",
+        "'  pad\\t'.trim() + '|' + '\\u00a0x\\ufeff'.trim().length + '|' + '\\u0085y'.trim().length",
+        "'\\x41\\u0042' + '\\b\\f\\v\\0'.length + '\\u4e16'.length",
+        "'banana'.lastIndexOf('an') + ' ' + 'banana'.lastIndexOf('an', 2) + ' ' + 'banana'.lastIndexOf('x') + ' ' + 'ab'.lastIndexOf('') + ' ' + 'ab'.lastIndexOf('b', -5)",
+        "'Hello World'.replace('o', '0') + '|' + 'abc'.replace('', '-') + '|' + 'abc'.replace('z', 'y')",
+        // These run in JavaScript (a `$` pattern, an array of booleans).
+        "'a'.replace('a', '$&$&')",
+        "[time < 1, 2].join()",
+        "[1, 2.5, 3].join(' / ') + '|' + [4, 5].join()",
+        "try { thisComp.layer('Src').text.sourceText + '!' } catch (e) { 'err' }",
+        "try { thisComp.layer('nope').name } catch (e) { 'caught' }",
+        "try { thisComp.layer('nope').name } catch { 'caught' }",
+        "'abc'.includes('b') + '|' + 'abc'.includes('a', 1) + '|' + 'abc'.includes('') + '|' + 'abc'.startsWith('b', 1) + '|' + 'abc'.endsWith('b', 2) + '|' + 'abc'.endsWith('abcd')",
+        "'5'.padStart(3, '0') + '|' + 'ab'.padEnd(5, 'xy') + '|' + 'ab'.padStart(1) + '|' + 'ab'.padStart(4) + '|' + 'ab'.padEnd(4, '') + '|' + '-'.repeat(3) + '|' + 'x'.repeat(0)",
+        "'A'.charCodeAt(0) + ' ' + 'A'.charCodeAt(5) + ' ' + '世'.charCodeAt() + '|' + 'a'.concat('b', 1, true) + '|' + String.fromCharCode(72, 105, 65536 + 33)",
+        "var s = thisComp.layer('Src').text.sourceText.value; s.split('世')[0] + s.split('世').length",
+    ];
+    // Numbers.
+    let numbers: &[&str] = &[
+        "try { value * 2 } catch (e) { 0 }",
+        "var x = 1; try { x = 2; } catch (e) { x = 3; } x",
+        "try { throw 5 } catch (e) { 9 }",
+        "var a = 1; try { a = thisComp.layer('Src').sourceRectAtTime().width } catch { a = 2 } a",
+        "('abc'.includes('c') ? 7 : 3) + 'abc'.charCodeAt(1) + 'x'.repeat(2).length",
+        "var r = thisComp.layer('Src').sourceRectAtTime(); r.width + r.height * 2 + r.top + r.left",
+        "thisComp.layer('Src').sourceRectAtTime(time, true).top + sourceRectAtTime().width + sourceRectAtTime(0).height",
+        "'a-b-c'.split('-').length * 10 + 'abcabc'.lastIndexOf('c')",
+    ];
+    for src in texts.iter().chain(numbers) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "try { 1 } finally { 2 }",
+        "'abc'.replace(/b/, 'x')",
+        "try { 1 } catch (if) { 2 }",
+        "'\\01'",
+        "'\\u{41}'",
+        "'\\ud83d\\ude00'",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        let src = b.layer(MAIN, "Src", "text");
+        b.set(
+            &src,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("你好世界Abc", "Arial", 40.0))),
+        );
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert!(js.errors.is_empty(), "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(
+                a.transform.rotation.z, b.transform.rotation.z,
+                "{} at {t}",
+                a.path
+            );
+        }
+    }
+}
+
+#[test]
 fn compiled_text_and_selectors_match_javascript() {
     let texts: &[&str] = &[
         "\"Count: \" + Math.round(time * 10)",
