@@ -138,6 +138,11 @@ impl bae_anim::EffectParams for ParamNames {
     fn count(&self, match_name: &str) -> Option<usize> {
         Some(self.0.get(&registry_id(match_name))?.params.len())
     }
+
+    fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
+        let def = self.0.get(&registry_id(match_name))?;
+        Some(def.params.get(index.checked_sub(1)?)?.id)
+    }
 }
 
 /// The effect registries of `resources`, or the process-wide ones.

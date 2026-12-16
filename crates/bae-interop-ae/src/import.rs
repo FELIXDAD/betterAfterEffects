@@ -675,6 +675,12 @@ impl Importer<'_> {
                 AttrSpec::with_value(Value::Enum(ty.into())),
             );
         }
+        if ty == "TextSelector" {
+            if let Some(kind) = mapping::selector_type(&out) {
+                out.insert("selector_type".into(), kind);
+            }
+            mapping::index_range(&mut out);
+        }
         spec.attrs = out;
     }
 
@@ -1105,7 +1111,11 @@ pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     let close = |x: &[f64], y: &[f64]| x.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-9);
     match (attr, v) {
         ("animator:scale", Value::Vec3(s)) => close(s, &[100.0; 3]),
-        ("animator:opacity", Value::Float(o)) => (*o - 100.0).abs() < 1e-9,
+        (
+            "animator:opacity" | "animator:fill_opacity" | "animator:stroke_opacity",
+            Value::Float(o),
+        ) => (*o - 100.0).abs() < 1e-9,
+        ("animator:character_range", v) => v.as_str() == Some("preserve_case_digits"),
         ("animator:fill_color" | "animator:stroke_color", Value::Color(c)) => {
             close(c, &[1.0, 0.0, 0.0, 1.0])
         }

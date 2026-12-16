@@ -402,9 +402,11 @@ impl Panel for EffectsPanel {
             for entry in r.defs.snapshot().iter() {
                 let def = entry.item();
                 // Pseudo effects come with the projects that use them; AE
-                // lists only its own and the user's PresetEffects.xml.
+                // lists only its own and the user's PresetEffects.xml. Its
+                // preset controls have no category: no list shows them.
                 if catalogued.contains(def.match_name.as_str())
                     || bae_model::effect::is_pseudo(&def.match_name)
+                    || def.category.is_empty()
                 {
                     continue;
                 }

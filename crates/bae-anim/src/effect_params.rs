@@ -14,6 +14,10 @@ pub trait EffectParams: Send + Sync {
     fn name(&self, match_name: &str, id: u32) -> Option<String>;
     /// How many parameters the effect has.
     fn count(&self, match_name: &str) -> Option<usize>;
+    /// The id of the parameter AE numbers `index` (1-based, in Effect
+    /// Controls order with group ends counted: `effect("Fractal Noise")(24)`
+    /// is Evolution, id 23).
+    fn id_at(&self, match_name: &str, index: usize) -> Option<u32>;
 }
 
 static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);

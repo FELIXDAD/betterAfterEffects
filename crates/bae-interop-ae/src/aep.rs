@@ -1299,6 +1299,13 @@ fn group_name(group: &Chunk<'_>) -> Option<String> {
         .filter(|n| !n.is_empty() && n != "-_0_/-")
 }
 
+/// A property AE hides (`tdsb` bit 1).
+fn hidden(tdbs: &Chunk<'_>) -> bool {
+    tdbs.child(b"tdsb")
+        .and_then(|sb| Fields(sb.data).u32(0))
+        .is_some_and(|f| f & 2 != 0)
+}
+
 /// A group's switch (`tdsb` bit 0).
 fn group_enabled(group: &Chunk<'_>) -> bool {
     group
@@ -1336,24 +1343,36 @@ impl PropContext<'_> {
         report: &mut Vec<ReportItem>,
     ) {
         for (mn, c) in items(group) {
-            let mut at = prefix.to_vec();
-            at.push(&mn);
-            if c.is_list(b"tdbs") {
-                if unlinked(c) {
-                    set(
-                        spec,
-                        &format!("{}{UNLINKED}", names::encode_names(&at)),
-                        Value::Bool(true),
-                    );
-                }
-                if let Some(a) = self.plain(&mn, c, report) {
-                    spec.attrs.insert(names::encode_names(&at), a);
-                }
-            } else if c.is_list(b"tdgp") {
-                self.group(c, &at, spec, report);
-            } else {
-                unsupported(report, self.path, Some(&mn), NOT_READ_YET);
+            self.member(&mn, c, prefix, spec, report);
+        }
+    }
+
+    /// A member of a group the property readers read (`group`).
+    fn member(
+        &self,
+        mn: &str,
+        c: &Chunk<'_>,
+        prefix: &[&str],
+        spec: &mut PrimSpec,
+        report: &mut Vec<ReportItem>,
+    ) {
+        let mut at = prefix.to_vec();
+        at.push(mn);
+        if c.is_list(b"tdbs") {
+            if unlinked(c) {
+                set(
+                    spec,
+                    &format!("{}{UNLINKED}", names::encode_names(&at)),
+                    Value::Bool(true),
+                );
             }
+            if let Some(a) = self.plain(mn, c, report) {
+                spec.attrs.insert(names::encode_names(&at), a);
+            }
+        } else if c.is_list(b"tdgp") {
+            self.group(c, &at, spec, report);
+        } else {
+            unsupported(report, self.path, Some(mn), NOT_READ_YET);
         }
     }
 }
@@ -1463,8 +1482,14 @@ fn text_animator(
     let mut selectors: Vec<PrimTree> = Vec::new();
     for (m, c) in items(a) {
         match m.as_str() {
+            // AE lists every property an animator can have; the ones nobody
+            // added are hidden (`tdsb` bit 1), and AE drops their expressions.
             "ADBE Text Animator Properties" if c.is_list(b"tdgp") => {
-                at.group(c, &[&m], &mut spec, report);
+                for (p, pc) in items(c) {
+                    if !hidden(pc) {
+                        at.member(&p, pc, &[&m], &mut spec, report);
+                    }
+                }
             }
             "ADBE Text Selectors" if c.is_list(b"tdgp") => {
                 for (sm, sel) in items(c) {

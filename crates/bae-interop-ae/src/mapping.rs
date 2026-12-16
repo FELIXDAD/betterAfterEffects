@@ -9,7 +9,9 @@
 //! unknown attributes, so nothing is lost going back to AE). Popup menus use
 //! AE's 1-based menu values ([`Conv::Menu`]).
 
-use bae_model::{Time, Value};
+use std::collections::BTreeMap;
+
+use bae_model::{AttrSpec, Time, Value};
 
 /// How a value converts from the AE property to the BAE attribute.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -147,6 +149,7 @@ const MERGE: &[(i64, &str)] = &[
 ];
 const REPEATER_ORDER: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const UNITS: &[(i64, &str)] = &[(1, "percentage"), (2, "index")];
+const CHARACTER_RANGE: &[(i64, &str)] = &[(1, "preserve_case_digits"), (2, "full_unicode")];
 const BASED_ON: &[(i64, &str)] = &[
     (1, "characters"),
     (2, "characters_excluding_spaces"),
@@ -1096,6 +1099,108 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "animator:tracking",
         Same,
     ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Skew Axis"],
+        "animator:skew_axis",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Rotation X"],
+        "animator:rotation_x",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Rotation Y"],
+        "animator:rotation_y",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Fill Hue"],
+        "animator:fill_hue",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Fill Saturation"],
+        "animator:fill_saturation",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Fill Brightness"],
+        "animator:fill_brightness",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Fill Opacity"],
+        "animator:fill_opacity",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Hue"],
+        "animator:stroke_hue",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Saturation"],
+        "animator:stroke_saturation",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Brightness"],
+        "animator:stroke_brightness",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Opacity"],
+        "animator:stroke_opacity",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Line Anchor"],
+        "animator:line_anchor",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Line Spacing"],
+        "animator:line_spacing",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Character Range"],
+        "animator:character_range",
+        Menu(CHARACTER_RANGE),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Character Replace"],
+        "animator:character_value",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Character Offset"],
+        "animator:character_offset",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Blur"],
+        "animator:blur",
+        Same,
+    ),
     // Text selector.
     p("TextSelector", &["ADBE Text Percent Start"], "start", Same),
     p("TextSelector", &["ADBE Text Percent End"], "end", Same),
@@ -1165,7 +1270,131 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "random_seed",
         Int,
     ),
+    // Wiggly and Expression Selectors keep theirs at the selector's top
+    // level (AE 26.2.1).
+    p(
+        "TextSelector",
+        &["ADBE Text Selector Mode"],
+        "mode",
+        Menu(SELECTOR_MODE),
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Range Type2"],
+        "based_on",
+        Menu(BASED_ON),
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Wiggly Max Amount"],
+        "max_amount",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Wiggly Min Amount"],
+        "min_amount",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Temporal Freq"],
+        "wiggles_per_second",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Character Correlation"],
+        "correlation",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Temporal Phase"],
+        "temporal_phase",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Spatial Phase"],
+        "spatial_phase",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Wiggly Lock Dim"],
+        "lock_dimensions",
+        Bool,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Wiggly Random Seed"],
+        "random_seed",
+        Int,
+    ),
+    p(
+        "TextSelector",
+        &["ADBE Text Expressible Amount"],
+        "expression_amount",
+        Same,
+    ),
 ];
+
+/// A Range Selector counting in Units: Index has its range in AE's Index
+/// Start / End / Offset; BAE keeps one range, in the selector's units (as
+/// its scripting does).
+const INDEX_RANGE: [PropertyMap; 3] = [
+    p("TextSelector", &["ADBE Text Index Start"], "start", Same),
+    p("TextSelector", &["ADBE Text Index End"], "end", Same),
+    p("TextSelector", &["ADBE Text Index Offset"], "offset", Same),
+];
+
+/// How a text selector lays out its properties in AE.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectorLayout {
+    /// A Range Selector in Units: Percentage.
+    Range,
+    /// A Range Selector in Units: Index.
+    RangeIndex,
+    /// A Wiggly or Expression Selector: everything at its top level.
+    Flat,
+}
+
+impl SelectorLayout {
+    /// The layout of a selector with these attributes.
+    pub fn of(selector_type: Option<&str>, units: Option<&str>) -> SelectorLayout {
+        match (selector_type, units) {
+            (Some("wiggly" | "expression"), _) => SelectorLayout::Flat,
+            (_, Some("index")) => SelectorLayout::RangeIndex,
+            _ => SelectorLayout::Range,
+        }
+    }
+}
+
+/// An imported Range Selector in Units: Index takes its range from AE's
+/// Index Start / End / Offset.
+pub fn index_range(attrs: &mut BTreeMap<String, AttrSpec>) {
+    let units = attrs.get("units").and_then(|a| a.value.as_ref());
+    if units.and_then(Value::as_str) != Some("index") {
+        return;
+    }
+    for m in &INDEX_RANGE {
+        if let Some(a) = attrs.remove(&crate::names::encode_names(m.ae)) {
+            attrs.insert(m.attr.to_owned(), a);
+        }
+    }
+}
+
+/// A text selector's `selector_type` by its AE matchName, as an attribute
+/// (a Range Selector's is the default).
+pub fn selector_type(attrs: &BTreeMap<String, AttrSpec>) -> Option<AttrSpec> {
+    let kind = match attrs.get("match_name")?.value.as_ref()?.as_str()? {
+        "ADBE Text Wiggly Selector" => "wiggly",
+        "ADBE Text Expressible Selector" => "expression",
+        _ => return None,
+    };
+    Some(AttrSpec::with_value(Value::Enum(kind.into())))
+}
 
 /// The BAE attribute of an AE property of a `prim_type` prim, by matchName path
 /// (first occurrences only: repeats stay `ae:` attributes).
@@ -1185,6 +1414,23 @@ pub fn property_of_attr(prim_type: &str, attr: &str) -> Option<&'static Property
     PROPERTIES
         .iter()
         .find(|m| m.prim == prim_type && m.attr == attr)
+}
+
+/// The AE property of a text selector's attribute: a Range Selector's
+/// shared ones (mode, based on, seed) sit under Advanced, a Wiggly or
+/// Expression Selector's at its top level.
+pub fn selector_property_of_attr(
+    attr: &str,
+    layout: SelectorLayout,
+) -> Option<&'static PropertyMap> {
+    let index = INDEX_RANGE
+        .iter()
+        .filter(|_| layout == SelectorLayout::RangeIndex);
+    index.chain(PROPERTIES.iter()).find(|m| {
+        m.prim == "TextSelector"
+            && m.attr == attr
+            && (layout != SelectorLayout::Flat || m.ae.len() == 1)
+    })
 }
 
 /// An AE-only setting (`ae:<scripting name>`) BAE has an attribute for.
