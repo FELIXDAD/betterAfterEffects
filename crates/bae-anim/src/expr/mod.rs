@@ -682,6 +682,12 @@ pub fn expression_compiles(source: &str) -> bool {
     fast::Fast::compile(source).is_some()
 }
 
+/// Why `source` does not compile (`None` when it does): the compiler's
+/// first refusal, by stage and token kind, with none of the source's text.
+pub fn expression_refusal(source: &str) -> Option<String> {
+    fast::Fast::build(source).err()
+}
+
 fn fast_enabled() -> bool {
     COMPILED.with(std::cell::Cell::get)
 }

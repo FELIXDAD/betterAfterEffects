@@ -51,7 +51,8 @@ pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};
 #[doc(hidden)]
 pub use expr::{
-    count_expressions, expression_compiles, expression_counts, set_compiled_expressions,
+    count_expressions, expression_compiles, expression_counts, expression_refusal,
+    set_compiled_expressions,
 };
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
