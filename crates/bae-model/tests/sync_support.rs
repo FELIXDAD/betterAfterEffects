@@ -210,3 +210,45 @@ fn layers_made_at_once_on_two_machines_get_distinct_ae_ids() {
     );
     assert_eq!(a.ae_id(&p("/comps/main/layers/later")), Some(4));
 }
+
+/// Comps (project items) made at once on two machines: the same clash rule
+/// as layers, the same result on both.
+#[test]
+fn comps_made_at_once_on_two_machines_get_distinct_ae_ids() {
+    let reg = CommandRegistry::with_builtins();
+    let root = SublayerId::root();
+    let mut a = Stage::new();
+    run(
+        &reg,
+        &mut a,
+        "prim.create",
+        json!({"path": "/comps", "prim_type": "Folder"}),
+    );
+    let base = a.sublayer(&root).unwrap().export_snapshot().unwrap();
+    let mut b =
+        Stage::from_sublayers(vec![Sublayer::from_snapshot(root.clone(), &base).unwrap()]).unwrap();
+    let (va, vb) = (
+        a.sublayer(&root).unwrap().version(),
+        b.sublayer(&root).unwrap().version(),
+    );
+    for (stage, name) in [(&mut a, "from_a"), (&mut b, "from_b")] {
+        run(
+            &reg,
+            stage,
+            "prim.create",
+            json!({"path": format!("/comps/{name}"), "prim_type": "Comp"}),
+        );
+    }
+    let (ca, cb) = (p("/comps/from_a"), p("/comps/from_b"));
+    assert_eq!((a.ae_id(&ca), b.ae_id(&cb)), (Some(1), Some(1)));
+    let to_b = a.sublayer(&root).unwrap().export_updates(&va).unwrap();
+    let to_a = b.sublayer(&root).unwrap().export_updates(&vb).unwrap();
+    a.import_updates_batch(&root, &[to_a]).unwrap();
+    b.import_updates_batch(&root, &[to_b]).unwrap();
+    let ids = |s: &Stage| (s.ae_id(&ca).unwrap(), s.ae_id(&cb).unwrap());
+    assert_eq!(ids(&a), ids(&b));
+    let (x, y) = ids(&a);
+    assert_eq!((x.min(y), x.max(y)), (1, 2));
+    // What scripts and plug-ins see is the same id.
+    assert_eq!(a.persistent_id(&ca), b.persistent_id(&ca));
+}
