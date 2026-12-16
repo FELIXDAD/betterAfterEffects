@@ -1253,7 +1253,7 @@ fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
 /// A comp as AEGP's comp queries see it, rendered at `scale`.
 pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
     CompInfo {
-        id: layer_id(&c.path),
+        id: c.ae_id,
         name: c.name.clone(),
         width: c.size[0],
         height: c.size[1],
