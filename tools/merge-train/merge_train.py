@@ -1018,21 +1018,28 @@ def rerun_dev_cancelled(st, sha, latest):
 
 
 def newest_finished_full(sha, red, latest):
-    """The newest dev commit after `red` whose full checks all finished green, or None.
+    """The dev commit after `red` that proves the full checks green, or None.
 
-    Busy days push to dev faster than a full run takes, so the newest commit's run is
-    often cancelled by the next push; a pause would then never lift. Walk back from
-    `sha` to the first commit whose full checks all completed (not cancelled): green
-    lifts the pause, red keeps it."""
+    Busy days push to dev faster than a full run takes, and a slow runner can hit its
+    timeout (reported as cancelled), so one run with every check finished may never
+    come; a pause would then never lift. Each full check counts on its own: walk back
+    from `sha` to that check's newest finished (not cancelled) result. Green when every
+    check's newest result is a success; red as soon as one is not. Returns the oldest
+    of the commits those results came from (all of them are after `red`)."""
     full = CFG["checks"]["full"]
     commits = [sha] + git("rev-list", "--max-count=30", "%s..%s~1" % (red, sha)).split()
+    found = {}
     for i, c in enumerate(commits):
         runs = latest if i == 0 else check_runs(c)
-        done = [runs[n] for n in full if n in runs and runs[n]["status"] == "completed"
-                and runs[n]["conclusion"] != "cancelled"]
-        if len(done) < len(full):
-            continue
-        return c if all(r["conclusion"] == "success" for r in done) else None
+        for n in full:
+            r = runs.get(n)
+            if n in found or not r or r["status"] != "completed" or r["conclusion"] == "cancelled":
+                continue
+            if r["conclusion"] != "success":
+                return None
+            found[n] = c
+        if len(found) == len(full):
+            return c
     return None
 
 
