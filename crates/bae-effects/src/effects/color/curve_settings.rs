@@ -436,9 +436,9 @@ mod tests {
     #[test]
     fn auto_stretches_the_input_levels() {
         let mut bins = [[0u32; MAP_LEN]; 4];
-        for c in 0..3 {
-            bins[c][64] = 1000;
-            bins[c][192] = 1000;
+        for channel in bins.iter_mut().take(3) {
+            channel[64] = 1000;
+            channel[192] = 1000;
         }
         let CurveSettings::Points(p) = CurveSettings::default().auto(0, &bins) else {
             unreachable!()
