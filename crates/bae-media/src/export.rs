@@ -397,7 +397,8 @@ impl EncodeSettings {
                 AAC_SAMPLE_RATES.contains(&audio.sample_rate)
             } else {
                 crate::pcm::Pcm::from_codec(&audio.codec).is_some()
-                    && cfg!(target_os = "macos")
+                    && (cfg!(target_os = "macos")
+                        || matches!(self.codec, VideoCodec::H264 | VideoCodec::Hevc))
                     && mov
                     && PCM_SAMPLE_RATES.contains(&audio.sample_rate)
             }) || !(1..=2).contains(&audio.channels)
