@@ -68,6 +68,7 @@ pub(super) fn area(
     id: Id,
     channel: usize,
     ranges: &HueSaturationRange,
+    colorize: Option<[f64; 3]>,
 ) -> Option<Edit> {
     let panel_left = ui.max_rect().left();
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), AREA_H), Sense::hover());
@@ -91,7 +92,11 @@ pub(super) fn area(
         for x in 0..256 {
             let hue = hue_at(f64::from(x));
             let c = if output {
-                let [h, s, l] = ranges.output(hue);
+                // Colorize: every hue becomes its one colour (saturation 0–100,
+                // lightness −100–100).
+                let [h, s, l] = colorize
+                    .map(|[h, s, l]| [h, s / 100.0, l / 100.0])
+                    .unwrap_or_else(|| ranges.output(hue));
                 // Lightness toward black or white, as the effect does.
                 let base = hsv(h, s, 1.0);
                 if l >= 0.0 {
