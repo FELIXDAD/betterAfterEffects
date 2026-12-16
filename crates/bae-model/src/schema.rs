@@ -232,6 +232,13 @@ pub struct PrimSchema {
     pub attrs: &'static [AttrDef],
 }
 
+// The defaults of layer attributes (here and in `LAYER`) are After Effects'
+// defaults, and they are part of every project's data: an attribute at its
+// default is left unset, both by `layer.create` and by the .aep import (which
+// does not write AE's properties at their default), and reading an unset
+// attribute gives the default. Changing a default here changes those layers
+// in every saved and imported project; the .aep export writes unset
+// attributes with these values.
 const LAYER_TRANSFORM: &[AttrDef] = &[
     vec3("transform:anchor_point", [0.0, 0.0, 0.0]),
     vec3("transform:position", [0.0, 0.0, 0.0])
