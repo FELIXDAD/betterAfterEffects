@@ -691,6 +691,11 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
             crate::input::hash_value(&p.value, h);
         }
         l.ae_id.hash(h);
+        (l.blend_mode, l.preserve_transparency, l.visible, l.active).hash(h);
+        l.track_matte.hash(h);
+        if let Some(f) = &l.facts {
+            f.hash_into(h);
+        }
     }
 }
 

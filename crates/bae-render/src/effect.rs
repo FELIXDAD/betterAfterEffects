@@ -123,6 +123,51 @@ pub struct LayerFacts {
     pub source: Option<SourceFacts>,
 }
 
+impl LayerFacts {
+    /// Hashes everything an effect sees of these facts (effect caches key
+    /// on them).
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (&self.name, &self.parent, self.label).hash(h);
+        (
+            self.audio,
+            self.effects,
+            self.solo,
+            self.shy,
+            self.locked,
+            self.motion_blur,
+            self.collapse,
+        )
+            .hash(h);
+        (
+            self.guide,
+            self.environment,
+            self.markers_locked,
+            self.hide_locked_masks,
+            self.time_remap,
+            self.null,
+        )
+            .hash(h);
+        (
+            &self.frame_blending,
+            &self.auto_orient,
+            &self.quality,
+            self.bicubic,
+        )
+            .hash(h);
+        if let Some(s) = &self.source {
+            (&s.path, s.ae_id, s.kind, &s.name, s.size, s.duration).hash(h);
+            (
+                s.frame_rate,
+                s.pixel_aspect.to_bits(),
+                s.has_video,
+                s.has_audio,
+            )
+                .hash(h);
+        }
+    }
+}
+
 /// A layer's source item: a comp, footage or a solid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SourceFacts {
