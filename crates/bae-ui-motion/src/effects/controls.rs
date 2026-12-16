@@ -120,7 +120,10 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param) || hue_saturation_open(def, param) {
+    } else if is_curves(def, param)
+        || is_levels_histogram(def, param)
+        || hue_saturation_open(def, param)
+    {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(false)
@@ -152,6 +155,11 @@ fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize)
 /// Lightness sliders start twirled open in AE.
 fn hue_saturation_open(def: &EffectDef, param: &EffectParamDef) -> bool {
     def.match_name == "ADBE HUE SATURATION" && matches!(param.id, 3..=6)
+}
+
+/// Levels' Histogram row, which twirls AE's histogram control open.
+fn is_levels_histogram(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE Easy Levels2" && param.id == 2
 }
 
 /// Curves' Curves row, which twirls AE's curves control open.
@@ -751,8 +759,9 @@ fn param_row(
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let hue_range = def.match_name == "ADBE HUE SATURATION" && param.id == 3;
+    let levels = is_levels_histogram(def, param);
     let curves = is_curves(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || curves;
+    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || levels || curves;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -1003,6 +1012,52 @@ fn param_row(
         let id = ui.id().with(("fx-hue-range", effect.as_str()));
         if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges) {
             common::apply_edit(cx, session, effect, &attr, now, edit);
+        }
+        return;
+    }
+    if levels && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+                .and_then(|v| v.as_f64())
+        };
+        let channel = read(1).unwrap_or(1.0) as usize;
+        let values = [3, 4, 5, 6, 7].map(|id| read(id).unwrap_or(0.0));
+        let frame = ui.ctx().cumulative_frame_nr();
+        let histogram = {
+            let mut s = session.lock();
+            s.histogram_wanted = Some((effect.clone(), frame));
+            s.histogram.clone().filter(|h| h.effect == *effect)
+        };
+        if histogram.is_none() {
+            // The viewer takes it on its next frame.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        let id = ui.id().with(("fx-levels", effect.as_str()));
+        if let Some((which, edit)) = super::levels_ui::area(
+            ui,
+            id,
+            histogram.as_deref(),
+            channel.clamp(1, 5) - 1,
+            values,
+        ) {
+            common::apply_edit(
+                cx,
+                session,
+                effect,
+                &param_attr(3 + which as u32),
+                now,
+                edit,
+            );
         }
         return;
     }

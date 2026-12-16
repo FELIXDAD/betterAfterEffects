@@ -1884,16 +1884,16 @@ fn let_and_const_match_javascript() {
         "let a = value; if (time > 1) { const b = a * 2; a = b; } a",
         "var v = 1; { let w = v + 1; v = w * 2; } v",
         "function g() { var h = () => arguments[0]; return h(9); } g(4)",
+        "var fs = []; for (let i = 0; i < 3; i++) fs.push(function () { return i; }); fs[0]() + fs[1]() * 10 + fs[2]() * 100",
     ];
     // Left to JavaScript, which reports the errors: temporal dead zone, a
-    // const assigned, a lone declaration; arrays of functions and `this`.
+    // const assigned, a lone declaration; `this`.
     let javascript: &[&str] = &[
         "let a = b + 1; let b = 2; a",
         "let a = a + 1; a",
         "{ c; } let c = 1; c",
         "const a = 5; a = 6; a",
         "if (time > 0) let x = 1; 2",
-        "var fs = []; for (let i = 0; i < 3; i++) fs.push(function () { return i; }); fs[0]() + fs[1]() * 10 + fs[2]() * 100",
         "var o = { v: 3, f: function () { return [1].map(x => this.v)[0]; } }; o.f()",
     ];
     for src in compiled {
@@ -2225,7 +2225,6 @@ fn loops_markers_and_time_functions_match_javascript() {
     for src in [
         "for (var k in [1, 2]) {}",
         "outer: for (;;) break outer;",
-        "var o; o.a++",
         "undeclared++",
         "const c = 1; c++",
         "for (var i = 0; i < 2; i++, i++) {}",
@@ -2529,11 +2528,190 @@ fn destructuring_and_spread_match_javascript() {
     }
 }
 
+#[test]
+fn array_callbacks_and_null_match_javascript() {
+    let numbers: &[&str] = &[
+        "[1, 2, 3].map(x => x * 2)[2] + time",
+        "[1, 2, 3, 4].filter(x => x % 2 == 0).length * 10 + [1, 2, 3].reduce((a, b) => a + b)",
+        "[1, 2, 3].reduce((a, b) => a + b, 10) + [3, 4].reduceRight((a, b) => a * 10 + b)",
+        "var s = 0; [1, 2, 3].forEach(function (x, i) { s += x * i; }); s",
+        "[1, 5, 9].some(x => x > 4) * 10 + [1, 5, 9].every(x => x > 4)",
+        "[4, 7, 9].find(x => x > 5) + [4, 7, 9].findIndex(x => x > 5) * 100 + [4, 7, 9].findLast(x => x > 5) * 1000 + [4, 7, 9].findLastIndex(x => x < 0)",
+        "[3, 1, 3].indexOf(3) + [3, 1, 3].lastIndexOf(3) * 10 + [3, 1].indexOf(5) * 100 + [1, NaN].includes(NaN) * 1000 + [1, NaN].indexOf(NaN) * 10000",
+        "[1, 2, 3, 4].slice(1, -1).length + [1, 2].concat([3, 4], 5).length * 10 + [1, 2, 3].lastIndexOf(1, -3)",
+        "var x; (x === undefined) * 1 + (null == undefined) * 10 + (null === undefined) * 100 + (null == 0) * 1000 + (undefined == 0) * 10000",
+        "var v = null; (v ? 1 : 2) + (null >= 0) * 10 + (undefined > 0) * 100",
+        "function f(a) { return a === undefined ? 7 : a; } f() + f(3)",
+        "[1, 2, 3].map((x, i, arr) => x + i + arr.length)[2]",
+        "[1, 2].map(x => [x, x * 2]).map(p => p[0] + p[1])[1]",
+        "(NaN === NaN) * 1 + (NaN != NaN) * 10 + (Infinity > 1e300) * 100",
+        "[1, 2, 3].map(x => x * time).filter(x => x > 1).reduce((a, b) => a + b, 0)",
+        "[5, 6].map(function () { return arguments.length; })[0] + [1, 2].reduce(function () { return arguments.length; }) * 10",
+        "var t = 0; for (const p of [1, 2].map(x => [x, -x])) { const [a, b] = p; t += a - b; } t",
+        "thisComp.layer('P').position.value.map(v => v / 10).reduce((a, b) => a + b)",
+    ];
+    let texts: &[&str] = &[
+        "'a b c'.split(' ').map(s => s.toUpperCase()).join('-')",
+        "'x y z'.split(' ').filter(s => s != 'y').join('') + 'a b'.split(' ').indexOf('b')",
+        "[1, 2].map(x => x > 1).join() + '|' + [1, 2].map(x => x * time).join(' ')",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    // `undefined` redeclared runs in JS.
+    assert!(!bae_anim::expression_compiles(
+        "var undefined = 1; undefined"
+    ));
+    let s = stage(|b| {
+        let p = b.layer(MAIN, "P", "null");
+        b.set(&p, "transform:position", Value::Vec3([10.0, 20.0, 0.0]));
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+        let l = b.layer(MAIN, "vec", "null");
+        b.expr(
+            &l,
+            "transform:position",
+            Value::Vec3([7.0, 8.0, 0.0]),
+            "value.map(v => v * 2 + time)",
+        );
+        // Errors: the same in both (the compiled path leaves them to JS).
+        for (i, src) in ["[].reduce((a, b) => a + b)", "[1].map(5)"]
+            .iter()
+            .enumerate()
+        {
+            let l = b.layer(MAIN, &format!("e{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert_eq!(js.errors.len(), 2, "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(a.transform, b.transform, "{} at {t}", a.path);
+        }
+    }
+}
+
+#[test]
+fn objects_and_switch_lets_match_javascript() {
+    let numbers: &[&str] = &[
+        "var o = {a: 1, b: 2}; o.a + o.b * 10 + time",
+        "var cfg = {width: 100, height: 50, length: 3}; cfg.width / cfg.height + cfg.length",
+        "var o = {}; o.x = 5; o.y = o.x * 2; o.x + o.y",
+        "var o = {n: 1}; o.n += 2; o.n++; ++o.n; o.n",
+        "var o = {a: 1}; var p = o; p.a = 7; o.a",
+        "var k = 'b'; var o = {a: 1, [k]: 2}; o['a'] + o[k] * 10",
+        "var a = 1, b = 2; var o = {a, b}; o.a + o.b",
+        "var o = {f(x) { return x * 2; }, g: x => x + 1}; o.f(3) + o.g(4)",
+        "var o = {a: 1}; var q = {...o, b: 2}; q.a + q.b",
+        "function make(w) { return {w: w, area: function (h) { return w * h; }}; } var m = make(3); m.area(4) + m.w",
+        "var o = {a: {b: {c: 5}}}; o.a.b.c",
+        "var o = {a: 1}; (o.missing === undefined) * 10 + (o === o) + ({} === {}) * 100",
+        "var settings = {speed: 2, amp: 30}; wiggle(settings.speed, settings.amp)",
+        "var counts = {}; for (var i = 0; i < 5; i++) { var k = i % 2 ? 'odd' : 'even'; counts[k] = (counts[k] || 0) + 1; } counts.odd * 10 + counts.even",
+        "var o = {value: 3, time: 4, index: 5, name: 6}; o.value + o.time + o.index + o.name",
+        "var o = {a: [1, 2, 3]}; o.a.map(x => x * 2)[2] + o.a.length",
+        "var o = {n: 0}; function inc(obj) { obj.n++; } inc(o); inc(o); o.n",
+        "var r; switch (Math.floor(time * 2) % 3) { case 0: let a = 1; r = a; break; case 1: const b = 2; r = b * 10; break; default: { let c = 3; r = c; } } r",
+        "var f; switch (1) { case 1: let x = 5; f = () => x; } f()",
+        "var r = 0; switch (1) { case 1: let a = 4; case 2: r = a; } r",
+        "function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); } fact(5) + time",
+    ];
+    let texts: &[&str] = &[
+        "var o = {1: 'x', 2.5: 'y'}; o[1] + o['2.5']",
+        "var names = {first: 'Ada', last: 'L'}; names.first + ' ' + names.last",
+        "var o = {a: 1}; o.toString()",
+    ];
+    for src in numbers.iter().chain(texts) {
+        assert!(bae_anim::expression_compiles(src), "compiles: {src}");
+    }
+    for src in [
+        "var o = {get a() { return 1; }}; o.a",
+        "var o = {a: 1}; delete o.a; 1",
+    ] {
+        assert!(
+            !bae_anim::expression_compiles(src),
+            "left to JavaScript: {src}"
+        );
+    }
+    let s = stage(|b| {
+        for (i, src) in texts.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("t{i}"), "text");
+            b.expr(
+                &l,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Own", "Arial", 40.0))),
+                src,
+            );
+        }
+        for (i, src) in numbers.iter().enumerate() {
+            let l = b.layer(MAIN, &format!("n{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+        // Errors: the same in both (the compiled path leaves them to JS).
+        for (i, src) in [
+            "var r = 0; switch (2) { case 1: let a = 1; case 2: r = a; } r",
+            "var o = {}; o.f()",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let l = b.layer(MAIN, &format!("e{i}"), "null");
+            b.expr(&l, "transform:rotation", 3.0, src);
+        }
+    });
+    for t in [0.0, 0.5, 1.25] {
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let ec = eval(&s, t);
+            bae_anim::set_compiled_expressions(true);
+            ec
+        };
+        let (js, fast) = (run(false), run(true));
+        assert_eq!(js.errors.len(), 2, "at {t}: {:?}", js.errors);
+        assert_eq!(js.errors, fast.errors, "at {t}");
+        for (a, b) in js.layers.iter().zip(&fast.layers) {
+            assert_eq!(
+                a.text.as_ref().map(|t| &t.text),
+                b.text.as_ref().map(|t| &t.text),
+                "{} at {t}",
+                a.path
+            );
+            assert_eq!(a.transform, b.transform, "{} at {t}", a.path);
+        }
+    }
+}
+
 /// A value AE's JavaScript engine cannot iterate (destructuring, spread,
 /// `for…of`): its error word for word, as measured in AE 26.2.1 (V8 prints
 /// the site: a name, a member chain, a call's callee, or the value's type).
 #[test]
 fn iteration_errors_are_worded_as_ae() {
+    const F: &str = "function is not iterable (cannot read property Symbol(Symbol.iterator))";
     let cases: &[(&str, &str)] = &[
         ("var [a] = position; a", "position is not iterable"),
         (
@@ -2756,6 +2934,8 @@ fn iteration_errors_are_worded_as_ae() {
             "var [a] = Math.max(1, 2); a",
             "number 2 is not iterable (cannot read property Symbol(Symbol.iterator))",
         ),
+        ("function f([a]) { return a; } f(position)", F),
+        ("var [[a]] = [position]; a", F),
     ];
     let s = stage(|b| {
         let fx = |b: &mut B<'_, '_>, l: &str| {
