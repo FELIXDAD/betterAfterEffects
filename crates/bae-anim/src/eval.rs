@@ -375,7 +375,7 @@ pub(crate) struct CompiledComp {
     pub(crate) advanced_3d: bool,
     pub(crate) layers: Vec<CompiledLayer>,
     /// Comp markers, by time (expressions' `thisComp.marker`).
-    pub(crate) markers: Vec<CompiledMarker>,
+    pub(crate) markers: Arc<[CompiledMarker]>,
     /// Prims whose changes invalidate this compiled comp (the comp and its sources).
     pub(crate) deps: Vec<PrimPath>,
 }
@@ -495,22 +495,22 @@ pub(crate) struct CompiledPrim {
 
 /// A comp or layer marker as expressions read it (AE's MarkerKey). Times are
 /// in the owner's time base (comp time / layer time).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CompiledMarker {
     pub(crate) time: Time,
     pub(crate) duration: Time,
-    pub(crate) comment: String,
-    pub(crate) chapter: String,
-    pub(crate) url: String,
-    pub(crate) frame_target: String,
-    pub(crate) cue_point_name: String,
+    pub(crate) comment: Arc<str>,
+    pub(crate) chapter: Arc<str>,
+    pub(crate) url: Arc<str>,
+    pub(crate) frame_target: Arc<str>,
+    pub(crate) cue_point_name: Arc<str>,
     pub(crate) protected_region: bool,
 }
 
 /// The markers of a comp or layer (`<owner>/markers/*`), by time.
-fn compile_markers(stage: &Stage, owner: &PrimPath) -> Vec<CompiledMarker> {
+fn compile_markers(stage: &Stage, owner: &PrimPath) -> Arc<[CompiledMarker]> {
     let Ok(folder) = owner.child("markers") else {
-        return Vec::new();
+        return Arc::new([]);
     };
     let mut out: Vec<CompiledMarker> = stage
         .children(&folder)
@@ -520,11 +520,7 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Vec<CompiledMarker> {
             if v.prim_type() != Some(&PrimType::MARKER) {
                 return None;
             }
-            let text = |a: &str| {
-                v.value(a)
-                    .and_then(|s| s.as_str().map(str::to_owned))
-                    .unwrap_or_default()
-            };
+            let text = |a: &str| Arc::from(v.value(a).and_then(|s| s.as_str()).unwrap_or_default());
             let time = |a: &str| v.value(a).and_then(|t| t.as_time()).unwrap_or(Time::ZERO);
             Some(CompiledMarker {
                 time: time("time"),
@@ -542,7 +538,7 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Vec<CompiledMarker> {
         })
         .collect();
     out.sort_by_key(|m| m.time);
-    out
+    out.into()
 }
 
 /// A text layer's Path Options (AE: Text > Path Options), compiled.
@@ -638,7 +634,7 @@ pub(crate) struct CompiledLayer {
     pub(crate) effects: Vec<CompiledEffect>,
     layer_styles: Option<CompiledEffect>,
     /// Layer markers, by layer time (expressions' `thisLayer.marker`).
-    pub(crate) markers: Vec<CompiledMarker>,
+    pub(crate) markers: Arc<[CompiledMarker]>,
     pub(crate) contents: Vec<CompiledPrim>,
     /// `contents` evaluated, when nothing in them animates.
     pub(crate) fixed_contents: Option<Arc<[EvaluatedPrim]>>,

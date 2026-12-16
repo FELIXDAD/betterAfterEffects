@@ -794,6 +794,7 @@ pub(crate) fn execute(
             && let Some(key) = l.keys[index]
             && crate::layer_cache::keeps(&node.kind)
             && (l.keep_output || index != graph.output.index())
+            && l.keeps(key)
         {
             fresh_bytes += image.byte_size();
             fresh.push_back((key, image.clone()));
@@ -925,6 +926,7 @@ fn effect_params<'a>(
     let mut params = fx.frame.params(&fx.instance);
     params.scene = fx.scene.as_deref();
     params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
+    params.comp = fx.comp_facts.as_deref();
     params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
     if let Some(samples) = &fx.samples {
         params.parameter_samples = &samples.parameter_samples;

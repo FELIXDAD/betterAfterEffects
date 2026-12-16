@@ -105,7 +105,7 @@ fn center() -> vec2<f32> {
     return u.layer.xy + 0.5 * u.layer.zw;
 }
 
-// Value noise changes continuously between lattice points, including in evolution.
+// Value noise changes continuously between lattice points.
 fn lattice(i: vec3<i32>) -> f32 {
     let k = vec3<u32>(i) * vec3(1597334677u, 3812015801u, 2798796415u);
     var n = k.x ^ k.y ^ k.z;
@@ -113,65 +113,90 @@ fn lattice(i: vec3<i32>) -> f32 {
     return f32(n ^ (n>>13u)) / 2147483648. - 1.;
 }
 
-fn noise_row(i: vec3<i32>, blend: f32, evolution: bool) -> f32 {
-    var base = i;
-    if evolution {
-        if val(8) > 0. {
-            let period = 2 * i32(val(9));
-            base.z = ((base.z % period) + period) % period;
-        }
-        base.z += 13 * i32(val(10));
-    }
-    return mix(lattice(base), lattice(base + vec3(1, 0, 0)), blend);
+fn noise_row(i: vec3<i32>, blend: f32) -> f32 {
+    return mix(lattice(i), lattice(i + vec3(1, 0, 0)), blend);
 }
 
-fn noise(p: vec3<f32>, smoother: bool, evolution: bool) -> f32 {
+fn noise(p: vec3<f32>, smoother: bool) -> f32 {
     let i = vec3<i32>(floor(p));
     let t = fract(p);
     let s = select(t * t * (3. - 2. * t), t * t * t * (t * (6. * t - 15.) + 10.), smoother);
-    let z0 = mix(noise_row(i, s.x, evolution), noise_row(i + vec3(0, 1, 0), s.x, evolution), s.y);
-    let z1 = mix(noise_row(i + vec3(0, 0, 1), s.x, evolution), noise_row(i + vec3(0, 1, 1), s.x, evolution), s.y);
+    let z0 = mix(noise_row(i, s.x), noise_row(i + vec3(0, 1, 0), s.x), s.y);
+    let z1 = mix(noise_row(i + vec3(0, 0, 1), s.x), noise_row(i + vec3(0, 1, 1), s.x), s.y);
     return mix(z0, z1, s.z);
+}
+
+// Turbulent Displace's noise (AE 26.2, measured on coordinate images): each
+// lattice point runs through its own sequence of values at its own phase, so
+// the field changes at a steady rate, decorrelating over about 112 degrees of
+// Evolution (Cycle Evolution wraps the sequence).
+fn evolving_point(i: vec2<i32>, z: f32) -> f32 {
+    let t = z + 0.5 + 0.5 * lattice(vec3(i, -7919));
+    let k = floor(t);
+    let w = t - k;
+    var a = i32(k);
+    var b = a + 1;
+    if val(8) > 0. {
+        let period = max(2, i32(round(val(9) * 360. / 112.)));
+        a = ((a % period) + period) % period;
+        b = (a + 1) % period;
+    }
+    let seed = 13 * i32(val(10));
+    let norm = inverseSqrt(w * w + (1. - w) * (1. - w));
+    return mix(lattice(vec3(i, a + seed)), lattice(vec3(i, b + seed)), w) * norm;
+}
+
+fn evolving_noise(p: vec3<f32>, smoother: bool) -> f32 {
+    let i = vec2<i32>(floor(p.xy));
+    let t = fract(p.xy);
+    let s = select(t * t * (3. - 2. * t), t * t * t * (t * (6. * t - 15.) + 10.), smoother);
+    return mix(mix(evolving_point(i, p.z), evolving_point(i + vec2(1, 0), p.z), s.x),
+               mix(evolving_point(i + vec2(0, 1), p.z), evolving_point(i + vec2(1, 1), p.z), s.x), s.y);
 }
 
 // The AE coordinate probes show that vertical displacement is constant down
 // each column and horizontal displacement across each row. Bulge and Twist
-// use the same scalar field, with their vectors a quarter-turn apart.
+// use the same scalar field, with their vectors a quarter-turn apart. Gains:
+// AE's displacement sd per axis is 0.42 Amount at Size 100 (Bulge Smoother
+// half that).
 fn turbulence_field(p: vec3<f32>, mode: i32) -> vec2<f32> {
     let smoother = mode >= 5 && mode <= 7;
     let a = vec3(14.31, 5.19, 2.07);
     let b = vec3(3.79, 41.83, 7.17);
     if mode >= 9 {
-        let h = noise(vec3(0., p.y, p.z) + b, false, true);
-        let v = noise(vec3(p.x, 0., p.z) + a, false, true);
-        return 0.65 * vec2(select(h, 0., mode == 9), select(v, 0., mode == 10));
+        let h = evolving_noise(vec3(0., p.y, p.z) + b, false);
+        let v = evolving_noise(vec3(p.x, 0., p.z) + a, false);
+        return 1.09 * vec2(select(h, 0., mode == 9), select(v, 0., mode == 10));
     }
     if mode == 2 || mode == 3 || mode == 6 || mode == 7 {
         let step = vec2(0.35, 0.);
-        let dx = noise(p + a + step.xyy, smoother, true) - noise(p + a - step.xyy, smoother, true);
-        let dy = noise(p + a + step.yxy, smoother, true) - noise(p + a - step.yxy, smoother, true);
-        return 0.65 * select(vec2(dx, dy), vec2(-dy, dx), mode == 3 || mode == 7);
+        let dx = evolving_noise(p + a + step.xyy, smoother) - evolving_noise(p + a - step.xyy, smoother);
+        let dy = evolving_noise(p + a + step.yxy, smoother) - evolving_noise(p + a - step.yxy, smoother);
+        return select(0.98, 0.38, smoother) * select(vec2(dx, dy), vec2(-dy, dx), mode == 3 || mode == 7);
     }
-    return 0.65 * vec2(noise(p + a, smoother, true), noise(p + b, smoother, true));
+    return select(0.98, 0.9, smoother) * vec2(evolving_noise(p + a, smoother), evolving_noise(p + b, smoother));
 }
 
 fn turbulent(p: vec2<f32>) -> vec2<f32> {
     let mode = i32(val(1));
     let size = val(3) * u.scale;
-    var xy = (p - pt(4)) / size;
-    // Two independent lattice planes per turn. Wrapping the integer plane
-    // index gives looping evolution a continuous seam without moving the field.
-    var z = val(6) / 180.;
+    // AE: features about 1.9 Size across; the displacement scales with Size.
+    var xy = (p - pt(4)) / (1.9 * size);
+    var z = val(6) / 112.;
+    if val(8) > 0. {
+        z = fract(val(6) / (360. * val(9))) * f32(max(2, i32(round(val(9) * 360. / 112.))));
+    }
+    // Octaves add up (AE: sd 1.36, 1.51, 1.58 times one octave's at
+    // Complexity 2, 3, 6): weights 1, 0.93, then 0.69 times the one before,
+    // each 1.5 times finer (the field's correlation length shrinks only from
+    // 112 to 86 px from Complexity 1 to 6).
     var d = vec2(0.);
-    var norm = 0.;
     var amp = 1.;
     for (var i = 0; i < i32(ceil(val(5))); i++) {
-        let w = amp * min(1., val(5) - f32(i));
-        d += w * turbulence_field(vec3(xy, z), mode);
-        norm += w;
-        amp *= 0.5;
-        xy = xy * 2. + 3.7;
-        z = z * 2. + 0.9;
+        d += amp * min(1., val(5) - f32(i)) * turbulence_field(vec3(xy, z), mode);
+        amp = select(amp * 0.69, 0.93, i == 0);
+        xy = xy * 1.5 + 3.7;
+        z = z * 1.5 + 0.9;
     }
     let pin = i32(val(12));
     let locked = pin >= 11;
@@ -199,7 +224,7 @@ fn turbulent(p: vec2<f32>) -> vec2<f32> {
     if locked {
         weight = vec2(min(weight.x, weight.y));
     }
-    return p + d * (val(2) * u.scale / norm) * weight;
+    return p + d * (val(2) * size * 0.01) * weight;
 }
 
 fn waveform(x: f32, mode: i32) -> f32 {
@@ -232,7 +257,7 @@ fn waveform(x: f32, mode: i32) -> f32 {
         return lattice(vec3(i32(floor(t * val(3) * 2.)), 0, 0));
     }
     if mode == 9 {
-        return 0.35 * noise(vec3(t * val(3) * 0.75, 0.5, 0.25), true, false);
+        return 0.35 * noise(vec3(t * val(3) * 0.75, 0.5, 0.25), true);
     }
     return -sin(TAU * t);
 }

@@ -72,7 +72,7 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
                                 hold: k.interp_out == bae_model::Interpolation::Hold,
                             })
                             .collect(),
-                        expression: spec.expression.is_some(),
+                        expression: spec.expression.as_ref().map(|e| e.source.clone()),
                     }
                 })
             })
@@ -83,6 +83,18 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
 
     fn document(&self) -> u64 {
         self.stage.revision()
+    }
+
+    fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        comp_facts(self.stage, comp)
+    }
+
+    fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
+        layer_properties(self.stage, layer, time)
+    }
+
+    fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
+        u32::try_from(self.stage.ae_id(layer)?).ok()
     }
 
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
@@ -717,6 +729,146 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Value {
         }
         _ => a.clone(),
     }
+}
+
+/// The properties AE's layer streams read, by the layer's kind.
+const TRANSFORM_PROPERTIES: &[&str] = &[
+    "transform:anchor_point",
+    "transform:position",
+    "transform:scale",
+    "transform:rotation",
+    "transform:rotation_x",
+    "transform:rotation_y",
+    "transform:orientation",
+    "transform:opacity",
+    "time_remap",
+];
+const CAMERA_PROPERTIES: &[&str] = &[
+    "camera:zoom",
+    "camera:depth_of_field",
+    "camera:focus_distance",
+    "camera:aperture",
+    "camera:blur_level",
+    "camera:iris_shape",
+    "camera:iris_rotation",
+    "camera:iris_roundness",
+    "camera:iris_aspect_ratio",
+    "camera:iris_diffraction_fringe",
+    "camera:highlight_gain",
+    "camera:highlight_threshold",
+    "camera:highlight_saturation",
+];
+const LIGHT_PROPERTIES: &[&str] = &[
+    "light:intensity",
+    "light:color",
+    "light:cone_angle",
+    "light:cone_feather",
+    "light:shadow_darkness",
+    "light:shadow_diffusion",
+    "light:casts_shadows",
+    "light:falloff_distance",
+    "light:radius",
+    "light:background_visible",
+    "light:background_opacity",
+    "light:background_blur",
+];
+const MATERIAL_PROPERTIES: &[&str] = &[
+    "material:accepts_shadows",
+    "material:accepts_lights",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:casts_shadows",
+    "material:light_transmission",
+    "material:metal",
+    "material:reflection_intensity",
+    "material:reflection_sharpness",
+    "material:reflection_rolloff",
+    "material:transparency",
+    "material:transparency_rolloff",
+    "material:index_of_refraction",
+    "material:shadow_color",
+];
+
+/// The properties of `layer` at comp time `time` that AE's layer streams
+/// read, before expressions.
+pub fn layer_properties(
+    stage: &Stage,
+    layer: &PrimPath,
+    time: Time,
+) -> Vec<crate::effect::LayerProperty> {
+    let Some(view) = stage.prim(layer) else {
+        return Vec::new();
+    };
+    let start = sample(&view, "start_time", time)
+        .and_then(|v| v.as_time())
+        .unwrap_or(Time::ZERO);
+    let stretch = float(&view, "stretch", time).unwrap_or(100.0);
+    let local = layer_time(time, start, stretch);
+    let kind = string(&view, "kind", time).unwrap_or_default();
+    let by_kind: &[&str] = match kind.as_str() {
+        "camera" => CAMERA_PROPERTIES,
+        "light" => LIGHT_PROPERTIES,
+        _ => MATERIAL_PROPERTIES,
+    };
+    TRANSFORM_PROPERTIES
+        .iter()
+        .chain(by_kind)
+        .filter_map(|&attr| {
+            let value = sample(&view, attr, local)?;
+            let animated = view
+                .attr(attr)
+                .is_some_and(|a| a.is_animated() || a.expression.is_some());
+            Some(crate::effect::LayerProperty {
+                attr,
+                value,
+                animated,
+            })
+        })
+        .collect()
+}
+
+/// What AE's comp queries say of comp `path` (its settings, not animated).
+pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompFacts> {
+    let view = stage.prim(path)?;
+    let t = Time::ZERO;
+    let time = |attr| sample(&view, attr, t).and_then(|v| v.as_time());
+    let duration = time("duration").unwrap_or(Time::from_flicks(10 * Time::FLICKS_PER_SECOND));
+    let work_start = time("work_area_start").unwrap_or(Time::ZERO);
+    let [r, g, b, _] = color(&view, "bg_color", t).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let count = |attr, default: u32| {
+        int(&view, attr, t).map_or(default, |v| v.clamp(0, i64::from(u32::MAX)) as u32)
+    };
+    Some(crate::effect::CompFacts {
+        path: path.clone(),
+        name: string(&view, "name", t).unwrap_or_default(),
+        size: [count("width", 1920), count("height", 1080)],
+        pixel_aspect: float(&view, "pixel_aspect", t).unwrap_or(1.0),
+        frame_rate: match sample(&view, "frame_rate", t) {
+            Some(Value::FrameRate(r)) => r,
+            _ => FrameRate::FPS_30,
+        },
+        duration,
+        background: [r, g, b],
+        // No duration: to the end.
+        work_area: [
+            work_start,
+            time("work_area_duration").unwrap_or(duration - work_start),
+        ],
+        display_start: time("display_start_time").unwrap_or(Time::ZERO),
+        shutter: [
+            float(&view, "shutter_angle", t).unwrap_or(180.0),
+            float(&view, "shutter_phase", t).unwrap_or(-90.0),
+        ],
+        motion_blur: boolean(&view, "motion_blur", t).unwrap_or(false),
+        motion_blur_samples: count("motion_blur_samples", 16),
+        motion_blur_adaptive_limit: count("motion_blur_adaptive_limit", 128),
+        frame_blending: boolean(&view, "frame_blending", t).unwrap_or(false),
+        draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
+        hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
+        preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+    })
 }
 
 fn float(view: &PrimView<'_>, attr: &str, t: Time) -> Option<f64> {
