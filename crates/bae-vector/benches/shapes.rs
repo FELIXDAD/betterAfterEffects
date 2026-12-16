@@ -180,6 +180,7 @@ fn bench(gpu: &Arc<GpuContext>, layers: usize, frames: usize) {
             frame_cache_bytes: 512 << 20,
             pool_idle_bytes: 128 << 20,
             layer_cache: true,
+            batch: false,
         },
     );
     renderer

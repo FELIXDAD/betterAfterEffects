@@ -298,6 +298,40 @@ fn extendscript_projects_reject_later_syntax_as_ae_does() {
             1,
         ),
         ("var a = 1;\nlet b = 2;\nb", "Expected: ;", 2),
+        ("var o = {a: 3};\no?.a", ". does not have a value", 2),
+        ("thisLayer?.index", ". does not have a value", 1),
+        ("var o = [3];\no?.[0]", ". does not have a value", 2),
+        ("var f = Math.abs;\nf?.(-3)", ". does not have a value", 2),
+        ("var a = null;\na ?? 3", "? does not have a value", 2),
+        ("null ?? 3", "? does not have a value", 1),
+        ("var a = null;\na ??= 3; a", "? does not have a value", 2),
+        ("var a = 2;\na ** 3", "Expected: ;", 2),
+        ("2 ** 3", "Expected: ;", 1),
+        ("var a = 2;\na **= 3; a", "*= does not have a value", 2),
+        (
+            "var r = 0;\ntry { r = 1; } catch { r = 2; }\nr",
+            "Expected: (",
+            2,
+        ),
+        ("try { 1 } catch { 2 }", "Expected: (", 1),
+        (
+            "var r = 0;\ntry { undefinedName; } catch { r = 5; }\nr",
+            "Expected: (",
+            2,
+        ),
+        ("var a = 0;\na ||= 3; a", "= does not have a value", 2),
+        ("var a = 1;\na &&= 3; a", "= does not have a value", 2),
+        ("var a = 1;\n1_000 + a", "Expected: ;", 2),
+        ("var a = 1;\n0b101 + a", "Bad digit in number", 2),
+        ("var a = 1;\n0o17 + a", "Expected: ;", 2),
+        ("var a = 1;\nvar o = {a};\no.a", "Expected: :", 2),
+        ("var o = {f() { return 4; }};\no.f()", "Expected: :", 1),
+        (
+            "var k = \"a\";\nvar o = {[k]: 4};\no.a",
+            "Variable expected",
+            2,
+        ),
+        ("var o = {get a() { return 4; }};\no.a", "Expected: :", 1),
     ] {
         let (value, error) = engine_expression("extendscript", source);
         assert_eq!(error, Some((message.to_owned(), Some(line))), "{source}");
@@ -311,6 +345,15 @@ fn extendscript_projects_reject_later_syntax_as_ae_does() {
     assert_eq!(
         engine_expression("extendscript", "var a = 2; a * 3"),
         (6.0, None)
+    );
+    assert_eq!(
+        engine_expression("extendscript", "Math.max(1, 2,)"),
+        (2.0, None)
+    );
+    // A conditional before a fraction is not `?.`.
+    assert_eq!(
+        engine_expression("extendscript", "var a = 1; a ?.5 : 2"),
+        (0.5, None)
     );
 }
 

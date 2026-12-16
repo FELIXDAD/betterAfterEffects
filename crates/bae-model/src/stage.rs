@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustc_hash::FxHashMap;
 
+use crate::compose::PrimView;
 use crate::error::{ModelError, Result};
 use crate::event::{Change, EventOrigin, StageEvent};
 use crate::ids::{AuthorId, SublayerId};
@@ -14,6 +15,7 @@ use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Specifier};
 use crate::sublayer::Sublayer;
+use crate::value::Value;
 
 /// Default maximum of undo steps kept per author ([`Stage::set_undo_limit`]).
 pub const DEFAULT_UNDO_LIMIT: usize = 1000;
@@ -92,6 +94,12 @@ pub struct Stage {
     /// Same-project references `(referencing prim, target prim)`, rebuilt lazily
     /// after structural changes; used to report changes at referencing paths.
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
+    /// Ops applied by transactions so far: with `revision`, which only
+    /// changes when a step ends, what the project is mid-step.
+    edits: u64,
+    /// The AE ids as resolved at a revision and edit count
+    /// ([`Stage::ae_ids`]).
+    ae_ids: std::sync::Mutex<Option<((u64, u64), AeIds)>>,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -200,6 +208,8 @@ impl Stage {
             next_subscription: 0,
             externals: FxHashMap::default(),
             ref_index: None,
+            edits: 0,
+            ae_ids: std::sync::Mutex::new(None),
         })
     }
 
@@ -438,8 +448,12 @@ impl Stage {
             undo_group: None,
             undo_label: None,
             memo: FxHashMap::default(),
+            restored: Vec::new(),
+            restoring: false,
+            next_ae_id: None,
         };
-        match f(&mut tx) {
+        let done = f(&mut tx).and_then(|r| tx.number_new().map(|()| r).map_err(E::from));
+        match done {
             Ok(r) => {
                 let Transaction {
                     inverse,
@@ -705,6 +719,211 @@ pub struct Transaction<'s> {
     undo_label: Option<String>,
     /// [`Transaction::memo`].
     memo: FxHashMap<TypeId, Box<dyn Any>>,
+    /// Prims made inside [`Transaction::restoring`].
+    restored: Vec<PrimPath>,
+    /// Inside [`Transaction::restoring`].
+    restoring: bool,
+    /// The AE id the next prim made in this step gets (read from the
+    /// project when the step makes its first).
+    next_ae_id: Option<i64>,
+}
+
+/// The AE ids of layers and project items by path ([`Stage::ae_ids`]).
+pub type AeIds = std::sync::Arc<FxHashMap<PrimPath, i64>>;
+
+/// The attribute holding the AE id of a layer or a project item (comp,
+/// folder, footage): `Layer.id`, `Item.id`, AEGP's layer and item ids, one
+/// count over the project as in AE. Only what BAE shows outside (scripts,
+/// plug-ins, .aep files) uses it; BAE itself refers to prims by path.
+pub const AE_ID: &str = "ae_id";
+
+impl Stage {
+    /// The AE id of layer or project item `path` as scripts and plug-ins see
+    /// it ([`Stage::ae_ids`]).
+    pub fn ae_id(&self, path: &PrimPath) -> Option<i64> {
+        self.ae_ids().get(path).copied()
+    }
+
+    /// The id scripts and plug-ins know prim `path` by: its AE id
+    /// ([`Stage::ae_id`]), or for a prim without one (made before BAE
+    /// numbered them, composed in from a reference, or not a layer or
+    /// item) a hash of its node (its path without one) in AE's 31 bits,
+    /// the same through renames and moves.
+    pub fn persistent_id(&self, path: &PrimPath) -> i64 {
+        if let Some(id) = self.ae_id(path) {
+            return id;
+        }
+        fn mix(mut z: u64) -> u64 {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        let seed = match self.sublayers().find_map(|s| s.node_id(path)) {
+            Some(node) => node.peer ^ mix(u64::from(node.counter as u32)),
+            None => path.as_str().bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
+            }),
+        };
+        ((mix(seed) >> 33) as i64).max(1)
+    }
+
+    /// Whether `path` gets an AE id: a layer, or a project item (a comp,
+    /// folder or footage not inside a comp or layer, and not one of the
+    /// model's top-level containers `/comps` and `/assets`).
+    fn numbered(&self, path: &PrimPath, view: &PrimView<'_>) -> bool {
+        if view.is_a(&PrimType::LAYER) {
+            return true;
+        }
+        let item = view.is_a(&PrimType::COMP)
+            || view.is_a(&PrimType::FOLDER)
+            || view.is_a(&PrimType::ASSET);
+        let container =
+            path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets");
+        let mut up = path.parent();
+        while let Some(p) = up {
+            if self
+                .prim(&p)
+                .is_some_and(|a| a.is_a(&PrimType::COMP) || a.is_a(&PrimType::LAYER))
+            {
+                return false;
+            }
+            up = p.parent();
+        }
+        item && !container
+    }
+
+    /// The AE ids of layers and project items as scripts and plug-ins see
+    /// them: the stored [`AE_ID`], except where prims made on two machines
+    /// at once carry the same one after a merge. Then the prim whose node
+    /// is older (node counter, then peer) keeps it, and the others take
+    /// the ids after the largest, in that order: the same on every
+    /// machine, with no edit.
+    pub fn ae_ids(&self) -> AeIds {
+        let mut cache = self.ae_ids.lock().unwrap_or_else(|e| e.into_inner());
+        let at = (self.revision, self.edits);
+        if let Some((of, ids)) = cache.as_ref()
+            && *of == at
+        {
+            return ids.clone();
+        }
+        let ids = std::sync::Arc::new(self.resolve_ae_ids());
+        *cache = Some((at, ids.clone()));
+        ids
+    }
+
+    fn resolve_ae_ids(&self) -> FxHashMap<PrimPath, i64> {
+        let mut stored: Vec<(i64, (i32, u64), PrimPath)> = self
+            .traverse()
+            .into_iter()
+            .filter_map(|path| {
+                let prim = self.prim(&path)?;
+                if !self.numbered(&path, &prim) {
+                    return None;
+                }
+                let id = match prim.value(AE_ID) {
+                    Some(Value::Int(id)) if *id > 0 => *id,
+                    _ => return None,
+                };
+                let node = self.sublayers().find_map(|s| s.node_id(&path))?;
+                Some((id, (node.counter, node.peer), path))
+            })
+            .collect();
+        stored.sort_by_key(|s| (s.0, s.1));
+        let mut next = stored.last().map_or(0, |s| s.0);
+        let mut ids = FxHashMap::default();
+        let mut taken: Option<i64> = None;
+        let mut again = Vec::new();
+        for (id, node, path) in stored {
+            if taken == Some(id) {
+                again.push((node, path));
+            } else {
+                taken = Some(id);
+                ids.insert(path, id);
+            }
+        }
+        again.sort_by_key(|a| a.0);
+        for (_, path) in again {
+            next += 1;
+            ids.insert(path, next);
+        }
+        ids
+    }
+}
+
+impl Transaction<'_> {
+    /// AE's ids: each layer or project item this step made without an
+    /// [`AE_ID`], or with one another has (a copy), gets the next one,
+    /// counted over the project's layers and items as AE counts them. An id
+    /// stays with its prim.
+    fn number_new(&mut self) -> Result<()> {
+        let restored = |p: &PrimPath| self.restored.iter().any(|r| r == p || r.is_ancestor_of(p));
+        let created: Vec<PrimPath> = self
+            .changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::PrimCreated { path } if !restored(path) => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        if created.is_empty() {
+            return Ok(());
+        }
+        let stage = &*self.stage;
+        let id_of = |p: &PrimPath| {
+            stage
+                .prim(p)
+                .and_then(|v| match v.value(AE_ID) {
+                    Some(Value::Int(id)) => Some(*id),
+                    _ => None,
+                })
+                .filter(|id| *id > 0)
+        };
+        let numbered: Vec<PrimPath> = stage
+            .traverse()
+            .into_iter()
+            .filter(|p| stage.prim(p).is_some_and(|v| stage.numbered(p, &v)))
+            .collect();
+        let (new, old): (Vec<_>, Vec<_>) = numbered
+            .into_iter()
+            .partition(|p| created.iter().any(|c| c == p || c.is_ancestor_of(p)));
+        if new.is_empty() {
+            return Ok(());
+        }
+        // Not cached: the step's own edits are half applied.
+        let resolved = stage.resolve_ae_ids();
+        let mut used: rustc_hash::FxHashSet<i64> = old
+            .iter()
+            .filter_map(|p| resolved.get(p).copied())
+            .collect();
+        let mut next = used.iter().copied().max().unwrap_or(0);
+        // Only prims made where this step writes (not ones it composes in
+        // from another sublayer or a reference).
+        let here = |p: &PrimPath| {
+            stage
+                .sublayers
+                .get(&self.target)
+                .is_some_and(|s| s.node_id(p).is_some())
+        };
+        let mut assign = Vec::new();
+        for path in new {
+            match id_of(&path) {
+                Some(id) if used.insert(id) => next = next.max(id),
+                _ if here(&path) => assign.push(path),
+                _ => {}
+            }
+        }
+        for path in assign {
+            next += 1;
+            used.insert(next);
+            self.apply(Op::SetValue {
+                path,
+                attr: AE_ID.into(),
+                value: Some(Value::Int(next)),
+            })?;
+        }
+        Ok(())
+    }
 }
 
 impl Transaction<'_> {
@@ -798,6 +1017,23 @@ impl Transaction<'_> {
         r
     }
 
+    /// Run `f` to bring back content as it was at an earlier version: the
+    /// layers it makes keep the AE ids they had then, even one another layer
+    /// has taken since ([`Stage::ae_ids`] tells them apart), so the result is
+    /// that version again.
+    pub fn restoring<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let from = self.changes.len();
+        let before = std::mem::replace(&mut self.restoring, true);
+        let r = f(self);
+        self.restoring = before;
+        let made = self.changes[from..].iter().filter_map(|c| match c {
+            Change::PrimCreated { path } => Some(path.clone()),
+            _ => None,
+        });
+        self.restored.extend(made);
+        r
+    }
+
     /// Inside [`Transaction::allow_locked`].
     pub fn locks_allowed(&self) -> bool {
         self.allow_locked
@@ -877,13 +1113,44 @@ impl Transaction<'_> {
             .get_mut(sublayer)
             .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
         let applied = layer.apply(&op)?;
+        self.stage.edits += 1;
         self.inverse
             .push(Edit::new(sublayer.clone(), applied.inverse));
         self.changes.extend(applied.changes);
         if !self.touched.contains(sublayer) {
             self.touched.push(sublayer.clone());
         }
+        if let Op::CreatePrim { path, .. } = &op
+            && sublayer == &self.target
+            && !self.restoring
+        {
+            self.number_made(path)?;
+        }
         Ok(())
+    }
+
+    /// A layer or project item just made here gets its AE id at once, as in
+    /// AE: what a script reads of it in the same step stays its id.
+    /// ([`Transaction::number_new`] still settles copies when the step ends.)
+    fn number_made(&mut self, path: &PrimPath) -> Result<()> {
+        let stage = &*self.stage;
+        let Some(view) = stage.prim(path) else {
+            return Ok(());
+        };
+        if !stage.numbered(path, &view) || view.value(AE_ID).is_some() {
+            return Ok(());
+        }
+        let id = match self.next_ae_id {
+            Some(id) => id,
+            // Not cached: the step's own edits are half applied.
+            None => stage.resolve_ae_ids().values().max().map_or(1, |m| m + 1),
+        };
+        self.next_ae_id = Some(id + 1);
+        self.apply(Op::SetValue {
+            path: path.clone(),
+            attr: AE_ID.into(),
+            value: Some(Value::Int(id)),
+        })
     }
 
     /// Make sure `sublayer` has a spec at `path`, creating `over` specs for it and any

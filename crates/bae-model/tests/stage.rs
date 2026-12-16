@@ -885,3 +885,63 @@ fn a_reverted_undo_group_leaves_nothing_to_redo() {
         "already reverted"
     );
 }
+
+/// AE's layer ids (`ae_id`): new layers count up from 1, a deleted layer
+/// brought back by undo keeps its id, and a new layer after that takes the
+/// next one.
+#[test]
+fn layers_and_items_get_ae_ids() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let id = |stage: &Stage, path: &str| match stage
+        .prim(&p(path))
+        .and_then(|v| v.value("ae_id").cloned())
+    {
+        Some(Value::Int(i)) => i,
+        other => panic!("{path}: {other:?}"),
+    };
+    // One count for project items and layers, as in AE; the model's
+    // top-level containers are not items.
+    let title = "/comps/main/layers/title";
+    assert_eq!(id(&stage, "/comps/main"), 1);
+    assert_eq!(id(&stage, title), 2);
+    assert!(stage.prim(&p("/comps")).unwrap().value("ae_id").is_none());
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/bg", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/bg"), 3);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.delete",
+        json!({"path": title}),
+    );
+    stage.undo(&author("user:a")).unwrap();
+    assert_eq!(id(&stage, title), 2);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/fx", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/fx"), 4);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/second", "prim_type": "Comp"}),
+    );
+    assert_eq!(id(&stage, "/comps/second"), 5);
+    // What scripts and plug-ins see; a prim with no AE id by a stable hash.
+    assert_eq!(stage.persistent_id(&p("/comps/second")), 5);
+    let hash = stage.persistent_id(&p("/comps"));
+    assert!((1..1 << 31).contains(&hash));
+    assert_eq!(stage.persistent_id(&p("/comps")), hash);
+}

@@ -19,7 +19,8 @@ use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
-    Animation, CompLayer, Depth, FrameTime, LayerInfo, LayerRender, LayerTime, PreRendered, Rect,
+    Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerRender,
+    LayerTime, MaskPath, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -380,6 +381,17 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFANSISuite && version == ae::kPFANSISuiteVersion1 as i32 => {
             Some((&raw const ANSI_SUITE).cast())
         }
+        n if n == ae::kPFPathQuerySuite && version == ae::kPFPathQuerySuiteVersion1 as i32 => {
+            Some((&raw const crate::paths::PATH_QUERY_SUITE).cast())
+        }
+        n if n == ae::kPFPathDataSuite && version == ae::kPFPathDataSuiteVersion1 as i32 => {
+            Some((&raw const crate::paths::PATH_DATA_SUITE).cast())
+        }
+        n if n == ae::kPFBatchSamplingSuite
+            && version == ae::kPFBatchSamplingSuiteVersion1 as i32 =>
+        {
+            Some((&raw const crate::paths::BATCH_SAMPLING_SUITE).cast())
+        }
         n if n == ae::kPFParamUtilsSuite && version == ae::kPFParamUtilsSuiteVersion1 as i32 => {
             Some((&raw const crate::param_utils::PARAM_UTILS_SUITE1).cast())
         }
@@ -482,6 +494,11 @@ pub(crate) struct Call {
     unsupported: Option<String>,
 }
 
+/// Tests that need the process's running call (a frame, or none for idle
+/// time) take it one at a time.
+#[cfg(test)]
+pub(crate) static ONE_CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 impl Call {
     /// A frame being rendered of `input` (an empty output), with `comp` and
@@ -494,12 +511,15 @@ impl Call {
         rendering: bool,
         f: impl FnOnce(&mut Call) -> T,
     ) -> T {
+        let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let mut call = Call {
             frame: Some(FrameCall {
                 when,
                 instance: 0,
                 animation: Animation::default(),
                 values: Vec::new(),
+                comp_info: None,
+                masks: Vec::new(),
                 defs: Vec::new(),
                 input: input.layer(),
                 // SAFETY: all-zero is a valid PF_EffectWorld.
@@ -595,6 +615,10 @@ pub(crate) struct FrameCall {
     pub(crate) animation: Animation,
     /// The parameters' values now (the input layer left out).
     pub(crate) values: Vec<ParamValue>,
+    /// The effect's comp, as BAE sent it.
+    pub(crate) comp_info: Option<CompInfo>,
+    /// The masks of the effect's layer.
+    pub(crate) masks: Vec<MaskPath>,
     /// Parameter definitions with the frame's values, the input layer first.
     pub(crate) defs: Vec<ae::PF_ParamDef>,
     pub(crate) input: ae::PF_EffectWorld,
@@ -634,6 +658,8 @@ pub(crate) struct CompSlot {
     pub(crate) when: When,
     /// Its effects' match names, in stack order.
     pub(crate) effects: Vec<String>,
+    /// Its layer streams now.
+    pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
 }
 
 /// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
@@ -668,12 +694,13 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
             ..*frame
         },
         effects: layer.effects.clone(),
+        streams: layer.streams.clone(),
     }
 }
 
 impl FrameCall {
     /// Whether `time / scale` is the frame's time.
-    fn is_now(&self, time: ae::A_long, scale: ae::A_u_long) -> bool {
+    pub(crate) fn is_now(&self, time: ae::A_long, scale: ae::A_u_long) -> bool {
         let at = self.when.at;
         i64::from(time) * i64::from(at.scale) == i64::from(at.time) * i64::from(scale)
     }
@@ -3313,7 +3340,7 @@ impl Module {
         Ok(Instance {
             id,
             sequence: out.sequence_data,
-            last_pre_render: None,
+            pre_renders: Vec::new(),
         })
     }
 
@@ -3329,7 +3356,7 @@ impl Module {
         others: &mut [(u32, LayerTime, World<'_>)],
         renders: &mut [(LayerRender, World<'_>)],
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
         output: &mut World<'_>,
     ) -> Result<Call, Error> {
         let mut defs = self.params.clone();
@@ -3397,8 +3424,10 @@ impl Module {
             frame: Some(FrameCall {
                 when,
                 instance: instance.id,
-                animation: animation.clone(),
+                animation: context.animation.clone(),
                 values: values.to_vec(),
+                comp_info: context.comp.clone(),
+                masks: context.masks.clone(),
                 defs,
                 input: input.layer(),
                 output: output.layer(),
@@ -3487,7 +3516,7 @@ impl Module {
         asked: Option<Rect>,
         depth: Depth,
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
     ) -> Result<PreRendered, Error> {
         if !self.smart() {
             return Ok(PreRendered {
@@ -3501,15 +3530,13 @@ impl Module {
         let key = PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            animation: animation.clone(),
+            context: context.clone(),
             input,
             request: r,
             depth,
             comp: comp.to_vec(),
         };
-        if let Some(last) = &instance.last_pre_render
-            && last.key == key
-        {
+        if let Some(last) = instance.pre_renders.iter().find(|p| p.key == key) {
             return Ok(last.rendered.clone());
         }
         let world = |pixels| World {
@@ -3528,7 +3555,7 @@ impl Module {
             &mut [],
             &mut [],
             comp,
-            animation,
+            context,
             &mut world(&mut b),
         )?;
         let call = &raw mut call;
@@ -3604,7 +3631,7 @@ impl Module {
         others: &mut [(u32, LayerTime, World<'_>)],
         renders: &mut [(LayerRender, World<'_>)],
         comp: &[CompLayer],
-        animation: &Animation,
+        context: &FrameContext,
         output: &mut World<'_>,
     ) -> Result<(), Error> {
         let world_rect = |w: &World<'_>| Rect {
@@ -3616,14 +3643,14 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            animation: animation.clone(),
+            context: context.clone(),
             input: world_rect(input),
             request: world_rect(output),
             depth: input.depth,
             comp: comp.to_vec(),
         });
         let mut call = self.frame_call(
-            instance, *when, values, input, others, renders, comp, animation, output,
+            instance, *when, values, input, others, renders, comp, context, output,
         )?;
         if let Some(frame) = call.frame.as_mut() {
             frame.rendering = true;
@@ -4020,8 +4047,8 @@ impl Module {
 
     /// `instance` is no longer used (its sequence setdown).
     pub fn forget(&self, instance: Instance) {
-        if let Some(last) = &instance.last_pre_render {
-            delete_pre_render(&last.output);
+        for kept in &instance.pre_renders {
+            delete_pre_render(&kept.output);
         }
         let mut call = Call::default();
         let mut in_data = self.in_data(&mut call);
@@ -4065,7 +4092,7 @@ impl Drop for Module {
     }
 }
 
-fn c_text(chars: &[c_char]) -> String {
+pub(crate) fn c_text(chars: &[c_char]) -> String {
     let bytes: Vec<u8> = chars
         .iter()
         .take_while(|c| **c != 0)
@@ -4228,24 +4255,31 @@ pub struct Instance {
     /// BAE's id for this use of the effect.
     pub(crate) id: u64,
     sequence: ae::PF_Handle,
-    /// Its last SMART_PRE_RENDER, answering the next one with the same
-    /// inputs: AE pre-renders a frame once, where BAE asks for its bounds,
-    /// the layers it needs and then renders it.
-    last_pre_render: Option<LastPreRender>,
+    /// Its last SMART_PRE_RENDERs, newest last, answering one asked with
+    /// the same inputs: AE pre-renders a frame once, where BAE asks for its
+    /// bounds, the layers it needs (over the whole layer) and then renders it.
+    pre_renders: Vec<LastPreRender>,
 }
 
+/// Pre-renders an instance keeps.
+const KEPT_PRE_RENDERS: usize = 4;
+
 impl Instance {
-    /// Keeps `last` (letting the plug-in delete the one it replaces).
+    /// Keeps `last` (letting the plug-in delete the oldest it replaces).
     fn keep_pre_render(&mut self, last: LastPreRender) {
-        if let Some(old) = self.last_pre_render.replace(last) {
-            delete_pre_render(&old.output);
+        if self.pre_renders.len() == KEPT_PRE_RENDERS {
+            delete_pre_render(&self.pre_renders.remove(0).output);
         }
+        self.pre_renders.push(last);
     }
 
-    /// The kept pre-render, if a render with `key` may use it as is.
+    /// The kept pre-render a render with `key` may use as is.
     fn take_pre_render(&mut self, key: &PreRenderKey) -> Option<LastPreRender> {
-        self.last_pre_render
-            .take_if(|last| last.checkouts.is_some() && last.key == *key)
+        let i = self
+            .pre_renders
+            .iter()
+            .rposition(|p| p.checkouts.is_some() && p.key == *key)?;
+        Some(self.pre_renders.remove(i))
     }
 }
 
@@ -4267,7 +4301,7 @@ struct LastPreRender {
 struct PreRenderKey {
     when: When,
     values: Vec<ParamValue>,
-    animation: Animation,
+    context: FrameContext,
     input: Rect,
     request: Rect,
     depth: Depth,

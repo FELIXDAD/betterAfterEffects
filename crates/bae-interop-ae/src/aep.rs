@@ -675,6 +675,7 @@ impl<'a> Reader<'a> {
 
     fn base(&self, it: &Item<'_>, ty: PrimType) -> PrimTree {
         let mut spec = PrimSpec::def(ty);
+        set(&mut spec, bae_model::AE_ID, Value::Int(i64::from(it.id)));
         set(&mut spec, "name", Value::String(it.name.clone()));
         set(&mut spec, "label", Value::Int(it.label));
         if let Some(p) = it.parent.and_then(|p| self.item(p))
@@ -972,6 +973,8 @@ impl<'a> Reader<'a> {
         set(s, "name", Value::String(info.name.clone()));
         set(s, "kind", Value::Enum(info.kind.into()));
         set(s, "label", Value::Int(i64::from(info.label)));
+        // AE's own id, so plug-ins' and scripts' references to it hold.
+        set(s, bae_model::AE_ID, Value::Int(i64::from(info.id)));
         let source = info.source.and_then(|id| self.item(id));
         if let Some(src) = source
             && let Ok(p) = bae_model::PrimPath::new(&src.path)
@@ -2829,12 +2832,26 @@ mod mesh_warp;
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16
 /// (x, y) in 0–255, the point count and the selected point. BAE's points:
-/// (channel, x, y) in 0–1, for the channels that are not straight.
+/// (channel, x, y) in 0–1, for the channels that are not straight. The
+/// header's last byte is 0 when the pencil drew the curves (AE 26.2): the
+/// tables are then the settings, BAE's maps (channel + 5, level, value).
 fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
     const POINTS: usize = 4 + 5 * 256;
     const RECORD: usize = 72;
     if data.len() < POINTS + 5 * RECORD {
         return None;
+    }
+    if data[3] == 0 {
+        let tables = data[4..POINTS].as_chunks::<256>().0.iter().enumerate();
+        return Some(
+            tables
+                .flat_map(|(ch, table)| {
+                    table.iter().enumerate().flat_map(move |(i, &v)| {
+                        [ch as f64 + 5.0, i as f64 / 255.0, f64::from(v) / 255.0]
+                    })
+                })
+                .collect(),
+        );
     }
     let mut out = Vec::new();
     for channel in 0..5 {
@@ -3473,6 +3490,20 @@ mod tests {
 
     /// Every Curves block in T11 (AE's own presets): each point lies on the
     /// curve AE computed and stored next to it.
+    #[test]
+    fn pencil_curves_read_as_maps() {
+        // AE 26.2's data after the pencil: header 00 01 00 00, the maps.
+        let mut data = vec![0, 1, 0, 0];
+        for ch in 0..5u8 {
+            data.extend((0..=255u8).map(|i| if ch == 1 { 255 - i } else { i }));
+        }
+        data.extend([0; 5 * 72]);
+        let flat = curve_points(&data).unwrap();
+        assert_eq!(flat.len(), 5 * 256 * 3);
+        // Red (channel 6) inverted.
+        assert_eq!(&flat[256 * 3..256 * 3 + 3], &[6.0, 0.0, 1.0]);
+    }
+
     #[test]
     fn curve_points_lie_on_aes_own_curve() {
         use std::io::Read as _;

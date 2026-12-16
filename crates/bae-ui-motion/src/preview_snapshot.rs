@@ -16,7 +16,8 @@ use bae_model::{Stage, Sublayer, SublayerId};
 /// meanwhile waits for it (seconds on a large project). Restoring through
 /// replicas takes only the operations added since the last restore from the
 /// live document (a short read) and exports the state from the replica,
-/// which nothing else touches.
+/// which nothing else touches. A new replica is filled the same way, a range
+/// of operations at a time ([`copy_up_to`]).
 #[derive(Default)]
 pub(crate) struct Replicas {
     /// Each replica and when a restore last used it.
@@ -54,7 +55,12 @@ impl Replicas {
         });
         if !synced {
             // First restore of this document (or the replica fell out of
-            // step): start from the asked state.
+            // step): copy it up to the asked version.
+            if let Some(replica) = copy_up_to(live, version) {
+                let bytes = replica.export(at()).map_err(|e| e.to_string())?;
+                self.docs.insert(key.clone(), (replica, Instant::now()));
+                return Ok(bytes);
+            }
             let bytes = live.export(at()).map_err(|e| e.to_string())?;
             let replica = LoroDoc::new();
             replica.import(&bytes).map_err(|e| e.to_string())?;
@@ -70,6 +76,49 @@ impl Replicas {
             }
         }
     }
+}
+
+/// A new document with `live`'s operations up to `version`, copied a range
+/// at a time: each range holds `live` for a millisecond or two, none is read
+/// while an edit is open on it (the vendored Loro's
+/// `export_updates_in_range_if_idle`), so the UI thread never waits for the
+/// copy. The state export a replica used to start from held the document for
+/// as long as it encoded every container: after opening a 1040-layer After
+/// Effects project the first edit waited 460-590 ms for it. `None` when it
+/// cannot be done that way (a shallow document, or edits kept open for
+/// seconds): then the caller exports the state.
+fn copy_up_to(live: &LoroDoc, version: &Frontiers) -> Option<LoroDoc> {
+    use bae_model::loro::IdSpan;
+    /// Operations per range.
+    const OPS: i32 = 8192;
+    /// Waits of 1 ms for an open edit, in a row, before giving up.
+    const PATIENCE: u32 = 5000;
+    if live.is_shallow() {
+        return None;
+    }
+    let vv = live.frontiers_to_vv(version)?;
+    let replica = LoroDoc::new();
+    for (peer, end) in vv.iter() {
+        let mut start = 0;
+        while start < *end {
+            let stop = start.saturating_add(OPS).min(*end);
+            let span = IdSpan::new(*peer, start, stop);
+            let mut busy = 0;
+            let bytes = loop {
+                if let Some(bytes) = live.inner().export_updates_in_range_if_idle(&[span]) {
+                    break bytes;
+                }
+                busy += 1;
+                if busy == PATIENCE {
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            replica.import(&bytes).ok()?;
+            start = stop;
+        }
+    }
+    (replica.state_frontiers() == *version).then_some(replica)
 }
 
 pub(crate) struct PreviewSnapshot {

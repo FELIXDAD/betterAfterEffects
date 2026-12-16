@@ -36,6 +36,11 @@ pub struct RendererConfig {
     /// Keep what layers and composites rendered in the GPU's layered cache
     /// ([`crate::layer_cache`]) and draw only what changed.
     pub layer_cache: bool,
+    /// Frames are rendered one after another, each once (export): the
+    /// layered cache only gets what this renderer drew the same in the frame
+    /// before (what stays the same over time). What changes every frame
+    /// would only hold textures the pool then has to make again.
+    pub batch: bool,
 }
 
 impl Default for RendererConfig {
@@ -46,6 +51,7 @@ impl Default for RendererConfig {
             frame_cache_bytes: 256 << 20,
             pool_idle_bytes: 128 << 20,
             layer_cache: true,
+            batch: false,
         }
     }
 }
@@ -370,6 +376,9 @@ pub struct Renderer {
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
+    /// Batch renderers ([`RendererConfig::batch`]): the content keys of what
+    /// the last frame drew.
+    drawn_before: Option<rustc_hash::FxHashSet<u64>>,
     footage: FootageCache,
     /// AE's colour bars for footage that is missing or cannot be read.
     placeholders: Placeholders,
@@ -517,6 +526,7 @@ impl Renderer {
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
             roots: Default::default(),
+            drawn_before: config.batch.then(Default::default),
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -659,6 +669,12 @@ impl Renderer {
     /// [`RendererConfig::layer_cache`]).
     pub fn layer_cache(&self) -> Option<&LayerCache> {
         self.layers.as_ref()
+    }
+
+    /// Uses `cache` as its layered cache (`None`: none), e.g. a
+    /// [`LayerCache::private`] one.
+    pub fn set_layer_cache(&mut self, cache: Option<LayerCache>) {
+        self.layers = cache;
     }
 
     /// Drops the layered cache (what its keys stand for changed).
@@ -920,6 +936,7 @@ impl Renderer {
                     keys,
                     // The frame cache keeps the frame itself.
                     keep_output: lookup.is_none(),
+                    only: self.drawn_before.as_ref(),
                 }),
             &mut self.shadow_maps,
             crate::exec::Timing {
@@ -934,6 +951,10 @@ impl Renderer {
             if let Some(times) = timer.collect(self.gpu.device(), period) {
                 self.gpu_times = times;
             }
+        }
+        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &keys) {
+            before.clear();
+            before.extend(keys.iter().flatten());
         }
         let encode = encode_start.elapsed();
         self.pool.end_frame();

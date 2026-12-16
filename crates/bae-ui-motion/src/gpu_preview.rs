@@ -117,6 +117,7 @@ impl RenderEngine {
                     frame_cache_bytes: cache,
                     pool_idle_bytes: 128 << 20,
                     layer_cache: true,
+                    batch: false,
                 },
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
@@ -301,6 +302,19 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     }
     fn document(&self) -> u64 {
         self.inner.document()
+    }
+    fn comp_facts(&self, comp: &bae_model::PrimPath) -> Option<bae_render::effect::CompFacts> {
+        self.inner.comp_facts(comp)
+    }
+    fn layer_properties(
+        &self,
+        layer: &bae_model::PrimPath,
+        time: Time,
+    ) -> Vec<bae_render::effect::LayerProperty> {
+        self.inner.layer_properties(layer, time)
+    }
+    fn ae_id(&self, layer: &bae_model::PrimPath) -> Option<u32> {
+        self.inner.ae_id(layer)
     }
     fn parameters_at(
         &mut self,

@@ -226,7 +226,42 @@
   - 预乘回调：FillMatte 套件的 premultiply、premultiply_color/16/float，以及 utils 的 premultiply_color/16，全平台按 SDK 实现（带底色预乘：c·a + 底色·(1−a)，以及反过来）。5090 PR #989 为 Deep Glow 2 写的特判不再需要。
   - 渲染器建图时（求边界、ROI）效果也知道是 16 位工程（`EffectFrame.sixteen_bpc`）；以前只有渲染时知道，16 位工程里求边界按 8 位问插件，预渲染因此每帧多一次。
   - 单独渲染的效果（没有图层）in_data 宽高用输入的尺寸。
-- [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] SDK 套件第 2 批（2026-12-15）：
+  - AEGP Comp 套件全表（各版本按 SDK 结构体里的函数名排槽位）。
+    - 取值函数都从 BAE 发来的合成信息回答：渲染时是效果所在的合成，空闲时是当前合成。信息由渲染器的 `CompFrames::comp_facts`（`bae_render::eval::comp_facts`）给出，计入节点缓存键。涵盖 GetCompFromItem/GetItemFromComp、降采样、背景色、标志、帧率、快门角度/相位和帧范围、运动模糊采样数和自适应上限、工作区、显示起始时间、帧时长、最近使用的合成、丢帧显示。
+    - 设置函数（降采样、背景色、帧率、运动模糊采样、工作区、显示起始、时长、像素宽高比、尺寸、丢帧）在空闲钩子里经 BAE 脚本作用于当前合成；渲染中按 AE 的做法拒绝。
+    - 新建图层、合成，以及选择集合相关的函数（CreateSolid/Camera/Light/Null/Text/BoxText/Vector、CreateComp、DuplicateComp、GetNewCollectionFromCompSelection、SetSelection、ReorderCompSelection、GetNewCompMarkerStream）仍是报告型桩：需要空闲时的图层和项目句柄，下一步做。显示图层名/混合模式列的两个设置函数，BAE 没有对应的脚本属性，也是桩。
+  - PF Path Query 和 Path Data 套件全平台：效果所在图层的蒙版（渲染器按 `path_dependencies` 给出，求边界、ROI、渲染时都一样），顶点切线为相对值；线段长度按采样表求，弧长取点和一阶导数。只能取当前时刻的路径。
+  - PF Batch Sampling 套件全平台：begin/end_sampling 可用；AE 自己的批量采样函数签名不公开，get_batch_func/16 明确报不支持，插件改走 Sampling 套件。#980 只在 Windows 上给的三个空表删掉了。
+  - 生成的 `suite_table.rs` 修正：bindgen 在冒号后换行、或文档里带方括号的字段以前被漏掉，后面的槽位名全部错位（例如 Comp 套件第 28 个槽位是 GetCompDisplayStartTime，以前报成 SetCompDisplayStartTime）。现在和 SDK 结构体的字段数一致。
+  - 每个实例保留最近 4 次预渲染，求边界和渲染之间插进来的依赖查询不再把结果挤掉。带蒙版的图层每帧 2 次 PRE_RENDER：多的一次是按整个图层问依赖，因为 BAE 把带蒙版图层的输入裁到了蒙版范围。
+- [x] SDK 套件第 3 批（2026-12-15，领导排第一：Saber、Element 这类插件靠它）：
+  - AEGP Stream 套件全表（各版本按函数名排槽位）。流分三类：效果参数、图层属性、图层的蒙版。
+    - 图层属性由渲染器读出（`CompFrames::layer_properties`：变换、摄像机、灯光、材质，按图层类型），随合成图层一起发给 runner，计入缓存键。取的是表达式之前的值。
+    - 名称（英文）、单位、范围和空间标志、是否随时间变化、可用插值、表达式文字都按 SDK 回答。
+    - 参数在其他时刻的值：没有动画、正好在关键帧上、或在定格关键帧之后时直接给出；其他情况（关键帧之间插值、有表达式）明确报不支持。
+    - 渲染中改值或改表达式按 AE 的做法拒绝。
+  - AEGP Layer Mask 套件和 Mask Outline 套件全表：效果所在图层的蒙版，包括反转、模式、ID、羽化衰减、不透明度、羽化、扩展和可变羽化点。蒙版路径由流的值持有一份副本，顶点和羽化点可以照 AE 的方式修改。蒙版颜色、锁定和 RotoBezier 还没发送，明确报不支持；读取别的图层的蒙版也还不支持。
+- [x] 图层 ID 改成 AE 的小整数（2026-12-16，领导要求）：
+  - 每个图层有持久属性 `ae_id`。`bae-model` 在提交事务时，给这一步新建或恢复、还没有 ID 或与别的图层重复（复制、粘贴）的图层分配下一个号；号在整个工程里递增，和 AE 一样，删掉的图层撤销后号不变。只给在当前编辑目标里新建的图层分配，从别的子层或引用组合进来的图层不分配。
+  - 读取 .aep 时保留 AE 原来的图层 ID，插件数据和脚本里对图层的引用都还成立。
+  - 脚本的 `Layer.id`（以及 `layerByID`）和 AEGP 的 `GetLayerID`、图层参数的值都读这个属性，三者一致。还没有 ID 的旧工程图层仍用原来的哈希值。
+  - 实测：测试插件通过 AEGP 读到的图层 ID 从 4095646577 变成 1。
+  - 协作（领导要求）：两人同时在共享工程里新建图层，会各自分到同一个号。合并后读取时按确定的规则解决（`Stage::ae_ids`）：节点较早的（先比节点计数，再比 peer）保留这个号，其余按同样顺序取当前最大号之后的号。每台机器从同一状态得出同样结果，不产生新的编辑；之后新建的图层排在这些号后面。BAE 内部一律用路径引用图层（父子关系、图层参数、表达式），`ae_id` 只对外：脚本、AEGP 和 .aep。测试：两个 stage 互换更新后，两边的 ID 一致且不同。
+- [x] 空闲时的图层和合成句柄（2026-12-16，领导排的第 2 项）：
+  - AEGP Layer 套件改为全表（各版本按函数名排槽位）。渲染时照旧从 BAE 发来的图层信息回答；插件在空闲钩子里拿到的图层句柄是"空闲图层"：时间、类型、标志、序号、标签由 BAE 脚本读出（合成的当前时间当作这一帧的时间），所以渲染时能用的取值函数空闲时同样能用。
+  - 空闲时新增：图层名和源名称（UTF-16 句柄，第 6 版之前的定长缓冲区）、改名、改开关（显示、独奏、消隐、锁定、运动模糊、调整图层、3D）、入点和时长、起始时间、时间伸缩、排序、父级、删除、复制、标签、轨道遮罩（查询、设置、移除）、是否真的显示（考虑其他图层的独奏）、当前选中的唯一图层、源素材 ID、把合成加为图层（并检查不能套进自己）。
+  - Comp 套件的新建函数全部可用：纯色、摄像机、灯光、空对象、文字（点文字和段落文字，可选是否选中）、形状图层、新合成、复制合成。第 7 版起名字是 UTF-16，之前按系统代码页。渲染中按 AE 的做法拒绝。
+  - 选择集合：Collection 套件第 2 版全表；GetNewCollectionFromCompSelection、SetSelection、ReorderCompSelection 可用（BAE 的选择只有图层）。
+  - 空闲时任何合成句柄都能取值：当前合成在工程没变时用 BAE 给的信息，其他合成或工程改过以后经脚本读出，按工程时间戳缓存。
+  - 项目条目（合成、文件夹、素材）也有 AE 的小整数 ID，和图层共用一个计数（`ae_id`，规则同图层，包括协作时的重号处理）；.aep 导入保留 AE 原来的条目 ID。脚本的 `item.id`、`itemByID`、`Layer.id` 和插件看到的 ID 由同一个函数给出（`Stage::persistent_id`）：没有 `ae_id` 的旧图层和条目用节点哈希，限制在 AE 的 31 位以内。以前脚本的条目 ID 是 53 位哈希，插件拿到的合成 ID 是另一套路径哈希，两边对不上，插件在空闲时找不到合成。
+  - 图层和条目在创建的那一刻就有 ID（和 AE 一样），同一个脚本里接着读到的就是它最终的 ID；以前要等这一步结束才编号，脚本当中读到的是哈希，结束后变了。ID 缓存也不再只按工程版本：一步当中有改动就重新算。复制出来的图层仍在这一步结束时改成新号。
+  - 文字图层的两个新建函数按版本有三种签名（第 9 版加"是否选中"，第 12 版加方向），分别对应；选择集合从第 4 版起才是 Collection2，之前的版本不登记；第 1 版的新建纯色没有时长参数，不登记。
+  - Mac 实测（测试插件 Idle Layers，用 after-effects crate 的 CompSuite11 / LayerSuite7，在空闲钩子里只调 AEGP，不跑脚本）：新建空对象得到 ID 5，读回名称、源名称"Null 1"、序号 0、标志（空对象、显示、效果）、所属合成都对；改名生效；新建选中的文字图层得到 ID 7 并排在最上面，合成里也是选中状态。
+  - 修正：第 2 批里有几个 Comp 套件设置函数（降采样、运动模糊采样和上限、工作区、显示起始、丢帧）写的脚本属性 BAE 脚本里没有，以前报成功但什么都没改。现在 BAE 脚本的 CompItem 补上了 AE 的这些属性（`resolutionFactor`、`shutterAngle`/`shutterPhase`、`motionBlurSamplesPerFrame`、`motionBlurAdaptiveSampleLimit`、`motionBlur`、`frameBlending`、`draft3d`、`hideShyLayers`、`preserveNestedResolution`、`dropFrame`，以及可写的 `workAreaStart`/`workAreaDuration`/`displayStartTime`），脚本也能用。设置函数也不再只能改当前合成。
+  - 空闲时的合成句柄是项目条目句柄，以前 GetNewWorkingSpaceColorProfile 会把它当成渲染时的句柄去读；现在明确报"空闲时还不提供"。
+  - 还没做：空闲图层的流（取值、改值）、GetNewCompMarkerStream（要 Marker 套件）、图层的质量、采样质量和混合模式（BAE 脚本还没有对应属性）、空闲时的图层变换矩阵、文件夹和素材条目句柄。
+- [ ] 下一批：空闲图层的流；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

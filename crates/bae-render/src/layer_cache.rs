@@ -181,6 +181,9 @@ struct Inner {
     /// Bytes counted in the shared budget.
     #[cfg_attr(not(feature = "media"), allow(dead_code))]
     counted: u64,
+    /// A cache of its own ([`LayerCache::private`]): its byte limit, outside
+    /// the shared budget.
+    own: Option<u64>,
 }
 
 /// The layered cache of one GPU (see the module docs). Clones share it.
@@ -213,6 +216,20 @@ impl LayerCache {
         Self(cache)
     }
 
+    /// A cache of its own holding up to `bytes`, outside the budget the
+    /// GPU's caches share: what one renderer keeps whatever the others do
+    /// (tests that count its hits).
+    pub fn private(bytes: u64) -> Self {
+        let mut inner = Inner::default();
+        inner.own = Some(bytes);
+        Self(Arc::new(Mutex::new(inner)))
+    }
+
+    /// The bytes it may hold now.
+    pub(crate) fn capacity(&self) -> u64 {
+        self.0.lock().own.unwrap_or_else(capacity)
+    }
+
     /// The image stored under `key`.
     pub fn get(&self, key: u64) -> Option<GpuImage> {
         let mut inner = self.0.lock();
@@ -241,7 +258,7 @@ impl LayerCache {
     /// used to make room. An image that does not fit is not kept.
     pub fn insert(&self, images: impl IntoIterator<Item = (u64, GpuImage)>) {
         let mut inner = self.0.lock();
-        let capacity = capacity();
+        let capacity = inner.own.unwrap_or_else(capacity);
         for (key, image) in images {
             let bytes = image.byte_size();
             inner.clock += 1;
@@ -275,7 +292,7 @@ impl LayerCache {
     /// its share.
     pub(crate) fn make_room(&self, bytes: u64) {
         let mut inner = self.0.lock();
-        let capacity = capacity();
+        let capacity = inner.own.unwrap_or_else(capacity);
         while inner.stats.bytes + bytes > capacity && inner.evict_one() {}
         inner.stats.entries = inner.entries.len();
     }
@@ -284,7 +301,7 @@ impl LayerCache {
     /// memory pressure changed it).
     pub fn fit(&self) {
         let mut inner = self.0.lock();
-        let capacity = capacity();
+        let capacity = inner.own.unwrap_or_else(capacity);
         while inner.stats.bytes > capacity && inner.evict_one() {}
         inner.stats.entries = inner.entries.len();
     }
@@ -335,7 +352,7 @@ impl Inner {
     #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
     fn reserve(&mut self, bytes: u64) -> bool {
         #[cfg(feature = "media")]
-        {
+        if self.own.is_none() {
             let shared = bae_media::memory::rendered();
             while !shared.try_add(bytes) {
                 if !self.evict_one() {
@@ -353,7 +370,7 @@ impl Inner {
     #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
     fn account(&mut self) {
         #[cfg(feature = "media")]
-        if self.counted > self.stats.bytes {
+        if self.own.is_none() && self.counted > self.stats.bytes {
             bae_media::memory::rendered().remove(self.counted - self.stats.bytes);
             self.counted = self.stats.bytes;
         }
@@ -373,9 +390,16 @@ pub(crate) struct LayerLookup<'a> {
     pub keys: &'a [Option<u64>],
     /// Keep the frame itself too (not when a frame cache keeps it).
     pub keep_output: bool,
+    /// Keep only these keys (a batch renderer: what the frame before drew).
+    pub only: Option<&'a rustc_hash::FxHashSet<u64>>,
 }
 
 impl LayerLookup<'_> {
+    /// Whether the frame's image under `key` goes into the cache.
+    pub(crate) fn keeps(&self, key: u64) -> bool {
+        self.only.is_none_or(|only| only.contains(&key))
+    }
+
     /// Finds the nodes the frame needs in the cache, from the output down: a
     /// node found there is not drawn, nor is anything only it reads
     /// (`needed` is cleared for those). Returns the images found, by node.

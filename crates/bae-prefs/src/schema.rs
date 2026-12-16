@@ -455,6 +455,7 @@ mod unsupported_tests {
             });
         }
         assert!(greyed.contains(&"project.dynamic_link_highest_number"));
-        assert!(greyed.contains(&"export.preview_output_during_render_queue"));
+        // The render queue shows its frames in the viewer when this is on.
+        assert!(!greyed.contains(&"export.preview_output_during_render_queue"));
     }
 }

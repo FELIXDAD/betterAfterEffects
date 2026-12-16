@@ -20,8 +20,8 @@ use bae_model::loro::{
     LoroValue, TreeID, ValueOrContainer, VersionVector,
 };
 use bae_model::{
-    AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Reference,
-    Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
+    AE_ID, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType,
+    Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1146,7 +1146,7 @@ fn diff_layers(
         };
         let (attrs, fields) = match before {
             Some((_, spec)) => spec_diff(spec, n.spec),
-            None => (n.spec.attrs.keys().cloned().collect(), Vec::new()),
+            None => (listed(n.spec.attrs.keys()), Vec::new()),
         };
         if change == PrimChange::Modified && attrs.is_empty() && fields.is_empty() {
             continue;
@@ -1171,7 +1171,7 @@ fn diff_layers(
             sublayer: id.clone(),
             path: was.path.clone(),
             change: PrimChange::Removed,
-            attrs: was.spec.attrs.keys().cloned().collect(),
+            attrs: listed(was.spec.attrs.keys()),
             fields: Vec::new(),
             authors,
             last_changed,
@@ -1183,13 +1183,19 @@ fn diff_layers(
     out
 }
 
+/// Attribute names a diff reports: the layer's AE id is bookkeeping the model
+/// writes on its own, not an edit anyone made.
+fn listed<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+    names.filter(|n| *n != AE_ID).cloned().collect()
+}
+
 fn spec_diff(a: &PrimSpec, b: &PrimSpec) -> (Vec<String>, Vec<&'static str>) {
     let names: BTreeSet<&String> = a.attrs.keys().chain(b.attrs.keys()).collect();
-    let attrs = names
-        .into_iter()
-        .filter(|n| a.attrs.get(*n) != b.attrs.get(*n))
-        .cloned()
-        .collect();
+    let attrs = listed(
+        names
+            .into_iter()
+            .filter(|n| a.attrs.get(*n) != b.attrs.get(*n)),
+    );
     let mut fields = Vec::new();
     if a.prim_type != b.prim_type {
         fields.push("type");
@@ -1330,18 +1336,20 @@ pub(crate) struct RevertPlan(Vec<(SublayerId, Step)>);
 impl RevertPlan {
     /// Apply every edit; returns the ops applied, in order.
     pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<Vec<Edit>, ModelError> {
-        let mut applied = Vec::new();
-        for (layer, step) in self.0 {
-            let live = tx
-                .stage()
-                .sublayer(&layer)
-                .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
-            if let Some(op) = step.op(&layer, live)? {
-                applied.push(Edit::new(layer.clone(), op.clone()));
-                tx.apply_to(&layer, op)?;
+        tx.restoring(|tx| {
+            let mut applied = Vec::new();
+            for (layer, step) in self.0 {
+                let live = tx
+                    .stage()
+                    .sublayer(&layer)
+                    .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
+                if let Some(op) = step.op(&layer, live)? {
+                    applied.push(Edit::new(layer.clone(), op.clone()));
+                    tx.apply_to(&layer, op)?;
+                }
             }
-        }
-        Ok(applied)
+            Ok(applied)
+        })
     }
 }
 
