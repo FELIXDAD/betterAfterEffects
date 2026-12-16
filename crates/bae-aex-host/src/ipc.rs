@@ -202,6 +202,40 @@ impl OtherFrame {
     }
 }
 
+/// What the effect's parameters do over time, for AE's Param Utils suite:
+/// the document state they come from and the animated ones' keyframes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Animation {
+    /// The document state (equal states: equal inputs at every time; 0 when
+    /// not known).
+    pub document: u64,
+    /// Animated parameters, by index in the effect's parameters (the input
+    /// layer left out).
+    pub params: Vec<ParamKeys>,
+}
+
+/// An animated parameter's keyframes, and whether an expression drives it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParamKeys {
+    /// Index in the effect's parameters (the input layer left out).
+    pub param: u32,
+    /// Its keyframes in time order.
+    pub keys: Vec<ParamKey>,
+    /// An expression drives it.
+    pub expression: bool,
+}
+
+/// One keyframe.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParamKey {
+    /// Layer time, seconds.
+    pub time: f64,
+    /// The value there.
+    pub value: ParamValue,
+    /// Its value holds until the next keyframe.
+    pub hold: bool,
+}
+
 /// A layer of the effect's comp as AEGP's layer queries see it: the comp's
 /// layers are sent top first, the effect's own among them. Unlike
 /// [`LayerInfo`], its bounds are not known.
@@ -403,6 +437,9 @@ pub enum Request {
         /// The layers of the effect's comp.
         #[serde(default)]
         comp: Vec<CompLayer>,
+        /// The parameters over time.
+        #[serde(default)]
+        animation: Animation,
     },
     /// What SMART_PRE_RENDER says for the whole input `frame` at this time
     /// (`frame.output` is ignored).
@@ -418,6 +455,9 @@ pub enum Request {
         /// The layers of the effect's comp.
         #[serde(default)]
         comp: Vec<CompLayer>,
+        /// The parameters over time.
+        #[serde(default)]
+        animation: Animation,
     },
     /// Idle time: the plug-in's idle hooks run, with what AE would say is
     /// the active item and the project's timestamp.
@@ -639,6 +679,7 @@ impl Runner {
         values: &[ParamValue],
         frame: Frame,
         comp: &[CompLayer],
+        animation: &Animation,
     ) -> Result<PreRendered, RunnerError> {
         let request = Request::Bounds {
             instance,
@@ -646,6 +687,7 @@ impl Runner {
             values: values.to_vec(),
             frame,
             comp: comp.to_vec(),
+            animation: animation.clone(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
@@ -693,6 +735,7 @@ impl Runner {
         frame: Frame,
         others: &[OtherFrame],
         comp: &[CompLayer],
+        animation: &Animation,
     ) -> Result<(), RunnerError> {
         let shm = self
             .shm
@@ -706,6 +749,7 @@ impl Runner {
             others: others.to_vec(),
             shm: (!self.mapped).then(|| shm.spec()),
             comp: comp.to_vec(),
+            animation: animation.clone(),
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Rendered => {
@@ -729,6 +773,7 @@ impl Runner {
         input: &[u8],
         others: &[(OtherFrame, &[u8])],
         comp: &[CompLayer],
+        animation: &Animation,
     ) -> Result<&[u8], RunnerError> {
         let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
         let layout = FrameLayout::new(&frame, &meta);
@@ -738,7 +783,7 @@ impl Runner {
         for ((_, pixels), r) in others.iter().zip(&layout.others) {
             map[r.clone()].copy_from_slice(pixels);
         }
-        self.render_in_place(instance, at, values, frame, &meta, comp)?;
+        self.render_in_place(instance, at, values, frame, &meta, comp, animation)?;
         Ok(&self.shm.as_ref().unwrap().map[layout.output])
     }
 

@@ -556,6 +556,8 @@ pub struct EffectNode {
 
 pub(crate) struct EffectSamples {
     pub parameter_samples: Vec<crate::effect::ParameterSample>,
+    pub parameter_keys: Arc<[crate::effect::ParameterKeys]>,
+    pub document: u64,
     pub tracks: Vec<(u32, Arc<crate::effect::ScalarTrack>)>,
     pub paths: Vec<RenderMask>,
     pub history: Vec<(Time, RenderEffect)>,
@@ -601,6 +603,8 @@ pub struct EffectFrame {
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
     pub float: bool,
+    /// A 16-bpc integer render.
+    pub sixteen_bpc: bool,
     /// Shutter angle and phase (degrees).
     pub shutter: [f64; 2],
     /// The layer is motion blurred: its switch and the comp's are on.
@@ -678,6 +682,7 @@ impl EffectFrame {
             self.linear,
             self.purpose,
             self.float,
+            self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
         )
@@ -709,6 +714,7 @@ impl EffectFrame {
             linear: self.linear,
             purpose: self.purpose,
             float: self.float,
+            sixteen_bpc: self.sixteen_bpc,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
             motion_blur: self.motion_blur,
@@ -768,6 +774,22 @@ impl SourceResolver for NoSources {
 /// The comp evaluated at other times, for effects that read other frames
 /// ([`LayerDependency::time`]); `crate::eval::EvaluatorFrames` evaluates the stage.
 pub trait CompFrames {
+    /// The keyframes of an effect's animated controls `ids` (all when
+    /// empty), for [`Effect::parameter_keys`].
+    fn parameter_keys(
+        &self,
+        _effect: &PrimPath,
+        _ids: &[u32],
+    ) -> Vec<crate::effect::ParameterKeys> {
+        Vec::new()
+    }
+
+    /// The document state the comp is evaluated from (`Stage::revision`;
+    /// 0 when not known).
+    fn document(&self) -> u64 {
+        0
+    }
+
     /// Whether a sampled control may vary with time.
     fn animated_controls(&self, _effect: &PrimPath, _ids: &[u32]) -> bool {
         true
@@ -1023,6 +1045,7 @@ struct Builder<'a, 'f> {
     blend_gamma: Option<f32>,
     purpose: crate::request::RenderPurpose,
     clamp: bool,
+    sixteen_bpc: bool,
     nodes: Vec<Node>,
     dedup: FxHashMap<u64, NodeId>,
     warnings: Vec<String>,
@@ -1042,6 +1065,8 @@ struct Builder<'a, 'f> {
     /// Effect controls sampled at other times, by instance and times: the
     /// bounds pass and the effect node ask for the same samples.
     sampled: FxHashMap<(PrimPath, Vec<Time>), Vec<crate::effect::ParameterSample>>,
+    /// Keyframes of effects that read them, by effect prim.
+    keyed: FxHashMap<PrimPath, Arc<[crate::effect::ParameterKeys]>>,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -1079,6 +1104,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             clamp: request.depth.clamps(),
+            sixteen_bpc: request.depth == crate::BitDepth::Bpc16,
             nodes: Vec::new(),
             dedup: FxHashMap::default(),
             warnings: Vec::new(),
@@ -1087,6 +1113,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             frames,
             resolving: Vec::new(),
             sampled: FxHashMap::default(),
+            keyed: FxHashMap::default(),
             time_dependent: false,
             incomplete: false,
             owner: None,
@@ -2345,6 +2372,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
         };
@@ -2361,8 +2389,11 @@ impl Builder<'_, '_> {
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
             let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let (keys, document) = self.effect_keys(&**effect, instance);
             let params = EffectParams {
                 comp_layers: table.as_deref().unwrap_or(&[]),
+                parameter_keys: &keys,
+                document,
                 ..frame.params(instance)
             };
             // Transform's motion blur reaches wherever its shutter samples go.
@@ -2471,8 +2502,11 @@ impl Builder<'_, '_> {
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
             let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let (keys, document) = self.effect_keys(&**effect, instance);
             let params = EffectParams {
                 comp_layers: table.as_deref().unwrap_or(&[]),
+                parameter_keys: &keys,
+                document,
                 ..frame.params(instance)
             };
             if effect.full_surface() {
@@ -3128,6 +3162,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
         };
@@ -3135,8 +3170,11 @@ impl Builder<'_, '_> {
         let mut rois = vec![canvas; effects.len() + 1];
         for i in (0..effects.len()).rev() {
             let table = effects[i].0.uses_comp_layers().then(|| scene_layers(comp));
+            let (keys, document) = self.effect_keys(&*effects[i].0, &effects[i].1);
             let params = EffectParams {
                 comp_layers: table.as_deref().unwrap_or(&[]),
+                parameter_keys: &keys,
+                document,
                 ..frame.params(&effects[i].1)
             };
             if effects[i].0.full_surface() {
@@ -3285,8 +3323,14 @@ impl Builder<'_, '_> {
             Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
             _ => Vec::new(),
         };
+        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
+        for keys in parameter_keys.iter() {
+            keys.hash_into(&mut h);
+        }
         let params = EffectParams {
             ahead: &ahead,
+            parameter_keys: &parameter_keys,
+            document,
             ..frame.params(&instance)
         };
         let feedback = effect.feedback_source(&params, &layer.effects);
@@ -3461,17 +3505,21 @@ impl Builder<'_, '_> {
             || !history.is_empty()
             || !parameter_samples.is_empty()
             || !tracks.is_empty()
-            || !ahead.is_empty())
-        .then(|| {
-            Box::new(EffectSamples {
-                paths,
-                history,
-                history_worlds,
-                parameter_samples,
-                tracks,
-                ahead,
-            })
-        });
+            || !ahead.is_empty()
+            || !parameter_keys.is_empty()
+            || document != 0)
+            .then(|| {
+                Box::new(EffectSamples {
+                    paths,
+                    history,
+                    history_worlds,
+                    parameter_samples,
+                    parameter_keys,
+                    document,
+                    tracks,
+                    ahead,
+                })
+            });
         Ok(self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 feedback,
@@ -3654,6 +3702,7 @@ impl Builder<'_, '_> {
                 linear: self.linear,
                 purpose: self.purpose,
                 float: !self.clamp,
+                sixteen_bpc: self.sixteen_bpc,
                 shutter: comp.shutter,
                 motion_blur: !layer.motion_samples.is_empty(),
             };
@@ -3661,8 +3710,11 @@ impl Builder<'_, '_> {
             self.resolving.push(layer.path.clone());
             for (effect, instance) in effects {
                 let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+                let (keys, document) = self.effect_keys(&*effect, &instance);
                 let params = EffectParams {
                     comp_layers: table.as_deref().unwrap_or(&[]),
+                    parameter_keys: &keys,
+                    document,
                     ..frame.params(&instance)
                 };
                 rect = effect.output_bounds(&params, rect);
@@ -3858,6 +3910,27 @@ impl Builder<'_, '_> {
         let samples = frames.parameters_at(instance, effect.parameter_ids(), frame, &key.1);
         self.sampled.insert(key, samples.clone());
         samples
+    }
+
+    /// An effect's controls' keyframes and the document state, when it
+    /// reads them ([`Effect::parameter_keys`]).
+    fn effect_keys(
+        &mut self,
+        effect: &dyn Effect,
+        instance: &RenderEffect,
+    ) -> (Arc<[crate::effect::ParameterKeys]>, u64) {
+        let Some(frames) = self.frames.as_ref().filter(|_| effect.parameter_keys()) else {
+            return (Arc::from([]), 0);
+        };
+        let document = frames.document();
+        if let Some(keys) = self.keyed.get(&instance.path) {
+            return (keys.clone(), document);
+        }
+        let keys: Arc<[_]> = frames
+            .parameter_keys(&instance.path, effect.parameter_ids())
+            .into();
+        self.keyed.insert(instance.path.clone(), keys.clone());
+        (keys, document)
     }
 
     fn plan_effects(&mut self, layer: &RenderLayer) -> Vec<(Arc<dyn Effect>, RenderEffect)> {

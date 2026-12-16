@@ -423,13 +423,14 @@ function __layerInfo(c, l) {
   }
   return layers[l] || (layers[l] = __h.layerInfo(c, l));
 }
-function __call(fn, c, l, prim, attr, t, seed) {
-  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveBase = __rngBase, saveOffset = __offset, saveTl = __timeless;
+function __call(fn, c, l, prim, attr, t, seed, v) {
+  var saveNow = __now, saveC = __env_c, saveRng = __rng, saveGauss = __gauss, saveBase = __rngBase,
+    saveOffset = __offset, saveTl = __timeless;
   __now = t;
   __env_c = c;
   __resetRandom(seed);
   try {
-    var r = fn(c, l, prim, attr, t);
+    var r = fn(c, l, prim, attr, t, v);
     // A Source Text expression may end with a text style (AE 17.0+).
     if (r instanceof TextStyle) {
       var f = r.__f, edits = r.__edits;
@@ -449,7 +450,8 @@ function __call(fn, c, l, prim, attr, t, seed) {
     }
     return __val(r);
   } finally {
-    __now = saveNow; __env_c = saveC; __rng = saveRng; __rngBase = saveBase; __offset = saveOffset; __timeless = saveTl;
+    __now = saveNow; __env_c = saveC; __rng = saveRng; __gauss = saveGauss; __rngBase = saveBase;
+    __offset = saveOffset; __timeless = saveTl;
   }
 }
 
@@ -610,7 +612,7 @@ Property.prototype.propertyGroup = function (countUp) {
   if (!g) {
     throw new Error("countUp argument to propertyGroup() must be between 1 and " + this.__chain().groups.length + " inclusive");
   }
-  var c = this.__c, l = this.__l, layer = new Layer(c, l);
+  var c = this.__c, l = this.__l, layer = Layer(c, l);
   switch (g.kind) {
     case "layer": return layer;
     case "transform": var t = layer.transform; t.name = g.name; return t;
@@ -1048,8 +1050,10 @@ function __callableGroup(name, item) {
   Object.defineProperty(g, "name", { value: name });
   return g;
 }
+// A callable layer (`thisLayer("Effects")`), made without `new` (the object
+// `new` would make is not the layer) from an arrow (cheaper to create).
 function Layer(c, l) {
-  function layer(name) {
+  var layer = (name) => {
     var group = Object.prototype.hasOwnProperty.call(__layerGroups, name) ? __layerGroups[name] : undefined;
     switch (group) {
       case "transform": return __namedTransform(layer);
@@ -1059,12 +1063,11 @@ function Layer(c, l) {
       case undefined: throw __noMember(name, "Group");
       default: return layer[group];
     }
-  }
+  };
   delete layer.name; // Use the layer name getter on the prototype.
   Object.setPrototypeOf(layer, Layer.prototype);
   layer.__c = c;
   layer.__l = l;
-  layer.__i = null;
   return layer;
 }
 Layer.prototype = {
@@ -1081,7 +1084,7 @@ Layer.prototype = {
   get hasParent() { return this.__info.parent >= 0; },
   get parent() {
     if (this.__info.parent < 0) throw new Error("layer has no parent, can\u2019t use .parent");
-    return new Layer(this.__c, this.__info.parent);
+    return Layer(this.__c, this.__info.parent);
   },
   get enabled() { return this.__info.enabled; },
   get active() { return this.__info.enabled && __now >= Math.min(this.inPoint, this.outPoint) && __now < Math.max(this.inPoint, this.outPoint); },
@@ -1165,7 +1168,7 @@ Layer.prototype = {
       if (a == null) throw __noMember(param, "Group");
       if (effect.layerControl) {
         var index = __h.effectLayer(c, l, p, a, __now);
-        return index < 0 ? null : new Layer(c, index);
+        return index < 0 ? null : Layer(c, index);
       }
       return __prop(c, l, p, a);
     };
@@ -1333,7 +1336,7 @@ Comp.prototype = {
   get shutterPhase() { return this.__info.shutterPhase; },
   get activeCamera() {
     if (this.__info.activeCamera < 0) throw new Error("No active camera at time " + timeToTimecode(__now, 1 / __compInfo(__env_c).frameDuration));
-    return new Layer(this.__c, this.__info.activeCamera);
+    return Layer(this.__c, this.__info.activeCamera);
   },
   layer: function (nameOrIndex, relIndex) {
     if (arguments.length < 1 || arguments.length > 2) throw new Error("layer() requires 1 or 2 arguments");
@@ -1346,7 +1349,7 @@ Comp.prototype = {
       if (typeof nameOrIndex === "number") throw new Error("layer index " + Math.floor(nameOrIndex) + " out of range");
       throw __missing("layer", nameOrIndex, true);
     }
-    return new Layer(this.__c, l);
+    return Layer(this.__c, l);
   },
 };
 

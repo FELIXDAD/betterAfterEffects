@@ -12,7 +12,8 @@ use std::io;
 use std::path::Path;
 
 use bae_aex_host::ipc::{
-    Depth, EffectInfo, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect, Reply, Request,
+    Animation, Depth, EffectInfo, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect,
+    Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
@@ -224,7 +225,7 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.instance(when) {
+        let mut instance = match module.instance(0, &when) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -244,7 +245,16 @@ fn try_cli(path: &Path) -> u8 {
             let rendering = std::time::Instant::now();
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, &when, &values, input_rect, None, depth, &[])
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &values,
+                    input_rect,
+                    None,
+                    depth,
+                    &[],
+                    &Animation::default(),
+                )
                 .and_then(|pre| {
                     let bounds = pre.bounds;
                     // The layer at the other times it asks for (BAE renders
@@ -291,6 +301,7 @@ fn try_cli(path: &Path) -> u8 {
                             &mut others,
                             &mut [],
                             &[],
+                            &Animation::default(),
                             &mut World {
                                 width: bounds.width(),
                                 height: bounds.height(),
@@ -393,13 +404,14 @@ struct State {
 }
 
 impl State {
-    /// The loaded effect and instance `id` (set up on first use).
-    fn instance(&mut self, id: u64, when: When) -> Result<(&Module, &mut Instance), String> {
+    /// The loaded effect and instance `id` (set up on first use, on the
+    /// layer of `when`).
+    fn instance(&mut self, id: u64, when: &When) -> Result<(&Module, &mut Instance), String> {
         let module = self.module.as_ref().ok_or("no effect loaded")?;
         let instance = match self.instances.entry(id) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
-                e.insert(module.instance(when).map_err(|e| e.to_string())?)
+                e.insert(module.instance(id, when).map_err(|e| e.to_string())?)
             }
         };
         Ok((module, instance))
@@ -427,6 +439,7 @@ impl State {
                 others,
                 shm,
                 comp,
+                animation,
             } => {
                 if let Some(spec) = shm {
                     match spec.open() {
@@ -482,7 +495,7 @@ impl State {
                         linear: frame.linear,
                     };
                     match self
-                        .instance(instance, when)
+                        .instance(instance, &when)
                         .and_then(|(module, instance)| {
                             module
                                 .render(
@@ -493,6 +506,7 @@ impl State {
                                     &mut other_worlds,
                                     &mut renders,
                                     &comp,
+                                    &animation,
                                     &mut output,
                                 )
                                 .map_err(|e| e.to_string())
@@ -510,6 +524,7 @@ impl State {
                 values,
                 frame,
                 comp,
+                animation,
             } => {
                 let input = Rect {
                     left: frame.origin[0],
@@ -524,7 +539,7 @@ impl State {
                     linear: frame.linear,
                 };
                 match self
-                    .instance(instance, when)
+                    .instance(instance, &when)
                     .and_then(|(module, instance)| {
                         module
                             .bounds(
@@ -537,6 +552,7 @@ impl State {
                                     .then_some(frame.output),
                                 frame.depth,
                                 &comp,
+                                &animation,
                             )
                             .map_err(|e| e.to_string())
                     }) {

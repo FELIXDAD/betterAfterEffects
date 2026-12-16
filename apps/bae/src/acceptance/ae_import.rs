@@ -47,11 +47,16 @@ fn import_ae_project_from_the_file_menu() {
     assert_eq!(undo.as_deref(), Some("Import AE Project"));
     // The report opens once the background thread has it.
     wait_for_report(&mut h);
-    let texts = painted_texts(&h);
-    assert!(
-        texts.iter().any(|t| t.contains("ADBE CurvesCustom")),
-        "{texts:?}"
-    );
+    // The dialog can open a frame before its text is painted (Windows CI).
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let texts = painted_texts(&h);
+        if texts.iter().any(|t| t.contains("ADBE CurvesCustom")) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{texts:?}");
+        frame(&mut h);
+    }
     key(&mut h, Modifiers::NONE, Key::Enter);
     assert!(!dialog_open(&h));
     key(&mut h, Modifiers::COMMAND, Key::Z);

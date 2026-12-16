@@ -2163,6 +2163,14 @@ struct Ahead<'a> {
 }
 
 impl crate::graph::CompFrames for Ahead<'_> {
+    fn parameter_keys(&self, effect: &PrimPath, ids: &[u32]) -> Vec<crate::effect::ParameterKeys> {
+        self.inner.parameter_keys(effect, ids)
+    }
+
+    fn document(&self) -> u64 {
+        self.inner.document()
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
     }
