@@ -787,6 +787,40 @@ class AutoResumeTest(Base):
             mt.check_dev_red(st)
         self.assertTrue(os.path.exists(mt.pause_file()))
 
+    def test_each_full_check_counts_its_newest_finished_result(self):
+        # macOS finished on the newest commit, Windows only on an older one (its newer
+        # run timed out): together they prove dev green.
+        st = {}
+        red, older, newest = "a" * 40, "b" * 40, "c" * 40
+        self.check(st, red, self.latest("failure"))
+        mac, win = mt.CFG["checks"]["full"][0], mt.CFG["checks"]["full"][-1]
+        newest_runs = self.latest("success")
+        newest_runs[win]["conclusion"] = "cancelled"
+        older_runs = self.latest("success")
+        older_runs[mac]["conclusion"] = "cancelled"
+        runs = {newest: newest_runs, older: older_runs}
+
+        def git(*args):
+            return (older + "\n") if args[0] == "rev-list" else (newest + "\n")
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send"):
+            mt.check_dev_red(st)
+        self.assertFalse(os.path.exists(mt.pause_file()))
+        # a red newest result for one check keeps the pause
+        st = {}
+        self.check(st, "d" * 40, self.latest("failure"))
+        older_runs[win]["conclusion"] = "failure"
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send"):
+            mt.check_dev_red(st)
+        self.assertTrue(os.path.exists(mt.pause_file()))
+
     def test_manual_pause_is_not_lifted(self):
         mt.ARGS.reason = "等 #123"
         with mock.patch.object(mt, "board_issue_number", return_value=None):
