@@ -251,7 +251,10 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         supervise: f.supervise || matches!(p.kind, ParamKind::Button { .. }),
         cannot_animate: f.cannot_time_vary || ui.std_control_only,
         cannot_time_vary: f.cannot_time_vary,
-        collapsed: f.start_collapsed,
+        // AE starts a slider closed whatever the flag (it opens one only when
+        // the effect redefines it while running); an angle's dial and a group
+        // follow the flag (groups also need the module flag, see `effect_def`).
+        collapsed: f.start_collapsed || matches!(kind, ModelKind::Slider { .. }),
         custom_ui,
         relative_default: false,
     };
@@ -343,6 +346,11 @@ pub fn effect_def(
         let mut m = param_def(p);
         gaps.extend(m.gaps.into_iter().map(|g| (p.disk_id, g)));
         m.def.match_name = Some(param_match_name(desc.match_name.as_str(), p.disk_id.0));
+        // AE honours START_COLLAPSED only for effects that set
+        // `PARAM_GROUP_START_COLLAPSED_FLAG`; the others' groups start closed.
+        if matches!(m.def.kind, ModelKind::GroupStart) && !caps.param_group_start_collapsed {
+            m.def.flags.collapsed = true;
+        }
         defs.push(m.def);
     }
     let req = caps.requirements();

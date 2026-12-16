@@ -115,18 +115,17 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 }
 
 /// Whether `param`'s row has a twirl, and then whether it starts open:
-/// sliders and angles show their slider or dial when twirled, Lumetri's
-/// custom areas start open unless collapsed.
+/// sliders and angles show their slider or dial when twirled and start as
+/// their definition says (AE's `COLLAPSE_TWIRLY`; the built-in effects carry
+/// AE 26.2's states), Lumetri's custom areas start open unless collapsed and
+/// the other custom controls start open.
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param)
-        || is_levels_histogram(def, param)
-        || hue_saturation_open(def, param)
-    {
+    } else if is_curves(def, param) || is_levels_histogram(def, param) || is_hue_range(def, param) {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
-        Some(false)
+        Some(!param.flags.collapsed)
     } else {
         None
     }
@@ -199,10 +198,9 @@ fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize)
     })
 }
 
-/// Hue/Saturation's Channel Range bars and its Hue dial and Saturation and
-/// Lightness sliders start twirled open in AE.
-fn hue_saturation_open(def: &EffectDef, param: &EffectParamDef) -> bool {
-    def.match_name == "ADBE HUE SATURATION" && matches!(param.id, 3..=6)
+/// Hue/Saturation's Channel Range bars (a custom control AE starts open).
+fn is_hue_range(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "ADBE HUE SATURATION" && param.id == 3
 }
 
 /// The Histogram row of Levels and of Levels (Individual Controls), which
@@ -858,7 +856,7 @@ fn param_row(
     let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
-    let hue_range = def.match_name == "ADBE HUE SATURATION" && param.id == 3;
+    let hue_range = is_hue_range(def, param);
     let levels = is_levels_histogram(def, param);
     let curves = is_curves(def, param);
     let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || levels || curves;
