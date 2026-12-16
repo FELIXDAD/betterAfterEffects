@@ -179,6 +179,83 @@ fn shown_value(
         .or_else(|| def.param(id).and_then(|p| p.default.clone()))
 }
 
+/// `id`'s value the instance holds now (live while it is dragged), without
+/// the definition's default.
+fn instance_value(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    id: u32,
+    now: Time,
+) -> Option<Value> {
+    session
+        .lock()
+        .scrub
+        .as_ref()
+        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .cloned()
+        .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
+}
+
+/// Whether `effect`'s parameter `id` has keyframes.
+fn data_keyed(stage: &bae_model::Stage, effect: &PrimPath, id: u32) -> bool {
+    query::attr_spec(stage, effect, &param_attr(id)).is_some_and(|s| s.is_animated())
+}
+
+/// A shown parameter of a [`bae_effects::stored_channels`] effect whose data
+/// is keyframed BAE numbers (AE: the controls then show and edit the data):
+/// the data's parameter and value, the slot shown, the shown values (from
+/// the data, at `now`) and `id`'s place in them.
+pub(crate) type Stored = (u32, Option<Value>, usize, Vec<f64>, usize);
+
+pub(crate) fn stored_shown(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    id: u32,
+    now: Time,
+) -> Option<Stored> {
+    let (selector, data_id, shown_ids) = bae_effects::stored_channels(&def.match_name)?;
+    if !shown_ids.contains(&id) {
+        return None;
+    }
+    if !data_keyed(stage, effect, data_id) {
+        return None;
+    }
+    let data = instance_value(session, eval, stage, effect, data_id, now);
+    let slot = shown_value(session, eval, stage, effect, def, selector, now)
+        .and_then(|v| v.as_f64())
+        .map_or(0, |v| (v.max(1.0) as usize) - 1);
+    let values = bae_effects::stored_shown(&def.match_name, data.as_ref(), slot)?;
+    Some((
+        data_id,
+        data,
+        slot,
+        values,
+        (id - shown_ids.start()) as usize,
+    ))
+}
+
+/// `edit` of a shown parameter (`stored`, from [`stored_shown`]) as an edit
+/// of the effect's data (AE's controls edit the data: once it animates, at
+/// the current time).
+pub(crate) fn stored_edit(def: &EffectDef, stored: Stored, edit: &Edit) -> Option<(String, Edit)> {
+    let (data_id, data, slot, mut values, k) = stored;
+    let mut with = |v: &Value| {
+        values[k] = v.as_f64()?;
+        bae_effects::with_stored(&def.match_name, data.as_ref(), slot, &values)
+    };
+    let edit = match edit {
+        Edit::Live(v) => Edit::Live(with(v)?),
+        Edit::Commit(v) => Edit::Commit(with(v)?),
+        _ => return None,
+    };
+    Some((param_attr(data_id), edit))
+}
+
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
 /// range Channel Control shows (AE: Master Hue, Red Hue … Magenta Hue).
 fn hue_saturation_label(def: &EffectDef, param: &EffectParamDef, channel: usize) -> Option<String> {
@@ -829,11 +906,45 @@ fn param_row(
         .as_ref()
         .and_then(|s| s.value_for(effect, &attr))
         .cloned()
+        .or_else(|| {
+            stored_shown(session, eval, stage, effect, def, param.id, now)
+                .map(|(.., values, k)| Value::Float(values[k]))
+        })
         .or_else(|| common::current_value(eval.get(cx.stage), stage, effect, &attr, now))
         .or_else(|| {
             let layer = super::layer_of(effect)?;
             bae_motion::effect::instance_default(stage, &layer, param)
         });
+    // The stopwatch of a stored-channels effect's data: turning it on keys
+    // BAE's numbers holding what the controls show (so the keys interpolate
+    // and the picture stays); turning it off leaves the controls showing the
+    // data's current values (they give the shown slot again).
+    let stopwatch_sync: Vec<(u32, Value)> = bae_effects::stored_channels(&def.match_name)
+        .filter(|(_, data_id, _)| *data_id == param.id)
+        .map(|(selector, data_id, shown_ids)| {
+            let data = instance_value(session, eval, stage, effect, data_id, now);
+            let slot = shown_value(session, eval, stage, effect, def, selector, now)
+                .and_then(|v| v.as_f64())
+                .map_or(0, |v| (v.max(1.0) as usize) - 1);
+            if data_keyed(stage, effect, data_id) {
+                let values = bae_effects::stored_shown(&def.match_name, data.as_ref(), slot)
+                    .unwrap_or_default();
+                return shown_ids
+                    .zip(values.into_iter().map(Value::Float))
+                    .collect();
+            }
+            let shown: Vec<f64> = shown_ids
+                .map(|id| {
+                    shown_value(session, eval, stage, effect, def, id, now)
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0)
+                })
+                .collect();
+            bae_effects::with_stored(&def.match_name, data.as_ref(), slot, &shown)
+                .map(|numbers| vec![(data_id, numbers)])
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
     // A layer's source menu (Source, Masks, Effects & Masks): its id, the
     // chosen option and the options.
     let source_menu = matches!(param.kind, ParamKind::Layer)
@@ -882,10 +993,20 @@ fn param_row(
             let mut on = spec.is_animated();
             if widgets::stopwatch_for(ui, &mut on, &label).clicked() {
                 let t = query::to_key_time(stage, effect, now);
+                let sync: Vec<_> = stopwatch_sync
+                    .iter()
+                    .map(|(id, value)| json!({"path": effect, "attr": param_attr(*id), "time": t, "value": value}))
+                    .collect();
+                if !spec.is_animated() && !sync.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"edits": sync}));
+                }
                 cx.invoke_with(
                     "attr.set_animated",
                     json!({"path": effect, "attr": attr, "animated": !spec.is_animated(), "time": t}),
                 );
+                if spec.is_animated() && !sync.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"edits": sync}));
+                }
             }
         }
         // AE: a checkbox's name is beside the box, its name column is empty;
@@ -1089,6 +1210,7 @@ fn param_row(
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
     if hue_range && open_now {
+        let data = instance_value(session, eval, stage, effect, 3, now);
         let mut read = |id: u32| {
             session
                 .lock()
@@ -1102,12 +1224,8 @@ fn param_row(
                 .or_else(|| def.param(id).and_then(|p| p.default.clone()))
         };
         let channel = hue_channel.unwrap_or(0);
-        let mut ranges = match read(3) {
-            Some(Value::Bytes(b)) => {
-                bae_effects::HueSaturationRange::from_bytes(&b).unwrap_or_default()
-            }
-            _ => bae_effects::HueSaturationRange::default(),
-        };
+        let mut ranges =
+            bae_effects::HueSaturationRange::from_value(data.as_ref()).unwrap_or_default();
         // Colorize on: the output bar is the one colour it makes.
         let colorize = match read(7) {
             Some(Value::Bool(true)) => {
@@ -1115,9 +1233,12 @@ fn param_row(
             }
             _ => None,
         };
-        // The shown range's values are Hue, Saturation and Lightness.
-        ranges.values[channel] =
-            [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        // Hue, Saturation and Lightness give the shown range's values, unless
+        // the data is keyframed (it holds them then).
+        if !data_keyed(stage, effect, 3) {
+            ranges.values[channel] =
+                [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        }
         let id = ui.id().with(("fx-hue-range", effect.as_str()));
         if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges, colorize) {
             common::apply_edit(cx, session, effect, &attr, now, edit);
@@ -1125,6 +1246,7 @@ fn param_row(
         return;
     }
     if levels && open_now {
+        let stored = stored_shown(session, eval, stage, effect, def, 3, now).map(|s| s.3);
         let mut read = |id: u32| {
             session
                 .lock()
@@ -1140,7 +1262,10 @@ fn param_row(
         };
         let channel = (read(1).unwrap_or(1.0) as usize).clamp(1, 5) - 1;
         let ids = levels_ids(def, channel);
-        let values = ids.map(|id| read(id).unwrap_or(0.0));
+        let values = match &stored {
+            Some(v) => std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0)),
+            None => ids.map(|id| read(id).unwrap_or(0.0)),
+        };
         let frame = ui.ctx().cumulative_frame_nr();
         let histogram = {
             let mut s = session.lock();
@@ -1156,7 +1281,11 @@ fn param_row(
         if let Some((which, edit)) =
             super::levels_ui::area(ui, id, histogram.as_deref(), channel, values)
         {
-            common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit);
+            let stored = stored_shown(session, eval, stage, effect, def, ids[which], now);
+            match stored.and_then(|stored| stored_edit(def, stored, &edit)) {
+                Some((data, edit)) => common::apply_edit(cx, session, effect, &data, now, edit),
+                None => common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit),
+            }
         }
         return;
     }
@@ -1299,28 +1428,27 @@ fn param_row(
         && param.id == selector
         && let Edit::Commit(Value::Int(to)) = &edit
     {
+        let data = common::current_value(eval.get(stage), stage, effect, &param_attr(data_id), now);
         let mut get = |id: u32| {
             common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
                 .or_else(|| def.param(id).and_then(|p| p.default.clone()))
         };
         let from = get(selector).and_then(|v| v.as_f64()).unwrap_or(1.0);
-        let data = match get(data_id) {
-            Some(Value::Bytes(b)) => Some(b),
-            _ => None,
-        };
         let shown: Vec<f64> = shown_ids
             .clone()
             .map(|id| get(id).and_then(|v| v.as_f64()).unwrap_or(0.0))
             .collect();
-        if let Some((bytes, values)) = bae_effects::switch_stored_channel(
+        if let Some((data, values)) = bae_effects::switch_stored_channel(
             &def.match_name,
-            data.as_deref(),
+            data.as_ref(),
+            data_keyed(stage, effect, data_id),
             from.max(1.0) as usize,
             &shown,
             (*to).max(1) as usize,
         ) {
             let time = query::to_key_time(stage, effect, now);
-            let mut edits = vec![(selector, Value::Int(*to)), (data_id, Value::Bytes(bytes))];
+            let mut edits = vec![(selector, Value::Int(*to))];
+            edits.extend(data.map(|d| (data_id, d)));
             edits.extend(shown_ids.zip(values.into_iter().map(Value::Float)));
             let edits: Vec<_> = edits
                 .into_iter()
@@ -1329,6 +1457,12 @@ fn param_row(
             cx.invoke_with("attr.set_many", json!({"edits": edits}));
             return;
         }
+    }
+    if let Some((data, edit)) = stored_shown(session, eval, stage, effect, def, param.id, now)
+        .and_then(|stored| stored_edit(def, stored, &edit))
+    {
+        common::apply_edit(cx, session, effect, &data, now, edit);
+        return;
     }
     common::apply_edit(cx, session, effect, &attr, now, edit);
 }

@@ -2480,22 +2480,21 @@ struct Effects<'r> {
     layer: &'r LayerInfo,
 }
 
-/// Levels keeps every channel's settings in its Histogram data; the Input,
-/// Gamma and Output streams hold whatever was shown last. BAE's parameters
-/// 3–7 show the channel Channel selects.
+/// Levels keeps every channel's settings in its Histogram data (BAE: 25
+/// numbers, five per channel); the Input, Gamma and Output streams hold
+/// whatever was shown last. BAE's parameters 3–7 show the channel Channel
+/// selects.
 fn levels_shown(spec: &mut PrimSpec) {
     let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(blocks) = (match value("param:0002") {
-        Some(Value::Bytes(data)) => levels(data),
-        _ => None,
-    }) else {
+    let Some(Value::FloatList(numbers)) = value("param:0002") else {
         return;
     };
     let channel = value("param:0001")
         .and_then(Value::as_f64)
-        .map_or(0, |v| (v as usize).clamp(1, blocks.len()) - 1);
-    for (i, v) in blocks[channel].iter().enumerate() {
-        set(spec, &format!("param:{:04}", i + 3), Value::Float(*v));
+        .map_or(0, |v| (v as usize).clamp(1, 5) - 1);
+    let shown: Vec<f64> = numbers.iter().skip(5 * channel).take(5).copied().collect();
+    for (i, v) in shown.into_iter().enumerate() {
+        set(spec, &format!("param:{:04}", i + 3), Value::Float(v));
     }
 }
 
@@ -2506,17 +2505,14 @@ fn levels_shown(spec: &mut PrimSpec) {
 /// Channel Control selects, as AE's controls do.
 fn hue_saturation_shown(spec: &mut PrimSpec) {
     let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::Bytes(data)) = value("param:0003") else {
+    let Some(Value::FloatList(numbers)) = value("param:0003") else {
         return;
     };
     let slot = value("param:0002")
         .and_then(Value::as_f64)
         .map_or(0, |v| (v as usize).clamp(1, 7) - 1);
     let first = if slot == 0 { 0 } else { 3 + 7 * (slot - 1) + 4 };
-    let words: Vec<f64> = (first..first + 3)
-        .filter_map(|w| data.get(4 * w..4 * w + 4))
-        .map(|b| f64::from(i32::from_be_bytes([b[0], b[1], b[2], b[3]])))
-        .collect();
+    let words: Vec<f64> = numbers.iter().skip(first).take(3).copied().collect();
     for (i, v) in words.into_iter().enumerate() {
         set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
     }
@@ -2700,12 +2696,31 @@ impl Effects<'_> {
                 Some(points) => set(spec, "param:0001", Value::FloatList(points)),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
-            // Every channel's settings: kept for BAE's Levels, which reads them
-            // there too (the controls are set from them in `levels_shown`).
+            // Every channel's settings, as the 25 numbers BAE's Levels keeps
+            // (they animate like AE's); the controls are set from them in
+            // `levels_shown`.
             "ADBE Easy Levels2-0002" => match levels(data) {
-                Some(_) => set(spec, "param:0002", Value::Bytes(data.to_vec())),
+                Some(blocks) => set(
+                    spec,
+                    "param:0002",
+                    Value::FloatList(blocks.into_iter().flatten().collect()),
+                ),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
+            // Hue/Saturation's Channel Range: AE's 45 big-endian integers, as
+            // the numbers BAE keeps.
+            "ADBE HUE SATURATION-0003" if data.len() >= 180 => set(
+                spec,
+                "param:0003",
+                Value::FloatList(
+                    data[..180]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f64::from(i32::from_be_bytes(*b)))
+                        .collect(),
+                ),
+            ),
             // Levels (Individual Controls) keeps its settings as parameters;
             // the data is only the histogram.
             "ADBE Pro Levels2-0002" => {}

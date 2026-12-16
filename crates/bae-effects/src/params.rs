@@ -30,6 +30,16 @@ impl<'a> Params<'a> {
         Self { sampled, ..self }
     }
 
+    /// The instance's own value of `id`, without the definition's default
+    /// (to tell data an instance holds from none).
+    pub fn raw(&self, id: u32) -> Option<&'a Value> {
+        self.sampled
+            .iter()
+            .find(|(param, _)| *param == id)
+            .map(|(_, value)| value)
+            .or_else(|| self.p.value(id))
+    }
+
     pub fn value(&self, id: u32) -> Option<&'a Value> {
         self.sampled
             .iter()
