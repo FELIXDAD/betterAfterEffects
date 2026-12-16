@@ -1,16 +1,13 @@
 fn evolution() -> Evolution {
-    let period = max(2, i32(round(params.cycle_in_revolutions * 2.0)));
-    let turns = params.evolution / 360.0;
-    let phase = select(turns * 2.0, fract(turns / params.cycle_in_revolutions) * f32(period),
-                       params.cycle_evolution != 0u);
-    var plane = i32(floor(phase));
-    var next = plane + 1;
-    if params.cycle_evolution != 0u {
-        plane = ((plane % period) + period) % period;
-        next = (plane + 1) % period;
-    }
+    // AE: a new lattice value about every 130 degrees of evolution.
+    let planes = 360.0 / 130.0;
     let seed = u32(params.random_seed) * 747796405u;
-    return Evolution(seed + bitcast<u32>(plane), seed + bitcast<u32>(next), smoothstep(0.0, 1.0, fract(phase)));
+    let turns = params.evolution / 360.0;
+    if params.cycle_evolution != 0u {
+        let period = max(2, i32(round(params.cycle_in_revolutions * planes)));
+        return Evolution(seed, fract(turns / params.cycle_in_revolutions) * f32(period), period);
+    }
+    return Evolution(seed, turns * planes, 0);
 }
 
 fn fractal_noise(c:vec4f,px:BaePixel)->vec4f {
