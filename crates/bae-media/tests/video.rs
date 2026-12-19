@@ -281,9 +281,9 @@ fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
 /// presented before their CRA, 10-bit HEVC (also tagged PQ), HEVC with
 /// premultiplied alpha, ProRes 422 and 4444 with alpha,
 /// and a long GOP where forward seeks continue the decoder's run. Every
-/// picture is also checked against what the movie shows; a new reader
-/// cannot seek to the open GOPs' leading pictures (9, 17–19: it returns no
-/// frame), the direct path must return them.
+/// picture is also checked against what the movie shows, including the open
+/// GOPs' leading pictures (9, 17–19), which a single-frame reader cannot
+/// start at.
 #[test]
 fn direct_seeks_match_new_readers() {
     use bae_media::MediaSource as _;
@@ -428,12 +428,10 @@ fn direct_seeks_match_new_readers() {
     });
     let mut misses = reader_misses.into_inner().unwrap();
     misses.sort();
-    // A new reader misses only the open GOPs' leading pictures (presented
-    // before the CRAs at 10 and 20); the direct path returned them above.
-    assert!(
-        misses.iter().all(|m| m.contains("open-gop.mp4:")),
-        "{misses:?}"
-    );
+    // A single-frame reader cannot start at the open GOPs' leading pictures
+    // (presented before the CRAs at 10 and 20); the reader path reads them on
+    // from an earlier frame instead, so both paths deliver every frame.
+    assert!(misses.is_empty(), "{misses:?}");
 }
 
 /// A movie the direct path does not read (Photo-JPEG) seeks with a new

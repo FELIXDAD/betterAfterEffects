@@ -516,20 +516,9 @@ impl Drop for DirectDecoder {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{gray, gray_movie, level};
     use super::super::{AvSource, Direct};
-    use crate::{
-        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
-        MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
-    };
-
-    fn gray(index: i64) -> f32 {
-        (16 + 7 * index) as f32
-    }
-
-    fn level(frame: &CpuFrame) -> f32 {
-        let [r, g, b, _] = frame.pixel_f32(8, 8);
-        (r + g + b) / 3.0 * 255.0
-    }
+    use crate::{FrameRequest, MediaSource as _};
 
     /// A reference frame of a seek's run failing (here reported broken while
     /// the target still decodes) fails that seek over to a reader, which
@@ -538,23 +527,7 @@ mod tests {
     fn a_failed_reference_frame_turns_direct_seeks_off() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gray.mov");
-        let settings = EncodeSettings::new(&path, VideoCodec::H264, 64, 48, FrameRate::FPS_30);
-        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
-        for index in 0..30 {
-            let level = gray(index) as u8;
-            encoder
-                .push_frame_owned(CpuFrame {
-                    width: 64,
-                    height: 48,
-                    format: PixelFormat::Rgba8,
-                    data: [level, level, level, 255].repeat(64 * 48),
-                    alpha: AlphaMode::Opaque,
-                    color: ColorInfo::srgb(),
-                    pixel_aspect: PixelAspect::SQUARE,
-                })
-                .unwrap();
-        }
-        encoder.finish().unwrap();
+        gray_movie(&path);
 
         let mut source = AvSource::open(&path).unwrap();
         let frame = source.decode_cpu(&FrameRequest::new(29)).unwrap();
