@@ -1826,6 +1826,24 @@ impl Shell {
         }
     }
 
+    /// Named versions or branches of the open project that cannot be read
+    /// (an alert: they are not saved meanwhile), or a save that wrote the
+    /// project without them, or once they could be read again (the status
+    /// bar).
+    fn show_storage_notice(&mut self) {
+        match self.document.take_storage_notice() {
+            Some(crate::document::StorageNotice::Unreadable(text)) => {
+                self.workspace
+                    .alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
+            }
+            Some(
+                crate::document::StorageNotice::NotSaved(text)
+                | crate::document::StorageNotice::Recovered(text),
+            ) => self.set_notice(text),
+            None => {}
+        }
+    }
+
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
@@ -2460,6 +2478,7 @@ impl Shell {
         }
         self.show_plugin_notices();
         self.show_gpu_memory_notice();
+        self.show_storage_notice();
         let Some(view) = self.view.as_mut() else {
             return;
         };
