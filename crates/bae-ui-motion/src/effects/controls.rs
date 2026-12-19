@@ -2149,28 +2149,10 @@ fn effect_menu(
     match_name: &str,
     now: Time,
 ) {
-    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
-    let source = match def.and_then(|d| d.plugin.as_ref()) {
-        Some(p) => format!("{} {}", p.id, p.version),
-        None => tr("BAE built-in effect").to_owned(),
-    };
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
+    let source = effect_source(def);
     // A small floating panel window it does not fit in: a system menu.
-    let lines = || {
-        vec![
-            Item::tagged(tr("Reset"), true, "reset"),
-            Item::Submenu {
-                label: tr("About...").to_owned(),
-                enabled: true,
-                items: vec![
-                    Item::info(super::effect_name(match_name, def)),
-                    Item::info(match_name),
-                    Item::info(source.clone()),
-                ],
-            },
-            Item::tagged(tr("Duplicate"), true, "duplicate"),
-            Item::tagged(tr("Remove Effect"), true, "remove"),
-        ]
-    };
+    let lines = || effect_menu_lines(match_name, def);
     let at = crate::timeline::menus::menu_at(ui);
     let mut chosen = match instead_of_popup(ui, ui.id(), at, lines) {
         Outcome::Draw => None,
@@ -2211,10 +2193,68 @@ fn effect_menu(
     }
 }
 
+/// Where an effect comes from, as its About… says.
+fn effect_source(def: Option<&EffectDef>) -> String {
+    match def.and_then(|d| d.plugin.as_ref()) {
+        Some(p) => format!("{} {}", p.id, p.version),
+        None => tr("BAE built-in effect").to_owned(),
+    }
+}
+
+/// [`effect_menu`] as system menu lines.
+fn effect_menu_lines(match_name: &str, def: Option<&EffectDef>) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    vec![
+        Item::tagged(tr("Reset"), true, "reset"),
+        Item::Submenu {
+            label: tr("About...").to_owned(),
+            enabled: true,
+            items: vec![
+                Item::info(super::effect_name(match_name, def)),
+                Item::info(match_name),
+                Item::info(effect_source(def)),
+            ],
+        },
+        Item::tagged(tr("Duplicate"), true, "duplicate"),
+        Item::tagged(tr("Remove Effect"), true, "remove"),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    /// An effect name's right-click menu lists its system menu lines by hand:
+    /// they are the drawn ones (titles, order, greying).
+    #[test]
+    fn effect_menu_system_lines_are_the_drawn_ones() {
+        let stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let resources = bae_app::Resources::new();
+        let id = bae_ui::PanelId::new("effect_controls");
+        let mut requests = bae_ui::PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &stage,
+            &author,
+            &resources,
+            &mut requests,
+        );
+        let effect = PrimPath::new("/comp/layers/solid/effects/fx").unwrap();
+        for match_name in ["ADBE Fractal Noise", "ADBE Gaussian Blur 2"] {
+            let def = bae_effects::get(match_name).map(|e| e.def().clone());
+            let ctx = bae_ui::testing::ctx_with_fonts();
+            let drawn = bae_ui::testing::drawn_menu_lines(&ctx, |ui| {
+                effect_menu(ui, &mut cx, &effect, def.as_ref(), match_name, Time::ZERO);
+            });
+            let lines =
+                bae_ui::native_menu::top_lines(&effect_menu_lines(match_name, def.as_ref()));
+            assert_eq!(lines.len(), 4);
+            assert_eq!(lines, drawn, "{match_name}");
+        }
+    }
 
     /// AE 26.2's Roto Brush shows Quality only for Version 2.0 (4.0 by
     /// default) and never its Strokes.

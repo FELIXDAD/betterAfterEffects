@@ -89,6 +89,42 @@ impl Item {
     }
 }
 
+/// One line of a menu as the user sees it: its title, whether it can be
+/// chosen and its check mark (`None`: none). For comparing a system menu's
+/// lines ([`top_lines`]) with the drawn ones (`testing::drawn_menu_lines`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuLine {
+    pub label: String,
+    pub enabled: bool,
+    pub checked: Option<bool>,
+}
+
+/// The lines of `items` at their own level (separators left out, a submenu
+/// as its title).
+pub fn top_lines(items: &[Item]) -> Vec<MenuLine> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Action {
+                label,
+                enabled,
+                checked,
+                ..
+            } => Some(MenuLine {
+                label: label.clone(),
+                enabled: *enabled,
+                checked: *checked,
+            }),
+            Item::Submenu { label, enabled, .. } => Some(MenuLine {
+                label: label.clone(),
+                enabled: *enabled,
+                checked: None,
+            }),
+            Item::Separator => None,
+        })
+        .collect()
+}
+
 /// A list dropdown's lines: `items` (`None`: a separator), the `selected` one
 /// checked; each line's tag is its index.
 pub fn list<S: AsRef<str>>(items: &[Option<S>], selected: Option<usize>) -> Vec<Item> {
