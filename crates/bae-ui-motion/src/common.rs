@@ -1392,14 +1392,15 @@ pub(crate) fn empty_hint(ui: &mut Ui, title: &str, body: &str) {
 // the closure and costs several KiB per closure type (about 14 KiB for a submenu), so
 // the timeline and Graph Editor menus share one instantiation each.
 
-/// `resp.context_menu(add)`.
+/// `resp.context_menu(add)`; scrolling in a floating panel window too small
+/// for it (`bae_ui::native_menu::scroll_within_window`).
 pub(crate) fn context_menu(resp: &egui::Response, add: &mut dyn FnMut(&mut Ui)) {
-    resp.context_menu(|ui| add(ui));
+    resp.context_menu(|ui| bae_ui::native_menu::scroll_within_window(ui, |ui| add(ui)));
 }
 
-/// `egui::Popup::menu(resp).show(add)`.
+/// `egui::Popup::menu(resp).show(add)`; scrolling as [`context_menu`].
 pub(crate) fn popup_menu(resp: &egui::Response, add: &mut dyn FnMut(&mut Ui)) {
-    egui::Popup::menu(resp).show(|ui| add(ui));
+    egui::Popup::menu(resp).show(|ui| bae_ui::native_menu::scroll_within_window(ui, |ui| add(ui)));
 }
 
 /// `widgets::menu_button(ui, title, add)` (a submenu inside a menu).

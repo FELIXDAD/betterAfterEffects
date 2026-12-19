@@ -704,6 +704,7 @@ impl RunState<'_, '_, '_> {
                 author: None,
                 sublayers: Vec::new(),
                 changes: self.seen.changes[self.evaluated..].to_vec(),
+                notes: Vec::new(),
             });
         }
         self.evaluated = self.seen.changes.len();

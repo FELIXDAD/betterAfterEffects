@@ -841,11 +841,11 @@ pub(crate) fn family_menu(
         } else {
             recent.len() + 2
         };
-        egui::ScrollArea::vertical().max_height(320.0).show_rows(
-            ui,
-            height,
-            first + catalog.families.len(),
-            |ui, rows| {
+        // At most the room a small floating panel window has.
+        let room = bae_ui::native_menu::room(ui.ctx()).y - ui.spacing().menu_margin.sum().y;
+        egui::ScrollArea::vertical()
+            .max_height(room.clamp(60.0, 320.0))
+            .show_rows(ui, height, first + catalog.families.len(), |ui, rows| {
                 for row in rows {
                     if first > 0 && row == 0 {
                         ui.add_sized([250.0, height], egui::Label::new(tr("Recent Fonts")));
@@ -869,8 +869,7 @@ pub(crate) fn family_menu(
                         ui.close();
                     }
                 }
-            },
-        );
+            });
     });
 }
 

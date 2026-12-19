@@ -279,3 +279,127 @@ fn project_item_menu_greys_by_kind() {
         }
     }
 }
+
+/// A menu as titles, separators and submenus (what both kinds show).
+fn shape(items: &[bae_ui::native_menu::Item]) -> Vec<String> {
+    use bae_ui::native_menu::Item;
+    items
+        .iter()
+        .map(|i| match i {
+            Item::Separator => "-".to_owned(),
+            Item::Action { label, .. } => label.clone(),
+            Item::Submenu { label, items, .. } => {
+                format!("{label} > [{}]", shape(items).join(", "))
+            }
+        })
+        .collect()
+}
+
+/// Every Line of `lines` as [`shape`] writes it, in English (the native
+/// lines are translated, `tr` of English is English).
+fn line_shape(lines: &[Line]) -> Vec<String> {
+    lines
+        .iter()
+        .flat_map(|l| match l {
+            Line::Sep => vec!["-".to_owned()],
+            // The effect categories (greyed in both).
+            Line::Item(t, None) if t == "<effects>" => catalog::effect_categories()
+                .iter()
+                .map(|c| (*c).to_owned())
+                .collect(),
+            Line::Item(t, None) => vec![crate::timeline::menus::menu_title(leak(t)).to_owned()],
+            Line::Item(t, Some(sub)) => vec![format!("{t} > [{}]", line_shape(sub).join(", "))],
+        })
+        .collect()
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+/// A menu too big for a small floating panel window opens as a system
+/// menu (`bae_ui::native_menu`): the same lines, in the same order, with
+/// the same separators and submenus as the drawn one; catalog lines run
+/// their command, the panel's own lines are tagged with their title; while
+/// the project may only be read, lines that change it are greyed (as in the
+/// menu bar).
+#[test]
+fn system_menu_lines_are_the_drawn_ones() {
+    use bae_ui::native_menu::Item;
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(crate::MotionUiModule);
+    let read_only = bae_ui::read_only::ProjectReadOnly::default();
+    app.insert_resource(read_only.clone());
+    let app = app.build();
+    let resources = app.resources();
+    let stage = bae_model::Stage::new();
+    let author = bae_model::AuthorId::new("user:test").unwrap();
+    let id = bae_ui::PanelId::new("timeline");
+    let mut requests = bae_ui::PanelRequests::default();
+    let cx = PanelContext::new(&id, "Timeline", &stage, &author, resources, &mut requests);
+    // The Project menus hold BAE-only and run-time lines the AE reference
+    // (`lines`) leaves out: there only every line is checked.
+    for (name, menu, same) in [
+        ("viewer blank", VIEWER_BLANK, true),
+        ("viewer text", VIEWER_TEXT, true),
+        ("viewer layer", VIEWER_LAYER, true),
+        ("timeline blank", TIMELINE_BLANK, true),
+        ("project blank", PROJECT_BLANK, false),
+        ("project item", PROJECT_ITEM, false),
+    ] {
+        let native = native_items(&cx, menu, &[], &[], ANY, true);
+        // Layer Styles is filled from the styles, not the catalog.
+        let mut drawn = line_shape(&lines(menu));
+        let mut ours = shape(&native);
+        for s in drawn.iter_mut().chain(ours.iter_mut()) {
+            if s.starts_with("Layer Styles > ") {
+                *s = "Layer Styles".into();
+            }
+            if s == "Reveal Project in Finder" || s == "Reveal Project in Explorer" {
+                *s = "Reveal Project".into();
+            }
+        }
+        if same {
+            assert_eq!(ours, drawn, "{name}");
+        }
+        fn check(items: &[Item]) {
+            for i in items {
+                match i {
+                    Item::Action {
+                        invocation, tag, ..
+                    } => {
+                        assert!(invocation.is_some() || tag.is_some(), "{i:?}")
+                    }
+                    Item::Submenu { items, .. } => check(items),
+                    Item::Separator => {}
+                }
+            }
+        }
+        check(&native);
+    }
+    // Rename runs in the panel: tagged.
+    let layer = native_items(&cx, VIEWER_LAYER, &[], &[], ANY, true);
+    let rename = layer
+        .iter()
+        .find(|i| matches!(i, Item::Action { label, .. } if label == "Rename"));
+    assert!(
+        matches!(rename, Some(Item::Action { tag: Some(t), invocation: None, .. }) if t == "Rename"),
+        "{rename:?}"
+    );
+    // Read only: Layer ▸ Pre-compose… greyed, Edit ▸ Copy not.
+    let enabled = |items: &[Item], title: &str| {
+        fn find(items: &[Item], title: &str) -> Option<bool> {
+            items.iter().find_map(|i| match i {
+                Item::Action { label, enabled, .. } if label == title => Some(*enabled),
+                Item::Submenu { items, .. } => find(items, title),
+                _ => None,
+            })
+        }
+        find(items, title)
+    };
+    assert_eq!(enabled(&layer, "Pre-compose..."), Some(true));
+    read_only.set(true);
+    let locked = native_items(&cx, VIEWER_LAYER, &[], &[], ANY, true);
+    assert_eq!(enabled(&locked, "Pre-compose..."), Some(false));
+    assert_eq!(enabled(&locked, "Rename"), Some(true));
+}

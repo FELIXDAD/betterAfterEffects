@@ -241,6 +241,8 @@ impl Chunks {
         info[57] = 1;
         info[59] = 24;
         info[68] = u8::from(!a.keyframes.is_empty());
+        // Set on a static point (see `numeric`).
+        info[79] = u8::from(a.keyframes.is_empty());
         info[120] = u8::from(a.expression.is_some());
         prop.leaf(b"tdb4", &info);
         let mut store = |v: Option<&Value>| -> Result<[f64; 3]> {

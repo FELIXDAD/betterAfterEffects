@@ -1613,21 +1613,36 @@ fn popup_well(
         );
     }
     let mut chosen = None;
-    egui::Popup::menu(&resp)
-        .id(id.with("popup"))
-        .width(width)
-        .show(|ui| {
-            for (i, o) in options.iter().enumerate() {
-                let n = i as i64 + 1;
-                if o.starts_with("(-") {
-                    ui.separator();
-                    continue;
-                }
-                if ui.selectable_label(n == current, o).clicked() {
-                    chosen = Some(n);
-                }
+    let popup = id.with("popup");
+    let below = rect.left_bottom();
+    egui::Popup::menu(&resp).id(popup).width(width).show(|ui| {
+        // Too long for a small floating window: a system menu.
+        let lines = || {
+            let lines: Vec<Option<&str>> = options
+                .iter()
+                .map(|o| (!o.starts_with("(-")).then_some(o.as_str()))
+                .collect();
+            let selected = usize::try_from(current - 1).ok();
+            bae_ui::native_menu::list(&lines, selected)
+        };
+        match bae_ui::native_menu::instead_of_popup(ui, popup, below, lines) {
+            bae_ui::native_menu::Outcome::Draw => {}
+            outcome => {
+                chosen = widgets::list_choice(ui, outcome).map(|i| i as i64 + 1);
+                return;
             }
-        });
+        }
+        for (i, o) in options.iter().enumerate() {
+            let n = i as i64 + 1;
+            if o.starts_with("(-") {
+                ui.separator();
+                continue;
+            }
+            if ui.selectable_label(n == current, o).clicked() {
+                chosen = Some(n);
+            }
+        }
+    });
     chosen
 }
 
@@ -2134,26 +2149,65 @@ fn effect_menu(
     match_name: &str,
     now: Time,
 ) {
-    if ui.button(tr("Reset")).clicked() {
-        reset(cx, effect, now);
-        ui.close();
+    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
+    let source = match def.and_then(|d| d.plugin.as_ref()) {
+        Some(p) => format!("{} {}", p.id, p.version),
+        None => tr("BAE built-in effect").to_owned(),
+    };
+    // A small floating panel window it does not fit in: a system menu.
+    let lines = || {
+        vec![
+            Item::tagged(tr("Reset"), true, "reset"),
+            Item::Submenu {
+                label: tr("About...").to_owned(),
+                enabled: true,
+                items: vec![
+                    Item::info(super::effect_name(match_name, def)),
+                    Item::info(match_name),
+                    Item::info(source.clone()),
+                ],
+            },
+            Item::tagged(tr("Duplicate"), true, "duplicate"),
+            Item::tagged(tr("Remove Effect"), true, "remove"),
+        ]
+    };
+    let at = crate::timeline::menus::menu_at(ui);
+    let mut chosen = match instead_of_popup(ui, ui.id(), at, lines) {
+        Outcome::Draw => None,
+        Outcome::Waiting => return,
+        Outcome::Dismissed => {
+            ui.close();
+            return;
+        }
+        Outcome::Chosen(c) => {
+            ui.close();
+            c.tag
+        }
+    };
+    if chosen.is_none() {
+        if ui.button(tr("Reset")).clicked() {
+            chosen = Some("reset".into());
+        }
+        widgets::menu_button(ui, tr("About..."), |ui| {
+            ui.label(egui::RichText::new(super::effect_name(match_name, def)).strong());
+            ui.label(match_name);
+            ui.label(&source);
+        });
+        if ui.button(tr("Duplicate")).clicked() {
+            chosen = Some("duplicate".into());
+        }
+        if ui.button(tr("Remove Effect")).clicked() {
+            chosen = Some("remove".into());
+        }
+        if chosen.is_some() {
+            ui.close();
+        }
     }
-    widgets::menu_button(ui, tr("About..."), |ui| {
-        ui.label(egui::RichText::new(super::effect_name(match_name, def)).strong());
-        ui.label(match_name);
-        let source = match def.and_then(|d| d.plugin.as_ref()) {
-            Some(p) => format!("{} {}", p.id, p.version),
-            None => tr("BAE built-in effect").to_owned(),
-        };
-        ui.label(source);
-    });
-    if ui.button(tr("Duplicate")).clicked() {
-        cx.invoke_with("effect.duplicate", json!({"effects": [effect]}));
-        ui.close();
-    }
-    if ui.button(tr("Remove Effect")).clicked() {
-        cx.invoke_with("effect.remove", json!({"effects": [effect]}));
-        ui.close();
+    match chosen.as_deref() {
+        Some("reset") => reset(cx, effect, now),
+        Some("duplicate") => cx.invoke_with("effect.duplicate", json!({"effects": [effect]})),
+        Some("remove") => cx.invoke_with("effect.remove", json!({"effects": [effect]})),
+        _ => {}
     }
 }
 
