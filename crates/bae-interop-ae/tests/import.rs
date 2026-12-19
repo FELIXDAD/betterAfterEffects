@@ -1170,3 +1170,97 @@ fn aep_pdf_footage_is_vector_footage() {
         "{pdf}"
     );
 }
+
+/// build_t20.jsx (#1058): animator properties added in AE at the values of
+/// properties nobody added stay on the animator; a Range Selector in Units:
+/// Index keeps its Index range. AE keeps one range (switching Units converts
+/// it), so its file holds the percentage one at its defaults; BAE's save of
+/// the opened file keeps them. AE 26.2.1 opened that save with Index 1–4 and,
+/// switched to Percentage, showed 20–80 % offset 20 % as for its own file.
+#[test]
+fn aep_animator_defaults_and_index_selector_round_trip() {
+    use std::io::Read as _;
+    let check = |r: &Run, report: &ImportReport, end: f64| {
+        let animators = format!("{}/layers/Tx/animators", report.comps[0]);
+        let defaults = format!("{animators}/Defaults");
+        for (attr, v) in [
+            ("animator:fill_hue", Value::Float(0.0)),
+            ("animator:line_anchor", Value::Float(0.0)),
+            ("animator:position", Value::Vec3([0.0, 0.0, 0.0])),
+            ("animator:tracking", Value::Float(0.0)),
+            ("animator:opacity", Value::Float(50.0)),
+        ] {
+            assert_eq!(r.value(&defaults, attr), Some(v), "{attr} {report:#?}");
+        }
+        // Not added in AE.
+        for attr in ["animator:scale", "animator:rotation", "animator:fill_color"] {
+            assert_eq!(r.value(&defaults, attr), None, "{attr}");
+        }
+        let selector = format!("{animators}/Index/Range");
+        assert_eq!(
+            r.value(&selector, "units"),
+            Some(Value::Enum("index".into()))
+        );
+        for (attr, v) in [("start", 1.0), ("end", end), ("offset", 1.0)] {
+            assert_eq!(r.value(&selector, attr), Some(Value::Float(v)), "{attr}");
+        }
+    };
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t20");
+    check(&r, &report, 3.0);
+    // As the app saves an opened `.aep`: its bytes with BAE's edits (Index
+    // End 3 → 4).
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t20.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = tempdir();
+    let path = dir.join("t20.aep");
+    let input = bae_interop_ae::read_project_bytes(&path, &bytes).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&input, &path, &mut stage, &effects).unwrap();
+    let before = bae_interop_ae::export::export(&stage, &Default::default());
+    fn find<'a>(
+        trees: &'a mut [bae_model::PrimTree],
+        name: &str,
+    ) -> Option<&'a mut bae_model::PrimTree> {
+        trees.iter_mut().find_map(|t| {
+            if t.name == name {
+                Some(t)
+            } else {
+                find(&mut t.children, name)
+            }
+        })
+    }
+    let index = |m: &str| bae_interop_ae::names::encode_names(&[m]);
+    let mut after = before.clone();
+    find(&mut after.prims, "Range").unwrap().spec.attrs.insert(
+        index("ADBE Text Index End"),
+        bae_model::AttrSpec::with_value(Value::Float(4.0)),
+    );
+    let saved = bae_interop_ae::aep::encode_edits(&bytes, &before, &after).unwrap();
+    if let Ok(out) = std::env::var("BAE_T20_AEP") {
+        std::fs::write(out, &saved).unwrap();
+    }
+    let mut file = bae_interop_ae::aep::read_aep(&saved, "t20.aep").unwrap();
+    let range = find(&mut file.prims, "Range").expect("the selector");
+    for (m, v) in [
+        ("ADBE Text Index End", 4.0),
+        ("ADBE Text Percent Start", 0.0),
+        ("ADBE Text Percent End", 100.0),
+        ("ADBE Text Percent Offset", 0.0),
+    ] {
+        let got = range
+            .spec
+            .attrs
+            .get(&index(m))
+            .and_then(|a| a.value.clone());
+        assert_eq!(got, Some(Value::Float(v)), "{m}");
+    }
+    std::fs::write(&path, saved).unwrap();
+    let mut back = Run::new();
+    let report = back.import(&path);
+    std::fs::remove_dir_all(&dir).ok();
+    check(&back, &report, 4.0);
+}

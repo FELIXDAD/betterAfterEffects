@@ -818,10 +818,6 @@ impl Importer<'_> {
             }
             return (name, a);
         };
-        if ty == "TextAnimator" && !is_authored(&a) && is_animator_default(m.attr, &a) {
-            // AE lists every animator property, added or not.
-            return (name, a);
-        }
         match convert(&a, m.conv) {
             Some(b)
                 if schema::attr_def(prim_type, m.attr).is_none()
@@ -1141,7 +1137,8 @@ pub(crate) fn is_authored(a: &AttrSpec) -> bool {
     !a.keyframes.is_empty() || a.expression.is_some()
 }
 
-/// An animator property at AE's value for a property not added to it.
+/// An animator property at AE's value for a property not added to it (the
+/// reader's guess for a property without AE's `tdsb` flags).
 pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     let Some(v) = &a.value else {
         return true;

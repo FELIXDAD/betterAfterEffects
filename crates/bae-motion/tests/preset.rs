@@ -57,6 +57,20 @@ fn tdbs_with(value: f64, flags: u32, expression: &str) -> Vec<u8> {
     )
 }
 
+/// A property with `value` and AE's flags (`tdsb`), no expression.
+fn tdbs_flagged(value: f64, flags: u32) -> Vec<u8> {
+    let mut tdb4 = vec![0u8; 124];
+    tdb4[2..4].copy_from_slice(&1u16.to_be_bytes());
+    list(
+        b"tdbs",
+        &[
+            leaf(b"tdsb", &flags.to_be_bytes()),
+            leaf(b"tdb4", &tdb4),
+            leaf(b"cdat", &value.to_be_bytes()),
+        ],
+    )
+}
+
 /// An effect (`sspc`) whose parameter 1 is a popup `A|B|C` set to `value`.
 fn effect(match_name: &str, value: f64) -> Vec<u8> {
     let mut pard = vec![0u8; 160];
@@ -310,6 +324,12 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
                     // Not added to the animator (hidden): AE drops it.
                     cstr(b"tdmn", "ADBE Text Blur"),
                     tdbs_with(0.0, 3, "effect(\"Gone\")(1)"),
+                    // Added at its default value (shown): kept.
+                    cstr(b"tdmn", "ADBE Text Fill Hue"),
+                    tdbs_flagged(0.0, 1),
+                    // No `tdsb`: at the value of one nobody added, left out.
+                    cstr(b"tdmn", "ADBE Text Tracking Amount"),
+                    tdbs(0.0),
                     cstr(b"tdmn", "ADBE Group End"),
                 ],
             ),
@@ -391,6 +411,11 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
         Some(Value::Float(10.0))
     );
     assert!(!content.tree.spec.attrs.contains_key("animator:blur"));
+    assert_eq!(
+        value(&content.tree, "animator:fill_hue"),
+        Some(Value::Float(0.0))
+    );
+    assert!(!content.tree.spec.attrs.contains_key("animator:tracking"));
     // The selectors are the animator's own children, each of its kind.
     let [range, index, wiggly] = content.tree.children.as_slice() else {
         panic!("{:?}", content.tree)
@@ -403,4 +428,63 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
         Some(Value::Enum("wiggly".into()))
     );
     assert_eq!(value(wiggly, "max_amount"), Some(Value::Float(80.0)));
+}
+
+/// An effect whose Compositing Options › Effect Opacity has an expression.
+fn effect_with_opacity_expression(match_name: &str, expression: &str) -> Vec<u8> {
+    let param = format!("{match_name}-0001");
+    list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Switch"),
+            list(b"parT", &[]),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", &param),
+                    tdbs(2.0),
+                    cstr(b"tdmn", "ADBE Effect Built In Params"),
+                    list(
+                        b"tdgp",
+                        &[
+                            cstr(b"tdmn", "ADBE Effect Mask Opacity"),
+                            tdbs_with(100.0, 0, expression),
+                            cstr(b"tdmn", "ADBE Group End"),
+                        ],
+                    ),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+        ],
+    )
+}
+
+/// An expression on an effect's Effect Opacity (Compositing Options) comes
+/// with the preset, as AE 26.2.1 applies it: AE's own Pixelated Dissolve
+/// has one on its 12th effect, and BAE read 7 of its 8 expressions.
+#[test]
+fn ae_presets_keep_expressions_on_effect_opacity() {
+    let expression = "effect(\"Reverse Transition\")(1) ? 0 : 100";
+    let bytes = ffx(
+        &[
+            (&["ADBE Effect Parade", "Pseudo/switch"], "Switch"),
+            (&["ADBE Effect Parade", "Pseudo/switch"], "Switch 2"),
+        ],
+        &[
+            effect("Pseudo/switch", 1.0),
+            effect_with_opacity_expression("Pseudo/switch", expression),
+        ],
+    );
+    let none = |_: &str| -> Option<Arc<EffectDef>> { None };
+    let preset = read_preset(&bytes, &none).unwrap();
+    let [_, second] = preset.effects.as_slice() else {
+        panic!("{preset:?}")
+    };
+    let opacity = bae_interop_ae::aep::compositing_attr("ADBE Effect Mask Opacity");
+    assert_eq!(
+        second.expressions.get(&opacity).map(String::as_str),
+        Some(expression)
+    );
+    assert_eq!(second.values.get(&opacity), Some(&Value::Float(100.0)));
+    assert_eq!(second.values["param:0001"], Value::Int(2));
 }

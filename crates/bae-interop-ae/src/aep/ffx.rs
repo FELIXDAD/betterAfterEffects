@@ -68,7 +68,9 @@ pub struct FfxEffect {
     pub definition: Option<EffectDef>,
     /// Parameter values, keys and expressions (`param:NNNN`), as AE keeps
     /// them: points are fractions of [`Ffx::size`], checkboxes and popups
-    /// numbers; key times from the preset's start.
+    /// numbers; key times from the preset's start. Also the Compositing
+    /// Options ([`super::compositing_attr`]), whose Effect Opacity can have
+    /// an expression too.
     pub params: BTreeMap<String, AttrSpec>,
 }
 
@@ -178,6 +180,11 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         label: 0,
         light: 0,
     };
+    // The layer size the preset was saved from, at bytes 28–31 of `beso`.
+    // All 621 presets AE 26.2.1 ships (macOS) have a `beso` of 50 or 56
+    // bytes with it (575 saved from 1920 × 1080, the others from 720 × 480,
+    // 720 × 486 and a few more), so 1920 × 1080 stands in only for a damaged
+    // file with a shorter one.
     let mut out = Ffx {
         size: besc
             .child(b"beso")
@@ -456,8 +463,8 @@ fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
 }
 
 /// A tree the .aep reader made (AE's names) with BAE's attributes, as the
-/// importer maps them; text animator properties AE lists but nobody added
-/// are left out.
+/// importer maps them (the reader already left out the text animator
+/// properties AE lists but nobody added).
 fn bae_tree(mut tree: PrimTree) -> PrimTree {
     let ty = tree
         .spec
@@ -490,13 +497,6 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             tree.spec.attrs.insert(name, a);
             continue;
         };
-        // AE lists every animator property, added or not.
-        if ty == "TextAnimator"
-            && !crate::import::is_authored(&a)
-            && crate::import::is_animator_default(m.attr, &a)
-        {
-            continue;
-        }
         match crate::import::convert(&a, m.conv) {
             Some(b) => tree.spec.attrs.insert(m.attr.to_owned(), b),
             None => tree.spec.attrs.insert(name, a),
@@ -557,7 +557,7 @@ fn effect(
         .spec
         .attrs
         .into_iter()
-        .filter(|(k, _)| k.starts_with("param:"))
+        .filter(|(k, _)| k.starts_with("param:") || super::is_compositing_attr(k))
         .collect();
     FfxEffect {
         match_name: mn.to_owned(),
