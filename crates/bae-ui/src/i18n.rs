@@ -170,6 +170,7 @@ const ZH: &[(&str, &str)] = &[
     ("Close Other Panels", "关闭其他面板"),
     ("Close Other Similar Panels", "关闭其他类似面板"),
     ("Panel Group Settings", "面板组设置"),
+    ("Panel Group", "面板组"),
     ("Close Panel Group", "关闭面板组"),
     ("Undock Panel Group", "浮动面板组"),
     // AE 26: $$$/AE/KB/S/GeneralPanel/Window/ToggleTabPanelMaximize.

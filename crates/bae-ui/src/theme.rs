@@ -59,8 +59,18 @@ pub mod color {
     pub const TAB_CLOSE: Color32 = rgb(0x96, 0x96, 0x96);
     /// Separator before the tab overflow chevron.
     pub const TAB_SEPARATOR: Color32 = rgb(0x4b, 0x4b, 0x4b);
-    /// Drop-zone highlight while dragging a panel tab.
-    pub const DROP_ZONE: Color32 = Color32::from_rgba_premultiplied(0x2c, 0x4a, 0x76, 0x80);
+    /// The drop zone under the pointer while a panel is dragged, over
+    /// [`DROP_ZONE_IDLE`] (AE 26.2.1: the blue-violet center, #35354c over
+    /// a #262626 panel).
+    pub const DROP_ZONE: Color32 = Color32::from_rgba_premultiplied(0x05, 0x05, 0x1e, 0x40);
+    /// The wash over the panel group under a dragged panel (AE 26.2.1:
+    /// #262626 shows as #3f3f3f).
+    pub const DROP_ZONE_IDLE: Color32 = Color32::from_rgba_premultiplied(0x1c, 0x1c, 0x1c, 0x1c);
+    /// The diagonals and the center outline of the drop zones.
+    pub const DROP_ZONE_LINE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 0x40);
+    /// A window's docking zone along an edge (AE 26.2.1: a green strip,
+    /// #355048 over a #1d1d1d panel).
+    pub const DROP_ZONE_EDGE: Color32 = Color32::from_rgba_premultiplied(0x26, 0x41, 0x39, 0x80);
     /// Background of the selected tool in the toolbar.
     pub const TOOL_SELECTED: Color32 = rgb(0x2f, 0x6a, 0xdf);
     pub const BUTTON_ON: Color32 = rgb(0x3d, 0x3d, 0x3d);
@@ -340,6 +350,13 @@ pub mod metrics {
     pub const TAB_BAR_H: f32 = 28.0;
     /// Header of a collapsed panel in a stacked frame.
     pub const STACK_HEADER_H: f32 = 24.0;
+    /// Title bar of a floating panel window drawn inside the app window
+    /// (AE 26.2.1 on macOS: 25 pt).
+    pub const FLOATING_TITLE_H: f32 = 25.0;
+    /// Width of the drop zones' lines.
+    pub const DROP_ZONE_LINE: f32 = 1.0;
+    /// Width of the marker showing where a dropped tab goes.
+    pub const DROP_MARKER: f32 = 2.0;
     /// Inner margin of panels laid out as forms (Render Queue, …), the
     /// inset of the Preview and Timeline controls.
     pub const PANEL_PADDING: f32 = 8.0;

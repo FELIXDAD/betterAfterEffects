@@ -1130,23 +1130,15 @@ impl Workbench {
         self.workspaces
             .iter()
             .find(|(w, _)| *w == self.active)
-            .is_some_and(|(_, preset)| {
-                let mut frames = Vec::new();
-                preset.layout.root.collect_frames(&mut frames);
-                frames.extend(preset.layout.floating.iter().map(|f| &f.frame));
-                frames.iter().any(|f| f.tabs.contains(id))
-            })
+            .is_some_and(|(_, preset)| preset.layout.frames().iter().any(|f| f.tabs.contains(id)))
     }
 
     fn home_of(&self, id: &PanelId) -> Vec<PanelId> {
         let mut near: Vec<PanelId> = Vec::new();
-        if let Some((_, preset)) = self.workspaces.iter().find(|(w, _)| *w == self.active) {
-            let mut frames = Vec::new();
-            preset.layout.root.collect_frames(&mut frames);
-            frames.extend(preset.layout.floating.iter().map(|f| &f.frame));
-            if let Some(f) = frames.iter().find(|f| f.tabs.contains(id)) {
-                near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
-            }
+        if let Some((_, preset)) = self.workspaces.iter().find(|(w, _)| *w == self.active)
+            && let Some(f) = preset.layout.frames().iter().find(|f| f.tabs.contains(id))
+        {
+            near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
         }
         // AE 26's Default workspace reopens these there (its frames' ReanimTabs).
         let group: &[&str] = match id.kind() {
