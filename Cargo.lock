@@ -603,6 +603,7 @@ dependencies = [
  "bae-interop-ae",
  "bae-ipc",
  "bae-model",
+ "bae-motion",
  "bae-platform",
  "bae-plugin",
  "bae-render",

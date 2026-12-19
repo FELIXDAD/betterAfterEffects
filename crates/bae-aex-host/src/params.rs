@@ -548,6 +548,31 @@ impl ParamValue {
             _ => return None,
         })
     }
+
+    /// An unset point's value as the plug-in gets it: its default (percent
+    /// of the layer size, AE's `PF_ADD_POINT`; a 3D point's z in pixels) on
+    /// the layer whose full-resolution pixels span `bounds` (left, top,
+    /// right, bottom), `s` as in [`Self::of`]. `None` for other kinds.
+    pub fn default_point(kind: &ParamKind, bounds: [f64; 4], s: f64) -> Option<ParamValue> {
+        let [x0, y0, x1, y1] = bounds;
+        let at = |x: f64, y: f64| {
+            [
+                (x0 + x / 100.0 * (x1 - x0)) / s,
+                (y0 + y / 100.0 * (y1 - y0)) / s,
+            ]
+        };
+        Some(match kind {
+            ParamKind::Point {
+                default_percent: (x, y),
+                ..
+            } => ParamValue::Point(at(*x, *y)),
+            ParamKind::Point3D { default: [x, y, z] } => {
+                let [x, y] = at(*x, *y);
+                ParamValue::Point3([x, y, *z])
+            }
+            _ => return None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -671,5 +696,43 @@ mod tests {
         assert!(validate_param_list(&hint).is_ok());
         let gap = vec![p(2, ParamKind::NoData)];
         assert!(validate_param_list(&gap).is_err());
+    }
+
+    /// A point without a stored value: its percent of the layer's pixels,
+    /// from the layer's corner, downsampled like a stored one; a 3D point's
+    /// z stays in pixels.
+    #[test]
+    fn unset_points_are_their_default_on_the_layer() {
+        let point = ParamKind::Point {
+            default_percent: (50.0, 25.0),
+            restrict_bounds: false,
+        };
+        let layer = [0.0, 0.0, 1000.0, 500.0];
+        for (s, want) in [
+            (1.0, [500.0, 125.0]),
+            (2.0, [250.0, 62.5]),
+            (4.0, [125.0, 31.25]),
+        ] {
+            assert_eq!(
+                ParamValue::default_point(&point, layer, s),
+                Some(ParamValue::Point(want))
+            );
+        }
+        // Bounds that do not start at 0.
+        assert_eq!(
+            ParamValue::default_point(&point, [-100.0, 20.0, 900.0, 520.0], 1.0),
+            Some(ParamValue::Point([400.0, 145.0]))
+        );
+        let three_d = ParamKind::Point3D {
+            default: [50.0, 50.0, 10.0],
+        };
+        assert_eq!(
+            ParamValue::default_point(&three_d, layer, 2.0),
+            Some(ParamValue::Point3([250.0, 125.0, 10.0]))
+        );
+        assert_eq!(
+            ParamValue::default_point(&ParamKind::Angle { default: Fixed(0) }, layer, 1.0),
+            None
+        );
     }
 }
