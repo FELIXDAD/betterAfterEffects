@@ -413,6 +413,9 @@ fn decimals(attr: &str) -> usize {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Edit {
     None,
+    /// A value is being typed: nothing changes yet, but the user is editing
+    /// it (others on a shared project see so).
+    Typing,
     /// Being dragged: preview only.
     Live(Value),
     /// Finished: run the command.
@@ -421,6 +424,7 @@ pub(crate) enum Edit {
 
 enum Num {
     None,
+    Typing,
     Live(f64),
     Commit(f64),
 }
@@ -503,6 +507,9 @@ fn number(
     if resp.changed() {
         return Num::Commit(v);
     }
+    if resp.has_focus() {
+        return Num::Typing;
+    }
     Num::None
 }
 
@@ -575,6 +582,11 @@ pub(crate) fn value_editor_styled(
     let mut out = Edit::None;
     let mut apply = |n: Num, f: &dyn Fn(f64) -> Value| match n {
         Num::None => {}
+        Num::Typing => {
+            if out == Edit::None {
+                out = Edit::Typing;
+            }
+        }
         Num::Live(v) => out = Edit::Live(f(v)),
         Num::Commit(v) => out = Edit::Commit(f(v)),
     };
@@ -821,8 +833,17 @@ pub(crate) fn apply_edit_with(
         }
         peers
     };
+    // What others on a shared project see this user editing.
+    if edit != Edit::None {
+        let mut props: Vec<(PrimPath, String)> = peers_of(cx.stage)
+            .into_iter()
+            .map(|p| (p, attr.to_owned()))
+            .collect();
+        props.insert(0, (path.clone(), attr.to_owned()));
+        session.lock().note_editing(props);
+    }
     match edit {
-        Edit::None => {}
+        Edit::None | Edit::Typing => {}
         Edit::Live(value) => {
             let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, true);

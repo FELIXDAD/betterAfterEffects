@@ -306,7 +306,7 @@ fn prop_row(
                 vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
                 Sense::hover(),
             );
-            crate::origin::name_with_marker(ui, r, label, color::TEXT, stage, path, attr);
+            crate::origin::name_with_marker(ui, r, label, color::TEXT, cx, path, attr);
             if linked {
                 // AE's Constrain Proportions chain.
                 common::goto(ui, left + PROP_LINK);

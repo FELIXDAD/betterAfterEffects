@@ -793,6 +793,18 @@ impl TransformDrag {
         .filter(|d| *d != DVec2::ZERO)
     }
 
+    /// The properties the drag changes so far (prim, attribute), for what
+    /// others on a shared project see this user editing.
+    pub fn props(&self, stage: &Stage) -> Vec<(PrimPath, String)> {
+        self.commit(stage, Time::ZERO)
+            .iter()
+            .filter_map(|e| {
+                let path = PrimPath::new(e["path"].as_str()?).ok()?;
+                Some((path, e["attr"].as_str()?.to_owned()))
+            })
+            .collect()
+    }
+
     pub fn commit(&self, stage: &Stage, time: Time) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         for e in &self.edits {

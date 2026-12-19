@@ -412,7 +412,7 @@ impl PropertiesPanel {
                     }
                 }
                 common::goto(ui, left + PROP_NAME);
-                name(ui, label, left + PROP_LINK - 4.0, stage, first, attr);
+                name(ui, label, left + PROP_LINK - 4.0, cx, first, attr);
                 if many {
                     // AE: a group with more than one fill (stroke) shows the
                     // first; the Timeline has the others.
@@ -565,12 +565,12 @@ fn rule(ui: &mut Ui) {
 
 /// The name of `attr` of `path` in body text, clipped before `end`, with the
 /// marker of a sublayer above the edit target that decides it.
-fn name(ui: &mut Ui, text: &str, end: f32, stage: &Stage, path: &PrimPath, attr: &str) {
+fn name(ui: &mut Ui, text: &str, end: f32, cx: &PanelContext<'_>, path: &PrimPath, attr: &str) {
     let (r, _) = ui.allocate_exact_size(
         vec2((end - ui.cursor().left()).max(0.0), PROP_ROW_H),
         Sense::hover(),
     );
-    crate::origin::name_with_marker(ui, r, text, color::TEXT, stage, path, attr);
+    crate::origin::name_with_marker(ui, r, text, color::TEXT, cx, path, attr);
 }
 
 /// "ⓘ Multiple path types": an info icon centered at `x` and italic text.
@@ -765,14 +765,7 @@ fn path_row(ui: &mut Ui, cx: &mut PanelContext<'_>, targets: &[PrimPath], now: T
                 }
             }
             common::goto(ui, left + PROP_NAME);
-            name(
-                ui,
-                label,
-                left + PROP_VALUE - 4.0,
-                stage,
-                &targets[0],
-                "path",
-            );
+            name(ui, label, left + PROP_VALUE - 4.0, cx, &targets[0], "path");
         },
     );
     row.response
@@ -821,7 +814,7 @@ fn buttons_row(
         common::goto(ui, left + PROP_NAME);
         let (r, _) =
             ui.allocate_exact_size(vec2(PROP_VALUE - PROP_NAME - 4.0, 24.0), Sense::hover());
-        crate::origin::name_with_marker(ui, r, tr(label), color::TEXT, cx.stage, &targets[0], attr);
+        crate::origin::name_with_marker(ui, r, tr(label), color::TEXT, cx, &targets[0], attr);
         for (i, (value, icon, tip)) in choices.iter().enumerate() {
             common::goto(ui, left + PROP_VALUE + 25.0 * i as f32);
             let on = same && current == *value;
