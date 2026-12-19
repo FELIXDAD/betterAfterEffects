@@ -163,6 +163,67 @@ impl Command for RejectProposal {
         p: Self::Params,
     ) -> Result<ProposalOutput, CommandError> {
         let layer = proposal_layer(tx.stage(), &p.sublayer)?;
+        // Prims the proposal made: once rejected they are gone, and so must
+        // be what people's edits left on them in other sublayers (a user who
+        // edited a proposed layer took those attributes over into theirs).
+        let made: Vec<PrimPath> = match (&p.path, &p.attr) {
+            (_, Some(_)) => Vec::new(),
+            (scope, None) => paths_under(layer, scope.as_ref())
+                .into_iter()
+                .filter(|path| {
+                    layer
+                        .spec(path)
+                        .is_some_and(|s| s.specifier == Specifier::Def)
+                })
+                .collect(),
+        };
+        let out = reject(tx, &p)?;
+        remove_left_overrides(tx, &p.sublayer, &made)?;
+        Ok(out)
+    }
+}
+
+/// Removes from people's sublayers the overrides of `made` prims (and below)
+/// that no longer exist, with the empty `over` ancestors they leave. Other
+/// agents' proposals are theirs to clean.
+fn remove_left_overrides(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    made: &[PrimPath],
+) -> Result<(), CommandError> {
+    for path in made {
+        // A made prim inside another made prim goes with it.
+        if made.iter().any(|m| m != path && m.is_prefix_of(path)) || tx.stage().has_prim(path) {
+            continue;
+        }
+        let holders: Vec<SublayerId> = tx
+            .stage()
+            .layer_stack()
+            .iter()
+            .filter(|id| *id != proposal && !id.is_agent_proposal() && tx.may_write(id))
+            .filter(|id| {
+                tx.stage()
+                    .sublayer(id)
+                    .is_some_and(|l| l.spec(path).is_some_and(|s| s.specifier == Specifier::Over))
+            })
+            .cloned()
+            .collect();
+        for id in holders {
+            tx.apply_to(&id, Op::DeletePrim { path: path.clone() })?;
+            if let Some(parent) = path.parent() {
+                tx.prune_empty_specs(&id, &parent)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reject(
+    tx: &mut Transaction<'_>,
+    p: &RejectProposalParams,
+) -> Result<ProposalOutput, CommandError> {
+    {
+        let layer = proposal_layer(tx.stage(), &p.sublayer)?;
         match (&p.path, &p.attr) {
             (None, Some(_)) => Err(CommandError::Failed("`attr` needs `path`".into())),
             (Some(path), Some(attr)) => {
@@ -414,5 +475,100 @@ mod tests {
             )
             .unwrap_err();
         assert!(err.to_string().contains("not an agent proposal"), "{err}");
+    }
+
+    /// The user edits what the agent proposed (in root): it is theirs, and
+    /// neither accepting nor rejecting the proposal puts the agent's value back.
+    #[test]
+    fn a_taken_over_value_survives_accept_and_reject() {
+        for verb in ["proposal.accept", "proposal.reject"] {
+            let (mut ws, user) = setup();
+            let reg = &ws.registry;
+            let stage = &mut ws.project.stage;
+            let out = reg
+                .execute(
+                    stage,
+                    &user,
+                    "attr.set",
+                    json!({"path": "/comp", "attr": "opacity", "value": {"type": "float", "value": 75.0}}),
+                )
+                .unwrap();
+            assert_eq!(out.event.notes.len(), 1, "{:?}", out.event.notes);
+            let comp = PrimPath::new("/comp").unwrap();
+            assert!(
+                stage
+                    .sublayer(&agent())
+                    .unwrap()
+                    .attr(&comp, "opacity")
+                    .is_none()
+            );
+            reg.execute(stage, &user, verb, json!({"sublayer": "agent/claude"}))
+                .unwrap();
+            let view = stage.prim(&comp).unwrap();
+            assert_eq!(view.value("opacity"), Some(&Value::Float(75.0)), "{verb}");
+            let rotation = view.value("rotation").cloned();
+            if verb == "proposal.accept" {
+                assert_eq!(rotation, Some(Value::Float(10.0)));
+            } else {
+                assert_eq!(rotation, None);
+            }
+        }
+    }
+
+    /// The agent made a layer; the user edited it (taking that attribute
+    /// over into root); rejecting the proposal removes the layer and what the
+    /// user's edit left on it. Undo brings both back.
+    #[test]
+    fn rejecting_a_made_layer_removes_what_the_user_left_on_it() {
+        let (mut ws, user) = setup();
+        let reg = &ws.registry;
+        let stage = &mut ws.project.stage;
+        let title = PrimPath::new("/comp/title").unwrap();
+        stage.set_edit_target(&agent()).unwrap();
+        reg.execute(
+            stage,
+            &AuthorId::new("agent:claude").unwrap(),
+            "attr.set",
+            json!({"path": "/comp/title", "attr": "opacity", "value": {"type": "float", "value": 50.0}}),
+        )
+        .unwrap();
+        stage.set_edit_target(&SublayerId::root()).unwrap();
+        reg.execute(
+            stage,
+            &user,
+            "attr.set",
+            json!({"path": "/comp/title", "attr": "opacity", "value": {"type": "float", "value": 80.0}}),
+        )
+        .unwrap();
+        let root = SublayerId::root();
+        assert!(stage.sublayer(&root).unwrap().has_spec(&title));
+        assert_eq!(
+            stage.prim(&title).unwrap().value("opacity"),
+            Some(&Value::Float(80.0))
+        );
+        reg.execute(
+            stage,
+            &user,
+            "proposal.reject",
+            json!({"sublayer": "agent/claude"}),
+        )
+        .unwrap();
+        assert!(!stage.has_prim(&title));
+        assert!(
+            !stage.sublayer(&root).unwrap().has_spec(&title),
+            "no override left"
+        );
+        assert!(
+            stage
+                .sublayer(&root)
+                .unwrap()
+                .has_spec(&PrimPath::new("/comp").unwrap())
+        );
+        stage.undo(&user).unwrap();
+        assert!(stage.has_prim(&title));
+        assert_eq!(
+            stage.prim(&title).unwrap().value("opacity"),
+            Some(&Value::Float(80.0))
+        );
     }
 }
