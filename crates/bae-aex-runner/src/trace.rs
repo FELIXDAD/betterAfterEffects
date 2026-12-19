@@ -16,6 +16,14 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("BAE_AEX_TRACE").is_some_and(|v| v != "0"))
 }
 
+/// Whether command timing is on (`BAE_AEX_TIMING` set, not `0`): each
+/// command's time in the plug-in, one line each on the runner's error
+/// output. Cheap: no pixel statistics.
+pub fn timing_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("BAE_AEX_TIMING").is_some_and(|v| v != "0"))
+}
+
 /// Writes a trace line when tracing is on.
 macro_rules! trace {
     ($($arg:tt)*) => {

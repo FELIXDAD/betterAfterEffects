@@ -33,6 +33,14 @@ use crate::gpu_frame::{FrameBuffers, FramePasses};
 const MAX_CRASHES: usize = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 
+/// Logs a plug-in frame's timing (`bae_aex::timing` at debug level, e.g.
+/// `--log bae_aex::timing=debug`): where a frame's time goes.
+macro_rules! timing {
+    ($($arg:tt)*) => {
+        tracing::debug!(target: "bae_aex::timing", $($arg)*)
+    };
+}
+
 /// One effect of a plug-in file and the runner that serves it.
 pub struct Plugin {
     /// The plug-in file.
@@ -120,6 +128,8 @@ struct Ahead {
     idle: Vec<(Runner, MemoryBuffer)>,
     /// Runners started, idle or rendering.
     runners: usize,
+    /// Runners being started (and warmed up) in the background.
+    starting: usize,
     /// Frames being rendered or rendered.
     frames: Vec<AheadFrame>,
     /// Frames rendered ahead that were used, and that were not.
@@ -148,11 +158,91 @@ struct AheadFrame {
 /// output still in the runner's frame memory until the frame is taken.
 type Rendered = (Option<(Runner, MemoryBuffer)>, Result<(), String>);
 
+/// Side of the frame a runner started to render ahead renders first.
+const WARM_UP_SIDE: u32 = 64;
+/// The instance that frame is rendered for: its own, so no effect
+/// instance's state sees it.
+const WARM_UP_INSTANCE: u64 = u64::MAX;
+
+/// The frame a runner started to render ahead renders first, off the render
+/// thread ([`Plugin::start_ahead_runners`]): a small grey ramp with the
+/// effect's parameters, for an instance of its own that is set down after.
+struct WarmUp {
+    at: FrameTime,
+    values: Vec<ParamValue>,
+    frame: Frame,
+    comp: Vec<CompLayer>,
+    context: FrameContext,
+}
+
+impl WarmUp {
+    /// Renders the frame in `runner` (a failure only means no warm-up: the
+    /// real frames report their own).
+    fn run(&self, runner: &mut Runner) {
+        let input = ramp(&self.frame);
+        let rendered = runner.render(
+            WARM_UP_INSTANCE,
+            self.at,
+            &self.values,
+            self.frame,
+            &input,
+            &[],
+            &self.comp,
+            &self.context,
+        );
+        if let Err(e) = rendered {
+            tracing::debug!("warming a runner up: {e}");
+        }
+        if runner.alive() {
+            let _ = runner.forget(WARM_UP_INSTANCE);
+        }
+    }
+}
+
+/// An opaque grey ramp (black to white left to right) as AE pixels of
+/// `frame`'s size and depth: a frame most effects do some work on.
+fn ramp(frame: &Frame) -> Vec<u8> {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut row = Vec::with_capacity(w * frame.depth.pixel_bytes());
+    for x in 0..w {
+        let v = x as f32 / (w.max(2) - 1) as f32;
+        match frame.depth {
+            Depth::Eight => {
+                let c = (v * 255.0).round() as u8;
+                row.extend_from_slice(&[255, c, c, c]);
+            }
+            Depth::Sixteen => {
+                let c = (v * 32768.0).round() as u16;
+                for p in [32768, c, c, c] {
+                    row.extend_from_slice(&p.to_ne_bytes());
+                }
+            }
+            Depth::Float => {
+                for p in [1.0, v, v, v] {
+                    row.extend_from_slice(&f32::to_ne_bytes(p));
+                }
+            }
+        }
+    }
+    row.repeat(h)
+}
+
+/// Environment variable setting how many runners an MFR-safe plug-in
+/// renders frames ahead in (measurements; default [`pool_size`]'s rule).
+pub const RUNNERS_ENV: &str = "BAE_AEX_RUNNERS";
+
 /// Runners an MFR-safe plug-in renders frames in at once: half the cores,
 /// one per 8 GiB of memory, at most four, with the frames in flight (input
 /// and output, `frame_bytes` each) in 1/16 of memory. Without a known
 /// memory size, one.
 fn pool_size(frame_bytes: usize) -> usize {
+    if let Some(n) = std::env::var(RUNNERS_ENV)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+    {
+        return n;
+    }
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) / 2;
     let memory = bae_platform::memory::total_bytes().unwrap_or(0);
     let by_memory = (memory >> 33) as usize;
@@ -219,9 +309,17 @@ impl Plugin {
             return Err("disabled".into());
         }
         if state.runner.as_ref().is_none_or(|r| !r.alive()) {
+            let started = Instant::now();
             let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
             match runner.load(&self.path, self.effect) {
-                Ok(info) => (state.idle, state.idled) = (info.idle, None),
+                Ok(info) => {
+                    (state.idle, state.idled) = (info.idle, None);
+                    timing!(
+                        "{}: runner started and loaded in {}",
+                        self.name,
+                        ms(started)
+                    );
+                }
                 Err(e) => {
                     state.disabled = true;
                     self.notice(NoticeKind::LoadFailed, e.to_string());
@@ -264,29 +362,71 @@ impl Plugin {
             }
         }
     }
-    /// A runner for a frame rendered ahead: an idle one, or a new one while
-    /// there are fewer than `pool`.
-    fn ahead_runner(&self, pool: usize) -> Option<(Runner, MemoryBuffer)> {
+    /// An idle runner for a frame rendered ahead, if one is ready.
+    fn ahead_runner(&self) -> Option<(Runner, MemoryBuffer)> {
+        self.ahead.lock().idle.pop()
+    }
+
+    /// Starts the runners frames are rendered ahead in, up to `pool`, each
+    /// on a thread of its own, all at once: a runner that is not ready yet
+    /// takes no frame, and the render thread never waits for one to start.
+    /// Each renders `warm` first (made only when a runner starts), so one-time
+    /// work in the plug-in (a GPU plug-in compiling its pipelines on its first
+    /// frame in a process) happens meanwhile rather than on a frame the
+    /// render thread waits for.
+    fn start_ahead_runners(self: &Arc<Self>, pool: usize, warm: impl FnOnce() -> WarmUp) {
         let mut ahead = self.ahead.lock();
-        if let Some(runner) = ahead.idle.pop() {
-            return Some(runner);
+        let missing = pool.saturating_sub(ahead.runners + ahead.starting);
+        if missing == 0 {
+            return;
         }
-        if ahead.runners >= pool {
-            return None;
+        let warm = Arc::new(warm());
+        for _ in 0..missing {
+            let plugin = Arc::clone(self);
+            let warm = Arc::clone(&warm);
+            let spawned = std::thread::Builder::new()
+                .name("bae-aex-runner-start".into())
+                .spawn(move || plugin.start_ahead_runner(&warm));
+            match spawned {
+                Ok(_) => ahead.starting += 1,
+                Err(e) => {
+                    tracing::debug!("{}: no runner to render ahead: {e}", self.name);
+                    break;
+                }
+            }
         }
+    }
+
+    /// Starts, loads and warms up a runner to render ahead in; ready, it
+    /// waits among the idle ones.
+    fn start_ahead_runner(&self, warm: &WarmUp) {
+        let began = Instant::now();
         let started = Runner::start(&self.runner_exe).and_then(|mut r| {
             r.load(&self.path, self.effect)?;
             Ok(r)
         });
-        match started {
-            Ok(runner) => {
-                ahead.runners += 1;
-                Some((runner, None))
+        let runner = match started {
+            Ok(mut runner) => {
+                let loaded = Instant::now();
+                warm.run(&mut runner);
+                timing!(
+                    "{}: runner to render ahead started and loaded in {}, warmed up in {}",
+                    self.name,
+                    ms_between(began, loaded),
+                    ms(loaded)
+                );
+                runner.alive().then_some(runner)
             }
             Err(e) => {
                 tracing::debug!("{}: no runner to render ahead: {e}", self.name);
                 None
             }
+        };
+        let mut ahead = self.ahead.lock();
+        ahead.starting -= 1;
+        if let Some(runner) = runner {
+            ahead.runners += 1;
+            ahead.idle.push((runner, None));
         }
     }
 
@@ -535,7 +675,8 @@ impl AexEffect {
             linear: params.linear,
         };
         let values = self.values(params, 1.0 / params.scale);
-        self.plugin.with_runner(|r| {
+        let asked_at = Instant::now();
+        let pre = self.plugin.with_runner(|r| {
             r.bounds(
                 params.seed,
                 Self::at(params),
@@ -544,7 +685,14 @@ impl AexEffect {
                 &Self::comp(params, true),
                 &self.context(params),
             )
-        })
+        });
+        timing!(
+            "{}: pre-render at {} s in {}",
+            self.def.name,
+            params.comp_time.as_seconds(),
+            ms(asked_at)
+        );
+        pre
     }
 
     /// The layers of the effect's comp, as AEGP's layer queries see them;
@@ -662,6 +810,28 @@ impl AexEffect {
             .collect()
     }
 
+    /// The frame runners started to render ahead render first: this
+    /// frame's parameters and comp on a small ramp.
+    fn warm_up(&self, params: &EffectParams<'_>, depth: Depth) -> WarmUp {
+        let side = WARM_UP_SIDE;
+        WarmUp {
+            at: Self::at(params),
+            values: self.values(params, 1.0 / params.scale),
+            frame: Frame {
+                width: side,
+                height: side,
+                origin: [0, 0],
+                depth,
+                scale: params.scale,
+                output: Rect::sized(side, side),
+                layer: Self::layer(params),
+                linear: params.linear,
+            },
+            comp: Self::comp(params, false),
+            context: self.context(params),
+        }
+    }
+
     /// The layer before this effect at comp time `t`.
     fn before_at(params: &EffectParams<'_>, t: Time) -> Option<LayerDependency> {
         let layer = params.effect.path.parent()?.parent()?;
@@ -685,7 +855,12 @@ impl AexEffect {
         window.push(params.comp_time);
         self.plugin.drop_unwanted(&params.effect.path, &window);
         let times = self.ahead_times(params);
+        if times.is_empty() {
+            return Ok(());
+        }
         let pool = pool_size(self.frame_bytes(params));
+        self.plugin
+            .start_ahead_runners(pool, || self.warm_up(params, depth));
         let passes = FramePasses::get(ctx.gpu);
         // Each frame's input goes into its runner's frame memory on the GPU;
         // the runners start once all of it is there.
@@ -758,7 +933,7 @@ impl AexEffect {
                 linear: p.linear,
             };
             let values = self.values(&p, s);
-            let Some((mut runner, mut memory)) = self.plugin.ahead_runner(pool) else {
+            let Some((mut runner, mut memory)) = self.plugin.ahead_runner() else {
                 break;
             };
             let layout = FrameLayout::new(&frame, &[]);
@@ -966,9 +1141,11 @@ impl AexEffect {
             return Ok(input.clone());
         }
         let depth = self.depth(params);
+        let began = Instant::now();
         if let Err(e) = self.render_ahead(ctx, params, depth) {
             tracing::debug!("{}: rendering ahead: {e}", self.def.name);
         }
+        let ahead_done = Instant::now();
         let origin = Self::origin(input);
         // A SmartFX effect renders the requested output, others draw over
         // their input; `s` layer pixels to a texel.
@@ -1003,8 +1180,16 @@ impl AexEffect {
         };
         let values = self.values(params, s);
         if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
+            timing!(
+                "{}: frame at {} s rendered ahead: starting frames ahead {}, waiting for it {}",
+                self.def.name,
+                params.comp_time.as_seconds(),
+                ms_between(began, ahead_done),
+                ms(ahead_done)
+            );
             return Ok(image);
         }
+        let take_done = Instant::now();
         // The other layers the plug-in reads, which BAE rendered for it
         // (`layer_dependencies`): those its layer parameters are set to,
         // the layer renders it asks for, its own layer at other times.
@@ -1051,7 +1236,9 @@ impl AexEffect {
         let layout = FrameLayout::new(&frame, &meta);
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
+        let mut steps = [take_done; 4];
         let (frames, frame_memory) = self.plugin.with_served(|runner, memory| {
+            steps[0] = Instant::now();
             let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
             // The frame's pixels into the frame memory, on the GPU; the
             // plug-in renders once they are there.
@@ -1084,6 +1271,7 @@ impl AexEffect {
             frames
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
+            steps[1] = Instant::now();
             runner.render_in_place(
                 params.seed,
                 now,
@@ -1093,9 +1281,10 @@ impl AexEffect {
                 &comp,
                 &self.context(params),
             )?;
+            steps[2] = Instant::now();
             Ok((frames, frame_memory))
         })?;
-        self.read_output(
+        let image = self.read_output(
             ctx,
             &frames,
             frame_memory,
@@ -1103,8 +1292,39 @@ impl AexEffect {
             depth,
             out,
             frame,
-        )
+        );
+        steps[3] = Instant::now();
+        timing!(
+            "{}: frame at {} s ({}x{} {:?}): starting frames ahead {}, looking for it ahead {}, \
+             runner (start) {}, pixels to the frame memory (GPU) {}, plug-in in its runner {}, \
+             reading its output {}, all {}",
+            self.def.name,
+            params.comp_time.as_seconds(),
+            w,
+            h,
+            depth,
+            ms_between(began, ahead_done),
+            ms_between(ahead_done, take_done),
+            ms_between(take_done, steps[0]),
+            ms_between(steps[0], steps[1]),
+            ms_between(steps[1], steps[2]),
+            ms_between(steps[2], steps[3]),
+            ms(began)
+        );
+        image
     }
+}
+
+/// Milliseconds since `t`, for [`timing!`].
+fn ms(t: Instant) -> String {
+    ms_between(t, Instant::now())
+}
+
+fn ms_between(a: Instant, b: Instant) -> String {
+    format!(
+        "{:.2} ms",
+        b.saturating_duration_since(a).as_secs_f64() * 1000.0
+    )
 }
 
 /// Submits what `ctx` recorded so far and waits for the GPU to finish it
@@ -1538,5 +1758,55 @@ impl Effect for AexEffect {
                 Ok(input.clone())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The warm-up frame is opaque, black to white, in each depth's units.
+    #[test]
+    fn the_warm_up_ramp_is_opaque_black_to_white() {
+        let frame = |depth| Frame {
+            width: 3,
+            height: 2,
+            origin: [0, 0],
+            depth,
+            scale: 1.0,
+            output: Rect::sized(3, 2),
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 1.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 3.0, 2.0],
+                comp_background: [0.0; 3],
+                to_world: None,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        let eight = ramp(&frame(Depth::Eight));
+        assert_eq!(eight.len(), frame(Depth::Eight).input_len());
+        assert_eq!(
+            &eight[..12],
+            &[255, 0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255]
+        );
+        assert_eq!(eight[..12], eight[12..]);
+        let sixteen = ramp(&frame(Depth::Sixteen));
+        let px = |b: &[u8], i: usize| u16::from_ne_bytes([b[2 * i], b[2 * i + 1]]);
+        assert_eq!(sixteen.len(), frame(Depth::Sixteen).input_len());
+        assert_eq!(
+            (px(&sixteen, 0), px(&sixteen, 1), px(&sixteen, 9)),
+            (32768, 0, 32768)
+        );
+        let float = ramp(&frame(Depth::Float));
+        let f = |i: usize| f32::from_ne_bytes(float[4 * i..4 * i + 4].try_into().unwrap());
+        assert_eq!(float.len(), frame(Depth::Float).input_len());
+        assert_eq!((f(0), f(1), f(5), f(9)), (1.0, 0.0, 0.5, 1.0));
     }
 }
