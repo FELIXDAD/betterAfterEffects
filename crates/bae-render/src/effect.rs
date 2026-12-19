@@ -911,6 +911,17 @@ pub trait Effect: Send + Sync {
         Vec::new()
     }
 
+    /// Whether this instance, given `input` (its rect, scale and alpha: its
+    /// pixels are not drawn yet), looks at the pixels only through a
+    /// premultiplied copy that reads an image where it sits in a shared
+    /// texture ([`GpuImage::origin`], as `bae_effects`' `premultiplied`
+    /// does), or hands `input` back unchanged. The executor then gives it a
+    /// moving vector layer's raster where it sits in the frame's atlas
+    /// ([`GpuImage::part`]) instead of copying it out first. Default: no.
+    fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
+        false
+    }
+
     /// Encodes the effect: reads `input`, returns an image covering at least
     /// `output_roi` (usually allocated with [`EncodeContext::allocate`]).
     fn render(

@@ -129,6 +129,16 @@ impl EffectTarget for EncodeContext<'_> {
     }
 }
 
+/// Whether `input` lies on the texel grid its effect works in: then
+/// [`in_texel_space`] hands it on as it is, without resampling it.
+pub(crate) fn texel_aligned(params: &EffectParams<'_>, input: &GpuImage) -> bool {
+    let grid = crate::effects::image_grid::grid_scale(params, input);
+    let rect = bae_render::graph::units(&input.rect.to_rect(), grid);
+    (input.pixel_scale - grid).abs() < 1e-9
+        && f64::from(input.rect.x0) == f64::from(rect.x0) * grid
+        && f64::from(input.rect.y0) == f64::from(rect.y0) * grid
+}
+
 /// Runs a pixel-indexed effect in the same render grid as its ROI and spatial
 /// parameters. Footage can arrive at native density and a continuous raster
 /// can start between grid lines. Only those inputs need a GPU sampling pass.
@@ -142,9 +152,7 @@ pub(crate) fn in_texel_space(
     use crate::effects::image_grid;
     let grid = image_grid::grid_scale(params, input);
     let rect = bae_render::graph::units(&input.rect.to_rect(), grid);
-    let aligned = (input.pixel_scale - grid).abs() < 1e-9
-        && f64::from(input.rect.x0) == f64::from(rect.x0) * grid
-        && f64::from(input.rect.y0) == f64::from(rect.y0) * grid;
+    let aligned = texel_aligned(params, input);
     let local = if aligned {
         let mut image = input.clone();
         image.rect = rect;

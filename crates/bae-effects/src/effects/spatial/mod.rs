@@ -127,6 +127,13 @@ impl Effect for Spatial {
     fn def(&self) -> &EffectDef {
         &self.def
     }
+
+    /// Glow on an input it need not resample: its only look at the pixels
+    /// is `common::premultiplied`, or it hands the input back.
+    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
+        self.kind == Kind::Glow && crate::target::texel_aligned(params, input)
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;

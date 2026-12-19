@@ -179,6 +179,12 @@ impl Effect for GaussianBlur {
         true
     }
 
+    /// Its only look at the input's pixels is `common::premultiplied`;
+    /// otherwise it hands the input back.
+    fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
