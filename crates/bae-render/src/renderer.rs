@@ -564,12 +564,24 @@ impl Renderer {
         self.slicer = on.then(crate::exec::Slicer::default);
     }
 
-    /// Frames are rendered one after another (export, playback, RAM preview):
+    /// Frames are rendered one after another (export, the render queue):
     /// the textures each frame used stay for the next one outside the memory
     /// budgets. Off (the renders stop) gives back what the budgets do not
-    /// hold at once.
+    /// hold at once. Only textures of the bucketed size are reused: a frame
+    /// renders the same bytes whatever the pool holds.
     pub fn set_continuous(&mut self, on: bool) {
         self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(false);
+    }
+
+    /// [`Self::set_continuous`] for an interactive preview (the viewer,
+    /// playback, RAM preview): the pool also reuses free textures larger than
+    /// asked for ([`TexturePool::set_reuse_larger`]), so frames whose working
+    /// images change size a little every frame make almost no new textures,
+    /// and a few pixels may round differently (well under one 8-bit step).
+    pub fn set_continuous_preview(&mut self, on: bool) {
+        self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(on);
     }
 
     pub fn set_layer_times(&mut self, on: bool) {

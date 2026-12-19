@@ -349,6 +349,10 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
 /// Keeps a background renderer's frame (and its texture) alive.
 type Hold = Arc<dyn Send + Sync>;
 
+/// No frame drawn for this long: the frames stopped following one another
+/// (as playback's worker decides it).
+const RENDERS_STOPPED: std::time::Duration = std::time::Duration::from_millis(250);
+
 pub(crate) struct GpuPreview {
     gpu: Arc<GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
@@ -425,6 +429,15 @@ pub(crate) struct GpuPreview {
     waiting: bool,
     /// The render times of the frames rendered here.
     cost: crate::frame_cost::FrameCost,
+    /// When the viewer renderer last drew a frame, and whether it keeps the
+    /// frame's working textures for the next one
+    /// ([`bae_render::Renderer::set_continuous_preview`]): frames drawn one after
+    /// another (playback through this renderer: Render Time column, region
+    /// of interest, Show Channel) reuse them instead of making new ones.
+    last_render: Option<std::time::Instant>,
+    continuous: bool,
+    /// Asks for a repaint, so the continuous mode ends once frames stop.
+    repaint: Option<egui::Context>,
 }
 
 type PixelKey = (u32, u32, u64);
@@ -448,6 +461,7 @@ impl GpuPreview {
         let gpu = resources.get::<Arc<GpuContext>>()?.clone();
         let registry = resources.get::<Arc<ViewportTextureRegistry>>()?.clone();
         let mut preview = Self::with(gpu, registry);
+        preview.repaint = Some(ui.clone());
         let ui = ui.clone();
         preview
             .engine
@@ -503,7 +517,55 @@ impl GpuPreview {
             samples,
             waiting: false,
             cost: Default::default(),
+            last_render: None,
+            continuous: false,
+            repaint: None,
         }
+    }
+
+    /// Ends the continuous mode once no frame was drawn for
+    /// [`RENDERS_STOPPED`]: the textures kept for the next frame go back to
+    /// the memory budgets (the viewer calls it every UI frame).
+    pub fn end_continuous_if_idle(&mut self) {
+        if self.continuous
+            && self
+                .last_render
+                .is_none_or(|t| t.elapsed() >= RENDERS_STOPPED)
+        {
+            self.continuous = false;
+            self.engine.renderer.set_continuous_preview(false);
+        }
+    }
+
+    /// A frame is about to be drawn: within [`RENDERS_STOPPED`] of the last
+    /// one, it follows it, and the renderer keeps the working textures from
+    /// one frame to the next (as playback's worker does).
+    fn starting_render(&mut self) {
+        let now = std::time::Instant::now();
+        let following = self
+            .last_render
+            .is_some_and(|t| now.duration_since(t) < RENDERS_STOPPED);
+        self.last_render = Some(now);
+        if following != self.continuous {
+            self.continuous = following;
+            self.engine.renderer.set_continuous_preview(following);
+        }
+        if following && let Some(ui) = &self.repaint {
+            // A later UI frame ends it if no frame follows.
+            ui.request_repaint_after(RENDERS_STOPPED);
+        }
+    }
+
+    /// The viewer renderer's texture pool (benchmarks count new textures).
+    #[cfg(test)]
+    pub(crate) fn pool_stats(&self) -> bae_render::PoolStats {
+        self.engine.renderer.pool_stats()
+    }
+
+    /// Whether the renderer keeps frames' working textures for the next one.
+    #[cfg(test)]
+    pub(crate) fn continuous(&self) -> bool {
+        self.continuous
     }
 
     /// The `sampleImage` cache: give it to the evaluator of the comps passed to
@@ -605,6 +667,7 @@ impl GpuPreview {
             self.sampled = None;
             self.pending_pixel = None;
         }
+        self.end_continuous_if_idle();
         self.sync_sources(resources);
         self.sync_effects(resources);
         // A value or keyframe drag in a panel: motion blur samples and effects
@@ -696,6 +759,7 @@ impl GpuPreview {
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
             let old_texture = self.target.as_ref().map(|t| t.view().texture().clone());
+            self.starting_render();
             let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
@@ -1518,6 +1582,54 @@ mod hdr_tests {
         let published = registry.get(id).unwrap();
         assert_eq!(published.format, wgpu::TextureFormat::Rgba8Unorm);
         assert_eq!(published.view.texture(), &preview.output().unwrap().0);
+    }
+
+    /// Frames drawn one after another keep the renderer's working textures
+    /// for the next frame (as playback's worker does); once they stop for
+    /// [`RENDERS_STOPPED`], the textures go back to the budgets.
+    #[test]
+    fn successive_frames_render_continuously_until_they_stop() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let mut preview = GpuPreview::with(gpu.clone(), registry.clone());
+        registry.set_display_handle(preview.viewport(), Some(1));
+        let mut builder = bae_render::fixture::SceneBuilder::new();
+        let comp = builder
+            .comp(
+                "main",
+                40,
+                24,
+                bae_model::FrameRate::FPS_30,
+                Time::ONE_SECOND,
+            )
+            .unwrap();
+        let stage = builder.into_stage();
+        let resources = Resources::new();
+        let show = |preview: &mut GpuPreview, frame: i64| {
+            let time = bae_model::FrameRate::FPS_30.frame_to_time(frame);
+            let evaluated = bae_anim::evaluate_comp(&stage, &comp, time).unwrap();
+            preview
+                .frame(&resources, &stage, &evaluated, [1; 2], None, false)
+                .unwrap();
+        };
+        show(&mut preview, 0);
+        assert!(!preview.continuous(), "a single frame");
+        show(&mut preview, 1);
+        show(&mut preview, 2);
+        assert!(preview.continuous(), "frames following one another");
+        // The same frame again draws nothing; after a pause the mode ends.
+        std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
+        show(&mut preview, 2);
+        assert!(!preview.continuous(), "frames stopped");
+        show(&mut preview, 3);
+        assert!(!preview.continuous(), "the first frame of the next run");
+        show(&mut preview, 4);
+        assert!(preview.continuous());
+        std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
+        preview.end_continuous_if_idle();
+        assert!(!preview.continuous(), "the viewer ends it without a frame");
     }
 
     /// The Info panel reads a float (HDR) frame as the 8-bit display values

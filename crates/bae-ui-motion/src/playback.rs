@@ -1396,7 +1396,7 @@ fn render_worker(
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     // Frames follow one another while jobs are queued (see the idle branch).
-    engine.renderer.set_continuous(true);
+    engine.renderer.set_continuous_preview(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     // The project version the engine's evaluator caches hold.
     let mut evaluated: Option<u64> = None;
@@ -1440,11 +1440,11 @@ fn render_worker(
                     Ok(job) => job,
                     Err(RecvTimeoutError::Disconnected) => return,
                     Err(RecvTimeoutError::Timeout) => {
-                        engine.renderer.set_continuous(false);
+                        engine.renderer.set_continuous_preview(false);
                         let Ok(job) = rx.recv() else {
                             return;
                         };
-                        engine.renderer.set_continuous(true);
+                        engine.renderer.set_continuous_preview(true);
                         job
                     }
                 }
