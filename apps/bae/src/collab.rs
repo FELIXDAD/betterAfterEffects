@@ -11,6 +11,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bae_model::{AuthorId, PrimPath};
 use bae_sync::{
@@ -339,6 +340,66 @@ pub fn only_time_differs(a: &PresenceState, b: &PresenceState) -> bool {
     a == *b && comp(&a) == comp(b)
 }
 
+/// A playhead that only moved is sent at most this often.
+pub const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
+
+/// What this user's presence the link was last given, so it is given again
+/// only when it changed (a playhead that only moved at most every
+/// [`PRESENCE_TIME_STEP`]).
+#[derive(Default)]
+pub struct PresenceSent {
+    sent: Option<(PresenceState, Instant)>,
+    /// A playhead change held back until then.
+    due: Option<Instant>,
+}
+
+impl PresenceSent {
+    /// Not shared: the next link is told from scratch.
+    pub fn forget(&mut self) {
+        *self = Self::default();
+    }
+
+    /// When a held-back playhead change is to go out.
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    /// What to give the link now, if anything. `on_link`: what the link
+    /// holds of this user ([`bae_sync::Connection::local_presence`]; `None`
+    /// working offline). Compared with what the link holds, not only with
+    /// what was sent last, a new link (shared again, Work Online) is told
+    /// at once: it starts with the bare state of
+    /// [`bae_sync::Connection::start`].
+    pub fn next(
+        &mut self,
+        presence: PresenceState,
+        on_link: Option<&PresenceState>,
+        now: Instant,
+    ) -> Option<PresenceState> {
+        let Some(on_link) = on_link else {
+            self.forget();
+            return None;
+        };
+        if *on_link == presence {
+            // Nothing new (also a playhead back where it was sent: nothing
+            // is due any more).
+            self.due = None;
+            return None;
+        }
+        if let Some((sent, at)) = &self.sent
+            && sent == on_link
+            && only_time_differs(on_link, &presence)
+            && now < *at + PRESENCE_TIME_STEP
+        {
+            self.due = Some(*at + PRESENCE_TIME_STEP);
+            return None;
+        }
+        self.sent = Some((presence.clone(), now));
+        self.due = None;
+        Some(presence)
+    }
+}
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -381,6 +442,64 @@ pub fn collaborator(
         };
     }
     c
+}
+
+/// The others, for the panels' marks and Window ▸ Collaborators (none when
+/// the project is not shared: that also ends following someone).
+pub fn publish_collaborators(resources: &bae_app::Resources, doc: &crate::document::Document) {
+    let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() else {
+        return;
+    };
+    let peers = doc
+        .sharing()
+        .and_then(|s| s.connection())
+        .map(bae_sync::Connection::presence)
+        .unwrap_or_default();
+    let versions = doc.versions().lock();
+    collaborators.set(
+        peers
+            .into_iter()
+            .map(|p| collaborator(p, &versions.line, &versions.history))
+            .collect(),
+    );
+}
+
+/// What the toolbar shows of the shared project.
+pub fn publish_sync(resources: &bae_app::Resources, doc: &crate::document::Document) {
+    let Some(shared) = resources.get::<SharedSync>() else {
+        return;
+    };
+    shared.set(doc.sharing().map(|s| {
+        let notes = s.connection().map(|c| c.link_notes().clone());
+        SyncView {
+            place: s.place.clone(),
+            pending_download: s.pending_download,
+            too_large: s.upload_too_large
+                || notes.as_ref().is_some_and(|n| {
+                    n.not_written
+                        .iter()
+                        .any(|(_, why)| matches!(why, bae_sync::NotWritten::TooLarge { .. }))
+                }),
+            status: s.connection().map(bae_sync::Connection::status),
+            last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
+            // Only logs of a newer format: the popup's text asks for a
+            // newer BAE (a log being rewritten or too large is listed
+            // for other reasons).
+            not_written: notes.map_or(0, |n| {
+                n.not_written
+                    .iter()
+                    .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                    .count()
+            }),
+        }
+    }));
+}
+
+/// [`publish_collaborators`] and [`publish_sync`]: whenever the open
+/// project or its sharing changed.
+pub fn publish_sharing(resources: &bae_app::Resources, doc: &crate::document::Document) {
+    publish_collaborators(resources, doc);
+    publish_sync(resources, doc);
 }
 
 /// The shared project as the toolbar shows it.
@@ -682,3 +801,79 @@ pub const ZH: &[(&str, &str)] = &[
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// Alice's state with the playhead at `time` in /Comp1.
+    fn at(time: i64) -> PresenceState {
+        PresenceState {
+            name: "Alice".into(),
+            playhead: Some(Playhead {
+                comp: "/Comp1".parse().unwrap(),
+                time: bae_model::Time(time),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// #737 G: a playhead back where it was given before the held-back
+    /// step went out leaves nothing due (the event loop does not spin on
+    /// it); a playhead that only moved is still held back, anything else
+    /// goes at once.
+    #[test]
+    fn a_playhead_back_where_it_was_given_leaves_nothing_due() {
+        let mut sent = PresenceSent::default();
+        let t = Instant::now();
+        assert_eq!(
+            sent.next(at(0), Some(&PresenceState::default()), t),
+            Some(at(0))
+        );
+        assert_eq!(sent.next(at(5), Some(&at(0)), t + ms(10)), None);
+        assert_eq!(sent.due(), Some(t + PRESENCE_TIME_STEP));
+        assert_eq!(sent.next(at(0), Some(&at(0)), t + ms(20)), None);
+        assert_eq!(sent.due(), None);
+        assert_eq!(sent.next(at(5), Some(&at(0)), t + ms(30)), None);
+        assert_eq!(
+            sent.next(at(5), Some(&at(0)), t + PRESENCE_TIME_STEP),
+            Some(at(5))
+        );
+        assert_eq!(sent.due(), None);
+        let renamed = PresenceState {
+            name: "Al".into(),
+            ..at(5)
+        };
+        assert_eq!(
+            sent.next(
+                renamed.clone(),
+                Some(&at(5)),
+                t + PRESENCE_TIME_STEP + ms(1)
+            ),
+            Some(renamed)
+        );
+    }
+
+    /// #737 J: what the link holds decides: a new link (it holds the bare
+    /// state) is told at once, also right after the same state was given to
+    /// the old one; working offline nothing is given and nothing is due.
+    #[test]
+    fn a_new_link_is_given_the_state_again() {
+        let mut sent = PresenceSent::default();
+        let t = Instant::now();
+        let bare = PresenceState::default();
+        assert_eq!(sent.next(at(0), Some(&bare), t), Some(at(0)));
+        assert_eq!(sent.next(at(0), Some(&at(0)), t + ms(1)), None);
+        // Shared again: the new link holds the bare state.
+        assert_eq!(sent.next(at(0), Some(&bare), t + ms(2)), Some(at(0)));
+        // Another new link: a playhead step is not held back for it.
+        assert_eq!(sent.next(at(5), Some(&bare), t + ms(3)), Some(at(5)));
+        assert_eq!(sent.next(at(5), None, t + ms(4)), None);
+        assert_eq!(sent.due(), None);
+        assert_eq!(sent.next(at(5), Some(&bare), t + ms(5)), Some(at(5)));
+    }
+}

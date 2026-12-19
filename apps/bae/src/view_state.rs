@@ -203,6 +203,9 @@ pub fn run_file_command(
 /// workspace come back, and the render queue empties (it belongs to the
 /// project, AE #231).
 pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
+    // Not shared (yet; sharing it again publishes again): no badge, no
+    // collaborators, nobody to follow (#737 F).
+    crate::collab::publish_sharing(app.resources(), doc);
     workspace.dismiss_home();
     restore(app, doc);
     workspace.restore_project_workspace(doc);
@@ -280,6 +283,41 @@ mod tests {
     fn active(app: &App) -> Option<String> {
         let s = app.resource::<SharedSession>().unwrap().lock();
         s.active_comp.as_ref().map(ToString::to_string)
+    }
+
+    /// #737 F: a project opened in place of a shared one shows no sharing:
+    /// no badge, nobody in Window ▸ Collaborators, nobody followed.
+    #[test]
+    fn opening_another_project_clears_the_shared_ones_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("Other.bae");
+        let (mut app, mut doc) = app_and_doc();
+        doc.save_as(&other).unwrap();
+        app.insert_resource(crate::collab::SharedSync::default());
+        let shared = app.resource::<crate::collab::SharedSync>().unwrap().clone();
+        shared.set(Some(crate::collab::SyncView {
+            place: crate::document::SharedPlace::Folder(dir.path().join("Shared.bae")),
+            status: None,
+            last_error: None,
+            not_written: 0,
+            pending_download: false,
+            too_large: false,
+        }));
+        let people = app
+            .resource::<bae_ui::presence::Collaborators>()
+            .unwrap()
+            .clone();
+        people.set(vec![bae_ui::presence::Collaborator {
+            id: "bob".into(),
+            ..Default::default()
+        }]);
+        people.follow(Some("bob".into()));
+        let mut workspace = crate::ui::Workspace::new(&mut app, bae_ui::WorkbenchState::default());
+        let opened = Document::load(&other).unwrap();
+        open_read_project(&mut app, &mut doc, &mut workspace, &other, opened, None);
+        assert!(!shared.is_sharing());
+        assert!(people.get().is_empty());
+        assert_eq!(people.following(), None);
     }
 
     #[test]

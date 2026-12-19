@@ -270,8 +270,6 @@ fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
 const SYNC_CLOSE_WAIT: Duration = Duration::from_secs(5);
-/// A playhead that only moved is sent to the others at most this often.
-const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
 /// The property last changed counts as being edited this long.
 const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
@@ -554,8 +552,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         merging: None,
         merge_preview: None,
         lines_menu: None,
-        presence_sent: None,
-        presence_due: None,
+        presence: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -644,10 +641,8 @@ struct Shell {
     /// What File ▸ Branches ▸ Switch To lists: as of this history version
     /// and line.
     lines_menu: Option<(bae_model::loro::VersionVector, bae_sync::Line)>,
-    /// The presence last sent to the shared folder and when; a playhead
-    /// that only moved waits until `presence_due`.
-    presence_sent: Option<(bae_sync::PresenceState, Instant)>,
-    presence_due: Option<Instant>,
+    /// The presence last given to the link.
+    presence: crate::collab::PresenceSent,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1122,6 +1117,7 @@ impl Shell {
         {
             self.start_sharing();
         }
+        self.publish_collaborators();
         self.publish_sync();
         outcome
     }
@@ -1282,6 +1278,7 @@ impl Shell {
                     format!("{error:#}"),
                 )));
         }
+        self.publish_collaborators();
         self.publish_sync();
     }
 
@@ -1389,11 +1386,10 @@ impl Shell {
 
     /// Tell the others what this user selected, has open and edits, when it
     /// changed (a playhead that only moved at most every
-    /// [`PRESENCE_TIME_STEP`]).
+    /// [`crate::collab::PRESENCE_TIME_STEP`]).
     fn publish_presence(&mut self) {
         if self.document.sharing().is_none() {
-            self.presence_sent = None;
-            self.presence_due = None;
+            self.presence.forget();
             return;
         }
         let Some(client) = self.collab_client.clone() else {
@@ -1428,71 +1424,26 @@ impl Shell {
             line: self.document.line().branch().cloned(),
             ..presence
         };
-        if let Some((sent, at)) = &self.presence_sent {
-            if *sent == presence {
-                return;
-            }
-            if crate::collab::only_time_differs(sent, &presence) && now < *at + PRESENCE_TIME_STEP {
-                self.presence_due = Some(*at + PRESENCE_TIME_STEP);
-                return;
-            }
+        let on_link = self
+            .document
+            .sharing()
+            .and_then(|s| s.connection())
+            .and_then(bae_sync::Connection::local_presence);
+        if let Some(state) = self.presence.next(presence, on_link, now)
+            && let Some(connection) = self.document.sharing_mut().and_then(|s| s.connection_mut())
+        {
+            connection.set_presence(state);
         }
-        if let Some(connection) = self.document.sharing_mut().and_then(|s| s.connection_mut()) {
-            connection.set_presence(presence.clone());
-        }
-        self.presence_sent = Some((presence, now));
-        self.presence_due = None;
     }
 
     /// The others, for the panels' marks and Window ▸ Collaborators.
     fn publish_collaborators(&self) {
-        let Some(collaborators) = self.app.resource::<bae_ui::presence::Collaborators>() else {
-            return;
-        };
-        let peers = self
-            .document
-            .sharing()
-            .and_then(|s| s.connection())
-            .map(bae_sync::Connection::presence)
-            .unwrap_or_default();
-        let versions = self.document.versions().lock();
-        collaborators.set(
-            peers
-                .into_iter()
-                .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
-                .collect(),
-        );
+        crate::collab::publish_collaborators(self.app.resources(), &self.document);
     }
 
     /// What the toolbar shows of the shared project.
     fn publish_sync(&self) {
-        let Some(shared) = self.app.resource::<crate::collab::SharedSync>() else {
-            return;
-        };
-        shared.set(self.document.sharing().map(|s| {
-            let notes = s.connection().map(|c| c.link_notes().clone());
-            crate::collab::SyncView {
-                place: s.place.clone(),
-                pending_download: s.pending_download,
-                too_large: s.upload_too_large
-                    || notes.as_ref().is_some_and(|n| {
-                        n.not_written
-                            .iter()
-                            .any(|(_, why)| matches!(why, bae_sync::NotWritten::TooLarge { .. }))
-                    }),
-                status: s.connection().map(bae_sync::Connection::status),
-                last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
-                // Only logs of a newer format: the popup's text asks for a
-                // newer BAE (a log being rewritten or too large is listed
-                // for other reasons).
-                not_written: notes.map_or(0, |n| {
-                    n.not_written
-                        .iter()
-                        .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
-                        .count()
-                }),
-            }
-        }));
+        crate::collab::publish_sync(self.app.resources(), &self.document);
     }
 
     /// Preferences changed (OK in the dialog): apply what the shell owns.
@@ -3348,7 +3299,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         // when no frame is drawn (minimized window): the link's own wake-ups
         // come through `UserEvent::Sync`.
         if self.document.sharing().is_some() {
-            let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
+            let at = self.presence.due().map_or(now + SYNC_FALLBACK, |due| {
                 due.max(now).min(now + SYNC_FALLBACK)
             });
             deadline = Some(deadline.map_or(at, |d| d.min(at)));

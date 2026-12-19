@@ -2487,6 +2487,51 @@ mod tests {
         ));
     }
 
+    /// #737 J: a new link (sharing again, Work Online) starts with the bare
+    /// presence of `connect`, so ours is given to it again.
+    #[test]
+    fn a_new_link_is_told_our_presence_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        doc.save_as(&path).unwrap();
+        let share = |doc: &mut Document| {
+            doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+                .unwrap();
+        };
+        share(&mut doc);
+        let ours = bae_sync::PresenceState {
+            name: "Alice".into(),
+            color: [200, 10, 10],
+            ..Default::default()
+        };
+        let on_link = |doc: &Document| {
+            doc.sharing()
+                .and_then(Sharing::connection)
+                .and_then(Connection::local_presence)
+                .cloned()
+        };
+        let mut sent = crate::collab::PresenceSent::default();
+        let now = Instant::now();
+        let give = |doc: &mut Document, sent: &mut crate::collab::PresenceSent| {
+            let state = sent.next(ours.clone(), on_link(doc).as_ref(), now)?;
+            doc.sharing_mut()
+                .and_then(Sharing::connection_mut)
+                .unwrap()
+                .set_presence(state);
+            Some(())
+        };
+        assert!(give(&mut doc, &mut sent).is_some());
+        assert!(give(&mut doc, &mut sent).is_none());
+        share(&mut doc);
+        assert!(give(&mut doc, &mut sent).is_some());
+        doc.work_offline();
+        assert!(sent.next(ours.clone(), None, now).is_none());
+        doc.work_online();
+        assert!(give(&mut doc, &mut sent).is_some());
+        doc.stop_sharing();
+    }
+
     #[test]
     fn commands_and_undo_go_through_the_model() {
         let log = Arc::new(HistoryLog::new());
