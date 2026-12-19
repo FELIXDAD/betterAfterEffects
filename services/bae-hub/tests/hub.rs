@@ -168,15 +168,140 @@ fn read_only_clients_see_but_cannot_edit() {
     let viewer = peers.iter().find(|p| p["client"] == "viewer").unwrap();
     assert_eq!(viewer["access"], "read");
     assert_eq!(viewer["token"], "viewer");
+    // What each client said it takes (`x-bae-max-incoming`), which the
+    // hub's warnings about layers that do not fit go by.
+    for peer in &peers {
+        assert_eq!(
+            peer["max_incoming"],
+            bae_sync::HubLimits::default().max_incoming as u64,
+            "{peer}"
+        );
+    }
+}
+
+/// A note of `len` random letters in `/comps/main` of `layer` (Loro does
+/// not get them much smaller).
+fn note(client: &mut Client, layer: &SublayerId, attr: &str, len: usize, rng: &mut Rng) {
+    let text: String = (0..len)
+        .map(|_| char::from(b'a' + rng.below(26) as u8))
+        .collect();
+    client.stage.set_edit_target(layer).unwrap();
+    client
+        .stage
+        .transact(&client.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: attr.into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+}
+
+/// Whether `to` has everything `from` has of `layer`.
+fn has_all(from: &Client, to: &Client, layer: &SublayerId) -> bool {
+    let doc = DocKey::sublayer(layer);
+    let want = DocSet::version(&from.stage, &doc).unwrap();
+    DocSet::version(&to.stage, &doc).is_some_and(|v| v.includes_vv(&want))
+}
+
+/// The hub's sessions skip a document that does not fit in one message for
+/// a client, as the clients' sessions do (spec 2.4, 3.1). Here `root` grew to
+/// more than the hub's `max_message` in smaller edits, and a newcomer lacks
+/// all of them: the hub skips `root` for it and goes on with `anim/a`, and
+/// the newcomer keeps its link (it reports it has not caught up). The relay
+/// used to drop the newcomer on the failed send; it reconnected and was
+/// dropped again, forever, and got no other document either.
+#[test]
+fn a_document_too_large_for_one_client_does_not_drop_its_link() {
+    let data = tempfile::tempdir().unwrap();
+    let mut cfg = config(data.path());
+    cfg.limits.max_message = 256 << 10;
+    cfg.limits.max_incoming = 256 << 10;
+    let hub = start(cfg);
+    let addr = hub.local_addr();
+    let base = base_snapshots();
+    let mut rng = Rng::new(11);
+    let root = SublayerId::root();
+    let anim = sl("anim/a");
+    // The editor writes four notes of 100 KiB, each in its own message; a
+    // second client gets each as it comes (so the hub has them all).
+    let mut clients = vec![
+        Client::join(addr, PROJECT, WRITE, "editor", &base),
+        Client::join(addr, PROJECT, WRITE, "early", &base),
+    ];
+    for i in 0..4 {
+        note(
+            &mut clients[0],
+            &root,
+            &format!("note{i}"),
+            100 << 10,
+            &mut rng,
+        );
+        pump_until(&mut clients, Duration::from_secs(20), |c| {
+            has_all(&c[0], &c[1], &root)
+        });
+    }
+    clients.push(Client::join(addr, PROJECT, WRITE, "late", &base));
+    // The editor keeps editing both documents; `anim/a` reaches the
+    // newcomer, `root` does not, and nobody is dropped (`Client::pump`
+    // fails the test on a link error).
+    for _ in 0..5 {
+        note(&mut clients[0], &anim, "small", 100, &mut rng);
+        note(&mut clients[0], &root, "small", 100, &mut rng);
+        pump_until(&mut clients, Duration::from_secs(20), |c| {
+            has_all(&c[0], &c[2], &anim) && has_all(&c[0], &c[1], &root)
+        });
+    }
+    pump_for(&mut clients, Duration::from_millis(100));
+    let late = &clients[2];
+    assert!(!has_all(&clients[0], late, &root));
+    // Only the hub knows why: the newcomer's session lists the layer as one
+    // the hub has more of (and is never caught up on this link).
+    assert!(!late.session.is_caught_up(&late.stage));
+    assert_eq!(late.session.behind(&late.stage), [DocKey::sublayer(&root)]);
+    assert!(late.session.stats().bytes_received > 0);
+    let list = http_get(addr, "/v1/projects", Some(WRITE));
+    let json: serde_json::Value = serde_json::from_str(&list.body).unwrap();
+    let peers = json["projects"][0]["peers"].as_array().unwrap();
+    assert_eq!(peers.len(), 3, "{peers:?}");
+}
+
+/// A WebSocket handshake for the test project written by hand, as a client
+/// of another or an older build would: the socket, and the response head.
+fn raw_websocket(addr: SocketAddr, token: &str) -> (std::net::TcpStream, String) {
+    use std::io::{Read, Write};
+    let mut tcp = std::net::TcpStream::connect(addr).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    write!(
+        tcp,
+        "GET {}{PROJECT} HTTP/1.1\r\nHost: hub\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\nAuthorization: Bearer {token}\r\n\r\n",
+        bae_hub::SYNC_PREFIX
+    )
+    .unwrap();
+    let mut response = Vec::new();
+    while !response.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        tcp.read_exact(&mut byte).unwrap();
+        response.push(byte[0]);
+    }
+    let response = String::from_utf8_lossy(&response).into_owned();
+    assert!(response.starts_with("HTTP/1.1 101"), "{response}");
+    (tcp, response)
 }
 
 /// The hub takes at most `read_only_max_incoming` from read-only connections:
 /// a read-only token cannot make it take in messages as large as writers may
 /// send (it used to take 256 MiB from anyone and drop the edits only once
-/// decoded). They are still sent large ones.
+/// decoded). They are still sent large ones. The handshake tells the client
+/// the limit, so this build's client does not send larger ones; one that
+/// does not know it (another or an older build) is dropped.
 #[test]
 fn read_only_connections_cannot_send_large_messages() {
-    use bae_sync::{Message, Transport};
+    use bae_sync::{Message, SyncError, Transport};
+    use std::io::{Read, Write};
     let data = tempfile::tempdir().unwrap();
     let mut cfg = config(data.path());
     cfg.read_only_max_incoming = 256 << 10;
@@ -208,31 +333,46 @@ fn read_only_connections_cannot_send_large_messages() {
     let viewer = &mut clients[1];
     assert!(viewer.session.stats().bytes_received >= 1 << 20);
 
-    // The viewer sends one over its limit: the hub drops the connection as
-    // soon as the frame header arrives.
-    viewer
-        .link
-        .send(Message::Updates {
-            doc: DocKey::sublayer(&SublayerId::root()),
-            version: Default::default(),
-            data: vec![0; 512 << 10],
-        })
-        .unwrap();
+    // The viewer's client knows its limit from the handshake: it refuses a
+    // larger message itself, and the link stays.
+    assert_eq!(viewer.link.max_message_size(), Some(256 << 10));
+    let refused = viewer.link.send(Message::Updates {
+        doc: DocKey::sublayer(&SublayerId::root()),
+        version: Default::default(),
+        data: vec![0; 512 << 10],
+    });
+    assert!(
+        matches!(refused, Err(SyncError::MessageTooLarge { max, .. }) if max == 256 << 10),
+        "{refused:?}"
+    );
+    pump_for(&mut clients, Duration::from_millis(100));
+    // A client that does not know sends one anyway: the hub drops the
+    // connection as soon as the frame header arrives.
+    let (mut tcp, response) = raw_websocket(addr, READ);
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains(&format!("x-bae-max-incoming: {}", 256 << 10)),
+        "{response}"
+    );
+    let len: u64 = 512 << 10;
+    let mut header = vec![0x82, 0x80 | 127];
+    header.extend_from_slice(&len.to_be_bytes());
+    header.extend_from_slice(&[0; 4]);
+    tcp.write_all(&header).unwrap();
+    let _ = tcp.write_all(&[0; 4096]);
     let start = Instant::now();
+    let mut buf = vec![0; 1 << 16];
     loop {
-        if viewer
-            .session
-            .pump(&mut viewer.stage, &mut viewer.link)
-            .is_err()
-        {
-            break;
+        match tcp.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the hub took a large message from a read-only connection"
+            ),
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "the hub took a large message from a read-only connection"
-        );
-        std::thread::sleep(Duration::from_millis(5));
     }
+    assert!(start.elapsed() < Duration::from_secs(10));
     // Writers are not affected.
     let mut editor = clients.remove(0);
     for _ in 0..3 {
@@ -750,24 +890,7 @@ fn a_slow_upload_of_one_large_message_is_not_cut_off() {
     let mut cfg = config(data.path());
     cfg.peer_timeout = Duration::from_millis(500);
     let hub = start(cfg);
-    let mut tcp = std::net::TcpStream::connect(hub.local_addr()).unwrap();
-    tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    write!(
-        tcp,
-        "GET {}{PROJECT} HTTP/1.1\r\nHost: hub\r\nUpgrade: websocket\r\n\
-         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
-         Sec-WebSocket-Version: 13\r\nAuthorization: Bearer {WRITE}\r\n\r\n",
-        bae_hub::SYNC_PREFIX
-    )
-    .unwrap();
-    let mut response = Vec::new();
-    while !response.ends_with(b"\r\n\r\n") {
-        let mut byte = [0];
-        tcp.read_exact(&mut byte).unwrap();
-        response.push(byte[0]);
-    }
-    let response = String::from_utf8_lossy(&response);
-    assert!(response.starts_with("HTTP/1.1 101"), "{response}");
+    let (mut tcp, _) = raw_websocket(hub.local_addr(), WRITE);
 
     // One masked binary frame of 1 MiB, sent at about 40 KB/s for 2 s (four
     // peer timeouts); the hub's own messages are not read meanwhile.

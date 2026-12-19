@@ -1471,7 +1471,15 @@ impl Shell {
                 place: s.place.clone(),
                 status: s.connection().map(bae_sync::Connection::status),
                 last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
-                not_written: notes.map_or(0, |n| n.not_written.len()),
+                // Only logs of a newer format: the popup's text asks for a
+                // newer BAE (a log being rewritten or too large is listed
+                // for other reasons).
+                not_written: notes.map_or(0, |n| {
+                    n.not_written
+                        .iter()
+                        .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                        .count()
+                }),
             }
         }));
     }

@@ -148,6 +148,97 @@
   - 按范围回滚时把移出范围的后来新建的子节点留在原处：先把它们移出要删的 Prim，可移到哪里都不是它们原来的位置，只写了说明。
 - 以后（性能，不急）：每次 `diff` / `revert` 都为整个工程层的两个版本各建一份 `NodeIndex`（`Prim` 范围的回滚也是全量建），开销和以前按路径遍历同一量级。界面要实时显示差异时，缓存当前版本的 `NodeIndex`（按 Loro frontiers 失效）。
 
+### 2026-11-27（一条消息放不下的文档，`collab/sync-too-large`）
+
+- **一条消息放不下的文档**（spec 2.4 第 3 步、2.6、3、3.1、7.3、7.7；移植自 #760）：
+  - 原来一个文档的增量超过 Hub 链路的 `max_message`（默认 256 MiB）时，`ThreadedTransport` 把它放进队列，后台线程发送失败，整条链路断开；`Connection` 重连后，会话又导出同一个几百 MiB 的增量、又失败，一直循环，别的文档也同步不了。Hub 一侧也一样：发给某个客户端的工程层太大时，Relay 断开这个客户端。
+  - 现在传输层可以说出自己的上限（`Transport::max_message_size()`：`HubTransport` 是发送上限；`ThreadedTransport` 在 `spawn` 时读内层的；`Box`、`PeerLink` 转发）。超过上限时 `send` 直接返回 `SyncError::MessageTooLarge`（文档、大小、上限），什么都不发，链路照常。会话只跳过这个文档：报一次错，不算发出、不算在路上，`unsynced` 和新的 `too_large(docs)` 列出它；其他文档照发，流量控制的轮转照常往下走。
+  - 按 #760 的做法记下增量由哪些 peer 的操作组成：只有对方拿到了其中某个 peer 更多的操作，或者 `reset()` 之后，才再试。本地修改、协作者的修改只会让增量变大，不重试。快照回答放不下时，这条链路上不再回答这个文档的快照请求（快照一般只会变大）。`Connection::close` 的 `flush` 也按链路的上限检查，放不下的文档留在 `Closing::unsynced()` 里，关闭结果不因它出错。
+  - **握手时说出接收上限**：Hub 的配置比客户端小（`max_message_mib` 配小了、只读连接的 16 MiB）时，原来客户端照发，Hub 断开链路，客户端重连后再发，一直循环。现在握手的请求和响应都带 `x-bae-max-incoming`（`MAX_INCOMING_HEADER`，这一端的 `max_incoming`），`HubTransport` 的发送上限取自己的 `max_message` 和对方说的值中较小的（`peer_max_incoming()`），放不下的文档按上面的规则只跳过。没有这个头、值不对时照旧，新旧版本两个方向都兼容。测试 `each_side_sends_at_most_what_the_other_takes`、`a_client_skips_what_a_hub_with_a_smaller_limit_would_not_take`（去掉这个头时失败：Hub 断开链路）、`peers_that_do_not_say_keep_the_old_limits`（旧 Hub 是直接用的 tungstenite），bae-hub 的 `read_only_connections_cannot_send_large_messages` 跟着改。
+  - 审查后补：放不下的文档换成同一个 key 下的新文档时（删掉工程层再新建），原来的记录只看旧文档的 peer，新文档哪怕很小也要等重连才发，`too_large` 还一直列着它。现在记录里也存下当时的本地版本，本地版本不再包含它就当是另一个文档，马上再试；快照的记录也一样；文档从 `docs` 里删掉时记录一起删掉（`a_document_replaced_under_the_same_key_is_sent`）。
+  - 审查后补：收的一方原来不知道少了哪个文档。Hub 对新加入的客户端跳过一个放不下的工程层时，只在 Hub 的日志里记一条；客户端的状态是在线、没有未同步，`is_caught_up` 整条链路都为假，等它的离线合并汇总一直不来。现在 `SyncSession::behind(docs)`、`Connection::behind(docs)`（只在在线时）列出对方确认有、本地还没有全的文档，界面在线时可以把列着的显示成"还没收到"（第四轮审查后改了建议，见下）。`is_caught_up` 改为用它；`ConflictTracker` 的 `catch_up_timeout`、`cancel_offline` 的说明里加上这种情况（spec 2.4"补齐"、6.4、7.3；测试 `documents_the_remote_has_more_of_are_listed_while_online`，`tests/too_large.rs` 和 bae-hub 的 `a_document_too_large_for_one_client_does_not_drop_its_link` 检查 `behind`）。
+  - #760 里"对方拒收的文档"（`NewerLogVersion`）没有移植：更新的格式版本的日志现在由 `DirTransport::not_written`、`LinkNotes` 处理。
+  - 测试（去掉对应的修复时都失败）：`tests/too_large.rs`（移植并补充：另一个文档照常同步、不算在路上、本地修改不重试、快照请求只导出一次）、会话的 `a_document_that_does_not_fit_is_skipped_and_reported_once`、`ThreadedTransport` 的 `a_message_over_the_limit_fails_at_once_and_the_link_goes_on`、`Connection` 的 `a_document_that_does_not_fit_stays_unsynced_and_closing_lists_it`、`tests/hub.rs` 的 `a_document_over_the_message_limit_is_skipped_and_the_link_stays`、bae-hub 的 `a_document_too_large_for_one_client_does_not_drop_its_link`。
+  - 第二轮审查后改：每次发送时删掉已不在 `docs` 里的文档的记录，原来对每条记录在文档列表里线性查找，很多文档同时放不下时每次 `pump` 要花"文档数 × 记录数"（文档多 8 倍慢 50 多倍）；现在先建一次集合（`many_documents_that_do_not_fit_do_not_make_pumps_quadratic`，去掉修复时失败）。`MessageTooLarge`、`Transport::max_message_size` 和 spec 2.4 原来说放不下的消息一律只跳过、`pump` 不报错，其实只对文档数据成立：`Hello`、在线状态放不下时 `pump` 当链路出错返回它（`doc` 为空），`Connection` 按退避重连，`Relay` 断开；行为不改，文档写明（第三轮审查后在线状态改为跳过，见下）。`ConnectionOutcome::errors`、`ConnectionStatus::unsynced`、`Closing::unsynced` 的说明补上放不下的文档，spec 7.9 加一条给界面的提示。spec 2.4 里"没有记录时快照导出 21 次"改成 10 次（测试只发 10 个请求；21 是两种记录都去掉时的报错次数）。
+  - 第三轮审查（六个角度各查一遍，每条再由两个人分别反驳和追踪代码）后改：
+    - **在线状态放不下不再断开**：选中、`editing` 很长而链路收得少（比如 Hub 对只读连接的上限设得很小）时，原来 `pump` 当链路出错返回，`Connection` 重连后又发同一个在线状态，选中不变就一直连不上；Relay 转发别人的在线状态时也会断开收的一方。现在和文档数据一样只跳过：报一次错，心跳不再发，变了再试；Relay 每个发送者报一次（`a_hello_that_does_not_fit_fails_the_pump_and_presence_is_skipped`、`a_presence_that_does_not_fit_is_skipped_by_the_relay`，去掉修复时失败）。只有 `Hello` 放不下仍算链路出错。
+    - **共享目录的上限（没有改，记成待办）**：一条日志记录超过 1 GiB 时所有读者都停在那里（当成坏记录），超过 4 GiB 时记录的长度字段放不下、后台线程 panic，这是原来就有的问题。第三轮先给 `DirTransport` 加了 1 GiB 的上限、像 Hub 链路一样跳过，第四轮审查发现跳过不对：共享目录只为压缩、接管和修复要快照，修复用的快照跳过了，日志就一直缺修改，状态还显示已同步；Hub 存盘那边也报不准。所以去掉了，spec 4.2 写成已知问题：要么支持分成几条记录的快照，要么在 `LinkNotes` 里报告一直缺修改的日志，另外设计。第五轮审查发现 Hub 也会遇到（Hub 的工程目录压缩时同样把整个工程层写成一条快照，不受链路 256 MiB 的限制）：一个工程层压缩写的快照（全部历史加当前状态）超过 1 GiB 时，Hub 重启或卸载后再加载时会把自己的日志截掉、这个工程层就没了，超过 4 GiB 时存盘线程 panic，到 5 秒后重开之前整个工程都不存盘，重开后可能很快又 panic。都是原来就有的问题，spec 4.2 和 bae-hub README 照实写了，留给后续的 PR。
+    - 文档改正："每个文档、每条链路只报一次"不对：再试（对方从别的途径拿到一部分、文档换了）仍放不下时会再报，快照回答也单独报；现在照实写，并加了"拿到一部分、仍放不下时再试一次、再报一次"的测试。快照回答放不下时不在 `too_large`、`unsynced` 里。`behind` 原来建议"列了一分钟就显示没有收到"，可慢链路上第一次同步大工程本来就要列好几分钟，现在建议按有没有进展判断（spec 2.4"补齐"、7.3）。spec 2.6：`ThreadedTransport::send` 在关闭之后还会返回 `Closed`。spec 3：放不下不断开只说文档数据和在线状态，`Hello` 仍会断开。不认识 `x-bae-max-incoming` 的旧客户端才"每次都被断开"（`send_data`、`read_only_max_incoming` 的说明、spec 2.4 第 5 步）。
+    - 测试补强："别的快照请求照常回答"原来先改了那个文档，靠普通增量也能通过，现在数快照导出、看对方确实收到；换文档的测试检查快照记录被删掉；Hub 一侧 `HubTransport::send` 按客户端说的上限检查（原来只测了读出的值）。
+  - 第四轮审查（检查第三轮的修复，再按补漏的角度查一遍）后改：
+    - 我们的在线状态放不下时，界面原来只能拿到一次报错（变了的仍放不下不再报，放得下了也没有通知），文档却让界面"按状态显示"。现在有 `SyncSession::presence_too_large()`、`Connection::presence_too_large()`，它变化时 `ConnectionStatus::generation` 也变（`a_presence_that_does_not_fit_keeps_the_link_and_is_shown`）。
+    - Relay：一个客户端离开时，别的连接对它"在线状态放不下"的记录一起删掉，它回来后再放不下会再报；新连接一上来收到所有人的在线状态这条路也有测试了。`reset()` 清掉标记这一点原来测不出来，测试改成标记还在时重连。
+    - 文档：`behind` 不再建议"多久没进展就算没有收到"（`bytes_received` 按整条消息算，一个大工程层传完之前一直不变）；快照"只会变大"改成"一般只会变大"（快照里有当前状态，删掉、覆盖的值会让它变小），并写明快照请求只来自共享目录；`ThreadedTransport::send` 只在内层 `recv` 报了 `Closed`（或 `close()`）之后返回 `Closed`；重连之后会再报一次放不下；spec 2.4、3 里两句挪错了位置的话放回去。
+  - 第五轮审查后改：Relay 在一个客户端断开时，即使它的在线状态已经过期（没有"离开"要发），也清掉别的连接对它的记录；重连的测试不再依赖真实时间（新会话的在线状态序号按墙钟起，原来要两次 `join` 之间隔够 10 ms，release 下可能不够），改为先等别人记着的"离开"过期，并加了"先没动静、再断开"的情形。文档：`presence_too_large` 为真时别人看到的是我们最后一次发出去的（旧的选中），过期后才看不到；它变化时 `generation` 也变（spec 7.3）；BAE 客户端不经 Hub 发快照请求，但协议允许、Relay 照常回答；`ThreadedTransport` 的后台线程内层 panic 时也结束；spec 4.2 的已知问题写全（主人重新打开时截掉、读者反复重读、Hub 也会遇到）。
+  - 第六轮审查（只查第五轮的修复）：代码没有新问题；已知问题的写法又改了几处（Hub 卸载后再加载也会截掉；普通共享目录里只丢只在这个日志里的内容，Hub 上整个工程层都没了；超过 4 GiB 时 panic 之后到重开之前 Hub 整个工程都不存盘，重开后可能马上又 panic）。
+  - 第七轮审查（只查第六轮改的文档）：问题的条件改成"一条记录超过 1 GiB"（压缩写的快照是全部历史加当前状态，历史还不到 1 GiB 时就可能超过），"整个工程都不存盘"改成只在 panic 到重开之间。
+
+### 2026-11-28（写的一方守 1 GiB 的记录上限，`collab/dir-record-limit`）
+
+- **共享目录不再写超过 1 GiB 的记录**（spec 4.2、4.3；三步方案的第一步，"安全底线"）：
+  - `encode_record` 先比长度，超过就返回错误，不复制，也不 panic。以前超过 4 GiB 时 `expect` 直接 panic，1 GiB 到 4 GiB 之间照样写成一条读者读不了的记录。上限是 `DirConfig::record_limit`（`#[doc(hidden)]`，默认 1 GiB，只给测试调小）。
+  - 超过上限的增量不写，按写失败之后处理：立即向会话要快照（`DirStats::oversized_updates`）。
+  - 超过上限的快照不写，也不返回错误（返回错误会断开链路，Hub 每 5 秒重开一次存盘链路）。修复用的：这个文档进入 `TooLarge`，不再要快照，之后的增量不写，`close()` 返回错误；放得下的快照来了照样写。压缩、接管用的：日志完整，照常追加，不再为压缩、接管要快照，作为 `not_compacted` 报告。这个版本还不能把快照分成几条记录。
+  - 在线状态超过上限：不写，记在 `last_error` 里，返回成功。
+  - `LinkNotes::not_written` 带上原因（`NotWritten`：`NewerFormat`、`TooLarge`、`Rewriting`），新增 `not_compacted`。这几个列表有文档进出时 `notes_seq` 都变，`ThreadedTransport` 才会复制。顺带修了原来就有的问题：日志在等快照重写时（被删、被截短、被换掉之后），会话已经把发出的修改算作送达，状态显示已同步；现在列为 `Rewriting`，`Connection` 算作没同步，`Closing` 也列出它。
+  - 测试（`record_limit` 调成 64 KiB，去掉对应的修复时都失败）：`dir.rs` 的 6 个单元测试（增量太大、修复快照太大、压缩快照太大、接管快照太大、`encode_record` 和在线状态、正好等于上限的快照照旧写成一条记录）、`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes`、`tests/connection.rs` 的 `a_log_that_cannot_be_written_yet_is_unsynced`、Hub 的 `a_change_over_the_store_record_limit_is_reported_not_saved`。
+  - 还没做（之后的 PR）：把太大的快照分成几条记录；旧版本写下的超过 1 GiB 的记录（读者仍停在那里，主人下次打开时仍截掉，spec 4.2 的已知问题）；流式读。
+  - 审查后改：
+    - 日志落后（`Rewriting` 或 `TooLarge`）之后，同一个 ID 的新版本把它换成新格式的日志（锁不起作用时）：`found_newer` 原来清掉这两个状态，却没记下"发过的修改没写"，`close()` 就返回成功了。现在仍返回错误（`edits_missing_from_a_log_found_newer_still_fail_the_close`）。
+    - 补了测试：`TooLarge` 的文档不为接管要快照；一个文档只按一个原因列出（`a_departed_log_of_a_too_large_document_is_not_taken_over`、`a_document_is_listed_for_one_reason_at_a_time`）。去掉对应的那一行都失败。
+    - 新增 `Relay::close_peer_with_notes`：关闭一个对方，并返回它关闭之后的 notes。`ThreadedTransport` 的最后几次写在关闭时才做，之前读的 notes 里没有它们的结果；Hub 卸载时按这个报告没保存的文档（10 的进度）。
+    - 文档：`not_compacted` 原来说"这条链路上一直保留""不再要快照"，其实修复照样要快照，写进放得下的快照就清除；"超过时什么都不复制"只对增量和快照成立；`Rewriting` 以前并非什么都不报告（`close()` 会报错）；原因说明里"一次修改超过上限"改成"增量"。
+    - **对 11 的请求**：11 任务书"请求"一节里 09 留的第 2 条说 `link_notes().not_written` 不为空时提示"请用新版本打开"，那是按原因区分之前写的。现在要按 `NotWritten` 的原因提示（spec 7.9：`NewerFormat` 提示用新版本打开，`TooLarge` 提示工程层太大、存不进共享目录，`Rewriting` 不单独提示；文档是 `@history` 时按同样的原因提示，把"工程层"换成"版本历史"；`not_compacted` 只是提示，修改照常保存，不能说存不进去；`NotWritten` 是 `#[non_exhaustive]`，`match` 要有兜底分支）。11 的任务书不归 09 管，这里没改。
+  - 第二轮审查后改：
+    - 日志被同一个 ID 的新版本换成新格式之后，修复用的快照又超过上限：原来列为 `TooLarge`，这条链路上再没人看那个文件，真正的原因（要用新版本打开）一直不报告。现在 `snapshot_too_large` 先看一眼文件头，是新版本的就列为 `NewerFormat`，`close()` 仍返回错误（`a_repair_snapshot_over_the_limit_still_finds_a_newer_log`）。
+    - 补了测试：只改列表、不设 `last_error` 的变化（日志被删之后的 `Rewriting`，放得下的快照清掉 `TooLarge` 或 `not_compacted`）也让 `notes_seq` 变，经 `ThreadedTransport` 也传到它的 notes；`TooLarge` 的文档又来一份超过上限的快照；`not_compacted` 的文档修复用的快照也放不下。去掉对应的那一行都失败。删了不可能失败的断言（`notes()` 和它所依据的列表比，等到复制之后再比 `notes_seq`）。`dir.rs` 测试里的 `largest_record` 只读日志和在线状态文件：Windows 上锁文件整个被锁住，别的句柄读不了。
+    - 文档：`LinkNotes::not_compacted` 写清离开列表的几种情况；`Connection::link_notes` 补回"新格式、发过修改的文档关闭也失败"；`Closing::try_result` 写清共享目录关闭的错误和成功各说明什么。spec 4.2、4.3 补了已知问题和代价：Loro 导不出的快照（操作历史或当前状态超过 4 GiB），文档一直是 `Rewriting`，最长每 60 秒导出一遍再失败；`TooLarge` 的文档之后每有新文档，会话都把它缺的整段增量再导出一遍。
+  - 第三轮审查后改：
+    - **放不下的压缩、接管快照会丢修改**：会话回答快照请求时导出整个文档，并把快照的版本算作送达；两次 `pump` 之间的修改（共享目录的 `min_send_interval` 300 ms，Hub 存盘也是）只随快照送出。快照超过上限不写时，这些修改不在任何文件里，下一条增量却声称有它们，读的一方停在那里，`close()` 照样成功。现在会话回答快照请求之前先把这个文档还没发的修改作为增量发出（`a_snapshot_answer_goes_after_the_documents_unsent_ops`，`tests/shared_dir.rs` 的 `edits_made_before_a_compaction_snapshot_over_the_limit_are_not_lost`：30 次修改、每次修改后 `pump` 一次，以前第二个客户端只读到前 5 次）。`DirTransport` 另加一道保险：放不下的压缩、接管快照带着目录没有的修改时，按写失败处理（`Rewriting`，修复用的也放不下就是 `TooLarge`，`close()` 失败），不再当作日志完整（`a_snapshot_over_the_limit_with_edits_in_no_file_rewrites_the_log`）。`a_departed_log_is_not_taken_over_with_a_snapshot_over_the_limit` 原来先丢掉 v2 的快照、再手动补发 v1→v2 的增量，真正的会话不会这样做，改成快照只含目录已有的。
+    - `Connection` 原来只要状态是未同步就每 `min_send_interval`（共享目录 300 ms）唤醒一次应用：链路一直不写某个文档时（`TooLarge`，或者 Loro 导不出快照、一直 `Rewriting`），整条链路期间每 300 ms 唤醒、`pump` 一次，其实什么都没推迟。现在只在会话推迟了修改时才这样唤醒（`a_document_that_cannot_be_written_does_not_keep_waking_the_app`：第五轮起关掉定时器，3 秒里最多唤醒 3 次，以前约 10 次）。为了链路的 notes 变了（开始重写、重写完、写不进去）时状态照样马上变，`ThreadedTransport` 的 I/O 线程在 notes 变了的那一轮结束时也调用 `on_receive`（`changed_notes_wake_the_stage_thread`）。11 把 `wake` 接到"请求重画"上的话，notes 变化时会多一次重画。
+    - 文档：`DirTransport::close` 原来说下一个会话会把缺的修改写进去；增量超过上限之后缺的就是那段增量本身，新链路通常也以 `TooLarge` 结束，现在照实写。spec 4.2 那段"以前写的一方不检查"在 Markdown 里被并进了"在线状态"那一条，加了空行。spec 3、4.5 的摘要跟上（`close_peer_with_notes`，超过上限的不写）。
+    - 不改：`DirTransport` 删日志、截短之后修复时仍不设 `last_error`（`what_a_threaded_folder_link_does_not_write_reaches_its_notes` 靠它检查只改列表的变化也让 `notes_seq` 变）；Hub 那边改成只在 `last_error` 说的是列出的文档时才带上（10 的进度）。
+  - 第四轮审查后改：
+    - 第三轮加的 notes 唤醒按 `notes_seq` 算：共享目录里有一个一直读不了的日志时，每次轮询都把同一个错误再设一遍，`notes_seq` 每次都变，空闲的应用每次轮询（默认每秒）被叫醒一次。现在 `ThreadedTransport` 比较 notes 本身，没变就不复制、不叫醒，自己的 `notes_seq` 也不变；同一个测试也覆盖了在 `recv` 里变的 notes（`notes_changed_in_a_receive_wake_once_and_the_same_notes_never`；以前只测了 `send` 里变的）。不改 `DirTransport::set_error`：快照太大的几处靠它让 `notes_seq` 变。
+    - 第三轮把定时唤醒限在会话推迟的修改之后，卡住的共享目录链路恢复时没人叫醒应用：交出去的修改在卡住期间显示为未同步，I/O 回来以后要等下一次心跳（最多 5 秒）才恢复（以前每 300 ms 看一次）。现在 `Connection` 用 `ThreadedTransport::stuck(io_stall)` 判断卡住，它让 I/O 线程在这次卡住结束的那一轮叫醒应用，卡住期间不定时唤醒（`the_end_of_a_stall_wakes_the_app`：只在被叫醒时 `pump`，心跳一小时，卡住结束后被叫醒、恢复；以前等不到）。
+    - 会话回答快照请求之前先发的那条增量（第三轮加的）可能让日志超过压缩阈值、甚至长一倍，共享目录就再要一次快照，会话又导出一整份（超过上限的快照白导出一遍）。现在请求之后的第一条增量不为压缩要快照，"长了一倍"从它之后算（压缩和接管都测了，`the_update_sent_before_a_snapshot_answer_asks_for_no_other`；`a_lost_compaction_request_is_asked_again_once_the_log_doubled` 跟着改：丢了的请求从那条增量之后长一倍再要）。
+    - `DirTransport::close` 为没写的修改返回的错误改成 `SyncError::not_written` 构造的，`SyncError::is_not_written()` 能把它和读写失败分开（文字不变）。Hub 卸载时据此区分最后一次写失败（磁盘）和存盘链路不写的修改（10 的进度）。
+    - 补了测试：回答快照之前发的增量失败（不是因为太大）时返回那个错误、不再发这个文档的快照（`a_failed_update_before_a_snapshot_answer_is_returned_without_the_snapshot`）。
+    - 文档：`ConnectionConfig::wake`、spec 7.2 和 7.9 列全叫醒的时机（notes 变了、显示过的卡住结束）；`Closing::unsynced` 和 spec 7.7 写清它按调用 `close()` 时的 notes 算，关闭线程最后几次写才没写进去的只在关闭的错误里。
+    - 之后只改了测试（忙的机器上偶尔失败）：记录上限的几个测试数修复请求时直接看队列（`queued_requests`），不再 `recv`，免得把 100 ms 后的再次请求也数进去，最后过 800 ms 再看一次；`a_document_that_cannot_be_written_does_not_keep_waking_the_app` 关掉在线状态心跳和定期全读，只要求 3 秒里最多唤醒 3 次（和空闲时比的话，两段时间里机器各有多忙决定了结果）；`the_end_of_a_stall_wakes_the_app` 去掉"2 秒内恢复"，等唤醒的期限放到 30 秒，它只限制忙的机器多久送到一次唤醒（大约三分之一的失败其实是下面第五轮修的闹钟问题）。Hub 的测试见 10 的进度。
+  - 第五轮审查后改：
+    - 增量超过上限之后（或者放不下的压缩、接管快照带着目录没有的修改之后）要修复用的快照，原来按写失败的退避再要：应用里 1 秒后就再要，而这份快照至少和那段增量一样大，1 GiB 时导出要好几秒（在界面线程上），第一份回答还没到，第二份就又导出一遍、白白丢掉，界面卡两三次。现在这种情况下 60 秒后才再要（`a_repair_after_a_record_too_large_is_not_asked_for_again_soon`）。
+    - 目录处理会话的 `Hello` 时就回答，排在它后面的写还没做；会话把回答当作全部，把这些修改合在一起重发。合起来超过上限时，原来日志明明什么都不缺，也去重写（`Rewriting`，快照也放不下就 `TooLarge`，之后这条链路上的修改都不写）。现在只有日志已经有的操作的超过上限的增量直接丢掉（`an_update_over_the_limit_the_log_already_holds_is_not_rewritten`；`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes` 跟着改成每条太大的增量都带新的修改）。重发里还有新修改、合起来超过上限的仍会重写，spec 4.3 写成已知问题：要目录的回答说明它回答的是哪个 `Hello`，会话才能把之后发的算作在路上，改的是会话的协议，留给之后的 PR。
+    - `Connection::pump` 问过 `stuck` 之后、`schedule` 读 `stalled()` 之前才到 `io_stall` 的卡住，原来既不显示为卡住，也不定闹钟（只在还没到 `io_stall` 时定），要等下一次心跳；闹钟还从 `pump` 开始时算，早了一次 `pump` 的时间，下一次 `pump` 正好落在边界上。`the_end_of_a_stall_wakes_the_app` 在忙的机器上大约三分之一失败就是这个。现在闹钟定在消息开始等的时刻加 `io_stall`（`a_stall_that_reaches_io_stall_during_a_pump_wakes_the_app`；那个测试加 6 个忙循环跑 30 次都过）。
+    - `ThreadedTransport` 的 I/O 线程原来在一轮结束时才为卡住结束、发送改变了 notes 叫醒应用，在这一轮的读之后：卡住之后第一次读马上轮询共享目录，刚恢复的共享目录可能又要好一会儿。现在这一轮的发送都交出去之后就叫醒，读之前（`what_the_sends_changed_wakes_before_the_next_read`）。
+    - 写新日志时（压缩、修复）才发现自己的日志被新版本换成了新格式的：原来 `send` 返回一个普通的 I/O 错误，`ThreadedTransport` 的链路因此断开，关闭时也先返回它，Hub 卸载时就当成数据目录写不进去。现在和一开始就发现时一样不返回错误，关闭返回没写的错误（`a_newer_log_a_write_finds_is_not_a_failed_write`；`a_newer_log_that_appears_underneath_us_is_not_replaced` 和 `a_document_is_listed_for_one_reason_at_a_time` 跟着改）。
+    - 补了测试：日志之前什么都不缺、写新日志时才发现新格式的，`close()` 也失败（`a_document_is_listed_for_one_reason_at_a_time`；第一轮改了 `found_newer` 之后，`write_fresh` 自己的那一行去掉也没有测试失败）。
+    - 文档：`Closing::unsynced`、`DirTransport::close`、spec 7.7 写清关闭的错误说的是哪一个没写的日志（有写失败时是它的，否则按文档 ID 顺序，可能是已经列出的文档）；`SyncError::is_not_written` 写清只有 `ThreadedTransport` 的 `close` 返回它遇到的第一个错误；`ThreadedTransport::stuck` 和 spec 2.6 写清没有消息在等时总是假；spec 4.7 写清为接管要快照之后的第一条增量算作为压缩要过；spec 4.2 补上降级的问题（旧版本把不压缩的日志压缩成超过 1 GiB 的一条记录，之后截掉）；spec 里描述这个 PR 中间状态的"以前"去掉了。
+  - 第六轮审查后改：
+    - 压缩用的快照放不下（`not_compacted`）的文档，日志之后因为别的原因落后（被删、被截短、被换掉）时，修复用的快照原来按写失败的退避再要（应用里没有回答时在第一次之后 1 秒、2 秒、4 秒……），而这份快照不会比压缩用的小，第一份回答之前再要的每个请求都是又一次超过上限的白导出。现在立即要一次，之后每 60 秒一次，和增量超过上限之后一样（`a_not_compacted_log_that_falls_behind_is_not_asked_for_again_soon`）。`fell_behind` 直接带上怎么再要（`Repair`），不再由 `large_repair` 事后改。
+    - 为压缩或接管要过快照之后，会话回答之前先发的那条增量超过上限时，原来立即要修复用的快照；紧跟着的回答已经重写了日志（或者放不下、成了 `TooLarge`），这个请求还在队列里，会话又导出一整份（放得下时日志又重写一遍）。现在这时不立即要，回答没来时 60 秒后再要（`an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other`；`a_repair_after_a_record_too_large_is_not_asked_for_again_soon` 的增量那一种跟着改成没有在等的回答）。
+    - 补了测试：60 秒到了再要之后，下一次也等 60 秒（`a_repair_after_a_record_too_large_is_not_asked_for_again_soon`；这个间隔来自 `fell_behind` 新建条目时的 `first`，`rerequest_behind` 翻倍后也不超过 60 秒；原来 `large_repair` 里设 60 秒的那一行去掉也没有测试失败）；卡住的链路一直卡着时不反复唤醒应用（`the_end_of_a_stall_wakes_the_app` 数了唤醒次数；去掉 `due > now` 时半秒里唤醒一万多次，原来没有测试失败）；第一次写某个文档的增量时才发现新格式的日志，`send` 不报错、`close()` 返回没写的错误（`a_newer_log_the_first_update_finds_is_not_a_failed_write`，靠 `write_fresh` 里新加的测试接缝；原来只测了快照）。
+    - 文档：`DirConfig::record_limit`、`DirStats::oversized_updates` 写清只有日志已经有的操作的超过上限的增量直接丢掉、不计数；spec 7.3、7.9 和上面对 11 的请求补上 `not_written`、`not_compacted` 里也可能有 `@history`，不是工程层（当时写成不论原因都显示"版本历史太大"，第七轮改成按原因提示）。
+  - 第七轮审查后改：
+    - 为接管要快照的文档自己还没有日志时（只有离开的客户端写过它），"回答紧跟着来"原来记在自己的日志上，没有日志就记不下：回答之前先发的那条增量超过上限时立即要修复用的快照，会话又导出一整份。现在记在传输层上（`awaited`），没有日志也记得（`an_update_over_the_limit_before_a_takeover_answer_asks_for_no_other`）。
+    - 日志正在重写的文档，清理不再为接管要快照：修复用的快照已经要了（或者紧跟着就来），它包含会话有的一切，同样能接管；原来清理再要一次，会话多导出一整份（日志因为超过上限的增量或快照而重写时，这一份多半也超过上限）（`a_log_being_rewritten_asks_to_take_no_departed_log_over`）。
+    - 显示过的卡住结束时，卡住期间又排进来了消息（卡到显示出来时一般至少有一次在线状态心跳）的话，I/O 线程把交出第一条当作新的等待开始，不叫醒应用，要等下一轮交出其余的，那已经在卡住之后第一次读之后。现在交出一条消息就算这次卡住结束（`what_the_sends_changed_wakes_before_the_next_read` 加了这种情况）。
+    - 补了测试：快照回答到了就不再等它（压缩用的快照放不下之后，增量超过上限立即要修复用的快照，`a_document_is_listed_for_one_reason_at_a_time`；去掉清掉等待的那一行原来没有测试失败）。
+    - `fell_behind` 里第六轮留下、再也走不到的一段（`Large`、`Awaited` 遇上已经在等重写的条目）删掉，改成 `debug_assert`。
+    - 文档：spec 4.3 原来说目录回答之前的重发只在 `hello_interval` 为 `None` 时发生，其实是因为目录的 `Hello` 不带 `ack`，与 `hello_interval` 无关；spec 7.3、7.9 和上面对 11 的请求原来让 `@history` 不论原因都显示"版本历史太大"，`not_compacted` 里的也说存不进去，现在按原因提示，`not_compacted` 说修改照常保存；spec 2.6 和 `ThreadedTransport` 的说明写清卡住结束是又交出一条消息；spec 4.7 写清正在重写的不接管；`NotWritten::Rewriting` 的说明重新换行。Hub 的见 10 的进度。
+  - 第八轮审查后改（只改了测试和文档）：
+    - `what_the_sends_changed_wakes_before_the_next_read` 里卡住期间又排进一条消息的情形，原来靠卡住 20 ms 来保证 I/O 线程已经在发第一条；I/O 线程这段时间一直没轮到 CPU 的话（CPU 配额受限的 CI 上会这样），两条进了同一轮，测试 10 秒后失败。现在测试用的传输告诉测试它开始发了，测试等到这一刻才排第二条。测试还检查卡住结束只叫醒一次：交出消息时不清掉"显示过卡住"的标记的话，之后每次交出都叫醒应用，原来没有测试失败。
+    - 文档：`DirTransport::awaited`、`oversized` 的注释和 spec 4.3、4.7 原来说"要快照之后的第一条增量"结束等待，其实是第一条写进去、或者带着日志没有的操作而超过上限的增量；只有已有操作被丢掉的重发、日志正在重写时照收不写的、写失败的都不算。`OwnLog::snapshot_requested` 补上为接管要快照之后的第一条增量也移动它。`Behind` 的注释原来说第一个请求立即发、之后退避，现在指向 `Repair`（等着回答时 60 秒后才要，快照太大时每 60 秒一次）。spec 7.2 原来说卡住结束以前要等下一次心跳：那是 Hub 链路，共享目录链路以前只要未同步就每 300 ms 唤醒一次；`Connection::held_back` 和 spec 7.2 补上流量控制推迟的修改也每 `min_send_interval` 唤醒一次。spec 4.3 写清新链路上为接管要快照要等那些客户端算作离开（4.7）。
+  - 第九轮审查后改（只改了文档）：
+    - 修复用的快照什么时候再要：`Repair::Soon` 的注释和 spec 4.3 原来说第一次之后隔一个轮询间隔再要、之后每次翻倍；其实没有回答时第二次和第一次等的一样长（第一次之后 1、2、4、8……个轮询间隔），只有每次回答都来了、重写又失败时才每次翻倍（从失败起等）。现在两种都写清；三个测试的注释和上面第六轮那条说的是没有回答时，原来写成 1、3、7。
+    - spec 4.2 的摘要原来说超过上限的增量都像写失败之后一样要快照重写；现在写清只有日志已有操作的丢掉，修复用的快照没有回答时 60 秒后才再要，回答紧跟着来时不立即要。
+    - `Connection::held_back` 和 spec 7.2 原来说流量控制推迟的修改每 `min_send_interval` 唤醒一次；只有共享目录链路（`min_send_interval` 不为 0）这样，Hub 链路等 I/O 线程在积压降到 0 时唤醒、收到消息，或者下一次 `Hello` 和心跳。
+    - spec 4.3 原来说新链路上为接管要快照是在第一轮清理；那只是最早，每轮最多接管一个文档（按文档 ID 的顺序），一轮要先读完离开的客户端的日志、可能分好几次轮询，链路关闭时没做完的一轮作废。spec 4.7 补上一轮没做完时链路关闭就作废；接管那一条原来说日志正在重写时再要的那份多半超过上限，只有因为超过上限的增量或快照而重写时才是这样。
+  - 第十轮审查后改：
+    - 清理跳过正在重写的文档时，`absorbed` 不动、不占这一轮的接管名额，原来没有测试：把这个判断挪到记下 `absorbed` 或者名额之后，所有测试照样通过。现在两个测试分别检查修复用的快照没有包含离开的日志时之后的轮次照样要（`a_departed_log_skipped_during_a_rewrite_is_asked_for_later`），和跳过的文档后面的文档这一轮就要（`a_log_being_rewritten_leaves_the_takeover_to_the_next_document`）；两种挪法各让至少一个失败。
+    - 文档：`Behind` 的注释还留着第九轮改掉的说法（写失败之后"从轮询间隔起翻倍"），现在只指向 `Repair`，字段补上说明；`Repair::Awaited` 补上之后每 60 秒一次。spec 4.3、4.7 原来说接管"按文档的顺序"，现在写清是文档 ID 的顺序（字符串顺序，不是层叠顺序）。spec 4.7 原来只说链路关闭时没做完的一轮作废：现在写清已经做完的文档不受影响，而一条链路上读不完某个文档的日志的话，它和排在后面的文档一直清理不了。Hub 的见 10 的进度。
+    - 文档：第三轮让快照回答先把这个文档对方缺的修改作为一条增量发出，这条增量和快照一样不受流量控制，被流量控制推迟的修改也在里面，所以一次回答可能是两条消息。`SessionConfig::max_backlog`、`HubLimits::max_unsent` 和 `max_unsent_for`、spec 2.4 第 4 步和 3.1 原来按一次回答一条消息说（"留出一条快照回答"），现在写清：被暂停的连接上对方要一次快照就可能超过 Hub 默认的 `max_unsent`、被断开。BAE 客户端不向 Hub 要快照，只有别的客户端会这样；不改代码：让这条增量等流量控制的话，共享目录不写的快照就又会带着没在任何文件里的修改（第三轮修的问题），整个回答等流量控制则要改会话的协议行为。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）
