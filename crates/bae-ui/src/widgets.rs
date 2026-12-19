@@ -193,6 +193,23 @@ fn hot_neighbour(ui: &Ui, id: Id, back: bool) -> Option<Id> {
     })
 }
 
+/// Drops the noise many small drag steps leave in a value (25 + 20 × 0.1
+/// adds up to 27.000000000000018): twelve significant digits, more than a
+/// typed value has, so a scrubbed 27 reads back as 27 in scripts.
+fn without_float_noise(v: f64) -> f64 {
+    if v == 0.0 || !v.is_finite() {
+        return v;
+    }
+    // At 1e11 and above the noise is far below a unit, and a negative
+    // power of ten is not exact.
+    let exponent = 11 - v.abs().log10().floor() as i32;
+    let scale = 10f64.powi(exponent);
+    if exponent <= 0 || !scale.is_finite() {
+        return v;
+    }
+    (v * scale).round() / scale
+}
+
 impl Widget for HotNumber<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         crate::read_only::lockable(ui, move |ui| {
@@ -378,7 +395,19 @@ impl Widget for HotNumber<'_> {
             }
 
             if resp.dragged() {
-                let dx = resp.drag_delta().x as f64;
+                // From where it was pressed, as AE: the few pixels egui
+                // waits before calling it a drag count too.
+                let dx = if resp.drag_started() {
+                    ui.input(|i| {
+                        i.pointer
+                            .press_origin()
+                            .zip(i.pointer.interact_pos())
+                            .map(|(from, to)| f64::from(to.x - from.x))
+                    })
+                    .unwrap_or(f64::from(resp.drag_delta().x))
+                } else {
+                    f64::from(resp.drag_delta().x)
+                };
                 let mods = ui.input(|i| i.modifiers);
                 let factor = if mods.shift {
                     10.0
@@ -392,7 +421,8 @@ impl Widget for HotNumber<'_> {
                 let applied = (raw / step).trunc() * step;
                 state.carry = raw - applied;
                 if applied != 0.0 {
-                    let v = (*self.value + applied).clamp(*self.range.start(), *self.range.end());
+                    let v = without_float_noise(*self.value + applied)
+                        .clamp(*self.range.start(), *self.range.end());
                     if v != *self.value || self.mixed {
                         *self.value = v;
                         resp.mark_changed();
@@ -1461,6 +1491,32 @@ pub fn clipped_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragged_values_lose_float_noise_but_keep_typed_digits() {
+        let mut v = 25.0;
+        for _ in 0..20 {
+            v += 0.1;
+        }
+        assert_ne!(v, 27.0);
+        assert_eq!(without_float_noise(v), 27.0);
+        assert_eq!(without_float_noise(25.0 + 0.2), 25.2);
+        assert_eq!(without_float_noise(0.1 + 0.2), 0.3);
+        assert_eq!(without_float_noise(-0.1 - 0.2), -0.3);
+        for typed in [
+            25.123456789,
+            1.0e-7,
+            3.25e-12,
+            123456.789012,
+            1.0e300,
+            -42.5,
+        ] {
+            assert_eq!(without_float_noise(typed), typed);
+        }
+        assert_eq!(without_float_noise(0.0), 0.0);
+        assert!(without_float_noise(f64::NAN).is_nan());
+        assert_eq!(without_float_noise(f64::MIN_POSITIVE), f64::MIN_POSITIVE);
+    }
 
     #[test]
     fn timecodes_format_and_parse() {
