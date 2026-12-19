@@ -935,6 +935,7 @@ fn param_row(
     let greyed = greyed_by(def, param, &mut |id| {
         shown_value(session, eval, cx.stage, effect, def, id, now)
     });
+    let disabled = param.flags.disabled || greyed;
     let unnamed = super::greyed::unnamed(&def.match_name, param.id, &mut |id| {
         shown_value(session, eval, cx.stage, effect, def, id, now)
     });
@@ -1155,7 +1156,6 @@ fn param_row(
                 return;
             }
         }
-        let disabled = param.flags.disabled || greyed;
         if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
@@ -1466,7 +1466,7 @@ fn param_row(
     // AE dims a greyed row's twirled-open slider or dial too, and it cannot
     // be dragged.
     if open_now {
-        ui.add_enabled_ui(!greyed, |ui| {
+        ui.add_enabled_ui(!disabled, |ui| {
             if let Some(range) = super::slider_range(stage, effect, param) {
                 let indent = STEP * depth.saturating_sub(1) as f32;
                 let shown = display_scale(stage, def, param);

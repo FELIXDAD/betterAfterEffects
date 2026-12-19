@@ -16,8 +16,23 @@
   var vulcanEvent = "bae.cep.vulcan";
   var environment = BAE.hostEnvironment;
   var title = BAE.title;
+  var visible = BAE.visible;
   var scaleHandler = null;
   var contextCallback = null;
+
+  // BAE routes Vulcan messages between its own pages. Advertise only
+  // the host that can actually receive those messages.
+  function selfEndpoint() {
+    var app = JSON.parse(environment);
+    return "<endPoint><appId>" + app.appId + "</appId><appVersion>" + app.appVersion + "</appVersion></endPoint>";
+  }
+  function matchesHost(specifier) {
+    var app = JSON.parse(environment);
+    var parts = specifier.split("-");
+    return parts[0] === app.appId &&
+      (!parts[1] || app.appVersion === parts[1] || app.appVersion.startsWith(parts[1] + ".")) &&
+      (!parts[2] || app.appLocale === parts[2]);
+  }
 
   function remember(fn) {
     if (typeof fn !== "function") {
@@ -66,6 +81,7 @@
       }
     },
     hostEvent: function (type, appId, data) {
+      if (type === "com.adobe.csxs.events.WindowVisibilityChanged") visible = data;
       deliver({
         type: type,
         scope: "APPLICATION",
@@ -317,6 +333,30 @@
     invokeSync: function (command, data) {
       var s;
       switch (command) {
+        case "vulcanGetSelfEndPoint":
+          return selfEndpoint();
+        case "vulcanGetEndPoints":
+          return JSON.stringify([selfEndpoint()]);
+        case "vulcanGetTargetSpecifiers":
+          return JSON.stringify(["aftereffects"]);
+        case "vulcanGetTargetSpecifiersEx": {
+          var app = JSON.parse(environment);
+          return JSON.stringify([app.appId + "-" + app.appVersion + "-" + app.appLocale]);
+        }
+        case "vulcanIsAppRunning":
+        case "vulcanIsAppInstalled":
+        case "vulcanGetAppPath":
+        case "vulcanIsAppRunningEx":
+        case "vulcanIsAppInstalledEx":
+        case "vulcanGetAppPathEx": {
+          var target = JSON.parse(data);
+          var local = target.productSAPCodeSpecifier ? matchesHost(target.productSAPCodeSpecifier)
+            : matchesHost(String(target.targetSpecifier).replace(/^aftereffects(?=-|$)/i, "AEFT"));
+          return JSON.stringify({ result: command.startsWith("vulcanGetAppPath") ? (local ? BAE.execPath : "") : local });
+        }
+        case "vulcanLaunchApp":
+        case "vulcanLaunchAppEx":
+          return JSON.stringify({ result: false });
         case "vulcanDispatchMessage":
           window.__adobe_cep__.dispatchEvent({
             type: vulcanEvent, scope: "GLOBAL", data: JSON.parse(data).vulcanMessage,
@@ -334,7 +374,7 @@
           post({ op: "contextItem", id: String(s.menuItemID), enabled: !!s.enabled, checked: !!s.checked });
           return "true";
         case "isWindowVisible":
-          return "true";
+          return String(visible);
         case "getWindowTitle":
           return title;
         case "setWindowTitle":

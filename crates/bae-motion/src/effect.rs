@@ -172,10 +172,6 @@ pub struct PresetEffect {
     /// `param:<id>` → expression.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub expressions: std::collections::BTreeMap<String, String>,
-    /// Point values (and keys) are fractions of the layer's size, as AE
-    /// stores them in its presets.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub relative_points: bool,
 }
 
 /// A layer property an animation preset sets (AE presets: Transform, …).
@@ -332,7 +328,6 @@ impl bae_model::Command for ApplyPreset {
             if !query::is_layer(tx.stage(), layer) {
                 return Err(fail(format!("{layer} is not a layer")));
             }
-            let size = layer_size(tx.stage(), layer).unwrap_or([1.0, 1.0]);
             for (e, def) in p.effects.iter().zip(&defs) {
                 // Named like any new instance (AE numbers repeats).
                 let effect = add_instance(tx, layer, def, None)?;
@@ -350,30 +345,9 @@ impl bae_model::Command for ApplyPreset {
                         Value::String(json),
                     )?;
                 }
-                // AE's fractions of the layer's size, in pixels.
-                let place = |attr: &str, v: Value| -> Value {
-                    if !e.relative_points {
-                        return v;
-                    }
-                    let point = bae_model::effect::param_id(attr)
-                        .and_then(|id| def.param(id))
-                        .is_some_and(|d| {
-                            matches!(
-                                d.kind,
-                                bae_model::ParamKind::Point | bae_model::ParamKind::Point3d
-                            )
-                        });
-                    match v {
-                        Value::Vec2([x, y]) if point => Value::Vec2([x * size[0], y * size[1]]),
-                        Value::Vec3([x, y, z]) if point => {
-                            Value::Vec3([x * size[0], y * size[1], z])
-                        }
-                        v => v,
-                    }
-                };
                 for (attr, value) in &e.values {
                     if attr.starts_with("param:") {
-                        set(tx, &effect, attr, place(attr, value.clone()))?;
+                        set(tx, &effect, attr, value.clone())?;
                     }
                 }
                 for (attr, keys) in &e.keys {
@@ -383,13 +357,11 @@ impl bae_model::Command for ApplyPreset {
                     for (offset, keyframe) in keys {
                         let time =
                             query::to_key_time(tx.stage(), &effect, p.time.saturating_add(*offset));
-                        let mut keyframe = keyframe.clone();
-                        keyframe.value = place(attr, keyframe.value);
                         tx.apply(Op::SetKeyframe {
                             path: effect.clone(),
                             attr: attr.clone(),
                             time,
-                            keyframe,
+                            keyframe: keyframe.clone(),
                         })?;
                     }
                 }
@@ -427,7 +399,9 @@ impl bae_model::Command for ApplyPreset {
                     .stage()
                     .prim(layer)
                     .is_some_and(|v| v.value("source").is_some());
+                // AE's fractions of the layer's size.
                 if item.container == "masks" && sourced {
+                    let size = layer_size(tx.stage(), layer).unwrap_or([1.0, 1.0]);
                     scale_paths(&mut tree, size);
                 }
                 let out = crate::content::PasteContent.run(

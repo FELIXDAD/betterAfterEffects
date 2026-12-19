@@ -19,6 +19,8 @@ use crate::{ScriptEnv, ScriptReport};
 
 /// State of one run, reachable from the host function.
 pub(crate) struct RunState<'a, 'e, 't> {
+    pub sessions: Option<&'a crate::ScriptSessions>,
+    pub engine_name: Option<&'a str>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
@@ -1314,7 +1316,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
-            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale"
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale" | "os"
         )
     {
         return Err("this plugin has no project access".into());
@@ -1362,6 +1364,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
+        "os" => Ok(json!(match std::env::consts::OS {
+            "windows" => "Windows",
+            "macos" => "Mac OS",
+            os => os,
+        })),
         "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
             "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
@@ -1393,6 +1400,15 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 }
             }
             Ok(Json::Null)
+        }
+        "scheduleTask" | "cancelTask" if s.application.is_some() => {
+            let sessions = s.sessions.ok_or("script sessions are unavailable")?;
+            if method == "scheduleTask" {
+                sessions.schedule(args, s.engine_name.unwrap_or("main"), s.file.as_deref())
+            } else {
+                sessions.cancel(args["id"].as_u64().ok_or("invalid task id")?);
+                Ok(Json::Null)
+            }
         }
         "undoGroup" => {
             let name = string(args, "name").unwrap_or_default();

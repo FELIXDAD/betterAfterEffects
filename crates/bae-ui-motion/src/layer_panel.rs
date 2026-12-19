@@ -577,8 +577,7 @@ impl LayerPanel {
         self.pan += around - moved.to_screen(at);
     }
 
-    /// Zoom and pan from the pointer, the wheel and the tools; `true` while
-    /// Space is held (the picture pans instead of the tool working).
+    /// Return true while a pinch or Space takes the pointer away from the tool.
     fn navigate(&mut self, ui: &Ui, cx: &PanelContext<'_>, area: Rect, size: egui::Vec2) -> bool {
         let ppp = ui.ctx().pixels_per_point();
         let resp = ui.interact(
@@ -586,6 +585,12 @@ impl LayerPanel {
             ui.id().with("layer_navigate"),
             Sense::click_and_drag(),
         );
+        if let Some(touch) = crate::viewer::touch_pinch(&resp) {
+            if touch.zoom_delta != 1.0 {
+                self.zoom_by(touch.zoom_delta, touch.center_pos, area, size, ppp);
+            }
+            return true;
+        }
         // The viewer's wheel rules (#571): one shared reading.
         if let Some(pointer) = resp.hover_pos() {
             let m = crate::viewer::Magnification::of(cx.resources);

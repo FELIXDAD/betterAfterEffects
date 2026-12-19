@@ -194,9 +194,69 @@
   File.prototype.writeln = function () {
     return this.write(Array.prototype.join.call(arguments,""),this.lineFeed === "Windows" ? "\r\n" : this.lineFeed === "Macintosh" ? "\r" : "\n");
   };
+  // PlugPlug is implemented by the host. Never load a native library from
+  // a script path. Unsupported external objects remain explicit errors.
+  function CSXSEvent() {
+    this.type = "";
+    this.data = "";
+  }
+  CSXSEvent.prototype.dispatch = function () {
+    host("dispatchEvent", {type:String(this.type), data:String(this.data)});
+  };
+  function ExternalObject(specifier) {
+    if (!/^lib:PlugPlugExternalObject(?:\.dll)?$/i.test(specifier))
+      throw new Error("Unsupported external object: " + specifier);
+    g.CSXSEvent = CSXSEvent;
+  }
+  g.ExternalObject = ExternalObject;
+
+  function Socket() {
+    this.connected = false;
+    this.eof = false;
+    this.timeout = 10;
+    this.encoding = "ASCII";
+    this.error = "";
+  }
+  function socketCall(client, op, args) {
+    args.id = client._id;
+    args.timeout = Math.floor(client.timeout * 1000);
+    args.binary = /^(binary|ascii)$/i.test(client.encoding);
+    client.error = "";
+    try { return host(op, args); }
+    catch (e) { client.error = e.message; return null; }
+  }
+  Socket.prototype.open = function (address, encoding) {
+    if (this.connected) this.close();
+    this.encoding = encoding || "ASCII";
+    this.eof = false;
+    this._id = socketCall(this, "socketOpen", {address:String(address)});
+    this.connected = this._id !== null;
+    return this.connected;
+  };
+  Socket.prototype.close = function () {
+    if (!this.connected) return false;
+    this.connected = false;
+    return socketCall(this, "socketClose", {}) === true;
+  };
+  Socket.prototype.write = function (text) {
+    return socketCall(this, "socketWrite", {text:String(text)}) === true;
+  };
+  Socket.prototype.writeln = function (text) { return this.write(String(text) + "\n"); };
+  function socketRead(client, limit, line) {
+    var result = socketCall(client, "socketRead", {limit:limit === undefined ? 1048576 : Number(limit), line:line});
+    if (!result) return "";
+    client.eof = result.eof;
+    return line ? result.text.replace(/\r?\n$/, "") : result.text;
+  }
+  Socket.prototype.read = function (limit) { return socketRead(this, limit, false); };
+  Socket.prototype.readln = function (limit) { return socketRead(this, limit, true); };
+  g.Socket = Socket;
+
   // system.callSystem: runs a shell command and returns its output; needs the
   // same preference as writing files.
   g.system = g.system || {};
+  // AE leaves system.osName blank on modern Windows, while $.os names the OS.
+  Object.defineProperty(g.system, "osName", {get:function () {return File.fs === "Windows" ? "" : g.$.os;}});
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   function ImportOptions(file) {this.file = file || null; this.sequence = false;}
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;

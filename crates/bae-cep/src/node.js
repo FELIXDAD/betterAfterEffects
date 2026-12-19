@@ -339,6 +339,7 @@
 
   function EventEmitter() {
     listenersOf(this);
+    if (nodeProcess && nodeProcess.domain) this.domain = nodeProcess.domain;
   }
   EventEmitter.prototype.addListener = EventEmitter.prototype.on = function (type, listener) {
     var events = listenersOf(this);
@@ -389,6 +390,7 @@
     var args = Array.prototype.slice.call(arguments, 1);
     if (!list || !list.length) {
       if (type === "error") {
+        if (this.domain) return this.domain.emit("error", args[0]);
         throw args[0] instanceof Error ? args[0] : new Error("Unhandled error. (" + args[0] + ")");
       }
       return false;
@@ -803,13 +805,32 @@
 
   function fileURLToPath(url) {
     var u = typeof url === "string" ? new URL(url) : url;
-    var path = decodeURIComponent(u.pathname);
-    return windows ? path.replace(/^\/([A-Za-z]:)/, "$1").replace(/\//g, "\\") : path;
+    if (u.protocol !== "file:") {
+      throw Object.assign(new TypeError("Expected a file URL"), { code: "ERR_INVALID_URL_SCHEME" });
+    }
+    if (/%2f/i.test(u.pathname) || (windows && /%5c/i.test(u.pathname))) {
+      throw Object.assign(new TypeError("Encoded path separator"), { code: "ERR_INVALID_FILE_URL_PATH" });
+    }
+    const path = decodeURIComponent(u.pathname);
+    if (windows) {
+      if (u.hostname) return "\\\\" + u.hostname + path.replace(/\//g, "\\");
+      if (!/^\/[a-z]:/i.test(path)) {
+        throw Object.assign(new TypeError("Expected an absolute path"), { code: "ERR_INVALID_FILE_URL_PATH" });
+      }
+      return path.slice(1).replace(/\//g, "\\");
+    }
+    if (u.hostname) {
+      throw Object.assign(new TypeError("Unexpected file host"), { code: "ERR_INVALID_FILE_URL_HOST" });
+    }
+    return path;
   }
 
   function pathToFileURL(path) {
-    var p = nodePath.resolve(path).replace(/\\/g, "/");
-    return new URL("file://" + (p.charAt(0) === "/" ? "" : "/") + encodeURI(p).replace(/[?#]/g, encodeURIComponent));
+    let p = nodePath.resolve(path);
+    if (windows) p = p.replace(/\\/g, "/");
+    if ((path.endsWith("/") || (windows && path.endsWith("\\"))) && !p.endsWith("/")) p += "/";
+    const prefix = windows && p.startsWith("//") ? "file:" : windows ? "file:///" : "file://";
+    return new URL(prefix + encodeURI(p).replace(/[?#]/g, encodeURIComponent));
   }
 
   var nodeQuerystring = {
@@ -1067,8 +1088,8 @@
 
   function nodeError(code, syscall, path) {
     var names = { 3: "ENOENT", 4: "EACCES", 6: "EACCES", 8: "EISDIR", 9: "ENOTDIR", 10: "EEXIST" };
-    var name = names[code] || "EIO";
-    var error = new Error(name + ": " + syscall + " '" + path + "'");
+    var name = typeof code === "string" ? code : names[code] || "EIO";
+    var error = new Error(name + ": " + syscall + (path === undefined ? "" : " '" + path + "'"));
     error.code = name;
     error.errno = code;
     error.syscall = syscall;
@@ -1109,17 +1130,29 @@
     constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
     readFileSync: function (path, options) {
       var encoding = optionsEncoding(options);
-      var bytes = Buffer.from(checked(fs("readFile", { path: String(path), encoding: "Base64" }), "open", path), "base64");
+      var bytes;
+      if (typeof path === "number") {
+        var chunks = [], chunk = Buffer.alloc(65536), count;
+        while ((count = nodeFs.readSync(path, chunk)) > 0) chunks.push(Buffer.from(chunk.subarray(0, count)));
+        bytes = Buffer.concat(chunks);
+      } else {
+        bytes = Buffer.from(checked(fs("readFile", { path: String(path), encoding: "Base64" }), "open", path), "base64");
+      }
       return encoding ? bytes.toString(encoding) : bytes;
     },
     writeFileSync: function (path, data, options) {
       var bytes = data instanceof Uint8Array ? Buffer.from(data) : Buffer.from(String(data), optionsEncoding(options) || "utf8");
+      if (typeof path === "number") {
+        nodeFs.writeSync(path, bytes);
+        return;
+      }
       checked(fs("writeFile", { path: String(path), data: bytes.toString("base64"), encoding: "Base64" }), "open", path);
     },
     appendFileSync: function (path, data, options) {
-      var before = nodeFs.existsSync(path) ? nodeFs.readFileSync(path) : Buffer.alloc(0);
-      var more = data instanceof Uint8Array ? data : Buffer.from(String(data), optionsEncoding(options) || "utf8");
-      nodeFs.writeFileSync(path, Buffer.concat([before, more]));
+      if (typeof path === "number") return nodeFs.writeFileSync(path, data, options);
+      var fd = nodeFs.openSync(path, options && options.flag || "a", options && options.mode);
+      try { nodeFs.writeFileSync(fd, data, options); }
+      finally { nodeFs.closeSync(fd); }
     },
     copyFileSync: function (from, to) {
       nodeFs.writeFileSync(to, nodeFs.readFileSync(from));
@@ -1150,10 +1183,100 @@
       return nodePath.resolve(String(path));
     },
   };
+  // Keep the cursor and access rights on the native File for this page.
+  function descriptor(op, args) {
+    var result = host("fd/" + op, args);
+    if (result.err) throw nodeError(result.err, op, args.path);
+    return result.data;
+  }
+  function openFlags(flags = "r") {
+    if (typeof flags === "number") {
+      var c = nodeFs.constants;
+      return {
+        read: !(flags & c.O_WRONLY), write: !!(flags & (c.O_WRONLY | c.O_RDWR)),
+        append: !!(flags & c.O_APPEND), truncate: !!(flags & c.O_TRUNC),
+        create: !!(flags & c.O_CREAT), exclusive: !!(flags & c.O_CREAT) && !!(flags & c.O_EXCL),
+      };
+    }
+    if (!/^(rs?|sr|w|wx|xw|a|ax|xa|as|sa)\+?$/.test(flags)) {
+      throw Object.assign(new TypeError("Invalid flags: " + flags), { code: "ERR_INVALID_ARG_VALUE" });
+    }
+    return {
+      read: /[r+]/.test(flags), write: /[wa+]/.test(flags), create: /[wa]/.test(flags),
+      append: flags.includes("a"), truncate: flags.includes("w"), exclusive: flags.includes("x"),
+    };
+  }
+  function ioRange(buffer, offset = 0, length, position) {
+    if (!ArrayBuffer.isView(buffer)) throw new TypeError("Expected an ArrayBuffer view");
+    if (offset && typeof offset === "object") ({ offset = 0, length, position } = offset);
+    if (length === undefined) length = buffer.byteLength - offset;
+    if (![offset, length].every(n => Number.isSafeInteger(n) && n >= 0) || offset + length > buffer.byteLength) {
+      throw Object.assign(new RangeError("Invalid offset or length"), { code: "ERR_OUT_OF_RANGE" });
+    }
+    return { bytes: new Buffer(buffer.buffer, buffer.byteOffset + offset, length), position };
+  }
+  Object.assign(nodeFs, {
+    openSync(path, flags, mode) {
+      return descriptor("open", { path: nodePath.resolve(path instanceof URL ? fileURLToPath(path) : String(path)), ...openFlags(flags),
+        mode: (typeof mode === "string" ? parseInt(mode, 8) : mode ?? 0o666) & ~creationMask });
+    },
+    closeSync(fd) { descriptor("close", { fd }); },
+    fstatSync(fd) { return stats(descriptor("stat", { fd })); },
+    fsyncSync(fd) { descriptor("sync", { fd }); },
+    fdatasyncSync(fd) { descriptor("sync", { fd }); },
+    ftruncateSync(fd, length = 0) { descriptor("truncate", { fd, length }); },
+    readSync(fd, buffer, offset, length, position) {
+      var range = ioRange(buffer, offset, length, position);
+      var data = descriptor("read", { fd, length: range.bytes.length, position: range.position });
+      var chunk = Buffer.from(data, "base64");
+      range.bytes.set(chunk);
+      return chunk.length;
+    },
+    writeSync(fd, buffer, offset, length, position) {
+      var range = typeof buffer === "string"
+        ? { bytes: Buffer.from(buffer, length), position: offset }
+        : ioRange(buffer, offset, length, position);
+      return descriptor("write", { fd, data: range.bytes.toString("base64"), position: range.position });
+    },
+  });
+  function readArgs(args) {
+    if (ArrayBuffer.isView(args[0])) return args;
+    var options = args[0] || {};
+    return [options.buffer || Buffer.alloc(16384), options];
+  }
+  for (const op of ["read", "write"]) {
+    nodeFs[op] = function (fd, ...args) {
+      var callback = args.pop();
+      if (op === "read") args = readArgs(args);
+      later(() => nodeFs[op + "Sync"](fd, ...args), (err, n) => callback(err, n, args[0]));
+    };
+  }
+  class FileHandle {
+    constructor(fd) { this.fd = fd; }
+    async close() {
+      if (this.fd === -1) return;
+      nodeFs.closeSync(this.fd);
+      this.fd = -1;
+    }
+    async read(...args) {
+      args = readArgs(args);
+      return { bytesRead: nodeFs.readSync(this.fd, ...args), buffer: args[0] };
+    }
+    async write(...args) {
+      return { bytesWritten: nodeFs.writeSync(this.fd, ...args), buffer: args[0] };
+    }
+    async stat() { return nodeFs.fstatSync(this.fd); }
+    async sync() { nodeFs.fsyncSync(this.fd); }
+    async datasync() { nodeFs.fdatasyncSync(this.fd); }
+    async truncate(length) { nodeFs.ftruncateSync(this.fd, length); }
+    async readFile(options) { return nodeFs.readFileSync(this.fd, options); }
+    async writeFile(data, options) { nodeFs.writeFileSync(this.fd, data, options); }
+    async appendFile(data, options) { nodeFs.appendFileSync(this.fd, data, options); }
+  }
   nodeFs.lstatSync = nodeFs.statSync;
   var fsNames = ["readFile", "writeFile", "appendFile", "copyFile", "access", "stat", "lstat", "readdir", "mkdir", "unlink", "rename", "realpath"];
   // The callback forms run the synchronous ones and answer on a later turn.
-  fsNames.forEach(function (name) {
+  fsNames.concat(["open", "close", "fstat", "fsync", "fdatasync", "ftruncate"]).forEach(function (name) {
     nodeFs[name] = function () {
       var args = Array.prototype.slice.call(arguments);
       var callback = typeof args[args.length - 1] === "function" ? args.pop() : function () {};
@@ -1174,11 +1297,12 @@
       callback(nodeFs.existsSync(path));
     }, 0);
   };
-  nodeFs.promises = {};
+  nodeFs.promises = { open: async (...args) => new FileHandle(nodeFs.openSync(...args)) };
   fsNames.forEach(function (name) {
     nodeFs.promises[name] = function () {
       var args = arguments;
       return new Promise(function (resolve) {
+        if (args[0] instanceof FileHandle) args[0] = args[0].fd;
         resolve(nodeFs[name + "Sync"].apply(null, args));
       });
     };
@@ -1186,95 +1310,109 @@
 
   // ---- path ----
 
-  function isAbsolute(p) {
-    return windows ? /^([A-Za-z]:[\\/]|[\\/]{2})/.test(p) : p.charAt(0) === "/";
-  }
-
-  function normalize(p) {
-    var root = "";
-    var match = windows ? /^([A-Za-z]:)?[\\/]*/.exec(p) : /^\/*/.exec(p);
-    if (windows && match[1]) {
-      root = match[1] + (match[0].length > 2 ? sep : "");
-    } else if (match[0].length) {
-      root = sep;
+  // Choose the syntax at import time, independent of the machine running
+  // the panel. A drive or UNC share is a device, not a removable directory.
+  function pathModule(win) {
+    const slash = win ? "\\" : "/";
+    const separators = win ? /[\\/]+/ : /\/+/;
+    const trailing = win ? /[\\/]+$/ : /\/+$/;
+    const canonical = path => win ? path.replace(/\//g, "\\") : path;
+    const equal = (a, b) => win ? a.toLowerCase() === b.toLowerCase() : a === b;
+    function splitRoot(path) {
+      const device = win ? /^(?:[a-z]:|[\\/]{2}[^\\/]+[\\/]+[^\\/]+)/i.exec(path)?.[0] || "" : "";
+      const separator = path[device.length] === "/" || (win && path[device.length] === "\\");
+      const root = path.slice(0, device.length + Number(separator));
+      return { device, root, absolute: separator || device.length > 2, tail: path.slice(root.length) };
     }
-    var parts = [];
-    p.slice(match[0].length)
-      .split(/[\\/]+/)
-      .forEach(function (part) {
+    function collapse(device, absolute, tail, keepSlash) {
+      const parts = [];
+      for (const part of tail.split(separators)) {
         if (part === "..") {
-          if (parts.length && parts[parts.length - 1] !== "..") {
-            parts.pop();
-          } else if (!root) {
-            parts.push(part);
-          }
-        } else if (part && part !== ".") {
-          parts.push(part);
+          if (parts.length && parts[parts.length - 1] !== "..") parts.pop();
+          else if (!absolute) parts.push(part);
+        } else if (part && part !== ".") parts.push(part);
+      }
+      const prefix = canonical(device) + (absolute ? slash : "");
+      const name = parts.join(slash) || (absolute ? "" : ".");
+      return prefix + name + (keepSlash && name && trailing.test(tail) ? slash : "");
+    }
+    function normalize(path) {
+      const { device, absolute, tail } = splitRoot(path);
+      return collapse(device, absolute, tail, true);
+    }
+    function resolve(...args) {
+      let cwd = BAE.cwd;
+      if (!win && windows) cwd = cwd.replace(/\\/g, "/").replace(/^[a-z]:/i, "");
+      let device = "", absolute = false, tail = "";
+      for (let i = args.length - 1; i >= -1; --i) {
+        const path = i < 0 ? cwd : args[i];
+        if (!path) continue;
+        const entry = splitRoot(path);
+        if (entry.device && device && !equal(canonical(device), canonical(entry.device))) continue;
+        if (!device) device = entry.device;
+        if (!absolute) {
+          tail = entry.tail + slash + tail;
+          absolute = entry.absolute;
         }
-      });
-    return root + parts.join(sep) || ".";
+        if (absolute && (!win || device)) break;
+      }
+      return collapse(device, true, tail, false);
+    }
+    function relative(from, to) {
+      const dest = resolve(to);
+      const a = splitRoot(resolve(from)), b = splitRoot(dest);
+      if (!equal(a.device, b.device)) return dest;
+      const left = a.tail.split(slash).filter(Boolean), right = b.tail.split(slash).filter(Boolean);
+      let same = 0;
+      while (same < left.length && same < right.length && equal(left[same], right[same])) same++;
+      return left.slice(same).map(() => "..").concat(right.slice(same)).join(slash);
+    }
+    function parse(path) {
+      const { root, tail } = splitRoot(path);
+      const rest = tail.replace(trailing, "");
+      const index = canonical(rest).lastIndexOf(slash);
+      const dir = root + (index < 0 ? "" : rest.slice(0, index));
+      const base = rest.slice(index + 1);
+      const dot = base.lastIndexOf(".");
+      const ext = dot > 0 && base !== ".." ? base.slice(dot) : "";
+      return { root, dir, base, ext, name: base.slice(0, base.length - ext.length) };
+    }
+    return {
+      sep: slash,
+      delimiter: win ? ";" : ":",
+      isAbsolute: path => splitRoot(path).absolute,
+      normalize, resolve, relative, parse,
+      join(...parts) {
+        const names = parts.filter(Boolean);
+        let path = names.join(slash);
+        // Joining a root with a name must not accidentally create a UNC host.
+        if (win && !/^[\\/]{2}[^\\/]/.test(names[0])) path = path.replace(/^[\\/]+/, slash);
+        return normalize(path);
+      },
+      dirname: path => parse(path).dir || ".",
+      basename(path, ext) {
+        const base = (win ? path.replace(/^[a-z]:/i, "") : path).replace(trailing, "").split(separators).pop();
+        return ext && base.endsWith(ext) ? base.slice(0, -ext.length) : base;
+      },
+      extname: path => parse(path).ext,
+      format(o) {
+        const base = o.base || (o.name || "") + (o.ext || "");
+        const dir = o.dir || o.root || "";
+        return dir + (dir && dir !== o.root ? slash : "") + base;
+      },
+      toNamespacedPath(path) {
+        if (!win || typeof path !== "string" || !path) return path;
+        const full = resolve(path);
+        if (/^\\\\[^?.]/.test(full)) return "\\\\?\\UNC\\" + full.slice(2);
+        if (/^[a-z]:\\/i.test(full)) return "\\\\?\\" + full;
+        return path;
+      },
+    };
   }
-
-  var nodePath = {
-    sep: sep,
-    delimiter: windows ? ";" : ":",
-    isAbsolute: isAbsolute,
-    normalize: normalize,
-    join: function () {
-      return normalize(Array.prototype.filter.call(arguments, Boolean).join(sep));
-    },
-    resolve: function () {
-      var path = "";
-      for (var i = arguments.length - 1; i >= 0 && !isAbsolute(path); i--) {
-        path = arguments[i] + (path ? sep + path : "");
-      }
-      return normalize(isAbsolute(path) ? path : BAE.cwd + sep + path);
-    },
-    relative: function (from, to) {
-      var a = nodePath.resolve(from).split(/[\\/]/).filter(Boolean);
-      var b = nodePath.resolve(to).split(/[\\/]/).filter(Boolean);
-      var same = 0;
-      while (same < a.length && same < b.length && a[same] === b[same]) {
-        same++;
-      }
-      return a
-        .slice(same)
-        .map(function () {
-          return "..";
-        })
-        .concat(b.slice(same))
-        .join(sep);
-    },
-    dirname: function (p) {
-      var n = normalize(p);
-      var i = Math.max(n.lastIndexOf("/"), n.lastIndexOf("\\"));
-      return i <= 0 ? (i === 0 ? sep : ".") : n.slice(0, i);
-    },
-    basename: function (p, ext) {
-      var base = String(p).split(/[\\/]/).filter(Boolean).pop() || "";
-      return ext && base.slice(-ext.length) === ext ? base.slice(0, -ext.length) : base;
-    },
-    extname: function (p) {
-      var base = nodePath.basename(p);
-      var i = base.lastIndexOf(".");
-      return i > 0 ? base.slice(i) : "";
-    },
-    parse: function (p) {
-      var base = nodePath.basename(p);
-      var ext = nodePath.extname(p);
-      var dir = nodePath.dirname(p);
-      return { root: isAbsolute(p) ? (windows ? p.slice(0, 3) : "/") : "", dir: dir, base: base, ext: ext, name: base.slice(0, base.length - ext.length) };
-    },
-    format: function (o) {
-      var base = o.base || (o.name || "") + (o.ext || "");
-      return o.dir ? o.dir + sep + base : (o.root || "") + base;
-    },
-    toNamespacedPath: function (p) {
-      return p;
-    },
-  };
-  nodePath.posix = nodePath;
-  nodePath.win32 = nodePath;
+  var win32 = pathModule(true), posix = pathModule(false);
+  win32.posix = posix.posix = posix;
+  win32.win32 = posix.win32 = win32;
+  var nodePath = windows ? win32 : posix;
 
   // ---- os ----
 
@@ -1392,9 +1530,22 @@
 
   var startedAt = performance.now();
   var environment = null;
+  // Never change BAE's process-wide umask on behalf of a WebView.
+  var creationMask = windows ? 0 : 0o22;
   var nodeProcess = new EventEmitter();
   Object.assign(nodeProcess, {
     title: "BAE",
+    umask: function (mask) {
+      var previous = creationMask;
+      if (mask !== undefined) {
+        if (typeof mask === "string" && /^[0-7]+$/.test(mask)) mask = parseInt(mask, 8);
+        if (!Number.isInteger(mask) || mask < 0 || mask > 0xffffffff) {
+          throw Object.assign(new TypeError("Invalid mode"), { code: "ERR_INVALID_ARG_VALUE" });
+        }
+        creationMask = mask & 0o777;
+      }
+      return previous;
+    },
     version: "v17.7.2",
     versions: { node: "17.7.2", cep: "12.0.0" },
     platform: BAE.platform,
@@ -1682,6 +1833,145 @@
   PassThrough.prototype._transform = function (chunk, encoding, next) { next(null, chunk); };
   Object.assign(Stream, { Readable, Writable, Duplex, Transform, PassThrough });
 
+  function finished(stream, options, callback) {
+    if (typeof options === "function") { callback = options; options = {}; }
+    var read = options.readable !== false && !!stream.readable;
+    var write = options.writable !== false && !!stream.writable;
+    function cleanup() {
+      stream.off("end", end).off("finish", finish).off("error", done).off("close", close);
+      callback = null;
+    }
+    function done(error) {
+      if (!callback) return;
+      var cb = callback;
+      cleanup();
+      cb(error);
+    }
+    function end() { read = false; if (!write) done(); }
+    function finish() { write = false; if (!read) done(); }
+    function close() {
+      done(read || write ? Object.assign(new Error("Premature close"), { code: "ERR_STREAM_PREMATURE_CLOSE" }) : undefined);
+    }
+    stream.on("end", end).on("finish", finish).on("error", done).on("close", close);
+    if (!read && !write || stream.destroyed) queueMicrotask(close);
+    return cleanup;
+  }
+  function pipeline(...streams) {
+    var callback = streams.pop();
+    if (Array.isArray(streams[0])) streams = streams[0];
+    if (streams.length < 2 || typeof callback !== "function") throw new TypeError("Expected streams and a callback");
+    var last = streams.length - 1, pending = streams.length;
+    var cleanups = streams.map((stream, i) =>
+      finished(stream, { readable: i !== last, writable: i !== 0 }, function (error) {
+        if (!error && --pending) return;
+        cleanups.forEach(cleanup => cleanup());
+        if (error) streams.forEach(s => s.destroy());
+        callback(error);
+      }));
+    return streams.reduce((from, to) => from.pipe(to));
+  }
+  var streamPromises = {
+    finished: (stream, options = {}) => new Promise((resolve, reject) =>
+      finished(stream, options, err => err ? reject(err) : resolve())),
+    pipeline: (...streams) => new Promise((resolve, reject) =>
+      pipeline(...streams, err => err ? reject(err) : resolve())),
+  };
+  async function consume(stream) {
+    var chunks = [];
+    if (stream[Symbol.asyncIterator]) {
+      for await (var chunk of stream) chunks.push(Buffer.from(chunk));
+    } else {
+      var data = chunk => chunks.push(Buffer.from(chunk));
+      stream.on("data", data);
+      try { await streamPromises.finished(stream, { writable: false }); }
+      finally { stream.off("data", data); }
+    }
+    return Buffer.concat(chunks);
+  }
+  var consumers = {
+    buffer: consume,
+    arrayBuffer: async stream => (await consume(stream)).buffer,
+    text: async stream => new TextDecoder().decode(await consume(stream)),
+    json: async stream => JSON.parse(await consumers.text(stream)),
+    blob: async stream => new Blob([await consume(stream)]),
+  };
+  Object.assign(Stream, { pipeline, finished });
+
+  function fileStream(stream, path, options, flags, done) {
+    stream.path = path;
+    stream.fd = options.fd ?? null;
+    stream.pending = stream.fd === null;
+    stream.autoClose = options.autoClose !== false;
+    stream.close = function (cb) {
+      if (cb) stream.once("close", cb);
+      stream.destroy();
+    };
+    stream.destroy = function (error) {
+      if (stream.destroyed) return stream;
+      if (stream.fd !== null) {
+        try { nodeFs.closeSync(stream.fd); }
+        catch (err) { error = error || err; }
+        stream.fd = null;
+      }
+      return Stream.prototype.destroy.call(stream, error);
+    };
+    stream.once(done, () => { if (stream.autoClose) queueMicrotask(() => stream.destroy()); });
+    if (stream.pending) queueMicrotask(function () {
+      if (stream.destroyed) return;
+      try { stream.fd = nodeFs.openSync(path, options.flags || flags, options.mode); }
+      catch (err) { stream.destroy(err); return; }
+      stream.pending = false;
+      stream.emit("open", stream.fd);
+      stream.emit("ready");
+    });
+  }
+  function ReadStream(path, options = {}) {
+    if (!(this instanceof ReadStream)) return new ReadStream(path, options);
+    Readable.call(this);
+    fileStream(this, path, options, "r", "end");
+    this.bytesRead = 0;
+    if (typeof options === "string" || options.encoding) this.setEncoding(optionsEncoding(options));
+    var pos = options.start ?? (options.end === undefined ? null : 0);
+    var busy = false;
+    this._read = () => {
+      if (this.destroyed || busy || this.pending) return;
+      var length = Math.min(options.highWaterMark || 65536, (options.end ?? Infinity) - pos + 1);
+      if (length <= 0) return this.push(null);
+      busy = true;
+      nodeFs.read(this.fd, Buffer.alloc(length), 0, length, pos, (error, n, buffer) => {
+        busy = false;
+        if (this.destroyed) return;
+        if (error) return this.destroy(error);
+        if (!n) return this.push(null);
+        this.bytesRead += n;
+        if (pos !== null) pos += n;
+        if (this.push(buffer.subarray(0, n))) this._read();
+      });
+    };
+    this.once("ready", () => { if (this._flowing) this._read(); });
+  }
+  nodeUtil.inherits(ReadStream, Readable);
+  function WriteStream(path, options = {}) {
+    if (!(this instanceof WriteStream)) return new WriteStream(path, options);
+    Writable.call(this);
+    fileStream(this, path, options, "w", "finish");
+    this.bytesWritten = 0;
+    var pos = options.start ?? null;
+    this._write = (chunk, _, next) => {
+      if (this.pending) return this.once("ready", () => this._write(chunk, _, next));
+      nodeFs.write(this.fd, chunk, 0, chunk.length, pos, (err, count) => {
+        if (!err) {
+          this.bytesWritten += count;
+          if (pos !== null) pos += count;
+        }
+        next(err);
+      });
+    };
+    this._final = next => { if (this.pending) this.once("ready", next); else next(); };
+  }
+  nodeUtil.inherits(WriteStream, Writable);
+  Object.assign(nodeFs, { ReadStream, WriteStream, createReadStream: ReadStream, createWriteStream: WriteStream });
+
   function later(fn, callback) {
     queueMicrotask(function () {
       var value;
@@ -1868,6 +2158,7 @@
   if (window.addEventListener) window.addEventListener("pagehide", function () {
     if (endpoints.size) tcp("reset", {});
     endpoints.clear();
+    descriptor("reset", {});
   });
   function isIPv4(s) {
     return typeof s === "string" && s.split(".").length === 4 &&
@@ -1956,8 +2247,8 @@
     "fs/promises": nodeFs.promises,
     os: nodeOs,
     path: nodePath,
-    "path/posix": nodePath,
-    "path/win32": nodePath,
+    "path/posix": posix,
+    "path/win32": win32,
     process: nodeProcess,
     querystring: nodeQuerystring,
     stream: Stream,
@@ -1999,6 +2290,90 @@
     return lines;
   }
 
+  function promiseInterface(input, output) {
+    var lines = createInterface(input, output);
+    var question = lines.question;
+    lines.question = prompt => new Promise((resolve, reject) => {
+      if (lines.closed) reject(Object.assign(new Error("readline was closed"), { code: "ERR_USE_AFTER_CLOSE" }));
+      else question(prompt, resolve);
+    });
+    return lines;
+  }
+
+  // An extension can group emitters and callbacks inside its own page.
+  var domainStack = [];
+  class Domain extends EventEmitter {
+    constructor() {
+      super();
+      this.members = [];
+    }
+    add(emitter) {
+      if (emitter === this || emitter.domain === this) return;
+      for (var d = this; d; d = d.domain) if (d === emitter) return;
+      if (emitter.domain) emitter.domain.remove(emitter);
+      emitter.domain = this;
+      this.members.push(emitter);
+    }
+    remove(emitter) {
+      var i = this.members.indexOf(emitter);
+      if (i >= 0) this.members.splice(i, 1);
+      if (emitter.domain === this) emitter.domain = null;
+    }
+    enter() {
+      domainStack.push(this);
+      nodeProcess.domain = this;
+    }
+    exit() {
+      var i = domainStack.lastIndexOf(this);
+      if (i < 0) return;
+      domainStack.splice(i);
+      nodeProcess.domain = domainStack[domainStack.length - 1] || null;
+    }
+    run(fn, ...args) {
+      this.enter();
+      try { return fn.apply(this, args); }
+      catch (err) { this.emit("error", err); }
+      finally { this.exit(); }
+    }
+    bind(fn) {
+      var owner = this;
+      return function (...args) { return owner.run(fn.bind(this), ...args); };
+    }
+    intercept(fn) {
+      var owner = this, call = this.bind(fn);
+      return function (err, ...args) {
+        if (err) return owner.emit("error", err);
+        return call.apply(this, args);
+      };
+    }
+  }
+  var domain = { Domain, create: () => new Domain(), get active() { return nodeProcess.domain || null; } };
+  domain.createDomain = domain.create;
+
+  var channels = new Map();
+  class Channel {
+    constructor(name) {
+      this.name = name;
+      this.listeners = [];
+    }
+    get hasSubscribers() { return this.listeners.length !== 0; }
+    subscribe(fn) { this.listeners.push(fn); }
+    unsubscribe(fn) {
+      var i = this.listeners.indexOf(fn);
+      if (i < 0) return false;
+      this.listeners.splice(i, 1);
+      return true;
+    }
+    publish(value) {
+      for (var fn of this.listeners.slice()) fn(value, this.name);
+    }
+  }
+  function channel(name) {
+    if (typeof name !== "string" && typeof name !== "symbol") throw new TypeError("Invalid channel name");
+    if (!channels.has(name)) channels.set(name, new Channel(name));
+    return channels.get(name);
+  }
+
   function Script(code) { this.code = String(code); }
   Script.prototype.runInThisContext = function () { return (0, eval)(this.code); };
   var cluster = Object.assign(new EventEmitter(), {
@@ -2025,6 +2400,8 @@
     "assert/strict": assert.strict,
     console: window.console,
     "util/types": nodeUtil.types,
+    "stream/promises": core("stream/promises", streamPromises),
+    "stream/consumers": core("stream/consumers", consumers),
     "stream/web": {
       ReadableStream: window.ReadableStream, WritableStream: window.WritableStream,
       TransformStream: window.TransformStream, TextEncoderStream: window.TextEncoderStream,
@@ -2034,6 +2411,8 @@
       setTimeout: (delay, value) => new Promise(resolve => setTimeout(resolve, delay, value)),
       setImmediate: value => new Promise(resolve => window.setImmediate(resolve, value)),
     },
+    domain: core("domain", domain),
+    diagnostics_channel: core("diagnostics_channel", { channel, hasSubscribers: name => !!channels.get(name)?.hasSubscribers }),
     cluster: core("cluster", cluster),
     dns: core("dns", { lookup, promises: dnsPromises }),
     "dns/promises": dnsPromises,
@@ -2043,6 +2422,9 @@
     perf_hooks: core("perf_hooks", { performance, PerformanceObserver: window.PerformanceObserver,
       PerformanceEntry: window.PerformanceEntry }),
     readline: core("readline", { createInterface, Interface: createInterface }),
+    "readline/promises": core("readline/promises", {
+      createInterface: promiseInterface, Interface: promiseInterface,
+    }),
     tty: core("tty", { isatty: () => false }),
     v8: core("v8", v8),
     vm: core("vm", {
@@ -2056,11 +2438,12 @@
     }),
     zlib: core("zlib", zlib),
   });
-  ["async_hooks", "dgram", "diagnostics_channel", "domain", "http2", "inspector",
-    "punycode", "readline/promises", "repl", "stream/consumers", "stream/promises",
+  ["async_hooks", "dgram", "http2", "inspector",
+    "punycode", "repl",
     "tls", "trace_events", "wasi"].forEach(function (name) {
     builtins[name] = core(name);
   });
+  Stream.promises = builtins["stream/promises"];
   builtins.module = { builtinModules: Object.keys(builtins).concat(["module"]).sort() };
 
   function stat(path) {
@@ -2128,16 +2511,14 @@
   }
   // node_modules folders from `folder` up to the root.
   function nodeModulePaths(folder) {
-    var parts = normalize(folder).split(/[\\/]/);
-    var paths = [];
-    for (var i = parts.length; i > 0; i--) {
-      if (parts[i - 1] === "node_modules") {
-        continue;
-      }
-      var dir = parts.slice(0, i).join(sep) || sep;
-      paths.push((dir === sep ? "" : dir) + sep + "node_modules");
+    const paths = [];
+    let dir = nodePath.resolve(folder);
+    while (true) {
+      if (nodePath.basename(dir) !== "node_modules") paths.push(nodePath.join(dir, "node_modules"));
+      const parent = nodePath.dirname(dir);
+      if (parent === dir) return paths;
+      dir = parent;
     }
-    return paths;
   }
 
   function Module(id, parent) {
@@ -2175,8 +2556,9 @@
     if (/^\.\.?([\\/]|$)/.test(name)) {
       var path = nodePath.resolve(nodePath.dirname(parent.filename), name);
       found = asFile(path) || asDirectory(path);
-    } else if (isAbsolute(name)) {
-      found = asFile(normalize(name)) || asDirectory(normalize(name));
+    } else if (nodePath.isAbsolute(name)) {
+      var absolute = nodePath.resolve(name);
+      found = asFile(absolute) || asDirectory(absolute);
     } else {
       for (var i = 0; i < parent.paths.length && !found; i++) {
         var candidate = parent.paths[i] + sep + name;
@@ -2247,7 +2629,7 @@
   main.path = BAE.pageFolder;
   main.paths = nodeModulePaths(BAE.extensionFolder);
   builtins.module.createRequire = function (filename) {
-    var path = String(filename).replace(/^file:\/\//, "");
+    var path = /^file:/i.test(filename) ? fileURLToPath(filename) : String(filename);
     var module = new Module(path, null);
     module.filename = path;
     module.paths = nodeModulePaths(nodePath.dirname(path));

@@ -314,12 +314,17 @@ struct Contributed {
     label: Option<String>,
 }
 
+/// The native title bar and menu follow the workbench, including live previews.
 #[cfg(windows)]
-fn menu_theme() -> muda::MenuTheme {
+pub(super) fn native_themes(
+    appearance: bae_ui::theme::Appearance,
+) -> (winit::window::Theme, muda::MenuTheme) {
     use bae_ui::theme::Appearance;
-    match bae_ui::theme::appearance() {
-        Appearance::Darkest | Appearance::Dark => muda::MenuTheme::Dark,
-        Appearance::Light => muda::MenuTheme::Light,
+    use muda::MenuTheme;
+    use winit::window::Theme;
+    match appearance {
+        Appearance::Darkest | Appearance::Dark => (Theme::Dark, MenuTheme::Dark),
+        Appearance::Light => (Theme::Light, MenuTheme::Light),
     }
 }
 
@@ -706,8 +711,10 @@ impl AppMenu {
             && let Ok(handle) = window.window_handle()
             && let RawWindowHandle::Win32(win32) = handle.as_raw()
         {
+            let (title, menu) = native_themes(theme.0);
+            window.set_theme(Some(title));
             // SAFETY: this is the attached window, borrowed on its UI thread.
-            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), menu_theme()) } {
+            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), menu) } {
                 Ok(()) => self.theme = theme,
                 Err(error) => tracing::warn!("cannot change the native menu theme: {error}"),
             }
@@ -728,17 +735,14 @@ impl AppMenu {
             if let Ok(handle) = window.window_handle()
                 && let RawWindowHandle::Win32(win32) = handle.as_raw()
             {
+                let (_, menu) = native_themes(self.theme.0);
+                let hwnd = win32.hwnd.get();
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
-                if let Err(error) = unsafe {
-                    self.menu
-                        .init_for_hwnd_with_theme(win32.hwnd.get(), menu_theme())
-                } {
+                if let Err(error) = unsafe { self.menu.init_for_hwnd_with_theme(hwnd, menu) } {
                     tracing::warn!("native menu unavailable: {error}");
                 } else {
-                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(
-                        win32.hwnd.get() as _,
-                    ));
+                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(hwnd as _));
                 }
             }
         }
@@ -1113,6 +1117,22 @@ pub(crate) fn undo_redo_text(base: &str, label: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn title_and_menu_follow_all_three_workbench_themes() {
+        use bae_ui::theme::Appearance;
+        use muda::MenuTheme;
+        use winit::window::Theme;
+
+        for appearance in [Appearance::Darkest, Appearance::Dark] {
+            assert_eq!(native_themes(appearance), (Theme::Dark, MenuTheme::Dark));
+        }
+        assert_eq!(
+            native_themes(Appearance::Light),
+            (Theme::Light, MenuTheme::Light)
+        );
+    }
 
     #[test]
     fn menu_ids_map_to_invocations() {

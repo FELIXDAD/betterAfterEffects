@@ -38,6 +38,10 @@ pub struct Ffx {
     /// Layer properties read but not used by BAE yet (kept as AE data), by
     /// their AE matchNames.
     pub unused: Vec<String>,
+    /// The size of the layer the preset was saved from: effect points are
+    /// fractions of it, and AE applies them at that size on any layer
+    /// (AE 26.2.1).
+    pub size: [f64; 2],
     /// The masks' ids and names (a text path names its mask by id).
     mask_ids: Vec<(u32, String)>,
     /// Text paths, by their mask's id, until every mask is read.
@@ -63,8 +67,8 @@ pub struct FfxEffect {
     /// A pseudo effect's own definition.
     pub definition: Option<EffectDef>,
     /// Parameter values, keys and expressions (`param:NNNN`), as AE keeps
-    /// them: points are fractions of the layer's size, checkboxes and
-    /// popups numbers; key times from the preset's start.
+    /// them: points are fractions of [`Ffx::size`], checkboxes and popups
+    /// numbers; key times from the preset's start.
     pub params: BTreeMap<String, AttrSpec>,
 }
 
@@ -174,16 +178,29 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         label: 0,
         light: 0,
     };
-    let mut out = Ffx::default();
+    let mut out = Ffx {
+        size: besc
+            .child(b"beso")
+            .map(|b| Fields(b.data))
+            .and_then(|f| Some([f64::from(f.u16(28)?), f64::from(f.u16(30)?)]))
+            .unwrap_or([1920.0, 1080.0]),
+        ..Ffx::default()
+    };
     let mut report = Vec::new();
     let cx = PropContext {
         clock: &clock,
         layer: &layer,
         path: LAYER,
     };
-    for ((path, name), (part, mkif)) in targets.iter().zip(parts) {
+    // AE writes an effect's parameter table (and a pseudo effect's
+    // definition) with its first instance only.
+    let mut types = HashMap::new();
+    for (part, _) in &parts {
+        param_types(std::slice::from_ref(*part), &mut types);
+    }
+    for ((path, name), part) in targets.iter().zip(parts) {
         let at: Vec<&str> = path.iter().map(String::as_str).collect();
-        if !read_part(&mut out, &at, name, part, mkif, &cx, &mut report) {
+        if !read_part(&mut out, &at, name, part, &types, &cx, &mut report) {
             out.skipped.push(if name.is_empty() {
                 path.join(" > ")
             } else {
@@ -205,7 +222,56 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
             });
         }
     }
+    for i in 1..out.effects.len() {
+        let (first, rest) = out.effects.split_at_mut(i);
+        let e = &mut rest[0];
+        if pard::is_pseudo(&e.match_name) && e.definition.is_none() {
+            e.definition = first.iter().find_map(|f| {
+                f.definition
+                    .clone()
+                    .filter(|_| f.match_name == e.match_name)
+            });
+        }
+    }
+    untab(&mut out);
     Ok(out)
+}
+
+/// A preset marks the names of its own parts with a leading tab, in their
+/// names and in its expressions (`effect("\tFade Master Control")`); AE
+/// drops the marks when it applies the preset (measured in AE 26.2.1: the
+/// effect is "Fade Master Control", the expression reads it so).
+fn untab(ffx: &mut Ffx) {
+    let expression = |spec: &mut AttrSpec| {
+        if let Some(x) = &mut spec.expression {
+            x.source = x.source.replace("\"\t", "\"").replace("'\t", "'");
+        }
+    };
+    for e in &mut ffx.effects {
+        e.name = untabbed(&e.name);
+        e.params.values_mut().for_each(expression);
+    }
+    for p in &mut ffx.properties {
+        expression(&mut p.spec);
+    }
+    fn tree(t: &mut PrimTree, expression: &dyn Fn(&mut AttrSpec)) {
+        for (attr, spec) in &mut t.spec.attrs {
+            if attr == "name"
+                && let Some(Value::String(n)) = &mut spec.value
+            {
+                *n = untabbed(n);
+            }
+            expression(spec);
+        }
+        t.children.iter_mut().for_each(|c| tree(c, expression));
+    }
+    for c in &mut ffx.contents {
+        tree(&mut c.tree, &expression);
+    }
+}
+
+fn untabbed(name: &str) -> String {
+    name.strip_prefix('\t').unwrap_or(name).to_owned()
 }
 
 /// The layer a preset's paths start from: references between its parts
@@ -214,15 +280,15 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
 pub const PRESET_LAYER: &str = "/comps/preset/layers/preset";
 const LAYER: &str = PRESET_LAYER;
 
-/// Reads one part of a preset, at `path` (AE's matchNames from the layer,
-/// `name` its name in the preset), into `out`; false when BAE cannot read
-/// it.
+/// Reads one part of a preset (with the `mkif` before it), at `path` (AE's
+/// matchNames from the layer, `name` its name in the preset), into `out`;
+/// false when BAE cannot read it. `types`: the preset's parameter types.
 fn read_part(
     out: &mut Ffx,
     path: &[&str],
     name: &str,
-    part: &Chunk<'_>,
-    mkif: &[u8],
+    (part, mkif): (&Chunk<'_>, &[u8]),
+    types: &HashMap<String, u8>,
     cx: &PropContext<'_>,
     report: &mut Vec<ReportItem>,
 ) -> bool {
@@ -241,7 +307,7 @@ fn read_part(
     };
     match (path, part.list.as_ref()) {
         (["ADBE Effect Parade", mn], Some(b"sspc")) => {
-            out.effects.push(effect(mn, name, part, cx, report));
+            out.effects.push(effect(mn, name, part, types, cx, report));
             true
         }
         (["ADBE Mask Parade", "ADBE Mask Atom"], Some(b"tdgp")) => {
@@ -304,7 +370,15 @@ fn read_part(
         }
         (["ADBE Text Properties", "ADBE Text Document"], Some(b"btds")) => {
             match source_text(part, cx.clock, cx.layer, LAYER, report) {
-                Some(spec) => property(out, path, spec),
+                // With an expression, AE keeps the layer's own text and style
+                // (AE 26.2.1: Frame Number, the Number Counters); without
+                // one, the preset's text replaces it.
+                Some(mut spec) => {
+                    if spec.expression.is_some() && spec.keyframes.is_empty() {
+                        spec.value = None;
+                    }
+                    property(out, path, spec)
+                }
                 None => false,
             }
         }
@@ -348,7 +422,7 @@ fn read_part(
             for (mn, c) in items(part) {
                 let mut at = path.to_vec();
                 at.push(&mn);
-                all &= read_part(out, &at, "", c, &[], cx, report);
+                all &= read_part(out, &at, "", (c, &[]), types, cx, report);
             }
             all
         }
@@ -428,6 +502,20 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             None => tree.spec.attrs.insert(name, a),
         };
     }
+    if ty == "TextSelector" {
+        if let Some(kind) = crate::mapping::selector_type(&tree.spec.attrs) {
+            tree.spec.attrs.insert("selector_type".into(), kind);
+        }
+        crate::mapping::index_range(&mut tree.spec.attrs);
+    }
+    // AE groups an animator's selectors; in BAE they are the animator's own
+    // children, as an imported project's (`import.rs`).
+    if ty == "TextAnimator"
+        && let Some(i) = tree.children.iter().position(|c| c.name == "selectors")
+    {
+        let group = tree.children.remove(i);
+        tree.children.extend(group.children);
+    }
     tree.children = tree.children.into_iter().map(bae_tree).collect();
     tree
 }
@@ -437,19 +525,18 @@ fn effect(
     mn: &str,
     name: &str,
     part: &Chunk<'_>,
+    types: &HashMap<String, u8>,
     cx: &PropContext<'_>,
     report: &mut Vec<ReportItem>,
 ) -> FfxEffect {
-    let mut types = HashMap::new();
-    param_types(std::slice::from_ref(part), &mut types);
     let definition = if pard::is_pseudo(mn) {
-        pard::definition(mn, part)
+        pard::definition(mn, part).filter(|d| !d.params.is_empty())
     } else {
         None
     };
     let none = HashMap::new();
     let fx = Effects {
-        types: &types,
+        types,
         defs: &none,
         layer_path: "",
         size: [1.0; 3],

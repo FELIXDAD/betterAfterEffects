@@ -242,6 +242,35 @@ impl EffectsPanel {
 /// Category key of the user presets (AE lists it first).
 const PRESETS: &str = "* Animation Presets";
 
+/// The rows of the registered effects the AE directory does not list:
+/// plugins' (with or without a category) and BAE's own. Pseudo effects come
+/// with the projects that use them (AE lists only its own and the user's
+/// PresetEffects.xml), and AE's preset controls only with presets: no list
+/// shows either.
+fn registry_rows(defs: &bae_app::Registry<bae_model::EffectDef>) -> Vec<Row> {
+    let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
+    defs.snapshot()
+        .iter()
+        .map(|entry| entry.item())
+        .filter(|def| {
+            !catalogued.contains(def.match_name.as_str())
+                && !bae_model::effect::is_pseudo(&def.match_name)
+                && !bae_effects::is_preset_control(&def.match_name)
+        })
+        .map(|def| Row {
+            match_name: def.match_name.clone(),
+            name: tr(&def.name).to_owned(),
+            category: def.category.clone(),
+            folder: def
+                .plugin
+                .as_ref()
+                .map_or_else(|| "Built-in Effects".into(), |p| p.id.clone()),
+            capabilities: 7 | if def.gpu { 8 } else { 0 },
+            extra: def.name.clone(),
+        })
+        .collect()
+}
+
 /// One effect row: an AE effect or a registered effect AE does not have.
 struct Row {
     match_name: String,
@@ -398,28 +427,7 @@ impl Panel for EffectsPanel {
             })
             .collect();
         if let Some(r) = &registries {
-            let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
-            for entry in r.defs.snapshot().iter() {
-                let def = entry.item();
-                // Pseudo effects come with the projects that use them; AE
-                // lists only its own and the user's PresetEffects.xml.
-                if catalogued.contains(def.match_name.as_str())
-                    || bae_model::effect::is_pseudo(&def.match_name)
-                {
-                    continue;
-                }
-                rows.push(Row {
-                    match_name: def.match_name.clone(),
-                    name: tr(&def.name).to_owned(),
-                    category: def.category.clone(),
-                    folder: def
-                        .plugin
-                        .as_ref()
-                        .map_or_else(|| "Built-in Effects".into(), |p| p.id.clone()),
-                    capabilities: 7 | if def.gpu { 8 } else { 0 },
-                    extra: def.name.clone(),
-                });
-            }
+            rows.extend(registry_rows(&r.defs));
         }
         let query = self.search.trim().to_lowercase();
         let depth = project_depth(cx.stage);
@@ -584,6 +592,49 @@ impl Panel for EffectsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Registered effects AE's directory does not have are listed, a
+    /// plug-in's with no category too (under the plug-in's folder); AE's
+    /// preset controls are not: they come with presets.
+    #[test]
+    fn uncategorized_plugin_effects_are_listed_but_not_preset_controls() {
+        use bae_render::effect::registry_id;
+        let mut app = bae_app::AppBuilder::new();
+        app.add_module(bae_effects::EffectsModule);
+        let defs = app.build().registry::<bae_model::EffectDef>();
+        let owner = bae_app::Owner::plugin("vendor");
+        for (m, plugin) in [("Vendor Glow", true), ("Vendor Edge", false)] {
+            let def = bae_model::EffectDef {
+                match_name: m.into(),
+                name: m.into(),
+                category: String::new(),
+                plugin: plugin.then(|| bae_model::PluginRef {
+                    id: "vendor".into(),
+                    version: "1".into(),
+                }),
+                params: Vec::new(),
+                thread_safe: true,
+                gpu: false,
+            };
+            defs.register(owner.clone(), registry_id(m).into_owned(), def)
+                .unwrap();
+        }
+        let rows = registry_rows(&defs);
+        let listed = |m: &str| rows.iter().find(|r| r.match_name == m);
+        assert_eq!(
+            listed("Vendor Glow").map(|r| r.folder.as_str()),
+            Some("vendor")
+        );
+        assert!(listed("Vendor Edge").is_some());
+        for m in [
+            "ADBE CM Throw",
+            "ADBE Sample Image",
+            "ADBE Separate XYZ Position",
+        ] {
+            assert!(defs.contains(&registry_id(m)), "{m} is registered");
+            assert!(listed(m).is_none(), "{m} is listed");
+        }
+    }
 
     /// Up / Down move through the rows as drawn (search results too), Left /
     /// Right close and open the selection's category.

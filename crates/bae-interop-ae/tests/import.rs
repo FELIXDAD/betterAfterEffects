@@ -564,6 +564,26 @@ fn aep_text_animators_import_as_bae_animators() {
         Some(bae_model::PrimType::TEXT_SELECTOR)
     );
     assert_eq!(group.children[0].f64("amount"), Some(80.0));
+    // A Wiggly and an Expression Selector, with their own properties.
+    let animator = "/t7_aep/Animators/layers/animated/animators/Animator_1";
+    let wiggly = format!("{animator}/Wiggly_Selector_1");
+    let expression = format!("{animator}/Expression_Selector_1");
+    assert_eq!(
+        r.value(&wiggly, "selector_type"),
+        Some(Value::Enum("wiggly".into()))
+    );
+    assert_eq!(
+        r.value(&expression, "selector_type"),
+        Some(Value::Enum("expression".into()))
+    );
+    let amount = r.stage.prim(&PrimPath::new(&expression).unwrap()).unwrap();
+    assert!(
+        amount
+            .attr("expression_amount")
+            .unwrap()
+            .expression
+            .is_some()
+    );
 }
 
 #[test]

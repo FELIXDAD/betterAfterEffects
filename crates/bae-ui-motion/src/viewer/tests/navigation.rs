@@ -3,6 +3,39 @@
 use super::*;
 
 #[test]
+fn touch_pinch_zooms_around_the_finger_midpoint_without_moving_a_layer() {
+    let mut h = H::new();
+    let solid = h.solid([420.0, 260.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let before = h.viewer.last_view.unwrap().scale;
+    let center = h.screen(250.0, 140.0);
+    let mut edits = Vec::new();
+    for events in crate::tests::touch_pinch(center) {
+        let requests = h.frame(events, Modifiers::NONE);
+        edits.extend(requests.invocations.into_iter().map(|inv| inv.id));
+    }
+    let after = h.viewer.last_view.unwrap().scale;
+    assert!(
+        (after / before - 1.5).abs() < 1e-3,
+        "{before} → {after}, {edits:?}"
+    );
+    assert!(h.screen(250.0, 140.0).distance(center) < 0.5);
+    assert!(edits.is_empty(), "{edits:?}");
+}
+
+#[test]
+fn trackpad_pinch_keeps_the_pointer_fixed() {
+    let mut h = H::new();
+    let at = h.screen(200.0, 150.0);
+    let before = h.viewer.last_view.unwrap().scale;
+    h.move_to(at, Modifiers::NONE, vec![Event::Zoom(1.25)]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!((h.viewer.last_view.unwrap().scale / before - 1.25).abs() < 1e-3);
+    assert!(h.screen(200.0, 150.0).distance(at) < 0.5);
+}
+
+#[test]
 fn mouse_wheel_zooms_around_the_pointer_and_trackpads_pan() {
     let mut h = H::new();
     let at = h.screen(100.0, 100.0);

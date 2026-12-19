@@ -240,7 +240,11 @@ impl CepViews {
                     .push((panel.clone(), request.into_body()));
                 wake();
             })
-            .with_url(format!("{}/{main}", crate::cep::PAGE_ORIGIN))
+            .with_url(format!(
+                "{}/{main}{}",
+                crate::cep::PAGE_ORIGIN,
+                loaded.extension.main_suffix
+            ))
             .build_as_child(window)
     }
 

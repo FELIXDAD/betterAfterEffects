@@ -393,6 +393,8 @@ pub struct SyncView {
     pub last_error: Option<String>,
     /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
     pub not_written: usize,
+    pub pending_download: bool,
+    pub too_large: bool,
 }
 
 /// The shared project, if any (an app resource the shell updates).
@@ -491,6 +493,17 @@ impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
         let (text, dot) = match &view.status {
+            Some(status)
+                if matches!(status.state, ConnectionState::Online { .. }) && view.too_large =>
+            {
+                (tr("Some edits are too large to sync").to_owned(), AMBER)
+            }
+            Some(status)
+                if matches!(status.state, ConnectionState::Online { .. })
+                    && view.pending_download =>
+            {
+                (tr("Waiting for changes from the hub…").to_owned(), AMBER)
+            }
             Some(status) => status_line(
                 status,
                 matches!(view.place, crate::document::SharedPlace::Hub { .. }),
@@ -530,6 +543,9 @@ impl ToolbarBadge for Badge {
             }
             ui.add_space(4.0);
             ui.label(&text);
+            if view.too_large {
+                ui.label(tr("Some edits are only on this computer. Save a local copy before closing."));
+            }
             if view.not_written > 0 {
                 ui.label(tr(
                     "Edits to some layers are not written to the shared folder: open it with a newer BAE.",
@@ -590,6 +606,15 @@ pub const ZH: &[(&str, &str)] = &[
     ("Hub", "Hub"),
     ("Shared (read-only)", "已共享（只读）"),
     ("Syncing…", "正在同步…"),
+    ("Some edits are too large to sync", "部分修改过大，无法同步"),
+    (
+        "Waiting for changes from the hub…",
+        "正在等待 Hub 发送修改…",
+    ),
+    (
+        "Some edits are only on this computer. Save a local copy before closing.",
+        "部分修改仅保存在本机。关闭前请另存一份本地副本。",
+    ),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
     ("Shared", "已共享"),
     (

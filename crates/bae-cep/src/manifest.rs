@@ -57,6 +57,8 @@ pub struct Extension {
     pub menu: Option<String>,
     /// The page (`<MainPath>`), absolute.
     pub main_path: Option<PathBuf>,
+    /// Query and fragment for navigation only, never part of a disk path.
+    pub main_suffix: String,
     /// The host script evaluated in ExtendScript (`<ScriptPath>`), absolute.
     pub script_path: Option<PathBuf>,
     /// Width × height in pixels.
@@ -156,7 +158,10 @@ pub fn parse(
     let attr = |n: roxmltree::Node<'_, '_>, name: &str| n.attribute(name).unwrap_or("").to_owned();
     let localized = |text: &str| -> String {
         let text = text.trim();
-        match text.strip_prefix('%').and_then(|t| t.strip_suffix('%')) {
+        match text
+            .strip_prefix('%')
+            .map(|key| key.strip_suffix('%').unwrap_or(key))
+        {
             Some(key) => messages.get(key).cloned().unwrap_or_else(|| key.to_owned()),
             None => text.to_owned(),
         }
@@ -181,26 +186,31 @@ pub fn parse(
         .collect();
     let mut extensions = Vec::new();
     for (id, version) in listed {
-        // The host's own dispatch info, else the one for every host.
-        let infos: Vec<_> = dispatch
-            .iter()
-            .filter(|e| e.attribute("Id") == Some(id.as_str()))
-            .flat_map(|e| e.children().filter(|c| c.has_tag_name("DispatchInfo")))
-            .collect();
-        let Some(info) = infos
-            .iter()
-            .find(|d| d.attribute("Host") == Some(host))
-            .or_else(|| infos.iter().find(|d| d.attribute("Host").is_none()))
-        else {
+        // A host can override just the window type or geometry. Resolve
+        // each field against its own host and the shared dispatch info.
+        let infos = || {
+            dispatch
+                .iter()
+                .filter(|e| e.attribute("Id") == Some(id.as_str()))
+                .flat_map(|e| e.children().filter(|c| c.has_tag_name("DispatchInfo")))
+        };
+        let shared = infos().find(|d| d.attribute("Host").is_none());
+        let specific = infos().find(|d| d.attribute("Host") == Some(host));
+        if specific.is_none() && shared.is_none() {
             continue;
+        }
+        let field = |path: &[&str]| {
+            specific
+                .into_iter()
+                .chain(shared)
+                .find_map(|info| path.iter().try_fold(info, |node, name| child(node, name)))
         };
         let text = |path: &[&str]| -> Option<String> {
-            let mut node = *info;
-            for name in path {
-                node = child(node, name)?;
-            }
-            Some(node.text().unwrap_or("").to_owned())
+            Some(field(path)?.text().unwrap_or("").to_owned())
         };
+        let main = text(&["Resources", "MainPath"]);
+        let main = main.as_deref().unwrap_or("").trim();
+        let (page, suffix) = main.split_at(main.find(['?', '#']).unwrap_or(main.len()));
         let size = |which: &str| -> Option<[u32; 2]> {
             let w = text(&["UI", "Geometry", which, "Width"])?
                 .trim()
@@ -213,13 +223,12 @@ pub fn parse(
             Some([w, h])
         };
         let icon = |kind: &str| -> Option<PathBuf> {
-            let icons = child(child(*info, "UI")?, "Icons")?;
+            let icons = field(&["UI", "Icons"])?;
             let icon = icons
                 .children()
                 .find(|c| c.has_tag_name("Icon") && c.attribute("Type") == Some(kind))?;
             resolve(icon.text().unwrap_or(""))
         };
-        let lifecycle = child(*info, "Lifecycle");
         let kind = match text(&["UI", "Type"]).as_deref().map(str::trim) {
             Some("Panel") => UiKind::Panel,
             Some("Modeless") => UiKind::Modeless,
@@ -234,7 +243,8 @@ pub fn parse(
             menu: text(&["UI", "Menu"])
                 .map(|m| localized(&m))
                 .filter(|m| !m.is_empty()),
-            main_path: text(&["Resources", "MainPath"]).and_then(|p| resolve(&p)),
+            main_path: resolve(page),
+            main_suffix: suffix.to_owned(),
             script_path: text(&["Resources", "ScriptPath"]).and_then(|p| resolve(&p)),
             size: size("Size"),
             min_size: size("MinSize"),
@@ -245,18 +255,15 @@ pub fn parse(
                 dark_normal: icon("DarkNormal"),
                 dark_rollover: icon("DarkRollOver"),
             },
-            auto_visible: lifecycle
-                .and_then(|l| child(l, "AutoVisible"))
+            auto_visible: field(&["Lifecycle", "AutoVisible"])
                 .and_then(|n| n.text())
                 .is_some_and(|t| t.trim() == "true"),
-            start_on: lifecycle
-                .and_then(|l| child(l, "StartOn"))
+            start_on: field(&["Lifecycle", "StartOn"])
                 .into_iter()
                 .flat_map(|s| s.children().filter(|c| c.has_tag_name("Event")))
                 .filter_map(|e| e.text().map(|t| t.trim().to_owned()))
                 .collect(),
-            cef_args: child(*info, "Resources")
-                .and_then(|r| child(r, "CEFCommandLine"))
+            cef_args: field(&["Resources", "CEFCommandLine"])
                 .into_iter()
                 .flat_map(|c| c.children().filter(|p| p.has_tag_name("Parameter")))
                 .filter_map(|p| p.text().map(|t| t.trim().to_owned()))
@@ -337,6 +344,40 @@ mod tests {
     </Extension>
   </DispatchInfoList>
 </ExtensionManifest>"#;
+
+    #[test]
+    fn host_geometry_keeps_the_shared_page_and_navigation_suffix() {
+        let xml = r#"<ExtensionManifest>
+          <ExtensionList><Extension Id="sample"/></ExtensionList>
+          <DispatchInfoList><Extension Id="sample">
+            <DispatchInfo>
+              <Resources><MainPath>./web/start.html?v=3#list</MainPath>
+                <CEFCommandLine><Parameter>--enable-nodejs</Parameter></CEFCommandLine></Resources>
+              <UI><Type>Panel</Type><Menu>%TITLE</Menu></UI>
+            </DispatchInfo>
+            <DispatchInfo Host="ILST"><Resources><MainPath>other.html</MainPath></Resources></DispatchInfo>
+            <DispatchInfo Host="AEFT">
+              <UI><Type>Modeless</Type><Geometry><Size><Width>512</Width><Height>256</Height></Size></Geometry></UI>
+            </DispatchInfo>
+          </Extension></DispatchInfoList>
+        </ExtensionManifest>"#;
+        let folder = Path::new("sample");
+        let messages = HashMap::from([("TITLE".to_owned(), "Start".to_owned())]);
+        let bundle = parse(folder, xml, &messages, "AEFT").unwrap();
+        let ext = &bundle.extensions[0];
+        assert_eq!(ext.main_path, Some(folder.join("web/start.html")));
+        assert_eq!(ext.main_suffix, "?v=3#list");
+        assert_eq!(ext.kind, UiKind::Modeless);
+        assert_eq!(ext.size, Some([512, 256]));
+        assert_eq!(ext.menu.as_deref(), Some("Start"));
+        assert!(ext.node());
+        let other = parse(folder, xml, &messages, "ILST").unwrap();
+        assert_eq!(
+            other.extensions[0].main_path,
+            Some(folder.join("other.html"))
+        );
+        assert!(other.extensions[0].main_suffix.is_empty());
+    }
 
     #[test]
     fn a_bundle_with_a_panel_and_a_helper() {
