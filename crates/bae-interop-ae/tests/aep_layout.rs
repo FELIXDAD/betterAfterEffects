@@ -342,3 +342,77 @@ fn points_are_spatial_as_in_ae() {
         assert_eq!(s.info[1] & 0x08, 0x08, "{path} not spatial");
     }
 }
+
+/// Every named layer's `ldta` (its header) by layer name.
+fn layer_headers<'a>(nodes: &[Node<'a>], out: &mut HashMap<String, &'a [u8]>) {
+    for n in nodes {
+        if n.kind == Some(*b"Layr")
+            && let (Some(ld), Some(name)) = (child(n, b"ldta"), child(n, b"Utf8"))
+        {
+            out.insert(utf8(name.data), ld.data);
+        }
+        layer_headers(&n.children, out);
+    }
+}
+
+/// t22 (build_t22.jsx): one-node and two-node cameras with zoom keyed and
+/// depth of field set, the four kinds of light with their options, a 3D
+/// solid, and comps with each 3D renderer. Besides the streams, a camera's
+/// or light's header says what it is: its kind and light type, its
+/// switches (always 3D; towards its point of interest or along its path),
+/// no source, and AE's camera constant.
+#[test]
+fn cameras_and_lights_are_laid_out_as_ae() {
+    // Cameras and lights of earlier projects too.
+    for name in ["t1", "t3", "t9", "t17"] {
+        compare(name);
+    }
+    let (compared, ours) = compare("t22");
+    assert!(compared >= 60, "{compared} streams compared");
+    for mn in [
+        "ADBE Camera Options Group#1/ADBE Camera Zoom#1",
+        "ADBE Camera Options Group#1/ADBE Iris Hightlight Saturation#1",
+        "ADBE Light Options Group#1/ADBE Light Cone Angle#1",
+        "ADBE Light Options Group#1/ADBE Light Shadow Diffusion#1",
+    ] {
+        assert!(ours.keys().any(|p| p.ends_with(mn)), "{mn} not written");
+    }
+    let ae_bytes = fixture("t22");
+    let bae_bytes = written_by_bae("t22", &ae_bytes);
+    let (ae, bae) = (top(&ae_bytes), top(&bae_bytes));
+    let (mut theirs, mut ours) = (HashMap::new(), HashMap::new());
+    layer_headers(&ae, &mut theirs);
+    layer_headers(&bae, &mut ours);
+    let fields = [5, 38, 39, 40, 41, 42, 43, 59, 61, 99, 107, 131, 139, 151]
+        .into_iter()
+        .chain(152..160);
+    for name in [
+        "One", "Two", "Par", "Spot", "Point", "Amb", "AdvCam", "C4dCam",
+    ] {
+        let (t, o) = (theirs[name], ours[name]);
+        let differ: Vec<_> = fields
+            .clone()
+            .filter(|&i| t[i] != o[i])
+            .map(|i| format!("byte {i}: AE {:#04x}, BAE {:#04x}", t[i], o[i]))
+            .collect();
+        assert!(differ.is_empty(), "{name}: {differ:?}");
+    }
+    // Each comp's renderer.
+    let renderers = |nodes: &[Node<'_>]| -> Vec<String> {
+        fn walk(nodes: &[Node<'_>], out: &mut Vec<String>) {
+            for n in nodes {
+                if n.kind == Some(*b"PRin") {
+                    let prin = child(n, b"prin").unwrap().data;
+                    let prda = child(n, b"prda").unwrap().data;
+                    out.push(format!("{} {:?}", utf8(&prin[4..52]), prda));
+                }
+                walk(&n.children, out);
+            }
+        }
+        let mut out = vec![];
+        walk(nodes, &mut out);
+        out.sort();
+        out
+    };
+    assert_eq!(renderers(&bae), renderers(&ae));
+}

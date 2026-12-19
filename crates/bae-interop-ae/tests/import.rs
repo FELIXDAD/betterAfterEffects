@@ -1264,3 +1264,127 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
     std::fs::remove_dir_all(&dir).ok();
     check(&back, &report, 4.0);
 }
+
+/// Every prim under `path` (itself included) with its attributes, by its
+/// path below `path`; AE's ids are left out (a new file numbers its items
+/// again).
+fn prims_below(
+    r: &Run,
+    path: &PrimPath,
+) -> std::collections::BTreeMap<String, Vec<(String, bae_model::AttrSpec)>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut todo = vec![path.clone()];
+    while let Some(p) = todo.pop() {
+        let Some(view) = r.stage.prim(&p) else {
+            continue;
+        };
+        let mut attrs: Vec<_> = view
+            .attr_names()
+            .into_iter()
+            .filter(|n| *n != bae_model::AE_ID)
+            .filter_map(|n| Some((n.to_owned(), view.attr(n)?.clone())))
+            .collect();
+        attrs.sort_by(|a, b| a.0.cmp(&b.0));
+        let below = p.as_str()[path.as_str().len()..].to_owned();
+        out.insert(below, attrs);
+        todo.extend(view.children());
+    }
+    out
+}
+
+/// The same value: numbers within 1e-6 (relative), references relative to
+/// their import's folder (`roots`).
+fn same_value(a: &Value, b: &Value, roots: (&str, &str)) -> bool {
+    let close = |x: f64, y: f64| (x - y).abs() <= 1e-6 * x.abs().max(1.0);
+    let all =
+        |x: &[f64], y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| close(*x, *y));
+    match (a, b) {
+        (Value::Float(x), Value::Float(y)) => close(*x, *y),
+        (Value::Vec2(x), Value::Vec2(y)) => all(x, y),
+        (Value::Vec3(x), Value::Vec3(y)) => all(x, y),
+        (Value::Color(x), Value::Color(y)) => all(x, y),
+        (Value::FloatList(x), Value::FloatList(y)) => all(x, y),
+        (Value::PrimRef(x), Value::PrimRef(y)) => {
+            x.as_str().strip_prefix(roots.0) == y.as_str().strip_prefix(roots.1)
+        }
+        _ => a == b,
+    }
+}
+
+fn same_attr(a: &bae_model::AttrSpec, b: &bae_model::AttrSpec, roots: (&str, &str)) -> bool {
+    let value = |x: &Option<Value>, y: &Option<Value>| match (x, y) {
+        (Some(x), Some(y)) => same_value(x, y, roots),
+        (x, y) => x == y,
+    };
+    value(&a.value, &b.value)
+        && a.expression == b.expression
+        && a.keyframes.len() == b.keyframes.len()
+        && a.keyframes
+            .iter()
+            .zip(&b.keyframes)
+            .all(|((ta, ka), (tb, kb))| {
+                let rest = |k: &bae_model::Keyframe| bae_model::Keyframe {
+                    value: Value::Bool(false),
+                    ..k.clone()
+                };
+                ta == tb && same_value(&ka.value, &kb.value, roots) && rest(ka) == rest(kb)
+            })
+}
+
+/// `name` (tests/aep) imported, written as a new `.aep` (`aep::encode`, as
+/// "Save as AE project" writes a project not opened from one) and imported
+/// again: each comp, its layers and their contents come back the same.
+fn assert_fresh_aep_round_trip(name: &str) {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, name);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc).unwrap();
+    let dir = tempdir();
+    let file = dir.join(format!("{name}_bae.aep"));
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(report.comps.len(), again.comps.len(), "{again:#?}");
+    // BAE's file keeps the first import's folder.
+    let inner = format!("{}{}", again.folder, report.folder);
+    let roots = (report.folder.as_str(), inner.as_str());
+    let comp_name = |r: &Run, p: &PrimPath| r.value(p.as_str(), "name");
+    let mut errors = vec![];
+    for comp in &report.comps {
+        let other = again
+            .comps
+            .iter()
+            .find(|c| comp_name(&back, c) == comp_name(&r, comp))
+            .unwrap_or_else(|| panic!("{comp} not written"));
+        let (ours, theirs) = (prims_below(&r, comp), prims_below(&back, other));
+        for (path, attrs) in &ours {
+            let Some(t) = theirs.get(path) else {
+                errors.push(format!("{comp}{path}: missing"));
+                continue;
+            };
+            for (k, a) in attrs {
+                match t.iter().find(|(n, _)| n == k) {
+                    Some((_, b)) if same_attr(a, b, roots) => {}
+                    b => errors.push(format!("{comp}{path} {k}: {a:?} != {b:?}")),
+                }
+            }
+            for (k, b) in t {
+                if !attrs.iter().any(|(n, _)| n == k) {
+                    errors.push(format!("{comp}{path} {k}: only after: {b:?}"));
+                }
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+}
+
+/// Cameras and lights (with their options and keys) and the comps' 3D
+/// renderers come back from BAE's own `.aep`: build_t22.jsx, and t17's
+/// one-node, two-node, parented and path-following cameras.
+#[test]
+fn cameras_lights_and_renderers_round_trip_through_a_new_aep() {
+    for name in ["t22", "t17"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}

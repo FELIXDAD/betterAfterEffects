@@ -1141,6 +1141,19 @@ impl<'a> Reader<'a> {
                 zoom
             })
         });
+        // And its focus distance (the comp's default zoom) and aperture,
+        // which BAE's defaults (for a 1920-wide comp) would replace.
+        if info.kind == "camera" {
+            for (mn, v) in [
+                ("ADBE Camera Focus Distance", comp.default_zoom()),
+                ("ADBE Camera Aperture", DEFAULT_APERTURE),
+            ] {
+                let key = names::encode_names(&["ADBE Camera Options Group", mn]);
+                s.attrs
+                    .entry(key)
+                    .or_insert_with(|| AttrSpec::with_value(Value::Float(v)));
+            }
+        }
         // A sourced layer's anchor point is stored as a fraction of the
         // source's size (x of the width, y and z of the height).
         let source_size = source.and_then(|src| {
@@ -3046,9 +3059,18 @@ impl CompFrame {
     /// AE's camera zoom for the comp: a 50 mm lens on 36 mm film across
     /// its width in square pixels.
     fn default_zoom(self) -> f64 {
-        f64::from(self.size.0) * self.pixel_aspect * 50.0 / 36.0
+        default_zoom(self.size.0, self.pixel_aspect)
     }
 }
+
+/// A new camera's zoom (and focus distance) in AE: a 50 mm lens on 36 mm
+/// film across the comp's width.
+pub(crate) fn default_zoom(width: u32, pixel_aspect: f64) -> f64 {
+    f64::from(width) * pixel_aspect * 50.0 / 36.0
+}
+
+/// A new camera's aperture in AE 26.2.1 (pixels), whatever the comp.
+pub(crate) const DEFAULT_APERTURE: f64 = 25.309_336_332_958_4;
 
 /// A comp's clock: ticks per second and AE's (decimal) frame rate.
 #[derive(Clone, Copy)]
