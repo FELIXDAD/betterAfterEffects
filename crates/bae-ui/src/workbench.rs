@@ -172,6 +172,8 @@ pub struct Workbench {
     toolbars_loaded: Vec<String>,
     /// A dialog the host draws (Preferences) is open: shortcuts wait.
     external_modal: bool,
+    /// The host's floating notice has something to click ([`Workbench::set_notice_clickable`]).
+    notice_clickable: bool,
     /// Menu items (`Registry<MenuItemSpec>`): the shortcut editor groups commands by menu.
     menus: Arc<Registry<crate::menu::MenuItemSpec>>,
     /// The state changed in a way the shell should save now (OK in Keyboard Shortcuts).
@@ -359,6 +361,7 @@ impl Workbench {
             toolbars: Arc::new(Registry::new()),
             toolbars_loaded: Vec::new(),
             external_modal: false,
+            notice_clickable: false,
             menus: Arc::new(Registry::new()),
             save_requested: false,
             shortcut_presets_dir: None,
@@ -379,6 +382,12 @@ impl Workbench {
     /// picker, it owns the keyboard and no shortcut reaches the workbench.
     pub fn set_external_modal(&mut self, open: bool) {
         self.external_modal = open;
+    }
+
+    /// The notice the host shows has a link: the floating notice takes
+    /// clicks. Otherwise clicks go through it to the panels underneath.
+    pub fn set_notice_clickable(&mut self, clickable: bool) {
+        self.notice_clickable = clickable;
     }
 
     // ---- queries -----------------------------------------------------------------
@@ -797,7 +806,7 @@ impl Workbench {
             // lower left above the panels.
             egui::Area::new(egui::Id::new("bae-status-notice"))
                 .order(egui::Order::Foreground)
-                .interactable(false)
+                .interactable(self.notice_clickable)
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
                 .show(ui.ctx(), status);

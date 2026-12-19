@@ -2129,15 +2129,20 @@ impl Document {
             }
             notices.extend(sharing.conflicts.check(&self.project.stage));
         }
+        // A collaborator's new sublayer: at the weakest end of the stack, an
+        // agent's proposal layer at the strongest (spec 2.5, #1125).
         for doc in &outcome.unknown_docs {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
-                && let Err(error) = self
+            {
+                let at = bae_sync::arriving_sublayer_index(&self.project.stage, id);
+                if let Err(error) = self
                     .project
                     .stage
-                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), usize::MAX)
-            {
-                tracing::warn!("collaborator's sublayer {id}: {error}");
+                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), at)
+                {
+                    tracing::warn!("collaborator's sublayer {id}: {error}");
+                }
             }
         }
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
@@ -3330,6 +3335,79 @@ mod tests {
         // The link took everything: nothing is left unsaved.
         assert!(!alice.is_dirty());
         assert!(links_closed(&mut alice));
+    }
+
+    /// An agent's proposal layer (`agent/…`) made on one machine shows on the
+    /// others that share the project (#1125): it arrives at the strongest end
+    /// of the stack, where the agent's own machine put it, so its value wins
+    /// over root's there too. It used to arrive at the weakest end, under
+    /// root, like any sublayer a collaborator made: the proposal showed only
+    /// where it was made.
+    #[test]
+    fn a_collaborators_proposal_layer_arrives_on_top() {
+        use bae_model::{AuthorId, Op, PrimPath, Specifier, SublayerId, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        let comp: PrimPath = "/Comp1".parse().unwrap();
+        let note = |v: &str| Op::SetValue {
+            path: comp.clone(),
+            attr: "note".into(),
+            value: Some(Value::String(v.into())),
+        };
+        let who = AuthorId::new("user:alice").unwrap();
+        let stage = &mut alice.project.stage;
+        stage
+            .transact(&who, "root", |tx| tx.apply(note("root")))
+            .unwrap();
+        // Alice's agent proposes another note, in its own layer, on top.
+        let proposal = SublayerId::new("agent/claude").unwrap();
+        stage.create_sublayer(proposal.clone(), 0).unwrap();
+        stage.set_edit_target(&proposal).unwrap();
+        stage
+            .transact(&who, "propose", |tx| {
+                tx.apply(Op::CreatePrim {
+                    path: comp.clone(),
+                    specifier: Specifier::Over,
+                    prim_type: None,
+                    index: None,
+                })?;
+                tx.apply(note("proposal"))
+            })
+            .unwrap();
+        stage.set_edit_target(&SublayerId::root()).unwrap();
+        let noted = |doc: &Document| -> Option<Value> {
+            doc.stage().prim(&comp)?.attr("note")?.value.clone()
+        };
+        assert_eq!(noted(&alice), Some(Value::String("proposal".into())));
+
+        sync_until(&mut alice, &mut bob, |_, b| {
+            b.stage()
+                .sublayer(&proposal)
+                .and_then(|l| l.attr(&comp, "note"))
+                .is_some()
+                && b.stage()
+                    .sublayer(&SublayerId::root())
+                    .and_then(|l| l.attr(&comp, "note"))
+                    .is_some()
+        });
+        assert_eq!(
+            bob.stage().layer_stack(),
+            [proposal.clone(), SublayerId::root()],
+            "the proposal layer on top"
+        );
+        assert_eq!(noted(&bob), Some(Value::String("proposal".into())));
     }
 
     #[test]

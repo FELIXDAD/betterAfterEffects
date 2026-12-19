@@ -17,7 +17,7 @@ pub(crate) use workspace::hardware_information;
 pub(crate) use workspace::plugin_notice_template;
 pub use workspace::{
     PendingAlert, PlaceholderViewer, REVEAL_PREFERENCES, StatusInfo, Workspace, edit_notice,
-    failure_notice, plugin_notice, register_panels,
+    edit_notice_action, failure_notice, plugin_notice, register_panels,
 };
 
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
