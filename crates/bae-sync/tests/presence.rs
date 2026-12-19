@@ -331,3 +331,57 @@ fn open_comps_property_and_panel_read_back() {
     assert_eq!(forwarded.property, s.property);
     assert_eq!(forwarded.panel, s.panel);
 }
+
+/// The layers and properties someone is changing: `editing` stays a list of
+/// prims (the comp and the edited prims), the properties are a new field.
+/// A client of v0.1.0 (its `PresenceState`, copied here) reads such a
+/// presence without error, keeps the new field and passes it on unchanged.
+#[test]
+fn editing_properties_read_back_and_older_clients_pass_them_on() {
+    let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+    let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+    let mut s = state("小林");
+    s.editing = vec![comp, layer.clone()];
+    s.editing_props = vec![bae_sync::PropertyRef {
+        path: layer.clone(),
+        attr: "transform:position".into(),
+    }];
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["editing_props"][0]["attr"], "transform:position");
+    assert_eq!(json["editing"][1], "/Comp1/layers/Title");
+    let back: PresenceState = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, s);
+    let peer = bae_sync::PeerPresence {
+        client: bae_sync::ClientId::new("p0").unwrap(),
+        state: back,
+    };
+    assert!(peer.is_editing_prop(&layer, "transform:position"));
+    assert!(!peer.is_editing_prop(&layer, "transform:scale"));
+
+    /// `PresenceState` as v0.1.0 has it.
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct V010 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<bae_model::AuthorId>,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        color: [u8; 3],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selection: Vec<bae_model::PrimPath>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        playhead: Option<bae_sync::Playhead>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        editing: Vec<bae_model::PrimPath>,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, serde_json::Value>,
+    }
+    let old: V010 = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+    assert_eq!(old.editing, s.editing);
+    assert!(old.extra.contains_key("editing_props"));
+    let forwarded: PresenceState =
+        serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+    assert_eq!(forwarded.editing_props, s.editing_props);
+}
