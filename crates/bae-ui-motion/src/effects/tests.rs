@@ -88,10 +88,20 @@ impl Fx {
     }
 
     fn frame(&self, kind: &str, panel: &mut dyn Panel) -> PanelRequests {
+        self.frame_with_input(kind, panel, Vec::new()).0
+    }
+
+    fn frame_with_input(
+        &self,
+        kind: &str,
+        panel: &mut dyn Panel,
+        events: Vec<egui::Event>,
+    ) -> (PanelRequests, egui::FullOutput) {
         let mut requests = PanelRequests::default();
         let id = PanelId::new(kind);
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+            events,
             ..Default::default()
         };
         let mut out = self.ctx.run_ui(raw, |ui| {
@@ -106,7 +116,7 @@ impl Fx {
             panel.ui(ui, &mut cx);
         });
         out.textures_delta.clear();
-        requests
+        (requests, out)
     }
 }
 
@@ -360,29 +370,73 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
             _ => {}
         }
     }
-    let raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
-        ..Default::default()
-    };
-    let mut requests = PanelRequests::default();
-    let id = PanelId::new("effect_controls");
-    let mut out = fx.ctx.run_ui(raw, |ui| {
-        let mut cx = PanelContext::new(
-            &id,
-            "effect_controls",
-            &fx.stage,
-            &fx.author,
-            &fx.resources,
-            &mut requests,
-        );
-        panel.ui(ui, &mut cx);
-    });
-    out.textures_delta.clear();
+    let (_, out) = fx.frame_with_input("effect_controls", panel, Vec::new());
     let mut texts = Vec::new();
     for s in &out.shapes {
         collect(&s.shape, &mut texts);
     }
     texts
+}
+
+#[test]
+fn colorize_disables_the_expanded_hue_dial_and_saturation_slider() {
+    use egui::Event::{PointerButton, PointerMoved};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "ADBE HUE SATURATION");
+    let mut panel = crate::EffectControlsPanel::default();
+    let kind = "effect_controls";
+    fx.frame(kind, &mut panel);
+    let (_, out) = fx.frame_with_input(kind, &mut panel, Vec::new());
+    // Locate the dial and first slider by their painted rings, independent of row positions.
+    let center = |radius| {
+        out.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Circle(c) if c.radius == radius => Some(c.center),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let dial = center(19.0);
+    let slider = center(5.5);
+    for colorize in [true, false] {
+        fx.run(
+            "attr.set",
+            json!({"path": effect, "attr": bae_model::effect::param_attr(7), "value": Value::Bool(colorize)}),
+        );
+        fx.frame(kind, &mut panel);
+        for (start, offset) in [(dial, 14.0), (slider, 80.0)] {
+            let end = start + vec2(offset, 0.0);
+            let button = |pos, pressed| PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mut edits = Vec::new();
+            for event in [
+                PointerMoved(start),
+                button(start, true),
+                PointerMoved(end),
+                button(end, false),
+            ] {
+                let (requests, _) = fx.frame_with_input(kind, &mut panel, vec![event]);
+                edits.extend(commands(requests));
+                if colorize {
+                    assert!(
+                        fx.resources
+                            .get::<SharedSession>()
+                            .unwrap()
+                            .lock()
+                            .scrub
+                            .is_none()
+                    );
+                }
+            }
+            assert_eq!(edits.len(), usize::from(!colorize), "drag at {start:?}");
+        }
+    }
 }
 
 #[test]
