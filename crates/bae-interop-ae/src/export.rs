@@ -299,6 +299,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "solid_color",
         "loop",
         "sequence:first_frame",
+        "sequence:pattern",
         "file:original",
         "file:relative",
         "file:size",
