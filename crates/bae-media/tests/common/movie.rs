@@ -14,8 +14,8 @@ use objc2_av_foundation::{
     AVVideoCodecTypeAppleProRes422HQ, AVVideoCodecTypeAppleProRes422LT,
     AVVideoCodecTypeAppleProRes422Proxy, AVVideoCodecTypeAppleProRes4444,
     AVVideoCodecTypeAppleProRes4444XQ, AVVideoCodecTypeH264, AVVideoCodecTypeHEVC,
-    AVVideoCompressionPropertiesKey, AVVideoHeightKey, AVVideoMaxKeyFrameIntervalKey,
-    AVVideoWidthKey,
+    AVVideoCodecTypeJPEG, AVVideoCompressionPropertiesKey, AVVideoHeightKey,
+    AVVideoMaxKeyFrameIntervalKey, AVVideoWidthKey,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_media::CMTime;
@@ -47,6 +47,9 @@ pub enum Codec {
     ProRes422Hq,
     #[allow(dead_code)]
     ProRes4444Xq,
+    /// Photo-JPEG (every frame a keyframe).
+    #[allow(dead_code)]
+    Jpeg,
 }
 
 // Each test crate uses a different part of them.
@@ -147,6 +150,7 @@ pub fn write_movie_with(
                 Codec::ProRes422Lt => AVVideoCodecTypeAppleProRes422LT.unwrap(),
                 Codec::ProRes422Hq => AVVideoCodecTypeAppleProRes422HQ.unwrap(),
                 Codec::ProRes4444Xq => AVVideoCodecTypeAppleProRes4444XQ.unwrap(),
+                Codec::Jpeg => AVVideoCodecTypeJPEG.unwrap(),
             }),
             any(&*width_n),
             any(&*height_n),
