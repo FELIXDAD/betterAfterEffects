@@ -200,6 +200,35 @@ pub fn project_open_error(
     }
 }
 
+/// How the application puts a subcommand's message into the UI language: the
+/// English text in, its translation out (the English when there is none). The
+/// app installs it as a resource over its translation tables, like
+/// [`ProjectOpenError`]; subcommands from other crates (`bae render`) word their
+/// errors through it, so they follow `BAE_LANG` and the system language like
+/// the app's own. Without it (no app, unit tests) messages stay English.
+#[derive(Clone)]
+pub struct Translator(pub Arc<dyn Fn(&str) -> String + Send + Sync>);
+
+impl Translator {
+    /// `en` in the UI language.
+    pub fn tr(&self, en: &str) -> String {
+        (self.0)(en)
+    }
+}
+
+impl Default for Translator {
+    /// English: every message as written.
+    fn default() -> Self {
+        Self(Arc::new(str::to_owned))
+    }
+}
+
+impl fmt::Debug for Translator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Translator")
+    }
+}
+
 /// Errors from [`implement`].
 #[derive(Debug, thiserror::Error)]
 pub enum ImplementError {
