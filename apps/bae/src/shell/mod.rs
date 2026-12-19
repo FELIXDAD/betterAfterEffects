@@ -1234,7 +1234,8 @@ impl Shell {
     fn run_collab(&mut self, inv: &Invocation) {
         match inv.id.as_str() {
             crate::collab::ids::SHARE => {
-                if !self.document.location().is_some_and(|p| p.is_dir())
+                // By name: no disk access on the UI thread (#1056).
+                if self.document.folder_location().is_none()
                     && self.run_file_command(&Invocation::new(ids::SAVE_AS))
                         != Some(files::FileOutcome::Saved)
                 {
@@ -1586,31 +1587,7 @@ impl Shell {
         let Some(shared) = self.app.resource::<crate::collab::SharedSync>() else {
             return;
         };
-        shared.set(self.document.sharing().map(|s| {
-            let notes = s.connection().map(|c| c.link_notes().clone());
-            crate::collab::SyncView {
-                place: s.place.clone(),
-                read_only,
-                pending_download: s.pending_download,
-                too_large: s.upload_too_large
-                    || notes.as_ref().is_some_and(|n| {
-                        n.not_written
-                            .iter()
-                            .any(|(_, why)| matches!(why, bae_sync::NotWritten::TooLarge { .. }))
-                    }),
-                status: s.connection().map(bae_sync::Connection::status),
-                last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
-                // Only logs of a newer format: the popup's text asks for a
-                // newer BAE (a log being rewritten or too large is listed
-                // for other reasons).
-                not_written: notes.map_or(0, |n| {
-                    n.not_written
-                        .iter()
-                        .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
-                        .count()
-                }),
-            }
-        }));
+        shared.set(crate::collab::sync_view(&self.document));
     }
 
     /// Preferences changed (OK in the dialog): apply what the shell owns.
@@ -2523,12 +2500,7 @@ impl Shell {
                 // Join asked for it; a project that was shared opens shared,
                 // from every way of opening it (a second launch hands its
                 // paths over through file.open_project too).
-                if join
-                    || self
-                        .document
-                        .location()
-                        .is_some_and(crate::collab::was_shared)
-                {
+                if join || job.was_shared() {
                     self.start_sharing();
                 }
                 // Not shared: the old project's badge, collaborators and
