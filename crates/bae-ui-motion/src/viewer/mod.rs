@@ -1838,8 +1838,10 @@ impl Panel for CompositionViewer {
             g.set_histogram_probe(histogram_wanted.clone());
             // The comp's AE plug-ins start and warm up their runners in the
             // background, from the moment it is shown: the first frames
-            // need not wait for them.
-            g.prepare_effects(cx.resources, cx.stage, &info.path);
+            // need not wait for them. Not while editing or playing (each
+            // update would walk the comp on this thread): once that ends.
+            let busy = editing || interacting || session.lock().is_playing();
+            g.prepare_effects(cx.resources, cx.stage, &info.path, busy);
         }
         let direct = editing
             || view_camera.is_some()
