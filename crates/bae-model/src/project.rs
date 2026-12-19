@@ -504,13 +504,13 @@ fn write_dir(dir: &Path, manifest: &ProjectManifest, stage: &Stage) -> Result<()
         fault_point()?;
     }
     for folder in &changed {
-        sync_dir(folder)?;
+        sync_dir(folder);
     }
     fault_point()?;
     let json = serde_json::to_vec_pretty(manifest).expect("manifest serializes");
     write_atomic(&dir.join(MANIFEST), &json)?;
     if new_folder {
-        sync_parent(dir)?;
+        sync_parent(dir);
     }
     fault_point()?;
     // A shared folder (`updates/`, bae-sync) is saved into by several
@@ -590,15 +590,26 @@ fn replace_file(
 }
 
 /// Write via a temporary file and rename, so a crash never leaves a half-written
-/// file, and sync the folder so the new file is on disk when this returns.
+/// file, and sync the folder so the rename is on disk when this returns (where
+/// the file system can sync a folder, [`sync_dir`]).
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     replace_file(path, |f| f.write_all(bytes))?;
-    sync_parent(path)
+    sync_parent(path);
+    Ok(())
 }
 
-/// Makes the renames, new entries and removals in the folder `dir` durable: on
-/// Unix a rename reaches the disk only when its folder is synced (on macOS
-/// `sync_all` is `F_FULLFSYNC`, which also flushes the drive's cache).
+/// Makes the renames, new entries and removals in the folder `dir` durable, as
+/// far as the file system lets it: on Unix a rename reaches the disk only when
+/// its folder is synced (on macOS `sync_all` is `F_FULLFSYNC`, which also
+/// flushes the drive's cache).
+///
+/// Best effort: a folder that cannot be opened or synced does not fail the save
+/// (SQLite does not check its folder syncs either). The files are already
+/// written and synced when this runs, and what network shares (SMB, NFS) and
+/// FUSE mounts answer to a folder sync is untested: an error there would fail
+/// every save of a project kept on such a share, and stop a folder save before
+/// it replaces the manifest. Without the folder sync, a save promises what it
+/// promises on Windows.
 ///
 /// Windows has no such step and std cannot open a folder for flushing. NTFS
 /// records renames in its metadata journal and replays that journal in order
@@ -607,32 +618,20 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
 /// complete: files are flushed with `FlushFileBuffers` before they are renamed),
 /// never a later rename without an earlier one. FAT and exFAT drives keep no
 /// journal and promise neither.
-fn sync_dir(dir: &Path) -> Result<(), ProjectError> {
+fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     {
-        match fs::File::open(dir).and_then(|d| d.sync_all()) {
-            Ok(()) => Ok(()),
-            // File systems that cannot sync a folder (some network shares) say
-            // so; there is nothing more to do on them.
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
-                ) =>
-            {
-                Ok(())
-            }
-            Err(e) => Err(io_err(dir)(e)),
-        }
+        let synced = fs::File::open(dir).and_then(|d| d.sync_all());
+        #[cfg(test)]
+        let synced = synced.and_then(|()| fault::dir_sync());
+        // Ignored on purpose, see above.
+        let _ = synced;
     }
     #[cfg(not(unix))]
-    {
-        let _ = dir;
-        Ok(())
-    }
+    let _ = dir;
 }
 
-fn sync_parent(path: &Path) -> Result<(), ProjectError> {
+fn sync_parent(path: &Path) {
     match path.parent().filter(|p| !p.as_os_str().is_empty()) {
         Some(parent) => sync_dir(parent),
         None => sync_dir(Path::new(".")),
@@ -648,6 +647,21 @@ mod fault {
     thread_local! {
         static STEP: Cell<usize> = const { Cell::new(0) };
         static STOP_AT: Cell<Option<usize>> = const { Cell::new(None) };
+        static FAIL_DIR_SYNC: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Make every folder sync on this thread fail, as some file systems might.
+    pub(super) fn fail_dir_sync(fail: bool) {
+        FAIL_DIR_SYNC.set(fail);
+    }
+
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(super) fn dir_sync() -> std::io::Result<()> {
+        if FAIL_DIR_SYNC.get() {
+            // What `fcntl` might answer on a share that does not know it.
+            return Err(std::io::Error::other("folder sync failed (test)"));
+        }
+        Ok(())
     }
 
     /// Stop the next save at step `n` (0-based); `None` lets saves run.
@@ -790,7 +804,8 @@ fn write_baez(
         io_err(path)(e)
     })?;
     fault_point()?;
-    sync_parent(path)
+    sync_parent(path);
+    Ok(())
 }
 
 fn write_baez_file(
@@ -876,10 +891,10 @@ fn extract_embedded(package: &Path, dir: &Path) -> Result<(), ProjectError> {
         }
     }
     for folder in &folders {
-        sync_dir(folder)?;
+        sync_dir(folder);
     }
     if new_folder && dir.is_dir() {
-        sync_parent(dir)?;
+        sync_parent(dir);
     }
     Ok(())
 }
@@ -1228,5 +1243,32 @@ mod tests {
         assert_eq!(reopened.stage.layer_stack(), stack(&["b", "root"]));
         assert_eq!(opacity(&reopened.stage, "b"), Some(Value::Float(5.0)));
         assert_eq!(opacity(&reopened.stage, "root"), Some(Value::Float(7.0)));
+    }
+
+    /// Syncing a folder is best effort: a folder that is not there, a path
+    /// that is a file, and a file system that refuses the sync (forced here)
+    /// do not fail it, and a folder save still replaces its manifest.
+    #[test]
+    fn a_folder_that_cannot_be_synced_does_not_fail_the_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("plain.txt");
+        fs::write(&file, b"x").unwrap();
+        sync_dir(&tmp.path().join("missing"));
+        sync_dir(&file);
+        sync_parent(&tmp.path().join("missing").join("project.json"));
+
+        let dir = tmp.path().join("Film.bae");
+        let mut project = old_project();
+        project.save_as(&dir).unwrap();
+        edit_to_new(&mut project.stage);
+        fault::fail_dir_sync(true);
+        let saved = project.save();
+        fault::fail_dir_sync(false);
+        saved.unwrap();
+        let reopened = Project::open(&dir).unwrap();
+        assert_eq!(
+            reopened.stage.layer_stack(),
+            stack(&["fx/deep/z", "anim/new", "c", "a", "root"])
+        );
     }
 }
