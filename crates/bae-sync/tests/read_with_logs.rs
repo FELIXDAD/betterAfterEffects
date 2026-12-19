@@ -43,14 +43,20 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     (tmp, dir)
 }
 
-/// Every file under `dir` and its bytes.
+/// Every file under `dir` and its bytes; for a sharer's lock file
+/// (`updates/<client>.lock`), its length: Windows refuses to read a file
+/// someone holds a lock on.
 fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut paths = Vec::new();
     files_under(dir, &mut paths);
     paths
         .into_iter()
         .map(|p| {
-            let bytes = fs::read(&p).unwrap();
+            let bytes = if p.extension().is_some_and(|e| e == "lock") {
+                fs::metadata(&p).unwrap().len().to_le_bytes().to_vec()
+            } else {
+                fs::read(&p).unwrap()
+            };
             (p, bytes)
         })
         .collect()
