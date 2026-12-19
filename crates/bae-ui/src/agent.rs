@@ -20,6 +20,7 @@ use crate::theme::color;
 pub mod ids {
     pub const ACCEPT: &str = "proposal.accept";
     pub const REJECT: &str = "proposal.reject";
+    pub const USE_PROPOSED: &str = "proposal.use_proposed";
 }
 
 /// One agent tool call.
@@ -59,6 +60,17 @@ pub struct TakenOver {
     pub label: String,
 }
 
+/// An attribute someone changed after the agent proposed it: accepting the
+/// proposal kept the current value and set the proposed one aside, for the
+/// user to pick (`proposal.use_proposed`) or drop (`proposal.reject`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    pub path: String,
+    pub attr: String,
+    /// The attribute's name as the Timeline shows it.
+    pub label: String,
+}
+
 /// One proposal sublayer (`agent/<name>`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposal {
@@ -68,11 +80,13 @@ pub struct Proposal {
     pub prims: Vec<ProposedPrim>,
     /// What the user took over this session.
     pub taken_over: Vec<TakenOver>,
+    /// Proposed values set aside on accept.
+    pub kept: Vec<Kept>,
 }
 
 impl Proposal {
     fn shown(&self) -> bool {
-        !self.prims.is_empty() || !self.taken_over.is_empty()
+        !self.prims.is_empty() || !self.taken_over.is_empty() || !self.kept.is_empty()
     }
 }
 
@@ -318,6 +332,29 @@ impl ProposalsPanel {
                 });
             });
         }
+        for k in &p.kept {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.label(
+                    RichText::new(tr("Changed After Proposal"))
+                        .size(10.0)
+                        .color(color::TEXT_DIM),
+                );
+                ui.label(RichText::new(&k.path).color(color::TEXT_STRONG));
+                ui.label(RichText::new(&k.label).size(10.5).color(color::TEXT_DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let params = serde_json::json!({
+                        "sublayer": p.sublayer, "path": k.path, "attr": k.attr,
+                    });
+                    if ui.small_button(tr("Keep Current")).clicked() {
+                        cx.invoke_with(ids::REJECT, params.clone());
+                    }
+                    if ui.small_button(tr("Use Proposed")).clicked() {
+                        cx.invoke_with(ids::USE_PROPOSED, params);
+                    }
+                });
+            });
+        }
         for t in &p.taken_over {
             ui.horizontal(|ui| {
                 ui.add_space(18.0);
@@ -362,6 +399,7 @@ mod tests {
         fn proposals(&self, _stage: &Stage) -> Vec<Proposal> {
             vec![Proposal {
                 taken_over: vec![],
+                kept: vec![],
                 sublayer: "agent/claude".into(),
                 agent: "claude".into(),
                 prims: vec![ProposedPrim {
@@ -430,14 +468,20 @@ mod tests {
                     path: "/comps/c/layers/title".into(),
                     label: "Position".into(),
                 }],
+                kept: vec![Kept {
+                    path: "/comps/c/layers/title".into(),
+                    attr: "transform:scale".into(),
+                    label: "Scale".into(),
+                }],
             }]
         }
     }
 
     /// What the user took over is listed as theirs, not as something to
-    /// accept or reject, even when nothing else is left in the proposal.
+    /// accept or reject, even when nothing else is left in the proposal; what
+    /// accept set aside is listed with its two choices.
     #[test]
-    fn taken_over_attributes_are_listed_as_the_users() {
+    fn taken_over_and_set_aside_attributes_are_listed() {
         let mut resources = Resources::new();
         resources.insert::<Arc<dyn AgentFeed>>(Arc::new(TakenOnly));
         let stage = Stage::new();
@@ -469,6 +513,14 @@ mod tests {
             "{shown:?}"
         );
         assert!(shown.iter().any(|t| t == "Position"), "{shown:?}");
+        for text in [
+            tr("Changed After Proposal"),
+            "Scale",
+            tr("Use Proposed"),
+            tr("Keep Current"),
+        ] {
+            assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
+        }
         assert!(
             !shown.iter().any(|t| t == tr("Accept All")),
             "nothing to accept"

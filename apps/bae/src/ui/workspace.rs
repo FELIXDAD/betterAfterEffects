@@ -94,32 +94,47 @@ pub fn failure_notice(error: &bae_model::CommandError) -> String {
 pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> String {
     use bae_model::EditNote;
     let name = |path, attr| bae_ui_motion::attr_display_name(stage, path, attr);
-    let taken: Vec<_> = notes
-        .iter()
-        .filter_map(|n| match n {
-            EditNote::TakenOver {
-                path,
-                attr,
-                proposal,
-            } => Some((path, attr, proposal)),
-            _ => None,
-        })
-        .collect();
-    if let Some((path, attr, proposal)) = taken.first() {
-        let agent = proposal.as_str().trim_start_matches("agent/");
-        let text = if taken.len() == 1 {
-            tr("Took over {agent}’s proposal for “{property}”")
-        } else {
-            tr("Took over {agent}’s proposal for “{property}” and {count} more")
-        };
-        return text
-            .replace("{agent}", agent)
-            .replace("{property}", &name(path, attr))
-            .replace("{count}", &(taken.len() - 1).to_string());
-    }
-    notes
-        .iter()
-        .find_map(|n| match n {
+    // Notes of one kind about proposals: the first one named, the rest counted.
+    let about_proposal = |pick: fn(&EditNote) -> bool, one: &str, more: &str| {
+        let picked: Vec<_> = notes
+            .iter()
+            .filter(|n| pick(n))
+            .filter_map(|n| match n {
+                EditNote::TakenOver {
+                    path,
+                    attr,
+                    proposal,
+                }
+                | EditNote::Kept {
+                    path,
+                    attr,
+                    proposal,
+                } => Some((path, attr, proposal)),
+                EditNote::Hidden { .. } => None,
+            })
+            .collect();
+        let (path, attr, proposal) = picked.first()?;
+        let text = if picked.len() == 1 { tr(one) } else { tr(more) };
+        Some(
+            text.replace("{agent}", proposal.as_str().trim_start_matches("agent/"))
+                .replace("{property}", &name(path, attr))
+                .replace("{count}", &(picked.len() - 1).to_string()),
+        )
+    };
+    let taken = about_proposal(
+        |n| matches!(n, EditNote::TakenOver { .. }),
+        "Took over {agent}’s proposal for “{property}”",
+        "Took over {agent}’s proposal for “{property}” and {count} more",
+    );
+    let kept = || {
+        about_proposal(
+            |n| matches!(n, EditNote::Kept { .. }),
+            "Kept the current “{property}”: it changed after {agent} proposed it",
+            "Kept the current “{property}” and {count} more: they changed after {agent} proposed them",
+        )
+    };
+    let hidden = || {
+        notes.iter().find_map(|n| match n {
             EditNote::Hidden { path, attr, by } => Some(
                 tr("“{property}” is overridden by “{layer}”: your change is hidden for now")
                     .replace("{property}", &name(path, attr))
@@ -127,7 +142,8 @@ pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> S
             ),
             _ => None,
         })
-        .unwrap_or_default()
+    };
+    taken.or_else(kept).or_else(hidden).unwrap_or_default()
 }
 
 /// The status bar template of a plugin notice (`{plugin}`, `{detail}`).
