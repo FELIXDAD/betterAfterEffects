@@ -141,11 +141,35 @@ impl GrowBuffer {
     }
 }
 
-/// Per-renderer buffers of mask edges and mask pass records.
+/// Per-renderer buffers of mask edges and mask pass records, and the
+/// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
     edges: GrowBuffer,
     passes: GrowBuffer,
+    /// Kept for the next frame: a raster with the same inputs in the same
+    /// place is not drawn again.
+    kept: Option<masks::Kept>,
+    /// Mask rasters the last frame drew.
+    pub drawn: usize,
+    /// Mask rasters the last frame reused from the frame before.
+    pub reused: usize,
+    /// Bytes the GPU memory budget lacked to keep the last frame's pages
+    /// (the renderer makes room in its frame cache for the next frame).
+    pub short: u64,
+}
+
+impl MaskBuffers {
+    /// Gives the kept pages back to the pool and the GPU memory budget (the
+    /// renders stopped, or memory is short).
+    pub fn release(&mut self) {
+        self.kept = None;
+    }
+
+    /// Bytes of mask pages kept for the next frame.
+    pub fn kept_bytes(&self) -> u64 {
+        self.kept.as_ref().map_or(0, masks::Kept::bytes)
+    }
 }
 
 /// What executing a graph produced.
@@ -1950,20 +1974,20 @@ fn plan_op(
                 )
             }
         };
-        let [pw, ph] = mask.image.texture_size();
-        let page = [f64::from(pw), f64::from(ph)];
+        // Region texels, wherever the atlas put the region (the shader reads
+        // it bilinearly from them): the same mask reads the same everywhere.
         let mut uv = [0.0f32; 4];
-        let mut clip = [0.0f32; 4];
+        let mut region = [0.0f32; 4];
         for i in 0..2 {
-            uv[i] = (in_scale / (mask.scale[i] * page[i])) as f32;
-            uv[i + 2] = (((in_origin[i] - mask.px_origin[i]) / mask.scale[i] + mask.origin[i])
-                / page[i]) as f32;
-            // Half a texel into the zero gutter around the region, no further.
-            clip[i] = ((mask.origin[i] - 0.5) / page[i]) as f32;
-            clip[i + 2] = ((mask.origin[i] + mask.texels[i] + 0.5) / page[i]) as f32;
+            uv[i] = (in_scale / mask.scale[i]) as f32;
+            // Texels of the whole mask (the same as for the layer shown whole).
+            uv[i + 2] = ((in_origin[i] - mask.px_origin[i]) / mask.scale[i]) as f32;
+            region[i] = mask.origin[i] as f32;
+            region[i + 2] = mask.texels[i] as f32;
         }
         data.mask_uv = uv;
-        data.mask_clip = clip;
+        data.mask_clip = region;
+        data.mask_window = [mask.window[0] as f32, mask.window[1] as f32, 0.0, 0.0];
         data.mask_val = [m.value[0], m.value[1], 0.0, 0.0];
         data.mode[1] |= flags::MASK;
     }
