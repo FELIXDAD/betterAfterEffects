@@ -62,6 +62,17 @@ impl Item {
         }
     }
 
+    /// A greyed line that only tells something (AE's About… lines).
+    pub fn info(label: impl Into<String>) -> Self {
+        Item::Action {
+            label: label.into(),
+            enabled: false,
+            checked: None,
+            invocation: None,
+            tag: None,
+        }
+    }
+
     /// The same line with a check mark (`true`) or room for one.
     pub fn checked(mut self, on: bool) -> Self {
         if let Item::Action { checked, .. } = &mut self {
@@ -126,15 +137,30 @@ pub enum Outcome {
 
 #[derive(Clone, Debug)]
 enum State {
-    Waiting { items: Vec<Item>, since: Instant },
-    Chosen { chosen: Chosen, at: Instant },
-    Dismissed,
+    Waiting {
+        items: Vec<Item>,
+        since: Instant,
+        viewport: ViewportId,
+    },
+    /// Handed back when the menu closed: `at` then, and the passes `viewport`
+    /// had completed by then.
+    Chosen {
+        chosen: Chosen,
+        at: Instant,
+        pass: u64,
+    },
+    Dismissed {
+        at: Instant,
+        pass: u64,
+    },
 }
 
-/// A choice not taken by its popup this soon after the menu closed is stale
-/// (the popup closed meanwhile). Wall-clock time: no frame runs while the
-/// menu is open.
+/// A choice or dismissal its popup did not take this soon after the menu
+/// closed is stale: the popup closed meanwhile (its window closed, say), so
+/// opening it again starts afresh. Wall-clock time (no frame runs while the
+/// menu is open) and passes of its window (it takes it in the very next).
 const STALE_CHOICE: Duration = Duration::from_secs(2);
+const STALE_PASSES: u64 = 3;
 /// A request the shell never answered (no window to show it in).
 const STALE_WAIT: Duration = Duration::from_secs(600);
 /// Room kept between a popup and its window's edges.
@@ -189,6 +215,14 @@ pub fn menu_size(ui: &Ui, items: &[Item]) -> Vec2 {
     let spacing = ui.spacing();
     let row = spacing.interact_size.y + spacing.item_spacing.y;
     let line = 2.0 * spacing.item_spacing.y + 1.0;
+    // A submenu opens on its own: the biggest level is what must fit.
+    let sub = items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Submenu { items, .. } => Some(menu_size(ui, items)),
+            _ => None,
+        })
+        .fold(Vec2::ZERO, |a, b| a.max(b));
     let font = egui::TextStyle::Button.resolve(ui.style());
     let widest = items
         .iter()
@@ -208,7 +242,7 @@ pub fn menu_size(ui: &Ui, items: &[Item]) -> Vec2 {
         .sum();
     let margin = spacing.menu_margin.sum();
     // Room for a check mark before the label and an arrow after it.
-    vec2(widest + 48.0, height) + margin
+    (vec2(widest + 48.0, height) + margin).max(sub)
 }
 
 /// In an open popup's contents: when this is a floating panel's OS window
@@ -228,13 +262,16 @@ pub fn instead_of_popup(
         return Outcome::Draw;
     }
     let now = Instant::now();
+    let pass_now = ctx.cumulative_pass_nr();
+    let fresh = |at: Instant, pass: u64| now - at < STALE_CHOICE && pass_now <= pass + STALE_PASSES;
     let id = state_id(owner);
     let state = ctx.data_mut(|d| d.get_temp::<State>(id));
     let outcome = match state {
         Some(State::Waiting { since, .. }) if now - since < STALE_WAIT => Outcome::Waiting,
-        Some(State::Chosen { chosen, at }) if now - at < STALE_CHOICE => Outcome::Chosen(chosen),
-        Some(State::Dismissed | State::Chosen { .. } | State::Waiting { .. }) => Outcome::Dismissed,
-        None => {
+        Some(State::Chosen { chosen, at, pass }) if fresh(at, pass) => Outcome::Chosen(chosen),
+        Some(State::Dismissed { at, pass }) if fresh(at, pass) => Outcome::Dismissed,
+        // None, or a stale one: start afresh.
+        _ => {
             let items = items();
             if items.is_empty() || fits(&ctx, menu_size(ui, &items)) {
                 ctx.data_mut(|d| d.remove::<State>(id));
@@ -250,7 +287,14 @@ pub fn instead_of_popup(
                         at,
                         items: items.clone(),
                     });
-                d.insert_temp(id, State::Waiting { items, since: now });
+                d.insert_temp(
+                    id,
+                    State::Waiting {
+                        items,
+                        since: now,
+                        viewport,
+                    },
+                );
             });
             Outcome::Waiting
         }
@@ -287,16 +331,22 @@ pub fn take_requests(ctx: &Context) -> Vec<Request> {
 pub fn deliver(ctx: &Context, owner: Id, path: Option<Vec<usize>>) {
     let id = state_id(owner);
     let now = Instant::now();
-    ctx.data_mut(|d| {
-        let Some(State::Waiting { items, .. }) = d.get_temp::<State>(id) else {
-            return;
-        };
-        let state = match path.and_then(|p| chosen(&items, p)) {
-            Some(chosen) => State::Chosen { chosen, at: now },
-            None => State::Dismissed,
-        };
-        d.insert_temp(id, state);
-    });
+    let Some(State::Waiting {
+        items, viewport, ..
+    }) = ctx.data_mut(|d| d.get_temp::<State>(id))
+    else {
+        return;
+    };
+    let pass = ctx.cumulative_pass_nr_for(viewport);
+    let state = match path.and_then(|p| chosen(&items, p)) {
+        Some(chosen) => State::Chosen {
+            chosen,
+            at: now,
+            pass,
+        },
+        None => State::Dismissed { at: now, pass },
+    };
+    ctx.data_mut(|d| d.insert_temp(id, state));
 }
 
 /// The line at `path` of `items`, if it is one that can be chosen.
@@ -453,6 +503,97 @@ mod tests {
             matches!(out, Some(Outcome::Chosen(ref c)) if c.path == [2]),
             "{out:?}"
         );
+    }
+
+    /// The popup closed while its system menu was open (its window closed,
+    /// say): the choice or dismissal handed back is not taken; opening the
+    /// popup again later asks for a system menu again (not closing at once,
+    /// not running an old choice).
+    #[test]
+    fn a_popup_closed_during_its_menu_opens_again_later() {
+        let ctx = Context::default();
+        let float = ViewportId::from_hash_of("float");
+        let owner = Id::new("menu");
+        let small = vec2(300.0, 200.0);
+        for back in [None, Some(vec![4])] {
+            let mut out = None;
+            pass(&ctx, true, float, small, 0.0, &mut |ui| {
+                out = Some(instead_of_popup(ui, owner, Pos2::ZERO, || lines(30)));
+            });
+            assert_eq!(out, Some(Outcome::Waiting));
+            assert_eq!(take_requests(&ctx).len(), 1);
+            deliver(&ctx, owner, back.clone());
+            // The popup is gone: frames run without it.
+            for _ in 0..5 {
+                pass(&ctx, true, float, small, 0.0, &mut |_| {});
+            }
+            pass(&ctx, true, float, small, 0.0, &mut |ui| {
+                out = Some(instead_of_popup(ui, owner, Pos2::ZERO, || lines(30)));
+            });
+            assert_eq!(out, Some(Outcome::Waiting), "{back:?}");
+            assert_eq!(take_requests(&ctx).len(), 1, "{back:?}");
+            deliver(&ctx, owner, None);
+            pass(&ctx, true, float, small, 0.0, &mut |ui| {
+                out = Some(instead_of_popup(ui, owner, Pos2::ZERO, || lines(30)));
+            });
+            assert_eq!(out, Some(Outcome::Dismissed));
+        }
+    }
+
+    /// The same, by time: a choice handed back long ago is not taken.
+    #[test]
+    fn an_old_choice_is_not_taken() {
+        let ctx = Context::default();
+        let float = ViewportId::from_hash_of("float");
+        let owner = Id::new("menu");
+        let small = vec2(300.0, 200.0);
+        let long_ago = Instant::now() - Duration::from_secs(10);
+        for state in [
+            State::Dismissed {
+                at: long_ago,
+                pass: 0,
+            },
+            State::Chosen {
+                chosen: Chosen {
+                    path: vec![1],
+                    invocation: None,
+                    tag: Some("1".into()),
+                },
+                at: long_ago,
+                pass: 0,
+            },
+        ] {
+            ctx.data_mut(|d| d.insert_temp(state_id(owner), state));
+            let mut out = None;
+            pass(&ctx, true, float, small, 0.0, &mut |ui| {
+                out = Some(instead_of_popup(ui, owner, Pos2::ZERO, || lines(30)));
+            });
+            assert_eq!(out, Some(Outcome::Waiting));
+            let _ = take_requests(&ctx);
+            deliver(&ctx, owner, None);
+        }
+    }
+
+    /// A menu whose own lines fit but one submenu does not: a system menu.
+    #[test]
+    fn a_submenu_too_tall_makes_the_menu_a_system_menu() {
+        let ctx = Context::default();
+        let float = ViewportId::from_hash_of("float");
+        let mut out = None;
+        pass(&ctx, true, float, vec2(300.0, 200.0), 0.0, &mut |ui| {
+            let items = || {
+                vec![
+                    Item::tagged("Hide This", true, "hide"),
+                    Item::Submenu {
+                        label: "Columns".into(),
+                        enabled: true,
+                        items: lines(20),
+                    },
+                ]
+            };
+            out = Some(instead_of_popup(ui, Id::new("cols"), Pos2::ZERO, items));
+        });
+        assert_eq!(out, Some(Outcome::Waiting));
     }
 
     #[test]
