@@ -12,6 +12,10 @@
 //!     - `value`: JSON of [`Value`] (optional)
 //!     - `expr`: JSON of [`Expression`] (optional)
 //!     - `keys`: mergeable map, time in flicks (decimal string) → JSON of [`Keyframe`]
+//! - Map `meta`: the sublayer's own metadata ([`Sublayer::meta`]), key → string.
+//!   Belongs to no prim and is not composed. Builds that do not read it (before
+//!   it existed) ignore it, as Loro ignores any root container a reader does
+//!   not ask for.
 //!
 //! Every field is last-writer-wins on its own, so two people editing different
 //! attributes or different keyframes of the same prim merge cleanly. Mergeable child
@@ -52,6 +56,7 @@ const K_ATTRS: &str = "attrs";
 const K_VALUE: &str = "value";
 const K_EXPR: &str = "expr";
 const K_KEYS: &str = "keys";
+const META: &str = "meta";
 
 /// A sublayer's prim specs at one moment ([`Sublayer::mirror`]), for
 /// background readers: playback builds its stage from these instead of a
@@ -126,6 +131,8 @@ pub struct Sublayer {
     /// holds it for as long as it runs, and the UI thread reads children
     /// every frame.
     kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+    /// The `meta` map, mirrored for the same reason.
+    meta: BTreeMap<String, String>,
 }
 
 impl std::fmt::Debug for Sublayer {
@@ -152,6 +159,7 @@ impl Sublayer {
             by_path: FxHashMap::default(),
             nodes: FxHashMap::default(),
             kids: FxHashMap::default(),
+            meta: BTreeMap::new(),
         }
     }
 
@@ -169,6 +177,7 @@ impl Sublayer {
                 by_path: FxHashMap::default(),
                 nodes: FxHashMap::default(),
                 kids: FxHashMap::default(),
+                meta: BTreeMap::new(),
             };
             layer.rebuild();
             Ok(layer)
@@ -201,6 +210,7 @@ impl Sublayer {
             by_path: mirror.by_path,
             nodes: mirror.nodes,
             kids: mirror.kids,
+            meta: BTreeMap::new(),
         }
     }
 
@@ -353,6 +363,7 @@ impl Sublayer {
             );
         }
         self.read_order();
+        self.read_meta();
         true
     }
 
@@ -463,6 +474,38 @@ impl Sublayer {
         self.by_path.get(path).copied()
     }
 
+    /// An entry of the sublayer's own metadata (the Loro map `meta`): what
+    /// belongs to the sublayer rather than to a prim, never composed into the
+    /// stage. Written with [`Op::SetMeta`].
+    pub fn meta(&self, key: &str) -> Option<&str> {
+        self.meta.get(key).map(String::as_str)
+    }
+
+    /// The metadata entries whose keys start with `prefix`, in key order.
+    pub fn meta_with_prefix<'a>(
+        &'a self,
+        prefix: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+        self.meta
+            .range::<str, _>((
+                std::ops::Bound::Included(prefix),
+                std::ops::Bound::Unbounded,
+            ))
+            .take_while(move |(k, _)| k.starts_with(prefix))
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    fn read_meta(&mut self) {
+        self.meta.clear();
+        if let LoroValue::Map(all) = self.doc.get_map(META).get_value() {
+            for (k, v) in all.iter() {
+                if let LoroValue::String(v) = v {
+                    self.meta.insert(k.clone(), v.to_string());
+                }
+            }
+        }
+    }
+
     /// Import several update blobs, updating the mirror once.
     pub(crate) fn import_batch(&mut self, blobs: &[Vec<u8>]) -> Result<Vec<Change>> {
         self.import_with(|doc| doc.import_batch(blobs).map(drop))
@@ -484,12 +527,19 @@ impl Sublayer {
         let touched = std::sync::Arc::new(std::sync::Mutex::new(Some(rustc_hash::FxHashSet::<
             TreeID,
         >::default())));
+        let meta = loro::ContainerID::new_root(META, loro::ContainerType::Map);
+        let meta_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let subscription = {
             let touched = touched.clone();
+            let meta_changed = meta_changed.clone();
             self.doc.subscribe_root(std::sync::Arc::new(
                 move |event: loro::event::DiffEvent<'_>| {
                     let mut touched = touched.lock().unwrap();
                     for diff in &event.events {
+                        if *diff.target == meta {
+                            meta_changed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            continue;
+                        }
                         let Some(set) = touched.as_mut() else {
                             return;
                         };
@@ -510,6 +560,9 @@ impl Sublayer {
         let imported = import(&self.doc);
         drop(subscription);
         imported?;
+        if meta_changed.load(std::sync::atomic::Ordering::Relaxed) {
+            self.read_meta();
+        }
         let touched = touched.lock().unwrap().take();
         if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
             return Ok(changes);
@@ -751,6 +804,24 @@ impl Sublayer {
                         spec: (!old.is_empty()).then_some(old),
                     },
                     changes: vec![attr_changed(path, attr, TimeRange::ALL)],
+                })
+            }
+            Op::SetMeta { key, value } => {
+                let map = self.doc.get_map(META);
+                match value {
+                    Some(v) => map.insert(key, v.as_str())?,
+                    None => map.delete(key)?,
+                }
+                let old = match value {
+                    Some(v) => self.meta.insert(key.clone(), v.clone()),
+                    None => self.meta.remove(key),
+                };
+                Ok(Applied {
+                    inverse: Op::SetMeta {
+                        key: key.clone(),
+                        value: old,
+                    },
+                    changes: Vec::new(),
                 })
             }
         }
@@ -999,6 +1070,7 @@ impl Sublayer {
         self.by_path.clear();
         self.nodes.clear();
         self.kids.clear();
+        self.read_meta();
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
             self.read_children(parent);
@@ -1622,5 +1694,110 @@ mod tests {
             Some(&Value::Float(25.0))
         );
         assert!(!b.has_prim(&p("/comp/a")));
+    }
+
+    /// The sublayer's metadata is saved, loaded (from Loro and from a mirror
+    /// cache) and synced like its prims, undoes through its inverse, and a
+    /// collaborator's import of it reads no prim again.
+    #[test]
+    fn metadata_is_saved_loaded_synced_and_undone() {
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let mut layer = Sublayer::new(SublayerId::root());
+        layer
+            .apply(&Op::CreatePrim {
+                path: p("/c"),
+                specifier: Specifier::Def,
+                prim_type: Some(PrimType::LAYER),
+                index: None,
+            })
+            .unwrap();
+        layer.commit("make");
+        let mut copy =
+            Sublayer::from_snapshot(SublayerId::root(), &layer.export_snapshot().unwrap()).unwrap();
+        let synced = layer.version();
+        let set = layer
+            .apply(&Op::SetMeta {
+                key: "cover x /c".into(),
+                value: Some("1234".into()),
+            })
+            .unwrap();
+        layer.commit("meta");
+        assert_eq!(layer.meta("cover x /c"), Some("1234"));
+        assert!(set.changes.is_empty());
+
+        let snapshot = layer.export_snapshot().unwrap();
+        let read = Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
+        assert_eq!(read.meta("cover x /c"), Some("1234"));
+        let (cached, used) = Sublayer::from_snapshot_with_mirror(
+            SublayerId::root(),
+            &snapshot,
+            Some(&layer.export_mirror()),
+        )
+        .unwrap();
+        assert!(used);
+        assert_eq!(cached.meta("cover x /c"), Some("1234"));
+
+        let before = REBUILDS.with(|r| r.get());
+        let changes = copy
+            .import(&layer.export_updates(&synced).unwrap())
+            .unwrap();
+        assert!(changes.is_empty(), "{changes:?}");
+        assert_eq!(REBUILDS.with(|r| r.get()), before, "prims not read again");
+        assert_eq!(copy.meta("cover x /c"), Some("1234"));
+
+        layer.apply(&set.inverse).unwrap();
+        assert_eq!(layer.meta("cover x /c"), None);
+        assert_eq!(layer.meta_with_prefix("cover ").count(), 0);
+    }
+
+    /// What a build that predates a root container does with it, as builds
+    /// before `meta` do with `meta`: it loads the prims as if it were not
+    /// there, and keeps it through its own edits and saves.
+    #[test]
+    fn a_root_container_this_build_does_not_know_is_kept_and_ignored() {
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let mut layer = Sublayer::new(SublayerId::root());
+        layer
+            .apply(&Op::CreatePrim {
+                path: p("/c"),
+                specifier: Specifier::Def,
+                prim_type: Some(PrimType::LAYER),
+                index: None,
+            })
+            .unwrap();
+        layer.commit("make");
+        let plain = layer.to_trees();
+        // A later build's container.
+        layer.doc().get_map("later").insert("k", "v").unwrap();
+        layer.doc().get_map("later").insert("n", 2).unwrap();
+        layer.commit("later");
+
+        let mut read =
+            Sublayer::from_snapshot(SublayerId::root(), &layer.export_snapshot().unwrap()).unwrap();
+        assert_eq!(read.to_trees(), plain);
+        read.apply(&Op::SetValue {
+            path: p("/c"),
+            attr: "opacity".into(),
+            value: Some(Value::Float(50.0)),
+        })
+        .unwrap();
+        read.commit("edit");
+        let saved = read.export_snapshot().unwrap();
+        let doc = LoroDoc::new();
+        doc.import(&saved).unwrap();
+        let later = doc.get_map("later");
+        assert_eq!(
+            later.get("k").and_then(|v| v.into_value().ok()),
+            Some("v".into())
+        );
+        assert_eq!(
+            later.get("n").and_then(|v| v.into_value().ok()),
+            Some(2.into())
+        );
+        let reread = Sublayer::from_snapshot(SublayerId::root(), &saved).unwrap();
+        assert_eq!(
+            reread.attr(&p("/c"), "opacity").unwrap().value,
+            Some(Value::Float(50.0))
+        );
     }
 }

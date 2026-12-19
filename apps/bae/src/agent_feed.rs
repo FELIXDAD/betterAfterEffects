@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bae_agent::{AuditLog, AuditOutcome};
 use bae_model::{EditNote, PrimPath, Stage, SublayerId};
-use bae_ui::agent::{AgentActivity, AgentFeed, Proposal, ProposedPrim, TakenOver};
+use bae_ui::agent::{AgentActivity, AgentFeed, Kept, Proposal, ProposedPrim, TakenOver};
 use std::sync::Mutex;
 
 /// The proposal attributes the user took over this session by editing them
@@ -120,6 +120,15 @@ impl AgentFeed for BaeAgentFeed {
             .into_iter()
             .map(|p| Proposal {
                 taken_over: self.taken.of(stage, &p.sublayer),
+                kept: p
+                    .kept
+                    .into_iter()
+                    .map(|k| Kept {
+                        label: bae_ui_motion::attr_display_name(stage, &k.path, &k.attr),
+                        path: k.path.to_string(),
+                        attr: k.attr,
+                    })
+                    .collect(),
                 sublayer: p.sublayer.to_string(),
                 agent: p.agent,
                 prims: p

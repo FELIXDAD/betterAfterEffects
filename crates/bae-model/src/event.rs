@@ -89,6 +89,14 @@ pub enum EditNote {
         attr: String,
         by: SublayerId,
     },
+    /// Accepting a proposal kept someone's value of an attribute they changed
+    /// after the agent proposed it; the proposed value is set aside in the
+    /// proposal (`proposal.use_proposed`).
+    Kept {
+        path: PrimPath,
+        attr: String,
+        proposal: SublayerId,
+    },
 }
 
 /// Emitted after every committed transaction, undo, redo, remote import or layer

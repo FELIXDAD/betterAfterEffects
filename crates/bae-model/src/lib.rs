@@ -27,6 +27,7 @@ mod op;
 mod path;
 mod prim;
 pub mod project;
+pub mod proposal_meta;
 pub mod psd;
 pub mod schema;
 mod stage;
