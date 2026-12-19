@@ -407,6 +407,42 @@ impl Stage {
         self.transact_inner(author, label, None, f)
     }
 
+    /// [`Stage::transact`] for a large insert into a project nobody else has
+    /// (an After Effects project opened): when it returns, the new prims are
+    /// in the stage with their specs (read from the mirror, as everything but
+    /// the document is), and their specs go into the edit target's document
+    /// on a thread of its own, committed as a second change with the same
+    /// message. Every use of that document (edits, saves, exports, sync,
+    /// snapshot readers) waits for them; [`Stage::writes_pending`] tells
+    /// whether they are still being made, without waiting.
+    pub fn transact_writing_specs_after<R, E>(
+        &mut self,
+        author: &AuthorId,
+        label: &str,
+        f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<R, E>,
+    ) -> std::result::Result<(R, StageEvent), E>
+    where
+        E: From<ModelError>,
+    {
+        let target = self.edit_target.clone();
+        if let Some(layer) = self.sublayers.get_mut(&target) {
+            layer.defer_spec_writes();
+        }
+        let done = self.transact_inner(author, label, None, f);
+        if let Some(layer) = self.sublayers.get_mut(&target) {
+            // After a failure only the prims still there (none) are written.
+            let message = serde_json::json!({ "author": author, "label": label }).to_string();
+            layer.write_deferred_specs(message);
+        }
+        done
+    }
+
+    /// Whether a sublayer's document is still getting the specs of a
+    /// [`Stage::transact_writing_specs_after`] (does not wait).
+    pub fn writes_pending(&self) -> bool {
+        self.sublayers.values().any(Sublayer::writes_pending)
+    }
+
     /// [`Stage::transact`] with a write guard: every op on, new sublayer named, or
     /// edit-target switch to a sublayer for which `allow` returns false fails with
     /// [`ModelError::WriteDenied`] *before* anything is written, so a refused

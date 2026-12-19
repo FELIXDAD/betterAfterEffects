@@ -27,7 +27,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use loro::{
-    ExportMode, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
+    ExportMode, Frontiers, LoroDoc, LoroMap, LoroTree, LoroValue, PeerID, TreeID, TreeParentId,
+    VersionVector,
 };
 use rustc_hash::FxHashMap;
 use serde::Serialize;
@@ -112,6 +113,107 @@ pub(crate) struct Applied {
     pub changes: Vec<Change>,
 }
 
+/// Spec writes a [`crate::Stage::transact_writing_specs_after`] left to a
+/// thread of its own.
+#[derive(Default)]
+struct Writes {
+    done: std::sync::Mutex<Option<Written>>,
+    finished: std::sync::Condvar,
+}
+
+/// The document right after spec writes: its version and frontiers, and
+/// the first spec that could not be written (then the document misses specs
+/// the sublayer has: saving and copying it fail instead of losing them).
+#[derive(Clone)]
+struct Written {
+    version: VersionVector,
+    frontiers: Frontiers,
+    error: Option<String>,
+}
+
+impl Writes {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Written>> {
+        self.done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn wait(&self) -> Written {
+        let mut done = self.lock();
+        loop {
+            if let Some(written) = done.as_ref() {
+                return written.clone();
+            }
+            done = self
+                .finished
+                .wait(done)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    fn get(&self) -> Option<Written> {
+        self.lock().clone()
+    }
+
+    fn finish(&self, doc: &LoroDoc, error: Option<String>) {
+        let mut done = self.lock();
+        if done.is_none() {
+            *done = Some(Written {
+                version: doc.oplog_vv(),
+                frontiers: doc.state_frontiers(),
+                error,
+            });
+            self.finished.notify_all();
+        }
+    }
+}
+
+impl Written {
+    fn result(&self) -> Result<()> {
+        match &self.error {
+            Some(error) => Err(ModelError::Storage(format!(
+                "the project's specs were not all written: {error}"
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Specs of `jobs` into `tree`'s document, committed with `message`; `writes`
+/// is done when this returns or unwinds (a waiter would wait for ever).
+fn write_specs(
+    doc: &LoroDoc,
+    tree: &LoroTree,
+    jobs: &[(TreeID, Arc<Node>)],
+    message: &str,
+    writes: &Writes,
+) {
+    struct Finish<'a>(&'a Writes, &'a LoroDoc, Option<String>);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            let error = self
+                .2
+                .take()
+                .or_else(|| std::thread::panicking().then(|| "a panic".to_owned()));
+            self.0.finish(self.1, error);
+        }
+    }
+    let mut finish = Finish(writes, doc, None);
+    for (id, node) in jobs {
+        let written = tree
+            .get_meta(*id)
+            .map_err(ModelError::from)
+            .and_then(|meta| write_spec(&meta, node.path.name(), &node.spec));
+        if let Err(error) = written
+            && finish.2.is_none()
+        {
+            finish.2 = Some(format!("{}: {error}", node.path));
+        }
+    }
+    doc.set_next_commit_message(message);
+    doc.commit();
+}
+
 /// One sublayer: prim specs keyed by path, backed by a Loro document.
 pub struct Sublayer {
     id: SublayerId,
@@ -126,6 +228,12 @@ pub struct Sublayer {
     /// holds it for as long as it runs, and the UI thread reads children
     /// every frame.
     kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+    /// Spec writes still being made on another thread (see [`Writes`]); every
+    /// use of the document waits for them first.
+    writes: Option<Arc<Writes>>,
+    /// While set, [`Sublayer::insert_tree`] leaves the new nodes' spec writes
+    /// here for [`Sublayer::write_deferred_specs`].
+    deferred: Option<Vec<TreeID>>,
 }
 
 impl std::fmt::Debug for Sublayer {
@@ -152,15 +260,29 @@ impl Sublayer {
             by_path: FxHashMap::default(),
             nodes: FxHashMap::default(),
             kids: FxHashMap::default(),
+            writes: None,
+            deferred: None,
         }
     }
 
     /// Pin a revision now and copy its tree on the caller's background thread.
+    /// While spec writes are still being made on another thread, the
+    /// revision is the one right after them, and the reader waits for them
+    /// (the emergency save never copies half a document).
     pub(crate) fn snapshot_reader(&self) -> impl FnOnce() -> Result<Self> + Send + use<> {
         let doc = self.doc.clone();
+        let writes = self.writes.clone().filter(|w| w.get().is_none());
         let version = doc.state_frontiers();
         let id = self.id.clone();
         move || {
+            let version = match writes {
+                Some(writes) => {
+                    let written = writes.wait();
+                    written.result()?;
+                    written.frontiers
+                }
+                None => version,
+            };
             let doc = doc.fork_at(&version)?;
             let mut layer = Self {
                 tree: doc.get_tree(TREE),
@@ -169,6 +291,8 @@ impl Sublayer {
                 by_path: FxHashMap::default(),
                 nodes: FxHashMap::default(),
                 kids: FxHashMap::default(),
+                writes: None,
+                deferred: None,
             };
             layer.rebuild();
             Ok(layer)
@@ -201,6 +325,8 @@ impl Sublayer {
             by_path: mirror.by_path,
             nodes: mirror.nodes,
             kids: mirror.kids,
+            writes: None,
+            deferred: None,
         }
     }
 
@@ -277,10 +403,15 @@ impl Sublayer {
         /// the rest to the save.
         const PATIENCE: u32 = 5000;
         let doc = self.doc.clone();
+        let writes = self.writes.clone();
         // Without a thread the next save simply encodes it.
         let _ = std::thread::Builder::new()
             .name("bae-model-encode".into())
             .spawn(move || {
+                // Spec writes still being made: encoded once they are in.
+                if let Some(writes) = writes {
+                    writes.wait();
+                }
                 let mut cursor = ExportFlushCursor::default();
                 let mut busy = 0;
                 loop {
@@ -307,6 +438,7 @@ impl Sublayer {
     /// The mirror (every spec with its tree node) and the version it shows,
     /// for [`Sublayer::from_snapshot_with_mirror`].
     pub fn export_mirror(&self) -> Vec<u8> {
+        let _ = self.settle();
         let file = MirrorFile {
             format: MIRROR_FORMAT,
             version: self.doc.oplog_vv().encode(),
@@ -431,15 +563,107 @@ impl Sublayer {
     /// The underlying Loro document. Read-only use only: writing through it bypasses
     /// the mirror; apply remote data with [`crate::Stage::import_updates`].
     pub fn doc(&self) -> &LoroDoc {
+        let _ = self.settle();
         &self.doc
     }
 
     /// Version vector of all ops known to this sublayer.
     pub fn version(&self) -> VersionVector {
+        let _ = self.settle();
         self.doc.oplog_vv()
     }
 
+    /// Whether spec writes are still being made on another thread
+    /// ([`crate::Stage::transact_writing_specs_after`]): the specs are in the
+    /// sublayer (and its mirror) already, its document gets them shortly.
+    /// Every use of the document waits for them; this does not.
+    pub fn writes_pending(&self) -> bool {
+        self.writes.as_ref().is_some_and(|w| w.get().is_none())
+    }
+
+    /// The version right after the last spec writes made on another thread,
+    /// once they are done (`None` before, or without any).
+    pub fn written_version(&self) -> Option<VersionVector> {
+        self.writes.as_ref()?.get().map(|written| written.version)
+    }
+
+    /// The document's peer and frontiers as they are, without waiting for
+    /// spec writes still being made (a later version once they are done):
+    /// for noticing changes from the UI thread, not for reading.
+    pub fn peer_and_frontiers_now(&self) -> (PeerID, Frontiers) {
+        (self.doc.peer_id(), self.doc.state_frontiers())
+    }
+
+    /// Waits for spec writes still being made on another thread; an error
+    /// when some could not be written.
+    fn settle(&self) -> Result<()> {
+        match &self.writes {
+            Some(writes) => writes.wait().result(),
+            None => Ok(()),
+        }
+    }
+
+    /// From now on [`Sublayer::insert_tree`] leaves the spec writes for
+    /// [`Sublayer::write_deferred_specs`].
+    pub(crate) fn defer_spec_writes(&mut self) {
+        let _ = self.settle();
+        self.deferred = Some(Vec::new());
+    }
+
+    /// Writes the specs of the nodes inserted since
+    /// [`Sublayer::defer_spec_writes`] (those still there) into the document
+    /// on a thread of its own, committed with `message`.
+    pub(crate) fn write_deferred_specs(&mut self, message: String) {
+        let Some(ids) = self.deferred.take() else {
+            return;
+        };
+        let jobs: Vec<(TreeID, Arc<Node>)> = ids
+            .into_iter()
+            .filter_map(|id| Some((id, self.nodes.get(&id)?.clone())))
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let writes = Arc::new(Writes::default());
+        let work = (
+            self.doc.clone(),
+            self.tree.clone(),
+            jobs,
+            message,
+            writes.clone(),
+        );
+        let (send, receive) = std::sync::mpsc::channel::<Work>();
+        type Work = (
+            LoroDoc,
+            LoroTree,
+            Vec<(TreeID, Arc<Node>)>,
+            String,
+            Arc<Writes>,
+        );
+        let run = |(doc, tree, jobs, message, writes): Work| {
+            write_specs(&doc, &tree, &jobs, &message, &writes);
+        };
+        let spawned = std::thread::Builder::new()
+            .name("bae-model-specs".into())
+            .spawn(move || {
+                if let Ok(work) = receive.recv() {
+                    run(work);
+                }
+            });
+        // Without a thread: written now.
+        match spawned {
+            Ok(_) => {
+                if let Err(std::sync::mpsc::SendError(work)) = send.send(work) {
+                    run(work);
+                }
+            }
+            Err(_) => run(work),
+        }
+        self.writes = Some(writes);
+    }
+
     pub fn export_snapshot(&self) -> Result<Vec<u8>> {
+        self.settle()?;
         self.doc
             .export(ExportMode::Snapshot)
             .map_err(|e| ModelError::Storage(e.to_string()))
@@ -447,6 +671,7 @@ impl Sublayer {
 
     /// Ops not yet seen by a peer at version `since`.
     pub fn export_updates(&self, since: &VersionVector) -> Result<Vec<u8>> {
+        self.settle()?;
         self.doc
             .export(ExportMode::updates(since))
             .map_err(|e| ModelError::Storage(e.to_string()))
@@ -480,6 +705,7 @@ impl Sublayer {
         &mut self,
         import: impl FnOnce(&LoroDoc) -> std::result::Result<(), loro::LoroError>,
     ) -> Result<Vec<Change>> {
+        self.settle()?;
         // `None` once something other than a prim's own contents changed.
         let touched = std::sync::Arc::new(std::sync::Mutex::new(Some(rustc_hash::FxHashSet::<
             TreeID,
@@ -541,6 +767,7 @@ impl Sublayer {
     }
 
     pub(crate) fn commit(&self, message: &str) {
+        let _ = self.settle();
         self.doc.set_next_commit_message(message);
         self.doc.commit();
     }
@@ -550,6 +777,7 @@ impl Sublayer {
     /// Apply one op. All validation happens before anything is written, so a failed
     /// op leaves the sublayer untouched.
     pub(crate) fn apply(&mut self, op: &Op) -> Result<Applied> {
+        self.settle()?;
         match op {
             Op::CreatePrim {
                 path,
@@ -867,8 +1095,10 @@ impl Sublayer {
         };
         // A new node goes exactly there (`create` appends).
         self.kids.entry(parent).or_default().insert(at, id);
-        let meta = self.tree.get_meta(id)?;
-        write_spec(&meta, path.name(), spec)?;
+        match &mut self.deferred {
+            Some(deferred) => deferred.push(id),
+            None => write_spec(&self.tree.get_meta(id)?, path.name(), spec)?,
+        }
         self.by_path.insert(path.clone(), id);
         self.nodes.insert(
             id,

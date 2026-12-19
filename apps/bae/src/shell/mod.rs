@@ -275,6 +275,9 @@ const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
+/// How long commands wait for an opened project's specs before the notice
+/// says so (they normally wait less).
+const HELD_NOTICE_AFTER: Duration = Duration::from_millis(150);
 /// How often device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
@@ -534,6 +537,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         recoveries: 0,
         gate: CommitGate::default(),
         gate_deadline: None,
+        held_for_writes: None,
         ui_passes: 0,
         accesskit_active: false,
         exit_code: ExitCode::SUCCESS,
@@ -684,6 +688,9 @@ struct Shell {
     gate: CommitGate,
     /// When held commands run even without the committing frame.
     gate_deadline: Option<Instant>,
+    /// Since when commands have waited for an After Effects project's specs
+    /// to go into its documents, and whether the notice says so.
+    held_for_writes: Option<(Instant, bool)>,
     /// UI frames run so far (egui passes, presented or not).
     ui_passes: u64,
     /// A screen reader / automation client is reading the accesskit tree.
@@ -1844,6 +1851,23 @@ impl Shell {
     /// commands and Quit after them — and, while a value is being typed, only
     /// after the frame in which ending the edit commits it ([`CommitGate`]).
     fn run_pending(&mut self, event_loop: &ActiveEventLoop) {
+        // An After Effects project just opened shows before its specs are
+        // in its documents (some tens of ms): commands wait for them here,
+        // not on the UI thread inside the document.
+        if self.document.writes_pending() {
+            if !self.pending.is_empty() {
+                let (since, shown) = self.held_for_writes.get_or_insert((Instant::now(), false));
+                if !*shown && since.elapsed() >= HELD_NOTICE_AFTER {
+                    *shown = true;
+                    self.set_notice(tr("Opening the project…").to_owned());
+                }
+                self.schedule_repaint(Duration::from_millis(4));
+            }
+            return;
+        }
+        if let Some((_, true)) = self.held_for_writes.take() {
+            self.set_notice(String::new());
+        }
         let batch = std::mem::take(&mut self.pending);
         let editing = self
             .view

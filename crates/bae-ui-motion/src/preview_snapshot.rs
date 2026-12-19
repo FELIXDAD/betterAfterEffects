@@ -30,11 +30,13 @@ impl PreviewSnapshot {
             layers: stage
                 .sublayers()
                 .map(|layer| {
-                    let doc = layer.doc();
+                    // Without waiting for an opened project's specs to go
+                    // into the document: the mirror has them already.
+                    let (peer, version) = layer.peer_and_frontiers_now();
                     Layer {
                         id: layer.id().clone(),
-                        peer: doc.peer_id(),
-                        version: doc.state_frontiers(),
+                        peer,
+                        version,
                         mirror: layer.mirror(),
                     }
                 })

@@ -182,8 +182,11 @@ pub enum Outcome {
 }
 
 /// The layer stack with every sublayer's version vector, strongest first.
+/// `None`: the version its document has once the specs still being written
+/// on another thread are in (an After Effects project just opened), so
+/// neither taking nor checking a save point waits for them.
 #[derive(Debug, PartialEq)]
-struct SavePoint(Vec<(SublayerId, VersionVector)>);
+struct SavePoint(Vec<(SublayerId, Option<VersionVector>)>);
 
 impl SavePoint {
     fn of(stage: &Stage) -> Self {
@@ -191,9 +194,37 @@ impl SavePoint {
             stage
                 .layer_stack()
                 .iter()
-                .filter_map(|id| stage.sublayer(id).map(|l| (id.clone(), l.version())))
+                .filter_map(|id| {
+                    let layer = stage.sublayer(id)?;
+                    Some((
+                        id.clone(),
+                        (!layer.writes_pending()).then(|| layer.version()),
+                    ))
+                })
                 .collect(),
         )
+    }
+
+    /// Whether `stage` is at this save point.
+    fn holds(&self, stage: &Stage) -> bool {
+        let now: Vec<_> = stage
+            .layer_stack()
+            .iter()
+            .filter_map(|id| Some((id, stage.sublayer(id)?)))
+            .collect();
+        now.len() == self.0.len()
+            && now
+                .iter()
+                .zip(&self.0)
+                .all(|((id, layer), (saved, version))| {
+                    *id == saved
+                        && match version {
+                            // Nothing changes it while the specs are written.
+                            None if layer.writes_pending() => true,
+                            None => layer.written_version() == Some(layer.version()),
+                            Some(v) => !layer.writes_pending() && layer.version() == *v,
+                        }
+                })
     }
 }
 
@@ -255,6 +286,13 @@ impl Document {
             )
             .map(|i| (i.id.clone(), i.title.clone()))
             .collect()
+    }
+
+    /// Whether an After Effects project just opened is still getting its
+    /// specs into its documents (`Stage::transact_writing_specs_after`); the
+    /// shell holds commands until it is done.
+    pub fn writes_pending(&self) -> bool {
+        self.project.stage.writes_pending()
     }
 
     /// The project, or the version shown read-only.
@@ -327,12 +365,7 @@ impl Document {
             .filter_map(|l| Some((l, self.lines.stage(l)?)));
         std::iter::once((&line, &self.project.stage))
             .chain(lines)
-            .any(|(l, stage)| {
-                !self
-                    .saved
-                    .iter()
-                    .any(|(s, at)| s == l && *at == SavePoint::of(stage))
-            })
+            .any(|(l, stage)| !self.saved.iter().any(|(s, at)| s == l && at.holds(stage)))
     }
 
     /// Every line is as it is on disk (or in the shared folder).
