@@ -590,7 +590,7 @@ impl BaeMcpServer {
                 let mut reply = json!({ "checkpoints": list });
                 if let Some(e) = unread {
                     reply["history_error"] = json!(format!(
-                        "{e}; only the versions made since the project was opened are listed"
+                        "{e}; the list may lack versions saved in that file"
                     ));
                 }
                 Ok(Reply::Json(reply).into())

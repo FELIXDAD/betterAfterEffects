@@ -49,6 +49,7 @@ pub use session::{AgentError, AgentSession, ExecOutcome, Step};
 pub use workspace::{
     BranchJob, Branches, HistoryError, Host, HostError, Job, Selection, SharedWorkspace, UserSide,
     Workspace, WorkspaceMut, agent_registry, load_named_versions, named_versions,
+    reload_named_versions,
 };
 
 /// Register this crate's commands (`proposal.accept`, `proposal.reject`).

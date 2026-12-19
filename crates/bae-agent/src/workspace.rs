@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bae_model::{AuthorId, CommandRegistry, DynCommand, PrimPath, Project, Time};
+use bae_sync::history::HISTORY_FILE;
 use bae_sync::{History, Line, Prefer, SyncError};
 use parking_lot::Mutex;
 
@@ -175,11 +176,7 @@ impl WorkspaceMut<'_> {
     /// when the file could not be read when the project was opened. `Ok(false)`:
     /// the project has no folder.
     pub fn reload_history(&mut self) -> Result<bool, HistoryError> {
-        let Some(dir) = history_dir(self.project) else {
-            return Ok(false);
-        };
-        merge_saved(&dir, self.history)?;
-        Ok(true)
+        reload_named_versions(self.project, self.history)
     }
 }
 
@@ -225,9 +222,6 @@ pub fn agent_registry(extra: impl IntoIterator<Item = Arc<dyn DynCommand>>) -> C
     registry
 }
 
-/// `bae-sync`'s file name for named versions in a `.bae` folder.
-const HISTORY_FILE: &str = "history.loro";
-
 /// Named versions that could not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
@@ -262,6 +256,22 @@ pub fn named_versions(project: &Project) -> History {
         tracing::warn!("{e}");
         History::new()
     })
+}
+
+/// Merges the named versions in the project's `.bae` folder into `history`
+/// (a CRDT merge: nothing in `history` is lost): the versions saved there
+/// since it was read, or all of them when the file could not be read then.
+/// `Ok(false)`: the project has no folder. [`WorkspaceMut::reload_history`]
+/// for the agent, the desktop app before it saves versions it could not read.
+pub fn reload_named_versions(
+    project: &Project,
+    history: &mut History,
+) -> Result<bool, HistoryError> {
+    let Some(dir) = history_dir(project) else {
+        return Ok(false);
+    };
+    merge_saved(&dir, history)?;
+    Ok(true)
 }
 
 fn load_from(dir: &Path) -> Result<History, HistoryError> {

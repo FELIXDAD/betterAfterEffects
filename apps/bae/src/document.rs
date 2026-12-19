@@ -23,11 +23,13 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+mod stored;
 pub use aep::{AeRead, AepSource};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
+pub use stored::StorageNotice;
 
 use anyhow::Context as _;
 use bae_model::loro::VersionVector;
@@ -81,6 +83,9 @@ pub struct Document {
     /// The project's named versions and automatic snapshots (an app
     /// resource too: the Version History panel reads it).
     versions: SharedVersions,
+    /// Named versions or branches in the project's folder that could not be
+    /// read: neither is written until they can ([`stored`]).
+    unread: stored::Unread,
     /// The version shown read-only in place of the project.
     viewing: Option<Viewing>,
     /// The source and baseline used for the next AE project save.
@@ -230,6 +235,7 @@ impl Document {
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             agent_commands: None,
             versions: SharedVersions::default(),
+            unread: stored::Unread::default(),
             viewing: None,
             aep: None,
             sharing: None,
@@ -784,19 +790,95 @@ impl Document {
         let Some(dir) = self.location().filter(|p| p.is_dir()).map(Path::to_owned) else {
             return Ok(());
         };
-        self.save_history(&dir)
-            .with_context(|| dir.display().to_string())?;
-        self.versions.lock().mark_saved();
+        if self
+            .save_history(&dir)
+            .with_context(|| dir.display().to_string())?
+        {
+            self.versions.lock().mark_saved();
+        }
         Ok(())
     }
 
-    /// Write the versions and the branches into the `.bae` folder `dir`.
-    fn save_history(&self, dir: &Path) -> anyhow::Result<()> {
+    /// Write the versions and the branches into the `.bae` folder `dir`
+    /// (`true`). Not while the project's own could not be read (`false`):
+    /// nothing is written or removed in any folder then ([`stored`]).
+    fn save_history(&self, dir: &Path) -> anyhow::Result<bool> {
+        if self.unread.first().is_some() {
+            return Ok(false);
+        }
         let versions = self.versions.lock();
         versions.history.save(dir)?;
         self.lines
             .save(dir, &versions.history, &versions.line, &self.project.stage)?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// What to tell the user about them, once.
+    pub fn take_storage_notice(&mut self) -> Option<StorageNotice> {
+        self.unread.notice.take()
+    }
+
+    /// Read the named versions and branches that could not be read again
+    /// (before a save). Once they can, they are merged into the ones in
+    /// memory: a CRDT import, so the ones made in the meantime are kept, and
+    /// the save writes them all.
+    fn reread_stored(&mut self) {
+        if self.unread.first().is_none() {
+            return;
+        }
+        let Some(dir) = self
+            .project
+            .location()
+            .filter(|p| p.is_dir())
+            .map(Path::to_owned)
+        else {
+            return;
+        };
+        let shared = self.versions.clone();
+        let mut guard = shared.lock();
+        let versions = &mut *guard;
+        if self.unread.history.is_some()
+            && let Err(error) =
+                bae_agent::reload_named_versions(&self.project, &mut versions.history)
+        {
+            tracing::warn!("{error}");
+            self.unread.history_unreadable(&dir, &error);
+            return;
+        }
+        // The branches the history lists, read with it. Nothing is written
+        // until they are too (saving the branches removes the folders of
+        // the ones not loaded).
+        let main = if versions.line == Line::Main {
+            &mut self.project.stage
+        } else if let Some(main) = self.lines.stage_mut(&Line::Main) {
+            main
+        } else {
+            return;
+        };
+        let merged = Lines::load(&dir, &versions.history, main)
+            .map_err(anyhow::Error::new)
+            .and_then(|read| {
+                stored::absorb(
+                    &mut self.project.stage,
+                    &mut self.lines,
+                    &versions.line,
+                    &read,
+                    &versions.history,
+                )
+            });
+        match merged {
+            Ok(()) => {
+                self.unread.history = None;
+                self.unread.branches = None;
+                self.unread.notice =
+                    Some(StorageNotice::Recovered(tr(stored::RECOVERED).to_owned()));
+            }
+            Err(error) => {
+                tracing::warn!("branches of {}: {error:#}", dir.display());
+                self.unread.history = None;
+                self.unread.branches_unreadable(&dir, format!("{error:#}"));
+            }
+        }
     }
 
     /// Run `f` on the project as an agent connected over MCP sees it: every
@@ -914,22 +996,37 @@ impl Document {
         self.assets = opened.assets;
         self.viewing = None;
         self.watching.clear();
-        let mut versions = self.versions.lock();
-        versions.reset(bae_agent::named_versions(&self.project));
         let dir = self
             .project
             .location()
             .filter(|p| p.is_dir())
             .map(Path::to_owned);
+        // Versions or branches that cannot be read are not written over
+        // while the project is open ([`stored`]).
+        self.unread = stored::Unread::default();
+        let history = bae_agent::load_named_versions(&self.project).unwrap_or_else(|error| {
+            tracing::warn!("{error}");
+            if let Some(dir) = &dir {
+                self.unread.history_unreadable(dir, &error);
+            }
+            bae_sync::History::new()
+        });
+        let mut versions = self.versions.lock();
+        versions.reset(history);
         self.lines = match dir {
-            Some(dir) => Lines::load(&dir, &versions.history, &mut self.project.stage)
-                .unwrap_or_else(|error| {
-                    tracing::warn!("branches of {}: {error}", dir.display());
-                    Lines::new()
-                }),
-            None => Lines::new(),
+            Some(dir) if self.unread.history.is_none() => {
+                Lines::load(&dir, &versions.history, &mut self.project.stage).unwrap_or_else(
+                    |error| {
+                        tracing::warn!("branches of {}: {error}", dir.display());
+                        self.unread.branches_unreadable(&dir, &error);
+                        Lines::new()
+                    },
+                )
+            }
+            _ => Lines::new(),
         };
         drop(versions);
+        self.unread.tell();
         self.mark_saved();
         if let Some(log) = &self.history {
             log.clear();
@@ -1073,6 +1170,7 @@ impl Document {
     /// in; if anything fails, the existing project is left as it was. Files
     /// embedded in a `.baez` the project came from are extracted with it.
     pub fn save_as_replacing(&mut self, target: &Path) -> anyhow::Result<()> {
+        self.reread_stored();
         self.write_copy(target, true)?;
         let context = || target.display().to_string();
         self.with_main(|p| p.save_as(target))
@@ -1183,6 +1281,7 @@ impl Document {
             return Ok(());
         }
         let context = || target.display().to_string();
+        self.reread_stored();
         let package = self.assets.package().cloned();
         let embedded: Vec<String> = package
             .iter()
@@ -1235,7 +1334,14 @@ impl Document {
         self.aep = None;
         self.mark_saved();
         // A `.baez` package has no place for them: they stay with the session.
+        // Ones that could not be read are not saved: the user was told, and
+        // is told again in the status bar.
         self.versions.lock().mark_saved();
+        if let Some(text) = self.unread.not_saved() {
+            self.unread
+                .notice
+                .get_or_insert(StorageNotice::NotSaved(text));
+        }
         // New base directory, or new entry offsets in a rewritten `.baez`.
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())

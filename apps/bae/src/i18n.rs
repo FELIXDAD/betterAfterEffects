@@ -40,6 +40,23 @@ const ZH: &[(&str, &str)] = &[
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
     ("Window", "窗口"),
+    // Named versions and branches that cannot be read (`document::stored`).
+    (
+        "The named versions of this project cannot be read from “{file}”: {error}\n\nUntil that file can be read, BAE does not save named versions or branches, and leaves that file and the branches folder as they are. The project itself is saved as usual. Once the file can be read again (for example after the network drive reconnects or its permissions are fixed), save the project: the versions in the file and the ones made since are kept together.",
+        "无法读取此项目的命名版本：“{file}”：{error}\n\n在这个文件能读取之前，BAE 不保存命名版本和分支，也不改动这个文件和 branches 文件夹。项目本身照常保存。文件能读取以后（例如网络盘重新连上、权限修好以后），保存一次项目：文件里的版本和这期间新建的版本会一起保留。",
+    ),
+    (
+        "The branches of this project cannot be read from “{file}”: {error}\n\nUntil they can be read, BAE does not save branches or named versions, and leaves the branches folder and the named versions file as they are. The project itself is saved as usual. Once the files can be read again, save the project: the branches come back.",
+        "无法读取此项目的分支：“{file}”：{error}\n\n在分支能读取之前，BAE 不保存分支和命名版本，也不改动 branches 文件夹和命名版本文件。项目本身照常保存。文件能读取以后，保存一次项目，分支就会回来。",
+    ),
+    (
+        "Project saved. Named versions and branches were not saved: “{file}” cannot be read.",
+        "项目已保存。命名版本和分支没有保存：无法读取“{file}”。",
+    ),
+    (
+        "The named versions and branches can be read again and were saved with the project.",
+        "命名版本和分支已能读取，并已随项目一起保存。",
+    ),
     // CEP extension panels (`crate::cep`): AE's signature rule.
     ("Checking the extension’s signature…", "正在检查扩展的签名…"),
     (
