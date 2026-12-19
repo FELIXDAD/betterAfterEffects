@@ -7234,3 +7234,122 @@ fn levels_data_keys_interpolate_per_number() {
     };
     assert_eq!((attr.as_str(), v[0], v[1]), ("param:0002", 0.25, 1.0));
 }
+
+/// The effects a viewer asks to get ready when it shows a comp: those that
+/// render, in it and in the comps nested in it, each once. Switched-off
+/// effects, layers with their video or effects off, layers left out by a
+/// solo and comps nested in hidden layers are not; a hidden layer used as
+/// a track matte is.
+#[test]
+fn the_effects_that_render_in_a_comp_are_found_once() {
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let path = |v: &serde_json::Value| PrimPath::new(v.as_str().unwrap()).unwrap();
+    let comp =
+        |h: &mut Harness| path(&h.run("comp.create", json!({"width": 64, "height": 64}))["path"]);
+    let solid = |h: &mut Harness, comp: &PrimPath| {
+        path(
+            &h.run(
+                "layer.create",
+                json!({"comp": comp, "kind": "solid", "color": [1.0, 1.0, 1.0, 1.0]}),
+            )["path"],
+        )
+    };
+    let apply = |h: &mut Harness, layer: &PrimPath, name: &str| {
+        path(
+            &h.run(
+                "effect.apply",
+                json!({"layers": [layer], "match_name": name}),
+            )["effects"][0],
+        )
+    };
+    let off = |h: &mut Harness, p: &PrimPath, attr: &str| {
+        h.run(
+            "attr.set",
+            json!({"path": p, "attr": attr, "value": {"type": "bool", "value": false}}),
+        );
+    };
+    let found = |h: &Harness, comp: &PrimPath| {
+        let mut f = crate::gpu_preview::comp_effects(&h.stage, comp);
+        f.sort();
+        f
+    };
+    // Nested: Fill and Echo render; Tint is switched off.
+    let inner = comp(&mut h);
+    let a = solid(&mut h, &inner);
+    apply(&mut h, &a, "ADBE Fill");
+    apply(&mut h, &a, "ADBE Echo");
+    let tint = apply(&mut h, &a, "ADBE Tint");
+    off(&mut h, &tint, "enabled");
+    // Top: the nested comp, Gaussian Blur on a solid; Invert on a hidden
+    // layer, Brightness on a layer with its effects off.
+    let outer = comp(&mut h);
+    let nested = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": outer, "kind": "pre_comp", "source": inner}),
+        )["path"],
+    );
+    let top = solid(&mut h, &outer);
+    apply(&mut h, &top, "ADBE Gaussian Blur 2");
+    let hidden = solid(&mut h, &outer);
+    apply(&mut h, &hidden, "ADBE Invert");
+    off(&mut h, &hidden, "enabled");
+    let no_fx = solid(&mut h, &outer);
+    apply(&mut h, &no_fx, "ADBE Brightness & Contrast 2");
+    off(&mut h, &no_fx, "effects_enabled");
+    assert_eq!(
+        found(&h, &outer),
+        ["ADBE Echo", "ADBE Fill", "ADBE Gaussian Blur 2"]
+    );
+    // The hidden layer as the top solid's track matte: it renders.
+    h.run("attr.set", json!({"path": top, "attr": "track_matte_layer", "value": {"type": "prim_ref", "value": hidden}}));
+    assert_eq!(
+        found(&h, &outer),
+        [
+            "ADBE Echo",
+            "ADBE Fill",
+            "ADBE Gaussian Blur 2",
+            "ADBE Invert"
+        ]
+    );
+    // The nested comp's layer hidden: nothing from inside.
+    off(&mut h, &nested, "enabled");
+    assert_eq!(found(&h, &outer), ["ADBE Gaussian Blur 2", "ADBE Invert"]);
+    // A soloed layer: only it (and its matte).
+    h.run(
+        "attr.set",
+        json!({"path": no_fx, "attr": "effects_enabled", "value": {"type": "bool", "value": true}}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": no_fx, "attr": "solo", "value": {"type": "bool", "value": true}}),
+    );
+    assert_eq!(found(&h, &outer), ["ADBE Brightness & Contrast 2"]);
+}
+
+/// The comp shown is looked at once per comp, project version and effect
+/// table (plug-ins registered after it was shown), never while busy (an
+/// edit, a drag, playback): once that ends.
+#[test]
+fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
+    let mut key = crate::gpu_preview::PrepareKey::default();
+    let comp = PrimPath::new("/comps/Main").unwrap();
+    let at = |revision: u64, table: u64| (comp.clone(), revision, Some(table));
+    assert!(key.due(at(1, 1), false));
+    assert!(!key.due(at(1, 1), false));
+    // Edits while dragging: not looked at.
+    assert!(!key.due(at(2, 1), true));
+    assert!(!key.due(at(3, 1), true));
+    // The drag ended: once.
+    assert!(key.due(at(3, 1), false));
+    assert!(!key.due(at(3, 1), false));
+    // The plug-ins were found: again.
+    assert!(key.due(at(3, 2), false));
+    // Another comp.
+    let other = (PrimPath::new("/comps/Other").unwrap(), 3, Some(2));
+    assert!(key.due(other, false));
+}

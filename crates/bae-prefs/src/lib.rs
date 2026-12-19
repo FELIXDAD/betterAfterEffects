@@ -257,6 +257,14 @@ impl Preferences {
         self.values.get(keys::DISK_LIMIT_GB).and_then(Value::as_u64)
     }
 
+    /// RAM Reserved for Other Applications when the user set it (the
+    /// default follows the memory installed).
+    pub fn explicit_ram_reserved_gb(&self) -> Option<i64> {
+        self.values
+            .get(keys::RAM_RESERVED_GB)
+            .and_then(Value::as_i64)
+    }
+
     /// Restore factory values, keeping this machine's current measurements.
     pub fn factory_defaults(&self) -> Self {
         Self {

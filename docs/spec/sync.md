@@ -308,6 +308,54 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 - 多台机器经 NAS 的实测。之后应用再打开 4.7 的清理（`inactive_after: Some(DirConfig::RECOMMENDED_INACTIVE_AFTER)`），重点看 macOS smbfs 的 `flock`、NFS 的锁是否像预期那样互相冲突。
 
+### 4.9 不加入、连同日志一起只读打开（`read_logs`，`dir/read.rs`）
+
+共享期间没人保存（共享时项目算不算"未保存"只看有没有同步完，7.9），文件夹里的基础快照（`project.json`、`sublayers/*.loro`、`history.loro`、`branches/`）停在开始共享的时候，之后大家的修改都在 `updates/` 的日志里。所以不经过共享链路、直接读文件夹的程序读到的是旧内容。以前 `bae render`、`bae export-json`、`bae pack`、`bae mcp`、`bae --headless` 都是这样，渲染结果错了也看不出来（#737 应用审查提出的设计问题）。
+
+`bae_sync::read_logs(folder, stage, history, lines)`：先照常用 `Project::open` 读基础快照（需要的话再 `History::load`、`Lines::load`），再用它把文件夹里其余的内容合进来。读法和链路一样，但只读一次、不加入共享：
+
+- **读什么**：
+  - `updates/` 下所有人的日志：工程层、`@history`、分支。规则同 4.2、4.4：跳过读不了的文档目录，停在半条或坏的记录前。
+  - 基础快照里比打开时新的（读的同时有人保存了），以及不在层叠里的工程层的快照。
+  - 合并顺序：先 `@history`（它列出分支），再主线（分支从它 fork），最后分支（`Lines::refresh` 补上历史里有、本地还没有的分支）。
+  - 日志里有、层叠里没有的工程层（别人新建的），加在层叠最弱的一端，和应用加入共享时一样（2.5），`LogsRead::added_sublayers` 列出它们。
+  - 不传 `history` 就不读分支；不传 `lines` 就不读分支的日志。
+- **什么都不写**：不建目录、不加锁、不写日志和在线状态文件、不清理（4.7）。所以共享的人察觉不到，没有写权限也能读。
+  - 没有 `updates/` 的目录（没共享过）、`.baez` 文件和其他不是目录的路径：没有可合并的，直接返回。
+- **一致**：每条记录写明了它的作者当时有的版本（4.2）。每个文档都有了读到的记录声称的全部操作，才算读到一致的状态。读的同时别人在写，以下三种情况要再读一遍（只读新增的部分）：
+  1. **列出来的日志，读之前就没了。** 接管（4.7）把它重写进另一个日志后删掉了它。要是那个日志在重写之前已经读过，被接管的修改两边都没读到，而且可能没有任何记录声称它们，只看声称的版本发现不了。测试 `a_log_taken_over_while_it_is_read_is_read_from_where_its_edits_went` 用只在测试里编译的钩子，在读完一个日志后接管。
+  2. **文件头或基础快照还不完整**（正在写）：再读一遍。同一个文件（长度和修改时间都没变）第二次还不完整，就当作坏了跳过，记在 `LogsRead::skipped` 里；链路也跳过它们（`damaged_files_are_skipped_and_the_rest_is_read`）。
+  3. **有记录声称的操作还没读到**：比如先读了 B 的日志，A 后来写的记录依赖 B 后来写的。这时再读一遍。如果一次读完没有任何新东西还是缺，就是文件夹本身缺这些操作：日志被删、被截短、被换掉之后，别人的记录仍声称它们（4.3"重新开始不等于修好"）。这时照样返回，内容是文件夹里有的全部，这些文档列在 `LogsRead::incomplete` 里（`edits_no_file_holds_leave_the_document_incomplete`）。
+
+  已经读过的日志又追加了记录，不用再读：读到的状态本身一致，只是旧一点。日志被压缩（换了 `generation`）时，从头读新的那份，它的快照包含旧的全部。
+
+  两次读之间先等 10 ms，每次翻倍，最多 200 ms；最多读 30 次、共 10 秒。还没有一致的状态，就返回 `SyncError::FolderBusy`，再试一次一般就好（`a_folder_that_keeps_changing_is_busy`）。
+- **错误**：
+  - 要读的文档有更新格式版本的日志（新版 BAE 写的，这个版本读不了）：返回 `SyncError::NewerLog`，指出是哪个日志，不会悄悄少掉那些修改。不读的文档（比如不传历史时的分支）的日志不算（`a_newer_log_of_a_document_read_is_an_error`）。
+  - 读文件出错：返回 `SyncError::Io`。
+- **阻塞**：读完才返回，不要在界面线程上调用。
+- **谁用**（`apps/bae` 的 `collab::read_shared`）：
+  - `bae render`：经 bae-render 的 `ProjectOpener` 资源，由应用安装；
+  - `bae export-json`、`bae pack`、`bae --headless`；
+  - `bae mcp`：命名版本也合进来。
+
+  读不了时，打开错误由 `file_error` 说明，中英文都有："是共享的项目，其中一些修改是新版 BAE 保存的"，或者"读取时它一直在变，请稍后再试"。应用里正常打开共享过的文件夹，照旧加入共享，由链路边读边合。界面里目前没有"打开但不加入"的入口，以后要加就用它。
+- **还没做**：
+  - 引用这个工程的其他工程（跨工程引用）读的仍是基础快照：打开被引用的工程时不经过 bae-sync。
+  - 旧版 BAE 不认识日志，照旧读到旧内容。
+  - 共享期间顺手刷新 `sublayers/*.loro`（让不认识日志的程序也读到新内容）以后再说。
+- **验证**（`tests/read_with_logs.rs`）：
+  - **同一进程**：共享的人编辑主线、新建工程层、存命名版本、建分支并编辑，谁都不保存。读的一方（基础快照加 `read_logs`）的主线、命名版本、分支都和共享的人一样，新工程层在最弱一端；文件夹逐字节不变，一个文件都没多；再读一遍结果相同（`a_reader_has_what_someone_sharing_the_folder_has`）。
+  - **两个进程**：另一个进程共享并一直编辑，日志不断被压缩（压缩阈值 8 KiB），这个进程反复读。
+    - 每次读要么成功（没有缺的、没有跳过的，版本不比上一次旧），要么 `FolderBusy`，没有别的错误。
+    - 写的一方停下、全部写进去以后，读到的和它完全一样，读前读后文件夹逐字节不变（`a_reader_in_another_process_than_the_writer_sees_what_it_wrote`）。
+    - 本机一次运行：4 秒里读了 692 次，0 次 `FolderBusy`，其间压缩了 17 次。
+  - **真实的 `bae` 可执行文件**：`apps/bae/tests/acceptance_cli.rs` 的 `the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save`。共享的人新建一个合成后：
+    - `export-json`、`pack` 的结果和共享的人一样；
+    - `--headless` 数到了它的 Prim；
+    - `render --comp` 能渲染这个只在日志里的合成；
+    - 文件夹不变。
+
 ## 5. 版本（PR C）
 
 每个工程层的 Loro 文档都保留完整历史，所以"工程的一个版本"就是每个工程层一个版本向量（`ProjectVersion`，没列出的工程层在这个版本里是空的）。

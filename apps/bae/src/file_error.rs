@@ -37,6 +37,12 @@ pub enum Problem {
     DamagedLayers,
     /// The user may not read it.
     NoPermission,
+    /// A shared folder with a log of edits saved by a newer BAE
+    /// (`SyncError::NewerLog`).
+    SharedByNewer,
+    /// A shared folder that kept changing while it was read
+    /// (`SyncError::FolderBusy`): reading it again usually works.
+    SharedBusy,
     /// Another file system error (the cause is in the details).
     CannotRead,
     /// Anything else.
@@ -72,6 +78,11 @@ pub fn classify(path: &Path, error: &anyhow::Error) -> Problem {
             Some(PackageError::Zip(_)) => return Problem::DamagedPackage,
             Some(PackageError::Io { source, .. }) => return from_io(source),
             Some(PackageError::Model(_)) => return Problem::DamagedLayers,
+            _ => {}
+        }
+        match cause.downcast_ref::<bae_sync::SyncError>() {
+            Some(bae_sync::SyncError::NewerLog { .. }) => return Problem::SharedByNewer,
+            Some(bae_sync::SyncError::FolderBusy(_)) => return Problem::SharedBusy,
             _ => {}
         }
         if let Some(io) = cause.downcast_ref::<std::io::Error>() {
@@ -137,6 +148,14 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
         }
         Problem::DamagedLayers => tr("The sublayer data in “{file}” is damaged.").to_owned(),
         Problem::NoPermission => tr("You don't have permission to open “{file}”.").to_owned(),
+        Problem::SharedByNewer => tr(
+            "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
+        )
+        .to_owned(),
+        Problem::SharedBusy => tr(
+            "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+        )
+        .to_owned(),
         Problem::CannotRead => tr("“{file}” cannot be read.").to_owned(),
         Problem::Other => tr("“{file}” could not be opened.").to_owned(),
     };
@@ -378,6 +397,28 @@ mod tests {
         assert_eq!(first, "You don't have permission to save in “/x”.");
     }
 
+    /// A shared folder whose logs cannot be read now (sync spec 4.9):
+    /// edits saved by a newer BAE, or a folder that kept changing while it
+    /// was read. The sentence says which, not "could not be opened".
+    #[test]
+    fn shared_folders_that_cannot_be_read_say_why() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Shared.bae");
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = anyhow::Error::new(bae_sync::SyncError::NewerLog {
+            path: dir.join("updates/root/z.log"),
+            version: 2,
+        });
+        assert_eq!(classify(&dir, &newer), Problem::SharedByNewer);
+        let busy = anyhow::Error::new(bae_sync::SyncError::FolderBusy(dir.clone()));
+        assert_eq!(classify(&dir, &busy), Problem::SharedBusy);
+        let said = describe_open(&dir, &busy);
+        assert!(
+            said.contains("Shared.bae") && said.contains("Try again"),
+            "{said}"
+        );
+    }
+
     #[test]
     fn every_sentence_has_chinese() {
         crate::i18n::register_tables();
@@ -398,6 +439,8 @@ mod tests {
             "There is not enough space to save “{file}”.",
             "“{file}” could not be saved.",
             "“{file}” could not be opened.",
+            "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
+            "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
         ];
         let missing: Vec<_> = keys
             .iter()

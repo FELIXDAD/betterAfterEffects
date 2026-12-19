@@ -299,6 +299,13 @@
 
 - 共享目录收到超过记录上限（1 GiB）的增量、日志因此缺了它时，不再向会话要修复用的快照，立即列为 `NotWritten::TooLarge`（`size` 是这段增量的大小）：快照包含这段增量，至少一样大，同样放不下。以前会话在界面线程（Hub 是 Relay 线程）上把这个文档整个导出一遍，放不下才列为 `TooLarge`；现在每条链路上超过 1 GiB 的导出从两次（增量、快照）变成一次。为压缩或接管要过快照、回答还没来时也一样，回答放得下照样重写日志、清除 `TooLarge`；`Repair::Awaited` 删掉。只有日志已有操作的增量照旧丢掉。spec 4.2、4.3、"分支第一次传输"。Hub 的报告和文档跟着改（见 10）。
 
+### 2026-12-19 共享项目连同日志一起只读打开（`sync/read-with-logs`，#737 应用审查的设计问题）
+
+- 共享期间没人保存，文件夹里的基础快照停在开始共享时，之后的修改都在 `updates/` 的日志里。原来 `bae render`、`bae export-json`、`bae pack`、`bae mcp`、`bae --headless` 只读基础快照，静默输出旧内容。
+- 新增 `bae_sync::read_logs`（接口改动）：读完基础快照之后，把所有人的日志（工程层、`@history`、分支）合进来，只读一次，不写、不加锁。读的同时有人改写或接管日志时会再读，保证读到一致的状态，否则返回能重试的 `SyncError::FolderBusy`；有新格式的日志时返回 `SyncError::NewerLog`。
+- 上面五个命令都改用它（`collab::read_shared`；`bae render` 经 bae-render 的 `ProjectOpener` 资源）。应用里正常打开并加入共享的路径不变。
+- spec 4.9。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）
