@@ -169,6 +169,11 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
     bar
 }
 
+/// The close button of a floating panel window drawn by the app (macOS).
+pub(crate) fn paint_close_light(ui: &Ui, center: Pos2, hovered: bool, pressed: bool) {
+    paint_light(ui, center, Light::Close, true, hovered, pressed, false);
+}
+
 fn paint_light(
     ui: &Ui,
     c: Pos2,

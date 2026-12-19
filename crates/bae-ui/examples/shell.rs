@@ -372,6 +372,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
+            // Floating panels inside the window, as the app draws them.
+            cc.egui_ctx.set_embed_viewports(true);
             let mut dock = Dock::from_layout(layout);
             dock.focus_panel(&"composition".into());
             Ok(Box::new(App {

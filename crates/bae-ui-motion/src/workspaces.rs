@@ -416,26 +416,22 @@ fn undocked_panels() -> WorkspacePreset {
     )
     .order(23);
     preset.layout.floating = vec![
-        FloatingFrame {
-            frame: Frame::new(&["info"]),
-            pos: Some([1156.0, 73.0]),
-            size: [210.0, 161.0],
-        },
-        FloatingFrame {
-            frame: Frame::new(&["preview"]),
-            pos: Some([1156.0, 235.0]),
-            size: [210.0, 167.0],
-        },
-        FloatingFrame {
-            frame: Frame::new(&["effects"]),
-            pos: Some([1157.0, 403.0]),
-            size: [210.0, 327.0],
-        },
-        FloatingFrame {
-            frame: Frame::new(&["properties"]),
-            pos: Some([837.0, 73.0]),
-            size: [318.0, 270.0],
-        },
+        FloatingFrame::new(Frame::new(&["info"]), Some([1156.0, 73.0]), [210.0, 161.0]),
+        FloatingFrame::new(
+            Frame::new(&["preview"]),
+            Some([1156.0, 235.0]),
+            [210.0, 167.0],
+        ),
+        FloatingFrame::new(
+            Frame::new(&["effects"]),
+            Some([1157.0, 403.0]),
+            [210.0, 327.0],
+        ),
+        FloatingFrame::new(
+            Frame::new(&["properties"]),
+            Some([837.0, 73.0]),
+            [318.0, 270.0],
+        ),
     ];
     preset
 }
