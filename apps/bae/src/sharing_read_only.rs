@@ -40,18 +40,66 @@ fn online(doc: &Document) -> bool {
         .is_some_and(|c| c.is_online())
 }
 
-/// Pump both until `done` (a minute at most).
+/// Pump both until `done` (a minute at most). A minute is no slow machine
+/// but a state never reached: the message then says where each stands.
 fn pump_until(a: &mut Document, b: &mut Document, done: impl Fn(&Document, &Document) -> bool) {
     let deadline = Instant::now() + LONG;
+    let failed = |doc: &Document| {
+        doc.sharing()
+            .and_then(|s| s.connection())
+            .is_some_and(|c| matches!(c.status().state, bae_sync::ConnectionState::Failed { .. }))
+    };
     while !done(a, b) {
+        // A failed link tries again only after `Backoff::failed_retry` (a
+        // minute): say so now rather than at the deadline.
         assert!(
-            Instant::now() < deadline,
-            "the shared documents never got there"
+            Instant::now() < deadline && !failed(a) && !failed(b),
+            "the shared documents never got there:\n  {}\n  {}",
+            describe("first", a),
+            describe("second", b)
         );
         a.pump_sync();
         b.pump_sync();
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Where a shared document stands: its link's state and access, what went
+/// over it, and what of the project it has.
+fn describe(name: &str, doc: &Document) -> String {
+    let link = doc.sharing().and_then(|s| s.connection());
+    let state = match (doc.sharing(), link) {
+        (None, _) => "not shared".to_owned(),
+        (Some(_), None) => "working offline".to_owned(),
+        (Some(_), Some(c)) => format!("{:?}", c.status().state),
+    };
+    let traffic = link.map(|c| {
+        let stats = c.session().stats();
+        format!(
+            "{} B in, {} B out, {} attempts",
+            stats.bytes_received,
+            stats.bytes_sent,
+            c.connect_attempts()
+        )
+    });
+    let stage = doc.stage();
+    let layers: Vec<String> = stage
+        .layer_stack()
+        .iter()
+        .filter_map(|id| Some(format!("{id} {:?}", stage.sublayer(id)?.version())))
+        .collect();
+    format!(
+        "{name}: {state}, access {:?}, unsynced {:?}, {}, /Comp1 {}, named versions {}, layers {layers:?}",
+        access(doc),
+        link.map(|c| c.status().unsynced),
+        traffic.unwrap_or_default(),
+        has(doc, "/Comp1"),
+        doc.versions()
+            .lock()
+            .history
+            .named_checkpoints(&Line::Main)
+            .len(),
+    )
 }
 
 /// A hub with a token that may write and one that may only read.
