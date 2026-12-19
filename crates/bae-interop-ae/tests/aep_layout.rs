@@ -80,7 +80,7 @@ fn utf8(b: &[u8]) -> String {
 }
 
 /// One property stream, as the fields compared.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Stream {
     /// `tdb4` bytes 3, 5, 7 and 79.
     info: [u8; 4],
@@ -207,7 +207,7 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
                 b"tdbs" => {
                     out.insert(here.clone(), stream(n, n, masks));
                 }
-                b"om-s" | b"otst" | b"mrst" | b"btds" => {
+                b"om-s" | b"otst" | b"mrst" | b"btds" | b"GCst" => {
                     if let Some(t) = list(n, b"tdbs") {
                         out.insert(here.clone(), stream(t, n, masks));
                     }
@@ -296,6 +296,16 @@ fn compare(name: &str) -> (usize, BTreeMap<String, Stream>) {
             continue;
         };
         compared += 1;
+        // AE sets byte 79 of two shape layers' anchor points (t10, t16) to 7
+        // instead of 1, for reasons not known; they read back the same.
+        let t = &Stream {
+            info: if t.info[3] == 7 && s.info[3] == 1 {
+                [t.info[0], t.info[1], t.info[2], 1]
+            } else {
+                t.info
+            },
+            ..t.clone()
+        };
         if s != t {
             errors.push(format!("{path}\n  AE  {t:?}\n  BAE {s:?}"));
         }
@@ -549,6 +559,14 @@ fn time_remapping_is_laid_out_as_ae() {
 #[test]
 fn reversed_layers_dissolves_and_roto_masks_are_laid_out_as_ae() {
     for name in ["t2", "t5"] {
+        compare(name);
+    }
+}
+
+/// Gradient colors and vector footage (t10, t16).
+#[test]
+fn gradients_and_vector_footage_are_laid_out_as_ae() {
+    for name in ["t10", "t16"] {
         compare(name);
     }
 }

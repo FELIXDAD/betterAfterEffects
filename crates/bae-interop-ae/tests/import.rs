@@ -1454,6 +1454,15 @@ fn reversed_layers_dissolves_and_roto_masks_round_trip_through_a_new_aep() {
     }
 }
 
+/// Gradient fills and strokes and vector (PDF) footage come back from
+/// BAE's own `.aep` (t10, t16).
+#[test]
+fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
+    for name in ["t10", "t16"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
 /// Text (t6), markers (t14), a placeholder (t15) and sound files that are
 /// offline (footage_tracks) come back from BAE's own `.aep`.
 #[test]

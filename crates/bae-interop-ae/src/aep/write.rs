@@ -936,6 +936,8 @@ impl Importer {
             "psd" => own(*b"8BPS", 602, 0x0109, 24, 3),
             "exr" => own(*b"oEXR", 9750, 1, 128, 1),
             "tga" => own(*b"TPIC", 30, 0x2e, 24, 3),
+            // Vector footage (Illustrator files are PDF inside).
+            "pdf" | "ai" => own(*b"TEXT", 596, 8, 32, 0),
             "gif" => generic(*b"IMIO", *b" fig", NONE, *b"UNKN", 32, 0),
             "bmp" => generic(*b"IMIO", *b" PMB", *b"MIB8", *b"UNKN", 32, 0),
             // The codec inside is read from the file.
@@ -1004,6 +1006,15 @@ impl Importer {
                 opt[46] = 4;
             }
             b"TPIC" => opt[10] = 5,
+            b"TEXT" => {
+                // The page's size, twice.
+                put(&mut opt, 24, w.to_be_bytes());
+                put(&mut opt, 28, h.to_be_bytes());
+                opt[40..44].fill(255);
+                opt[60] = 1;
+                word(&mut opt, 582, h.into());
+                word(&mut opt, 586, w.into());
+            }
             _ => {}
         }
         opt

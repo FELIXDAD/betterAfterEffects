@@ -1,6 +1,8 @@
 //! AE property streams with data outside cdat (markers, paths and effect metadata).
 use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
 use super::*;
+use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
+use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
 /// Whether the property `key` of `t` has Constrain Proportions off.
@@ -51,7 +53,11 @@ impl Chunks {
     /// laid out as one-dimensional keys 8 bytes further on, as AE writes
     /// them. AE never finishes reading 16-byte path keys (#1087).
     fn path_keys(timing: Timing, keys: &[(Time, &Keyframe)], aspect: f64) -> Result<Self> {
-        let mut prop = Self::split_info(timing, true, Some(aspect));
+        Self::split_keys(Self::split_info(timing, true, Some(aspect)), timing, keys)
+    }
+    /// The 64-byte keys of a property whose values are kept apart (paths,
+    /// gradient colors), after its `prop` header.
+    fn split_keys(mut prop: Self, timing: Timing, keys: &[(Time, &Keyframe)]) -> Result<Self> {
         let n = keys.len();
         let mut data = vec![0; n * 64];
         for (i, ((time, k), r)) in keys.iter().zip(data.as_chunks_mut::<64>().0).enumerate() {
@@ -110,6 +116,63 @@ impl Chunks {
         prop.leaf(b"tdb4", &info);
         prop
     }
+    /// Gradient colors (`GCst`): their keys' timing in the `tdbs` (as a
+    /// path's), and each key's stops (or the static ones) as AE's XML in
+    /// `GCky`; `stops`: how many color and opacity stops the values hold
+    /// (`bae_model::gradient`).
+    fn gradient_colors(
+        &mut self,
+        a: &AttrSpec,
+        timing: Timing,
+        stops: (usize, usize),
+    ) -> Result<()> {
+        let parse = |v: &Value| match v {
+            Value::FloatList(list) => Ok(GradientColors::parse(list, stops.0, stops.1)),
+            _ => Err(format_error("expected gradient colors")),
+        };
+        let mut table = Self::default();
+        let keys = timing.in_layer_order(&a.keyframes);
+        let tdbs = if keys.is_empty() {
+            let value = a
+                .value
+                .as_ref()
+                .ok_or_else(|| format_error("missing gradient colors"))?;
+            table.text(&gradient_xml(&parse(value)?));
+            let mut prop = Self::gradient_info(timing, false);
+            prop.number(b"cdat", 0);
+            prop
+        } else {
+            for (_, k) in &keys {
+                table.text(&gradient_xml(&parse(&k.value)?));
+            }
+            Self::split_keys(Self::gradient_info(timing, true), timing, &keys)?
+        };
+        let mut stream = Self::default();
+        stream.list(b"tdbs", tdbs);
+        stream.list(b"GCky", table);
+        self.match_name(GRAD_COLORS);
+        self.list(b"GCst", stream);
+        Ok(())
+    }
+    fn gradient_info(timing: Timing, keyed: bool) -> Self {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 6 | u8::from(!keyed);
+        info[8..12].fill(255);
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for offset in [24, 32, 40, 48] {
+            double(&mut info, offset, 1.);
+        }
+        info[57] = 1;
+        info[59] = 8;
+        info[68] = u8::from(keyed);
+        info[79] = u8::from(!keyed);
+        prop.leaf(b"tdb4", &info);
+        prop
+    }
+
     pub(super) fn markers(&mut self, t: &PrimTree, timing: Timing) -> Result<()> {
         let markers = children(&t.children, "markers");
         if markers.is_empty() {
@@ -310,6 +373,9 @@ impl Chunks {
                 groups.insert(segment.match_name.clone());
             } else if mn == "ADBE Vector Shape" {
                 self.path(mn, a, timing, [1., 1.], false)?;
+            } else if mn == GRAD_COLORS {
+                let count = |k| number(t, k, 0.) as usize;
+                self.gradient_colors(a, timing, (count(GRAD_STOPS), count(GRAD_OPACITY_STOPS)))?;
             } else {
                 let start = self.0.len();
                 self.property(mn, a, timing, [1.; 3])?;
@@ -491,4 +557,52 @@ fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
     };
     shape.leaf(b"omtn", &tensions);
     Ok(shape)
+}
+
+/// One gradient as AE's XML: each stop with its midpoint (the gap after
+/// it; 50 % on the last), color stops `[position, midpoint, r, g, b, 1]`,
+/// opacity stops `[position, midpoint, alpha]`.
+fn gradient_xml(g: &GradientColors) -> String {
+    fn floats(values: &[f64]) -> String {
+        let mut out = String::from("<array>\n<array.type><float/></array.type>\n");
+        for v in values {
+            out.push_str(&format!("<float>{}</float>\n", *v as f32));
+        }
+        out.push_str("</array>\n");
+        out
+    }
+    fn list(name: &str, key: &str, stops: &[Vec<f64>]) -> String {
+        let mut out = format!(
+            "<prop.pair>\n<key>{name}</key>\n<prop.list>\n<prop.pair>\n<key>Stops List</key>\n<prop.list>\n"
+        );
+        for (i, stop) in stops.iter().enumerate() {
+            out.push_str(&format!(
+                "<prop.pair>\n<key>Stop-{i}</key>\n<prop.list>\n<prop.pair>\n<key>{key}</key>\n{}</prop.pair>\n</prop.list>\n</prop.pair>\n",
+                floats(stop)
+            ));
+        }
+        out.push_str(&format!(
+            "</prop.list>\n</prop.pair>\n<prop.pair>\n<key>Stops Size</key>\n<int type='unsigned' size='32'>{}</int>\n</prop.pair>\n</prop.list>\n</prop.pair>\n",
+            stops.len()
+        ));
+        out
+    }
+    let mid = |mids: &[f64], i: usize| mids.get(i).copied().unwrap_or(0.5);
+    let alphas: Vec<Vec<f64>> = g
+        .alphas
+        .iter()
+        .enumerate()
+        .map(|(i, (p, a))| vec![*p, mid(&g.alpha_mids, i), *a])
+        .collect();
+    let colors: Vec<Vec<f64>> = g
+        .colors
+        .iter()
+        .enumerate()
+        .map(|(i, (p, c))| vec![*p, mid(&g.color_mids, i), c[0], c[1], c[2], 1.])
+        .collect();
+    format!(
+        "<?xml version='1.0'?>\n<prop.map version='4'>\n<prop.list>\n<prop.pair>\n<key>Gradient Color Data</key>\n<prop.list>\n{}{}</prop.list>\n</prop.pair>\n<prop.pair>\n<key>Gradient Colors</key>\n<string>1.0</string>\n</prop.pair>\n</prop.list>\n</prop.map>\n",
+        list("Alpha Stops", "Stops Alpha", &alphas),
+        list("Color Stops", "Stops Color", &colors)
+    )
 }
