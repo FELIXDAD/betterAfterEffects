@@ -448,6 +448,7 @@ mod tests {
                 crate::collab::LEFT_FOLDER,
                 crate::collab::LEFT_FOLDER_UNSENT,
                 crate::document::READ_ONLY_SHARED,
+                crate::collab::READ_ONLY,
             ]
             .map(String::from),
         );

@@ -316,6 +316,47 @@ fn preview_follows_a_solid_color_change() {
     assert_eq!(color(&h, &mut cache), Some([0.0, 0.0, 1.0, 1.0]));
 }
 
+/// The panels whose values and switches change the project are the ones
+/// drawn locked while it may only be read (`bae_ui::read_only`); views,
+/// previews and renders are not.
+#[test]
+fn panels_that_change_the_project_are_marked() {
+    let mut b = AppBuilder::new();
+    b.add_module(bae_ui::UiModule)
+        .add_module(crate::MotionUiModule);
+    let mut app = b.build();
+    let kinds = app.registry::<PanelKind>().snapshot();
+    let edits = |id: &str| {
+        kinds
+            .entry(id)
+            .unwrap_or_else(|| panic!("{id}"))
+            .item()
+            .edits_project
+    };
+    for id in [
+        "timeline",
+        "properties",
+        "effect_controls",
+        "essential_graphics",
+        "character",
+        "paragraph",
+    ] {
+        assert!(edits(id), "{id} changes the project");
+    }
+    for id in [
+        "composition",
+        "project",
+        "preview",
+        "render_queue",
+        "info",
+        "audio",
+        "paint",
+        "brushes",
+    ] {
+        assert!(!edits(id), "{id} is not locked");
+    }
+}
+
 #[test]
 fn module_registers_panels_shortcuts_and_commands() {
     let mut b = AppBuilder::new();

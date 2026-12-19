@@ -1119,7 +1119,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     crate::register_panel(
         app,
         "properties",
-        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default())),
+        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default()))
+            .edits_project(),
     );
     crate::register_panel(
         app,
@@ -1132,7 +1133,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
                 .unwrap_or(false);
             Box::new(panel)
         })
-        .multi_instance(),
+        .multi_instance()
+        .edits_project(),
     );
     crate::register_panel(
         app,

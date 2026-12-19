@@ -418,6 +418,9 @@ pub fn collaborator(
 #[derive(Clone, Debug)]
 pub struct SyncView {
     pub place: crate::document::SharedPlace,
+    /// This user may only read the project ([`crate::document::Document::read_only`]):
+    /// the toolbar says so whatever the link's state.
+    pub read_only: bool,
     /// `None`: working offline.
     pub status: Option<ConnectionStatus>,
     /// The link's last skipped problem (the engine's text).
@@ -507,6 +510,22 @@ pub fn failure_text(failure: Failure, hub: bool) -> &'static str {
     }
 }
 
+/// Marks the toolbar's text "Read-only" while the user may only read the
+/// project, unless it says so already ("Shared (read-only)").
+pub fn read_only_text(view: &SyncView, text: String) -> String {
+    let said = view.status.as_ref().is_some_and(|s| {
+        matches!(s.state, ConnectionState::Online { .. }) && s.access == Access::Read
+    });
+    if view.read_only && !said {
+        format!("{} · {text}", tr(READ_ONLY))
+    } else {
+        text
+    }
+}
+
+/// The toolbar's mark of a project the user may only read.
+pub const READ_ONLY: &str = "Read-only";
+
 /// The engine's own text of what went wrong, for Details.
 fn details(view: &SyncView) -> Option<String> {
     match &view.status.as_ref()?.state {
@@ -541,6 +560,7 @@ impl ToolbarBadge for Badge {
             ),
             None => (tr("Working Offline").to_owned(), AMBER),
         };
+        let text = read_only_text(&view, text);
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -574,6 +594,9 @@ impl ToolbarBadge for Badge {
             }
             ui.add_space(4.0);
             ui.label(&text);
+            if view.read_only {
+                ui.label(tr(crate::document::READ_ONLY_SHARED));
+            }
             if view.too_large {
                 ui.label(tr("Some edits are only on this computer. Save a local copy before closing."));
             }
@@ -748,6 +771,7 @@ pub const ZH: &[(&str, &str)] = &[
         "部分更改没有同步到共享项目，已作为未保存的更改保留在本机：请保存项目，或用“另存为”保存到别处。",
     ),
     (CLOSE_FAILED, "部分更改可能没有同步到共享项目“{place}”。"),
+    (READ_ONLY, "只读"),
     (
         crate::document::READ_ONLY_SHARED,
         "此共享项目只能查看：你对它只有只读权限。",

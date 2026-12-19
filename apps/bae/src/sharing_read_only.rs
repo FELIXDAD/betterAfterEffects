@@ -244,3 +244,47 @@ fn a_read_only_member_runs_scripts_that_only_read() {
     stop(&mut alice);
     stop(&mut bob);
 }
+
+/// The toolbar says "Read-only" whatever the link's state (offline too),
+/// and Edit ▸ Undo / Redo are greyed: steps made before the project became
+/// read-only cannot be undone either.
+#[test]
+fn a_read_only_project_says_so_and_greys_undo() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, _) = alice_and_bob(&hub);
+    let mut bob = Document::new(None);
+    assert!(matches!(create(&mut bob, "/Mine"), Outcome::Changed));
+    assert!(bob.undo_state().0.is_some());
+    join(&mut bob, &hub, "bob", READ);
+    let mut idle = Document::new(None);
+    pump_until(&mut bob, &mut idle, |b, _| {
+        online(b) && access(b) == Some(Access::Read)
+    });
+    assert!(bob.read_only());
+    assert_eq!(bob.undo_state(), (None, None));
+
+    let view = |doc: &Document| crate::collab::SyncView {
+        place: doc.sharing().unwrap().place.clone(),
+        read_only: doc.read_only(),
+        status: doc.sharing().unwrap().connection().map(|c| c.status()),
+        last_error: None,
+        not_written: 0,
+        pending_download: false,
+        too_large: false,
+    };
+    let online_view = view(&bob);
+    let (line, _) = crate::collab::status_line(online_view.status.as_ref().unwrap(), true);
+    assert_eq!(
+        crate::collab::read_only_text(&online_view, line.clone()),
+        line,
+        "\"Shared (read-only)\" says it already"
+    );
+    bob.work_offline();
+    let offline = crate::collab::read_only_text(&view(&bob), "Working Offline".into());
+    assert_eq!(offline, "Read-only · Working Offline");
+    let writer = crate::collab::read_only_text(&view(&alice), "Shared".into());
+    assert_eq!(writer, "Shared");
+    stop(&mut alice);
+    stop(&mut bob);
+}

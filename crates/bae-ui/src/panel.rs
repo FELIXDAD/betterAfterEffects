@@ -168,6 +168,8 @@ pub struct PanelKind {
     /// A "Not implemented yet." stand-in ([`PanelKind::placeholder`]): the menus
     /// show its Window item greyed.
     pub is_placeholder: bool,
+    /// Its values and switches change the project ([`PanelKind::edits_project`]).
+    pub edits_project: bool,
     factory: Box<PanelFactory>,
 }
 
@@ -181,8 +183,17 @@ impl PanelKind {
             multi_instance: false,
             in_window_menu: true,
             is_placeholder: false,
+            edits_project: false,
             factory: Box::new(factory),
         }
+    }
+
+    /// The panel's values and switches change the project (Timeline, Effect
+    /// Controls, Properties): while it may only be read, they are drawn
+    /// disabled ([`crate::read_only`]).
+    pub fn edits_project(mut self) -> Self {
+        self.edits_project = true;
+        self
     }
 
     pub fn multi_instance(mut self) -> Self {

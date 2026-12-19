@@ -36,11 +36,12 @@ pub(crate) fn panels() -> Vec<(&'static str, PanelKind)> {
             "character",
             PanelKind::new("Character", |_| {
                 Box::new(character::CharacterPanel::default())
-            }),
+            })
+            .edits_project(),
         ),
         (
             "paragraph",
-            PanelKind::new("Paragraph", |_| Box::new(paragraph::ParagraphPanel)),
+            PanelKind::new("Paragraph", |_| Box::new(paragraph::ParagraphPanel)).edits_project(),
         ),
     ]
 }
