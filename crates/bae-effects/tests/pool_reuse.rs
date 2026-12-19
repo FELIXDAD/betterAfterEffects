@@ -1,0 +1,251 @@
+//! The renderer's texture pool and the textures it reuses (#1080).
+//!
+//! An interactive preview ([`Renderer::set_continuous_preview`]) reuses free
+//! textures larger than an image needs, holding older pixels around it.
+//! Nothing reads those texels: the result is the same whatever they hold.
+//! Bilinear sampling scales sample positions by the texture's size, so a few
+//! pixels round differently than on a texture of just the bucketed size, by
+//! less than one 8-bit step. Final output ([`Renderer::set_continuous`])
+//! reuses only textures of the bucketed size: a frame renders the same bytes
+//! whatever the pool holds. Covered: effects that read up to the edges of
+//! their input (Repeat Edge Pixels, mirrored tiles) and Glow.
+
+mod common;
+
+use bae_gpu::wgpu;
+use bae_model::{PrimPath, Value};
+use bae_render::{
+    LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer, RendererConfig,
+};
+use glam::{DAffine2, DVec2};
+
+fn path(s: &str) -> PrimPath {
+    PrimPath::new(s).unwrap()
+}
+
+/// A `w` × `h` precomp of coloured bars (some translucent): different
+/// pixels up to its edges. `shade` scales the colours.
+fn bars(w: u32, h: u32, shade: f32) -> RenderComp {
+    let mut comp = RenderComp::new(path("/comps/bars"), w, h);
+    let colors = [
+        [1.0, 0.2, 0.1, 1.0],
+        [0.1, 0.8, 0.3, 1.0],
+        [0.2, 0.3, 1.0, 0.6],
+        [1.0, 1.0, 0.2, 1.0],
+    ];
+    for (i, c) in colors.iter().enumerate() {
+        let mut layer = RenderLayer::new(
+            path(&format!("/comps/bars/layers/b{i}")),
+            LayerContent::Solid {
+                color: [c[0] * shade, c[1] * shade, c[2] * shade, c[3]],
+                width: w / 4 + 1,
+                height: h,
+            },
+        );
+        layer.transform = DAffine2::from_translation(DVec2::new(f64::from(i as u32 * w / 4), 0.0));
+        comp.layers.push(layer);
+    }
+    comp
+}
+
+fn effect(name: &str, match_name: &str, params: Vec<(u32, Value)>) -> RenderEffect {
+    RenderEffect {
+        path: path(&format!("/comps/main/layers/a/effects/{name}")),
+        enabled: true,
+        effect: match_name.into(),
+        params,
+    }
+}
+
+/// A 640 × 360 comp with the bars (`w` × `h`) as a turned layer carrying
+/// `effects`.
+fn scene(w: u32, h: u32, shade: f32, effects: &[RenderEffect]) -> RenderComp {
+    let mut comp = RenderComp::new(path("/comps/main"), 640, 360);
+    let mut layer = RenderLayer::new(
+        path("/comps/main/layers/a"),
+        LayerContent::Comp(std::sync::Arc::new(bars(w, h, shade))),
+    );
+    layer.transform = DAffine2::from_translation(DVec2::new(320.0, 180.0))
+        * DAffine2::from_angle(0.3)
+        * DAffine2::from_translation(DVec2::new(-f64::from(w) / 2.0, -f64::from(h) / 2.0));
+    layer.effects = effects.to_vec();
+    comp.layers.push(layer);
+    comp
+}
+
+/// The picture of [`SIZE`]; [`LARGER`] leaves larger textures in the pool.
+const SIZE: [u32; 2] = [301, 173];
+const LARGER: [u32; 2] = [389, 223];
+
+fn picture(effects: &[RenderEffect]) -> RenderComp {
+    scene(SIZE[0], SIZE[1], 1.0, effects)
+}
+
+/// A larger picture (its working images, and so its textures, are larger),
+/// in other colours.
+fn larger(shade: f32, effects: &[RenderEffect]) -> RenderComp {
+    scene(LARGER[0], LARGER[1], shade, effects)
+}
+
+/// A renderer that draws every frame: no frame cache, and none of the
+/// layered cache every renderer on the GPU shares (a test running at the same
+/// time could have drawn the same picture).
+fn renderer() -> Option<Renderer> {
+    let config = RendererConfig {
+        frame_cache_bytes: 0,
+        layer_cache: false,
+        ..RendererConfig::default()
+    };
+    let mut renderer = Renderer::with_config(common::context()?, config);
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    Some(renderer)
+}
+
+/// The frame's own texels (not the rest of its texture) as half floats.
+fn frame(renderer: &mut Renderer, comp: &RenderComp) -> Vec<u16> {
+    let gpu = common::context().unwrap();
+    let frame = renderer.render_frame(comp, &RenderRequest::full()).unwrap();
+    assert_eq!(
+        frame.image.texture.format(),
+        wgpu::TextureFormat::Rgba16Float
+    );
+    let [w, h] = frame.image.texel_size();
+    let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+    let mut out = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let px = raw.pixel(x, y);
+            for i in (0..px.len()).step_by(2) {
+                out.push(u16::from_le_bytes([px[i], px[i + 1]]));
+            }
+        }
+    }
+    out
+}
+
+/// Where `a` and `b` first differ, if they do.
+fn first_difference(a: &[u16], b: &[u16]) -> Option<usize> {
+    assert_eq!(a.len(), b.len());
+    a.iter().zip(b).position(|(x, y)| x != y)
+}
+
+/// The largest difference of two frames' channels.
+fn max_difference(a: &[u16], b: &[u16]) -> f32 {
+    let f = |v: u16| half::f16::from_bits(v).to_f32();
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (f(*x) - f(*y)).abs())
+        .fold(0.0, f32::max)
+}
+
+/// The two guarantees for `effects`.
+fn check(what: &str, effects: &[RenderEffect]) {
+    let Some(mut fresh) = renderer() else {
+        return;
+    };
+    let exact = frame(&mut fresh, &picture(effects));
+    let needed = fresh.pool_stats().created;
+
+    // Preview: the larger textures a larger picture left are reused (few new
+    // textures), whatever they hold, within one 8-bit step of the textures
+    // of just the bucketed size.
+    let preview = |shade: f32| {
+        let mut r = renderer().unwrap();
+        r.set_continuous_preview(true);
+        frame(&mut r, &larger(shade, effects));
+        let before = r.pool_stats().created;
+        let pixels = frame(&mut r, &picture(effects));
+        let created = r.pool_stats().created - before;
+        assert!(
+            created * 2 < needed,
+            "{what}: the preview made {created} new textures of {needed}"
+        );
+        pixels
+    };
+    let a = preview(0.5);
+    let b = preview(4.0);
+    assert_eq!(
+        first_difference(&a, &b),
+        None,
+        "{what}: the preview depends on what the reused textures held"
+    );
+    let off = max_difference(&a, &exact);
+    assert!(
+        off <= 1.0 / 255.0,
+        "{what}: the preview is {off} away from textures of the bucketed size"
+    );
+
+    // Final output: the same bytes again after a larger frame left larger
+    // free textures in the pool.
+    let mut output = renderer().unwrap();
+    output.set_continuous(true);
+    let first = frame(&mut output, &picture(effects));
+    frame(&mut output, &larger(0.5, effects));
+    let again = frame(&mut output, &picture(effects));
+    assert_eq!(first_difference(&first, &exact), None, "{what}");
+    assert_eq!(
+        first_difference(&again, &first),
+        None,
+        "{what}: final output changed with what the pool held"
+    );
+}
+
+#[test]
+fn gaussian_blur_repeating_edge_pixels() {
+    check(
+        "Gaussian Blur",
+        &[effect(
+            "blur",
+            "ADBE Gaussian Blur 2",
+            vec![(1, Value::Float(30.0)), (3, Value::Bool(true))],
+        )],
+    );
+}
+
+#[test]
+fn fast_box_blur_repeating_edge_pixels() {
+    check(
+        "Fast Box Blur",
+        &[effect(
+            "box",
+            "ADBE Box Blur2",
+            vec![(1, Value::Float(12.0)), (4, Value::Bool(true))],
+        )],
+    );
+}
+
+#[test]
+fn motion_tile_mirroring_edges() {
+    check(
+        "Motion Tile",
+        &[effect(
+            "tile",
+            "ADBE Tile",
+            vec![
+                (2, Value::Float(40.0)),
+                (3, Value::Float(60.0)),
+                (4, Value::Float(150.0)),
+                (5, Value::Float(150.0)),
+                (6, Value::Bool(true)),
+            ],
+        )],
+    );
+}
+
+#[test]
+fn glow_after_a_blur() {
+    check(
+        "Gaussian Blur + Glow",
+        &[
+            effect(
+                "blur",
+                "ADBE Gaussian Blur 2",
+                vec![(1, Value::Float(25.0))],
+            ),
+            effect("glow", "ADBE Glo2", vec![]),
+        ],
+    );
+}

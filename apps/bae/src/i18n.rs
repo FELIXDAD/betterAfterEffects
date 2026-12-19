@@ -470,6 +470,12 @@ mod tests {
                 crate::collab::LEFT_FOLDER_UNSENT,
                 crate::document::READ_ONLY_SHARED,
                 crate::collab::READ_ONLY,
+                crate::collab::TOO_LARGE,
+                crate::collab::HISTORY_TOO_LARGE,
+                crate::collab::PENDING_DOWNLOAD,
+                crate::collab::PRESENCE_TOO_LARGE,
+                crate::collab::PRESENCE_TOO_LARGE_DETAIL,
+                crate::collab::LIMIT_TOO_SMALL,
             ]
             .map(String::from),
         );

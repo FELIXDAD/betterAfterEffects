@@ -337,6 +337,10 @@ impl Effect for Forward {
         self.0.path_dependencies(params)
     }
 
+    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
+        self.0.premultiplies_input(params, input)
+    }
+
     fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<bae_model::Time> {
         self.0.parameter_sample_times(params)
     }

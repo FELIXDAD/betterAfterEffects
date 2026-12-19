@@ -427,9 +427,93 @@ pub struct SyncView {
     pub last_error: Option<String>,
     /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
     pub not_written: usize,
+    /// The hub has had more of some document than the link got for a few
+    /// seconds (it may skip one it cannot send in one message).
     pub pending_download: bool,
+    /// Edits to some sublayers do not fit in one message or folder record:
+    /// they stay on this computer.
     pub too_large: bool,
+    /// The version history does not fit either (spec 7.9 names it apart).
+    pub history_too_large: bool,
+    /// Our presence does not fit in one message: the others see our last
+    /// one, then not us (`Connection::presence_too_large`, spec 7.9).
+    pub presence_too_large: bool,
 }
+
+/// What the toolbar shows of `doc`'s shared project (`None`: not shared).
+pub fn sync_view(doc: &crate::document::Document) -> Option<SyncView> {
+    let s = doc.sharing()?;
+    let notes = s.connection().map(|c| c.link_notes().clone());
+    // Logs the folder does not write because a record would be too large,
+    // sublayers and the version history apart.
+    let unwritable = |history: bool| {
+        notes.as_ref().is_some_and(|n| {
+            n.not_written.iter().any(|(doc, why)| {
+                matches!(why, bae_sync::NotWritten::TooLarge { .. })
+                    && (*doc == bae_sync::DocKey::History) == history
+            })
+        })
+    };
+    Some(SyncView {
+        place: s.place.clone(),
+        read_only: doc.read_only(),
+        pending_download: s.pending_download,
+        too_large: s.upload_too_large || unwritable(false),
+        history_too_large: s.history_too_large || unwritable(true),
+        presence_too_large: s
+            .connection()
+            .is_some_and(bae_sync::Connection::presence_too_large),
+        status: s.connection().map(bae_sync::Connection::status),
+        last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
+        // Only logs of a newer format: the popup's text asks for a newer
+        // BAE (a log being rewritten or too large is listed for other
+        // reasons).
+        not_written: notes.map_or(0, |n| {
+            n.not_written
+                .iter()
+                .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                .count()
+        }),
+    })
+}
+
+/// What the toolbar adds to the link's state while online, most pressing
+/// first: the state itself stays shown before them (#1056).
+pub fn sync_notes(view: &SyncView) -> Vec<&'static str> {
+    let online = view
+        .status
+        .as_ref()
+        .is_some_and(|s| matches!(s.state, ConnectionState::Online { .. }));
+    let mut notes = Vec::new();
+    if view.too_large {
+        notes.push(tr(TOO_LARGE));
+    }
+    if view.history_too_large {
+        notes.push(tr(HISTORY_TOO_LARGE));
+    }
+    if online && view.pending_download {
+        notes.push(tr(PENDING_DOWNLOAD));
+    }
+    if online && view.presence_too_large {
+        notes.push(tr(PRESENCE_TOO_LARGE));
+    }
+    notes
+}
+
+/// [`Failure::LimitTooSmall`]: the hub's message limit for this connection
+/// cannot take what the link has to say (#1056).
+pub const LIMIT_TOO_SMALL: &str = "The hub's message limit for this connection is too small for this project. Ask its administrator to raise it.";
+
+/// Some sublayers' edits do not fit (toolbar).
+pub const TOO_LARGE: &str = "Some edits are too large to sync";
+/// The version history does not fit (toolbar).
+pub const HISTORY_TOO_LARGE: &str = "The version history is too large to sync";
+/// The hub has more than the link got (toolbar).
+pub const PENDING_DOWNLOAD: &str = "Waiting for changes from the hub…";
+/// Our presence does not fit (toolbar).
+pub const PRESENCE_TOO_LARGE: &str = "Others cannot see your selection";
+/// [`PRESENCE_TOO_LARGE`] in the popup.
+pub const PRESENCE_TOO_LARGE_DETAIL: &str = "Your selection is too large to send: the others cannot see what you have selected. Select fewer items.";
 
 /// The shared project, if any (an app resource the shell updates).
 #[derive(Clone, Default)]
@@ -574,6 +658,7 @@ pub fn failure_text(failure: Failure, hub: bool) -> &'static str {
         Failure::Refused(_) => tr("The hub refused the connection."),
         Failure::BadTarget if hub => tr("The hub address cannot be used."),
         Failure::BadTarget => tr("The shared folder cannot be used."),
+        Failure::LimitTooSmall => tr(LIMIT_TOO_SMALL),
     }
 }
 
@@ -609,25 +694,22 @@ pub struct Badge;
 impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, dot) = match &view.status {
-            Some(status)
-                if matches!(status.state, ConnectionState::Online { .. }) && view.too_large =>
-            {
-                (tr("Some edits are too large to sync").to_owned(), AMBER)
-            }
-            Some(status)
-                if matches!(status.state, ConnectionState::Online { .. })
-                    && view.pending_download =>
-            {
-                (tr("Waiting for changes from the hub…").to_owned(), AMBER)
-            }
+        let (text, mut dot) = match &view.status {
             Some(status) => status_line(
                 status,
                 matches!(view.place, crate::document::SharedPlace::Hub { .. }),
             ),
             None => (tr("Working Offline").to_owned(), AMBER),
         };
-        let text = read_only_text(&view, text);
+        let mut text = read_only_text(&view, text);
+        // The state stays shown; what needs attention follows it.
+        let notes = sync_notes(&view);
+        if let Some(first) = notes.first() {
+            text = format!("{text} · {first}");
+            if dot == GREEN {
+                dot = AMBER;
+            }
+        }
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -664,7 +746,13 @@ impl ToolbarBadge for Badge {
             if view.read_only {
                 ui.label(tr(crate::document::READ_ONLY_SHARED));
             }
-            if view.too_large {
+            for note in notes.iter().skip(1) {
+                ui.label(*note);
+            }
+            if view.presence_too_large {
+                ui.label(tr(PRESENCE_TOO_LARGE_DETAIL));
+            }
+            if view.too_large || view.history_too_large {
                 ui.label(tr("Some edits are only on this computer. Save a local copy before closing."));
             }
             if view.not_written > 0 {
@@ -851,6 +939,16 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     (CLOSE_FAILED, "部分更改可能没有同步到共享项目“{place}”。"),
     (READ_ONLY, "只读"),
+    (HISTORY_TOO_LARGE, "版本历史过大，无法同步"),
+    (
+        LIMIT_TOO_SMALL,
+        "Hub 对这个连接的消息上限太小，容纳不了这个项目。请让管理员调高上限。",
+    ),
+    (PRESENCE_TOO_LARGE, "其他人看不到你的选择"),
+    (
+        PRESENCE_TOO_LARGE_DETAIL,
+        "你选择的内容太多，无法发送：其他人看不到你选择了什么。请少选一些。",
+    ),
     (
         crate::document::READ_ONLY_SHARED,
         "此共享项目只能查看：你对它只有只读权限。",

@@ -318,15 +318,7 @@ fn a_read_only_project_says_so_and_greys_undo() {
     assert!(bob.read_only());
     assert_eq!(bob.undo_state(), (None, None));
 
-    let view = |doc: &Document| crate::collab::SyncView {
-        place: doc.sharing().unwrap().place.clone(),
-        read_only: doc.read_only(),
-        status: doc.sharing().unwrap().connection().map(|c| c.status()),
-        last_error: None,
-        not_written: 0,
-        pending_download: false,
-        too_large: false,
-    };
+    let view = |doc: &Document| crate::collab::sync_view(doc).unwrap();
     let online_view = view(&bob);
     let (line, _) = crate::collab::status_line(online_view.status.as_ref().unwrap(), true);
     assert_eq!(

@@ -1656,10 +1656,11 @@ fn value_control(
         ParamKind::Slider {
             valid_min,
             valid_max,
+            slider_min,
+            slider_max,
             precision,
             integer,
             display,
-            ..
         } => {
             let (scale, shown, offset) = display_scale(cx.stage, def, param).unwrap_or((
                 1.0,
@@ -1685,6 +1686,7 @@ fn value_control(
                 model,
                 shown,
                 (*valid_min - offset) * scale..=(*valid_max - offset) * scale,
+                drag_step(((*slider_max - *slider_min) * scale).abs()),
                 suffix,
                 label,
                 expression,
@@ -2061,7 +2063,22 @@ enum Num {
     Commit(f64),
 }
 
-/// A hot number clamped to the valid range; one command per drag.
+/// How much a parameter changes per pixel dragged, as AE: a hundredth of the
+/// order of magnitude of its slider range, not of its valid range (AE 26.2
+/// measured: slider 0–2 → 0.01, 3–20 and 0–50 → 0.1, 0–960 → 1). Shift and
+/// Command multiply it by 10 and 0.1 ([`HotNumber`]). Dragging is not held
+/// to the slider range; the valid range clamps it.
+fn drag_step(slider_span: f64) -> f64 {
+    if !(slider_span.is_finite() && slider_span > 0.0) {
+        return 0.01;
+    }
+    // The small bias keeps exact powers of ten (log10(1000) = 2.999…) on
+    // their own decade.
+    10f64.powi((slider_span.log10() + 1e-9).floor() as i32 - 2)
+}
+
+/// A hot number clamped to the valid range, changing by `step` per pixel
+/// dragged ([`drag_step`]); one command per drag.
 #[allow(clippy::too_many_arguments)]
 fn hot_number(
     ui: &mut Ui,
@@ -2069,13 +2086,14 @@ fn hot_number(
     model: f64,
     decimals: usize,
     range: std::ops::RangeInclusive<f64>,
+    step: f64,
     suffix: &str,
     name: &str,
     expression: bool,
 ) -> Num {
     let key = id.with("scrub");
     let mut v = ui.data(|d| d.get_temp::<f64>(key)).unwrap_or(model);
-    let speed = ((range.end() - range.start()) / 1000.0).clamp(0.01, 1.0);
+    let speed = step;
     let resp = ui
         .push_id(id, |ui| {
             ui.add(
@@ -2338,6 +2356,92 @@ mod tests {
             frame(vec![Event::PointerMoved(egui::pos2(400.0, y))]);
             frame(vec![button(400.0, false)]);
             assert_eq!(edits.get() > 0, enabled, "enabled {enabled}");
+        }
+    }
+
+    /// The steps AE 26.2 takes per pixel dragged (slider ranges of Warp
+    /// Amount, S_WarpChroma's Steps, Gaussian Blur's Blurriness, Glow Width).
+    #[test]
+    fn drag_steps_follow_the_slider_range_as_in_ae() {
+        for (span, step) in [
+            (2.0, 0.01),
+            (17.0, 0.1),
+            (50.0, 0.1),
+            (960.0, 1.0),
+            (100.0, 1.0),
+            (1000.0, 10.0),
+            (0.0, 0.01),
+        ] {
+            assert!(
+                (drag_step(span) - step).abs() < 1e-12,
+                "{span}: {}",
+                drag_step(span)
+            );
+        }
+    }
+
+    /// Dragging a parameter whose valid range is far wider than its slider
+    /// (Warp Amount: valid 0–32767, slider 0–2) moves by the slider's step:
+    /// 20 px from 0.5 is 0.7, as in AE (it was 20.5); Shift is 10 times,
+    /// Command a tenth. The values are exact, without float noise.
+    #[test]
+    fn dragging_moves_by_the_slider_step() {
+        for (modifiers, want) in [
+            (Modifiers::NONE, 0.7),
+            (Modifiers::SHIFT, 2.5),
+            (Modifiers::COMMAND, 0.52),
+        ] {
+            let ctx = egui::Context::default();
+            let id = egui::Id::new("drag step test");
+            let rect = std::cell::Cell::new(Rect::NOTHING);
+            let frame = |events: Vec<Event>| {
+                let raw = RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400., 100.))),
+                    ..Default::default()
+                };
+                let mut num = Num::None;
+                let mut output = ctx.run_ui(raw, |ui| {
+                    num = hot_number(
+                        ui,
+                        id,
+                        0.5,
+                        3,
+                        0.0..=32767.0,
+                        drag_step(2.0),
+                        "",
+                        "Warp Amount",
+                        false,
+                    );
+                    rect.set(ui.min_rect());
+                });
+                output.textures_delta.clear();
+                num
+            };
+            frame(vec![]);
+            let at = rect.get().left_center() + vec2(4.0, 0.0);
+            let button = |x: f32, pressed| Event::PointerButton {
+                pos: egui::pos2(x, at.y),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            };
+            frame(vec![
+                Event::ModifiersChanged(modifiers),
+                Event::PointerMoved(at),
+                button(at.x, true),
+            ]);
+            for dx in 1..=20 {
+                frame(vec![Event::PointerMoved(egui::pos2(
+                    at.x + dx as f32,
+                    at.y,
+                ))]);
+            }
+            let end = frame(vec![button(at.x + 20.0, false)]);
+            let Num::Commit(v) = end else {
+                panic!("no commit with {modifiers:?}");
+            };
+            assert_eq!(v, want, "{modifiers:?}");
         }
     }
 

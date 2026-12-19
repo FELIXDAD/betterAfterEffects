@@ -51,6 +51,24 @@ use bae_ui_collab::SharedVersions;
 use crate::i18n::tr;
 use bae_model::UNDO_GROUP;
 
+/// How long after a reconnect the merge summary and the conflict notices
+/// wait for the link to catch up (#1056): a hub that cannot send a sublayer
+/// in one message keeps it from ever catching up, and the notices would stay
+/// off for good. Then they resume, without a summary for that reconnect.
+const CATCH_UP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// How long the hub must have had more than the link got before the
+/// toolbar says it waits for the hub's changes.
+const PENDING_SHOWN_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The conflict tracker's settings for a shared project.
+fn conflict_config(catch_up: std::time::Duration) -> ConflictConfig {
+    ConflictConfig {
+        catch_up_timeout: Some(catch_up),
+        ..ConflictConfig::default()
+    }
+}
+
 /// Why nothing changes a shared project this user may only read.
 pub const READ_ONLY_SHARED: &str =
     "You can only view this shared project: your access to it is read-only.";
@@ -111,6 +129,8 @@ pub struct Document {
     /// saved: its last edits may not have arrived, so they count as unsaved
     /// changes (spec 7.7).
     lost_on_close: bool,
+    /// [`CATCH_UP_TIMEOUT`] (tests shorten it).
+    catch_up: std::time::Duration,
     /// What to tell the user about sharing ([`Document::take_sharing_notices`]).
     notices: Vec<SharingNotice>,
     /// What the last command's step says to its author
@@ -164,11 +184,22 @@ pub struct Sharing {
     wake: Arc<dyn Fn() + Send + Sync>,
     /// Others' edits meeting ours, online and after a reconnect (spec 6.4).
     conflicts: ConflictTracker,
-    /// An online hub can skip a document while the others continue to sync.
+    /// An online hub has had more of some document than the link gets for
+    /// [`PENDING_SHOWN_AFTER`] (a hub can skip a document it cannot send
+    /// while the others go on; a moment's gap between its `Hello` and the
+    /// changes it names is not shown, #1056).
     pub pending_download: bool,
+    /// Since when the hub has had more than the link got.
+    behind_since: Option<Instant>,
+    /// Sublayers whose edits do not fit in one message on an online hub
+    /// link (they stay on this computer).
     pub upload_too_large: bool,
+    /// The version history (`@history`) does not fit either.
+    pub history_too_large: bool,
     /// The link was online at the last pump.
     online: bool,
+    /// Since when the link has been online (`None` while it is not).
+    online_since: Option<Instant>,
     /// The link was closed to learn what a project about to go away would
     /// lose ([`Document::pause_link`]); it comes back if the project stays.
     paused: bool,
@@ -297,6 +328,7 @@ impl Document {
             local_events: Arc::default(),
             closing: links::ClosingLinks::default(),
             lost_on_close: false,
+            catch_up: CATCH_UP_TIMEOUT,
             notices: Vec::new(),
             edit_notes: Vec::new(),
         };
@@ -813,7 +845,7 @@ impl Document {
         }
         if let Some(sharing) = &mut self.sharing {
             sharing.conflicts =
-                ConflictTracker::new(&self.project.stage, ConflictConfig::default());
+                ConflictTracker::new(&self.project.stage, conflict_config(self.catch_up));
         }
         Ok(())
     }
@@ -1510,19 +1542,19 @@ impl Document {
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> anyhow::Result<()> {
-        let folder = self
-            .location()
-            .filter(|p| p.is_dir())
-            .map(Path::to_owned)
-            .context(tr(
-                "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
-            ))?;
+        let folder = self.folder_location().map(Path::to_owned).context(tr(
+            "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
+        ))?;
         self.stop_sharing();
         // The mark of a shared folder, made now (with the save before it)
         // rather than by the connection's thread: quitting right after
-        // sharing still opens shared next time.
-        let updates = folder.join("updates");
-        fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
+        // sharing still opens shared next time. On a helper thread, waited
+        // for briefly: a NAS that stopped answering does not hold up the UI
+        // (#1056); the link then retries until the mark is there.
+        let marked = mark_shared(folder.clone());
+        if let Ok(Err(error)) = marked.recv_timeout(MARK_WAIT) {
+            return Err(error).with_context(|| folder.display().to_string());
+        }
         let target = Target::Folder(folder.clone());
         self.start_sharing(SharedPlace::Folder(folder), target, client, wake);
         Ok(())
@@ -1566,10 +1598,13 @@ impl Document {
             connection: Some(connection),
             client,
             wake,
-            conflicts: ConflictTracker::new(&self.project.stage, ConflictConfig::default()),
+            conflicts: ConflictTracker::new(&self.project.stage, conflict_config(self.catch_up)),
             online: false,
+            online_since: None,
             pending_download: false,
+            behind_since: None,
             upload_too_large: false,
+            history_too_large: false,
             paused: false,
             access: Access::Unknown,
         });
@@ -1599,8 +1634,11 @@ impl Document {
         if let Some(sharing) = self.sharing.as_mut() {
             sharing.conflicts.connection_lost(&self.project.stage);
             sharing.online = false;
+            sharing.online_since = None;
             sharing.pending_download = false;
+            sharing.behind_since = None;
             sharing.upload_too_large = false;
+            sharing.history_too_large = false;
         }
     }
 
@@ -1620,6 +1658,13 @@ impl Document {
         }
     }
 
+    /// How long a reconnect waits to catch up before the conflict notices
+    /// resume without a summary ([`CATCH_UP_TIMEOUT`]); for tests.
+    #[cfg(test)]
+    pub(crate) fn set_catch_up_timeout(&mut self, timeout: std::time::Duration) {
+        self.catch_up = timeout;
+    }
+
     /// Shared, and this user may only read it (spec 7.5: a hub's read-only
     /// token, a shared folder they cannot write). The last access a link
     /// gave counts while working offline and until a new link knows its
@@ -1634,6 +1679,27 @@ impl Document {
             .map(Connection::access)
             .filter(|a| *a != Access::Unknown);
         live.unwrap_or(sharing.access) == Access::Read
+    }
+
+    /// The project's `.bae` folder, by its name (no disk access: the
+    /// folder may be on a NAS that stopped answering): not a `.baez`
+    /// package, not an After Effects project, not untitled.
+    pub fn folder_location(&self) -> Option<&Path> {
+        self.location().filter(|p| {
+            !is_baez(p)
+                && !p
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+        })
+    }
+
+    /// A reconnect still waits to catch up before the conflict notices
+    /// resume and its merge is summarized ([`CATCH_UP_TIMEOUT`]); for tests.
+    #[cfg(test)]
+    pub(crate) fn catching_up(&self) -> bool {
+        self.sharing
+            .as_ref()
+            .is_some_and(|s| s.conflicts.offline_since().is_some())
     }
 
     /// Shared, and working offline.
@@ -1658,8 +1724,11 @@ impl Document {
             // not summarized as an offline merge.
             sharing.paused = true;
             sharing.online = false;
+            sharing.online_since = None;
             sharing.pending_download = false;
+            sharing.behind_since = None;
             sharing.upload_too_large = false;
+            sharing.history_too_large = false;
         }
     }
 
@@ -1849,16 +1918,30 @@ impl Document {
         }
         let online = connection.is_online();
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
-        let pending = hub && !connection.behind(&docs).is_empty();
-        let too_large = hub && !connection.session().too_large(&docs).is_empty();
-        outcome.status_changed |=
-            pending != sharing.pending_download || too_large != sharing.upload_too_large;
+        let now = Instant::now();
+        let behind = hub && !connection.behind(&docs).is_empty();
+        sharing.behind_since = behind.then(|| sharing.behind_since.unwrap_or(now));
+        let pending = sharing
+            .behind_since
+            .is_some_and(|t| now.duration_since(t) >= PENDING_SHOWN_AFTER);
+        let too_large = if hub {
+            connection.session().too_large(&docs)
+        } else {
+            Vec::new()
+        };
+        let history_too_large = too_large.contains(&DocKey::History);
+        let too_large = too_large.iter().any(|d| *d != DocKey::History);
+        outcome.status_changed |= pending != sharing.pending_download
+            || too_large != sharing.upload_too_large
+            || history_too_large != sharing.history_too_large;
         sharing.pending_download = pending;
         sharing.upload_too_large = too_large;
+        sharing.history_too_large = history_too_large;
         if sharing.online && !online {
             sharing.conflicts.connection_lost(&self.project.stage);
         }
         sharing.online = online;
+        sharing.online_since = online.then(|| sharing.online_since.unwrap_or(now));
         let caught_up = online
             && sharing.conflicts.offline_since().is_some()
             && connection.session().is_caught_up(&ProjectDocs::with_lines(
@@ -1884,6 +1967,17 @@ impl Document {
             notices.extend(done.notices);
             merge = Some(done.merge);
         } else {
+            // Online that long and still not caught up, nothing of the
+            // others having arrived (the tracker's own timeout counts from
+            // their first ops): give up waiting, notices resume (#1056).
+            if !caught_up
+                && sharing.conflicts.offline_since().is_some()
+                && sharing
+                    .online_since
+                    .is_some_and(|t| now.duration_since(t) >= self.catch_up)
+            {
+                sharing.conflicts.cancel_offline();
+            }
             notices.extend(sharing.conflicts.check(&self.project.stage));
         }
         for doc in &outcome.unknown_docs {
@@ -2164,6 +2258,37 @@ pub(crate) fn is_baez(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == BAEZ)
 }
 
+/// How long Share waits for the shared folder's mark ([`mark_shared`]).
+const MARK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// Make the mark of a shared folder (`updates/`) on a helper thread, in a
+/// project folder only (an empty mount point left by a share that went away
+/// has no `project.json`: nothing is made there, and the link, a rejoin,
+/// does not take it either).
+fn mark_shared(folder: PathBuf) -> std::sync::mpsc::Receiver<std::io::Result<()>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("bae-share-mark".into())
+        .spawn({
+            let tx = tx.clone();
+            move || {
+                let made = if folder.join(MANIFEST).is_file() {
+                    fs::create_dir_all(folder.join("updates"))
+                } else {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "not a project folder (no project.json)",
+                    ))
+                };
+                let _ = tx.send(made);
+            }
+        });
+    if let Err(error) = spawned {
+        let _ = tx.send(Err(error));
+    }
+    rx
+}
+
 /// Two paths name the same file or folder (symlinks and `..` resolved).
 pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     a == b
@@ -2430,7 +2555,7 @@ mod tests {
     }
 
     #[test]
-    fn working_online_does_not_recreate_a_missing_share() {
+    fn working_online_does_not_join_an_empty_mount_point() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Shared.bae");
         let mut doc = Document::new(None);

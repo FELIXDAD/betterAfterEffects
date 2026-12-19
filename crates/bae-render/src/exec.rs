@@ -376,6 +376,7 @@ pub(crate) fn execute(
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
     let order = schedule(graph);
     let parts = part_readers(graph);
+    let effect_parts = effect_part_readers(graph);
     for (position, &index) in order.iter().enumerate() {
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
@@ -481,9 +482,22 @@ pub(crate) fn execute(
                 }
             }
             (NodeKind::Effect(fx), None) => {
-                let input = outputs[fx.input.index()]
+                let mut input = outputs[fx.input.index()]
                     .clone()
                     .ok_or_else(|| RenderError::Other("effect input missing".into()))?;
+                let probed = probe.is_some_and(|(node, _)| node == index);
+                // A moving vector layer's raster where it sits in the frame's
+                // atlas: an effect that premultiplies its input reads it
+                // there; any other gets a copy of its own.
+                if input.is_part()
+                    && (probed
+                        || input.alpha == crate::source::ImageAlpha::Premultiplied
+                        || !fx
+                            .effect
+                            .premultiplies_input(&effect_params(fx, graph), &input))
+                {
+                    input = whole(&mut encoder, pool, device, &input)?;
+                }
                 // Effect Controls asked for this effect's input histogram.
                 if let Some((node, pass)) = probe
                     && node == index
@@ -541,7 +555,7 @@ pub(crate) fn execute(
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
                 };
-                match fx.effect.render(&mut ectx, &params, &input, node.rect) {
+                let image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
                     // Pipeline not compiled yet: the layer without this effect
                     // this frame (drawn again when it is ready).
@@ -550,6 +564,13 @@ pub(crate) fn execute(
                         input
                     }
                     Err(e) => return Err(e),
+                };
+                // Handed back unchanged: the copy it would have had before,
+                // so what reads it samples the same texture as ever.
+                if image.is_part() {
+                    whole(&mut encoder, pool, device, &image)?
+                } else {
+                    image
                 }
             }
             (NodeKind::Mix(mix), None) => {
@@ -797,7 +818,12 @@ pub(crate) fn execute(
         // A part of a shared texture (a raster of the frame's vector atlas)
         // is only drawn by composites; anything else, and the caches below
         // (which would keep the whole shared texture), gets an image of its own.
-        if image.is_part() && (!parts[index] || surface_key.is_some()) {
+        // Read only by effects, it stays where it is: each effect node
+        // copies it out unless its effect premultiplies its input first.
+        if image.is_part()
+            && (!parts[index] || surface_key.is_some())
+            && (!effect_parts[index] || surface_key.is_some())
+        {
             image = whole(&mut encoder, pool, device, &image)?;
         }
         if let Some(key) = surface_key {
@@ -993,6 +1019,34 @@ fn part_readers(graph: &RenderGraph) -> Vec<bool> {
         }
     }
     parts
+}
+
+/// Nodes whose every reader is an effect reading it as its input (not as a
+/// layer it looks at or a mask, nor the frame's output): a raster that is a
+/// part of a shared texture may stay where it is, for effects that
+/// premultiply their input ([`crate::Effect::premultiplies_input`]); the
+/// effect node copies it out for any other.
+fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
+    let mut effects = vec![false; graph.nodes.len()];
+    let mut others = vec![false; graph.nodes.len()];
+    others[graph.output.index()] = true;
+    for node in &graph.nodes {
+        match &node.kind {
+            NodeKind::Effect(fx) => {
+                effects[fx.input.index()] = true;
+                let ids = fx.layers.iter().map(|(_, id)| id);
+                for id in ids.chain(fx.masks.iter().map(|(_, id)| id)) {
+                    others[id.index()] = true;
+                }
+            }
+            kind => kind.for_each_input(|id| others[id.index()] = true),
+        }
+    }
+    effects
+        .iter()
+        .zip(&others)
+        .map(|(e, o)| *e && !*o)
+        .collect()
 }
 
 /// `image` (a part of a shared texture) copied into a texture of its own.

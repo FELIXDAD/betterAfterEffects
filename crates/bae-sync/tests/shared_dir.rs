@@ -1905,13 +1905,14 @@ fn a_stalled_log_is_not_snapshotted_on_every_pump() {
 
 /// What `DirTransport` says it does not write, or does not compact, reaches
 /// a `ThreadedTransport`'s notes, as the app and the hub read them (the
-/// record limit lowered to 64 KiB): a log being rewritten from a snapshot
-/// (after an update larger than a log record, and after the log was deleted
-/// underneath us), cleared once the snapshot is written; a log not compacted
-/// because its snapshot is too large, cleared by one that fits; and one whose
-/// repair snapshot is too large, cleared by one that fits, and otherwise
-/// staying and making closing fail. The notes are copied only when
-/// `notes_seq` moved, so every change has to move it.
+/// record limit lowered to 64 KiB): a log that lacks an update larger than a
+/// log record, too large at once (its snapshot holds that update), cleared
+/// by a snapshot that fits after all; a log being rewritten from a snapshot
+/// after it was deleted underneath us, cleared once the snapshot is
+/// written; a log not compacted because its snapshot is too large, cleared
+/// by one that fits; and one whose snapshot is too large again, cleared by
+/// one that fits, and otherwise staying and making closing fail. The notes
+/// are copied only when `notes_seq` moved, so every change has to move it.
 #[test]
 fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
     use bae_model::loro::{ExportMode, LoroDoc, VersionVector};
@@ -1960,9 +1961,15 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
         wait_until(t, &format!("{want:?}"), &|n| n.not_written == want);
     };
     let rewriting = [(doc.clone(), NotWritten::Rewriting)];
+    let too_large = |msg: &Message| {
+        let size = msg.encoded_len() as u64;
+        [(doc.clone(), NotWritten::TooLarge { size })]
+    };
     let (version, fits) = edit();
-    t.send(message(false, &version, vec![7; LIMIT])).unwrap();
-    wait_for(&mut t, &rewriting);
+    let over = message(false, &version, vec![7; LIMIT]);
+    let want = too_large(&over);
+    t.send(over).unwrap();
+    wait_for(&mut t, &want);
     t.send(message(true, &version, fits.clone())).unwrap();
     wait_for(&mut t, &[]);
     assert!(log.exists());
@@ -1985,8 +1992,10 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
 
     for last in [false, true] {
         let (version, fits) = edit();
-        t.send(message(false, &version, vec![7; LIMIT])).unwrap();
-        wait_for(&mut t, &rewriting);
+        let over = message(false, &version, vec![7; LIMIT + 1]);
+        let want = too_large(&over);
+        t.send(over).unwrap();
+        wait_for(&mut t, &want);
         let big = message(true, &version, vec![7; LIMIT]);
         let size = big.encoded_len() as u64;
         t.send(big).unwrap();
