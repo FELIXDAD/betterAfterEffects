@@ -2981,6 +2981,94 @@ fn replace_layer_source() {
     assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
 }
 
+/// Post-Render Action ▸ Import & Replace Usage (Composition ▸ Pre-render…),
+/// as AE 26.2.1 does it: the rendered file becomes a footage item at the
+/// Project panel's root and every layer using the rendered comp, in any
+/// comp, shows it, a locked one too (it stays locked). A layer longer than
+/// the footage ends where the footage ends, its start time kept. One undo
+/// step takes it all back.
+#[test]
+fn import_replace_usage_swaps_every_user_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let movie = dir.path().join("A.mov");
+    std::fs::write(&movie, b"rendered").unwrap();
+    let mut fx = Fx::new();
+    let a = fx.comp();
+    let (b, c) = (fx.comp(), fx.comp());
+    let in_b = fx.layer(&b, "pre_comp", json!({"source": a}));
+    let shifted = fx.layer(&b, "pre_comp", json!({"source": a}));
+    fx.run(
+        "layer.shift_time",
+        json!({"layers": [shifted], "delta": SEC / 2}),
+    );
+    let other = fx.layer(&b, "solid", json!({}));
+    let in_c = fx.layer(&c, "pre_comp", json!({"source": a}));
+    fx.run(
+        "attr.set",
+        json!({"path": in_c, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let source = |fx: &Fx, l: &PrimPath| {
+        fx.value(l, "source")
+            .as_ref()
+            .and_then(Value::as_prim_ref)
+            .cloned()
+    };
+    let timing = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        (t.start_time.0, t.in_point.0, t.out_point.0)
+    };
+    let solid = source(&fx, &other);
+    let before = [&in_b, &shifted, &in_c].map(|l| timing(&fx, l));
+    assert!(before.iter().all(|t| t.2 > 2 * SEC), "{before:?}");
+    // The render: one second of the comp (its work area, say).
+    let out = fx.run(
+        "item.import_replace_usage",
+        json!({"file": {"path": movie, "attrs": {
+            "width": {"type": "int", "value": 640}, "height": {"type": "int", "value": 360},
+            "frame_rate": {"type": "frame_rate", "value": [30, 1]},
+            "duration": {"type": "time", "value": SEC}}},
+            "item": a}),
+    );
+    let item = p(out["item"].as_str().unwrap());
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!(item.parent(), Some(p(query::ASSETS_FOLDER)));
+    assert_eq!(query::display_name_of(&fx.stage, &item), "A.mov");
+    // Top layer first, comp by comp.
+    assert_eq!(out["layers"], json!([shifted, in_b, in_c]));
+    for l in [&in_b, &shifted, &in_c] {
+        assert_eq!(source(&fx, l), Some(item.clone()));
+        assert_eq!(query::layer_kind(&fx.stage, l).as_deref(), Some("footage"));
+    }
+    assert!(query::is_locked(&fx.stage, &in_c), "stays locked");
+    assert_eq!(source(&fx, &other), solid);
+    assert_eq!(timing(&fx, &in_b), (0, 0, SEC));
+    assert_eq!(timing(&fx, &shifted), (SEC / 2, SEC / 2, SEC / 2 + SEC));
+    assert_eq!(timing(&fx, &in_c), (0, 0, SEC));
+    let after = [&in_b, &shifted, &in_c].map(|l| (source(&fx, l), timing(&fx, l)));
+    // One undo step: the item goes and the layers show the comp again.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(!fx.stage.has_prim(&item));
+    for l in [&in_b, &shifted, &in_c] {
+        assert_eq!(source(&fx, l), Some(a.clone()));
+        assert_eq!(query::layer_kind(&fx.stage, l).as_deref(), Some("pre_comp"));
+    }
+    assert_eq!([&in_b, &shifted, &in_c].map(|l| timing(&fx, l)), before);
+    fx.stage.redo(&fx.author).unwrap();
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!(
+        [&in_b, &shifted, &in_c].map(|l| (source(&fx, l), timing(&fx, l))),
+        after
+    );
+    // The item to replace must exist.
+    assert!(
+        fx.try_run(
+            "item.import_replace_usage",
+            json!({"file": {"path": movie}, "item": "/comps/nope"}),
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
     let mut fx = Fx::new();

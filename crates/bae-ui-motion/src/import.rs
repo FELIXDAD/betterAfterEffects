@@ -967,6 +967,49 @@ pub(crate) fn set_proxy_to(cx: &mut PanelContext<'_>, item: &PrimPath, file: &st
     }
 }
 
+/// Render Queue ▸ Post-Render Action ▸ Import (`replace` None) or Import &
+/// Replace Usage (the layers using `replace` show the new item): the
+/// rendered `file` becomes a footage item. `rate`: the render's frame rate;
+/// `straight`: the Color its output module wrote, for a file that does not
+/// label its alpha.
+pub(crate) fn import_rendered(
+    cx: &mut PanelContext<'_>,
+    file: &Path,
+    rate: bae_model::FrameRate,
+    straight: bool,
+    replace: Option<&PrimPath>,
+) {
+    let defaults = ImportDefaults {
+        // A rendered image sequence plays at the render's frame rate, not
+        // at Preferences ▸ Import's (AE 26.2.1: a 12 fps comp rendered at
+        // 6 fps comes back at 6 fps).
+        sequence_fps: rate.as_f64(),
+        ..ImportDefaults::of(&crate::prefs::current(cx.resources))
+    };
+    // A rendered image sequence is one item (AE 26.2.1).
+    let mut probed = probe_selected(&[file.to_owned()], &defaults, SequenceMode::Sequence);
+    let alpha = if straight {
+        "straight"
+    } else {
+        "premultiplied"
+    };
+    for i in std::mem::take(&mut probed.unlabeled) {
+        crate::dialogs::unlabeled_alpha::interpret(&mut probed.files[i], alpha, false);
+    }
+    if let Some(file) = probed.files.pop() {
+        // The item goes to the Project panel's root (no `parent`), even when
+        // the rendered comp is in a folder (AE 26.2.1).
+        match replace {
+            Some(item) => cx.invoke_with(
+                "item.import_replace_usage",
+                json!({ "file": file, "item": item }),
+            ),
+            None => cx.invoke_with("item.import", json!({ "files": [file] })),
+        }
+    }
+    verify::report(cx, tr("Import File"), probed);
+}
+
 /// File > Replace Footage > File… (Cmd/Ctrl+H): the item takes another file.
 pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let Some(item) = replace_target(cx, session) else {
