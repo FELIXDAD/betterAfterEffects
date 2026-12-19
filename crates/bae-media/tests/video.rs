@@ -155,6 +155,48 @@ fn gpu_frames_outlive_their_source() {
     assert!(sources.into_inner() > 0);
 }
 
+/// One source, one thread, every request a seek (backwards or more than a
+/// second ahead), as when scrubbing quickly. Repositioning a random-access
+/// AVAssetReader corrupts AVFoundation's heap within seconds (issue #249);
+/// each seek now starts a new reader. With repositioning on, this test
+/// crashed within its 3 s in 5 to 6 runs out of 10.
+#[test]
+fn rapid_scrubbing_of_one_source() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scrub.mov");
+    write_movie(
+        &path,
+        Codec::H264 { gop: 10 },
+        64,
+        16,
+        FrameRate::FPS_30,
+        120,
+    );
+    let mut source = open(&path);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let (mut seed, mut current) = (0x9E37_79B9_u64, 60_i64);
+    while Instant::now() < deadline {
+        let index = loop {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let index = ((seed >> 33) % 120) as i64;
+            if index < current || index > current + 30 {
+                break index;
+            }
+        };
+        let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+        // The bars show the frame number modulo 64.
+        assert_eq!(
+            i64::from(frame_of(64, |x| frame.pixel_f32(x, 8))),
+            index % 64
+        );
+        current = index;
+    }
+}
+
 #[test]
 fn prores4444_keeps_alpha_and_precision() {
     let dir = tempfile::tempdir().unwrap();
