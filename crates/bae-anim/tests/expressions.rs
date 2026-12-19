@@ -1875,6 +1875,34 @@ fn preset_idioms_run_as_in_ae() {
     assert_eq!(l.transform.position.x, 20.0);
 }
 
+/// QuickJS turns properties inside an expression's result into their values
+/// (`[effect("R")(1), 5]`, as AE's presets write it), not only a property
+/// that is the whole result.
+#[test]
+fn properties_in_a_result_array_are_values_in_javascript() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "t", "solid");
+        let fx = format!("{l}/effects/r");
+        b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+            .prim(&fx, PrimType::EFFECT)
+            .set(&fx, "match_name", "ADBE Slider Control")
+            .set(&fx, "name", "R")
+            .set(&fx, "param:0001", 20.0)
+            .expr(
+                &l,
+                "transform:position",
+                Value::Vec3([0.0; 3]),
+                r#"[effect("R")(1), 5]"#,
+            );
+    });
+    bae_anim::set_compiled_expressions(false);
+    let ec = eval(&s, 0.0);
+    bae_anim::set_compiled_expressions(true);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let position = &ec.layers[0].transform.position;
+    assert_eq!((position.x, position.y), (20.0, 5.0));
+}
+
 /// The project facts expressions read follow edits of the project and its
 /// footage after `invalidate`; a layer edit keeps them (they are not rebuilt
 /// for every nudge).

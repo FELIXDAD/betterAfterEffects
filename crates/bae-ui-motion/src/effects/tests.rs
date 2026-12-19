@@ -198,6 +198,235 @@ fn expressions_number_effect_parameters_as_ae() {
     assert_eq!(names.id_at("ADBE Fractal Noise", 15), Some(14));
     assert_eq!(names.id_at("ADBE Magnify", 6), Some(4));
     assert_eq!(names.id_at("ADBE Magnify", 0), None);
+    assert_eq!(names.position("ADBE Magnify", 4), Some(6));
+    // The Input Stage menu beside a layer menu is not a row of its own: AE
+    // does not count it (Displacement Map's 3 is Max Horizontal
+    // Displacement, of 8).
+    assert_eq!(names.id_at("ADBE Displacement Map", 3), Some(3));
+    assert_eq!(names.count("ADBE Displacement Map"), Some(8));
+    assert_eq!(
+        names.position("ADBE Displacement Map", bae_effects::layer_stage_id(1)),
+        None
+    );
+    // Lumetri's own helper parameters neither (AE lists 130).
+    assert_eq!(names.count("ADBE Lumetri"), Some(130));
+}
+
+/// AE 26's parameter lists (`docs/reference/ae/effects/*.json`): each
+/// effect's matchName and its properties' matchNames in AE order, without the
+/// trailing Compositing Options group. Effects the dump lists without
+/// properties are left out.
+fn ae_reference() -> std::collections::BTreeMap<String, Vec<String>> {
+    let root = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/reference/ae/effects"
+    );
+    let mut ae = std::collections::BTreeMap::new();
+    for f in std::fs::read_dir(root).unwrap() {
+        let path = f.unwrap().path();
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let d: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for e in d["effects"].as_array().into_iter().flatten() {
+            let Some(props) = e["properties"].as_array() else {
+                continue;
+            };
+            let names = props
+                .iter()
+                .filter_map(|p| p["matchName"].as_str())
+                .filter(|m| *m != "ADBE Effect Built In Params")
+                .map(str::to_owned)
+                .collect();
+            ae.entry(e["matchName"].as_str().unwrap().to_owned())
+                .or_insert(names);
+        }
+    }
+    ae
+}
+
+/// The matchName AE gives each parameter BAE lists for `def`, in order.
+fn listed_match_names(def: &bae_model::EffectDef) -> Vec<String> {
+    ae_params(def)
+        .map(|p| {
+            p.match_name
+                .clone()
+                .unwrap_or_else(|| format!("{}-{:04}", def.match_name, p.id))
+        })
+        .collect()
+}
+
+/// Every built-in AE lists numbers its parameters as AE 26 does: what
+/// `effect("X")(n)`, `numProperties`, `propertyIndex` and the pick whip
+/// count. The exceptions, by the first position that differs, and why.
+#[test]
+fn built_in_parameters_sit_at_ae_positions() {
+    let fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    let ae = ae_reference();
+    let exceptions = [
+        // AE's 4 is the ARAP group holding the pins and each mesh's Expansion
+        // and Density; BAE's pins are PuppetPin prims and the mesh settings
+        // are parameters 4 and 5.
+        ("ADBE FreePin3", 4),
+        // AE's 2 is the Strokes group; BAE's strokes are PaintStroke prims.
+        ("ADBE Paint", 2),
+    ];
+    let (mut compared, mut differ, mut details) = (0, Vec::new(), Vec::new());
+    for entry in defs.snapshot().iter() {
+        let def = entry.item();
+        let Some(theirs) = ae.get(&def.match_name) else {
+            continue;
+        };
+        if def.plugin.is_some() {
+            continue;
+        }
+        compared += 1;
+        let ours = listed_match_names(def);
+        if &ours != theirs {
+            let at = ours.iter().zip(theirs).position(|(a, b)| a != b);
+            let at = at.unwrap_or(ours.len().min(theirs.len())) + 1;
+            differ.push((def.match_name.clone(), at));
+            details.push(format!(
+                "{} at {at}: AE {:?} ({} parameters), BAE {:?} ({})",
+                def.match_name,
+                theirs.get(at - 1),
+                theirs.len(),
+                ours.get(at - 1),
+                ours.len()
+            ));
+        }
+    }
+    differ.sort();
+    let exceptions: Vec<(String, usize)> = exceptions
+        .iter()
+        .map(|(m, at)| (m.to_string(), *at))
+        .collect();
+    assert_eq!(differ, exceptions, "{details:#?}");
+    assert!(compared > 360, "compared {compared}");
+}
+
+/// Every visible parameter of every built-in: the pick whip's reference reads
+/// that parameter, on the compiled path and in QuickJS, and
+/// `effect(name)(p.propertyIndex)` reads it back.
+#[test]
+fn pick_whip_references_read_their_parameter() {
+    use bae_anim::{ExprRead, ReadKind};
+    let mut fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    // The parameters of `effect` an expression on the layer's rotation reads.
+    let reads = |fx: &mut Fx, layer: &PrimPath, effect: &PrimPath, src: &str| {
+        fx.run(
+            "attr.set_expressions",
+            json!({"items": [{"path": layer, "attr": "transform:rotation", "source": src}]}),
+        );
+        let (_, reads) = bae_anim::Evaluator::new()
+            .evaluate_attribute_traced(
+                &fx.stage,
+                layer,
+                "transform:rotation",
+                bae_model::Time::ZERO,
+            )
+            .map_err(|e| format!("{src}: {e}"))?;
+        let mut params: Vec<String> = reads
+            .into_iter()
+            .filter_map(|ExprRead { prim, kind, .. }| match kind {
+                ReadKind::Attr(a) if &prim == effect && a.starts_with("param:") => Some(a),
+                _ => None,
+            })
+            .collect();
+        params.sort();
+        params.dedup();
+        Ok::<_, String>(params)
+    };
+    // Which path ran each source (no other test here counts).
+    bae_anim::count_expressions(true);
+    let (mut effects, mut params, mut wrong) = (0, 0, Vec::new());
+    // The references that run on both paths: all but those the compiled path
+    // hands to QuickJS whatever their position (a Layer Control's layer, text
+    // parameters).
+    let mut both = std::collections::HashSet::new();
+    for compiled in [true, false] {
+        bae_anim::set_compiled_expressions(compiled);
+        for entry in defs.snapshot().iter() {
+            let def = entry.item();
+            if def.plugin.is_some() || bae_model::effect::is_pseudo(&def.match_name) {
+                continue;
+            }
+            fx.stage = Stage::new();
+            let layer = fx.comp_with_layer();
+            let effect = fx.apply(&layer, &def.match_name);
+            let name = crate::expr::reference(&fx.stage, &layer, &effect, None).unwrap();
+            effects += usize::from(compiled);
+            for p in ae_params(def).filter(|p| !p.flags.hidden && p.kind.value_type().is_some()) {
+                params += usize::from(compiled);
+                let attr = format!("param:{:04}", p.id);
+                let what = format!("{} {:?} ({attr})", def.match_name, p.name);
+                // A layer, mask or data parameter holds nothing until one is
+                // chosen; nothing to read then.
+                let unset = fx.stage.prim(&effect).unwrap().attr(&attr).is_none();
+                let value = match p.kind.value_type() {
+                    _ if !unset => None,
+                    Some(bae_model::ValueType::PrimRef) => Some(Value::PrimRef(layer.clone())),
+                    Some(bae_model::ValueType::Bytes) => Some(Value::Bytes(vec![0])),
+                    _ => {
+                        wrong.push(format!("{what}: no value"));
+                        continue;
+                    }
+                };
+                if let Some(value) = value {
+                    fx.run(
+                        "attr.set",
+                        json!({"path": effect, "attr": attr, "value": value}),
+                    );
+                }
+                let Some(r) = crate::expr::reference(&fx.stage, &layer, &effect, Some(&attr))
+                else {
+                    wrong.push(format!("{what}: no pick-whip reference"));
+                    continue;
+                };
+                // `.value`: what the reference gives as a property's
+                // expression (a property object is read when used).
+                let whip = format!("{r}.value; 0");
+                let back = format!("{name}({r}.propertyIndex).value; 0");
+                if def.match_name != "ADBE Layer Control"
+                    && !matches!(p.kind, bae_model::ParamKind::Text)
+                {
+                    both.insert(whip.clone());
+                }
+                if compiled && !bae_anim::expression_compiles(&whip) {
+                    wrong.push(format!("{what}: {whip} does not compile"));
+                }
+                for src in [&whip, &back] {
+                    match reads(&mut fx, &layer, &effect, src) {
+                        Ok(read) if read == [attr.as_str()] => {}
+                        Ok(read) => wrong.push(format!("{what}: {src} reads {read:?}")),
+                        Err(e) => wrong.push(format!("{what}: {e}")),
+                    }
+                }
+            }
+        }
+    }
+    bae_anim::set_compiled_expressions(true);
+    let counts = bae_anim::expression_counts();
+    bae_anim::count_expressions(false);
+    // They ran compiled, and in QuickJS when that was off (`propertyIndex`
+    // runs in QuickJS).
+    let ran: std::collections::HashMap<String, (u32, u32)> = counts
+        .into_iter()
+        .map(|(src, compiled, js, _)| (src.to_string(), (compiled, js)))
+        .collect();
+    for src in &both {
+        let (compiled, js) = ran.get(src).copied().unwrap_or_default();
+        if compiled == 0 || js == 0 {
+            wrong.push(format!("{src}: {compiled} compiled, {js} QuickJS"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+    assert!(
+        effects > 300 && params > 2000,
+        "{effects} effects, {params} parameters"
+    );
 }
 
 /// AE's preset controls are effects BAE knows (AE defines them; presets

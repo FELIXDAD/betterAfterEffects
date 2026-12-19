@@ -1353,6 +1353,12 @@ pub(crate) fn builtins() -> Vec<Builtin> {
     CONTROLS.iter().map(builtin).collect()
 }
 
+/// Whether `match_name` is one of AE's preset controls: effects only
+/// animation presets bring, which no effect list shows.
+pub fn is_preset_control(match_name: &str) -> bool {
+    CONTROLS.iter().any(|c| c.match_name == match_name)
+}
+
 fn builtin(c: &C) -> Builtin {
     let mut zh = Vec::new();
     let params = c

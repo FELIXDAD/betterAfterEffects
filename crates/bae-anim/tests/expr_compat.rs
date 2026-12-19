@@ -76,6 +76,9 @@ impl bae_anim::EffectParams for BlurParams {
     fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
         (match_name == "ADBE Gaussian Blur 2" && (1..=3).contains(&index)).then_some(index as u32)
     }
+    fn position(&self, match_name: &str, id: u32) -> Option<usize> {
+        (match_name == "ADBE Gaussian Blur 2" && (1..=3).contains(&id)).then_some(id as usize)
+    }
 }
 
 /// What `run_ae.sh` records for a case that crashes After Effects.

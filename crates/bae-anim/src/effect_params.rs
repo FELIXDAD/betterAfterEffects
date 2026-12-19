@@ -12,12 +12,17 @@ pub trait EffectParams: Send + Sync {
     fn id(&self, match_name: &str, name: &str) -> Option<u32>;
     /// The parameter's AE name (English).
     fn name(&self, match_name: &str, id: u32) -> Option<String>;
-    /// How many parameters the effect has.
+    /// How many parameters AE lists for the effect (`None`: an effect the
+    /// app does not know). BAE's own helper parameters (a layer
+    /// parameter's Input Stage menu) are not among them.
     fn count(&self, match_name: &str) -> Option<usize>;
     /// The id of the parameter AE numbers `index` (1-based, in Effect
     /// Controls order with group ends counted: `effect("Fractal Noise")(24)`
-    /// is Evolution, id 23).
+    /// is Evolution, id 23). `None`: an unknown effect or no such position.
     fn id_at(&self, match_name: &str, index: usize) -> Option<u32>;
+    /// The position AE gives parameter `id` ([`Self::id_at`]'s inverse):
+    /// `thisProperty.propertyIndex`, and what the pick whip writes.
+    fn position(&self, match_name: &str, id: u32) -> Option<usize>;
 }
 
 static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);

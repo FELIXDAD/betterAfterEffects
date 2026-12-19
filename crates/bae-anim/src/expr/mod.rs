@@ -1822,7 +1822,19 @@ fn property_chain(
 /// Named layer groups include AE's hidden transform followers in their numbering.
 fn property_index(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) -> Option<usize> {
     if let Some(param) = attr.strip_prefix("param:") {
-        return param.parse().ok();
+        // An effect parameter's position as AE numbers it (`effect(…)(n)`
+        // reads it back); its id for an effect the app does not know.
+        let id: u32 = param.parse().ok()?;
+        let Some((p, effect)) = crate::effect_params::effect_params()
+            .zip(layer.effects.iter().find(|e| e.path.as_str() == prim))
+        else {
+            return Some(id as usize);
+        };
+        return match p.position(&effect.match_name, id) {
+            Some(index) => Some(index),
+            None if p.count(&effect.match_name).is_some() => None,
+            None => Some(id as usize),
+        };
     }
     let (group, field) = attr.split_once(':').unwrap_or(("", attr));
     let fields: &[&str] = match (prim == layer.path.as_str(), group) {
@@ -2544,12 +2556,16 @@ fn find_effect<'a>(
 /// The attribute of an effect's parameter by name, match name or index.
 fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<String> {
     let id = match which {
-        fast::Which::Index(i) => {
-            let id = crate::effect_params::effect_params()
-                .and_then(|p| p.id_at(&e.match_name, i))
-                .map_or(i, |id| id as usize);
-            format!("{id:04}")
-        }
+        // AE's n-th parameter (Effect Controls order, group ends counted);
+        // an effect the app has no definition of reads parameter id n.
+        fast::Which::Index(i) => match crate::effect_params::effect_params() {
+            Some(p) => match p.id_at(&e.match_name, i) {
+                Some(id) => format!("{id:04}"),
+                None if p.count(&e.match_name).is_some() => return None,
+                None => format!("{i:04}"),
+            },
+            None => format!("{i:04}"),
+        },
         // The model stores parameter IDs only: names come from the
         // expression controls and the effect definitions; matchName
         // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
