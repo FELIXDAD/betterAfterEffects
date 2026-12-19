@@ -113,6 +113,48 @@ fn h264_decodes_to_gpu_frames() {
     }
 }
 
+/// Sources closing while the GPU still uses the decoder pictures they
+/// wrapped (playheads closing, decoders evicted): wgpu releases each picture
+/// once the GPU is done with it, on whichever thread submits or polls next,
+/// here mostly another thread. A picture released while its source's Metal
+/// texture cache was being finalized crashed CoreVideo
+/// (`CVMetalTextureCache::bufferBackingNotInUse`, issue #249); without the
+/// fix this test crashed within 1.2 s in 10 runs out of 10.
+#[test]
+fn gpu_frames_outlive_their_source() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = bae_media::MediaGpu::new(ctx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("closing.mov");
+    write_movie(&path, Codec::H264 { gop: 4 }, 64, 16, FrameRate::FPS_30, 8);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let sources = AtomicU64::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let (path, media, sources) = (&path, &media, &sources);
+            scope.spawn(move || {
+                while Instant::now() < deadline {
+                    let mut source = open(path);
+                    // Several pictures, so the cache holds several surfaces.
+                    for index in 0..4 {
+                        let frame = source.decode_gpu(&FrameRequest::new(index), media).unwrap();
+                        if index == 3 && sources.load(Ordering::Relaxed) % 16 == 0 {
+                            let pixels = media.read_back(&frame).unwrap();
+                            assert_eq!(frame_of(64, |x| pixels.pixel_f32(x, 8)), 3);
+                        }
+                    }
+                    drop(source);
+                    sources.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    assert!(sources.into_inner() > 0);
+}
+
 #[test]
 fn prores4444_keeps_alpha_and_precision() {
     let dir = tempfile::tempdir().unwrap();

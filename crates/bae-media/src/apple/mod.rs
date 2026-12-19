@@ -145,15 +145,28 @@ impl MediaFormat for AvFoundationFormat {
     }
 }
 
-/// Keeps a decoded pixel buffer (and its Metal texture) alive until wgpu drops
-/// the texture made from it.
+/// Keeps a decoded pixel buffer, its Metal texture and the texture cache that
+/// made it alive until wgpu drops the texture made from them.
+///
+/// wgpu drops it once the GPU has finished with the texture, on whichever
+/// thread polls or submits next, possibly after the source dropped its own
+/// reference to the cache. Releasing a `CVMetalTexture` hands its backing
+/// back to the cache, and CoreVideo does not order that against the cache's
+/// finalization: a cache finalized on one thread while another released one
+/// of its textures crashed (`CVMetalTextureCache::bufferBackingNotInUse`,
+/// issue #249). Holding the cache here makes its last release come after
+/// every texture it made, on the same thread. Fields drop in order: texture,
+/// buffer, cache.
 struct KeepAlive {
     _texture: CFRetained<CVMetalTexture>,
     _buffer: CFRetained<CVPixelBuffer>,
+    _cache: CFRetained<CVMetalTextureCache>,
 }
 
 // SAFETY: CoreFoundation objects may be retained and released from any thread;
-// nothing else is done with them.
+// nothing else is done with them. A texture may be released while its cache
+// makes new textures on another thread (as when Metal completion handlers
+// release them); the cache itself outlives it (see above).
 unsafe impl Send for KeepAlive {}
 // SAFETY: as above.
 unsafe impl Sync for KeepAlive {}
@@ -790,6 +803,7 @@ impl AvSource {
         let keep_alive = KeepAlive {
             _texture: cv_texture,
             _buffer: buffer,
+            _cache: cache.clone(),
         };
         let (width, height) = (width as u32, height as u32);
         // SAFETY: `mtl` is a 2D, single-mip texture of `format` and `width`×`height`
