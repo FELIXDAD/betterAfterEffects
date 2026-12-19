@@ -801,3 +801,161 @@ fn mask_motion_blur_matches_ae() {
         }
     }
 }
+
+/// A renderer drawing every frame: no frame cache, no layered cache.
+fn uncached(gpu: &Arc<GpuContext>) -> Renderer {
+    Renderer::with_config(
+        gpu.clone(),
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..Default::default()
+        },
+    )
+}
+
+/// Renders `comp` and reads the working image back bit for bit.
+fn texels(r: &mut Renderer, comp: &RenderComp) -> (Vec<[u32; 4]>, bae_render::FrameStats) {
+    let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
+    let pixels = bae_render::testing::read_pixels(r.gpu(), &frame.image).unwrap();
+    (
+        pixels.iter().map(|p| p.map(f32::to_bits)).collect(),
+        frame.stats,
+    )
+}
+
+/// Twelve layers, each with a feathered ellipse mask (every other one also a
+/// rectangle in another mode), moved by `offset`.
+fn masked_layers(offset: [f64; 2]) -> RenderComp {
+    let mut comp = RenderComp::new(p("/comps/main"), 260, 200);
+    comp.layers = (0..12)
+        .map(|i| {
+            let x = f64::from(i % 4) * 60.0 + offset[0];
+            let y = f64::from(i / 4) * 60.0 + offset[1];
+            let mut l = solid(&format!("l{i}"), [60, 60], [x, y]);
+            let mut a = mask(MaskMode::Add, ellipse_path(5.0, 8.0, 55.0, 52.0));
+            a.feather = [f64::from(i) as f32 * 3.0 + 2.0, 6.0];
+            a.expansion = if i % 3 == 2 { -4.0 } else { 0.0 };
+            l.masks.push(a);
+            if i % 2 == 0 {
+                let mut b = mask(MODES[i as usize % 6], rect_path(20.0, 20.0, 40.0, 40.0));
+                b.opacity = 0.7;
+                l.masks.push(b);
+            }
+            l
+        })
+        .collect();
+    comp
+}
+
+/// Mask rasters live in layer space: when layers only move, the next frame
+/// draws none of them again, and every frame is the same bit for bit as one
+/// drawn from scratch.
+#[test]
+fn moving_masked_layers_reuse_their_rasters_bit_for_bit() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let rasters = 18;
+    let (first, stats) = texels(&mut r, &masked_layers([0.0, 0.0]));
+    assert_eq!((stats.masks_drawn, stats.masks_reused), (rasters, 0));
+    for offset in [[3.5, 1.25], [-7.0, 4.75], [0.0, 0.0]] {
+        let comp = masked_layers(offset);
+        let (moved, stats) = texels(&mut r, &comp);
+        assert_eq!(
+            (stats.masks_drawn, stats.masks_reused),
+            (0, rasters),
+            "{offset:?}"
+        );
+        let (scratch, stats) = texels(&mut uncached(&gpu), &comp);
+        assert_eq!(stats.masks_drawn, rasters);
+        assert!(moved == scratch, "{offset:?}: differs from a fresh render");
+    }
+    let (again, _) = texels(&mut r, &masked_layers([0.0, 0.0]));
+    assert!(again == first, "the first frame again");
+}
+
+/// A mask whose path, feather or expansion changed is drawn again (alone when
+/// the atlas keeps its layout); inversion and opacity apply where the raster
+/// is read, so they reuse it. Every frame matches one drawn from scratch.
+#[test]
+fn changed_mask_inputs_draw_the_raster_again() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let rasters = 18;
+    texels(&mut r, &masked_layers([0.0, 0.0]));
+    type Change = fn(&mut RenderMask);
+    let changes: [(&str, Change, Option<usize>); 5] = [
+        // Another shape in the same bounds: the layout stays, one is drawn.
+        (
+            "path",
+            |m| m.shape = rect_path(5.0, 8.0, 55.0, 52.0),
+            Some(1),
+        ),
+        ("feather", |m| m.feather[1] += 0.5, None),
+        ("expansion", |m| m.expansion = 2.0, None),
+        ("inverted", |m| m.inverted = true, Some(0)),
+        ("opacity", |m| m.opacity = 0.5, Some(0)),
+    ];
+    for (what, change, drawn) in changes {
+        let mut comp = masked_layers([0.0, 0.0]);
+        change(&mut comp.layers[5].masks[0]);
+        let (changed, stats) = texels(&mut r, &comp);
+        match drawn {
+            Some(n) => assert_eq!(
+                (stats.masks_drawn, stats.masks_reused),
+                (n, rasters - n),
+                "{what}"
+            ),
+            None => assert!(stats.masks_drawn >= 1, "{what}: {stats:?}"),
+        }
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(changed == scratch, "{what}: differs from a fresh render");
+        // Back to the original: only what changed is drawn again.
+        let (_, stats) = texels(&mut r, &masked_layers([0.0, 0.0]));
+        if let Some(n) = drawn {
+            assert_eq!(stats.masks_drawn, n, "{what} undone");
+        }
+    }
+}
+
+/// A mask path animating every frame keeps only the latest frame's rasters:
+/// the textures do not grow from frame to frame, whether the path changes
+/// within its bounds (the others are reused) or moves (the layout changes).
+#[test]
+fn animated_masks_keep_one_frame() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let frame = |i: u32| {
+        let mut comp = masked_layers([0.0, 0.0]);
+        let m = &mut comp.layers[0].masks[0];
+        let t = f64::from(i);
+        if i <= 6 {
+            // Flatter within the same bounds.
+            let k = 1.0 - 0.04 * t;
+            m.shape
+                .in_tangents
+                .iter_mut()
+                .chain(&mut m.shape.out_tangents)
+                .for_each(|v| {
+                    *v = [v[0] * k, v[1] * k];
+                });
+        } else {
+            m.shape = ellipse_path(5.0 + 0.37 * t, 8.0, 50.0 + 0.37 * t, 52.0);
+        }
+        comp
+    };
+    texels(&mut r, &frame(0));
+    let used = r.pool_stats().bytes;
+    for i in 1..12 {
+        let (_, stats) = texels(&mut r, &frame(i));
+        assert!(stats.masks_drawn >= 1, "frame {i}: {stats:?}");
+        if i <= 6 {
+            assert_eq!(stats.masks_drawn, 1, "frame {i}: {stats:?}");
+        }
+        assert!(
+            r.pool_stats().bytes <= used,
+            "frame {i}: {} > {used}",
+            r.pool_stats().bytes
+        );
+    }
+}

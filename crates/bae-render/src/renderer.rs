@@ -67,6 +67,10 @@ pub struct FrameStats {
     pub draw_calls: usize,
     /// Render passes.
     pub passes: usize,
+    /// Mask rasters drawn (rasterised and feathered).
+    pub masks_drawn: usize,
+    /// Mask rasters reused from the frame before (the same inputs).
+    pub masks_reused: usize,
     /// CPU time building the graph.
     pub build: Duration,
     /// CPU time encoding and submitting.
@@ -576,6 +580,9 @@ impl Renderer {
     pub fn set_continuous(&mut self, on: bool) {
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(false);
+        if !on {
+            self.mask_buffers.release();
+        }
         if !self.batch {
             self.drawn_before = None;
         }
@@ -593,6 +600,9 @@ impl Renderer {
     pub fn set_continuous_preview(&mut self, on: bool) {
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(on);
+        if !on {
+            self.mask_buffers.release();
+        }
         if !self.batch {
             self.drawn_before = on.then(Default::default);
         }
@@ -877,6 +887,7 @@ impl Renderer {
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
             if bae_media::memory::under_pressure() {
+                self.mask_buffers.release();
                 self.pool.trim();
             }
         }
@@ -1097,6 +1108,8 @@ impl Renderer {
                     draws: graph.draw_count(),
                     draw_calls: executed.draw_calls,
                     passes: executed.passes,
+                    masks_drawn: self.mask_buffers.drawn,
+                    masks_reused: self.mask_buffers.reused,
                     build,
                     encode,
                 },

@@ -141,11 +141,27 @@ impl GrowBuffer {
     }
 }
 
-/// Per-renderer buffers of mask edges and mask pass records.
+/// Per-renderer buffers of mask edges and mask pass records, and the
+/// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
     edges: GrowBuffer,
     passes: GrowBuffer,
+    /// Kept for the next frame: a raster with the same inputs in the same
+    /// place is not drawn again.
+    kept: Option<masks::Kept>,
+    /// Mask rasters the last frame drew.
+    pub drawn: usize,
+    /// Mask rasters the last frame reused from the frame before.
+    pub reused: usize,
+}
+
+impl MaskBuffers {
+    /// Gives the kept pages back to the pool and the GPU memory budget (the
+    /// renders stopped, or memory is short).
+    pub fn release(&mut self) {
+        self.kept = None;
+    }
 }
 
 /// What executing a graph produced.
