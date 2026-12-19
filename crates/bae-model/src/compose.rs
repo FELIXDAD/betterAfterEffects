@@ -85,6 +85,7 @@ impl Stage {
             changes: vec![Change::Resynced {
                 path: PrimPath::root(),
             }],
+            notes: Vec::new(),
         })
     }
 

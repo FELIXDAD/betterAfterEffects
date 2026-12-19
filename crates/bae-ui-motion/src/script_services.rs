@@ -377,6 +377,7 @@ impl Desktop {
                             author: None,
                             sublayers: Vec::new(),
                             changes: run.changes[seen..].to_vec(),
+                            notes: Vec::new(),
                         },
                     );
                 }

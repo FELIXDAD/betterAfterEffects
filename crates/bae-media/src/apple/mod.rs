@@ -22,8 +22,9 @@
 //! their edit, read a single-frame time range with a new reader instead
 //! (AVFoundation decodes from the preceding keyframe and outputs from the range
 //! start); repositioning a running reader crashes AVFoundation
-//! ([`REPOSITION_ON_SEEK`]). A request shortly after the current frame
-//! switches to an open-ended range and reads forward (playback).
+//! ([`REPOSITION_ON_SEEK`]). A request shortly after the current frame plays
+//! on: without a reader too where the seek was decoded without one, else
+//! reading forward on an open-ended range.
 
 mod audio_input;
 mod direct;
@@ -251,6 +252,9 @@ pub struct AvSource {
     /// were seen to under heavy load.
     #[cfg(test)]
     skip_frames: Vec<(i64, u32)>,
+    /// Tests: play on with readers, seeks still direct.
+    #[cfg(test)]
+    play_with_readers: bool,
 }
 
 /// The direct seek path of a source.
@@ -509,6 +513,8 @@ impl AvSource {
             texture_cache: None,
             #[cfg(test)]
             skip_frames: Vec::new(),
+            #[cfg(test)]
+            play_with_readers: false,
         })
     }
 
@@ -805,11 +811,49 @@ impl AvSource {
         }
     }
 
+    /// Frame `index` played on from the frame decoded without a reader just
+    /// before it (playback), or `None` when the movie or the frame needs a
+    /// reader.
+    fn direct_play(&mut self, index: i64) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
+        let time = self.probe_time(index);
+        #[cfg(test)]
+        if self.play_with_readers {
+            return Ok(None);
+        }
+        let Direct::Ready(decoder) = &mut self.direct else {
+            return Ok(None);
+        };
+        match decoder.play(&self.track, time) {
+            Ok(Some(buffer)) => {
+                self.seeked = Some((index, buffer.clone()));
+                Ok(Some(buffer))
+            }
+            Ok(None) => Ok(None),
+            Err(error) => {
+                tracing::warn!(
+                    "{}: playing without a reader failed, readers from now on: {error}",
+                    self.info.path.display()
+                );
+                self.direct = Direct::Off;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Whether a reader runs (tests: playback of the codecs decoded directly
+    /// must not use one).
+    #[doc(hidden)]
+    pub fn reader_running(&self) -> bool {
+        self.reader.is_some()
+    }
+
     /// The decoded pixel buffer showing frame `index`.
     ///
     /// * The frame just read or seeked to: returned again.
-    /// * Shortly after it: read forward. Coming from a seek (a direct one or a
-    ///   single-frame range), reading first moves onto an open-ended range.
+    /// * Shortly after it: read forward. After a frame decoded without a
+    ///   reader, decoding goes on without one ([`Self::direct_play`]); else,
+    ///   coming from a single-frame range, reading first moves onto an
+    ///   open-ended range.
     /// * Anything else is a seek: decoded without a reader where the movie
     ///   allows it ([`Self::direct_seek`]), else a single-frame range.
     ///
@@ -853,7 +897,11 @@ impl AvSource {
                     .as_ref()
                     .is_some_and(|(seeked, _)| index > *seeked && index <= seeked + forward_limit);
                 if playing_on {
-                    // Play from a direct seek: one open-ended range from `index`.
+                    // Play on from a frame decoded without a reader: go on
+                    // without one, else one open-ended range from `index`.
+                    if let Some(buffer) = self.direct_play(index)? {
+                        return Ok(buffer);
+                    }
                     self.seek_to(index, false)?;
                 } else if let Some(buffer) = self.direct_seek(index)? {
                     return Ok(buffer);
@@ -1312,15 +1360,17 @@ pub(crate) mod tests {
         );
     }
 
-    /// Playing on right after a direct seek starts a reader; when it skips
-    /// the frame (its first one comes later), the frame is decoded directly
-    /// instead of the later one being returned.
+    /// A reader that skips the frame asked for (its first one comes later)
+    /// while the direct path is available: the frame is decoded directly
+    /// instead of the later one being returned. (Readers play on after a
+    /// direct seek here only because the test asks for it.)
     #[test]
     fn a_frame_a_new_reader_skips_is_decoded_directly() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gray.mov");
         gray_movie(&path);
         let mut source = AvSource::open(&path).unwrap();
+        source.play_with_readers = true;
         assert_frame(&mut source, 3);
         assert!(source.seeks_decode_directly());
         source.skip_frames = vec![(5, 1)];

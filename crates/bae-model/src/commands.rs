@@ -669,33 +669,13 @@ pub fn move_opinions(
     Ok(())
 }
 
-/// Delete `path` and then its ancestors from `sublayer` while they are empty `over`
-/// specs without children.
+/// [`Transaction::prune_empty_specs`].
 fn prune_empty_specs(
     tx: &mut Transaction<'_>,
     sublayer: &SublayerId,
     path: &PrimPath,
 ) -> Result<(), CommandError> {
-    let mut cur = Some(path.clone());
-    while let Some(p) = cur {
-        if p.is_root() {
-            break;
-        }
-        let empty = tx.stage().sublayer(sublayer).is_some_and(|s| {
-            s.spec(&p).is_some_and(|spec| {
-                spec.specifier == Specifier::Over
-                    && spec.attrs.is_empty()
-                    && spec.references.is_empty()
-                    && spec.prim_type.is_none()
-            }) && s.children(&p).is_empty()
-        });
-        if !empty {
-            break;
-        }
-        tx.apply_to(sublayer, Op::DeletePrim { path: p.clone() })?;
-        cur = p.parent();
-    }
-    Ok(())
+    Ok(tx.prune_empty_specs(sublayer, path)?)
 }
 
 pub struct MoveOpinions;

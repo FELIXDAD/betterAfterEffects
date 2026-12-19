@@ -888,8 +888,14 @@ fn mnemonic_text(text: &str, mnemonic: Option<char>, zh: bool) -> String {
     }
 }
 
-fn native_text(text: &str) -> String {
+pub(crate) fn native_text(text: &str) -> String {
     text.replace('&', "&&")
+}
+
+/// The keyboard shortcut a popup's system menu shows next to a line running
+/// `invocation` ([`super::native_menus`]): the menu bar's.
+pub(crate) fn popup_accelerator(keymap: &Keymap, invocation: &Invocation) -> Option<Accelerator> {
+    accelerator(&shell_chord(keymap, invocation)?)
 }
 
 /// The system's own item for a macOS application-menu action, if it has one.

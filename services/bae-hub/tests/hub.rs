@@ -181,6 +181,52 @@ fn read_only_clients_see_but_cannot_edit() {
 
 /// A note of `len` random letters in `/comps/main` of `layer` (Loro does
 /// not get them much smaller).
+/// A sublayer's own metadata (an agent proposal's fingerprints,
+/// `docs/spec/data-model.md`) is document data like any other to the hub: it
+/// reaches the other clients, and a newcomer after a restart.
+#[test]
+fn sublayer_metadata_goes_through_the_hub() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = start(config(data.path()));
+    let base = base_snapshots();
+    let layer = SublayerId::new("anim/a").unwrap();
+    let mut clients = vec![
+        Client::join(hub.local_addr(), PROJECT, WRITE, "alice", &base),
+        Client::join(hub.local_addr(), PROJECT, WRITE, "bob", &base),
+    ];
+    let who = clients[0].who.clone();
+    clients[0]
+        .stage
+        .transact(&who, "meta", |tx| {
+            tx.apply_to(
+                &layer,
+                Op::SetMeta {
+                    key: "cover opacity /comps/main".into(),
+                    value: Some("0123456789abcdef".into()),
+                },
+            )
+        })
+        .unwrap();
+    let has = |c: &Client| {
+        c.stage
+            .sublayer(&layer)
+            .and_then(|l| l.meta("cover opacity /comps/main"))
+            == Some("0123456789abcdef")
+    };
+    pump_until(&mut clients, Duration::from_secs(20), |c| has(&c[1]));
+    drop(clients);
+    hub.shutdown();
+    let hub = start(config(data.path()));
+    let mut late = vec![Client::join(
+        hub.local_addr(),
+        PROJECT,
+        WRITE,
+        "dave",
+        &base,
+    )];
+    pump_until(&mut late, Duration::from_secs(20), |c| has(&c[0]));
+}
+
 fn note(client: &mut Client, layer: &SublayerId, attr: &str, len: usize, rng: &mut Rng) {
     let text: String = (0..len)
         .map(|_| char::from(b'a' + rng.below(26) as u8))
