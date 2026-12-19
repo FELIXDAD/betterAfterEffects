@@ -4,22 +4,30 @@
 //! workstream 11) accepts or rejects the whole layer, one prim, or one attribute:
 //!
 //! - `proposal.accept` moves the opinions into a target sublayer (default `root`).
+//!   An attribute someone changed after the agent proposed it keeps their value:
+//!   the proposed opinion is set aside ([`bae_model::proposal_meta`]) and
+//!   listed, and `proposal.use_proposed` writes it after all.
 //! - `proposal.reject` deletes them from the proposal layer.
 //!
 //! Both are ordinary undoable commands. [`proposals`] lists what each agent layer
 //! changes, for the review UI.
 
 use bae_model::commands::move_opinions;
+use bae_model::proposal_meta::{self, COVER, KEPT, Kept};
 use bae_model::{
-    Command, CommandError, CommandRegistry, ModelError, Op, PrimPath, Specifier, Stage, SublayerId,
-    Transaction,
+    Command, CommandError, CommandRegistry, EditNote, ModelError, Op, PrimPath, Specifier, Stage,
+    SublayerId, Transaction,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Register `proposal.accept` and `proposal.reject`.
+/// Register `proposal.accept`, `proposal.reject` and `proposal.use_proposed`.
 pub fn register(r: &mut CommandRegistry) {
-    for res in [r.register(AcceptProposal), r.register(RejectProposal)] {
+    for res in [
+        r.register(AcceptProposal),
+        r.register(RejectProposal),
+        r.register(UseProposed),
+    ] {
         res.expect("proposal command IDs are unique");
     }
 }
@@ -76,6 +84,104 @@ pub struct AcceptProposalParams {
 pub struct ProposalOutput {
     /// Prims whose opinions were accepted or rejected.
     pub prims: Vec<PrimPath>,
+    /// Accept: attributes someone changed after the agent proposed them. Their
+    /// value stays; the proposed one is set aside (`proposal.use_proposed`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<KeptAttr>,
+}
+
+/// An attribute whose proposed opinion accept set aside.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeptAttr {
+    pub path: PrimPath,
+    pub attr: String,
+}
+
+/// Whether someone changed `path`.`attr` under `proposal` after the agent
+/// proposed it: what the proposal covers now differs from its fingerprint.
+/// Without a fingerprint (a proposal made before BAE recorded them) any
+/// value of someone's there counts as changed.
+fn changed_since_proposed(
+    stage: &Stage,
+    proposal: &SublayerId,
+    path: &PrimPath,
+    attr: &str,
+) -> bool {
+    let now = proposal_meta::covered(stage, proposal, path, attr);
+    match stage
+        .sublayer(proposal)
+        .and_then(|l| l.meta(&proposal_meta::key(COVER, path, attr)))
+    {
+        Some(fingerprint) => fingerprint != proposal_meta::fingerprint(now),
+        None => now.is_some_and(|s| !s.is_empty()),
+    }
+}
+
+/// Moves `proposal`'s opinion on `path`.`attr` aside (out of the stage).
+fn set_aside(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    into: &SublayerId,
+    path: &PrimPath,
+    attr: &str,
+) -> Result<(), CommandError> {
+    let Some(spec) = tx
+        .stage()
+        .sublayer(proposal)
+        .and_then(|l| l.attr(path, attr))
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let kept = Kept {
+        into: into.clone(),
+        spec,
+    };
+    tx.apply_to(
+        proposal,
+        Op::SetMeta {
+            key: proposal_meta::key(KEPT, path, attr),
+            value: Some(kept.to_json()),
+        },
+    )?;
+    tx.apply_to(
+        proposal,
+        Op::SetAttr {
+            path: path.clone(),
+            attr: attr.to_owned(),
+            spec: None,
+        },
+    )?;
+    tx.prune_empty_specs(proposal, path)?;
+    tx.note(EditNote::Kept {
+        path: path.clone(),
+        attr: attr.to_owned(),
+        proposal: proposal.clone(),
+    });
+    Ok(())
+}
+
+/// Removes `proposal`'s metadata entries under `prefix` about `path` (and
+/// below; all when `None`), or just `attr` of it.
+fn forget(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    prefix: &str,
+    path: Option<&PrimPath>,
+    attr: Option<&str>,
+) -> Result<(), CommandError> {
+    let Some(layer) = tx.stage().sublayer(proposal) else {
+        return Ok(());
+    };
+    let keys: Vec<String> = proposal_meta::entries_under(layer, prefix, path)
+        .into_iter()
+        .filter(|(_, p, a)| attr.is_none_or(|attr| Some(p) == path && a == attr))
+        .map(|(k, _, _)| k)
+        .collect();
+    for key in keys {
+        tx.apply_to(proposal, Op::SetMeta { key, value: None })?;
+    }
+    Ok(())
 }
 
 impl Command for AcceptProposal {
@@ -110,9 +216,20 @@ impl Command for AcceptProposal {
                     p.sublayer
                 )));
             }
-            move_opinions(tx, path, Some(attr), &p.sublayer, &into, true)?;
+            let mut kept = Vec::new();
+            if changed_since_proposed(tx.stage(), &p.sublayer, path, attr) {
+                set_aside(tx, &p.sublayer, &into, path, attr)?;
+                kept.push(KeptAttr {
+                    path: path.clone(),
+                    attr: attr.clone(),
+                });
+            } else {
+                move_opinions(tx, path, Some(attr), &p.sublayer, &into, true)?;
+            }
+            forget(tx, &p.sublayer, COVER, Some(path), Some(attr))?;
             return Ok(ProposalOutput {
                 prims: vec![path.clone()],
+                kept,
             });
         }
         let paths = paths_under(layer, p.path.as_ref());
@@ -122,6 +239,21 @@ impl Command for AcceptProposal {
                 p.sublayer
             )));
         }
+        let changed: Vec<KeptAttr> = paths
+            .iter()
+            .filter_map(|path| Some((path, layer.spec(path)?)))
+            .flat_map(|(path, spec)| {
+                spec.attrs.keys().map(move |attr| KeptAttr {
+                    path: path.clone(),
+                    attr: attr.clone(),
+                })
+            })
+            .filter(|k| changed_since_proposed(tx.stage(), &p.sublayer, &k.path, &k.attr))
+            .collect();
+        for k in &changed {
+            set_aside(tx, &p.sublayer, &into, &k.path, &k.attr)?;
+        }
+        forget(tx, &p.sublayer, COVER, p.path.as_ref(), None)?;
         for path in &paths {
             // An earlier move may have pruned now-empty specs below it.
             if tx
@@ -132,7 +264,10 @@ impl Command for AcceptProposal {
                 move_opinions(tx, path, None, &p.sublayer, &into, true)?;
             }
         }
-        Ok(ProposalOutput { prims: paths })
+        Ok(ProposalOutput {
+            prims: paths,
+            kept: changed,
+        })
     }
 }
 
@@ -179,6 +314,9 @@ impl Command for RejectProposal {
         };
         let out = reject(tx, &p)?;
         remove_left_overrides(tx, &p.sublayer, &made)?;
+        for prefix in [COVER, KEPT] {
+            forget(tx, &p.sublayer, prefix, p.path.as_ref(), p.attr.as_deref())?;
+        }
         Ok(out)
     }
 }
@@ -228,6 +366,13 @@ fn reject(
             (None, Some(_)) => Err(CommandError::Failed("`attr` needs `path`".into())),
             (Some(path), Some(attr)) => {
                 if layer.attr(path, attr).is_none() {
+                    // Only a set-aside value: rejecting drops it (the caller does).
+                    if layer.meta(&proposal_meta::key(KEPT, path, attr)).is_some() {
+                        return Ok(ProposalOutput {
+                            prims: Vec::new(),
+                            kept: Vec::new(),
+                        });
+                    }
                     return Err(CommandError::Failed(format!(
                         "{} has no proposed value for {path} {attr}",
                         p.sublayer
@@ -243,10 +388,17 @@ fn reject(
                 )?;
                 Ok(ProposalOutput {
                     prims: vec![path.clone()],
+                    kept: Vec::new(),
                 })
             }
             (Some(path), None) => {
                 if !layer.has_spec(path) {
+                    if !proposal_meta::entries_under(layer, KEPT, Some(path)).is_empty() {
+                        return Ok(ProposalOutput {
+                            prims: Vec::new(),
+                            kept: Vec::new(),
+                        });
+                    }
                     return Err(CommandError::Failed(format!(
                         "{} proposes nothing at {path}",
                         p.sublayer
@@ -254,16 +406,77 @@ fn reject(
                 }
                 let prims = paths_under(layer, Some(path));
                 tx.apply_to(&p.sublayer, Op::DeletePrim { path: path.clone() })?;
-                Ok(ProposalOutput { prims })
+                Ok(ProposalOutput {
+                    prims,
+                    kept: Vec::new(),
+                })
             }
             (None, None) => {
                 let prims = paths_under(layer, None);
                 for top in layer.children(&PrimPath::root()) {
                     tx.apply_to(&p.sublayer, Op::DeletePrim { path: top })?;
                 }
-                Ok(ProposalOutput { prims })
+                Ok(ProposalOutput {
+                    prims,
+                    kept: Vec::new(),
+                })
             }
         }
+    }
+}
+
+pub struct UseProposed;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UseProposedParams {
+    /// Proposal sublayer, e.g. agent/claude-code.
+    pub sublayer: SublayerId,
+    pub path: PrimPath,
+    pub attr: String,
+}
+
+impl Command for UseProposed {
+    type Params = UseProposedParams;
+    type Output = ProposalOutput;
+    const ID: &'static str = "proposal.use_proposed";
+    const TITLE: &'static str = "Use Proposed Value";
+    const DESCRIPTION: &'static str = "For an attribute whose proposed value proposal.accept set aside (someone changed it after the agent proposed it): write the proposed value after all, into the sublayer the proposal was accepted into.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<ProposalOutput, CommandError> {
+        let key = proposal_meta::key(KEPT, &p.path, &p.attr);
+        let kept = proposal_layer(tx.stage(), &p.sublayer)?
+            .meta(&key)
+            .and_then(Kept::from_json)
+            .ok_or_else(|| {
+                CommandError::Failed(format!(
+                    "{} has no set-aside value for {} {}",
+                    p.sublayer, p.path, p.attr
+                ))
+            })?;
+        if !tx.stage().has_prim(&p.path) {
+            return Err(ModelError::NoSuchPrim(p.path).into());
+        }
+        tx.stage()
+            .sublayer(&kept.into)
+            .ok_or_else(|| ModelError::UnknownSublayer(kept.into.clone()))?;
+        tx.ensure_spec_in(&kept.into, &p.path)?;
+        tx.apply_to(
+            &kept.into,
+            Op::SetAttr {
+                path: p.path.clone(),
+                attr: p.attr,
+                spec: Some(kept.spec),
+            },
+        )?;
+        tx.apply_to(&p.sublayer, Op::SetMeta { key, value: None })?;
+        Ok(ProposalOutput {
+            prims: vec![p.path],
+            kept: Vec::new(),
+        })
     }
 }
 
@@ -290,11 +503,15 @@ pub struct ProposalSummary {
     /// Prims with opinions, parents first. Pure `over` specs that only hold children
     /// are left out.
     pub prims: Vec<ProposedPrim>,
+    /// Proposed values accept set aside because someone changed the attribute
+    /// after the agent proposed it (`proposal.use_proposed` writes one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<KeptAttr>,
 }
 
 impl ProposalSummary {
     pub fn is_empty(&self) -> bool {
-        self.prims.is_empty()
+        self.prims.is_empty() && self.kept.is_empty()
     }
 }
 
@@ -316,10 +533,15 @@ pub fn summarize(stage: &Stage, id: &SublayerId) -> Option<ProposalSummary> {
             })
         })
         .collect();
+    let kept = proposal_meta::entries_under(layer, KEPT, None)
+        .into_iter()
+        .map(|(_, path, attr)| KeptAttr { path, attr })
+        .collect();
     Some(ProposalSummary {
         sublayer: id.clone(),
         agent: id.as_str().trim_start_matches("agent/").to_owned(),
         prims,
+        kept,
     })
 }
 
@@ -569,6 +791,300 @@ mod tests {
         assert_eq!(
             stage.prim(&title).unwrap().value("opacity"),
             Some(&Value::Float(80.0))
+        );
+    }
+
+    /// The user's comp has opacity 100 and rotation 0 in root; the agent
+    /// (as itself) makes a layer in it and proposes opacity 50, rotation 10.
+    fn fingerprinted() -> (Workspace, AuthorId, AuthorId) {
+        let mut ws = Workspace::new(bae_model::Project::new());
+        let user = AuthorId::new("user:felix").unwrap();
+        let claude = AuthorId::new("agent:claude").unwrap();
+        let stage = &mut ws.project.stage;
+        let reg = &ws.registry;
+        let set = |stage: &mut Stage, who: &AuthorId, attr: &str, v: f64| {
+            reg.execute(
+                stage,
+                who,
+                "attr.set",
+                json!({"path": "/comp", "attr": attr, "value": {"type": "float", "value": v}}),
+            )
+            .unwrap();
+        };
+        reg.execute(
+            stage,
+            &user,
+            "prim.create",
+            json!({"path": "/comp", "prim_type": "Comp"}),
+        )
+        .unwrap();
+        set(stage, &user, "opacity", 100.0);
+        set(stage, &user, "rotation", 0.0);
+        stage.create_sublayer(agent(), 0).unwrap();
+        stage.set_edit_target(&agent()).unwrap();
+        reg.execute(
+            stage,
+            &claude,
+            "prim.create",
+            json!({"path": "/comp/title", "prim_type": "Layer"}),
+        )
+        .unwrap();
+        set(stage, &claude, "opacity", 50.0);
+        set(stage, &claude, "rotation", 10.0);
+        stage.set_edit_target(&SublayerId::root()).unwrap();
+        (ws, user, claude)
+    }
+
+    /// Someone's edit that does not take the proposal over: a colleague's
+    /// synced change, or one made while the proposal was out of view.
+    fn root_opacity(stage: &mut Stage, value: f64) {
+        stage
+            .apply_edits(
+                &AuthorId::new("user:colleague").unwrap(),
+                "set",
+                vec![bae_model::Edit::new(
+                    SublayerId::root(),
+                    Op::SetValue {
+                        path: PrimPath::new("/comp").unwrap(),
+                        attr: "opacity".into(),
+                        value: Some(Value::Float(value)),
+                    },
+                )],
+            )
+            .unwrap();
+    }
+
+    fn comp_value(stage: &Stage, attr: &str) -> Option<Value> {
+        stage
+            .prim(&PrimPath::new("/comp").unwrap())
+            .unwrap()
+            .value(attr)
+            .cloned()
+    }
+
+    fn meta_keys(stage: &Stage) -> Vec<String> {
+        stage
+            .sublayer(&agent())
+            .unwrap()
+            .meta_with_prefix("")
+            .map(|(k, _)| k.to_owned())
+            .collect()
+    }
+
+    /// The agent's first edit of an attribute records what it covers (a
+    /// layer it made covers nothing); an untouched value is accepted as
+    /// before and the fingerprints go.
+    #[test]
+    fn an_untouched_value_is_accepted_and_the_fingerprints_go() {
+        let (mut ws, user, _) = fingerprinted();
+        let stage = &mut ws.project.stage;
+        assert_eq!(
+            meta_keys(stage),
+            ["cover opacity /comp", "cover rotation /comp"]
+        );
+        let out = ws
+            .registry
+            .execute(
+                stage,
+                &user,
+                "proposal.accept",
+                json!({"sublayer": "agent/claude"}),
+            )
+            .unwrap();
+        assert!(out.event.notes.is_empty(), "{:?}", out.event.notes);
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(50.0)));
+        assert_eq!(comp_value(stage, "rotation"), Some(Value::Float(10.0)));
+        assert!(meta_keys(stage).is_empty());
+        assert!(proposals(stage).iter().all(ProposalSummary::is_empty));
+    }
+
+    /// Someone changed the value after the agent proposed: accepting keeps
+    /// theirs and sets the proposed one aside, listed until the user picks it
+    /// or keeps the current one. Each step undoes.
+    #[test]
+    fn a_value_changed_after_the_proposal_is_kept() {
+        let (mut ws, user, _) = fingerprinted();
+        let reg = &ws.registry;
+        let stage = &mut ws.project.stage;
+        root_opacity(stage, 80.0);
+        // The proposal still shows on top.
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(50.0)));
+        let out = reg
+            .execute(
+                stage,
+                &user,
+                "proposal.accept",
+                json!({"sublayer": "agent/claude"}),
+            )
+            .unwrap();
+        assert!(
+            matches!(&out.event.notes[..], [EditNote::Kept { attr, .. }] if attr == "opacity"),
+            "{:?}",
+            out.event.notes
+        );
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(80.0)));
+        // The rest was accepted.
+        assert_eq!(comp_value(stage, "rotation"), Some(Value::Float(10.0)));
+        assert!(stage.has_prim(&PrimPath::new("/comp/title").unwrap()));
+        let summary = summarize(stage, &agent()).unwrap();
+        assert!(summary.prims.is_empty());
+        assert_eq!(
+            summary.kept,
+            [KeptAttr {
+                path: PrimPath::new("/comp").unwrap(),
+                attr: "opacity".into()
+            }]
+        );
+        assert_eq!(meta_keys(stage), ["kept opacity /comp"]);
+
+        let pick = json!({"sublayer": "agent/claude", "path": "/comp", "attr": "opacity"});
+        reg.execute(stage, &user, "proposal.use_proposed", pick.clone())
+            .unwrap();
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(50.0)));
+        assert!(meta_keys(stage).is_empty());
+        assert!(summarize(stage, &agent()).unwrap().is_empty());
+
+        stage.undo(&user).unwrap();
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(80.0)));
+        assert_eq!(summarize(stage, &agent()).unwrap().kept.len(), 1);
+        // Keeping the current value drops the proposed one.
+        reg.execute(stage, &user, "proposal.reject", pick).unwrap();
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(80.0)));
+        assert!(meta_keys(stage).is_empty());
+
+        // Undoing the accept brings the proposal and its fingerprints back.
+        stage.undo(&user).unwrap();
+        stage.undo(&user).unwrap();
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(50.0)));
+        assert_eq!(
+            meta_keys(stage),
+            ["cover opacity /comp", "cover rotation /comp"]
+        );
+        assert_eq!(summarize(stage, &agent()).unwrap().prims.len(), 2);
+    }
+
+    /// Accepting the one attribute: the same check.
+    #[test]
+    fn accepting_one_changed_attribute_keeps_it() {
+        let (mut ws, user, _) = fingerprinted();
+        let stage = &mut ws.project.stage;
+        root_opacity(stage, 80.0);
+        let out = ws
+            .registry
+            .execute(
+                stage,
+                &user,
+                "proposal.accept",
+                json!({"sublayer": "agent/claude", "path": "/comp", "attr": "opacity"}),
+            )
+            .unwrap();
+        let out: ProposalOutput = serde_json::from_value(out.output).unwrap();
+        assert_eq!(out.kept.len(), 1);
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(80.0)));
+        // Rotation is still up for review, with its fingerprint.
+        assert_eq!(
+            meta_keys(stage),
+            ["cover rotation /comp", "kept opacity /comp"]
+        );
+    }
+
+    /// A proposal from before fingerprints: whatever someone's value is
+    /// there stays; what the agent made is accepted.
+    #[test]
+    fn a_proposal_without_fingerprints_keeps_what_is_there() {
+        let (mut ws, user, _) = fingerprinted();
+        let stage = &mut ws.project.stage;
+        let old: Vec<bae_model::Edit> = meta_keys(stage)
+            .into_iter()
+            .map(|key| bae_model::Edit::new(agent(), Op::SetMeta { key, value: None }))
+            .collect();
+        stage.apply_edits(&AuthorId::system(), "old", old).unwrap();
+        ws.registry
+            .execute(
+                stage,
+                &user,
+                "proposal.accept",
+                json!({"sublayer": "agent/claude"}),
+            )
+            .unwrap();
+        assert_eq!(comp_value(stage, "opacity"), Some(Value::Float(100.0)));
+        assert_eq!(comp_value(stage, "rotation"), Some(Value::Float(0.0)));
+        assert!(stage.has_prim(&PrimPath::new("/comp/title").unwrap()));
+        assert_eq!(summarize(stage, &agent()).unwrap().kept.len(), 2);
+    }
+
+    /// Rejecting drops fingerprints and set-aside values with the opinions.
+    #[test]
+    fn rejecting_clears_the_proposals_metadata() {
+        let (mut ws, user, _) = fingerprinted();
+        let reg = &ws.registry;
+        let stage = &mut ws.project.stage;
+        root_opacity(stage, 80.0);
+        reg.execute(
+            stage,
+            &user,
+            "proposal.accept",
+            json!({"sublayer": "agent/claude", "path": "/comp", "attr": "opacity"}),
+        )
+        .unwrap();
+        assert_eq!(meta_keys(stage).len(), 2);
+        reg.execute(
+            stage,
+            &user,
+            "proposal.reject",
+            json!({"sublayer": "agent/claude"}),
+        )
+        .unwrap();
+        assert!(meta_keys(stage).is_empty());
+        assert!(summarize(stage, &agent()).unwrap().is_empty());
+    }
+
+    /// Fingerprints are bookkeeping: nothing that shows the project sees
+    /// them, and undoing the agent's edit takes its fingerprint back.
+    #[test]
+    fn fingerprints_are_not_part_of_the_project_people_see() {
+        let (mut ws, _, claude) = fingerprinted();
+        let stage = &mut ws.project.stage;
+        let comp = PrimPath::new("/comp").unwrap();
+        let shown = [
+            serde_json::to_string(&proposals(stage)).unwrap(),
+            serde_json::to_string(&stage.prim(&comp).unwrap().attr_names()).unwrap(),
+            bae_model::project::export_flattened_json(stage).to_string(),
+            bae_model::project::export_sublayer_json(stage, &agent())
+                .unwrap()
+                .to_string(),
+            bae_model::project::export_prim_json(stage, &comp)
+                .unwrap()
+                .to_string(),
+        ];
+        for text in shown {
+            assert!(!text.contains("cover"), "{text}");
+        }
+        stage.undo(&claude).unwrap();
+        assert_eq!(meta_keys(stage), ["cover opacity /comp"]);
+    }
+
+    /// A user's take-over moves the attribute out of the proposal and its
+    /// fingerprint with it.
+    #[test]
+    fn taking_over_drops_the_fingerprint() {
+        let (mut ws, user, _) = fingerprinted();
+        let stage = &mut ws.project.stage;
+        let out = ws
+            .registry
+            .execute(
+                stage,
+                &user,
+                "attr.set",
+                json!({"path": "/comp", "attr": "opacity", "value": {"type": "float", "value": 75.0}}),
+            )
+            .unwrap();
+        assert!(matches!(&out.event.notes[..], [EditNote::TakenOver { .. }]));
+        assert_eq!(meta_keys(stage), ["cover rotation /comp"]);
+        stage.undo(&user).unwrap();
+        assert_eq!(
+            meta_keys(stage),
+            ["cover opacity /comp", "cover rotation /comp"]
         );
     }
 }
