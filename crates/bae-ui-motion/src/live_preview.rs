@@ -110,6 +110,7 @@ impl LivePreview {
         if !self.start() {
             return;
         }
+        tracing::debug!("live preview: asked for a frame");
         let mut state = self.shared.state.lock().unwrap();
         state.pending = Some(job);
         state.warm = None;
@@ -200,9 +201,11 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         let mut job = match job {
             Ok(job) | Err(job) => job,
         };
+        let took = std::time::Instant::now();
         if !prepare(&mut engine, &mut scene, &job.scene, &shared) {
             continue;
         }
+        let prepared = took.elapsed();
         let stage = scene.as_ref().unwrap().1.clone();
         engine
             .anim
@@ -215,6 +218,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                 continue;
             }
         };
+        let converted = took.elapsed();
         if let Some(samples) = &job.samples
             && samples.has_requests()
         {
@@ -246,6 +250,18 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         let Ok((out, source, _)) = rendered else {
             continue;
         };
+        tracing::debug!(
+            "live preview: {} frame {:?}: prepared {:.1} ms, converted {:.1} ms, rendered {:.1} ms",
+            if job.warm.is_some() {
+                "warm-up"
+            } else {
+                "drag"
+            },
+            job.resolution,
+            prepared.as_secs_f64() * 1e3,
+            converted.as_secs_f64() * 1e3,
+            took.elapsed().as_secs_f64() * 1e3,
+        );
         if let Some(tries) = job.warm {
             // Not shown; the first drag renders into the same target.
             target = Some(out);

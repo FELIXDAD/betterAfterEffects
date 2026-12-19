@@ -59,13 +59,15 @@ pub(crate) const XRAY: &str = "motion.viewer.xray";
 pub(crate) const FAST_PREVIEWS: &str = "motion.viewer.fast_previews";
 
 /// Fast Previews (AE's viewer bar): what the viewer does while something is
-/// dragged.
+/// dragged. Adaptive Resolution unless the viewer saved another choice, as
+/// in AE.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Fast {
     /// Off (Final Quality).
-    #[default]
     Off,
-    /// A lower resolution while dragging (at most ¼).
+    /// A lower resolution while dragging, down to the limit in Preferences
+    /// ▸ Previews.
+    #[default]
     Adaptive,
     /// Layer outlines while dragging.
     Wireframe,
@@ -85,6 +87,15 @@ impl Fast {
             "wireframe" => Fast::Wireframe,
             _ => return None,
         })
+    }
+
+    /// The mode's name ([`Fast::parse`]'s, [`FAST_PREVIEWS`]' parameter).
+    pub fn mode(self) -> &'static str {
+        match self {
+            Fast::Off => "off",
+            Fast::Adaptive => "adaptive_resolution",
+            Fast::Wireframe => "wireframe",
+        }
     }
 }
 

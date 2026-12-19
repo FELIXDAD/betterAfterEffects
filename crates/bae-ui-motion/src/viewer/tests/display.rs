@@ -25,6 +25,35 @@ fn show_channel_toggles_and_a_drag_draws_the_region_of_interest() {
     );
 }
 
+/// Fast Previews is Adaptive Resolution in a new viewer and in one saved
+/// before the mode was (as in AE); a mode chosen is kept with the viewer.
+#[test]
+fn fast_previews_default_to_adaptive_resolution_and_a_choice_is_kept() {
+    use crate::viewer::display::{FAST_PREVIEWS, Fast};
+    assert_eq!(CompositionViewer::new(None).display.fast, Fast::Adaptive);
+    let old = json!({"safe": true, "grid": false, "checker": false, "pinned": null});
+    assert_eq!(
+        CompositionViewer::new(Some(&old)).display.fast,
+        Fast::Adaptive
+    );
+    let mut h = H::new();
+    assert_eq!(
+        h.viewer.save_state().unwrap()["fast"],
+        "adaptive_resolution"
+    );
+    h.action_with(FAST_PREVIEWS, json!({"mode": "off"}));
+    assert_eq!(h.viewer.display.fast, Fast::Off);
+    let saved = h.viewer.save_state().unwrap();
+    assert_eq!(saved["fast"], "off");
+    assert_eq!(CompositionViewer::new(Some(&saved)).display.fast, Fast::Off);
+    h.action_with(FAST_PREVIEWS, json!({"mode": "wireframe"}));
+    let saved = h.viewer.save_state().unwrap();
+    assert_eq!(
+        CompositionViewer::new(Some(&saved)).display.fast,
+        Fast::Wireframe
+    );
+}
+
 #[test]
 fn a_new_composition_viewer_can_present_previews_from_disk() {
     previews_from_disk(true);

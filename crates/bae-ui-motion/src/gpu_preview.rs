@@ -412,6 +412,9 @@ pub(crate) struct GpuPreview {
     live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
     /// The comp and resolution it last rendered a frame of ahead of a drag.
     live_warm_frame: Option<(bae_model::PrimPath, [u32; 2])>,
+    /// When the effects of the comp shown were last asked to get ready
+    /// ([`GpuPreview::prepare_effects`]).
+    effects_prepared: PrepareKey,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -510,6 +513,7 @@ impl GpuPreview {
             live_scene: None,
             live_warmed: None,
             live_warm_frame: None,
+            effects_prepared: PrepareKey::default(),
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -1155,6 +1159,39 @@ impl GpuPreview {
         self.live_warm_frame = frame;
     }
 
+    /// Asks the effects that render in `comp` ([`comp_effects`]) to get
+    /// ready in the background ([`bae_render::Effect::prepare`]: an AE
+    /// plug-in starts and warms up its runner, one plug-in after another)
+    /// when the comp, the project or the effect table changed (plug-ins
+    /// found after the comp was shown), so a frame that shows them does
+    /// not wait for that. Not while `busy` (an edit, a drag, playback):
+    /// the comp is looked at once that ends.
+    pub(crate) fn prepare_effects(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+        busy: bool,
+    ) {
+        let effects = resources.get::<PreviewEffects>();
+        let key = (
+            comp.clone(),
+            stage.revision(),
+            effects.map(|e| e.0.generation()),
+        );
+        if !self.effects_prepared.due(key, busy) {
+            return;
+        }
+        let Some(effects) = effects else {
+            return;
+        };
+        for effect in comp_effects(stage, comp) {
+            if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
+                e.prepare();
+            }
+        }
+    }
+
     /// Live frames shown so far.
     #[cfg(test)]
     pub(crate) fn live_frames(&self) -> u64 {
@@ -1514,6 +1551,89 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
         encode(half(2)),
         (a * 255.0).round() as u8,
     ]
+}
+
+/// The comp, project version and effect table whose effects were last
+/// asked to get ready ([`GpuPreview::prepare_effects`]).
+#[derive(Debug, Default)]
+pub(crate) struct PrepareKey(Option<(bae_model::PrimPath, u64, Option<u64>)>);
+
+impl PrepareKey {
+    /// Whether to look at the comp of `key` now: never while `busy`, then
+    /// once for each comp, project version and effect table.
+    pub(crate) fn due(&mut self, key: (bae_model::PrimPath, u64, Option<u64>), busy: bool) -> bool {
+        if busy || self.0.as_ref() == Some(&key) {
+            return false;
+        }
+        self.0 = Some(key);
+        true
+    }
+}
+
+/// The match names of the effects that render in `comp` and the comps
+/// nested in it, each once: switched-on effects, on layers with their
+/// effects switched on whose video is on (only the soloed ones when a
+/// layer is soloed; guide layers only in `comp` itself), and on the track
+/// mattes those use. Nested comps count only through such layers.
+pub(crate) fn comp_effects(stage: &Stage, comp: &bae_model::PrimPath) -> Vec<String> {
+    use bae_motion::query;
+    let on = |view: &bae_model::PrimView<'_>, attr: &str, default: bool| {
+        query::static_value(view, attr)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(default)
+    };
+    let mut names = Vec::new();
+    let mut comps = vec![(comp.clone(), true)];
+    let mut seen = std::collections::HashSet::new();
+    while let Some((comp, top)) = comps.pop() {
+        if !seen.insert(comp.clone()) {
+            continue;
+        }
+        let views: Vec<_> = query::comp_layers(stage, &comp)
+            .into_iter()
+            .filter_map(|l| stage.prim(&l))
+            .collect();
+        let any_solo = views.iter().any(|v| on(v, "solo", false));
+        let shown: Vec<_> = views
+            .iter()
+            .filter(|v| {
+                on(v, "enabled", true)
+                    && (!any_solo || on(v, "solo", false))
+                    && (top || !on(v, "guide", false))
+            })
+            .collect();
+        let mut rendered: Vec<bae_model::PrimPath> =
+            shown.iter().map(|v| v.path().clone()).collect();
+        for v in &shown {
+            if let Some(bae_model::Value::PrimRef(matte)) = v.value("track_matte_layer")
+                && !rendered.contains(matte)
+            {
+                rendered.push(matte.clone());
+            }
+        }
+        for layer in &rendered {
+            let Some(view) = stage.prim(layer) else {
+                continue;
+            };
+            if let Some(nested) = query::precomp_source(stage, layer) {
+                comps.push((nested, false));
+            }
+            if !on(&view, "effects_enabled", true) {
+                continue;
+            }
+            for effect in bae_motion::effect::effects_of(stage, layer) {
+                let Some(e) = stage.prim(&effect).filter(|e| on(e, "enabled", true)) else {
+                    continue;
+                };
+                if let Some(name) = e.value("match_name").and_then(|v| v.as_str())
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names
 }
 
 #[cfg(test)]

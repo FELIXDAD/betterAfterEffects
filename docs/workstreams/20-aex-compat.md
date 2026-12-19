@@ -282,6 +282,7 @@
 - [x] 点参数的默认位置和 AE 一致（2026-12-19）：插件的 `PF_ADD_POINT` 默认值是图层尺寸的百分比，现在进了效果定义（比例默认值，`ParamFlags::relative_default`，02 的 R02-9），加效果、重置效果时写入“比例 × 图层尺寸”（图层的源尺寸，没有源的图层用合成尺寸；缩放和像素宽高比不影响图层像素）。以前加的、没有存值的点，渲染时按图层范围换算，半分辨率、四分之一分辨率按 AE 的降采样给插件。S_Streaks、S_LensFlare、S_ZapTo、S_WarpChroma 默认参数第 0、15、29 帧和 AE 逐像素一致（数字见 `docs/perf.md` 第 7 节）。`ModelGap::RelativePointDefault` 去掉了。
   - 发现但没改：缩放过的图层半分辨率渲染时，插件效果第 0、1 帧只画出一部分（修复前后一样）。
 - [x] 界面里的交互速度（2026-12-19，用户：预览播放和拖参数慢，S_WarpChroma、S_Glow；数字见 `docs/perf.md` 第 7 节）：默认设置下播放和拖参数 BAE 不比 AE 慢。修了两处：查看器播放线程的求值器改参数后不作废，插件提前渲染的帧全被丢掉还占 GPU（4K 完整分辨率播放 7.7 → 13.9–17.7 fps，AE 11.8）；输入分辨率和画面不同时插件只画出一部分（按输入的分辨率换算要画的区域）。
+- [x] 交互的默认值（2026-12-19，数字见 `docs/perf.md` 第 7 节）：快速预览默认自适应分辨率（查看器保存用户选的模式）；预览内存缓存默认可占物理内存四分之一（系统至少留 2 GiB，用户设过保留内存的不变），4K 三秒循环第二遍起 30 fps（原来 16–17 fps）；打开项目时按顺序后台预热当前合成里 AE 插件自己的 runner（可用内存少于 2 GiB 不启动）。4K 完整分辨率拖动的“按下到第一帧”主要是拖动阈值（BAE 6 像素，AE 至少 7 像素），上一轮“AE 330 ms”是控件出现的时间，已更正。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
