@@ -681,6 +681,13 @@ impl<'a> Index<'a> {
         if changed("markers") {
             root.markers(t, timing)?;
         }
+        // Time Remapping, when on (AE keeps it hidden on every layer).
+        let remap = names::encode_names(&["ADBE Time Remapping"]);
+        if flag(t, "time_remap_enabled", false)
+            && let Some(a) = t.spec.attrs.get(&remap)
+        {
+            root.property("ADBE Time Remapping", a, timing, [1.; 3])?;
+        }
         if changed("masks") {
             root.masks(t, timing, [w.into(), h.into()])?;
         }
@@ -743,7 +750,11 @@ impl<'a> Index<'a> {
             } else if separate && mn == "ADBE Position" {
                 transform.position(a, timing)?;
             } else {
+                let start = transform.0.len();
                 transform.property(mn, a, timing, units)?;
+                if streams::unlinked(t, &key) {
+                    transform.unlink(start);
+                }
             }
         }
         root.match_name("ADBE Transform Group");

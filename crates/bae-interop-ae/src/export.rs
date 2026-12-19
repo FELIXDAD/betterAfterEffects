@@ -790,6 +790,23 @@ impl Exporter {
         if name == bae_model::AE_ID {
             return Some(("ae:id".to_owned(), spec.clone()));
         }
+        // A text selector's kind is its matchName (`ae_match_name`).
+        if prim_type == "TextSelector" && name == "selector_type" {
+            return None;
+        }
+        // Constrain Proportions off: a flag on AE's property (`tdsb` bit 13,
+        // read back as `<property>#unlinked`).
+        if let Some(base) = name.strip_suffix("_unlinked")
+            && let Some(m) = property_of_attr(prim_type, base, layout)
+        {
+            let on = spec.value.as_ref().and_then(Value::as_bool) == Some(true);
+            return on.then(|| {
+                (
+                    format!("{}{}", names::encode_names(m.ae), crate::aep::UNLINKED),
+                    AttrSpec::with_value(Value::Bool(true)),
+                )
+            });
+        }
         // Kept from an AE import, or an effect parameter (param:NNNN is AE's number).
         if name.starts_with(names::PREFIX) {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));

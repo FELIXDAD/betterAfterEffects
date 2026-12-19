@@ -8,6 +8,8 @@ fn components(v: &Value) -> Result<Vec<f64>> {
         Value::Vec3(x) => Ok(x.to_vec()),
         Value::Float(x) => Ok(vec![*x]),
         Value::Int(n) => Ok(vec![*n as f64]),
+        // Time Remapping: seconds.
+        Value::Time(t) => Ok(vec![t.as_seconds()]),
         Value::FloatList(x) if (1..=4).contains(&x.len()) => Ok(x.clone()),
         _ => Err(format_error("expected a numeric AE property")),
     }

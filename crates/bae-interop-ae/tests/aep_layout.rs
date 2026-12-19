@@ -516,3 +516,9 @@ fn footage_is_laid_out_as_ae() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// Time remapping (t9).
+#[test]
+fn time_remapping_is_laid_out_as_ae() {
+    compare("t9");
+}

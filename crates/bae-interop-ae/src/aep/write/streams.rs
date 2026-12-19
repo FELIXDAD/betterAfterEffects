@@ -3,7 +3,22 @@ use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
 use super::*;
 use bae_model::{Keyframe, Time};
 
+/// Whether the property `key` of `t` has Constrain Proportions off.
+pub(super) fn unlinked(t: &PrimTree, key: &str) -> bool {
+    flag(t, &format!("{key}{}", super::super::UNLINKED), false)
+}
+
 impl Chunks {
+    /// Turns Constrain Proportions off on the property written from `start`
+    /// (its `tdmn`, then its `tdbs` whose `tdsb` comes first): bit 13.
+    pub(super) fn unlink(&mut self, start: usize) {
+        let at = start + 48 + 12;
+        debug_assert_eq!(&self.0[start..start + 4], b"tdmn");
+        debug_assert_eq!(&self.0[start + 56..start + 60], b"tdbs");
+        debug_assert_eq!(&self.0[at..at + 4], b"tdsb");
+        self.0[at + 10] |= 0x20;
+    }
+
     pub(super) fn named(t: &PrimTree) -> Self {
         let mut group = Self::group(name(t));
         if !flag(t, "enabled", true) {
@@ -107,7 +122,9 @@ impl Chunks {
             let mut r = Self::default();
             let mut hd = [0; 20];
             hd[3] = 4
-                | u8::from(!flag(m, "ae:eventCuePoint", true))
+                // Not an event cue point unless it says so (the reader sets
+                // the attribute for event cue points only).
+                | u8::from(!flag(m, "ae:eventCuePoint", false))
                 | (u8::from(flag(m, "protected_region", false)) << 1);
             let params: Vec<_> = m
                 .spec
@@ -274,7 +291,11 @@ impl Chunks {
             } else if mn == "ADBE Vector Shape" {
                 self.path(mn, a, timing, [1., 1.])?;
             } else {
+                let start = self.0.len();
                 self.property(mn, a, timing, [1.; 3])?;
+                if unlinked(t, k) {
+                    self.unlink(start);
+                }
             }
         }
         for mn in groups {

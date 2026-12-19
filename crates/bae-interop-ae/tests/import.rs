@@ -1418,3 +1418,38 @@ fn cameras_lights_and_renderers_round_trip_through_a_new_aep() {
         assert_fresh_aep_round_trip(name);
     }
 }
+
+/// t19 (Constrain Proportions off on a layer, a shape group and a
+/// repeater) and t7 (wiggly and expression selectors) come back from BAE's
+/// own `.aep`; neither is reported as missing from AE any more (a report
+/// item stops the app's "Save as AE project").
+#[test]
+fn unlinked_scales_and_selector_kinds_round_trip_through_a_new_aep() {
+    for name in ["t19", "t7"] {
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        assert!(
+            doc.report.unsupported.is_empty(),
+            "{:#?}",
+            doc.report.unsupported
+        );
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// t9's time-remapped layer (keyed) comes back from BAE's own `.aep`, with
+/// its cameras, light and markers.
+#[test]
+fn time_remapping_round_trips_through_a_new_aep() {
+    assert_fresh_aep_round_trip("t9");
+}
+
+/// Text (t6), markers (t14), a placeholder (t15) and sound files that are
+/// offline (footage_tracks) come back from BAE's own `.aep`.
+#[test]
+fn text_markers_and_offline_footage_round_trip_through_a_new_aep() {
+    for name in ["t6", "t14", "t15", "footage_tracks"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
