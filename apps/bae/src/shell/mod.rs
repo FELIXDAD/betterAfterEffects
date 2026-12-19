@@ -2792,6 +2792,12 @@ impl Shell {
             floats.begin(&view.viewport_info, input.time);
             input.viewports.extend(floats.infos());
             drop(floats);
+            // A panel being dragged between windows: where the pointer is on
+            // the screen (the window it started in may not hear it).
+            let pointer = bae_ui::dock::dragging(&view.egui_ctx)
+                .then(|| floating::os_pointer(&view.window, view.egui_ctx.zoom_factor()))
+                .flatten();
+            bae_ui::dock::set_pointer(&view.egui_ctx, pointer);
             bae_ui::dock::set_screens(
                 &view.egui_ctx,
                 screens(event_loop, view.egui_ctx.zoom_factor()),
@@ -2935,10 +2941,14 @@ impl Shell {
         }
 
         // Floating windows: their commands and platform output; those no
-        // longer shown close, new ones open.
+        // longer shown close, new ones open; the one following the pointer
+        // is translucent.
         let mut float_frames = Vec::new();
         let mut closed_floats = Vec::new();
         if native_floating {
+            self.floats
+                .borrow_mut()
+                .set_translucent(bae_ui::dock::translucent_window(&view.egui_ctx));
             let active = view.window.has_focus() || self.floats.borrow().any_focused();
             let options = SurfaceOptions {
                 present_mode: PresentModePreference::LowLatency,

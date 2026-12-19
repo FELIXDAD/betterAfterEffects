@@ -80,6 +80,8 @@ pub(super) struct Floats {
     wanted: Vec<(ViewportId, ViewportBuilder)>,
     /// Whether the floating windows float above the main window.
     above: bool,
+    /// The window shown translucent (following the pointer).
+    translucent: Option<ViewportId>,
 }
 
 impl Floats {
@@ -372,4 +374,102 @@ fn make_window(
         #[cfg(target_os = "macos")]
         control_click: false,
     })
+}
+
+/// The pointer on the screen and the left button, from the OS (a drag
+/// leaving the window it started in: `bae_ui::dock::set_pointer`). In egui
+/// points: `zoom` is the UI's zoom factor.
+#[cfg(target_os = "macos")]
+pub(super) fn os_pointer(_window: &Window, zoom: f32) -> Option<bae_ui::dock::ScreenPointer> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSPoint, NSRect};
+    let event = AnyClass::get(c"NSEvent")?;
+    let screen = AnyClass::get(c"NSScreen")?;
+    // SAFETY: class methods of AppKit, on the main thread.
+    let (at, buttons, height) = unsafe {
+        let at: NSPoint = msg_send![event, mouseLocation];
+        let buttons: usize = msg_send![event, pressedMouseButtons];
+        let screens: *mut AnyObject = msg_send![screen, screens];
+        if screens.is_null() {
+            return None;
+        }
+        let count: usize = msg_send![screens, count];
+        if count == 0 {
+            return None;
+        }
+        let main: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+        let frame: NSRect = msg_send![main, frame];
+        (at, buttons, frame.size.height)
+    };
+    // AppKit counts up from the bottom of the main screen.
+    Some(bae_ui::dock::ScreenPointer {
+        pos: egui::pos2(at.x as f32 / zoom, (height - at.y) as f32 / zoom),
+        down: buttons & 1 != 0,
+    })
+}
+
+#[cfg(windows)]
+pub(super) fn os_pointer(window: &Window, zoom: f32) -> Option<bae_ui::dock::ScreenPointer> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut at = POINT::default();
+    // SAFETY: plain Win32 queries with a valid out pointer.
+    let down = unsafe {
+        GetCursorPos(&mut at).ok()?;
+        (GetAsyncKeyState(i32::from(VK_LBUTTON.0)) as u16) & 0x8000 != 0
+    };
+    let scale = window.scale_factor() as f32 * zoom;
+    Some(bae_ui::dock::ScreenPointer {
+        pos: egui::pos2(at.x as f32 / scale, at.y as f32 / scale),
+        down,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(super) fn os_pointer(_window: &Window, _zoom: f32) -> Option<bae_ui::dock::ScreenPointer> {
+    None
+}
+
+/// A floating window following the pointer shows translucent (AE); macOS
+/// only (on Windows a layered window does not take the GPU swap chain's
+/// frames: it stays opaque).
+#[cfg(target_os = "macos")]
+pub(super) fn set_alpha(window: &Window, alpha: f32) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::AppKit(h)) = window.window_handle().map(|h| h.as_raw()) else {
+        return;
+    };
+    let view: *mut AnyObject = h.ns_view.as_ptr().cast();
+    // SAFETY: the window's own view, alive while the window is.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if !ns_window.is_null() {
+            let _: () = msg_send![ns_window, setAlphaValue: f64::from(alpha)];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn set_alpha(_window: &Window, _alpha: f32) {}
+
+impl Floats {
+    /// The window `translucent` shows translucent, the others opaque.
+    pub fn set_translucent(&mut self, translucent: Option<ViewportId>) {
+        if self.translucent == translucent {
+            return;
+        }
+        if let Some(f) = self.translucent.and_then(|id| self.windows.get(&id)) {
+            set_alpha(&f.window, 1.0);
+        }
+        // A window made this frame (Command-drag) is made translucent once
+        // it exists.
+        self.translucent = translucent.filter(|id| self.windows.contains_key(id));
+        if let Some(f) = self.translucent.and_then(|id| self.windows.get(&id)) {
+            set_alpha(&f.window, bae_ui::dock::DRAGGED_WINDOW_OPACITY);
+        }
+    }
 }
