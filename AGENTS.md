@@ -5,7 +5,7 @@
 1. `docs/VISION.md`：要做什么、为什么
 2. `docs/ARCHITECTURE.md`：技术选型和全体共同遵守的约定
 3. `docs/WORKSTREAMS.md`：工作流划分、依赖、领取和合并流程
-4. 你自己的任务书：`docs/workstreams/NN-*.md`（看当前分支名对应哪一个）
+4. 领导派给你的任务说明；它涉及哪个工作流，就读对应的 `docs/workstreams/NN-*.md`（按要改的目录找）
 
 ## 基本规则
 
@@ -31,10 +31,13 @@
 - Cargo 工作区由 01 `core/foundation` 建立。在它合并之前，其他分支可以先创建自己的 crate；工作区会通过 `crates/*` 通配自动包含进来。
 - 提交前运行：`cargo fmt`、`cargo clippy --workspace -- -D warnings`、`cargo test -p <你的 crate>`。
 - 涉及渲染效果的改动，PR 里附上改动前后的截图或基准数据。
+- 多个工作树不要共用同一个编译目录。cargo 给工作区 crate 的编译单元命名时不含工作树路径，又按文件时间判断要不要重编：一个工作树的源文件比另一个工作树的编译产物旧时，cargo 直接复用那份产物，测试跑的不是自己的代码（cargo 1.100.1 上复现过）。
+  每个工作树用自己的 `target/`，或者在仓库外的 cargo 配置里设 `build.build-dir = "{workspace-root}/target"`；这样 `CARGO_TARGET_DIR` 可以共用，它只放最终产物。
 
 ## 同步进度
 
-- 进度看置顶 issue「BAE 进度看板」（自动生成）；领导每一轮把“交接快照”写进看板正文。PR 审完由领导打 `merge-ready`，合并脚本执行（见 `docs/WORKSTREAMS.md`“协同流程”）。
+- 任务由领导通过 Orca 派发（`orca orchestration`）。worker 只在派给它的工作树和分支里做；要领导决定的事用 `orca orchestration ask` 问，做完发一次 `worker_done`。
+- 进度看置顶 issue「BAE 进度看板」（自动生成）；领导每一轮更新看板正文最上面的“进度总览”。PR 审完由领导打 `merge-ready`，合并脚本执行（见 `docs/WORKSTREAMS.md`“协同流程”）。
 - 在 Orca 工作区卡片上更新状态和备注（看板会显示）：
   `orca worktree set --worktree active --workspace-status in-progress --comment "当前进度" --json`
 - 在任务书末尾的"进度"一节记录已完成、受阻和对其他工作流的请求。

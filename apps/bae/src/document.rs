@@ -23,11 +23,15 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+#[cfg(test)]
+mod package_tests;
+pub(crate) mod stored;
 pub use aep::{AeRead, AepSource};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
+pub use stored::StorageNotice;
 
 use anyhow::Context as _;
 use bae_model::loro::VersionVector;
@@ -81,6 +85,9 @@ pub struct Document {
     /// The project's named versions and automatic snapshots (an app
     /// resource too: the Version History panel reads it).
     versions: SharedVersions,
+    /// Named versions or branches in the project's folder that could not be
+    /// read: neither is written until they can ([`stored`]).
+    unread: stored::Unread,
     /// The version shown read-only in place of the project.
     viewing: Option<Viewing>,
     /// The source and baseline used for the next AE project save.
@@ -191,6 +198,10 @@ pub enum Outcome {
 #[derive(Debug, PartialEq)]
 struct SavePoint(Vec<(SublayerId, VersionVector)>);
 
+/// [`Document::state`]: every line's sublayer versions and the versions'.
+#[derive(Debug, PartialEq)]
+pub struct ProjectState(Vec<(Line, SavePoint)>, VersionVector);
+
 impl SavePoint {
     fn of(stage: &Stage) -> Self {
         SavePoint(
@@ -230,6 +241,7 @@ impl Document {
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             agent_commands: None,
             versions: SharedVersions::default(),
+            unread: stored::Unread::default(),
             viewing: None,
             aep: None,
             sharing: None,
@@ -343,13 +355,24 @@ impl Document {
 
     /// Every line is as it is on disk (or in the shared folder).
     fn mark_saved(&mut self) {
+        self.saved = self.save_points();
+    }
+
+    /// Each line's sublayer versions now.
+    fn save_points(&self) -> Vec<(Line, SavePoint)> {
         let lines = self
             .lines
             .lines()
             .filter_map(|l| Some((l.clone(), SavePoint::of(self.lines.stage(l)?))));
-        self.saved = std::iter::once((self.line(), SavePoint::of(&self.project.stage)))
+        std::iter::once((self.line(), SavePoint::of(&self.project.stage)))
             .chain(lines)
-            .collect();
+            .collect()
+    }
+
+    /// The project and its versions as they are now, to tell later whether
+    /// anything changed (auto-save does not copy the same state twice).
+    pub fn state(&self) -> ProjectState {
+        ProjectState(self.save_points(), self.versions.lock().history.version())
     }
 
     /// The line being edited.
@@ -784,19 +807,95 @@ impl Document {
         let Some(dir) = self.location().filter(|p| p.is_dir()).map(Path::to_owned) else {
             return Ok(());
         };
-        self.save_history(&dir)
-            .with_context(|| dir.display().to_string())?;
-        self.versions.lock().mark_saved();
+        if self
+            .save_history(&dir)
+            .with_context(|| dir.display().to_string())?
+        {
+            self.versions.lock().mark_saved();
+        }
         Ok(())
     }
 
-    /// Write the versions and the branches into the `.bae` folder `dir`.
-    fn save_history(&self, dir: &Path) -> anyhow::Result<()> {
+    /// Write the versions and the branches into the `.bae` folder `dir`
+    /// (`true`). Not while the project's own could not be read (`false`):
+    /// nothing is written or removed in any folder then ([`stored`]).
+    fn save_history(&self, dir: &Path) -> anyhow::Result<bool> {
+        if self.unread.first().is_some() {
+            return Ok(false);
+        }
         let versions = self.versions.lock();
         versions.history.save(dir)?;
         self.lines
             .save(dir, &versions.history, &versions.line, &self.project.stage)?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// What to tell the user about them, once.
+    pub fn take_storage_notice(&mut self) -> Option<StorageNotice> {
+        self.unread.notice.take()
+    }
+
+    /// Read the named versions and branches that could not be read again
+    /// (before a save). Once they can, they are merged into the ones in
+    /// memory: a CRDT import, so the ones made in the meantime are kept, and
+    /// the save writes them all.
+    fn reread_stored(&mut self) {
+        if self.unread.first().is_none() {
+            return;
+        }
+        let Some(dir) = self
+            .project
+            .location()
+            .filter(|p| p.is_dir())
+            .map(Path::to_owned)
+        else {
+            return;
+        };
+        let shared = self.versions.clone();
+        let mut guard = shared.lock();
+        let versions = &mut *guard;
+        if self.unread.history.is_some()
+            && let Err(error) =
+                bae_agent::reload_named_versions(&self.project, &mut versions.history)
+        {
+            tracing::warn!("{error}");
+            self.unread.history_unreadable(&dir, &error);
+            return;
+        }
+        // The branches the history lists, read with it. Nothing is written
+        // until they are too (saving the branches removes the folders of
+        // the ones not loaded).
+        let main = if versions.line == Line::Main {
+            &mut self.project.stage
+        } else if let Some(main) = self.lines.stage_mut(&Line::Main) {
+            main
+        } else {
+            return;
+        };
+        let merged = Lines::load(&dir, &versions.history, main)
+            .map_err(anyhow::Error::new)
+            .and_then(|read| {
+                stored::absorb(
+                    &mut self.project.stage,
+                    &mut self.lines,
+                    &versions.line,
+                    &read,
+                    &versions.history,
+                )
+            });
+        match merged {
+            Ok(()) => {
+                self.unread.history = None;
+                self.unread.branches = None;
+                self.unread.notice =
+                    Some(StorageNotice::Recovered(tr(stored::RECOVERED).to_owned()));
+            }
+            Err(error) => {
+                tracing::warn!("branches of {}: {error:#}", dir.display());
+                self.unread.history = None;
+                self.unread.branches_unreadable(&dir, format!("{error:#}"));
+            }
+        }
     }
 
     /// Run `f` on the project as an agent connected over MCP sees it: every
@@ -914,22 +1013,37 @@ impl Document {
         self.assets = opened.assets;
         self.viewing = None;
         self.watching.clear();
-        let mut versions = self.versions.lock();
-        versions.reset(bae_agent::named_versions(&self.project));
         let dir = self
             .project
             .location()
             .filter(|p| p.is_dir())
             .map(Path::to_owned);
+        // Versions or branches that cannot be read are not written over
+        // while the project is open ([`stored`]).
+        self.unread = stored::Unread::default();
+        let history = bae_agent::load_named_versions(&self.project).unwrap_or_else(|error| {
+            tracing::warn!("{error}");
+            if let Some(dir) = &dir {
+                self.unread.history_unreadable(dir, &error);
+            }
+            bae_sync::History::new()
+        });
+        let mut versions = self.versions.lock();
+        versions.reset(history);
         self.lines = match dir {
-            Some(dir) => Lines::load(&dir, &versions.history, &mut self.project.stage)
-                .unwrap_or_else(|error| {
-                    tracing::warn!("branches of {}: {error}", dir.display());
-                    Lines::new()
-                }),
-            None => Lines::new(),
+            Some(dir) if self.unread.history.is_none() => {
+                Lines::load(&dir, &versions.history, &mut self.project.stage).unwrap_or_else(
+                    |error| {
+                        tracing::warn!("branches of {}: {error}", dir.display());
+                        self.unread.branches_unreadable(&dir, &error);
+                        Lines::new()
+                    },
+                )
+            }
+            _ => Lines::new(),
         };
         drop(versions);
+        self.unread.tell();
         self.mark_saved();
         if let Some(log) = &self.history {
             log.clear();
@@ -1073,6 +1187,7 @@ impl Document {
     /// in; if anything fails, the existing project is left as it was. Files
     /// embedded in a `.baez` the project came from are extracted with it.
     pub fn save_as_replacing(&mut self, target: &Path) -> anyhow::Result<()> {
+        self.reread_stored();
         self.write_copy(target, true)?;
         let context = || target.display().to_string();
         self.with_main(|p| p.save_as(target))
@@ -1108,15 +1223,7 @@ impl Document {
     /// files embedded in the `.baez` the project came from.
     fn write_copy(&self, target: &Path, with_package: bool) -> anyhow::Result<()> {
         let context = || target.display().to_string();
-        let tmp = sibling(target, "saving");
-        let backup = sibling(target, "replaced");
-        if let Some(parent) = tmp.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).with_context(context)?;
-        }
-        // Left over from an earlier attempt whose cleanup failed.
-        let _ = fs::remove_dir_all(&tmp);
-        let _ = fs::remove_dir_all(&backup);
-        fs::create_dir(&tmp).with_context(context)?;
+        let tmp = scratch_next_to(target).with_context(context)?;
         let written = (|| -> anyhow::Result<()> {
             let mut copy = self.detached_copy()?;
             copy.save_as(&tmp)?;
@@ -1126,30 +1233,14 @@ impl Document {
                     pkg.extract_entry(&entry.name, &tmp.join(native(&entry.name)))?;
                 }
             }
+            fault::point();
             Ok(())
         })();
         if let Err(error) = written {
             let _ = fs::remove_dir_all(&tmp);
             return Err(error.context(context()));
         }
-        let replacing = target.exists();
-        if replacing && let Err(error) = fs::rename(target, &backup) {
-            let _ = fs::remove_dir_all(&tmp);
-            return Err(anyhow::Error::new(error).context(context()));
-        }
-        if let Err(error) = fs::rename(&tmp, target) {
-            let _ = fs::remove_dir_all(&tmp);
-            if replacing {
-                fs::rename(&backup, target).with_context(context)?;
-            }
-            return Err(anyhow::Error::new(error).context(context()));
-        }
-        // The new copy is in place: a backup that will not go away is only
-        // worth a log line, not a failed save.
-        if replacing && let Err(error) = fs::remove_dir_all(&backup) {
-            tracing::warn!("could not remove {}: {error}", backup.display());
-        }
-        Ok(())
+        put_in_place(&tmp, target).with_context(context)
     }
 
     /// The project as an independent copy (same sublayers and manifest, no
@@ -1183,13 +1274,32 @@ impl Document {
             return Ok(());
         }
         let context = || target.display().to_string();
+        self.reread_stored();
         let package = self.assets.package().cloned();
         let embedded: Vec<String> = package
             .iter()
             .flat_map(|p| p.entries().map(|e| e.name.clone()))
             .collect();
         let same_place = self.location().is_some_and(|l| same_path(l, target));
-        if is_baez(target) {
+        // The package is the project's own `.baez`: `Project::save` and
+        // `save_as` keep what it embeds themselves (copied into a `.baez`
+        // as they are, extracted into a `.bae`). Only another package (a
+        // template's, for an untitled project) is copied out here.
+        let own_package = package.as_ref().is_some_and(|pkg| {
+            self.project
+                .location()
+                .is_some_and(|l| same_path(l, pkg.path()))
+        });
+        if is_baez(target) && own_package {
+            self.with_main(|p| {
+                if same_place {
+                    p.save()
+                } else {
+                    p.save_as(target)
+                }
+            })
+            .with_context(context)?;
+        } else if is_baez(target) {
             // Copy the embedded files out first: `target` may be the very package
             // they are read from.
             let mut assets = Vec::with_capacity(embedded.len());
@@ -1224,7 +1334,7 @@ impl Document {
             self.with_main(|p| p.save_as(target))
                 .with_context(context)?;
             self.save_history(target).with_context(context)?;
-            if let Some(pkg) = &package {
+            if !own_package && let Some(pkg) = &package {
                 for name in &embedded {
                     pkg.extract_entry(name, &target.join(native(name)))
                         .with_context(context)?;
@@ -1235,7 +1345,14 @@ impl Document {
         self.aep = None;
         self.mark_saved();
         // A `.baez` package has no place for them: they stay with the session.
+        // Ones that could not be read are not saved: the user was told, and
+        // is told again in the status bar.
         self.versions.lock().mark_saved();
+        if let Some(text) = self.unread.not_saved() {
+            self.unread
+                .notice
+                .get_or_insert(StorageNotice::NotSaved(text));
+        }
         // New base directory, or new entry offsets in a rewritten `.baez`.
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
@@ -1724,12 +1841,14 @@ impl CrashSnapshot {
         let context = || target.display().to_string();
         let mut project = Project::from_stage((self.read)()?);
         project.manifest = self.manifest;
-        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-            fs::create_dir_all(dir).with_context(context)?;
+        // The new copy is complete before the previous one goes.
+        let tmp = scratch_next_to(target).with_context(context)?;
+        if let Err(error) = project.save_as(&tmp) {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(anyhow::Error::new(error).context(context()));
         }
-        let _ = fs::remove_dir_all(target);
-        project.save_as(target).with_context(context)?;
-        Ok(())
+        fault::point();
+        put_in_place(&tmp, target).with_context(context)
     }
 }
 
@@ -1757,6 +1876,89 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
             (fs::canonicalize(a), fs::canonicalize(b)),
             (Ok(a), Ok(b)) if a == b
         )
+}
+
+/// An empty hidden folder next to `target` (`.<name>.saving-<pid>`; one
+/// left by an earlier attempt is removed) to write a copy into.
+fn scratch_next_to(target: &Path) -> std::io::Result<PathBuf> {
+    let tmp = sibling(target, "saving");
+    if let Some(parent) = tmp.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir(&tmp)?;
+    Ok(tmp)
+}
+
+/// Puts the complete folder `tmp` at `target`. A folder already there is
+/// moved aside first (`.<name>.replaced-<pid>`) and removed last, so at any
+/// moment one of the two is a complete copy; a free `target` is one rename.
+/// (A folder cannot be renamed over a full one; auto-save copies always go
+/// to a free name, see [`crate::autosave`].)
+pub(crate) fn put_in_place(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    let backup = sibling(target, "replaced");
+    // Left over from an earlier attempt whose cleanup failed.
+    let _ = fs::remove_dir_all(&backup);
+    let replacing = target.exists();
+    if replacing && let Err(error) = fs::rename(target, &backup) {
+        let _ = fs::remove_dir_all(tmp);
+        return Err(error);
+    }
+    fault::point();
+    if let Err(error) = fs::rename(tmp, target) {
+        let _ = fs::remove_dir_all(tmp);
+        if replacing {
+            fs::rename(&backup, target)?;
+        }
+        return Err(error);
+    }
+    fault::point();
+    // The new copy is in place: a backup that will not go away is only
+    // worth a log line, not a failed save.
+    if replacing && let Err(error) = fs::remove_dir_all(&backup) {
+        tracing::warn!("could not remove {}: {error}", backup.display());
+    }
+    fault::point();
+    Ok(())
+}
+
+/// Steps of a copy's save where a test looks at the disk, as it would be if
+/// the process ended there (`fault::check_each_step`); nothing outside
+/// tests.
+#[cfg(not(test))]
+pub(crate) mod fault {
+    #[inline(always)]
+    pub fn point() {}
+}
+
+#[cfg(test)]
+pub(crate) mod fault {
+    use std::cell::RefCell;
+
+    type Check = Box<dyn FnMut(usize)>;
+
+    thread_local! {
+        static CHECK: RefCell<Option<(usize, Check)>> = const { RefCell::new(None) };
+    }
+
+    /// Run `check` with the step number at each step of the saves on this
+    /// thread until [`stop_checking`].
+    pub fn check_each_step(check: impl FnMut(usize) + 'static) {
+        CHECK.with(|c| *c.borrow_mut() = Some((0, Box::new(check))));
+    }
+
+    /// Steps seen since [`check_each_step`].
+    pub fn stop_checking() -> usize {
+        CHECK.with(|c| c.borrow_mut().take().map_or(0, |(n, _)| n))
+    }
+
+    pub fn point() {
+        let taken = CHECK.with(|c| c.borrow_mut().take());
+        if let Some((step, mut check)) = taken {
+            check(step);
+            CHECK.with(|c| *c.borrow_mut() = Some((step + 1, check)));
+        }
+    }
 }
 
 /// A hidden sibling of `target` for temporary work (`.<name>.<what>-<pid>`).

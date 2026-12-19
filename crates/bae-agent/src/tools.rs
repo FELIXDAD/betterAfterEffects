@@ -406,7 +406,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             HISTORY_LIST,
             "List Versions",
-            "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version. history_error: the saved versions cannot be read right now; only the ones made since the project was opened are listed.",
+            "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version. history_error: the saved versions cannot be read right now; the list may lack versions saved there.",
             true,
             schema_of::<HistoryListParams>(),
         ),

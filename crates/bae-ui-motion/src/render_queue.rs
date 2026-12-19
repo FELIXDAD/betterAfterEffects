@@ -18,6 +18,7 @@ use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
+use bae_platform::disk::WriteProblem;
 use bae_render::{
     AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
     RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
@@ -156,6 +157,47 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
         )),
     ),
 ];
+
+/// AE's Pre-Render Default output module (Edit ▸ Templates ▸ Output
+/// Module), what Composition ▸ Pre-render… queues: Lossless in AE 26.2.1
+/// (its preferences' "Pre-render OM Index" names 无损, and a Pre-render
+/// item gets that output module).
+const PRE_RENDER_TEMPLATE: &str = "Lossless";
+
+/// What the Pre-Render Default output module writes.
+fn pre_render_settings() -> OmSettings {
+    OM_TEMPLATES
+        .iter()
+        .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
+        .and_then(|(_, settings)| *settings)
+        .expect("Lossless is a built-in template")
+}
+
+/// Composition ▸ Pre-render…: asks where, in AE's Output Movie To dialog
+/// (the comp's name, a QuickTime movie), then queues `comp` with
+/// [`RenderQueue::add_pre_render`]. Cancel queues nothing (AE 26.2.1).
+/// Returns whether it queued.
+pub(crate) fn pre_render(cx: &PanelContext<'_>, comp: &CompInfo) -> bool {
+    let (format, ..) = pre_render_settings();
+    let request = bae_ui::files::SaveRequest {
+        title: tr("Output Movie To").to_owned(),
+        filters: vec![(
+            tr(format_label(format)).to_owned(),
+            vec![format.extension().to_owned()],
+        )],
+        directory: Some(default_output_dir()),
+        file_name: format!("{}.{}", sanitize(&comp.name), format.extension()),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return false;
+    };
+    shared(cx.resources).lock().add_pre_render(comp, &path);
+    true
+}
 
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
@@ -435,6 +477,22 @@ pub enum ItemStatus {
     },
 }
 
+/// AE's Post-Render Action: what happens to the rendered file once the
+/// item is Done. Nothing happens after a failed or stopped render (AE
+/// 26.2.1). It acts on the first output module's file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PostRender {
+    #[default]
+    None,
+    /// The output becomes a footage item.
+    Import,
+    /// The output becomes a footage item and the layers using this project
+    /// item (the rendered comp by default) show it instead.
+    ImportReplace(PrimPath),
+    /// The output becomes this project item's proxy.
+    SetProxy(PrimPath),
+}
+
 /// One comp in the queue.
 #[derive(Clone, Debug)]
 pub struct QueueItem {
@@ -459,9 +517,10 @@ pub struct QueueItem {
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
     pub(crate) proxy_use: ProxyUse,
-    /// Post-Render Action ▸ Set Proxy (File ▸ Create Proxy): once rendered,
-    /// the output becomes this item's proxy.
-    pub(crate) set_proxy: Option<PrimPath>,
+    /// Output Module ▸ Post-Render Action, run once the item is Done (File
+    /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
+    /// Replace Usage).
+    pub(crate) post_render: PostRender,
     /// Current state.
     pub status: ItemStatus,
     /// The Render column's check box: unchecked items stay in the queue but
@@ -856,7 +915,7 @@ impl RenderQueue {
             end,
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
-            set_proxy: None,
+            post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
             comment: String::new(),
@@ -925,11 +984,29 @@ impl RenderQueue {
             // Draft Settings: half resolution, Current Settings proxies.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
-            item.set_proxy = Some(comp.path.clone());
+            item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.output = output.to_string_lossy().into_owned();
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
+        }
+        id
+    }
+
+    /// Composition ▸ Pre-render…: `comp` into `output`, the file picked in
+    /// Output Movie To, with AE 26.2.1's Pre-Render Default templates (Best
+    /// Settings, so the work area; the Lossless output module) and
+    /// Post-Render Action ▸ Import & Replace Usage of the comp.
+    pub(crate) fn add_pre_render(&mut self, comp: &CompInfo, output: &Path) -> u64 {
+        let (format, channels, rate) = pre_render_settings();
+        let id = self.add_with_format(comp, output.parent().unwrap_or(Path::new("")), format);
+        if let Some(item) = self.item_mut(id) {
+            let module = &mut item.outputs[0];
+            module.channels = channels;
+            module.bit_rate_mbps = rate;
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
+            item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
         id
     }
@@ -1419,6 +1496,51 @@ pub(crate) fn limited_range(start: i64, end: i64, frames: i64) -> Option<(i64, i
     (start <= end).then_some((start, end))
 }
 
+/// What the status of a failed render says (#302). A file the render could not
+/// write because of the disk (full, no permission, read-only, a missing folder)
+/// is explained in the UI language, naming the file, never with the system's
+/// or the encoder's text (`os error 28`, `AVAssetWriter: …`); other errors
+/// keep their message (the queue's own are already in the UI language). The
+/// error as reported goes to the render log. `tr` is the UI's translation
+/// (tests pass their own).
+pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'static str) -> String {
+    match error {
+        RenderError::Write { path, source } => {
+            write_failure(path, WriteProblem::from_kind(source.kind()), tr)
+        }
+        error => error.to_string(),
+    }
+}
+
+/// The sentence for `path` the render could not write.
+fn write_failure(
+    path: &Path,
+    problem: WriteProblem,
+    tr: fn(&'static str) -> &'static str,
+) -> String {
+    let file = path.display().to_string();
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| file.clone(), |p| p.display().to_string());
+    match problem {
+        WriteProblem::DiskFull => {
+            tr("There is not enough disk space to write “{file}”.").replace("{file}", &file)
+        }
+        // An existing file that is read-only, or a folder that is.
+        WriteProblem::NoPermission if path.is_file() => {
+            tr("You don't have permission to replace “{file}”.").replace("{file}", &file)
+        }
+        WriteProblem::NoPermission => {
+            tr("You don't have permission to write to “{folder}”.").replace("{folder}", &folder)
+        }
+        WriteProblem::FolderMissing => {
+            tr("The folder “{folder}” does not exist.").replace("{folder}", &folder)
+        }
+        WriteProblem::Other => tr("“{file}” could not be written.").replace("{file}", &file),
+    }
+}
+
 pub(crate) fn render_job(
     renderer: &mut Renderer,
     evaluator: &mut AnimEvaluator,
@@ -1700,8 +1822,16 @@ pub(crate) fn run_worker(
             break;
         };
         let mut log = RenderLog::new(&job);
+        // The error as reported, for the render log when the status words it
+        // differently (#302).
+        let mut cause = None;
         let status = match &stage {
-            Err(error) => ItemStatus::Failed(error.clone()),
+            Err(error) => {
+                cause = Some(error.clone());
+                ItemStatus::Failed(
+                    tr("The project could not be prepared for rendering.").to_owned(),
+                )
+            }
             Ok(stage) => {
                 let mut progress = |done: usize, total: usize| {
                     let percent = ((100 * completed + done.saturating_mul(100) / total.max(1))
@@ -1743,13 +1873,20 @@ pub(crate) fn run_worker(
                     preview,
                 ) {
                     Ok(status) => status,
-                    Err(error) => ItemStatus::Failed(error.to_string()),
+                    Err(error) => {
+                        let message = failure_message(&error, tr);
+                        cause = Some(error.to_string());
+                        ItemStatus::Failed(message)
+                    }
                 }
             }
         };
         completed += 1;
         succeeded &= matches!(status, ItemStatus::Done { .. });
-        let log_file = log.finish(&job, &status);
+        if let Some(cause) = &cause {
+            tracing::warn!("rendering {} failed: {cause}", job.comp);
+        }
+        let log_file = log.finish(&job, &status, cause.as_deref());
         let mut q = queue.lock();
         if let Some(it) = q.item_mut(job.id) {
             it.log_file = log_file;
@@ -2076,18 +2213,33 @@ impl RenderQueuePanel {
                 .collect();
             (q.running, q.queued())
         };
-        // Post-Render Action ▸ Set Proxy (File ▸ Create Proxy).
-        let proxies: Vec<(PrimPath, PathBuf)> = queue
+        // Post-Render Action, once per finished item (none after a failed
+        // or stopped render): Set Proxy (File ▸ Create Proxy), Import, and
+        // Import & Replace Usage (Composition ▸ Pre-render…).
+        let finished: Vec<(PostRender, PathBuf, FrameRate, bool)> = queue
             .lock()
             .items
             .iter_mut()
             .filter_map(|i| match &i.status {
-                ItemStatus::Done { first, .. } => i.set_proxy.take().map(|c| (c, first.clone())),
+                ItemStatus::Done { first, .. } if i.post_render != PostRender::None => {
+                    let straight = i.outputs.first().is_some_and(QueueOutput::is_straight);
+                    let action = std::mem::take(&mut i.post_render);
+                    Some((action, first.clone(), i.rate, straight))
+                }
                 _ => None,
             })
             .collect();
-        for (item, file) in proxies {
-            crate::import::set_proxy_to(cx, &item, &file);
+        for (action, file, rate, straight) in finished {
+            match action {
+                PostRender::None => {}
+                PostRender::Import => {
+                    crate::import::import_rendered(cx, &file, rate, straight, None)
+                }
+                PostRender::ImportReplace(item) => {
+                    crate::import::import_rendered(cx, &file, rate, straight, Some(&item))
+                }
+                PostRender::SetProxy(item) => crate::import::set_proxy_to(cx, &item, &file),
+            }
         }
         let store = cx.resources.get::<Arc<Store>>();
         let library = store.and_then(|s| s.snapshot());
@@ -3101,6 +3253,28 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "帧范围超出了合成（0–{last}）。",
     ),
     ("The composition no longer exists.", "合成已不存在。"),
+    // A render that failed (#302): writing the output, preparing the project.
+    (
+        "There is not enough disk space to write “{file}”.",
+        "磁盘空间不足，无法写入“{file}”。",
+    ),
+    (
+        "You don't have permission to replace “{file}”.",
+        "没有权限替换“{file}”。",
+    ),
+    (
+        "You don't have permission to write to “{folder}”.",
+        "没有权限写入“{folder}”。",
+    ),
+    (
+        "The folder “{folder}” does not exist.",
+        "文件夹“{folder}”不存在。",
+    ),
+    ("“{file}” could not be written.", "无法写入“{file}”。"),
+    (
+        "The project could not be prepared for rendering.",
+        "无法准备要渲染的项目。",
+    ),
     (
         "The file will be saved as .{ext} to match the format.",
         "文件会按格式保存为 .{ext}。",
@@ -3273,6 +3447,32 @@ mod tests {
         );
     }
 
+    /// Composition ▸ Pre-render… (AE 26.2.1): Best Settings over the work
+    /// area, the Pre-Render Default output module (Lossless) into the file
+    /// picked, and Post-Render Action ▸ Import & Replace Usage of the comp;
+    /// Add to Render Queue has none.
+    #[test]
+    fn pre_render_queues_lossless_with_import_and_replace_usage() {
+        let mut q = RenderQueue::default();
+        let comp = comp_info("/comps/a", "Main");
+        let plain = q.add(&comp, Path::new("/renders"));
+        let id = q.add_pre_render(&comp, Path::new("/renders/Main.mov"));
+        assert_eq!(q.item_mut(plain).unwrap().post_render, PostRender::None);
+        let item = q.item_mut(id).unwrap();
+        assert_eq!(
+            item.post_render,
+            PostRender::ImportReplace(comp.path.clone())
+        );
+        assert_eq!(om_template(&item.outputs[0]), Some("Lossless"));
+        assert_eq!((item.start, item.end), (3, 8));
+        assert_eq!(item.resolution, QueueResolution::Full);
+        assert_eq!(item.proxy_use, ProxyUse::None);
+        assert_eq!(
+            Path::new(&item.outputs[0].output),
+            Path::new("/renders/Main.mov")
+        );
+    }
+
     /// Save Frame As ▸ File…: one PNG of the current frame named like AE's;
     /// an Output Module template sets the format, channels and bit rate.
     #[test]
@@ -3434,6 +3634,126 @@ mod tests {
         assert_eq!(q.items().len(), 1);
         assert_eq!(sanitize("  ../a#b  "), "_a_b");
         assert_eq!(sanitize("..."), "comp");
+    }
+
+    /// This module's Chinese, without switching the UI language under other
+    /// tests.
+    fn zh(en: &'static str) -> &'static str {
+        ZH.iter()
+            .find(|(key, _)| *key == en)
+            .map_or(en, |(_, zh)| zh)
+    }
+
+    /// #302: a render that could not write its output says why in the UI
+    /// language, naming the file, without the system's or encoder's text.
+    #[test]
+    fn write_failures_are_explained_in_the_ui_language() {
+        use std::io::{Error, ErrorKind};
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("满 盘.mov");
+        let file = movie.display().to_string();
+        let folder = dir.path().display().to_string();
+        let write = |source: Error| RenderError::Write {
+            path: movie.clone(),
+            source,
+        };
+        let cases = [
+            // How bae-media reports AVAssetWriter's AVErrorDiskFull.
+            (
+                write(Error::new(
+                    ErrorKind::StorageFull,
+                    "AVAssetWriter: cannot append a frame: Disk Full",
+                )),
+                format!("There is not enough disk space to write “{file}”."),
+                format!("磁盘空间不足，无法写入“{file}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::QuotaExceeded)),
+                format!("There is not enough disk space to write “{file}”."),
+                format!("磁盘空间不足，无法写入“{file}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::PermissionDenied)),
+                format!("You don't have permission to write to “{folder}”."),
+                format!("没有权限写入“{folder}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::ReadOnlyFilesystem)),
+                format!("You don't have permission to write to “{folder}”."),
+                format!("没有权限写入“{folder}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::NotFound)),
+                format!("The folder “{folder}” does not exist."),
+                format!("文件夹“{folder}”不存在。"),
+            ),
+            (
+                write(Error::from(ErrorKind::IsADirectory)),
+                format!("“{file}” could not be written."),
+                format!("无法写入“{file}”。"),
+            ),
+        ];
+        for (error, en, zh_text) in cases {
+            assert_eq!(failure_message(&error, |s| s), en, "{error}");
+            assert_eq!(failure_message(&error, zh), zh_text, "{error}");
+        }
+        // ENOSPC as the system reports it for image sequences.
+        #[cfg(unix)]
+        {
+            let error = write(Error::from_raw_os_error(28));
+            assert!(error.to_string().contains("os error 28"), "{error}");
+            for message in [failure_message(&error, |s| s), failure_message(&error, zh)] {
+                assert!(message.contains(&file), "{message}");
+                for raw in ["os error", "No space left", "cannot write"] {
+                    assert!(!message.contains(raw), "{raw:?} in {message}");
+                }
+            }
+        }
+        // A read-only file that is already there: replacing it is refused.
+        std::fs::write(&movie, b"x").unwrap();
+        let error = write(Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(
+            failure_message(&error, zh),
+            format!("没有权限替换“{file}”。")
+        );
+        // Other errors keep their message (the queue's own are translated).
+        let own = RenderError::Other("Output modules must use different files.".into());
+        assert_eq!(
+            failure_message(&own, zh),
+            "Output modules must use different files."
+        );
+    }
+
+    /// #302: the render log keeps the error as reported when the status
+    /// words it for the user.
+    #[test]
+    fn the_render_log_keeps_the_reported_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = RenderQueue::default();
+        q.add_with_format(
+            &comp_info("/comps/main", "Main"),
+            dir.path(),
+            ExportFormat::Png,
+        );
+        assert!(q.begin());
+        let job = q.take_next(&|_| Some(30)).unwrap();
+        let error = RenderError::Write {
+            path: dir.path().join("满 盘.mov"),
+            source: std::io::Error::new(
+                std::io::ErrorKind::StorageFull,
+                "AVAssetWriter: cannot append a frame: Disk Full",
+            ),
+        };
+        let status = ItemStatus::Failed(failure_message(&error, |s| s));
+        let log = RenderLog::new(&job)
+            .finish(&job, &status, Some(&error.to_string()))
+            .expect("a failed render writes its log");
+        let text = std::fs::read_to_string(log).unwrap();
+        assert!(text.contains("There is not enough disk space"), "{text}");
+        assert!(
+            text.contains("AVAssetWriter: cannot append a frame: Disk Full"),
+            "{text}"
+        );
     }
 
     /// Issue #110: an empty output is refused; a name without the format's

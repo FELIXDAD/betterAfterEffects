@@ -1802,6 +1802,200 @@ fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
     assert!(r.invocations.iter().all(|i| i.id != "item.set_proxy"));
 }
 
+/// A 1×1 PNG: what a finished render wrote.
+const RENDERED_PNG: &[u8] = &[
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0,
+    0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 96, 0, 0, 0, 6, 0, 2, 48,
+    129, 208, 47, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+/// The Render Queue's Post-Render Action once an item is Done: Import only
+/// imports the output; Import & Replace Usage imports it and the layers
+/// using the rendered comp show it; each runs once. A failed or stopped
+/// render imports nothing.
+#[test]
+fn render_queue_post_render_import_and_replace_usage() {
+    use crate::render_queue::{ItemStatus, PostRender};
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let outer = PrimPath::new(
+        h.run("comp.create", json!({"width": 640, "height": 360}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let user = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": outer, "kind": "pre_comp", "source": comp}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let source = |h: &Harness| {
+        h.stage
+            .prim(&user)
+            .and_then(|v| v.value("source"))
+            .and_then(Value::as_prim_ref)
+            .cloned()
+    };
+    let footage = |h: &Harness| {
+        h.stage
+            .traverse()
+            .into_iter()
+            .filter(|p| crate::import::footage_file(&h.stage, p).is_some())
+            .collect::<Vec<_>>()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let finish = |id: u64, name: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, RENDERED_PNG).unwrap();
+        queue.lock().item_mut(id).unwrap().status = ItemStatus::Done {
+            files: 1,
+            first: file,
+            seconds: 0.1,
+        };
+    };
+    let imports = |r: &PanelRequests| {
+        r.invocations
+            .iter()
+            .filter(|i| i.id.starts_with("item.import"))
+            .map(|i| i.id.clone())
+            .collect::<Vec<_>>()
+    };
+    let mut panel = crate::RenderQueuePanel::default();
+    // A failed render and a stopped one (its first frame written): nothing
+    // happens.
+    let partial = dir.path().join("partial.png");
+    std::fs::write(&partial, RENDERED_PNG).unwrap();
+    for stopped in [false, true] {
+        let id = queue.lock().add(&info, dir.path());
+        queue.lock().item_mut(id).unwrap().post_render = PostRender::Import;
+        queue.lock().item_mut(id).unwrap().status = if stopped {
+            ItemStatus::Stopped {
+                done: 1,
+                total: 2,
+                first: Some(partial.clone()),
+            }
+        } else {
+            ItemStatus::Failed("disk full".into())
+        };
+        let r = h.frame("render_queue", &mut panel, Vec::new());
+        assert!(imports(&r).is_empty(), "stopped: {stopped}");
+    }
+    assert!(footage(&h).is_empty());
+    // Import: a footage item, the layer keeps the comp.
+    let id = queue.lock().add(&info, dir.path());
+    queue.lock().item_mut(id).unwrap().post_render = PostRender::Import;
+    finish(id, "import.png");
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert_eq!(imports(&r), ["item.import"]);
+    h.apply(r);
+    let imported = footage(&h);
+    assert_eq!(imported.len(), 1);
+    let file_name = |h: &Harness, item: &PrimPath| {
+        crate::import::footage_file(&h.stage, item)
+            .and_then(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
+    };
+    assert_eq!(file_name(&h, &imported[0]).as_deref(), Some("import.png"));
+    assert_eq!(source(&h), Some(comp.clone()));
+    // Once only.
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert!(imports(&r).is_empty());
+    // Import & Replace Usage: imported, and the layer shows it.
+    let id = queue.lock().add(&info, dir.path());
+    queue.lock().item_mut(id).unwrap().post_render = PostRender::ImportReplace(comp.clone());
+    finish(id, "replace.png");
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert_eq!(imports(&r), ["item.import_replace_usage"]);
+    h.apply(r);
+    let new: Vec<_> = footage(&h)
+        .into_iter()
+        .filter(|p| !imported.contains(p))
+        .collect();
+    assert_eq!(new.len(), 1);
+    assert_eq!(file_name(&h, &new[0]).as_deref(), Some("replace.png"));
+    assert_eq!(source(&h), Some(new[0].clone()));
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert!(imports(&r).is_empty());
+}
+
+/// Composition ▸ Pre-render… as in AE 26.2.1: greyed without an active comp;
+/// with one, it asks where in Output Movie To (the comp's name, a QuickTime
+/// movie) and queues the comp into that file with the Pre-Render Default
+/// output module (Lossless: QuickTime Animation, RGB) and Post-Render Action
+/// ▸ Import & Replace Usage of the comp, and the Render Queue opens. Cancel
+/// queues nothing.
+#[test]
+fn pre_render_menu_queues_import_and_replace_usage() {
+    use crate::render_queue::PostRender;
+    struct Pick(Option<std::path::PathBuf>, std::sync::Mutex<Vec<String>>);
+    impl bae_ui::files::FilePicker for Pick {
+        fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, request: &bae_ui::files::SaveRequest) -> Option<std::path::PathBuf> {
+            self.1.lock().unwrap().push(request.file_name.clone());
+            self.0.clone()
+        }
+    }
+    let tree = motion_menu_tree();
+    let (_, pre_render) = tree
+        .items()
+        .into_iter()
+        .find(|(_, spec)| spec.action == crate::actions::ids::PRE_RENDER)
+        .expect("Composition ▸ Pre-render… in the menu");
+    let pre_render = pre_render.clone();
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    {
+        let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+        assert!(!pre_render.is_enabled(&cx), "no active comp");
+    }
+    let (comp, _, _) = h.comp_with_layers();
+    {
+        let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+        assert!(pre_render.is_enabled(&cx));
+    }
+    let name = query::display_name_of(&h.stage, &comp);
+    let mut tl = TimelinePanel::default();
+    // Cancel: nothing queued, the Render Queue stays closed.
+    let cancel = std::sync::Arc::new(Pick(None, Default::default()));
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker(cancel.clone()));
+    let r = h.action(&mut tl, pre_render.invocation());
+    assert!(r.open.is_empty());
+    assert!(queue.lock().items().is_empty());
+    assert_eq!(*cancel.1.lock().unwrap(), [format!("{name}.mov")]);
+    // Save: the comp queued into the file picked.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pre.mov");
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker::new(Pick(
+            Some(file.clone()),
+            Default::default(),
+        )));
+    let r = h.action(&mut tl, pre_render.invocation());
+    assert_eq!(r.open, vec![PanelId::new("render_queue")]);
+    let q = queue.lock();
+    assert_eq!(q.items().len(), 1);
+    let item = &q.items()[0];
+    assert_eq!(item.comp, comp);
+    assert_eq!(item.post_render, PostRender::ImportReplace(comp.clone()));
+    assert_eq!(std::path::Path::new(&item.outputs[0].output), file);
+    assert_eq!(
+        item.outputs[0].format,
+        bae_render::ExportFormat::QuickTimeAnimation
+    );
+    assert_eq!(item.outputs[0].channels, crate::render_queue::Channels::Rgb);
+    assert_eq!(item.status, crate::render_queue::ItemStatus::Queued);
+}
+
 /// Composition ▸ Save Current Preview… (Cmd/Ctrl+Numpad 0): asks where, then
 /// queues the active comp over the preview range at the preview resolution
 /// (the Preview panel's current settings) and shows the Render Queue; with

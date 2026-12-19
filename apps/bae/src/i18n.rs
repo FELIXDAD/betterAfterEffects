@@ -40,6 +40,37 @@ const ZH: &[(&str, &str)] = &[
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
     ("Window", "窗口"),
+    // Auto-save failures (`shell::run_autosave`).
+    (
+        "Auto-save could not save a copy of the project: {error}\n\nBAE tries again every minute until it can. The project itself is not affected; save it with File > Save.",
+        "自动保存无法保存项目副本：{error}\n\nBAE 每分钟重试一次，直到成功。项目本身不受影响；可以用“文件 > 保存”保存。",
+    ),
+    (
+        "Auto-save failed again: {error}",
+        "自动保存再次失败：{error}",
+    ),
+    ("Auto-save works again.", "自动保存已恢复。"),
+    (
+        "Auto-save destination already in use: {path}",
+        "自动保存位置已被占用：{path}",
+    ),
+    // Named versions and branches that cannot be read (`document::stored`).
+    (
+        "The named versions of this project cannot be read from “{file}”: {error}\n\nUntil that file can be read, BAE does not save named versions or branches, and leaves that file and the branches folder as they are. The project itself is saved as usual. Once the file can be read again (for example after the network drive reconnects or its permissions are fixed), save the project: the versions in the file and the ones made since are kept together.",
+        "无法读取此项目的命名版本：“{file}”：{error}\n\n在这个文件能读取之前，BAE 不保存命名版本和分支，也不改动这个文件和 branches 文件夹。项目本身照常保存。文件能读取以后（例如网络盘重新连上、权限修好以后），保存一次项目：文件里的版本和这期间新建的版本会一起保留。",
+    ),
+    (
+        "The branches of this project cannot be read from “{file}”: {error}\n\nUntil they can be read, BAE does not save branches or named versions, and leaves the branches folder and the named versions file as they are. The project itself is saved as usual. Once the files can be read again, save the project: the branches come back.",
+        "无法读取此项目的分支：“{file}”：{error}\n\n在分支能读取之前，BAE 不保存分支和命名版本，也不改动 branches 文件夹和命名版本文件。项目本身照常保存。文件能读取以后，保存一次项目，分支就会回来。",
+    ),
+    (
+        "Project saved. Named versions and branches were not saved: “{file}” cannot be read.",
+        "项目已保存。命名版本和分支没有保存：无法读取“{file}”。",
+    ),
+    (
+        "The named versions and branches can be read again and were saved with the project.",
+        "命名版本和分支已能读取，并已随项目一起保存。",
+    ),
     // CEP extension panels (`crate::cep`): AE's signature rule.
     ("Checking the extension’s signature…", "正在检查扩展的签名…"),
     (
@@ -293,6 +324,8 @@ const ZH: &[(&str, &str)] = &[
 /// language).
 pub fn register_tables() {
     i18n::register(ZH);
+    // `bae render`'s messages (bae-render cannot reach the UI's table).
+    i18n::register(bae_render::ZH);
     i18n::register(crate::collab::ZH);
     i18n::register(bae_ui_collab::ZH);
 }
@@ -383,6 +416,14 @@ mod tests {
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",
                 "The last action failed: {reason}",
+                crate::autosave::FAILED,
+                crate::autosave::FAILED_AGAIN,
+                crate::autosave::WORKS_AGAIN,
+                crate::autosave::IN_USE,
+                crate::document::stored::HISTORY_UNREADABLE,
+                crate::document::stored::BRANCHES_UNREADABLE,
+                crate::document::stored::SAVED_WITHOUT_VERSIONS,
+                crate::document::stored::RECOVERED,
             ]
             .map(String::from),
         );

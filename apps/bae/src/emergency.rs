@@ -2,7 +2,11 @@
 //! writes a recovery copy of the open project before the process ends
 //! (release builds abort on a panic). The copy goes to the project's auto-save
 //! folder as `<name> crash recovery.bae` (untitled projects: the application's
-//! "Crash Recovery" folder); the crash report names it.
+//! "Crash Recovery" folder); the crash report names it. The new copy is
+//! written next to it first and then put in its place, so a complete copy
+//! (the new one or the previous one) is there at every moment. A process
+//! killed outright runs no hook: then the last auto-save copy is what is
+//! left ([`crate::autosave`]).
 //!
 //! After every change of the project the UI thread leaves a snapshot reader in
 //! a slot (document handles and versions, no export). The hook takes it with
@@ -112,10 +116,8 @@ impl Emergency {
 /// Where the recovery copy of the project at `location` goes.
 fn target(location: Option<&Path>, name: &str, prefs: &Preferences, untitled: &Path) -> PathBuf {
     let dir = crate::autosave::folder(location, prefs).unwrap_or_else(|| untitled.to_owned());
-    let stem = location
-        .and_then(Path::file_stem)
-        .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
-    dir.join(format!("{stem} crash recovery.bae"))
+    let name = crate::autosave::copy_name(location, name, prefs);
+    dir.join(format!("{name} crash recovery.bae"))
 }
 
 fn save_off_thread(pending: Pending) -> Result<String, String> {
@@ -218,5 +220,44 @@ mod tests {
         assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
         std::fs::remove_dir_all(&path).unwrap();
         assert_eq!(recovery_copy(&report), None);
+    }
+
+    /// A second recovery copy is written before the first goes: at every
+    /// step, the copy's name or its stand-in while they swap holds a
+    /// complete project, and at the end the new one is in place.
+    #[test]
+    fn a_recovery_copy_is_replaced_by_a_complete_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("Spot crash recovery.bae");
+        let create = |doc: &mut Document, path: &str| {
+            doc.run(&bae_ui::Invocation::with_params(
+                "prim.create",
+                serde_json::json!({"path": path, "prim_type": "Comp"}),
+            ));
+        };
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Old");
+        doc.crash_snapshot().save(&target).unwrap();
+        create(&mut doc, "/New");
+        let aside = dir.path().join(format!(
+            ".Spot crash recovery.bae.replaced-{}",
+            std::process::id()
+        ));
+        let (watched, kept) = (target.clone(), aside.clone());
+        crate::document::fault::check_each_step(move |step| {
+            let complete = |p: &Path| bae_model::Project::open(p).is_ok();
+            assert!(
+                complete(&watched) || complete(&kept),
+                "step {step}: no complete recovery copy"
+            );
+        });
+        doc.crash_snapshot().save(&target).unwrap();
+        assert!(crate::document::fault::stop_checking() >= 4);
+        let copy = bae_model::Project::open(&target).unwrap();
+        assert!(
+            copy.stage
+                .has_prim(&bae_model::PrimPath::new("/New").unwrap())
+        );
+        assert!(!aside.exists());
     }
 }

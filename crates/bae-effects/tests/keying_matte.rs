@@ -304,10 +304,14 @@ fn screen_morphology_fills_neighbourhoods_and_removes_isolated_spots() {
     };
     let tile = IRect::new(15, 11, 31, 26);
     let grown = render(15, 5., &island, tile);
+    // AE 26.2.1 (Screen Matte view, 16 bpc): one key pixel grown by 5 is a
+    // round, antialiased disc. A pixel at distance d reads clamp(6 - d, 0, 1),
+    // 0.343 at (4, 4) and 0 at (6, 0) and at the corners of the 11 x 11 square.
     for y in tile.y0..tile.y1 {
         for x in tile.x0..tile.x1 {
-            let inside = (x - 22).abs().max((y - 18).abs()) <= 5;
-            assert_eq!(grown.get(x, y)[0], f32::from(inside), "grow at {x},{y}");
+            let d = f64::from((x - 22).pow(2) + (y - 18).pow(2)).sqrt();
+            let want = (6. - d).clamp(0., 1.) as f32;
+            assert!((grown.get(x, y)[0] - want).abs() < 2e-3, "grow at {x},{y}");
         }
     }
     let removed = render(18, 4., &island, tile);
@@ -324,6 +328,125 @@ fn screen_morphology_fills_neighbourhoods_and_removes_isolated_spots() {
         0.0001,
         "tiled screen softness",
     );
+}
+
+/// One pass of the per-pixel disc formula over `rect`: dilation is the max over
+/// q of m(q) * clamp(r + 1 - |p - q|, 0, 1), erosion dilates 1 - m, and pixels
+/// beyond the layer take no part (AE 26.2.1 does not erode from the layer edge).
+fn disc_pass(rect: IRect, m: &[f32], r: f64, dilate: bool) -> Vec<f32> {
+    let w = rect.width() as i32;
+    let n = (r + 1.).ceil() as i32;
+    let mut out = Vec::with_capacity(m.len());
+    for y in rect.y0..rect.y1 {
+        for x in rect.x0..rect.x1 {
+            let mut best = 0f64;
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (qx, qy) = (x + dx, y + dy);
+                    if !(rect.x0..rect.x1).contains(&qx) || !(rect.y0..rect.y1).contains(&qy) {
+                        continue;
+                    }
+                    let v = f64::from(m[((qy - rect.y0) * w + qx - rect.x0) as usize]);
+                    let v = if dilate { v } else { 1. - v };
+                    let weight = (r + 1. - f64::from(dx * dx + dy * dy).sqrt()).clamp(0., 1.);
+                    best = best.max(v * weight);
+                }
+            }
+            out.push(if dilate { best } else { 1. - best } as f32);
+        }
+    }
+    out
+}
+
+/// The screen matte (alpha 1 - green on a pure green key) after Screen
+/// Shrink/Grow and the despots against [`disc_pass`]. Radii up to 8 read every
+/// pixel in reach and match exactly. Larger ones go through jump flooding per
+/// level: exact on a hard-edged matte, at most one level step (1/8) low where
+/// grey ramps and plateaus meet (0.066 measured on one pass, 0.10 on two).
+#[test]
+fn screen_morphology_matches_the_disc_formula() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-3, 1, 61, 49);
+    let soft = |x: i32, y: i32| -> f32 {
+        // Hard and soft blobs, a one-pixel line, single pixels and holes.
+        let (fx, fy) = (x as f32, y as f32);
+        let disc = ((9. - ((fx - 14.).powi(2) + (fy - 16.).powi(2)).sqrt()) / 3.).clamp(0., 1.);
+        let square = f32::from((30..42).contains(&x) && (8..20).contains(&y));
+        let hole = if (35, 13) == (x, y) { 0. } else { square };
+        let line = f32::from(x == 48 && (4..40).contains(&y));
+        let dots = match (x, y) {
+            (8, 38) => 1.,
+            (20, 40) => 0.5,
+            (-3, 30) => 1.,
+            _ => 0.,
+        };
+        let edge = f32::from(x >= 26 && y >= 32) * 0.8;
+        disc.max(hole).max(line).max(dots).max(edge)
+    };
+    let hard = |x: i32, y: i32| f32::from(soft(x, y) > 0.5);
+    // (parameter, value, passes as (radius, dilate)): Despot Black closes
+    // (grow, then shrink by the same radius), Despot White opens.
+    let check = |matte: &dyn Fn(i32, i32) -> f32, id: u32, r: f64, tolerance: f32| {
+        let passes: &[(f64, bool)] = match id {
+            15 if r > 0. => &[(r, true)],
+            15 => &[(-r, false)],
+            17 => &[(r, true), (r, false)],
+            _ => &[(r, false), (r, true)],
+        };
+        let values: Vec<f32> = (rect.y0..rect.y1)
+            .flat_map(|y| (rect.x0..rect.x1).map(move |x| (x, y)))
+            .map(|(x, y)| matte(x, y))
+            .collect();
+        let want = passes
+            .iter()
+            .fold(values, |m, &(r, dilate)| disc_pass(rect, &m, r, dilate));
+        let w = rect.width() as i32;
+        let reference = Pixels::new(rect, |x, y| {
+            let a = want[((y - rect.y0) * w + x - rect.x0) as usize];
+            [a, a, a, 1.]
+        });
+        let input = Pixels::new(rect, |x, y| [0., 1. - matte(x, y), 0., 1.]);
+        let params = vec![
+            (4, color([0., 1., 0., 1.])),
+            (2, Value::Int(5)),
+            (id, Value::Float(r)),
+        ];
+        let got = run(
+            &gpu,
+            Rgba32Float,
+            builtin("Keylight 906"),
+            params,
+            &input,
+            rect,
+            1.,
+        );
+        assert_close(
+            &got,
+            &reference,
+            rect,
+            tolerance,
+            &format!("parameter {id} = {r}"),
+        );
+    };
+    for r in [1., 2.5, 3., 4.5, 5., 8.] {
+        check(&soft, 15, r, 2e-4);
+        check(&soft, 15, -r, 2e-4);
+    }
+    for (id, r) in [(17, 3.), (17, 8.), (18, 3.), (18, 8.)] {
+        check(&soft, id, r, 2e-4);
+    }
+    for r in [9., 12.5, 30.] {
+        for amount in [r, -r] {
+            check(&hard, 15, amount, 2e-4);
+            check(&soft, 15, amount, 0.07);
+        }
+    }
+    // The second despot pass sees the antialiased rim the first one left, so
+    // even a hard matte is grey there: within one level step.
+    for (id, r) in [(17, 9.), (17, 12.), (18, 9.), (18, 12.)] {
+        check(&hard, id, r, 0.125);
+        check(&soft, id, r, 0.125);
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # 合并脚本与进度看板（merge-train）
 
-两个跑在协调人的 Mac 上的 launchd 任务，不依赖任何 AI 会话。2026-12-19 起跑在“Milano的Mac Mini”（Apple M6）上，之前跑在 MacMiniM4 上（已卸载）。**两台机器上的合并脚本不能同时运行**，换机办法见下面“换机”。
+两个跑在协调人的 Mac 上的 launchd 任务，不依赖任何 AI 会话。2026-12-19 起跑在新的协调用 Mac 上，之前跑在 MacMiniM4 上（已卸载）。**两台机器上的合并脚本不能同时运行**，换机办法见下面“换机”。
 
 - **合并脚本** `com.bae.merge-train`：常驻，每分钟看一次。领导审完 PR 后打 `merge-ready` 标签，脚本按打标签的先后一个一个合进 `dev`。合什么由领导决定，脚本只负责执行。
 - **进度看板** `com.bae.progress-board`：每 10 分钟改写置顶 issue「BAE 进度看板」的正文。
@@ -28,13 +28,13 @@
 2. GitHub 显示 `CONFLICTING`：在独立的工作树 `~/Library/Caches/bae-merge-train/work` 里把 `dev` 合进 PR head。
    - 只有 `Cargo.lock` 冲突：取 `dev` 的 `Cargo.lock`，运行 `cargo metadata` 让 cargo 重新生成（不手改），提交推送到 PR 分支，然后等 CI。
    - 还有别的文件冲突：出队，通知负责 agent 和领导。
-3. 必需检查（`config.toml` 的 `[checks]`，快检查加全量）：按名字取当前 head 上最新的一条 check run，只有 `success` 算通过。
+3. 必需检查（`config.toml` 的 `[checks]`）：现在 `pr_full = false`，PR 上只看快检查 `fast / Windows x64`；全量不在 PR 上跑，合进 dev 以后由下面的“兜底”检查。按名字取当前 head 上最新的一条 check run，只有 `success` 算通过。
    - 有失败（`failure`、`timed_out` 等），或者别的检查失败：出队，在 PR 上评论失败的检查和链接，通知负责 agent 和领导。
    - `cancelled` 不算失败：它通常是 concurrency 取消了旧的运行，或者被 GitHub 那边取消，不是测试没过。脚本先等 `cancel_grace_minutes`（2 分钟），看同一个 head 上会不会有新的运行接上；没有的话就重跑那个 job（`POST /actions/jobs/<id>/rerun`；同一次运行的其他 job 还在跑时 GitHub 不让重跑，下一轮再试）。同一个检查在同一个 head 上被取消 `max_cancellations`（2）次，才出队并通知。head 变了，计数清零。
      - GitHub 因为没有空闲的 runner 取消的 job（注解里写着 `The job was not acquired by Runner …`；macOS arm64 runner 紧张时，排队 15 分钟左右就会这样）不计入次数，一直重跑，直到 `ci_timeout_minutes` 超时。
-   - 缺失、还在跑、`skipped`（打标签前全量被跳过）：等。`skipped` 的 job 重跑也还是 `skipped`（重跑沿用原来的事件，那时还没有标签），所以它由下面“主动触发 CI”那条处理。超过 `ci_timeout_minutes`（150 分钟）还没结果，按失败处理。
+   - 缺失、还在跑、`skipped`：等。快检查每次推送都会出结论（纯文档的 PR 也是 success），缺失一般是 CI 还没跑到。`skipped` 只在 `pr_full = true`、打标签前全量被跳过时出现，重跑也还是 `skipped`（重跑沿用原来的事件，那时还没有标签），所以它由下面“主动触发 CI”那条处理。超过 `ci_timeout_minutes`（150 分钟）还没结果，按失败处理。
    - 只有缺失或 `skipped`、没有任何检查在排队或在跑，持续 `missing_nudge_minutes`（10 分钟）：说明 CI 不会自己来了，比如 head 是 CI 改名之前推的。这时脚本主动触发一次：PR 落后 dev 就 `gh pr update-branch`；已经包含最新 dev 就往 PR 分支推一个空提交（`merge-train: retrigger CI …`）。同一个 head 只触发一次。
-4. PR 和 `dev` 在“PR head 与 dev 的 merge-base”之后的改动有关联时，运行 `gh pr update-branch`，等新 head 的全量 CI。有关联指下面任一种：
+4. PR 和 `dev` 在“PR head 与 dev 的 merge-base”之后的改动有关联时，运行 `gh pr update-branch`，等新 head 的必需检查（现在就是快检查）。有关联指下面任一种：
    - **改了同样的文件**（PR 一侧不算 `Cargo.lock`；dev 一侧不算 `Cargo.lock` 和 `docs/`）。两边都没改文件时重叠为空，不会误判。
    - **改到的 crate 有依赖关系**：同一个 crate，或者一个是另一个的上游 / 下游（间接依赖也算）。比如 #303 改了 `bae-render` 的 `LayerDependency`，#299 在 `bae-effects` 里直接构造这个结构体。两边没有共同的文件，各自都绿，但合在一起 dev 就编译不过了。
      - 文件属于哪个 crate、crate 之间的依赖，复用 CI 快检查的 `tools/ci/affected.py`：依赖用 dev 检出上的 `cargo metadata --no-deps` 算，每个 dev 提交算一次（约 0.2 秒）。
@@ -151,10 +151,10 @@ dev CI 变红时，脚本会自己暂停：写暂停文件，给看板 issue 打
 
 ## 检查名
 
-必需检查写在 `config.toml` 的 `[checks]`，以 `.github/workflows/ci.yml` 为准，和 CI 分档（分支 `build/ci-tiers`）约定一致：
+必需检查写在 `config.toml` 的 `[checks]`，以 `.github/workflows/ci-fast.yml` 和 `ci.yml` 为准，和 CI 分档（分支 `build/ci-tiers`）约定一致：
 
 - `fast = ["fast / Windows x64"]`：每次推送 PR 都跑（macOS 只在 full 里跑，2026-11-24 起）。
-- `full = ["full / macOS arm64", "full / Windows x64"]`：PR 带 `merge-ready` 时在 labeled / synchronize 事件上跑，所以 update-branch 之后会自动重跑；dev / main 推送时也跑。
+- `full = ["full / macOS arm64", "full / Windows x64"]`：`ci.yml` 只在推送到 dev、main 和版本标签时跑（另可手动运行），不在 PR 上跑。脚本用它判断 dev 是不是红了（上面的“兜底”）。`pr_full = false`（2026-11-24 起）：PR 不等全量，只等快检查；改成 `true` 的话，PR 上永远等不到全量的结果。
 
 CI 改了 job 名字时，只需要改 `config.toml`。
 

@@ -278,6 +278,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UpdateMarkersFromSource),
         r.register(scene_edit::ApplySceneEdits),
         r.register(replace_source::ReplaceSource),
+        r.register(replace_source::ImportReplaceUsage),
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(SetShapePaint),
