@@ -44,8 +44,11 @@ BAE 里由 `crates/bae-ui-motion/src/tests/playback_survey.rs` 搭建并测量�
 
 ```sh
 tools/perf/make_footage.sh
-tools/ae/aectl lock -- tools/ae/aectl eval 'SURVEY_SCENE="images"; SURVEY_VARIANT="mask+matte"; SURVEY_RES="4k"'
-tools/ae/aectl lock -- tools/ae/aectl run tools/perf/ae_survey.jsx
+tools/ae/aectl lock -- sh -c '
+  tools/ae/aectl eval "SURVEY_SCENE=\"images\"; SURVEY_VARIANT=\"mask+matte\"; SURVEY_RES=\"4k\"" &&
+  tools/ae/aectl run tools/perf/ae_survey.jsx'
 ```
+
+设置变量和运行脚本放在同一次 `aectl lock` 里，免得中间别人用 AE 把变量改掉。
 
 AE 脚本不能设置曲线的形状：curves 两组要在效果控件里手动画上面的 S 曲线。
