@@ -1686,7 +1686,7 @@ fn opening_another_project_asks_then_opens_it() {
     assert_eq!(h.state().doc.location(), Some(other.as_path()));
 
     // An After Effects project: the question comes before it is read; it
-    // opens as a new, untitled project.
+    // keeps its file name for Save.
     let aep = dir.path().join("Film.aep");
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/bae-interop-ae/tests/aep/t1.aep.gz");
@@ -1708,7 +1708,7 @@ fn opening_another_project_asks_then_opens_it() {
     key(&mut h, Modifiers::NONE, Key::D);
     settle(&mut h);
     assert!(h.state().workspace.current_alert().is_none());
-    assert_eq!(h.state().doc.location(), None, "an .aep opens untitled");
+    assert_eq!(h.state().doc.location(), Some(aep.as_path()));
     assert!(
         h.state().active_comp().is_some(),
         "the .aep's comp is not open"

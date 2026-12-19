@@ -220,12 +220,12 @@ pub fn open_read_project(
     workspace: &mut crate::ui::Workspace,
     path: &std::path::Path,
     opened: bae_package::OpenedProject,
-    from_ae: bool,
+    from_ae: Option<crate::document::AepSource>,
 ) {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
-    if from_ae {
-        doc.replace_from_ae(opened, path);
+    if let Some(source) = from_ae {
+        doc.replace_from_ae(opened, source);
     } else {
         doc.replace(opened);
     }

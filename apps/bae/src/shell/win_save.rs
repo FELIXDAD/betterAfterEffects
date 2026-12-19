@@ -117,9 +117,15 @@ fn configure(dialog: &IFileSaveDialog, request: &SaveRequest<'_>) -> windows::co
     unsafe {
         dialog.SetTitle(&HSTRING::from(request.title))?;
         dialog.SetFileTypes(&types)?;
-        dialog.SetFileTypeIndex(1)?;
+        let extension = Path::new(request.name).extension();
+        let selected = request
+            .types
+            .iter()
+            .position(|(_, ext)| extension.is_some_and(|e| e.eq_ignore_ascii_case(ext)))
+            .unwrap_or(0);
+        dialog.SetFileTypeIndex((selected + 1) as u32)?;
         // Set before Show, the default extension follows the chosen file type.
-        if let Some((_, ext)) = request.types.first() {
+        if let Some((_, ext)) = request.types.get(selected) {
             dialog.SetDefaultExtension(&HSTRING::from(*ext))?;
         }
         dialog.SetFileName(&HSTRING::from(request.name))?;

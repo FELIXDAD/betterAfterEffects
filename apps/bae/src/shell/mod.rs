@@ -2230,13 +2230,14 @@ impl Shell {
         let join = std::mem::take(&mut self.join_read);
         match read {
             Ok((opened, report)) => {
+                let (source, report) = report.unzip();
                 crate::view_state::open_read_project(
                     &mut self.app,
                     &mut self.document,
                     &mut self.workspace,
                     &job.path,
                     opened,
-                    report.is_some(),
+                    source,
                 );
                 self.back_to_last_line();
                 // Join asked for it; a project that was shared opens shared,

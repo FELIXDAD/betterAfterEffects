@@ -411,7 +411,7 @@ impl Gui {
                             workspace,
                             &path,
                             opened,
-                            report.is_some(),
+                            report.map(|(source, _)| source),
                         ),
                         Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
                             bae_ui::dialog::Alert::ok(

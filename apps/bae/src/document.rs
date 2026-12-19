@@ -22,6 +22,8 @@
 //! is shared the folder is where the project is saved, so "unsaved changes"
 //! are only the local edits not yet in the folder.
 
+mod aep;
+pub use aep::{AeRead, AepSource};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -81,10 +83,8 @@ pub struct Document {
     versions: SharedVersions,
     /// The version shown read-only in place of the project.
     viewing: Option<Viewing>,
-    /// The After Effects project this untitled project was opened from: the
-    /// title shows it and Save asks where to save `<name>.bae` next to it. The
-    /// `.aep` itself is never written.
-    origin: Option<PathBuf>,
+    /// The source and baseline used for the next AE project save.
+    aep: Option<AepSource>,
     /// The connection to the project's shared folder.
     sharing: Option<Sharing>,
     /// The property the local user changed last, and when (what a shared
@@ -225,7 +225,7 @@ impl Document {
             agent_commands: None,
             versions: SharedVersions::default(),
             viewing: None,
-            origin: None,
+            aep: None,
             sharing: None,
             edited: Arc::default(),
             local_events: Arc::default(),
@@ -274,9 +274,9 @@ impl Document {
         &self.author
     }
 
-    /// The `.bae` folder or `.baez` file of the project (`None` until saved).
+    /// Active file or project folder. Untitled projects have no location.
     pub fn location(&self) -> Option<&Path> {
-        self.project.location()
+        self.origin().or_else(|| self.project.location())
     }
 
     /// A top-level field of `project.json` that is not project data (e.g. the
@@ -373,15 +373,14 @@ impl Document {
     /// saved), or "Untitled Project".
     pub fn display_name(&self) -> String {
         self.location()
-            .or(self.origin.as_deref())
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr("Untitled Project").to_owned())
     }
 
-    /// The After Effects project this untitled project was opened from.
+    /// The active AE project, if any.
     pub fn origin(&self) -> Option<&Path> {
-        self.origin.as_deref().filter(|_| self.location().is_none())
+        self.aep.as_ref().map(|s| s.path.as_path())
     }
 
     /// Window title: project name, with AE's `*` after it while there are unsaved
@@ -889,31 +888,10 @@ impl Document {
         Ok(opened)
     }
 
-    /// Read an After Effects project as a new, untitled project (File ▸ Open
-    /// Project on an `.aep`; slow for big projects: the shell runs it on a
-    /// worker). `effects` finds BAE's effect definitions by matchName. The
-    /// report lists what is missing and what did not map.
-    pub fn load_ae(
-        path: &Path,
-        effects: bae_interop_ae::EffectLookup<'_>,
-    ) -> anyhow::Result<(OpenedProject, bae_interop_ae::ImportReport)> {
-        let mut project = Project::new();
-        let report = bae_interop_ae::open_project_into(path, &mut project.stage, effects)
-            .with_context(|| path.display().to_string())?;
-        Ok((
-            OpenedProject {
-                project,
-                assets: AssetLocator::default(),
-            },
-            report,
-        ))
-    }
-
-    /// Replace the open project with one read from the After Effects project
-    /// at `origin` ([`Document::load_ae`]).
-    pub fn replace_from_ae(&mut self, opened: OpenedProject, origin: &Path) {
+    /// Adopt the exact bytes and model loaded by the Open Project worker.
+    pub fn replace_from_ae(&mut self, opened: OpenedProject, source: AepSource) {
         self.replace(opened);
-        self.origin = Some(origin.to_owned());
+        self.aep = Some(source);
         // Every layer is a new operation to encode: do it before the user saves.
         self.project.encode_ahead();
     }
@@ -924,7 +902,7 @@ impl Document {
         self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());
-        self.origin = None;
+        self.aep = None;
         self.project = opened.project;
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;
@@ -975,9 +953,9 @@ impl Document {
         if crate::files::is_ae_project(path) {
             // Headless: effects BAE has are matched by the registries the
             // effect crates published.
-            let (opened, _) =
+            let (opened, (source, _)) =
                 Self::load_ae(path, &bae_ui_motion::ae_effect_lookup(&Default::default()))?;
-            self.replace_from_ae(opened, path);
+            self.replace_from_ae(opened, source);
             return Ok(());
         }
         let opened = Self::load(path)?;
@@ -1049,8 +1027,7 @@ impl Document {
         self.write(&location)
     }
 
-    /// Save to `path` and make it the project's location: a `.baez` file when it
-    /// has that extension, otherwise a `.bae` folder.
+    /// Save as a native folder, package or AE project and adopt its location.
     pub fn save_as(&mut self, path: &Path) -> anyhow::Result<()> {
         self.write(path)
     }
@@ -1059,6 +1036,16 @@ impl Document {
     /// without changing its location or unsaved state. Files embedded in a
     /// `.baez` the project came from go with a `.bae` copy.
     pub fn save_a_copy(&self, path: &Path) -> anyhow::Result<()> {
+        if crate::files::is_ae_project(path) {
+            anyhow::ensure!(
+                !path.exists(),
+                "{}",
+                tr("“{file}” already exists. Choose another name.")
+                    .replace("{file}", &path.display().to_string())
+            );
+            self.write_aep(path)?;
+            return Ok(());
+        }
         let mut copy = self.detached_copy()?;
         copy.save_as(path)
             .with_context(|| path.display().to_string())?;
@@ -1085,6 +1072,7 @@ impl Document {
         self.with_main(|p| p.save_as(target))
             .with_context(context)?;
         crate::file_association::mark_project_folder(target);
+        self.aep = None;
         self.mark_saved();
         self.versions.lock().mark_saved();
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
@@ -1182,6 +1170,12 @@ impl Document {
     /// into a `.baez` target and extracted into a `.bae` target (whose folder is
     /// the base of relative paths).
     fn write(&mut self, target: &Path) -> anyhow::Result<()> {
+        if crate::files::is_ae_project(target) {
+            self.aep = Some(self.write_aep(target)?);
+            self.mark_saved();
+            self.versions.lock().mark_saved();
+            return Ok(());
+        }
         let context = || target.display().to_string();
         let package = self.assets.package().cloned();
         let embedded: Vec<String> = package
@@ -1232,6 +1226,7 @@ impl Document {
             }
             crate::file_association::mark_project_folder(target);
         }
+        self.aep = None;
         self.mark_saved();
         // A `.baez` package has no place for them: they stay with the session.
         self.versions.lock().mark_saved();
