@@ -99,7 +99,20 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 - 一般的工程层加在最弱的一端。
 - Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
 - 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
-- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。
+
+**从 Hub 加入时的层叠顺序和路径映射**（`History::layout`，`Layout`）。
+
+共享文件夹的加入者打开文件夹里的 `project.json`，有共享的人保存时的层叠顺序和路径映射；Hub 上没有 `project.json`，从 Hub 加入的人以前只能按工程层到达的顺序叠，也没有路径映射，多个工程层时合成结果可能和共享的人不同。现在：
+
+- **发布**：历史文档的根 map `layout` 存一份层叠顺序（`stack`，ID 的 JSON 数组，最强在前）和路径映射（`path_mappings`，JSON），写者胜。经 Hub 共享、在主线上的人，自己的层叠或路径映射变了就发布一次（共享文件夹不发布：加入的人打开文件夹里的 `project.json` 就有；文件夹只在回答我们的 `Hello` 时说它有什么，发布的这条要到下次重连才算对方确认，期间项目会显示为有未保存的修改，Hub 每几秒就确认）（`History::set_layout`，和命名版本一样不进撤销栈）：开始共享时一次，之后每次自己调整顺序、新建或删掉工程层、改路径映射时。别人新建的工程层到了本地、被加进层叠，不算自己的变化，不发布。只读成员不发布。
+- **加入**：用 文件 ▸ 协作 ▸ 加入 Hub 项目… 加入的（新建的空项目，`Document::join_hub`），等历史文档里有了 `layout`，就照它排已有的工程层（`bae_sync::follow_layout`），路径映射为空时用它的；之后到的工程层放到它排的位置（`arriving_sublayer_index_in`），它没列的按上面的规则。照它排一次之后，本机的层叠就是本机的：共享的人之后再调整，加入的人不跟着变，下一次加入时才一致。还没有 `layout`（只有旧版 BAE 共享过的项目）时，不照它排，自己也不发布，以免盖掉之后别人发布的。
+- **为什么只在加入时取一次**：层叠是每个客户端自己的（本节开头），自动快照"有没有变化"也按本机自己的层叠判断（5.5）；一直跟着别人的顺序走要改这条原则，没有做。
+- **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `layout`，照常同步和保存历史文档（Loro 原样保留不认识的根容器），自己不发布也不照它排（`a_client_that_does_not_know_the_layout_joins_as_before`）。
+- **验证**：
+  - `apps/bae` 的 `joining_through_a_hub_takes_the_sharers_stack_and_path_mappings`：真实的 Hub，共享的人有三个工程层（含一个提案层）且调过顺序，还设了路径映射。加入的人的层叠顺序、合成出来的值、路径映射都和共享的人一样；共享的人再调整顺序，之后加入的人拿到新的顺序，先加入的人不变。
+  - `tests/history.rs` 的 `a_published_layout_is_read_back_everywhere`：存盘、加载、同步之后都一样；发布同样的内容不写新操作。
+  - `docs.rs` 的 `a_published_layout_places_and_orders_sublayers`。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
 
 ### 2.6 线程
 
