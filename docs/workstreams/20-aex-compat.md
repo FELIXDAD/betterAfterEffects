@@ -278,7 +278,9 @@
   - 稳定状态每帧和 AE 持平：插件调用本身一样快，宿主每帧另外约 1.5 ms。差在每次渲染的固定开销：每个 runner 进程的第一帧，插件都要重新做一次性的工作（蓝宝石在这里编译 Metal 计算管线，每个进程 60–600 ms），一次渲染起 3 个 runner。
   - 修复：提前渲染用的 runner 同时在后台启动，每个先在自己的实例上渲染一帧 64×64 预热，渲染线程不再等它们启动或预热。启动不了或者预热时死掉的，这个插件不再提前渲染。输出不变。
   - 计时：`--log bae_aex::timing=debug`（每帧各段）、`BAE_AEX_TIMING=1`（runner 里每个命令）；`BAE_AEX_RUNNERS` 设提前渲染的 runner 数（测量用）。
-  - 还没解决：效果自己的 runner 第一帧仍要预热（命令行每次渲染都要）；蓝宝石在 runner 里不接受 AE 的 GPU 路径（`GPU_DEVICE_SETUP` 返回不支持）；Point 参数的相对默认值（`RelativePointDefault`）让 S_Streaks、S_LensFlare、S_ZapTo 的画面和 AE 不同。
+  - 还没解决：效果自己的 runner 第一帧仍要预热（命令行每次渲染都要）；蓝宝石在 runner 里不接受 AE 的 GPU 路径（`GPU_DEVICE_SETUP` 返回不支持）。Point 参数的默认位置已在下一条修好。
+- [x] 点参数的默认位置和 AE 一致（2026-12-19）：插件的 `PF_ADD_POINT` 默认值是图层尺寸的百分比，现在进了效果定义（比例默认值，`ParamFlags::relative_default`，02 的 R02-9），加效果、重置效果时写入“比例 × 图层尺寸”（图层的源尺寸，没有源的图层用合成尺寸；缩放和像素宽高比不影响图层像素）。以前加的、没有存值的点，渲染时按图层范围换算，半分辨率、四分之一分辨率按 AE 的降采样给插件。S_Streaks、S_LensFlare、S_ZapTo、S_WarpChroma 默认参数第 0、15、29 帧和 AE 逐像素一致（数字见 `docs/perf.md` 第 7 节）。`ModelGap::RelativePointDefault` 去掉了。
+  - 发现但没改：缩放过的图层半分辨率渲染时，插件效果第 0、1 帧只画出一部分（修复前后一样）。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。

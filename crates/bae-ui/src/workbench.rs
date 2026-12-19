@@ -1578,7 +1578,16 @@ impl PanelHost for Host<'_, '_> {
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
         let anchor = ui.max_rect().left_top() + vec2(8.0, 8.0);
-        self.with_panel(panel, |p, cx| p.ui(ui, cx));
+        // A project that may only be read: the values and switches of the
+        // panels that change it are disabled (one switch, `read_only`).
+        let locked = self
+            .kinds
+            .get(panel.kind())
+            .is_some_and(|k| k.edits_project)
+            && crate::ProjectReadOnly::of(self.cx.resources);
+        crate::read_only::with_locked(ui, locked, |ui| {
+            self.with_panel(panel, |p, cx| p.ui(ui, cx));
+        });
         let Some(dismissed) = self.dismissed_coachmarks.as_deref_mut() else {
             return;
         };

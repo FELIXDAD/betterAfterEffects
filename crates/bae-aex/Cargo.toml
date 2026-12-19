@@ -27,5 +27,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[dev-dependencies]
+# The effect commands, to add a plug-in effect to layers in tests.
+bae-motion.workspace = true
+
 [lints]
 workspace = true

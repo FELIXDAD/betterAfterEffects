@@ -112,6 +112,9 @@ impl AppModule for ShellModule {
         app.insert_resource(feed);
         // File ▸ Collaborate: the shared project's state in the toolbar.
         app.insert_resource(crate::collab::SharedSync::default());
+        // The switch that greys what would change a project the user may
+        // only read (menus, panel values, viewer tools).
+        app.insert_resource(bae_ui::ProjectReadOnly::default());
         let badge: Arc<dyn bae_ui::ToolbarBadge> = Arc::new(crate::collab::Badge);
         app.insert_resource(badge);
     }
@@ -1576,6 +1579,10 @@ impl Shell {
 
     /// What the toolbar shows of the shared project.
     fn publish_sync(&self) {
+        let read_only = self.document.read_only();
+        if let Some(flag) = self.app.resource::<bae_ui::ProjectReadOnly>() {
+            flag.set(read_only);
+        }
         let Some(shared) = self.app.resource::<crate::collab::SharedSync>() else {
             return;
         };
@@ -1583,6 +1590,7 @@ impl Shell {
             let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
                 place: s.place.clone(),
+                read_only,
                 pending_download: s.pending_download,
                 too_large: s.upload_too_large
                     || notes.as_ref().is_some_and(|n| {

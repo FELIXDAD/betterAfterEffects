@@ -1941,7 +1941,7 @@ fn expanded_control(ui: &mut Ui, param: &EffectParamDef, value: Option<&Value>) 
     match &param.kind {
         ParamKind::Angle => {
             let v = value.and_then(Value::as_f64).unwrap_or(0.0);
-            angle_dial(ui, v)
+            bae_ui::read_only::lockable(ui, |ui| angle_dial(ui, v))
         }
         _ => None,
     }

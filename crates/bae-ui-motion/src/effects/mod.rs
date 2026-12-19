@@ -849,7 +849,8 @@ pub(crate) fn menu_items(
                 .enabled_when(move |cx| {
                     registries(cx.resources).is_some_and(|r| r.def(match_name).is_some())
                         && has_layers(cx)
-                });
+                })
+                .edits_project();
             (e.name, spec)
         })
         .collect()

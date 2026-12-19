@@ -510,7 +510,11 @@ impl Document {
     }
 
     /// Labels for the Edit menu: `(can_undo, undo label, can_redo, redo label)`.
+    /// Neither while the user may only read the project (they are refused).
     pub fn undo_state(&self) -> (Option<String>, Option<String>) {
+        if self.read_only() {
+            return (None, None);
+        }
         let stage = &self.project.stage;
         let undo = stage
             .can_undo(&self.author)

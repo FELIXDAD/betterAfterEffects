@@ -2297,7 +2297,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
         "timeline",
         bae_ui::PanelKind::new("Timeline", |spawn| {
             Box::new(TimelinePanel::from_state(spawn.state))
-        }),
+        })
+        .edits_project(),
     );
 }
 

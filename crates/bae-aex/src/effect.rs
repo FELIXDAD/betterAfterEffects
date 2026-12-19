@@ -567,7 +567,13 @@ impl AexEffect {
                 ParamValue::Layer(ae_layer_id(params, layer))
             }
             (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
-            (_, None) => ParamValue::None,
+            // A point without a stored value (an instance from before its
+            // default was stored): its default on the layer, as AE places it.
+            (kind, None) => {
+                let b = params.layer_bounds;
+                let bounds = [b.x0, b.y0, b.x1, b.y1].map(f64::from);
+                ParamValue::default_point(kind, bounds, s).unwrap_or(ParamValue::None)
+            }
         }
     }
 

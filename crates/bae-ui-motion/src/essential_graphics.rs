@@ -592,7 +592,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
         ID,
         bae_ui::PanelKind::new("Essential Graphics", |_| {
             Box::new(EssentialGraphicsPanel::default())
-        }),
+        })
+        .edits_project(),
     );
     let _ = app.register_arc::<dyn ActionHandler>(
         "bae-ui-motion.essential-graphics",

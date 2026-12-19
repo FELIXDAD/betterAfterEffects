@@ -197,6 +197,264 @@ fn rapid_scrubbing_of_one_source() {
     }
 }
 
+/// Which frame a decoded picture of a test movie shows.
+#[derive(Clone, Copy)]
+enum Shows {
+    /// [`frame_of`] bars in the top rows (generated movies).
+    Bars,
+    /// The multi-GOP fixtures: top row level `24 + 41 i mod 208`, bottom row
+    /// its complement, for picture `i` shown from frame `i + offset` (the
+    /// H.264 one starts after an empty edit, black until then).
+    Levels(i64),
+    /// The open-GOP fixtures: gray `24 + 7 i` below the top 40 rows.
+    Ramp,
+}
+
+fn assert_shows(frame: &bae_media::CpuFrame, shows: Shows, index: i64, name: &str) {
+    let level = |x, y| {
+        let [r, g, b, _] = frame.pixel_f32(x, y);
+        (r + g + b) / 3.0 * 255.0
+    };
+    match shows {
+        Shows::Bars => {
+            let premultiplied = frame.alpha == AlphaMode::Premultiplied;
+            let straight = |x| match frame.pixel_f32(x, 8) {
+                [r, g, b, a] if premultiplied && a > 0.0 => [r / a, g / a, b / a, a],
+                pixel => pixel,
+            };
+            assert_eq!(
+                i64::from(frame_of(frame.width, straight)),
+                index % 64,
+                "{name}"
+            );
+        }
+        Shows::Levels(offset) if index < offset => {
+            assert!(
+                level(2, 0) < 2.0,
+                "{name} frame {index}: black before the edit"
+            );
+        }
+        Shows::Levels(offset) => {
+            let top = (24 + (index - offset) * 41 % 208) as f32;
+            let (bottom, y) = (255.0 - top, frame.height - 1);
+            assert!((level(2, 0) - top).abs() < 6.0, "{name} frame {index}: top");
+            assert!(
+                (level(2, y) - bottom).abs() < 6.0,
+                "{name} frame {index}: bottom"
+            );
+        }
+        Shows::Ramp => {
+            let gray = (24 + 7 * index) as f32;
+            assert!(
+                (level(4, 100) - gray).abs() < 3.0,
+                "{name} frame {index}: {}",
+                level(4, 100)
+            );
+        }
+    }
+}
+
+/// The largest difference of any sample of two same-sized frames (0 when
+/// their bytes are equal).
+fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
+    if a.data == b.data {
+        return 0.0;
+    }
+    let mut worst = 0.0_f32;
+    for y in 0..a.height {
+        for x in 0..a.width {
+            let (p, q) = (a.pixel_f32(x, y), b.pixel_f32(x, y));
+            for c in 0..4 {
+                worst = worst.max((p[c] - q[c]).abs());
+            }
+        }
+    }
+    // Equal values with different bytes (e.g. -0 and 0) still count.
+    worst.max(f32::MIN_POSITIVE)
+}
+
+/// Seeks decoded without a reader (issue #1079) deliver exactly what a new
+/// reader per seek delivers: frame, pixel format, color, alpha, pixels (10-bit
+/// HEVC within VideoToolbox's own variation, see below), on the CPU and the
+/// GPU path. The movies cover B-frames, an edit list (the
+/// H.264 fixture's video starts after its audio), open GOPs with pictures
+/// presented before their CRA, 10-bit HEVC (also tagged PQ), HEVC with
+/// premultiplied alpha, ProRes 422 and 4444 with alpha,
+/// and a long GOP where forward seeks continue the decoder's run. Every
+/// picture is also checked against what the movie shows; a new reader
+/// cannot seek to the open GOPs' leading pictures (9, 17–19: it returns no
+/// frame), the direct path must return them.
+#[test]
+fn direct_seeks_match_new_readers() {
+    use bae_media::MediaSource as _;
+    use bae_media::apple::AvSource;
+
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let dir = tempfile::tempdir().unwrap();
+    let mut movies: Vec<(std::path::PathBuf, Shows)> = [
+        ("h264-192x128.mp4", Shows::Levels(15)),
+        ("hevc-192x128.mp4", Shows::Levels(0)),
+        ("hevc10-192x128.mp4", Shows::Levels(0)),
+        ("hevc-open-gop.mp4", Shows::Ramp),
+        ("hevc10-open-gop.mp4", Shows::Ramp),
+    ]
+    .iter()
+    .map(|&(name, shows)| (fixtures.join(name), shows))
+    .collect();
+    for (name, codec, frames) in [
+        ("h264.mov", Codec::H264 { gop: 10 }, 24),
+        ("hevc.mov", Codec::Hevc { gop: 10 }, 24),
+        ("long-gop.mov", Codec::H264 { gop: 64 }, 64),
+        ("prores422.mov", Codec::ProRes422, 12),
+        ("prores4444.mov", Codec::ProRes4444, 12),
+    ] {
+        let path = dir.path().join(name);
+        write_movie_with(
+            &path,
+            codec,
+            120,
+            72,
+            FrameRate::FPS_30,
+            frames,
+            Content::Textured,
+        );
+        movies.push((path, Shows::Bars));
+    }
+    // HEVC with premultiplied alpha, and 10-bit HEVC tagged Display P3 / PQ,
+    // through BAE's encoder.
+    for (name, bit_depth, alpha) in [
+        ("hevc-alpha.mov", 8, AlphaMode::Premultiplied),
+        ("hevc-pq.mov", 10, AlphaMode::Opaque),
+    ] {
+        use bae_media::{EncodeSettings, MediaEncoders, VideoCodec};
+        let path = dir.path().join(name);
+        let mut settings = EncodeSettings::new(&path, VideoCodec::Hevc, 128, 64, FrameRate::FPS_30);
+        settings.bit_depth = bit_depth;
+        if bit_depth > 8 {
+            settings.color.primaries = bae_media::ColorPrimaries::Bt2020;
+            settings.color.transfer = bae_media::TransferFunction::Pq;
+        }
+        if alpha.has_alpha() {
+            settings = settings.with_alpha(alpha);
+        }
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        for n in 0..24 {
+            let data = (0..64)
+                .flat_map(|_| (0..128).flat_map(move |x| common::movie::code_pixel(n, x, 128)))
+                .collect();
+            encoder
+                .push_frame_owned(bae_media::CpuFrame {
+                    width: 128,
+                    height: 64,
+                    format: PixelFormat::Rgba8,
+                    data,
+                    alpha: if alpha.has_alpha() {
+                        AlphaMode::Straight
+                    } else {
+                        AlphaMode::Opaque
+                    },
+                    color: bae_media::ColorInfo::srgb(),
+                    pixel_aspect: bae_media::PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        encoder.finish().unwrap();
+        movies.push((path, Shows::Bars));
+    }
+    let gpu = common::gpu().map(bae_media::MediaGpu::new);
+    let reader_misses = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for &(ref path, shows) in &movies {
+            let (gpu, reader_misses) = (gpu.as_ref(), &reader_misses);
+            scope.spawn(move || {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let mut direct = AvSource::open(path).unwrap();
+                let mut reader = AvSource::open(path).unwrap();
+                reader.set_direct_seeks(false);
+                let video = direct.info().video.clone().unwrap();
+                let count = video.frame_count.unwrap() as i64;
+                // VideoToolbox's conversion of 10-bit HEVC to half floats
+                // returns one of two results under heavy load, on both paths:
+                // two new readers disagreed by up to 0.0044 in every RGB value
+                // (alpha equal) while the direct path matched one of them.
+                // Everything else must be identical to the byte.
+                let tolerance = if video.codec == "hevc" && video.bit_depth > 8 {
+                    0.005
+                } else {
+                    0.0
+                };
+                // Every request a seek: each frame backwards, then forward
+                // jumps of more than a second (in one GOP of the long one).
+                let order = (0..count).rev().chain((0..count).step_by(31));
+                for index in order {
+                    let request = FrameRequest::new(index);
+                    let a = direct.decode_cpu(&request).unwrap();
+                    assert_shows(&a, shows, index, &name);
+                    let Ok(b) = reader.decode_cpu(&request) else {
+                        reader_misses
+                            .lock()
+                            .unwrap()
+                            .push(format!("{name}:{index}"));
+                        // The failed seek left no reader; the next one starts anew.
+                        continue;
+                    };
+                    assert_eq!(
+                        (a.width, a.height, a.format, a.alpha, &a.color),
+                        (b.width, b.height, b.format, b.alpha, &b.color),
+                        "{name} frame {index}"
+                    );
+                    let worst = max_difference(&a, &b);
+                    assert!(
+                        worst <= tolerance,
+                        "{name} frame {index}: pixels differ by {worst}"
+                    );
+                }
+                assert!(direct.seeks_decode_directly(), "{name}");
+                if let Some(gpu) = gpu {
+                    for index in [count - 1, 0, count / 2] {
+                        let request = FrameRequest::new(index);
+                        let (a, b) = (
+                            direct.decode_gpu(&request, gpu).unwrap(),
+                            reader.decode_gpu(&request, gpu).unwrap(),
+                        );
+                        assert_eq!(a.alpha, b.alpha);
+                        let (a, b) = (gpu.read_back(&a).unwrap(), gpu.read_back(&b).unwrap());
+                        let worst = max_difference(&a, &b);
+                        assert!(worst <= tolerance, "{name} GPU frame {index}: {worst}");
+                    }
+                }
+            });
+        }
+    });
+    let mut misses = reader_misses.into_inner().unwrap();
+    misses.sort();
+    // A new reader misses only the open GOPs' leading pictures (presented
+    // before the CRAs at 10 and 20); the direct path returned them above.
+    assert!(
+        misses.iter().all(|m| m.contains("open-gop.mp4:")),
+        "{misses:?}"
+    );
+}
+
+/// A movie the direct path does not read (Photo-JPEG) seeks with a new
+/// reader each time, as before.
+#[test]
+fn other_codecs_seek_with_new_readers() {
+    use bae_media::MediaSource as _;
+    use bae_media::apple::AvSource;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jpeg.mov");
+    write_movie(&path, Codec::Jpeg, 64, 16, FrameRate::FPS_30, 12);
+    let mut source = AvSource::open(&path).unwrap();
+    assert_eq!(source.info().video.as_ref().unwrap().codec, "jpeg");
+    for index in (0..12).rev() {
+        let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+        assert_eq!(i64::from(frame_of(64, |x| frame.pixel_f32(x, 8))), index);
+    }
+    assert!(!source.seeks_decode_directly());
+}
+
 #[test]
 fn prores4444_keeps_alpha_and_precision() {
     let dir = tempfile::tempdir().unwrap();
