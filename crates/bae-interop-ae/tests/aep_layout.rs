@@ -477,6 +477,13 @@ fn footage_items(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<String>>) {
 /// placeholder and a file that is gone. Not compared: what AE takes from
 /// the file again when it opens the project (its bit depth, a movie's
 /// codec, a PNG's color type, a TIFF's or PSD's channels).
+///
+/// `sspc` byte 115 says whether the file was there when the project was
+/// saved. AE set it where it made t23 (`build_t23_media.py`'s files there,
+/// `gone.png` not); BAE sets it as the machine that writes finds the file,
+/// so it is expected as found on the machine running the test. AE 26.2.1
+/// looks every file up again when it opens a project and does not go by
+/// it (a file there marked gone opens, a gone one marked there is missing).
 #[test]
 fn footage_is_laid_out_as_ae() {
     compare("t23");
@@ -486,6 +493,15 @@ fn footage_is_laid_out_as_ae() {
     footage_items(&top(&ae_bytes), &mut theirs);
     footage_items(&top(&bae_bytes), &mut ours);
     assert_eq!(theirs.len(), 18, "{:?}", theirs.keys());
+    for (file, fields) in &mut theirs {
+        // Files and sequence folders (the placeholder has no path).
+        if file.starts_with('/') {
+            let gone = !std::path::Path::new(file).exists();
+            for f in fields.iter_mut().filter(|f| f.starts_with("115:")) {
+                *f = format!("115:{:02x}", u8::from(gone));
+            }
+        }
+    }
     let mut errors = vec![];
     for (file, fields) in &theirs {
         let Some(o) = ours.get(file) else {

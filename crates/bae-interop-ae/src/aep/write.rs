@@ -330,9 +330,7 @@ impl<'a> Index<'a> {
             item.leaf(b"idta", &header);
             // Footage named after its file has no name of its own in AE
             // (AE names a sequence after its frames: `frame_[0010-0019].png`).
-            let file_name = string(t, "file:original")
-                .and_then(|p| std::path::Path::new(p).file_name())
-                .and_then(|n| n.to_str());
+            let file_name = string(t, "file:original").map(|p| split_path(p).1);
             item.text(if ty == 7 && file_name == Some(name(t)) {
                 ""
             } else {
@@ -1002,6 +1000,31 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
     Ok((frames * den, (num, den, (fps * 65536.).round() as u32, fps)))
 }
 
+/// A file path's folder and file name. Split at `/` and `\` on every
+/// system, so the file is written the same wherever BAE runs (on macOS
+/// `Path` takes `C:\clips\a.mov` for one name).
+fn split_path(path: &str) -> (Option<&str>, &str) {
+    let Some(at) = path.rfind(['/', '\\']) else {
+        return (None, path);
+    };
+    // The root keeps its separator (`/`, `C:\`).
+    let folder = if at == 0 || path[..at].ends_with(':') {
+        &path[..=at]
+    } else {
+        &path[..at]
+    };
+    (Some(folder), &path[at + 1..])
+}
+
+/// A file name's extension, as `Path::extension` takes it (none for
+/// `.hidden`).
+fn extension(file_name: &str) -> Option<&str> {
+    file_name
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(_, ext)| ext)
+}
+
 /// A sequence's pattern from its first frame's file name (`frame_0010.png`:
 /// `frame_####.png`).
 fn numbered(file_name: &str) -> String {
@@ -1069,10 +1092,8 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         word(&mut s, 58, rate.2);
         word(&mut s, 152, rate.2);
     } else if let Some(path) = string(t, "file:original") {
-        let file = std::path::Path::new(path);
-        let extension = file
-            .extension()
-            .and_then(|v| v.to_str())
+        let (folder, file_name) = split_path(path);
+        let extension = extension(file_name)
             .ok_or_else(|| format_error("missing footage extension"))?
             .to_ascii_lowercase();
         let importer = Importer::of(&extension)
@@ -1087,14 +1108,15 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[73] = importer.alpha;
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
-        // Missing (a sequence: its folder).
-        let present = if string(t, "kind") == Some("sequence") {
-            file.parent().is_some_and(std::path::Path::exists)
+        // Whether the file (a sequence: its folder) is there as the project
+        // is saved, as AE records it. AE looks every file up again when it
+        // opens the project and does not go by this (AE 26.2.1).
+        let present = if sequence {
+            folder.is_some_and(|f| std::path::Path::new(f).exists())
         } else {
-            file.exists()
+            std::path::Path::new(path).exists()
         };
         s[115] = u8::from(!present);
-        let file_name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
         opt = importer.options(w, h, file_name, name(t));
         if importer.generic() {
             s[if sequence { 114 } else { 112 }] = 8;
@@ -1106,7 +1128,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         if audio {
             // WAV needs its sample rate (and channels) from the file; an
             // offline one, or another kind, is taken at 48 kHz stereo.
-            let (rate, channels) = if &codec == b"WAVE" && file.exists() {
+            let (rate, channels) = if &codec == b"WAVE" && present {
                 wave_format(path)?
             } else {
                 (48000, 2)
@@ -1176,9 +1198,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
                     .filter(|n| !n.is_empty())
                     .map(str::to_owned),
             );
-            file.parent()
-                .and_then(|p| p.to_str())
-                .ok_or_else(|| format_error("sequence without a folder"))?
+            folder.ok_or_else(|| format_error("sequence without a folder"))?
         } else {
             path
         };
@@ -1387,5 +1407,26 @@ mod tests {
         // it), a sound's 50176 samples at 48 kHz.
         assert_eq!(pair(235_435_435. / 705_600_000.), (1000, 2997));
         assert_eq!(pair(50176. / 48000.), (392, 375));
+    }
+
+    #[test]
+    fn file_paths_split_the_same_on_every_system() {
+        use super::{extension, split_path};
+        assert_eq!(split_path("/media/a.png"), (Some("/media"), "a.png"));
+        assert_eq!(
+            split_path(r"C:\media\seq\f_0001.exr"),
+            (Some(r"C:\media\seq"), "f_0001.exr")
+        );
+        assert_eq!(
+            split_path(r"\\server\share\a.mov"),
+            (Some(r"\\server\share"), "a.mov")
+        );
+        assert_eq!(split_path("/a.png"), (Some("/"), "a.png"));
+        assert_eq!(split_path(r"C:\a.png"), (Some(r"C:\"), "a.png"));
+        assert_eq!(split_path("a.png"), (None, "a.png"));
+        assert_eq!(extension("a.PNG"), Some("PNG"));
+        assert_eq!(extension("f_0001.tar.exr"), Some("exr"));
+        assert_eq!(extension(".hidden"), None);
+        assert_eq!(extension("plain"), None);
     }
 }
