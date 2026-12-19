@@ -239,7 +239,9 @@ pub fn open_read_project(
     tracing::info!("opened {}", path.display());
 }
 
-/// The unsaved-changes question before quitting (a Save there keeps the view).
+/// The questions before quitting (a Save there keeps the view): changes a
+/// shared project's folder or hub may not have ([`files::confirm_unsynced`]),
+/// then unsaved changes. Not quitting, a link closed to ask comes back.
 pub fn confirm_quit(
     app: &App,
     doc: &mut Document,
@@ -248,7 +250,16 @@ pub fn confirm_quit(
 ) -> bool {
     workspace.remember_project_workspace(doc);
     remember(app, doc);
-    files::confirm_discard(doc, dialogs)
+    let online = doc.sharing().is_some_and(|s| s.connection().is_some());
+    let go = match files::confirm_unsynced(doc, dialogs, files::CLOSE_WAIT) {
+        files::BeforeQuit::Stay => false,
+        files::BeforeQuit::Quit => true,
+        files::BeforeQuit::Proceed => files::confirm_discard(doc, dialogs),
+    };
+    if !go && online && doc.is_offline() {
+        doc.work_online();
+    }
+    go
 }
 
 fn remember(app: &App, doc: &mut Document) {

@@ -113,7 +113,12 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("Start in Safe Mode", "以安全模式启动"),
     ("Continue", "继续"),
-    // Save As onto a shared project.
+    // Before quitting a shared project, and Save As onto a shared one.
+    (
+        crate::files::UNSYNCED_AT_QUIT,
+        "“{}”的部分修改可能没有同步。现在退出可能会丢失这些修改。",
+    ),
+    (crate::files::QUIT_ANYWAY, "仍然退出"),
     (
         crate::files::SHARED_PROJECT,
         "“{file}”是共享项目。替换它会删除所有协作者在其中的修改和版本。请换一个名字。",
@@ -388,6 +393,9 @@ mod tests {
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",
                 "The last action failed: {reason}",
+                "Save As...",
+                crate::files::UNSYNCED_AT_QUIT,
+                crate::files::QUIT_ANYWAY,
                 crate::files::SHARED_PROJECT,
                 crate::collab::CLOSE_FAILED,
                 crate::collab::UNSYNCED_AFTER_STOP,

@@ -2369,6 +2369,9 @@ impl Shell {
                 )
             });
             if !go {
+                // The link may have closed and come back to ask.
+                self.publish_collaborators();
+                self.publish_sync();
                 return;
             }
         }
@@ -3375,7 +3378,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(service) = &self.agents {
             service.shutdown();
         }
-        // What is still to send to the shared folder or hub goes out first.
+        // What is still to send to the shared folder or hub goes out first
+        // (Quit already closed the link and asked; this is for other exits).
         let closing = self.document.stop_sharing();
         self.document.keep_closing(closing, true);
         self.document

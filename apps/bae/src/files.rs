@@ -8,7 +8,7 @@
 //! Cmd/Ctrl+Shift+S (`bae_ui::presets::ae_keymap`).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bae_ui::Invocation;
 use bae_ui::action::ids;
@@ -21,6 +21,14 @@ use crate::i18n::tr;
 pub enum UnsavedChoice {
     Save,
     DontSave,
+    Cancel,
+}
+
+/// The answer to "Some changes have not been synced" before quitting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsyncedChoice {
+    SaveAs,
+    QuitAnyway,
     Cancel,
 }
 
@@ -56,6 +64,14 @@ pub trait FileDialogs {
     /// (File > Revert). `true` = revert.
     fn confirm_revert(&mut self) -> bool {
         false
+    }
+    /// Before quitting: some changes to project `name` may not have reached
+    /// the shared folder or hub. `can_save`: Save As can keep them (they are
+    /// the open project's), else only Quit Anyway or Cancel.
+    fn ask_unsynced(&mut self, name: &str, can_save: bool) -> UnsyncedChoice {
+        let _ = can_save;
+        tracing::warn!("{name} has changes that may not be synced and no dialog can ask");
+        UnsyncedChoice::Cancel
     }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
@@ -104,6 +120,8 @@ pub enum Answer {
     DontSave,
     Replace,
     Revert,
+    SaveAs,
+    QuitAnyway,
 }
 
 /// The question a run stopped at.
@@ -115,6 +133,8 @@ pub enum Question {
     Replace(String),
     /// Revert to the last saved version?
     Revert,
+    /// Quit although some changes may not have been synced?
+    Unsynced { name: String, can_save: bool },
 }
 
 /// The parameter that carries a command's [`Answer`]s.
@@ -123,7 +143,9 @@ pub const ANSWERS: &str = "answers";
 /// The app's file dialogs: the file pickers are `pickers`' (native), every
 /// question is an AE-style alert ([`bae_ui::dialog::alert`]). The UI cannot wait
 /// for an answer, so a run with no answer yet stops there as if cancelled (no
-/// flow changes anything before it asks) and [`Self::alerts`] gives the alert,
+/// flow changes anything before it asks, except that Quit closes a shared
+/// link to learn what did not get through and opens it again when it does
+/// not quit: [`confirm_unsynced`]) and [`Self::alerts`] gives the alert,
 /// whose buttons run the command again with the answers so far plus theirs:
 /// paths already picked are not asked for again. Errors become OK alerts.
 pub struct Asking<'a> {
@@ -228,6 +250,26 @@ impl<'a> Asking<'a> {
                 vec![AlertButton::new(tr("Revert")).key('R').default(), cancel()],
                 vec![Some(Answer::Revert), None],
             ),
+            Question::Unsynced { name, can_save } => {
+                let message = tr(UNSYNCED_AT_QUIT).replace("{}", name);
+                if *can_save {
+                    (
+                        message,
+                        vec![
+                            AlertButton::new(tr("Save As...")).key('S').default(),
+                            AlertButton::new(tr(QUIT_ANYWAY)).key('A'),
+                            cancel(),
+                        ],
+                        vec![Some(Answer::SaveAs), Some(Answer::QuitAnyway), None],
+                    )
+                } else {
+                    (
+                        message,
+                        vec![AlertButton::new(tr(QUIT_ANYWAY)).key('A'), cancel()],
+                        vec![Some(Answer::QuitAnyway), None],
+                    )
+                }
+            }
         };
         let then = answers
             .into_iter()
@@ -280,6 +322,20 @@ impl FileDialogs for Asking<'_> {
     fn confirm_revert(&mut self) -> bool {
         self.answer(Question::Revert, |a| *a == Answer::Revert)
             .is_some()
+    }
+
+    fn ask_unsynced(&mut self, name: &str, can_save: bool) -> UnsyncedChoice {
+        let question = Question::Unsynced {
+            name: name.to_owned(),
+            can_save,
+        };
+        match self.answer(question, |a| {
+            *a == Answer::QuitAnyway || (can_save && *a == Answer::SaveAs)
+        }) {
+            Some(Answer::SaveAs) => UnsyncedChoice::SaveAs,
+            Some(_) => UnsyncedChoice::QuitAnyway,
+            None => UnsyncedChoice::Cancel,
+        }
     }
 
     fn error(&mut self, message: &str) {
@@ -476,6 +532,71 @@ pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> boo
         UnsavedChoice::Save => save(doc, dialogs) == FileOutcome::Saved,
         UnsavedChoice::DontSave => true,
         UnsavedChoice::Cancel => false,
+    }
+}
+
+/// The question before quitting with changes the shared place may not
+/// have (`{}`: the project).
+pub const UNSYNCED_AT_QUIT: &str =
+    "Some changes to “{}” may not have been synced. If you quit now, they may be lost.";
+
+/// The button that quits all the same.
+pub const QUIT_ANYWAY: &str = "Quit Anyway";
+
+/// What [`confirm_unsynced`] decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeforeQuit {
+    /// Nothing may be lost: go on to the unsaved-changes question.
+    Proceed,
+    /// Quit; what was not synced is given up (that is all a shared
+    /// project's unsaved changes are, so no second question).
+    Quit,
+    /// Keep the app open.
+    Stay,
+}
+
+/// Before quitting (spec 7.7): a shared project's link closes now, while
+/// quitting can still be cancelled, and every link still closing gets up to
+/// `wait` (one deadline for all) to send what it has. A link that failed is
+/// told. When some changes may not have arrived (the open project's, or a
+/// link still writing), ask Save As / Quit Anyway / Cancel.
+pub fn confirm_unsynced(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    wait: Duration,
+) -> BeforeQuit {
+    let closing = doc.work_offline();
+    doc.keep_closing(closing, true);
+    doc.wait_closings(Instant::now() + wait);
+    let failed = doc.reap_closings();
+    for message in &failed {
+        dialogs.error(message);
+    }
+    // Working offline (the link just closed, or before), the project's
+    // unsaved changes are exactly what the shared place does not have.
+    let shared_unsaved = doc.sharing().is_some() && doc.is_dirty();
+    let choice = if shared_unsaved {
+        dialogs.ask_unsynced(&doc.display_name(), true)
+    } else if let Some(name) = doc.closing_names().first() {
+        // Still writing (a stalled NAS): it may finish, or not.
+        dialogs.ask_unsynced(name, false)
+    } else if failed.is_empty() {
+        return BeforeQuit::Proceed;
+    } else {
+        // Show what failed; the next Quit goes on.
+        return BeforeQuit::Stay;
+    };
+    match choice {
+        UnsyncedChoice::SaveAs => {
+            if save_as(doc, dialogs) == FileOutcome::Saved {
+                BeforeQuit::Proceed
+            } else {
+                BeforeQuit::Stay
+            }
+        }
+        UnsyncedChoice::QuitAnyway if shared_unsaved => BeforeQuit::Quit,
+        UnsyncedChoice::QuitAnyway => BeforeQuit::Proceed,
+        UnsyncedChoice::Cancel => BeforeQuit::Stay,
     }
 }
 
@@ -827,6 +948,10 @@ mod tests {
         asked_replace: Vec<String>,
         /// Answers to "revert to the last saved version?".
         revert: VecDeque<bool>,
+        /// Answers to "some changes may not have been synced" and who was
+        /// asked (whether Save As was offered).
+        unsynced: VecDeque<UnsyncedChoice>,
+        asked_unsynced: Vec<(String, bool)>,
     }
 
     impl FileDialogs for Script {
@@ -853,6 +978,12 @@ mod tests {
         fn confirm_revert(&mut self) -> bool {
             self.revert.pop_front().expect("unexpected revert question")
         }
+        fn ask_unsynced(&mut self, name: &str, can_save: bool) -> UnsyncedChoice {
+            self.asked_unsynced.push((name.to_owned(), can_save));
+            self.unsynced
+                .pop_front()
+                .expect("unexpected unsynced question")
+        }
         fn error(&mut self, message: &str) {
             self.errors.push(message.to_owned());
         }
@@ -875,6 +1006,21 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// A project saved as `dir/name`, shared, and changed while its link was
+    /// still connecting (nothing was handed to it).
+    fn shared_with_an_edit_not_sent(dir: &Path, name: &str) -> Document {
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Comp1");
+        doc.save_as(&dir.join(name)).unwrap();
+        doc.share(
+            bae_sync::ClientId::new("alice").unwrap(),
+            std::sync::Arc::new(|| {}),
+        )
+        .unwrap();
+        edit(&mut doc, "/Comp2");
+        doc
     }
 
     /// #737 D, #892-3: Save As onto a shared project's folder is refused,
@@ -916,6 +1062,105 @@ mod tests {
         assert_eq!(d.errors.len(), 3);
         assert_eq!(tree(&shared), before);
         assert!(doc.location().is_none() && doc.is_dirty());
+    }
+
+    /// #737 C: quitting a shared project with changes its folder may not
+    /// have asks Save As / Quit Anyway / Cancel (the link closed to ask).
+    /// Quit Anyway quits with no second question; Save As keeps the changes
+    /// in a project of their own, which is not shared.
+    #[test]
+    fn quitting_with_unsynced_shared_changes_asks_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let quit = Invocation::new(bae_ui::action::ids::QUIT);
+        let wait = Duration::from_secs(5);
+
+        let mut doc = shared_with_an_edit_not_sent(dir.path(), "Shared.bae");
+        let mut pickers = Script::default();
+        let mut asking = Asking::new(&mut pickers, &quit);
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut asking, wait),
+            BeforeQuit::Stay
+        );
+        let alerts = asking.alerts(&quit);
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(
+            alerts[0].alert.message,
+            "Some changes to “Shared.bae” may not have been synced. If you quit now, they may be lost."
+        );
+        let labels: Vec<_> = alerts[0]
+            .alert
+            .buttons
+            .iter()
+            .map(|b| b.label.clone())
+            .collect();
+        assert_eq!(labels, ["Save As...", "Quit Anyway", "Cancel"]);
+        assert!(alerts[0].then[2].is_none());
+        assert!(doc.is_offline() && doc.is_dirty());
+
+        let again = alerts[0].then[1].clone().unwrap();
+        let mut asking = Asking::new(&mut pickers, &again);
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut asking, wait),
+            BeforeQuit::Quit
+        );
+        assert!(asking.alerts(&again).is_empty());
+
+        let mut doc = shared_with_an_edit_not_sent(dir.path(), "Second.bae");
+        let mut asking = Asking::new(&mut pickers, &quit);
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut asking, wait),
+            BeforeQuit::Stay
+        );
+        let alerts = asking.alerts(&quit);
+        let again = alerts[0].then[0].clone().unwrap();
+        let local = dir.path().join("Local.bae");
+        pickers.save.push_back(Some(local.clone()));
+        let mut asking = Asking::new(&mut pickers, &again);
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut asking, wait),
+            BeforeQuit::Proceed
+        );
+        assert!(doc.sharing().is_none() && !doc.is_dirty());
+        assert_eq!(doc.location(), Some(local.as_path()));
+        let mut reopened = Document::new(None);
+        reopened.open(&local).unwrap();
+        assert!(has(&reopened, "/Comp2"));
+    }
+
+    /// #737 C: a shared project its folder has everything of quits without
+    /// a question about it: its link closes and is waited for.
+    #[test]
+    fn quitting_a_synced_shared_project_asks_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(
+            bae_sync::ClientId::new("alice").unwrap(),
+            std::sync::Arc::new(|| {}),
+        )
+        .unwrap();
+        edit(&mut doc, "/Comp2");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while doc.is_dirty()
+            || !doc
+                .sharing()
+                .and_then(|s| s.connection())
+                .is_some_and(|c| c.is_online())
+        {
+            assert!(Instant::now() < deadline, "did not sync");
+            doc.pump_sync();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut d = Script::default();
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut d, Duration::from_secs(10)),
+            BeforeQuit::Proceed
+        );
+        assert!(d.asked_unsynced.is_empty() && d.errors.is_empty());
+        assert!(doc.is_offline() && !doc.has_closings());
+        assert!(confirm_discard(&mut doc, &mut d));
     }
 
     fn edit(doc: &mut Document, path: &str) {
