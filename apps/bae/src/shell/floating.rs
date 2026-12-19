@@ -135,6 +135,7 @@ impl Floats {
             Some(f) => {
                 egui_winit::update_viewport_info(&mut f.info, ctx, &f.window, false);
                 viewports.insert(id, f.info.clone());
+                #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
                 let mut input = f.state.take_egui_input(&f.window);
                 #[cfg(target_os = "macos")]
                 super::control_click_as_secondary(&mut input.events, &mut f.control_click);

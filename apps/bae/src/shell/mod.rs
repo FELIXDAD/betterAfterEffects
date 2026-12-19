@@ -739,8 +739,11 @@ struct WindowView {
     /// Shift held as of the last modifier change, and when it last went up
     /// ([`numpad::restore_shift`]).
     shift: (bool, Option<std::time::Instant>),
-    /// The window is covered or minimized: nothing is presented to it (macOS
-    /// would make the frame wait), the floating windows still draw.
+    /// Floating panels are OS windows (`floating::enabled`); everything
+    /// below that only they need runs only then.
+    native: bool,
+    /// Floating windows on: the window is covered, nothing is presented to
+    /// it (macOS would make the frame wait), the floating windows still draw.
     hidden: bool,
 }
 
@@ -879,7 +882,9 @@ impl Shell {
             // viewport's repaint is a frame.
             let proxy = self.proxy.clone();
             egui_ctx.set_request_repaint_callback(move |info| {
-                let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
+                if native_floating || info.viewport_id == egui::ViewportId::ROOT {
+                    let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
+                }
             });
         }
         let egui_state = egui_winit::State::new(
@@ -955,6 +960,7 @@ impl Shell {
             offscreen: None,
             screenshots: Vec::new(),
             shift: (false, None),
+            native: native_floating,
             hidden: false,
         })
     }
@@ -1994,9 +2000,10 @@ impl Shell {
     fn request_redraw(&self) {
         if let Some(view) = &self.view {
             view.window.request_redraw();
-            // A covered or minimized window may not be asked to draw: a
-            // floating panel window asks for the frame instead.
-            if (view.hidden || view.window.is_minimized() == Some(true))
+            // Floating windows on: a covered or minimized window may not be
+            // asked to draw, a floating panel window asks for the frame.
+            if view.native
+                && (view.hidden || view.window.is_minimized() == Some(true))
                 && let Some(window) = self.floats.borrow().windows().next()
             {
                 window.request_redraw();
@@ -2742,8 +2749,11 @@ impl Shell {
     }
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        // Every window asking draws one frame (it draws them all).
-        if std::mem::replace(&mut self.redrawn, true) {
+        // Floating windows on: every window asking draws one frame (it draws
+        // them all).
+        if self.view.as_ref().is_some_and(|v| v.native)
+            && std::mem::replace(&mut self.redrawn, true)
+        {
             return;
         }
         if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
@@ -2776,7 +2786,7 @@ impl Shell {
         input
             .viewports
             .insert(egui::ViewportId::ROOT, view.viewport_info.clone());
-        let native_floating = !view.egui_ctx.embed_viewports();
+        let native_floating = view.native;
         if native_floating {
             let mut floats = self.floats.borrow_mut();
             floats.begin(&view.viewport_info, input.time);
@@ -2963,14 +2973,20 @@ impl Shell {
         if let Some(registry) = registry.as_deref() {
             view.renderer.sync_viewports(&view.gpu, registry);
         }
-        // Every window's texture changes in pass order (the nested passes
-        // ran first), uploaded before any window draws, freed after all.
-        let mut textures = float_textures;
-        textures.append(output.textures_delta);
-        view.renderer.upload_textures(&view.gpu, &mut textures);
+        // Floating windows on: every window's texture changes in pass order
+        // (the nested passes ran first), uploaded before any window draws,
+        // freed after all. Off: the main frame's, with it.
+        let (main_textures, float_textures) = if native_floating {
+            let mut textures = float_textures;
+            textures.append(output.textures_delta);
+            view.renderer.upload_textures(&view.gpu, &mut textures);
+            (egui::TexturesDelta::default(), Some(textures))
+        } else {
+            (output.textures_delta, None)
+        };
         let ui_output = UiOutput {
             shapes: output.shapes,
-            textures_delta: Default::default(),
+            textures_delta: main_textures,
             pixels_per_point: output.pixels_per_point,
         };
         let session = self.app.resource::<bae_ui_motion::SharedSession>();
@@ -2979,7 +2995,7 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        let acquired = if view.hidden && self.smoke.is_none() {
+        let acquired = if native_floating && view.hidden && self.smoke.is_none() {
             Ok(None)
         } else {
             view.surface.acquire()
@@ -3040,19 +3056,28 @@ impl Shell {
                 }
             }
         }
-        if !device_lost {
-            device_lost = self.present_floats(float_frames, background);
-        }
-        if let Some(view) = self.view.as_mut() {
-            view.renderer.apply_textures(&view.gpu, textures);
-        }
-        #[cfg(any(target_os = "macos", windows))]
-        if let Some(view) = &self.view {
-            for (id, _) in &closed_floats {
-                self.cep.move_out(*id, &view.window);
+        if native_floating {
+            if !device_lost {
+                device_lost = self.present_floats(float_frames, background);
+                // Nothing presented to a hidden main window paces the frames:
+                // count this one as shown, so idle repaints wait a refresh.
+                if !presented {
+                    self.last_present = Some(Instant::now());
+                }
             }
+            if let Some(view) = self.view.as_mut()
+                && let Some(textures) = float_textures
+            {
+                view.renderer.apply_textures(&view.gpu, textures);
+            }
+            #[cfg(any(target_os = "macos", windows))]
+            if let Some(view) = &self.view {
+                for (id, _) in &closed_floats {
+                    self.cep.move_out(*id, &view.window);
+                }
+            }
+            drop(closed_floats);
         }
-        drop(closed_floats);
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -3144,7 +3169,7 @@ impl Shell {
 /// The window with the keyboard: the main window, or a floating one.
 #[cfg(target_os = "macos")]
 fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window>> {
-    if view.window.has_focus() {
+    if !view.native || view.window.has_focus() {
         return Some(view.window.clone());
     }
     floats.borrow_mut().focused().map(|f| f.window.clone())
@@ -3496,7 +3521,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         let Some(view) = self.view.as_mut() else {
             return;
         };
-        if view.window.id() != id {
+        if view.native && view.window.id() != id {
             self.float_event(event_loop, id, event);
             return;
         }
@@ -3553,11 +3578,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 view.surface.resize(size.width, size.height);
                 view.window.request_redraw();
             }
-            WindowEvent::Occluded(covered) => {
+            WindowEvent::Occluded(covered) if view.native => {
                 view.hidden = covered;
                 view.window.request_redraw();
             }
-            WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 view.window.request_redraw();
             }
             WindowEvent::Focused(true) => {
@@ -3732,7 +3757,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.redrawn = false;
         // macOS: floating panel windows float above the main window while
         // the app is in front.
-        if let Some(view) = &self.view {
+        if let Some(view) = self.view.as_ref().filter(|v| v.native) {
             let active = view.window.has_focus() || self.floats.borrow().any_focused();
             self.floats.borrow_mut().set_above(active);
         }
