@@ -37,6 +37,8 @@ mod save_guard;
 mod script_bindings;
 pub(crate) mod system_color;
 #[cfg(windows)]
+mod win_dpi;
+#[cfg(windows)]
 mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
@@ -1319,7 +1321,11 @@ impl Shell {
             self.publish_collaborators();
         }
         for error in &outcome.errors {
-            tracing::debug!("shared folder: {error}");
+            if matches!(error, bae_sync::SyncError::MessageTooLarge { .. }) {
+                tracing::warn!("sync: {error}");
+            } else {
+                tracing::debug!("sync: {error}");
+            }
         }
         if !outcome.events.is_empty()
             || outcome.status_changed
@@ -1467,9 +1473,24 @@ impl Shell {
             let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
                 place: s.place.clone(),
+                pending_download: s.pending_download,
+                too_large: s.upload_too_large
+                    || notes.as_ref().is_some_and(|n| {
+                        n.not_written
+                            .iter()
+                            .any(|(_, why)| matches!(why, bae_sync::NotWritten::TooLarge { .. }))
+                    }),
                 status: s.connection().map(bae_sync::Connection::status),
                 last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
-                not_written: notes.map_or(0, |n| n.not_written.len()),
+                // Only logs of a newer format: the popup's text asks for a
+                // newer BAE (a log being rewritten or too large is listed
+                // for other reasons).
+                not_written: notes.map_or(0, |n| {
+                    n.not_written
+                        .iter()
+                        .filter(|(_, why)| matches!(why, bae_sync::NotWritten::NewerFormat { .. }))
+                        .count()
+                }),
             }
         }));
     }
@@ -2037,16 +2058,7 @@ impl Shell {
                         self.cep.run(&panel, &bridge::reply(id, &result));
                     }
                 }
-                Message::Event { event } => {
-                    let script = bridge::dispatch(&event);
-                    self.cep.broadcast(|_| script.clone());
-                    // Extensions without a window that start on it.
-                    for loaded in &extensions.0 {
-                        if loaded.is_background() && loaded.starts_on(&event.kind) {
-                            self.cep.start(loaded.clone());
-                        }
-                    }
-                }
+                Message::Event { event } => self.dispatch_cep_event(&extensions, event),
                 Message::Open { extension, .. } => match extensions.by_id(&extension) {
                     Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
                     Some(loaded) => self.pending.push(Invocation::with_params(
@@ -2118,6 +2130,39 @@ impl Shell {
                         self.cep.show_context_menu(&view.window, &panel);
                     }
                 }
+            }
+        }
+        if let Some(desktop) = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+            .cloned()
+        {
+            for (kind, data) in desktop.take_cep_events() {
+                self.dispatch_cep_event(
+                    &extensions,
+                    bridge::Event {
+                        kind,
+                        data,
+                        scope: "APPLICATION".into(),
+                        app_id: bae_cep::HOST.into(),
+                        extension_id: String::new(),
+                    },
+                );
+            }
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn dispatch_cep_event(
+        &mut self,
+        extensions: &crate::cep::Extensions,
+        event: bae_cep::bridge::Event,
+    ) {
+        let script = bae_cep::bridge::dispatch(&event);
+        self.cep.broadcast(|_| script.clone());
+        for loaded in &extensions.0 {
+            if loaded.is_background() && loaded.starts_on(&event.kind) {
+                self.cep.start(loaded.clone());
             }
         }
     }
@@ -2957,6 +3002,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
                     font_changes::watch(hwnd);
+                    win_dpi::watch(hwnd);
                 }
                 let software = view.gpu.capabilities().software;
                 self.view = Some(view);

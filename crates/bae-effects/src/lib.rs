@@ -63,6 +63,7 @@ use bae_render::{Effect, EffectLibrary, EffectParams, GpuImage, IRect, RenderErr
 pub use blur::Shape as BlurShape;
 pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
+pub use categories::controls::is_preset_control;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
 pub use effects::color::colorama::{

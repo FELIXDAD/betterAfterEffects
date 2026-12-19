@@ -115,6 +115,9 @@ pub struct Sharing {
     wake: Arc<dyn Fn() + Send + Sync>,
     /// Others' edits meeting ours, online and after a reconnect (spec 6.4).
     conflicts: ConflictTracker,
+    /// An online hub can skip a document while the others continue to sync.
+    pub pending_download: bool,
+    pub upload_too_large: bool,
     /// The link was online at the last pump.
     online: bool,
 }
@@ -138,6 +141,9 @@ fn connect(
     author: &AuthorId,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    // share() creates updates/ before connecting. A remount must not silently
+    // turn an offline folder into a new local project.
+    config.folder.rejoin = true;
     // Who is here (names and colors come with the collaborator list).
     config.presence = Some(bae_sync::PresenceState {
         user: Some(author.clone()),
@@ -1304,6 +1310,8 @@ impl Document {
             wake,
             conflicts: ConflictTracker::new(&self.project.stage, ConflictConfig::default()),
             online: false,
+            pending_download: false,
+            upload_too_large: false,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
     }
@@ -1336,6 +1344,8 @@ impl Document {
         drop(guard);
         sharing.conflicts.connection_lost(&self.project.stage);
         sharing.online = false;
+        sharing.pending_download = false;
+        sharing.upload_too_large = false;
         self.mark_saved();
         Some(closing)
     }
@@ -1418,13 +1428,21 @@ impl Document {
         // everyone's).
         let mut guard = self.versions.lock();
         let versions = &mut *guard;
-        let outcome = connection.pump(&mut ProjectDocs::with_lines(
+        let mut docs = ProjectDocs::with_lines(
             &mut self.project.stage,
             &mut versions.history,
             &versions.line,
             &mut self.lines,
-        ));
+        );
+        let mut outcome = connection.pump(&mut docs);
         let online = connection.is_online();
+        let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
+        let pending = hub && !connection.behind(&docs).is_empty();
+        let too_large = hub && !connection.session().too_large(&docs).is_empty();
+        outcome.status_changed |=
+            pending != sharing.pending_download || too_large != sharing.upload_too_large;
+        sharing.pending_download = pending;
+        sharing.upload_too_large = too_large;
         if sharing.online && !online {
             sharing.conflicts.connection_lost(&self.project.stage);
         }
@@ -1890,6 +1908,36 @@ mod tests {
                 .unwrap()
                 .wait(std::time::Duration::from_secs(10));
         }
+    }
+
+    #[test]
+    fn working_online_does_not_recreate_a_missing_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        let mut other = Document::new(None);
+        let online = |d: &Document| d.sharing().unwrap().connection().unwrap().is_online();
+        sync_until(&mut doc, &mut other, |d, _| online(d));
+        let mut closing = doc.work_offline().unwrap();
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        std::fs::rename(&path, dir.path().join("Unmounted.bae")).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        doc.work_online();
+        sync_until(&mut doc, &mut other, |d, _| {
+            let state = d.sharing().unwrap().connection().unwrap().status().state;
+            assert!(!online(d));
+            matches!(state, bae_sync::ConnectionState::Offline { .. })
+        });
+        assert!(std::fs::read_dir(&path).unwrap().next().is_none());
+        doc.stop_sharing()
+            .unwrap()
+            .wait(std::time::Duration::from_secs(10));
     }
 
     /// Work Offline, edit, Work Online: what merged meanwhile is

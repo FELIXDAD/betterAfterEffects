@@ -3183,6 +3183,25 @@ unsafe extern "C" fn get_platform_data(
             unsafe { data.cast::<*mut c_void>().write(std::ptr::null_mut()) };
             return ae::PF_Err_NONE as ae::PF_Err;
         }
+        #[cfg(windows)]
+        x if x == ae::PF_PlatData_RES_DLLINSTANCE as u32 => {
+            use std::os::windows::ffi::OsStrExt;
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+            }
+            // The AEX contains its own resources. Borrow its handle while
+            // Module owns the library, using the full path used to load it.
+            let name: Vec<_> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+            // SAFETY: name is a NUL-terminated UTF-16 path.
+            let instance = unsafe { GetModuleHandleW(name.as_ptr()) };
+            if instance.is_null() {
+                return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            }
+            // SAFETY: the plug-in passes room for one HINSTANCE.
+            unsafe { data.cast::<*mut c_void>().write(instance) };
+            return ae::PF_Err_NONE as ae::PF_Err;
+        }
         x if x == ae::PF_PlatData_EXE_FILE_PATH_W as u32 => (exe, true),
         x if x == ae::PF_PlatData_RES_FILE_PATH_W as u32 => (res, true),
         x if x == ae::PF_PlatData_EXE_FILE_PATH_DEPRECATED as u32 => (exe, false),
@@ -5035,6 +5054,32 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn resource_instance_is_the_loaded_dll() {
+        use libloading::os::windows::Library;
+
+        let path =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\kernel32.dll");
+        let dll = Library::open_already_loaded(&path).unwrap();
+        let old = PLUGIN_PATHS.lock().unwrap().replace((path.clone(), path));
+        let mut instance: *mut c_void = std::ptr::null_mut();
+        // SAFETY: this query only needs the loaded module and an HINSTANCE slot.
+        let err = unsafe {
+            get_platform_data(
+                std::ptr::null_mut(),
+                ae::PF_PlatData_RES_DLLINSTANCE as _,
+                (&raw mut instance).cast(),
+            )
+        };
+        *PLUGIN_PATHS.lock().unwrap() = old;
+        let expected = dll.into_raw();
+        // SAFETY: put the owned reference back under libloading's management.
+        let _dll = unsafe { Library::from_raw(expected) };
+        assert_eq!(err, ae::PF_Err_NONE as ae::PF_Err);
+        assert_eq!(instance as isize, expected);
+    }
 
     /// get_callback_addr gives the callback table's functions by id, and
     /// fails for ids that name none.

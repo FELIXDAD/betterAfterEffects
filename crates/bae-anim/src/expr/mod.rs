@@ -1768,40 +1768,48 @@ fn property_chain(
                 "shapeTransform",
             ));
         }
+        // AE: Text ▸ Animators ▸ <animator> ▸ Properties / Selectors ▸ <selector>.
+        if attr.starts_with("animator:") {
+            groups.push(Group::named("Properties", "animatorProperties"));
+        }
         while let Some(p) = path.filter(|p| p != &layer.path) {
-            if p.name() == "contents" || p.name() == "animators" {
-                let mut g = Group::named(
-                    if p.name() == "contents" {
-                        "Contents"
-                    } else {
-                        "Text Animators"
-                    },
-                    "contents",
-                );
+            if p.name() == "contents" {
+                let mut g = Group::named("Contents", "contents");
                 g.path = p.to_string();
                 groups.push(g);
+            } else if p.name() == "animators" {
+                groups.push(Group::named("Animators", "animators"));
+                groups.push(Group::named("Text", "text"));
             } else if let Some(item) = find(p.as_str()) {
                 let parent = p.parent().and_then(|path| find(path.as_str()));
-                let siblings =
-                    parent.map_or(layer.contents.as_slice(), |group| group.children.as_slice());
+                let ty = item.prim_type.as_ref().map_or("", |t| t.as_str());
+                let siblings = match parent {
+                    Some(group) => group.children.as_slice(),
+                    None if ty == "TextAnimator" => layer.text_animators.as_slice(),
+                    None => layer.contents.as_slice(),
+                };
+                let index = siblings
+                    .iter()
+                    .position(|child| child.path == p)
+                    .map_or(0, |i| i + 1);
                 groups.push(Group {
-                    index: siblings
-                        .iter()
-                        .position(|child| child.path == p)
-                        .map_or(0, |i| i + 1),
+                    index,
                     name: item
                         .static_str("name")
                         .unwrap_or(item.path.name())
                         .to_owned(),
-                    kind: "shape",
+                    kind: match ty {
+                        "TextAnimator" => "textAnimator",
+                        "TextSelector" => "textSelector",
+                        _ => "shape",
+                    },
                     path: p.to_string(),
-                    prim_type: item
-                        .prim_type
-                        .as_ref()
-                        .map_or("", |t| t.as_str())
-                        .to_owned(),
+                    prim_type: ty.to_owned(),
                     op: item.static_str("operator").unwrap_or("").to_owned(),
                 });
+                if ty == "TextSelector" {
+                    groups.push(Group::named("Selectors", "selectors"));
+                }
             }
             path = p.parent();
         }
@@ -1814,7 +1822,19 @@ fn property_chain(
 /// Named layer groups include AE's hidden transform followers in their numbering.
 fn property_index(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) -> Option<usize> {
     if let Some(param) = attr.strip_prefix("param:") {
-        return param.parse().ok();
+        // An effect parameter's position as AE numbers it (`effect(…)(n)`
+        // reads it back); its id for an effect the app does not know.
+        let id: u32 = param.parse().ok()?;
+        let Some((p, effect)) = crate::effect_params::effect_params()
+            .zip(layer.effects.iter().find(|e| e.path.as_str() == prim))
+        else {
+            return Some(id as usize);
+        };
+        return match p.position(&effect.match_name, id) {
+            Some(index) => Some(index),
+            None if p.count(&effect.match_name).is_some() => None,
+            None => Some(id as usize),
+        };
     }
     let (group, field) = attr.split_once(':').unwrap_or(("", attr));
     let fields: &[&str] = match (prim == layer.path.as_str(), group) {
@@ -2536,7 +2556,16 @@ fn find_effect<'a>(
 /// The attribute of an effect's parameter by name, match name or index.
 fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<String> {
     let id = match which {
-        fast::Which::Index(i) => format!("{i:04}"),
+        // AE's n-th parameter (Effect Controls order, group ends counted);
+        // an effect the app has no definition of reads parameter id n.
+        fast::Which::Index(i) => match crate::effect_params::effect_params() {
+            Some(p) => match p.id_at(&e.match_name, i) {
+                Some(id) => format!("{id:04}"),
+                None if p.count(&e.match_name).is_some() => return None,
+                None => format!("{i:04}"),
+            },
+            None => format!("{i:04}"),
+        },
         // The model stores parameter IDs only: names come from the
         // expression controls and the effect definitions; matchName
         // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.

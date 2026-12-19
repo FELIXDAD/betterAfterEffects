@@ -42,6 +42,21 @@ fn tdbs(value: f64) -> Vec<u8> {
     )
 }
 
+/// A property with `value`, AE's flags (`tdsb`) and an expression.
+fn tdbs_with(value: f64, flags: u32, expression: &str) -> Vec<u8> {
+    let mut tdb4 = vec![0u8; 124];
+    tdb4[2..4].copy_from_slice(&1u16.to_be_bytes());
+    list(
+        b"tdbs",
+        &[
+            leaf(b"tdsb", &flags.to_be_bytes()),
+            leaf(b"tdb4", &tdb4),
+            leaf(b"cdat", &value.to_be_bytes()),
+            leaf(b"Utf8", expression.as_bytes()),
+        ],
+    )
+}
+
 /// An effect (`sspc`) whose parameter 1 is a popup `A|B|C` set to `value`.
 fn effect(match_name: &str, value: f64) -> Vec<u8> {
     let mut pard = vec![0u8; 160];
@@ -73,7 +88,40 @@ fn effect(match_name: &str, value: f64) -> Vec<u8> {
     )
 }
 
+/// A pseudo effect whose parameter 1 is a point at `value`.
+fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
+    let mut pard = vec![0u8; 160];
+    pard[15] = 6;
+    let param = format!("{match_name}-0001");
+    let mut tdb4 = vec![0u8; 124];
+    tdb4[2..4].copy_from_slice(&2u16.to_be_bytes());
+    let cdat: Vec<u8> = [value[0], value[1]]
+        .iter()
+        .flat_map(|v| v.to_be_bytes())
+        .collect();
+    list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Where"),
+            list(b"parT", &[cstr(b"tdmn", &param), leaf(b"pard", &pard)]),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", &param),
+                    list(b"tdbs", &[leaf(b"tdb4", &tdb4), leaf(b"cdat", &cdat)]),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+        ],
+    )
+}
+
 fn ffx(targets: &[(&[&str], &str)], parts: &[Vec<u8>]) -> Vec<u8> {
+    ffx_saved_at(targets, parts, [1920, 1080])
+}
+
+/// A preset saved from a layer of `size`.
+fn ffx_saved_at(targets: &[(&[&str], &str)], parts: &[Vec<u8>], size: [u16; 2]) -> Vec<u8> {
     let tdsp = |path: &[&str]| {
         let items: Vec<_> = path
             .iter()
@@ -81,7 +129,10 @@ fn ffx(targets: &[(&[&str], &str)], parts: &[Vec<u8>]) -> Vec<u8> {
             .collect();
         list(b"tdsp", &items)
     };
-    let mut body = vec![leaf(b"beso", &[0; 20])];
+    let mut beso = vec![0u8; 56];
+    beso[28..30].copy_from_slice(&size[0].to_be_bytes());
+    beso[30..32].copy_from_slice(&size[1].to_be_bytes());
+    let mut body = vec![leaf(b"beso", &beso)];
     for (path, name) in targets {
         body.push(tdsp(path));
         body.push(utf8_in(b"tdsn", name));
@@ -118,13 +169,73 @@ fn ae_presets_type_their_values_and_leave_out_what_bae_lacks() {
     // The popup's number as BAE's popup value; the definition kept.
     assert_eq!(switch.values["param:0001"], Value::Int(3));
     assert_eq!(switch.definition.as_ref().unwrap().params.len(), 1);
-    assert!(switch.relative_points);
     assert_eq!(preset.skipped, ["Mystery"]);
     let [rotation] = preset.properties.as_slice() else {
         panic!("{preset:?}")
     };
     assert_eq!(rotation.attr, "transform:rotation");
     assert_eq!(rotation.value, Some(Value::Float(15.0)));
+}
+
+/// Another instance of an effect: AE writes the parameter table once.
+fn effect_again(match_name: &str, value: f64) -> Vec<u8> {
+    let param = format!("{match_name}-0001");
+    list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Switch"),
+            list(b"parT", &[]),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", &param),
+                    tdbs(value),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+        ],
+    )
+}
+
+#[test]
+fn ae_presets_type_every_instance_of_an_effect_and_drop_name_marks() {
+    let bytes = ffx(
+        &[
+            (&["ADBE Effect Parade", "Pseudo/switch"], "\tSwitch"),
+            (&["ADBE Effect Parade", "Pseudo/switch"], "\tSwitch 2"),
+        ],
+        &[
+            effect("Pseudo/switch", 3.0),
+            effect_again("Pseudo/switch", 2.0),
+        ],
+    );
+    let none = |_: &str| -> Option<Arc<EffectDef>> { None };
+    let preset = read_preset(&bytes, &none).unwrap();
+    let [first, second] = preset.effects.as_slice() else {
+        panic!("{preset:?}")
+    };
+    // A leading tab marks the preset's own names; AE drops it.
+    assert_eq!(first.name.as_deref(), Some("Switch"));
+    assert_eq!(second.name.as_deref(), Some("Switch 2"));
+    assert_eq!(second.values["param:0001"], Value::Int(2));
+    assert_eq!(second.definition, first.definition);
+}
+
+/// AE keeps effect points as fractions of the layer the preset was saved
+/// from and applies them at that size, whatever the layer (AE 26.2.1).
+#[test]
+fn ae_preset_points_are_pixels_of_the_layer_they_were_saved_from() {
+    let bytes = ffx_saved_at(
+        &[(&["ADBE Effect Parade", "Pseudo/where"], "Where")],
+        &[point_effect("Pseudo/where", [0.5, 0.25])],
+        [720, 486],
+    );
+    let none = |_: &str| -> Option<Arc<EffectDef>> { None };
+    let preset = read_preset(&bytes, &none).unwrap();
+    assert_eq!(
+        preset.effects[0].values["param:0001"],
+        Value::Vec2([360.0, 121.5])
+    );
 }
 
 #[test]
@@ -194,6 +305,11 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
                 &[
                     cstr(b"tdmn", "ADBE Text Opacity"),
                     tdbs(0.0),
+                    cstr(b"tdmn", "ADBE Text Character Offset"),
+                    tdbs(10.0),
+                    // Not added to the animator (hidden): AE drops it.
+                    cstr(b"tdmn", "ADBE Text Blur"),
+                    tdbs_with(0.0, 3, "effect(\"Gone\")(1)"),
                     cstr(b"tdmn", "ADBE Group End"),
                 ],
             ),
@@ -207,6 +323,36 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
                         &[
                             cstr(b"tdmn", "ADBE Text Percent End"),
                             tdbs(50.0),
+                            cstr(b"tdmn", "ADBE Group End"),
+                        ],
+                    ),
+                    // Units: Index, ending at the 2nd character.
+                    cstr(b"tdmn", "ADBE Text Selector"),
+                    list(
+                        b"tdgp",
+                        &[
+                            cstr(b"tdmn", "ADBE Text Percent End"),
+                            tdbs(50.0),
+                            cstr(b"tdmn", "ADBE Text Index End"),
+                            tdbs(2.0),
+                            cstr(b"tdmn", "ADBE Text Range Advanced"),
+                            list(
+                                b"tdgp",
+                                &[
+                                    cstr(b"tdmn", "ADBE Text Range Units"),
+                                    tdbs(2.0),
+                                    cstr(b"tdmn", "ADBE Group End"),
+                                ],
+                            ),
+                            cstr(b"tdmn", "ADBE Group End"),
+                        ],
+                    ),
+                    cstr(b"tdmn", "ADBE Text Wiggly Selector"),
+                    list(
+                        b"tdgp",
+                        &[
+                            cstr(b"tdmn", "ADBE Text Wiggly Max Amount"),
+                            tdbs(80.0),
                             cstr(b"tdmn", "ADBE Group End"),
                         ],
                     ),
@@ -240,6 +386,21 @@ fn ae_presets_bring_text_animators_with_bae_attributes() {
         value(&content.tree, "animator:opacity"),
         Some(Value::Float(0.0))
     );
-    let selector = &content.tree.children[0].children[0];
-    assert_eq!(value(selector, "end"), Some(Value::Float(50.0)));
+    assert_eq!(
+        value(&content.tree, "animator:character_offset"),
+        Some(Value::Float(10.0))
+    );
+    assert!(!content.tree.spec.attrs.contains_key("animator:blur"));
+    // The selectors are the animator's own children, each of its kind.
+    let [range, index, wiggly] = content.tree.children.as_slice() else {
+        panic!("{:?}", content.tree)
+    };
+    assert_eq!(value(range, "end"), Some(Value::Float(50.0)));
+    assert_eq!(value(index, "units"), Some(Value::Enum("index".into())));
+    assert_eq!(value(index, "end"), Some(Value::Float(2.0)));
+    assert_eq!(
+        value(wiggly, "selector_type"),
+        Some(Value::Enum("wiggly".into()))
+    );
+    assert_eq!(value(wiggly, "max_amount"), Some(Value::Float(80.0)));
 }

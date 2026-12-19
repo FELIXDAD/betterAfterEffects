@@ -102,7 +102,15 @@ pub fn scan(folders: &[PathBuf], rules: &Rules<'_>) -> Found {
                     .push(skip("unsigned, and PlayerDebugMode is off".into()));
                 continue;
             }
-            // A later folder (the user's) replaces a bundle with the same id.
+            // Folder names sort 2.16 before 2.7. Within the same root use
+            // the highest manifest version. User installs still win over system ones.
+            if found.bundles.iter().any(|b| {
+                b.id == bundle.id
+                    && b.folder.parent() == bundle.folder.parent()
+                    && crate::version::compare(&b.version, &bundle.version).is_gt()
+            }) {
+                continue;
+            }
             found.bundles.retain(|b| b.id != bundle.id);
             found.bundles.push(bundle);
         }
@@ -135,6 +143,30 @@ mod tests {
             crate::signature::sign(&dir).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn newer_version_wins_in_one_folder_but_a_user_copy_still_overrides_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let system = tmp.path().join("system");
+        let user = tmp.path().join("user");
+        let rules = Rules {
+            host_version: "26.0",
+            locale: "en_US",
+            debug_mode: true,
+        };
+        for version in ["2.7", "2.16"] {
+            let dir = write_bundle(&system, version, "sample", "AEFT", false);
+            let file = dir.join(manifest::MANIFEST);
+            let xml = std::fs::read_to_string(&file).unwrap();
+            std::fs::write(file, xml.replace("1.0", version)).unwrap();
+        }
+        let found = scan(std::slice::from_ref(&system), &rules);
+        assert_eq!(found.bundles.len(), 1);
+        assert_eq!(found.bundles[0].version, "2.16");
+        let local = write_bundle(&user, "sample", "sample", "AEFT", false);
+        let found = scan(&[system, user], &rules);
+        assert_eq!(found.bundles[0].folder, local);
     }
 
     #[test]

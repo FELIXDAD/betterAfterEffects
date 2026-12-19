@@ -275,6 +275,7 @@
   - Mac 实测（Idle Layers 测试插件）：新建空对象的位置读到 (64, 32, 0)（合成中心）；设表达式 "[100, 50]" 后读到 (100, 50, 0)，表达式前仍是 (64, 32, 0)。
 - [x] 插件调用日志开关 `BAE_AEX_TRACE=1`（2026-12-16，查 Deep Glow 2 整帧全白，不按插件名特判）：runner 在错误输出（BAE 的日志）里逐行记下每个命令的 in_data 关键字段、输出世界和返回值（含 out_flags/out_flags2），每帧渲染后输入和输出世界每个通道的最小、最大、平均值和全白不透明像素的比例，以及每次调用宿主像素工具（iterate、copy、fill、transform_world、blend、convolve、transfer_rect、composite_rect、预乘、checkout）和 GPU 设备套件时的参数和世界格式。关掉时不计算任何东西。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

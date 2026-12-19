@@ -1412,12 +1412,31 @@
   };
   Object.setPrototypeOf(project, Project.prototype);
 
+  // Anonymous correlation ID for this script engine, never persisted.
+  var welcomeSession;
   var app = {
     get project() { return project; },
     // Scripts check the After Effects version they run in: BAE answers as the
     // After Effects it matches (26.2.1); bae.version is BAE's own.
     get version() { return "26.2.1x2"; },
     get isoLanguage() { return H("locale"); },
+    get language() { return this.isoLanguage === "zh_CN" ? g.Language.CHINESE : g.Language.ENGLISH; },
+    // CCX welcome pages can query the local host without an IMS identity.
+    getCCXUserJSONData: function () {
+      var locale = this.isoLanguage;
+      if (!welcomeSession) {
+        welcomeSession = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (digit) {
+          var n = Math.floor(Math.random() * 16);
+          return (digit === "x" ? n : (n & 3) | 8).toString(16);
+        });
+      }
+      // No cloud sections or Adobe recent files are shared with a panel.
+      return JSON.stringify({
+        hostID: "AEFT", appId: "AEFT", appVersion: this.version,
+        localeID: locale, language: locale.split("_")[0], appLocale: locale, appUILocale: locale,
+        sessionGUID: welcomeSession, tabs: [{type: "recentfile", list: []}]
+      });
+    },
     get buildName() { return "BAE " + H("context").version; },
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
@@ -1429,7 +1448,10 @@
     open: function () { unsupported("app.open"); },
     executeCommand: function () { unsupported("app.executeCommand"); },
     findMenuCommandId: function () { return 0; },
-    scheduleTask: function () { unsupported("app.scheduleTask"); },
+    scheduleTask: function (source, delay, repeat) {
+      return H("scheduleTask", {source: String(source), delay: Math.max(0, Math.floor(Number(delay))), repeat: !!repeat});
+    },
+    cancelTask: function (id) { H("cancelTask", {id: Number(id)}); },
   };
   Object.setPrototypeOf(app, Application.prototype);
 
@@ -1592,7 +1614,7 @@
     write: log,
     sleep: function () {},
     global: g,
-    get os() { return "BAE"; },
+    get os() { return H("os"); },
     get locale() { return localeOverride || app.isoLanguage; },
     set locale(value) { localeOverride = value === app.isoLanguage ? "" : String(value); },
     // ExtendScript's version in After Effects 26.

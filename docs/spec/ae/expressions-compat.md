@@ -35,7 +35,8 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
     - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
   - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript`、`array_callbacks_and_null_match_javascript`、`objects_and_switch_lets_match_javascript` 和 `arrays_changed_in_place_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
   - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
-  - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。
+  - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。AE 26.2.1 的 621 个预设：1317 条表达式里 1250 条能静态编译；实际求值的 504 条里 461 条每次都走编译路径，在 QuickJS 里报错的只剩 1 条（文字预设放到非文字图层上读 `text`）。
+  - AE 预设依赖、BAE 已按 AE 实现的：`Intl.NumberFormat`（en、de、fr 的分组、小数点、货币符号和 `-0`，按 AE 26.2.1 的输出）和按语言格式化的 `toLocaleString`、`instanceof Group`、文字动画器属性的 `propertyGroup(n)`（Properties、动画器、Animators、Text）、`effect(…)(n)` 按 AE 的位置数参数（组的结尾也算一个，`effect("Fractal Noise")(24)` 是 Evolution；见“效果参数的位置”）、数组里的属性在 `createPath`、`sampleImage` 和表达式结果里按值读。
 
 ## 比较规则
 
@@ -147,6 +148,36 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
     - 调用里的展开 `f(...x)` 是“Spread syntax requires ...iterable[Symbol.iterator] to be a function”，`null` 是“null is not iterable (cannot read property null)”。
     - 实测用例都在 `iteration_errors_are_worded_as_ae` 里。
 - 文字动画器和选择器（AE 25 起）：`text.animator(名字或序号)`，它的 `property` 组（`position`、`trackingAmount`、`fillColor` 等，2D 图层上位置、锚点、缩放是 2 个分量；动画器里没加的属性是 `undefined`），`selector(名字或序号)`（范围选择器的 `start`/`end`/`offset` 和 `advanced` 组，摆动选择器的 `maxAmount`、`wigglesSecond` 等，表达式选择器的 `basedOn`、`amount`）。菜单读作 AE 的序号（从 1 开始），平滑度只在形状为“正方形”时存在；也能用显示名或匹配名调用（`selector("R1")("Start")`）。
+
+## 效果参数的位置
+
+`effect("X")(n)`、效果的 `numProperties`、参数的 `propertyIndex` 和取值连线写出的表达式，都按 AE 26 的属性位置数效果参数，以 `docs/reference/ae/effects/*.json` 为准：
+
+- 位置就是 AE 效果控件里从上往下的顺序，组的开头和结尾各算一个：`effect("Fractal Noise")(24)` 是“演化”，`effect("Magnify")(6)` 是“羽化”。
+- AE 不单独列出的参数不占位置：
+  - 图层参数旁边的“输入阶段”菜单：置换图的 3 是“最大水平置换”，共 8 个位置。
+  - Lumetri 颜色的内部参数：共 130 个位置，和 AE 一样。
+- 效果的 `numProperties` 是位置的个数，加上“合成选项”和“蒙版”两组。
+- 参数的 `propertyIndex` 是它的位置，`effect("X")(p.propertyIndex)` 读回同一个参数。
+- 取值连线写 `effect("X")(位置)`，不写参数名。这样写和界面语言无关，同名的参数（如分形杂色里的两个“随机植入”）也不会读错。
+- 没有定义的效果（例如插件没有加载）仍按参数编号读写。
+- 和 AE 不同的只有两个，都是因为 BAE 把一个属性组存成了单独的对象：
+  - 操控（`ADBE FreePin3`）：AE 的 4 是装着图钉和网格的 arap 组；BAE 的图钉是单独的对象，4、5 是网格的扩展和密度。
+  - 绘画（`ADBE Paint`）：AE 的 2 是描边组；BAE 的描边是单独的对象。
+- 测试：
+  - `built_in_parameters_sit_at_ae_positions`：全部内置效果逐个和 AE 的参数列表比较，例外只有上面两个。
+  - `pick_whip_references_read_their_parameter`：每个内置效果的每个可见参数，取值连线写出的表达式读到的就是这个参数，`propertyIndex` 读回自己；编译路径和 QuickJS 各算一次。
+
+### 行为变化：旧工程里按编号写的表达式
+
+以前 BAE 的取值连线写的是参数的内部编号（`effect("X")(编号)`），`effect("X")(n)` 也按编号读。现在读写都按 AE 的位置。
+
+- 受影响的：用以前的 BAE 取值连线连到效果参数、而且这个效果的参数编号和位置不同的工程。内置效果里有 91 个效果、共 1392 个参数是这样，例如放大、分形杂色、变换、色相/饱和度、曲线。这样的表达式现在读到别的参数，或者因为序号超出范围而报错。
+- 打开旧工程时不会自动改写表达式。
+- 怎么改，任选一种：
+  - 在表达式里重新用取值连线连一次；
+  - 把数字改成 AE 的位置（在效果控件里从上往下数，组的开头和结尾各算一个）；
+  - 改用参数名，如 `effect("放大")("羽化")`。
 
 ## 待修
 

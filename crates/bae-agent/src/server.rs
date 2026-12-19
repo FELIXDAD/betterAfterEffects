@@ -19,7 +19,7 @@ use crate::render::{
 };
 use crate::session::{AgentError, AgentSession, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
-use crate::workspace::{Host, SharedWorkspace, WorkspaceMut};
+use crate::workspace::{HistoryError, Host, SharedWorkspace, WorkspaceMut};
 
 /// Operating rules from the agent guide (workstream 18), English (default).
 pub const GUIDE_INSTRUCTIONS_EN: &str =
@@ -574,6 +574,9 @@ impl BaeMcpServer {
             }
             tools::HISTORY_LIST => {
                 let p: tools::HistoryListParams = parse(tool, args)?;
+                // What is saved in the folder, also when it could not be read
+                // at open; the agent learns when it still cannot.
+                let unread = ws.reload_history().err();
                 let list: Vec<Json> = ws
                     .history
                     .checkpoints_where(&ws.line(), |c| match p.kind {
@@ -584,7 +587,13 @@ impl BaeMcpServer {
                     .iter()
                     .map(checkpoint_json)
                     .collect();
-                Ok(Reply::Json(json!({ "checkpoints": list })).into())
+                let mut reply = json!({ "checkpoints": list });
+                if let Some(e) = unread {
+                    reply["history_error"] = json!(format!(
+                        "{e}; only the versions made since the project was opened are listed"
+                    ));
+                }
+                Ok(Reply::Json(reply).into())
             }
             tools::HISTORY_DIFF => {
                 let p: tools::HistoryDiffParams = parse(tool, args)?;
@@ -620,6 +629,18 @@ impl BaeMcpServer {
                 let saved = match ws.save_history() {
                     Ok(true) => json!(true),
                     Ok(false) => json!("in memory only (the project is not a saved .bae folder)"),
+                    // In the app, the app saves its named versions itself
+                    // (after this call too): no promise about the file there.
+                    Err(e @ HistoryError::Unreadable { .. }) if ws.user.is_some() => {
+                        json!(format!(
+                            "not saved: {e}. Tell the user; the BAE app may save its named versions over that file"
+                        ))
+                    }
+                    Err(e @ HistoryError::Unreadable { .. }) => json!(format!(
+                        "not saved: {e}. The file is left as it is; this version is kept in \
+                         memory and saved with the first named version saved after the file \
+                         can be read again"
+                    )),
                     Err(e) => json!(format!("save failed: {e}")),
                 };
                 Ok(

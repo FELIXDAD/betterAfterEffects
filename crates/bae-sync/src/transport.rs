@@ -49,6 +49,31 @@ impl Access {
     }
 }
 
+/// Why a link takes edits of a document but does not write them
+/// ([`LinkNotes::not_written`]; the shared folder, spec 4.3).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotWritten {
+    /// Our log of it is of format `version`, newer than this build reads (a
+    /// newer BAE ran as this client ID, then this older one: a downgrade).
+    /// Nothing is written for it on this link; a newer build writes the
+    /// edits.
+    NewerFormat { version: u64 },
+    /// Our log of it lacks edits and has to be rewritten from a snapshot,
+    /// but the snapshot (`size` bytes) is larger than a log record (1 GiB).
+    /// Nothing more is written for it on this link (the log has a gap, and
+    /// deltas after it would claim ops it lacks), unless a snapshot that
+    /// fits comes after all.
+    TooLarge { size: u64 },
+    /// Our log of it lacks edits (it was deleted, cut short or replaced
+    /// underneath us, a write to it failed, an update was larger than a log
+    /// record, or a snapshot too large to write held edits in no file) and
+    /// is being rewritten from a snapshot the link asked its session for.
+    /// Usually gone within a poll or two (not if the session cannot export
+    /// the snapshot: a Loro snapshot over 4 GiB, spec 4.2).
+    Rewriting,
+}
+
 /// What a transport works around without failing the link, for display
 /// ([`Transport::notes`], [`crate::Connection::link_notes`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,18 +83,33 @@ pub struct LinkNotes {
     /// another one replaces it, so it may be about something that has passed:
     /// show it as "last problem", not as the state of the link.
     pub last_error: Option<String>,
-    /// Documents this link takes edits of but never writes: the shared
-    /// folder's own log of them is of a newer format version (a newer BAE ran
-    /// as this client ID, then this older one: a downgrade; spec 4.3). Their
-    /// edits stay local (counted as unsynced by [`crate::Connection`], and
-    /// [`Transport::close`] fails), and other clients do not see them until a
-    /// newer build writes them.
-    pub not_written: Vec<DocKey>,
+    /// Documents this link takes edits of but does not write (yet), and why
+    /// (the shared folder, spec 4.3); each document at most once. Their
+    /// edits stay local until written: [`crate::Connection`] counts them as
+    /// unsynced, and other clients do not see them. [`Transport::close`]
+    /// fails while a document is listed as [`NotWritten::Rewriting`] or
+    /// [`NotWritten::TooLarge`], and for one of [`NotWritten::NewerFormat`]
+    /// whose edits were sent. `Rewriting` usually ends within a poll or
+    /// two; `TooLarge` lasts for the rest of this link unless a snapshot
+    /// that fits comes; `NewerFormat` until a newer build writes them.
+    pub not_written: Vec<(DocKey, NotWritten)>,
+    /// Documents whose log is written as usual but not compacted: their
+    /// snapshot is larger than a log record (1 GiB), so no snapshot is asked
+    /// for to compact the log, which keeps growing with edits (spec 4.3).
+    /// Only a hint: they do not count as unsynced and `close` does not fail
+    /// for them. Listed until a snapshot that fits is written on this link
+    /// (one asked for to repair the log, for example). If the log falls
+    /// behind meanwhile, the document is also in `not_written` as
+    /// [`NotWritten::Rewriting`] until the repair; if the repair's snapshot
+    /// does not fit either, it leaves this list and is only in
+    /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
+    /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
+    pub not_compacted: Vec<DocKey>,
 }
 
 impl LinkNotes {
     pub fn is_empty(&self) -> bool {
-        self.last_error.is_none() && self.not_written.is_empty()
+        self.last_error.is_none() && self.not_written.is_empty() && self.not_compacted.is_empty()
     }
 }
 
@@ -122,6 +162,35 @@ pub trait Transport {
     fn notes_seq(&self) -> u64 {
         0
     }
+    /// The largest message [`send`](Self::send) takes
+    /// ([`Message::encoded_len`]). A larger one fails with
+    /// [`SyncError::MessageTooLarge`] at once: nothing is sent or queued, and
+    /// the link stays usable (a session skips a document whose data does not
+    /// fit, or its presence, and sends the rest, `docs/spec/sync.md` §2.4; a
+    /// `Hello` that does not fit fails its pump like a link error). A hub
+    /// link's is its `HubLimits::max_message`, or less if the hub said it
+    /// takes less. Must not change while the transport is in use
+    /// ([`crate::ThreadedTransport`] reads it once). The default, `None`: no
+    /// limit.
+    fn max_message_size(&self) -> Option<usize> {
+        None
+    }
+}
+
+/// [`SyncError::MessageTooLarge`] if `msg` is over `max`.
+pub(crate) fn check_size(msg: &Message, max: Option<usize>) -> Result<(), SyncError> {
+    let Some(max) = max else {
+        return Ok(());
+    };
+    let size = msg.encoded_len();
+    if size > max {
+        return Err(SyncError::MessageTooLarge {
+            doc: msg.doc().cloned(),
+            size,
+            max,
+        });
+    }
+    Ok(())
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
@@ -142,6 +211,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn notes_seq(&self) -> u64 {
         (**self).notes_seq()
+    }
+    fn max_message_size(&self) -> Option<usize> {
+        (**self).max_message_size()
     }
 }
 

@@ -331,7 +331,15 @@
   - Effect Controls per-effect "Animation Presets" menu (shown when "Show Animation Presets" is enabled) applies a preset's settings to the existing effect instance.
   - Presets folders scanned at startup and when Effects & Presets is shown; folders named in parentheses are ignored. "Refresh List" rescans.
   - A preset cannot be disabled/removed as a unit after application.
-  - `.ffx` is a binary RIFX container (big-endian RIFF, as in .aep) (UNVERIFIED structure).
+  - `.ffx` is a binary RIFX container (big-endian RIFF, as in .aep).
+  - Applying a preset (measured in AE 26.2.1):
+    - Effect points are stored as fractions of the layer the preset was saved from (`beso` bytes 28–31: its width and height) and come back at that size on any layer (Fractal Noise's Offset Turbulence 1, 1 → 1920, 1080 on a 200 × 100 solid). Mask paths of a sourced layer are fractions of the layer the preset goes on.
+    - A leading tab marks the preset's own names; AE drops it in names and in expressions (`effect("\tFade Master Control")` reads "Fade Master Control"). Names such as "Animator 3" stay as they are.
+    - An effect's parameter table (`parT`), and a pseudo effect's definition, come with its first instance in the preset only.
+    - A text animator lists every property it can have; the ones nobody added are hidden (`tdsb` bit 1) and AE drops their values and expressions.
+    - A preset's Source Text with an expression adds only the expression: the layer keeps its text and style (Frame Number, the Number Counters). Without one, the preset's text, or its keys, replace the layer's (Serpent, Pop Buzz Words).
+    - A Range Selector in Units: Index keeps its range in Index Start / End / Offset; Wiggly and Expression Selectors keep their properties at the selector's top level.
+    - AE's preset controls ("Fade Master Control", "Drift Over Time" …: `ADBE CM …`) are defined by AE itself; a preset names them by matchName only.
 - **Priority:** P1 — commonly used, but BAE can first ship its own preset format.
 - **Owner:** bae-model (+ bae-motion, bae-ui-motion)
 - **Notes:** BAE decision: BAE presets are a stored subtree of the project data model (JSON/USD-style fragment); importing AE `.ffx` is P2 and depends on the .aep reader. Bundled AE presets are Adobe content and must not be copied.

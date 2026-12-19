@@ -73,6 +73,11 @@ function __val(a) {
   return a;
 }
 function __isArr(a) { return Array.isArray(a); }
+// A value with the properties in its arrays read too (`[radius, radius]`).
+function __deepVal(a) {
+  a = __val(a);
+  return __isArr(a) ? a.map(__deepVal) : a;
+}
 function __isNum(a) { return typeof a === "number" || typeof a === "boolean"; }
 function $bm_sum(a, b) {
   a = __val(a); b = __val(b);
@@ -339,6 +344,101 @@ function noise(v) {
   return __h.noise(v);
 }
 
+// ---- number formatting (AE's V8 has ICU's Intl; AE 26.2.1 outputs) ----
+var Intl = (function () {
+  // Separators and where a currency goes, by language; others format as English.
+  var LANG = {
+    en: { group: ",", decimal: ".", after: false, percent: "%" },
+    de: { group: ".", decimal: ",", after: true, percent: " %" },
+    fr: { group: " ", decimal: ",", after: true, percent: " %" },
+  };
+  // Currency symbols (en, de, fr) and fraction digits other than 2.
+  var SYMBOL = { USD: ["$", "$", "$US"], EUR: ["€", "€", "€"], JPY: ["¥", "¥", "JPY"],
+                 GBP: ["£", "£", "£GB"] };
+  var NARROW = { USD: "$", EUR: "€", JPY: "¥", GBP: "£" };
+  var CURRENCY_DIGITS = { JPY: 0 };
+  // The shortest decimal digits of |x| and where the point goes in them.
+  function decimal(x) {
+    var m = /^(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(Math.abs(x)));
+    var digits = m[1] + (m[2] || "");
+    return { digits: digits, point: m[1].length + (m[3] ? +m[3] : 0) };
+  }
+  // Rounded half away from zero to `frac` fraction digits.
+  function round(d, frac) {
+    var keep = d.point + frac;
+    if (keep < 0) return { digits: "0", point: 1 };
+    if (d.digits.length <= keep) return d;
+    var digits = d.digits.slice(0, keep).split("").map(Number);
+    if (+d.digits[keep] >= 5) {
+      var i = digits.length - 1;
+      while (i >= 0 && digits[i] === 9) digits[i--] = 0;
+      if (i < 0) { digits.unshift(1); return { digits: digits.join(""), point: d.point + 1 }; }
+      digits[i]++;
+    }
+    return { digits: digits.join("") || "0", point: d.point };
+  }
+  function NumberFormat(locales, options) {
+    if (!(this instanceof NumberFormat)) return new NumberFormat(locales, options);
+    var o = options || {};
+    var tag = String((Array.isArray(locales) ? locales[0] : locales) || "en-US");
+    this.__lang = LANG[tag.split("-")[0].toLowerCase()] ? tag.split("-")[0].toLowerCase() : "en";
+    this.__style = o.style || "decimal";
+    this.__currency = o.currency === undefined ? undefined : String(o.currency).toUpperCase();
+    if (this.__style === "currency" && this.__currency === undefined) {
+      throw new TypeError("Currency code is required with currency style.");
+    }
+    this.__display = o.currencyDisplay || "symbol";
+    var cd = this.__currency in CURRENCY_DIGITS ? CURRENCY_DIGITS[this.__currency] : 2;
+    var minDefault = this.__style === "currency" ? cd : 0;
+    var maxDefault = this.__style === "currency" ? cd : this.__style === "percent" ? 0 : 3;
+    var min = o.minimumFractionDigits, max = o.maximumFractionDigits;
+    if (min !== undefined && max !== undefined && +min > +max) throw new RangeError("maximumFractionDigits value is out of range.");
+    this.__min = min !== undefined ? +min : max !== undefined ? Math.min(minDefault, +max) : minDefault;
+    this.__max = max !== undefined ? +max : Math.max(maxDefault, this.__min);
+    this.__int = o.minimumIntegerDigits === undefined ? 1 : +o.minimumIntegerDigits;
+    var g = o.useGrouping;
+    this.__grouping = g === undefined ? "auto" : g === true ? "always" : g ? String(g) : false;
+  }
+  NumberFormat.prototype.format = function (value) {
+    var x = Number(value), lang = LANG[this.__lang];
+    var negative = x < 0 || (x === 0 && 1 / x < 0);
+    var body;
+    if (isNaN(x)) {
+      body = "NaN"; negative = false;
+    } else if (!isFinite(x)) {
+      body = "∞";
+    } else {
+      var d = decimal(x);
+      if (this.__style === "percent") d = { digits: d.digits, point: d.point + 2 };
+      d = round(d, this.__max);
+      while (d.point <= 0) d = { digits: "0" + d.digits, point: d.point + 1 };
+      var whole = d.digits.slice(0, d.point), frac = d.digits.slice(d.point);
+      while (whole.length < d.point) whole += "0";
+      whole = whole.replace(/^0+(?=\d)/, "");
+      while (whole.length < this.__int) whole = "0" + whole;
+      while (frac.length > this.__min && frac[frac.length - 1] === "0") frac = frac.slice(0, -1);
+      while (frac.length < this.__min) frac += "0";
+      var group = this.__grouping && !(this.__grouping === "min2" && whole.length < 5);
+      if (group) whole = whole.replace(/\B(?=(\d{3})+$)/g, lang.group);
+      body = whole + (frac ? lang.decimal + frac : "");
+    }
+    if (this.__style === "percent") body += lang.percent;
+    if (this.__style === "currency") {
+      var c = this.__currency;
+      var sym = this.__display === "code" ? c
+        : this.__display === "narrowSymbol" ? NARROW[c] || c
+        : (SYMBOL[c] || [c, c, c])[["en", "de", "fr"].indexOf(this.__lang)];
+      body = lang.after ? body + " " + sym
+        : this.__display === "code" || /^[A-Z]/.test(sym) ? sym + " " + body : sym + body;
+    }
+    return (negative ? "-" : "") + body;
+  };
+  return { NumberFormat: NumberFormat };
+})();
+Number.prototype.toLocaleString = function (locales, options) {
+  return new Intl.NumberFormat(locales, options).format(this);
+};
+
 // ---- time ----
 function __compId() { return __env_c; }
 var __env_c = 0;
@@ -481,7 +581,7 @@ function __call(fn, c, l, prim, attr, t, seed, v) {
       if ((typeof r === "object" || typeof r === "function") && !__isArr(r) &&
           !(r instanceof Property) && !(r instanceof String)) return String(r);
     }
-    return __val(r);
+    return __deepVal(r);
   } finally {
     __now = saveNow; __env_c = saveC; __rng = saveRng; __gauss = saveGauss; __rngBase = saveBase;
     __offset = saveOffset; __timeless = saveTl;
@@ -651,6 +751,10 @@ Property.prototype.propertyGroup = function (countUp) {
     case "transform": var t = layer.transform; t.name = g.name; return t;
     case "mask": var m = layer.mask(g.index); m.name = g.name; m.propertyIndex = g.index; return m;
     case "effect": return layer.effect(g.index);
+    case "text": var text = layer.text; text.name = g.name; return text;
+    case "textAnimator": return layer.text.animator(g.index);
+    case "animatorProperties": return layer.text.animator(this.__animatorAbove(n).index).property;
+    case "textSelector": return layer.text.animator(this.__animatorAbove(n).index).selector(g.index);
     case "cameraOption": return layer.cameraOption;
     case "lightOption": return layer.lightOption;
     case "materialOption": return layer.materialOption;
@@ -662,6 +766,21 @@ Property.prototype.propertyGroup = function (countUp) {
     default: return { name: g.name };
   }
 };
+
+// The text animator a property's group `n` (its Properties, a selector) belongs to.
+Property.prototype.__animatorAbove = function (n) {
+  var groups = this.__chain().groups;
+  for (var i = n; i < groups.length; i++) if (groups[i].kind === "textAnimator") return groups[i];
+};
+
+// AE's class of property groups (`thisLayer.text instanceof Group`).
+function Group() {}
+Object.defineProperty(Group, Symbol.hasInstance, {
+  value: function (v) {
+    return v instanceof __TextGroup || v instanceof __Transform || v instanceof __TextAnimator ||
+      v instanceof __TextSelector || v instanceof __ShapeItem;
+  },
+});
 
 // ---- shape layer contents (AE: content("Shape 1").content("Path 1").path) ----
 function __content(c, l, parent, which) {
@@ -737,12 +856,12 @@ var __pathMethods = {
   // outTangents = [], is_closed = true): a path a path expression can return.
   createPath: function (points, inTangents, outTangents, isClosed) {
     if (points === undefined) points = [[0, 0], [100, 0], [100, 100], [0, 100]];
-    points = __val(points);
+    points = __deepVal(points);
     var sizes = "createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size";
     if (!__isArr(points)) throw new Error("createPath requires an array as the first parameter");
     if (points.length < 1) throw new Error(sizes);
     function tangents(v) {
-      v = v === undefined ? [] : __val(v);
+      v = v === undefined ? [] : __deepVal(v);
       if (v.length !== 0 && v.length !== points.length) throw new Error(sizes);
       return v.length ? v : points.map(function () { return [0, 0]; });
     }
@@ -1180,7 +1299,7 @@ Layer.prototype = {
     return __prop(this.__c, this.__l, "", "audio:levels");
   },
   sampleImage: function (point, radius, postEffect, t) {
-    var p = __val(point), r = radius === undefined ? [0.5, 0.5] : __val(radius);
+    var p = __deepVal(point), r = radius === undefined ? [0.5, 0.5] : __deepVal(radius);
     return __h.sampleImage(this.__c, this.__l, [p[0], p[1], r[0], r[1],
       postEffect === undefined || postEffect ? 1 : 0, t === undefined ? __now : t]);
   },

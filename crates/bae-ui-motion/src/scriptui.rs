@@ -90,6 +90,16 @@ impl bae_ui::DialogHost for Host {
         self.0.windows().iter().any(|w| w.tree["type"] == "dialog")
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        if let Some(sessions) = cx.resources.get::<bae_script::ScriptSessions>() {
+            let (tasks, next) = sessions.due_tasks(std::time::Instant::now());
+            for task in tasks {
+                cx.invoke_with(RUN_SCRIPT, task);
+                cx.invoke(super::scripts::REPORT);
+            }
+            if let Some(delay) = next {
+                ctx.request_repaint_after(delay);
+            }
+        }
         for window in self.0.windows() {
             let root = window.tree.as_ref();
             let title = label(root);
@@ -571,13 +581,24 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                         Some("right") => egui::Align::Max,
                         _ => egui::Align::Min,
                     };
-                    let mut edit = egui::TextEdit::singleline(&mut value).horizontal_align(align);
+                    let mut edit = if node["multiline"] == true {
+                        egui::TextEdit::multiline(&mut value)
+                    } else {
+                        egui::TextEdit::singleline(&mut value)
+                    }
+                    .horizontal_align(align)
+                    .password(node["password"] == true)
+                    .interactive(node["readonly"] != true);
                     if let Some(s) = fixed {
                         edit = edit.desired_width(s.x);
                     } else if let Some(chars) = node["characters"].as_f64() {
                         edit = edit.desired_width(chars as f32 * 7.);
                     }
-                    let r = ui.add(edit);
+                    let r = if let Some(size) = fixed {
+                        ui.add_sized(size, edit)
+                    } else {
+                        ui.add(edit)
+                    };
                     if r.changed() {
                         event(cx, "onChanging", json!(value));
                     }
@@ -597,26 +618,54 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                         event(cx, "onClick", json!(true));
                     }
                 }
-                "dropdownlist" | "listbox" => {
+                "dropdownlist" | "listbox" | "treeview" => {
                     let Some(items) = node["items"].as_array() else {
                         return;
                     };
                     let selected = node["selection"].as_u64().map(|i| i as usize);
-                    let mut choices = |ui: &mut egui::Ui| {
+                    let choices = |ui: &mut egui::Ui| {
                         for (i, item) in items.iter().enumerate() {
-                            if ui
-                                .selectable_label(
-                                    selected == Some(i),
-                                    item.as_str().unwrap_or_default(),
-                                )
-                                .clicked()
-                            {
+                            if item.is_null() {
+                                ui.separator();
+                                continue;
+                            }
+                            let active = selected == Some(i)
+                                || node["selection"]
+                                    .as_array()
+                                    .is_some_and(|rows| rows.iter().any(|row| row == i));
+                            let response = if let Some(text) = item.as_str() {
+                                ui.selectable_label(active, text)
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(14. * item["depth"].as_u64().unwrap_or(0) as f32);
+                                    if let Some(open) = item["expanded"].as_bool() {
+                                        if ui.small_button(if open { "−" } else { "+" }).clicked()
+                                        {
+                                            event(
+                                                cx,
+                                                if open { "onCollapse" } else { "onExpand" },
+                                                json!(i),
+                                            );
+                                        }
+                                    } else {
+                                        ui.add_space(14.);
+                                    }
+                                    ui.selectable_label(
+                                        active,
+                                        item["text"].as_str().unwrap_or_default(),
+                                    )
+                                })
+                                .inner
+                            };
+                            if response.clicked() {
                                 event(cx, "onChange", json!(i));
                             }
                         }
                     };
-                    if node["type"] == "listbox" {
-                        choices(ui);
+                    if node["type"] != "dropdownlist" {
+                        egui::ScrollArea::vertical()
+                            .max_height(fixed.map_or(160., |s| s.y))
+                            .show(ui, choices);
                     } else {
                         let value = selected
                             .and_then(|i| items.get(i))
@@ -627,11 +676,11 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                             .show_ui(ui, choices);
                     }
                 }
-                "slider" | "progressbar" => {
+                "slider" | "scrollbar" | "progressbar" => {
                     let min = node["min"].as_f64().unwrap_or(0.);
                     let max = node["max"].as_f64().unwrap_or(100.).max(min);
                     let mut value = node["value"].as_f64().unwrap_or(min);
-                    if node["type"] == "slider" {
+                    if node["type"] != "progressbar" {
                         let r = slider(
                             ui,
                             fixed.unwrap_or(egui::vec2(100., 20.)),

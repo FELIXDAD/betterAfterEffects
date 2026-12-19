@@ -26,6 +26,11 @@ struct TestHub {
 
 impl TestHub {
     fn start(token: Option<&'static str>) -> Self {
+        Self::start_with(token, bae_sync::HubLimits::default())
+    }
+
+    /// A hub whose connections have `limits`.
+    fn start_with(token: Option<&'static str>, limits: bae_sync::HubLimits) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let addr = listener.local_addr().unwrap();
@@ -36,7 +41,7 @@ impl TestHub {
             relay.set_hello_interval(Some(Duration::from_millis(500)));
             while !flag.load(Ordering::Relaxed) {
                 if let Ok((stream, _)) = listener.accept()
-                    && let Ok(t) = HubTransport::accept(stream, token)
+                    && let Ok(t) = HubTransport::accept_with(stream, token, limits)
                 {
                     relay.connect(Box::new(t));
                 }
@@ -261,6 +266,96 @@ fn clients_reconnect_after_the_hub_restarts() {
     });
 }
 
+/// A note of `len` random letters on `/comps/main` in `layer`.
+fn note(c: &mut Client, layer: &SublayerId, len: usize) {
+    let text: String = (0..len)
+        .map(|_| char::from(b'a' + c.rng.below(26) as u8))
+        .collect();
+    c.stage.set_edit_target(layer).unwrap();
+    c.stage
+        .transact(&c.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: "note".into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+}
+
+/// Whether `to` has everything `from` has of `layer`.
+fn has_all(from: &Client, to: &Client, layer: &SublayerId) -> bool {
+    use bae_sync::{DocKey, DocSet};
+    let doc = DocKey::sublayer(layer);
+    let want = DocSet::version(&from.stage, &doc).unwrap();
+    DocSet::version(&to.stage, &doc).is_some_and(|v| v.includes_vv(&want))
+}
+
+/// A client whose edit of one document is over its link's `max_message`
+/// (`ThreadedTransport(HubTransport)`, as the app connects): only that
+/// document is skipped and reported once; the link stays up and the other
+/// document keeps syncing. The oversized message used to be queued, fail on
+/// the link's thread and come back as a link error, and after every
+/// reconnect the same message failed again.
+#[test]
+fn a_document_over_the_message_limit_is_skipped_and_the_link_stays() {
+    use bae_sync::{DocKey, HubLimits};
+    let hub = TestHub::start(Some("team-secret"));
+    let base = base_snapshots();
+    let mut a = Client::new(0, &hub.url(), &base);
+    let mut b = Client::new(1, &hub.url(), &base);
+    let limits = HubLimits {
+        max_message: 64 << 10,
+        ..HubLimits::default()
+    };
+    a.link = ThreadedTransport::spawn(
+        HubTransport::connect_with(
+            &hub.url(),
+            Some("team-secret"),
+            Duration::from_secs(5),
+            limits,
+        )
+        .unwrap(),
+        Duration::from_millis(2),
+        || {},
+    );
+    let root = SublayerId::root();
+    let anim = sl("anim/a");
+    // The hub starts empty: first it gets the base from both, so `a`'s
+    // large edit is all the hub lacks of `root`.
+    wait_until("the hub has the base", Duration::from_secs(10), || {
+        a.pump().unwrap();
+        b.pump().unwrap();
+        [&a, &b].iter().all(|c| {
+            c.session.unsynced(&c.stage).is_empty()
+                && c.session
+                    .remote_versions()
+                    .is_some_and(|r| r.contains_key(&DocKey::sublayer(&root)))
+        })
+    });
+    note(&mut a, &root, 256 << 10);
+    let mut too_large = 0;
+    for _ in 0..5 {
+        note(&mut a, &anim, 100);
+        wait_until("the small edit", Duration::from_secs(10), || {
+            let out = a.pump().unwrap();
+            for e in &out.errors {
+                assert!(
+                    matches!(e, SyncError::MessageTooLarge { doc: Some(d), .. } if *d == DocKey::sublayer(&root)),
+                    "{e:?}"
+                );
+                too_large += 1;
+            }
+            b.pump().unwrap();
+            has_all(&a, &b, &anim)
+        });
+    }
+    assert_eq!(too_large, 1);
+    assert!(!has_all(&a, &b, &root));
+    assert_eq!(a.session.unsynced(&a.stage), [DocKey::sublayer(&root)]);
+    assert_eq!(a.session.too_large(&a.stage), [DocKey::sublayer(&root)]);
+}
+
 /// A raw client/server pair on loopback, without a relay.
 fn raw_pair(server_limits: bae_sync::HubLimits) -> (HubTransport, HubTransport) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -323,18 +418,41 @@ fn messages_larger_than_one_default_frame_get_through() {
         other => panic!("unexpected {other:?}"),
     }
 
-    // Over the limit: refused when sending, not silently dropped by the peer.
+    // Over the limit: refused when sending, not silently dropped by the peer,
+    // and the link goes on (only that message is not sent).
     client.set_limits(HubLimits {
         max_message: 1 << 20,
         ..HubLimits::default()
     });
     assert_eq!(client.limits().max_message, 1 << 20);
+    assert_eq!(client.max_message_size(), Some(1 << 20));
     let too_big = Message::Updates {
         doc: DocKey::sublayer(&SublayerId::root()),
         version: Default::default(),
         data: vec![0; 2 << 20],
     };
-    assert!(client.send(too_big).is_err());
+    let size = too_big.encoded_len();
+    match client.send(too_big) {
+        Err(SyncError::MessageTooLarge { doc, size: s, max }) => {
+            assert_eq!(doc, Some(DocKey::sublayer(&SublayerId::root())));
+            assert_eq!((s, max), (size, 1 << 20));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(client.backlog(), 0);
+    let fits = Message::Updates {
+        doc: DocKey::sublayer(&SublayerId::root()),
+        version: Default::default(),
+        data: vec![1; 1000],
+    };
+    client.send(fits.clone()).unwrap();
+    let mut got = None;
+    wait_until("the next message", Duration::from_secs(20), || {
+        client.recv().unwrap();
+        got = server.recv().unwrap();
+        got.is_some()
+    });
+    assert_eq!(got, Some(fits));
 }
 
 #[test]
@@ -708,4 +826,206 @@ fn a_slow_reader_is_not_flooded_by_its_own_hellos() {
     // drained (1.4 times the project on Linux, more where loopback buffers
     // are larger).
     assert!(data < DOCS * SIZE * 5 / 4, "{data}");
+}
+
+/// Each side of the handshake says how much it takes
+/// ([`bae_sync::MAX_INCOMING_HEADER`]: its `max_incoming`), and sends at
+/// most that: a hub configured for smaller messages than a client's default
+/// (or an older hub default) is not sent a message it would drop the link
+/// over. Both ways: the hub learns the client's limit from the request.
+#[test]
+fn each_side_sends_at_most_what_the_other_takes() {
+    use bae_sync::{DocKey, HubLimits, Message, Transport};
+    let small = HubLimits {
+        max_message: 64 << 10,
+        max_incoming: 64 << 10,
+        ..HubLimits::default()
+    };
+    let (client, server) = raw_pair(small);
+    assert_eq!(client.peer_max_incoming(), Some(64 << 10));
+    assert_eq!(client.max_message_size(), Some(64 << 10));
+    assert_eq!(client.limits(), HubLimits::default());
+    assert_eq!(
+        server.peer_max_incoming(),
+        Some(HubLimits::default().max_incoming)
+    );
+    assert_eq!(server.max_message_size(), Some(64 << 10));
+
+    // A client that takes less than the hub sends.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hub = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        HubTransport::accept(stream, None).unwrap()
+    });
+    let client = HubTransport::connect_with(
+        &format!("ws://{addr}/projects/film"),
+        None,
+        Duration::from_secs(5),
+        HubLimits {
+            max_incoming: 32 << 10,
+            ..HubLimits::default()
+        },
+    )
+    .unwrap();
+    let mut hub = hub.join().unwrap();
+    let mut client = client;
+    assert_eq!(hub.peer_max_incoming(), Some(32 << 10));
+    assert_eq!(hub.max_message_size(), Some(32 << 10));
+    assert_eq!(
+        client.max_message_size(),
+        Some(HubLimits::default().max_message)
+    );
+    // The hub's `send` keeps to it (a hub link is not behind a
+    // `ThreadedTransport`, which would check it too): nothing is sent, the
+    // link goes on.
+    let doc = DocKey::parse("root").unwrap();
+    let data = |n: usize| Message::Updates {
+        doc: doc.clone(),
+        version: Default::default(),
+        data: vec![7; n],
+    };
+    match hub.send(data(48 << 10)) {
+        Err(SyncError::MessageTooLarge {
+            doc: Some(d), max, ..
+        }) => {
+            assert_eq!((d, max), (doc.clone(), 32 << 10));
+        }
+        r => panic!("{r:?}"),
+    }
+    assert_eq!(hub.backlog(), 0);
+    hub.send(data(1000)).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let got = loop {
+        assert!(
+            Instant::now() < deadline,
+            "the small message did not arrive"
+        );
+        hub.recv().unwrap();
+        if let Some(m) = client.recv().unwrap() {
+            break m;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(got, data(1000));
+}
+
+/// A hub configured for smaller messages than the client sends (here
+/// 64 KiB against the default 256 MiB): the client learns the hub's limit in
+/// the handshake and skips the document that does not fit itself, reported
+/// once; the other document syncs and the link stays up. It used to send the
+/// message, the hub dropped the link over it, and the client reconnected and
+/// sent it again, forever.
+#[test]
+fn a_client_skips_what_a_hub_with_a_smaller_limit_would_not_take() {
+    use bae_sync::{DocKey, HubLimits, Transport};
+    let small = HubLimits {
+        max_message: 64 << 10,
+        max_incoming: 64 << 10,
+        ..HubLimits::default()
+    };
+    let hub = TestHub::start_with(Some("team-secret"), small);
+    let base = base_snapshots();
+    let mut a = Client::new(0, &hub.url(), &base);
+    let mut b = Client::new(1, &hub.url(), &base);
+    assert_eq!(a.link.max_message_size(), Some(64 << 10));
+    let root = SublayerId::root();
+    let anim = sl("anim/a");
+    wait_until("the hub has the base", Duration::from_secs(10), || {
+        a.pump().unwrap();
+        b.pump().unwrap();
+        [&a, &b].iter().all(|c| {
+            c.session.unsynced(&c.stage).is_empty()
+                && c.session
+                    .remote_versions()
+                    .is_some_and(|r| r.contains_key(&DocKey::sublayer(&root)))
+        })
+    });
+    note(&mut a, &root, 256 << 10);
+    let mut too_large = 0;
+    for _ in 0..5 {
+        note(&mut a, &anim, 100);
+        wait_until("the small edit", Duration::from_secs(10), || {
+            too_large += a.pump().unwrap().errors.len();
+            b.pump().unwrap();
+            has_all(&a, &b, &anim)
+        });
+    }
+    assert_eq!(too_large, 1);
+    assert!(!has_all(&a, &b, &root));
+    assert_eq!(a.session.too_large(&a.stage), [DocKey::sublayer(&root)]);
+}
+
+/// A hub that does not say how much it takes (an older build; here plain
+/// tungstenite with a 64 KiB limit): the client sends up to its own
+/// `max_message`, as before, and such a hub drops the link over a larger
+/// message. A client that does not say (an older build) is sent up to the
+/// hub's own `max_message`.
+#[test]
+fn peers_that_do_not_say_keep_the_old_limits() {
+    use bae_sync::{DocKey, HubLimits, Message, Transport};
+    use tungstenite::protocol::WebSocketConfig;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let old_hub = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(64 << 10))
+            .max_frame_size(Some(64 << 10));
+        let mut ws = tungstenite::accept_with_config(stream, Some(config)).unwrap();
+        // Over its limit: the read fails.
+        ws.read().unwrap_err().to_string()
+    });
+    let mut client = HubTransport::connect(
+        &format!("ws://{addr}/projects/film"),
+        None,
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(client.peer_max_incoming(), None);
+    assert_eq!(
+        client.max_message_size(),
+        Some(HubLimits::default().max_message)
+    );
+    client
+        .send(Message::Updates {
+            doc: DocKey::sublayer(&SublayerId::root()),
+            version: Default::default(),
+            data: vec![0; 128 << 10],
+        })
+        .unwrap();
+    wait_until("the old hub to read", Duration::from_secs(10), || {
+        let _ = client.recv();
+        old_hub.is_finished()
+    });
+    let e = old_hub.join().unwrap();
+    assert!(
+        e.to_lowercase().contains("too long") || e.contains("size"),
+        "{e}"
+    );
+
+    // An old client: the hub sends up to its own `max_message`.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hub = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        HubTransport::accept(stream, None).unwrap()
+    });
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    let (_old_client, response) =
+        tungstenite::client::client(format!("ws://{addr}/projects/film"), stream).unwrap();
+    // The hub says its limit; the old client does not look.
+    assert_eq!(
+        response
+            .headers()
+            .get(bae_sync::MAX_INCOMING_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some(HubLimits::default().max_incoming.to_string().as_str())
+    );
+    let hub = hub.join().unwrap();
+    assert_eq!(hub.peer_max_incoming(), None);
+    assert_eq!(
+        hub.max_message_size(),
+        Some(HubLimits::default().max_message)
+    );
 }

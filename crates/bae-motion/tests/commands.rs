@@ -3064,9 +3064,8 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
                 "match_name": "Pseudo/look",
                 "name": "Look",
                 "definition": def,
-                "values": {"param:0001": Value::Int(2), "param:0002": Value::Vec2([0.5, 0.25])},
+                "values": {"param:0001": Value::Int(2), "param:0002": Value::Vec2([960.0, 270.0])},
                 "expressions": {"param:0001": "1 + 1"},
-                "relative_points": true,
             }],
             "properties": [
                 {"attr": "transform:opacity", "keys": [key(0, 0.0), key(SEC / 2, 100.0)]},
@@ -3077,7 +3076,6 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
     let effect = p(out["effects"][0].as_str().unwrap());
     assert_eq!(query::display_name_of(&fx.stage, &effect), "Look");
     assert_eq!(fx.value(&effect, "param:0001"), Some(Value::Int(2)));
-    // A 1920 × 1080 solid.
     assert_eq!(
         fx.value(&effect, "param:0002"),
         Some(Value::Vec2([960.0, 270.0]))

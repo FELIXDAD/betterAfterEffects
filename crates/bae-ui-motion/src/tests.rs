@@ -16,6 +16,46 @@ mod layer_panel;
 mod playback_4k;
 mod playback_worker;
 
+/// The first contact also drives the primary pointer in egui-winit.
+pub(crate) fn touch_pinch(center: Pos2) -> [Vec<Event>; 5] {
+    use egui::TouchPhase::{End, Move, Start};
+
+    let first = |distance: f32| center - vec2(distance, 0.0);
+    let touch = |id: u64, phase, pos| Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(id),
+        phase,
+        pos,
+        force: None,
+    };
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    [
+        vec![
+            touch(1, Start, first(40.0)),
+            Event::PointerMoved(first(40.0)),
+            button(first(40.0), true),
+        ],
+        vec![touch(2, Start, center + vec2(40.0, 0.0))],
+        vec![
+            touch(1, Move, first(60.0)),
+            Event::PointerMoved(first(60.0)),
+            touch(2, Move, center + vec2(60.0, 0.0)),
+        ],
+        vec![
+            touch(2, End, center + vec2(60.0, 0.0)),
+            touch(1, End, first(60.0)),
+            button(first(60.0), false),
+            Event::PointerGone,
+        ],
+        vec![],
+    ]
+}
+
 struct Harness {
     stage: Stage,
     reg: CommandRegistry,
