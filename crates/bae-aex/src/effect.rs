@@ -136,7 +136,8 @@ struct Ahead {
     used: u64,
     discarded: u64,
     /// A frame rendered ahead failed (the plug-in asked for something only
-    /// a frame's own time gives): the plug-in renders no more ahead.
+    /// a frame's own time gives), or a runner to render ahead in could not
+    /// start: the plug-in renders no more ahead.
     off: bool,
 }
 
@@ -398,7 +399,9 @@ impl Plugin {
     }
 
     /// Starts, loads and warms up a runner to render ahead in; ready, it
-    /// waits among the idle ones.
+    /// waits among the idle ones. One that cannot start, or dies warming
+    /// up, turns rendering ahead off for the plug-in (as a frame rendered
+    /// ahead that fails does), so runners are not started over and over.
     fn start_ahead_runner(&self, warm: &WarmUp) {
         let began = Instant::now();
         let started = Runner::start(&self.runner_exe).and_then(|mut r| {
@@ -415,6 +418,9 @@ impl Plugin {
                     ms_between(began, loaded),
                     ms(loaded)
                 );
+                if !runner.alive() {
+                    tracing::debug!("{}: a runner to render ahead died warming up", self.name);
+                }
                 runner.alive().then_some(runner)
             }
             Err(e) => {
@@ -424,9 +430,12 @@ impl Plugin {
         };
         let mut ahead = self.ahead.lock();
         ahead.starting -= 1;
-        if let Some(runner) = runner {
-            ahead.runners += 1;
-            ahead.idle.push((runner, None));
+        match runner {
+            Some(runner) => {
+                ahead.runners += 1;
+                ahead.idle.push((runner, None));
+            }
+            None => ahead.off = true,
         }
     }
 
