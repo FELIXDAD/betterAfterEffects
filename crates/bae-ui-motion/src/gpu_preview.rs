@@ -1176,6 +1176,13 @@ impl GpuPreview {
                 self.rect = Some(frame.rect);
                 self.direct_source = Some(source);
                 self.live_generation = self.live_generation.wrapping_add(1);
+                // Viewer timing (`--log bae_ui_motion::viewer=debug`).
+                tracing::debug!(
+                    target: "bae_ui_motion::viewer",
+                    "shows a live frame ({}x{})",
+                    frame.size[0],
+                    frame.size[1]
+                );
                 self.sampled = None;
                 self.pending_pixel = None;
             }
