@@ -145,6 +145,17 @@ impl Floats {
                     self.wanted.push((id, builder.clone()));
                 }
                 let size = builder.inner_size.unwrap_or(egui::vec2(360.0, 420.0));
+                // egui needs the pass's own viewport among them.
+                viewports.insert(
+                    id,
+                    ViewportInfo {
+                        inner_rect: Some(egui::Rect::from_min_size(
+                            builder.position.unwrap_or_default(),
+                            size,
+                        )),
+                        ..Default::default()
+                    },
+                );
                 egui::RawInput {
                     viewport_id: id,
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
