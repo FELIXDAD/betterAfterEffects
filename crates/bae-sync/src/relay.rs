@@ -199,6 +199,20 @@ impl Relay {
         true
     }
 
+    /// Tell a peer this end is going away without dropping what it already
+    /// sent ([`Transport::start_closing`]): nothing more is sent to it, and
+    /// [`pump`](Self::pump) goes on importing and passing on what arrives
+    /// from it until it closes too, when it is in
+    /// [`RelayOutcome::disconnected`] (with [`SyncError::Closed`]). The hub
+    /// does this for every client before it shuts down. False if there is
+    /// no such peer or its transport cannot (then disconnect it as usual).
+    pub fn start_closing(&mut self, handle: PeerHandle) -> bool {
+        self.peers
+            .iter_mut()
+            .find(|p| p.handle == handle)
+            .is_some_and(|p| p.transport.start_closing())
+    }
+
     /// Like [`disconnect`](Self::disconnect), but first let the peer's transport
     /// finish delivering what was sent ([`Transport::close`]; blocks until it
     /// did) and return what went wrong. For a store whose `send` only queues

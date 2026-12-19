@@ -157,13 +157,20 @@ impl Registry {
         }
     }
 
-    /// Stop every project (hub shutdown).
+    /// Stop every project (hub shutdown), side by side: each waits up to a
+    /// couple of seconds for its clients to answer that the hub is going
+    /// away, and those waits do not add up.
     pub fn shutdown(&self) {
+        let mut stopping = Vec::new();
         for (_, slot) in self.all_slots() {
             let mut guard = slot.lock().expect("slot lock");
             if let Some(p) = guard.take() {
-                p.shutdown();
+                p.begin_shutdown();
+                stopping.push(p);
             }
+        }
+        for p in stopping {
+            p.wait_stopped();
         }
     }
 

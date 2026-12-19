@@ -188,6 +188,18 @@ pub trait Transport {
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         let _ = docs;
     }
+    /// Tell the other side this end is going away, without dropping what it
+    /// already sent: send nothing more (later sends are dropped), and keep
+    /// delivering what arrives until the other side closes too, when `recv`
+    /// fails with [`SyncError::Closed`]. A hub does this before it shuts
+    /// down (spec 3.1): a client that sent its last edits and closes at the
+    /// same moment would otherwise get the hub's closing frame as the
+    /// answer to its own, report the close as confirmed, and lose edits the
+    /// hub never read. True if this transport does that (a hub link,
+    /// [`crate::HubTransport`]); the default, false, does nothing.
+    fn start_closing(&mut self) -> bool {
+        false
+    }
 }
 
 /// [`SyncError::MessageTooLarge`] if `msg` is over `max`.
@@ -230,6 +242,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         (**self).set_held_docs(docs);
+    }
+    fn start_closing(&mut self) -> bool {
+        (**self).start_closing()
     }
 }
 

@@ -1029,3 +1029,89 @@ fn peers_that_do_not_say_keep_the_old_limits() {
         Some(HubLimits::default().max_message)
     );
 }
+
+/// A hub link and its client, connected over loopback (both non-blocking).
+fn hub_and_client() -> (HubTransport, HubTransport) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accept = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        HubTransport::accept(stream, None).unwrap()
+    });
+    let client = HubTransport::connect(
+        &format!("ws://{addr}/projects/film"),
+        None,
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    (accept.join().unwrap(), client)
+}
+
+/// What `link` delivers until it says `Closed` (within 20 s).
+fn read_until_closed(link: &mut HubTransport) -> Vec<bae_sync::Message> {
+    use bae_sync::Transport;
+    let mut got = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match link.recv() {
+            Ok(Some(m)) => got.push(m),
+            Ok(None) => {
+                assert!(Instant::now() < deadline, "the peer never closed");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(SyncError::Closed) => return got,
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
+/// An edit for the tests below.
+fn an_edit() -> bae_sync::Message {
+    bae_sync::Message::Updates {
+        doc: bae_sync::DocKey::parse("root").unwrap(),
+        version: Default::default(),
+        data: vec![7; 1000],
+    }
+}
+
+/// The hub goes away (`start_closing`, before it shuts down) while a client
+/// sent its last edit and closes at the same moment. The client's close
+/// takes the hub's closing frame for the answer to its own and succeeds,
+/// and the hub still reads the edit: it goes on delivering what arrives
+/// until the client's closing frame, which comes after the edit. It used
+/// to drop the link unread, and the client's close succeeded all the same
+/// (spec 7.10, now done). Nothing more is sent to the client meanwhile.
+#[test]
+fn a_hub_going_away_reads_the_edits_of_a_client_closing_at_the_same_time() {
+    use bae_sync::Transport;
+    let (mut hub, mut client) = hub_and_client();
+    client.send(an_edit()).unwrap();
+    // The hub read nothing yet.
+    assert!(hub.start_closing());
+    assert!(hub.start_closing(), "once is enough");
+    hub.send(bae_sync::Message::SnapshotRequest {
+        doc: bae_sync::DocKey::parse("root").unwrap(),
+    })
+    .unwrap();
+    let closing = std::thread::spawn(move || client.close());
+    assert!(read_until_closed(&mut hub) == [an_edit()]);
+    closing.join().unwrap().unwrap();
+}
+
+/// A client that is not closing (any version: this is the WebSocket's own
+/// closing handshake) sees the hub going away as its link closing, and
+/// answers once it is dropped. The hub reads what the client sent before.
+#[test]
+fn a_hub_going_away_reads_the_edits_of_a_client_until_it_answers() {
+    use bae_sync::Transport;
+    let (mut hub, mut client) = hub_and_client();
+    client.send(an_edit()).unwrap();
+    assert!(hub.start_closing());
+    let answering = std::thread::spawn(move || {
+        let got = read_until_closed(&mut client);
+        drop(client);
+        got
+    });
+    assert!(read_until_closed(&mut hub) == [an_edit()]);
+    assert!(answering.join().unwrap().is_empty(), "nothing after it");
+}

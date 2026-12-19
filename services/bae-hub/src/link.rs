@@ -67,6 +67,12 @@ impl Transport for PeerLink {
         self.inner.close()
     }
 
+    /// The WebSocket's: the hub is going away, and reads what the client
+    /// sent until the client closes too.
+    fn start_closing(&mut self) -> bool {
+        self.inner.start_closing()
+    }
+
     /// The WebSocket's: the relay's session holds document data back while it
     /// is over the connection's `max_backlog`.
     fn backlog(&self) -> usize {

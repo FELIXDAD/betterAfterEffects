@@ -245,7 +245,7 @@
 
 ### 2026-12-19 两条偶尔失败的测试（`sync/steady-lost-link-test`）
 
-- `edits_a_lost_link_did_not_confirm_stay_unsynced`（macOS 的 CI 失败过一次）：测试在"还没 `pump` 就关闭"那一轮等"挂断之后应用被叫醒一次"，叫醒也可能来自刚交出去的修改离开队列、或者假 Hub 晚到的消息，这时链路还没发现断开，`close` 不列没确认的修改。本机加负载 300 次失败 1～4 次。产品代码没有问题（spec 7.7 第 3 步）：这时关闭的结果是错误。现在这一轮断言关闭的结果是错误；"I/O 线程已经报告断开、还没 `pump` 取到时 `close` 照样列出"挪到单元测试 `close_lists_edits_a_lost_link_reported_before_any_pump_saw_it`，等的是 I/O 线程读到错误之后的第一次唤醒，是确定的。假 Hub 挂断改成不发关闭帧（像崩溃那样）：原来挂断时发关闭帧，挂断后马上关闭的话 300 次里 83 次关闭成功。这是 Hub 自己关闭连接和我们关闭同时发生时的一个真实空档，记在 spec 7.10。
+- `edits_a_lost_link_did_not_confirm_stay_unsynced`（macOS 的 CI 失败过一次）：测试在"还没 `pump` 就关闭"那一轮等"挂断之后应用被叫醒一次"，叫醒也可能来自刚交出去的修改离开队列、或者假 Hub 晚到的消息，这时链路还没发现断开，`close` 不列没确认的修改。本机加负载 300 次失败 1～4 次。产品代码没有问题（spec 7.7 第 3 步）：这时关闭的结果是错误。现在这一轮断言关闭的结果是错误；"I/O 线程已经报告断开、还没 `pump` 取到时 `close` 照样列出"挪到单元测试 `close_lists_edits_a_lost_link_reported_before_any_pump_saw_it`，等的是 I/O 线程读到错误之后的第一次唤醒，是确定的。假 Hub 挂断改成不发关闭帧（像崩溃那样）：原来挂断时发关闭帧，挂断后马上关闭的话 300 次里 83 次关闭成功。这是 Hub 自己关闭连接和我们关闭同时发生时的一个真实空档，记在 spec 7.10（后来由 `sync/hub-reads-before-closing` 做完，见 spec 3、3.1）。
 - `a_stall_that_reaches_io_stall_during_a_pump_wakes_the_app`（机器忙时偶尔失败）：卡住原来由交出修改的那次 `pump` 开始，这次 `pump` 被挂起 200 ms 以上就自己看到了卡住。现在卡住由测试自己往链路里放一条消息开始，直到闹钟都没有 `pump`；心跳、"连接没响应"的闹钟设成一小时，`min_send_interval` 为 0，叫醒只能来自要测的那个闹钟。
 
 ### 2026-12-19 停止共享、另存为、退出不丢修改（`collab/no-lost-edits`，#737 A–D、F、G、J，#892 第 1、2 条）
@@ -275,6 +275,10 @@
 ### 2026-12-19 删掉的分支不再让共享目录的关闭报错（`sync/close-skips-docs-not-held`）
 
 - 共享目录里一个分支的日志写不进去（写失败后在重写、修复用的快照太大、新格式的日志）时把这个分支删掉，原来 `link_notes` 在这条链路结束之前一直列着它，每次关闭都为它的日志报错，状态却显示已同步。现在 `Connection` 按 `DocSet` 筛链路的 notes（离线时也筛），关闭前用新的 `Transport::set_held_docs` 告诉链路会话还持有哪些文档，`DirTransport::close` 只为这些文档报错。链路对日志知道的照样记着：文档回来时照旧报错、照旧修复。快照请求不改（会话没有这个文档时直接丢掉）。
+
+### 2026-12-19 Hub 关停时先读完客户端发来的（`sync/hub-reads-before-closing`）
+
+- Hub 关停时原来最后 `pump` 一次就断开所有连接：之后才到的修改没人读；客户端恰好同时在关闭的话，把 Hub 的关闭帧当成对自己的回应，关闭报成功，修改却丢了（原 spec 7.10）。现在 Hub 先对每个客户端 `Relay::start_closing`（新的 `Transport::start_closing`，`HubTransport` 发关闭帧、之后的发送丢掉、照常读到对方的关闭帧为止），接着 `pump`，直到客户端都回应了或者过了 2 秒，再写盘、关工程目录；多个工程同时关停。不改协议，任何版本的客户端都回应；旧 Hub 仍有这个空档。另一种办法（关闭前发 `Hello` 等 `ack`）要改协议或者关闭多等最长 5 秒，没选，比较写在 spec 3.1。
 
 ## 请求（其他工作流在这里留言）
 
