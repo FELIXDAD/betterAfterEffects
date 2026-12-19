@@ -1167,6 +1167,12 @@ impl Shell {
     /// the dialogs' invocations); a new named version of a project on disk
     /// is saved with it.
     fn run_version(&mut self, inv: &Invocation) {
+        // A new branch on a hub too old for branches: asked first.
+        if let Some(question) = crate::collab::before_new_branch(&self.document, inv) {
+            self.workspace.alert(question);
+            self.request_redraw();
+            return;
+        }
         match crate::collab::run_version(&mut self.document, inv) {
             Ok(crate::collab::VersionDone::Save) => {
                 self.run_file_command(&Invocation::new(bae_ui::action::ids::SAVE));
