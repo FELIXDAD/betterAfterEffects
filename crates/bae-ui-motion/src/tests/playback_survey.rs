@@ -193,6 +193,11 @@ fn text(s: &mut Survey, animator: bool) {
 /// mask, wandering; `matte`: every other layer is the alpha matte of the one
 /// below it.
 fn images(s: &mut Survey, matte: bool) {
+    images_with(s, matte, Some(30.0));
+}
+
+/// [`images`] with masks feathered by `feather` px, or no masks (references).
+fn images_with(s: &mut Survey, matte: bool, feather: Option<f64>) {
     let comp = s.comp.clone();
     let stills = [
         ("square", [512.0, 512.0]),
@@ -221,13 +226,16 @@ fn images(s: &mut Survey, matte: bool) {
         );
         s.expression(&layer, "transform:position", WANDER);
         let dims = stills[i % 4].1;
-        let mask = s.run(
-            "mask.create",
-            json!({"layer": layer, "kind": "ellipse", "position": [dims[0] / 2.0, dims[1] / 2.0],
-                "size": [dims[0] * 0.8, dims[1] * 0.8]}),
-        );
-        let mask = path(&mask["mask"]);
-        s.set(&mask, "feather", Value::Vec2([30.0, 30.0]));
+        if let Some(feather) = feather {
+            let mask = s.run(
+                "mask.create",
+                json!({"layer": layer, "kind": "ellipse",
+                    "position": [dims[0] / 2.0, dims[1] / 2.0],
+                    "size": [dims[0] * 0.8, dims[1] * 0.8]}),
+            );
+            let mask = path(&mask["mask"]);
+            s.set(&mask, "feather", Value::Vec2([feather, feather]));
+        }
         layers.push(layer);
     }
     if matte {
@@ -385,6 +393,12 @@ fn three_d(s: &mut Survey, dof: bool) {
 /// Scene 7, Blending modes: 100 turning shapes cycling through 10 modes;
 /// `styles`: 20 of them with a Drop Shadow and a Stroke layer style.
 fn blending(s: &mut Survey, styles: bool) {
+    blending_with(s, styles, None);
+}
+
+/// [`blending`] with every layer in `only` (references: Normal draws with
+/// fixed-function blending, Multiply reads the backdrop).
+fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>) {
     let comp = s.comp.clone();
     let modes = [
         "multiply",
@@ -404,7 +418,7 @@ fn blending(s: &mut Survey, styles: bool) {
         s.layer_attr(
             std::slice::from_ref(&layer),
             "blend_mode",
-            Value::Enum(modes[i % 10].into()),
+            Value::Enum(only.unwrap_or(modes[i % 10]).into()),
         );
         if styles && i % 5 == 0 {
             for style in ["dropShadow", "frameFX"] {
@@ -477,6 +491,16 @@ fn groups() -> Vec<(&'static str, String, Build)> {
         ("text", "animator".into(), Box::new(|s| text(s, true))),
         ("images", "mask".into(), Box::new(|s| images(s, false))),
         ("images", "mask+matte".into(), Box::new(|s| images(s, true))),
+        (
+            "images",
+            "no_mask".into(),
+            Box::new(|s| images_with(s, false, None)),
+        ),
+        (
+            "images",
+            "mask_no_feather".into(),
+            Box::new(|s| images_with(s, false, Some(0.0))),
+        ),
         ("video", "prores+h264".into(), Box::new(video)),
         ("precomp", "plain".into(), Box::new(|s| precomps(s, false))),
         (
@@ -496,6 +520,16 @@ fn groups() -> Vec<(&'static str, String, Build)> {
             "blend",
             "modes+styles".into(),
             Box::new(|s| blending(s, true)),
+        ),
+        (
+            "blend",
+            "all_normal".into(),
+            Box::new(|s| blending_with(s, false, Some("normal"))),
+        ),
+        (
+            "blend",
+            "all_multiply".into(),
+            Box::new(|s| blending_with(s, false, Some("multiply"))),
         ),
         (
             "effects",
