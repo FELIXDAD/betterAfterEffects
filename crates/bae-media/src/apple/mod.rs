@@ -15,13 +15,18 @@
 //! function and primaries ([`ColorInfo`]).
 //!
 //! **Frame-accurate random access:** frame `i` is the sample presented at
-//! `start + i / rate`. A seek reads a single-frame time range inside the frame
+//! `start + i / rate`. A seek decodes the sample on screen an eighth of a
+//! frame into frame `i` without a reader ([`direct`]: the compressed samples
+//! from the preceding sync sample, through a `VTDecompressionSession` that
+//! lives as long as the source). Movies it cannot read, and frames outside
+//! their edit, read a single-frame time range with a new reader instead
 //! (AVFoundation decodes from the preceding keyframe and outputs from the range
-//! start) with a new reader: repositioning the running one crashes
-//! AVFoundation ([`REPOSITION_ON_SEEK`]). A request shortly after the current
-//! frame switches to an open-ended range and reads forward (playback).
+//! start); repositioning a running reader crashes AVFoundation
+//! ([`REPOSITION_ON_SEEK`]). A request shortly after the current frame
+//! switches to an open-ended range and reads forward (playback).
 
 mod audio_input;
+mod direct;
 mod encode;
 mod trim;
 
@@ -232,13 +237,28 @@ pub struct AvSource {
     start_flicks: i64,
     pixel_format: u32,
     reader: Option<Reader>,
+    /// Seeks decoded without a reader ([`direct`]).
+    direct: Direct,
+    /// The frame the last direct seek delivered (no reader runs then).
+    seeked: Option<(i64, CFRetained<CVPixelBuffer>)>,
     /// Texture cache for one Metal device (keyed by the device pointer).
     texture_cache: Option<(usize, CFRetained<CVMetalTextureCache>)>,
 }
 
-// SAFETY: the AVFoundation objects are only used through `&mut self`, i.e. by one
-// thread at a time; AVAsset / AVAssetReader may be used from any thread as long
-// as calls are not concurrent.
+/// The direct seek path of a source.
+enum Direct {
+    /// Set up on the first seek.
+    Untried,
+    Ready(Box<direct::DirectDecoder>),
+    /// The movie needs a reader for every seek (or a test asked for that).
+    Off,
+}
+
+// SAFETY: the AVFoundation and VideoToolbox objects are only used through
+// `&mut self`, i.e. by one thread at a time; AVAsset / AVAssetReader /
+// AVSampleCursor and VTDecompressionSession may be used from any thread as long
+// as calls are not concurrent (the session's callbacks run on its own thread,
+// see `direct`).
 unsafe impl Send for AvSource {}
 
 fn cmtime_to_flicks(time: CMTime) -> Option<i64> {
@@ -476,6 +496,8 @@ impl AvSource {
             start_flicks,
             pixel_format,
             reader: None,
+            direct: Direct::Untried,
+            seeked: None,
             texture_cache: None,
         })
     }
@@ -679,9 +701,81 @@ impl AvSource {
     ///
     /// A move starts a new reader unless [`REPOSITION_ON_SEEK`] is on (then the
     /// running reader is repositioned once its range is used up).
+    /// Seeks decode without a reader where the movie allows it (on by
+    /// default). Off, every seek starts a new reader: tests compare the two.
+    #[doc(hidden)]
+    pub fn set_direct_seeks(&mut self, on: bool) {
+        self.direct = if on { Direct::Untried } else { Direct::Off };
+        self.seeked = None;
+    }
+
+    /// Whether seeks decode without a reader (after the first seek).
+    #[doc(hidden)]
+    pub fn seeks_decode_directly(&self) -> bool {
+        matches!(self.direct, Direct::Ready(_))
+    }
+
+    /// Frame `index` decoded without a reader, or `None` when this movie (or
+    /// this frame) needs one. A running reader is cancelled: it sits
+    /// elsewhere, and playing on from here starts an open-ended one.
+    fn direct_seek(&mut self, index: i64) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
+        if matches!(self.direct, Direct::Untried) {
+            let video = self.info.video.as_ref().expect("movies have a picture");
+            let settings = self.output_settings();
+            self.direct = match direct::DirectDecoder::new(
+                &self.asset,
+                &self.track,
+                &self.info.path,
+                video,
+                &settings,
+            ) {
+                Ok(decoder) => Direct::Ready(Box::new(decoder)),
+                Err(reason) => {
+                    tracing::debug!(
+                        "{}: every seek starts a reader ({reason})",
+                        self.info.path.display()
+                    );
+                    Direct::Off
+                }
+            };
+        }
+        // The same time a reader's single-frame range starts at.
+        let time = self.start_flicks
+            + self.rate.frame_to_time(index).flicks()
+            + self.frame_duration_flicks() / 8;
+        let Direct::Ready(decoder) = &mut self.direct else {
+            return Ok(None);
+        };
+        crate::timing::note(crate::timing::Event::Seek);
+        match decoder.decode(&self.track, time) {
+            Ok(Some(buffer)) => {
+                if let Some(old) = self.reader.take() {
+                    // SAFETY: cancelling an AVAssetReader is always allowed.
+                    unsafe { old.reader.cancelReading() };
+                }
+                self.seeked = Some((index, buffer.clone()));
+                Ok(Some(buffer))
+            }
+            Ok(None) => Ok(None),
+            Err(error) => {
+                tracing::warn!(
+                    "{}: decoding a seek directly failed, seeks start readers from now on: {error}",
+                    self.info.path.display()
+                );
+                self.direct = Direct::Off;
+                Ok(None)
+            }
+        }
+    }
+
     fn pixel_buffer(&mut self, index: i64) -> Result<CFRetained<CVPixelBuffer>, MediaError> {
         check_index(&self.info, index)?;
         let forward_limit = (self.rate.as_f64().ceil() as i64).max(8);
+        if let Some((seeked, buffer)) = &self.seeked
+            && *seeked == index
+        {
+            return Ok(buffer.clone());
+        }
         let state = self.reader.as_ref().map(|r| {
             (
                 r.current.as_ref().map(|c| c.0),
@@ -704,8 +798,22 @@ impl AvSource {
                     self.seek_to(index, false)?;
                 }
             }
-            _ => self.seek_to(index, true)?,
+            _ => {
+                let playing_on = self
+                    .seeked
+                    .as_ref()
+                    .is_some_and(|(seeked, _)| index > *seeked && index <= seeked + forward_limit);
+                if playing_on {
+                    // Play from a direct seek: one open-ended range from `index`.
+                    self.seek_to(index, false)?;
+                } else if let Some(buffer) = self.direct_seek(index)? {
+                    return Ok(buffer);
+                } else {
+                    self.seek_to(index, true)?;
+                }
+            }
         }
+        self.seeked = None;
         let buffer = loop {
             match self.next_frame()? {
                 Some((frame, buffer)) => {
