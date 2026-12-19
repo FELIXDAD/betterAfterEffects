@@ -872,9 +872,9 @@ fn moving_masked_layers_reuse_their_rasters_bit_for_bit() {
     assert!(again == first, "the first frame again");
 }
 
-/// A mask whose path, feather or expansion changed is drawn again (alone when
-/// the atlas keeps its layout); inversion and opacity apply where the raster
-/// is read, so they reuse it. Every frame matches one drawn from scratch.
+/// A mask whose path, feather or expansion changed is drawn again, alone;
+/// inversion and opacity apply where the raster is read, so they reuse it.
+/// Every frame matches one drawn from scratch.
 #[test]
 fn changed_mask_inputs_draw_the_raster_again() {
     let Some(gpu) = gpu() else { return };
@@ -889,8 +889,9 @@ fn changed_mask_inputs_draw_the_raster_again() {
             |m| m.shape = rect_path(5.0, 8.0, 55.0, 52.0),
             Some(1),
         ),
-        ("feather", |m| m.feather[1] += 0.5, None),
-        ("expansion", |m| m.expansion = 2.0, None),
+        // A larger region moves the others in the atlas: they are copied.
+        ("feather", |m| m.feather[1] += 0.5, Some(1)),
+        ("expansion", |m| m.expansion = 2.0, Some(1)),
         ("inverted", |m| m.inverted = true, Some(0)),
         ("opacity", |m| m.opacity = 0.5, Some(0)),
     ];
@@ -918,7 +919,8 @@ fn changed_mask_inputs_draw_the_raster_again() {
 
 /// A mask path animating every frame keeps only the latest frame's rasters:
 /// the textures do not grow from frame to frame, whether the path changes
-/// within its bounds (the others are reused) or moves (the layout changes).
+/// within its bounds (the others are reused in place) or moves (the layout
+/// changes and they are copied).
 #[test]
 fn animated_masks_keep_one_frame() {
     let Some(gpu) = gpu() else { return };
@@ -943,12 +945,14 @@ fn animated_masks_keep_one_frame() {
         comp
     };
     texels(&mut r, &frame(0));
-    let used = r.pool_stats().bytes;
+    let mut used = r.pool_stats().bytes;
     for i in 1..12 {
         let (_, stats) = texels(&mut r, &frame(i));
-        assert!(stats.masks_drawn >= 1, "frame {i}: {stats:?}");
-        if i <= 6 {
-            assert_eq!(stats.masks_drawn, 1, "frame {i}: {stats:?}");
+        assert_eq!(stats.masks_drawn, 1, "frame {i}: {stats:?}");
+        // The first frame copying to new pages holds the old ones too while
+        // it copies; from then on they take turns.
+        if i == 7 {
+            used = r.pool_stats().bytes;
         }
         assert!(
             r.pool_stats().bytes <= used,
@@ -956,4 +960,64 @@ fn animated_masks_keep_one_frame() {
             r.pool_stats().bytes
         );
     }
+}
+
+/// While every mask changes every frame, nothing can be reused: after a few
+/// such frames the pages are no longer kept. Once masks repeat they are kept
+/// again, and the frame after reuses them.
+#[test]
+fn mask_pages_are_kept_only_while_they_are_reused() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let frame = |offset: [f64; 2], feather: f32| {
+        let mut comp = masked_layers(offset);
+        for m in comp.layers.iter_mut().flat_map(|l| &mut l.masks) {
+            m.feather[1] += feather;
+        }
+        comp
+    };
+    let (_, stats) = texels(&mut r, &frame([0.0, 0.0], 0.0));
+    assert!(stats.mask_bytes_kept > 0);
+    let mut kept = Vec::new();
+    for i in 1..=5 {
+        let (_, stats) = texels(&mut r, &frame([0.0, 0.0], i as f32 * 0.25));
+        assert_eq!(stats.masks_reused, 0, "frame {i}");
+        kept.push(stats.mask_bytes_kept);
+    }
+    assert!(kept[0] > 0 && kept[1] > 0, "{kept:?}");
+    assert!(kept[2..].iter().all(|b| *b == 0), "{kept:?}");
+    // The same masks again: kept, then reused by the next frame.
+    let (_, stats) = texels(&mut r, &frame([0.0, 0.0], 1.25));
+    assert_eq!(stats.masks_reused, 0);
+    assert!(stats.mask_bytes_kept > 0, "{stats:?}");
+    let (_, stats) = texels(&mut r, &frame([2.0, 1.0], 1.25));
+    assert_eq!((stats.masks_drawn, stats.masks_reused), (0, 18));
+}
+
+/// Export renders frames one after another (continuous): every frame of a
+/// sequence with moving layers and changing masks is the same bit for bit as
+/// one rendered by a fresh renderer.
+#[test]
+fn exported_frames_with_kept_masks_match_fresh_renders() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    r.set_continuous(true);
+    for i in 0..8 {
+        let t = f64::from(i);
+        let mut comp = masked_layers([t * 3.25, -t * 1.5]);
+        // Every third frame one mask changes shape, every fourth one grows.
+        if i % 3 == 1 {
+            comp.layers[4].masks[0].shape = rect_path(5.0, 8.0, 55.0, 52.0);
+        }
+        if i % 4 == 2 {
+            comp.layers[7].masks[0].feather[0] += 4.0;
+        }
+        let (frame, stats) = texels(&mut r, &comp);
+        if i > 0 {
+            assert!(stats.masks_reused >= 16, "frame {i}: {stats:?}");
+        }
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(frame == scratch, "frame {i} differs from a fresh render");
+    }
+    r.set_continuous(false);
 }

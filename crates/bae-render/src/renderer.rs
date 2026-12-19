@@ -71,6 +71,8 @@ pub struct FrameStats {
     pub masks_drawn: usize,
     /// Mask rasters reused from the frame before (the same inputs).
     pub masks_reused: usize,
+    /// Bytes of mask pages kept for the next frame.
+    pub mask_bytes_kept: u64,
     /// CPU time building the graph.
     pub build: Duration,
     /// CPU time encoding and submitting.
@@ -1110,6 +1112,7 @@ impl Renderer {
                     passes: executed.passes,
                     masks_drawn: self.mask_buffers.drawn,
                     masks_reused: self.mask_buffers.reused,
+                    mask_bytes_kept: self.mask_buffers.kept_bytes(),
                     build,
                     encode,
                 },

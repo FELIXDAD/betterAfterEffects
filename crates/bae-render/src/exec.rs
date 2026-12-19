@@ -162,6 +162,11 @@ impl MaskBuffers {
     pub fn release(&mut self) {
         self.kept = None;
     }
+
+    /// Bytes of mask pages kept for the next frame.
+    pub fn kept_bytes(&self) -> u64 {
+        self.kept.as_ref().map_or(0, masks::Kept::bytes)
+    }
 }
 
 /// What executing a graph produced.
