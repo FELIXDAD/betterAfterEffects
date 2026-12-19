@@ -14,7 +14,7 @@
 //! `.baez` is a zip of the same layout: project data deflated, files under `assets/`
 //! stored uncompressed (zip64 for large media) so they can be read in place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -41,6 +41,8 @@ pub const BAEZ_EXTENSION: &str = "baez";
 const MANIFEST: &str = "project.json";
 const SUBLAYERS: &str = "sublayers";
 const SUBLAYER_EXT: &str = "loro";
+/// Present in a folder shared through bae-sync (`docs/spec/sync.md` §4).
+const UPDATES: &str = "updates";
 /// Cross-project references nested deeper than this are not loaded.
 const MAX_PROJECT_DEPTH: usize = 8;
 
@@ -232,35 +234,55 @@ impl Project {
     }
 
     /// Save to the current location.
+    ///
+    /// A `.baez` keeps every file it holds besides the project data (footage
+    /// under `assets/`, fonts under `fonts/`, entries of a newer build): they
+    /// are copied into the rewritten package as they are stored, without
+    /// reading them into memory or compressing them again. If the package is
+    /// there but cannot be read, the save fails and leaves it as it is; if it
+    /// is gone, the project data is written on its own.
     pub fn save(&mut self) -> Result<(), ProjectError> {
         let loc = self.location.clone().ok_or(ProjectError::NoLocation)?;
-        self.save_to(&loc, &[])
+        self.save_to(&loc)
     }
 
     /// Save to `path` (a `.baez` file if it has that extension, otherwise a `.bae`
     /// directory) and make it the project's location.
+    ///
+    /// Files embedded in the `.baez` the project is at go with it, as in
+    /// [`Project::save`]: copied into a `.baez` target, extracted into a `.bae`
+    /// target (whose folder their relative paths resolve against, as they did
+    /// in the package).
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), ProjectError> {
         let path = path.as_ref().to_owned();
-        self.save_to(&path, &[])?;
+        self.save_to(&path)?;
         self.location = Some(path);
         Ok(())
     }
 
-    /// Write a `.baez` with embedded assets, without changing the location.
+    /// Write a `.baez` holding the project data and exactly `assets`, without
+    /// changing the location. Entries of a package already at `path` are not
+    /// kept (the caller lists everything it should hold; [`Project::save`]
+    /// keeps them).
     pub fn write_baez(
         &mut self,
         path: impl AsRef<Path>,
         assets: &[BaezAsset],
     ) -> Result<(), ProjectError> {
         self.sync_manifest();
-        write_baez(path.as_ref(), &self.manifest, &self.stage, assets)
+        write_baez(path.as_ref(), &self.manifest, &self.stage, assets, None)
     }
 
-    fn save_to(&mut self, path: &Path, assets: &[BaezAsset]) -> Result<(), ProjectError> {
+    fn save_to(&mut self, path: &Path) -> Result<(), ProjectError> {
         self.sync_manifest();
+        // The package the project is at: what it embeds goes with the save.
+        let package = self.location.as_deref().filter(|l| is_baez(l));
         if is_baez(path) {
-            write_baez(path, &self.manifest, &self.stage, assets)
+            write_baez(path, &self.manifest, &self.stage, &[], package)
         } else {
+            if let Some(package) = package {
+                extract_embedded(package, path)?;
+            }
             write_dir(path, &self.manifest, &self.stage)
         }
     }
@@ -433,6 +455,8 @@ fn read_dir(dir: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
     }
     let manifest = parse_manifest(&fs::read(&manifest_path).map_err(io_err(&manifest_path))?)?;
     let mut blobs = Blobs::new();
+    // A listed snapshot that is not there fails the open in `open_inner`
+    // (`MissingSublayer`): the project never opens without one of its layers.
     for id in &manifest.layer_stack {
         let file = dir.join(sublayer_file(id));
         if file.is_file() {
@@ -442,20 +466,68 @@ fn read_dir(dir: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
     Ok((manifest, blobs))
 }
 
+/// Writes the project into the folder `dir`. `project.json` is the commit
+/// point: the snapshots it lists are complete and on disk before it is
+/// replaced, and snapshots are removed only after it no longer lists them, so
+/// wherever the save stops (crash, kill, power cut), the manifest on disk names
+/// snapshots that are all there (each one the previous or the new version).
 fn write_dir(dir: &Path, manifest: &ProjectManifest, stage: &Stage) -> Result<(), ProjectError> {
-    fs::create_dir_all(dir.join(SUBLAYERS)).map_err(io_err(dir))?;
+    let new_folder = !dir.is_dir();
+    let sublayers = dir.join(SUBLAYERS);
+    // Folders whose entries change before the manifest does: synced before it
+    // is replaced, so no listed snapshot can be lost to a power cut after the
+    // manifest that lists it reached the disk.
+    let mut changed: BTreeSet<PathBuf> = BTreeSet::new();
+    if !sublayers.is_dir() {
+        changed.insert(dir.to_owned());
+    }
+    fs::create_dir_all(&sublayers).map_err(io_err(dir))?;
     let mut keep: Vec<PathBuf> = Vec::new();
     for layer in stage.sublayers() {
         let file = dir.join(sublayer_file(layer.id()));
-        write_atomic(&file, &layer.export_snapshot()?)?;
+        let folder = file.parent().expect("under sublayers/").to_owned();
+        if !folder.is_dir() {
+            // New folders for an ID with `/`: their entries in the folders
+            // above change too.
+            changed.extend(
+                folder
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|a| a.starts_with(&sublayers))
+                    .map(Path::to_owned),
+            );
+        }
+        let bytes = layer.export_snapshot()?;
+        replace_file(&file, |f| f.write_all(&bytes))?;
+        changed.insert(folder);
         keep.push(file);
+        fault_point()?;
     }
-    // Sublayers removed from the stack: drop their stale snapshots.
-    remove_stale(&dir.join(SUBLAYERS), &keep)?;
+    for folder in &changed {
+        sync_dir(folder)?;
+    }
+    fault_point()?;
     let json = serde_json::to_vec_pretty(manifest).expect("manifest serializes");
-    write_atomic(&dir.join(MANIFEST), &json)
+    write_atomic(&dir.join(MANIFEST), &json)?;
+    if new_folder {
+        sync_parent(dir)?;
+    }
+    fault_point()?;
+    // A shared folder (`updates/`, bae-sync) is saved into by several
+    // people, each with a layer stack of their own (it is not in the CRDT,
+    // `docs/spec/sync.md` 2.5): a snapshot this stack does not list may be a
+    // layer someone else just added, listed by the manifest they write next.
+    // Deleting it would make their project fail to open, so in a shared
+    // folder snapshots are never removed.
+    if !dir.join(UPDATES).is_dir() {
+        remove_stale(&sublayers, &keep)?;
+    }
+    Ok(())
 }
 
+/// Removes the sublayer snapshots under `dir` that are not in `keep`: the
+/// layers removed from the stack. Runs after the new manifest is in place, so
+/// no manifest on disk lists them any more.
 fn remove_stale(dir: &Path, keep: &[PathBuf]) -> Result<(), ProjectError> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(());
@@ -468,6 +540,7 @@ fn remove_stale(dir: &Path, keep: &[PathBuf]) -> Result<(), ProjectError> {
             && !keep.contains(&path)
         {
             fs::remove_file(&path).map_err(io_err(&path))?;
+            fault_point()?;
         }
     }
     Ok(())
@@ -490,17 +563,123 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.tmp-{}-{nanos:x}-{n}", std::process::id()))
 }
 
-/// Write via a temporary file and rename, so a crash never leaves a half-written file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
+/// Replaces `path` with what `write` puts in a temporary sibling, which is
+/// synced to disk before it is renamed over `path`: a crash or power cut leaves
+/// the old file or the new one, never part of one. The rename itself is durable
+/// only once the folder is synced ([`sync_dir`]; [`write_atomic`] does both).
+fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+) -> Result<(), ProjectError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io_err(parent))?;
     }
     let tmp = temp_path(path);
-    let mut f = fs::File::create(&tmp).map_err(io_err(&tmp))?;
-    f.write_all(bytes).map_err(io_err(&tmp))?;
-    f.sync_all().map_err(io_err(&tmp))?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(io_err(path))
+    let written = fs::File::create(&tmp).and_then(|mut f| {
+        write(&mut f)?;
+        f.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(io_err(&tmp)(e));
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        io_err(path)(e)
+    })
+}
+
+/// Write via a temporary file and rename, so a crash never leaves a half-written
+/// file, and sync the folder so the new file is on disk when this returns.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
+    replace_file(path, |f| f.write_all(bytes))?;
+    sync_parent(path)
+}
+
+/// Makes the renames, new entries and removals in the folder `dir` durable: on
+/// Unix a rename reaches the disk only when its folder is synced (on macOS
+/// `sync_all` is `F_FULLFSYNC`, which also flushes the drive's cache).
+///
+/// Windows has no such step and std cannot open a folder for flushing. NTFS
+/// records renames in its metadata journal and replays that journal in order
+/// after a crash, but writes it lazily: a power cut right after a save can
+/// lose its last renames, which leaves the files the save replaced (each
+/// complete: files are flushed with `FlushFileBuffers` before they are renamed),
+/// never a later rename without an earlier one. FAT and exFAT drives keep no
+/// journal and promise neither.
+fn sync_dir(dir: &Path) -> Result<(), ProjectError> {
+    #[cfg(unix)]
+    {
+        match fs::File::open(dir).and_then(|d| d.sync_all()) {
+            Ok(()) => Ok(()),
+            // File systems that cannot sync a folder (some network shares) say
+            // so; there is nothing more to do on them.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+                ) =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(io_err(dir)(e)),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+fn sync_parent(path: &Path) -> Result<(), ProjectError> {
+    match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(parent) => sync_dir(parent),
+        None => sync_dir(Path::new(".")),
+    }
+}
+
+/// Where a test stops a save, as if the process were killed there: counts the
+/// steps of a save on this thread and fails the one [`fault::stop_at`] names.
+#[cfg(test)]
+mod fault {
+    use std::cell::Cell;
+
+    thread_local! {
+        static STEP: Cell<usize> = const { Cell::new(0) };
+        static STOP_AT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// Stop the next save at step `n` (0-based); `None` lets saves run.
+    pub(super) fn stop_at(n: Option<usize>) {
+        STEP.set(0);
+        STOP_AT.set(n);
+    }
+
+    /// Steps passed since [`stop_at`].
+    pub(super) fn steps() -> usize {
+        STEP.get()
+    }
+
+    pub(super) fn point() -> std::io::Result<()> {
+        let step = STEP.get();
+        STEP.set(step + 1);
+        if STOP_AT.get() == Some(step) {
+            return Err(std::io::Error::other("save stopped by the test"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+fn fault_point() -> Result<(), ProjectError> {
+    fault::point().map_err(io_err(Path::new("<fault>")))
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn fault_point() -> Result<(), ProjectError> {
+    Ok(())
 }
 
 fn read_baez(path: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
@@ -539,28 +718,49 @@ fn read_entry<R: Read + Seek>(
 /// fonts (`fonts/`, font packaging).
 const BAEZ_FILE_DIRS: [&str; 2] = ["assets/", "fonts/"];
 
+/// Entries a save writes itself: the manifest and the sublayer snapshots
+/// (those of sublayers no longer in the stack are dropped, as a folder save
+/// removes their files). Everything else in a package is kept.
+fn is_project_data(name: &[u8]) -> bool {
+    name == MANIFEST.as_bytes()
+        || (name.starts_with(SUBLAYERS.as_bytes())
+            && name.get(SUBLAYERS.len()) == Some(&b'/')
+            && name.ends_with(b".loro"))
+}
+
+type Package = ZipArchive<io::BufReader<fs::File>>;
+
+/// The `.baez` a save takes embedded files from. `None` when there is no file
+/// at `path` any more: nothing is left to keep. A file that is there but cannot
+/// be read as a package fails the save, before anything is written: replacing
+/// it would lose what it holds.
+fn open_package(path: &Path) -> Result<Option<Package>, ProjectError> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_err(path)(e)),
+    };
+    ZipArchive::new(io::BufReader::new(file))
+        .map(Some)
+        .map_err(|e| {
+            ProjectError::Zip(format!(
+                "{}: {e}; its embedded files cannot be kept",
+                path.display()
+            ))
+        })
+}
+
+/// Writes a `.baez`: the project data, the entries of `package` other than
+/// project data (copied raw: same bytes, same compression) unless `assets`
+/// has the same name, and `assets`. The package is written to a temporary
+/// sibling, synced, and renamed over `path`.
 fn write_baez(
     path: &Path,
     manifest: &ProjectManifest,
     stage: &Stage,
     assets: &[BaezAsset],
+    package: Option<&Path>,
 ) -> Result<(), ProjectError> {
-    let tmp = temp_path(path);
-    let file = fs::File::create(&tmp).map_err(io_err(&tmp))?;
-    let mut zip = ZipWriter::new(io::BufWriter::new(file));
-    let data = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let media = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Stored)
-        .large_file(true);
-
-    zip.start_file(MANIFEST, data)?;
-    zip.write_all(&serde_json::to_vec_pretty(manifest).expect("manifest serializes"))
-        .map_err(io_err(&tmp))?;
-    for layer in stage.sublayers() {
-        zip.start_file(sublayer_file(layer.id()), data)?;
-        zip.write_all(&layer.export_snapshot()?)
-            .map_err(io_err(&tmp))?;
-    }
     for asset in assets {
         if !BAEZ_FILE_DIRS.iter().any(|d| asset.name.starts_with(d))
             || asset.name.split('/').any(|s| s == ".." || s.is_empty())
@@ -570,14 +770,118 @@ fn write_baez(
                 asset.name
             )));
         }
+    }
+    let mut source = match package {
+        Some(package) => open_package(package)?,
+        None => None,
+    };
+    let tmp = temp_path(path);
+    let written = write_baez_file(&tmp, manifest, stage, assets, source.as_mut())
+        .and_then(|()| fault_point());
+    // Closed before the rename: Windows does not replace a file that is open,
+    // and `path` may be the package itself.
+    drop(source);
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        io_err(path)(e)
+    })?;
+    fault_point()?;
+    sync_parent(path)
+}
+
+fn write_baez_file(
+    tmp: &Path,
+    manifest: &ProjectManifest,
+    stage: &Stage,
+    assets: &[BaezAsset],
+    source: Option<&mut Package>,
+) -> Result<(), ProjectError> {
+    let file = fs::File::create(tmp).map_err(io_err(tmp))?;
+    let mut zip = ZipWriter::new(io::BufWriter::new(file));
+    let data = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let media = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .large_file(true);
+
+    zip.start_file(MANIFEST, data)?;
+    zip.write_all(&serde_json::to_vec_pretty(manifest).expect("manifest serializes"))
+        .map_err(io_err(tmp))?;
+    for layer in stage.sublayers() {
+        zip.start_file(sublayer_file(layer.id()), data)?;
+        zip.write_all(&layer.export_snapshot()?)
+            .map_err(io_err(tmp))?;
+    }
+    if let Some(source) = source {
+        for i in 0..source.len() {
+            let entry = source.by_index_raw(i)?;
+            let name = entry.name_raw();
+            if is_project_data(name) || assets.iter().any(|a| a.name.as_bytes() == name) {
+                continue;
+            }
+            zip.raw_copy_file(entry)?;
+        }
+    }
+    for asset in assets {
         zip.start_file(asset.name.as_str(), media)?;
         let mut src = fs::File::open(&asset.source).map_err(io_err(&asset.source))?;
         io::copy(&mut src, &mut zip).map_err(io_err(&asset.source))?;
     }
-    let mut out = zip.finish()?;
-    out.flush().map_err(io_err(&tmp))?;
-    drop(out);
-    fs::rename(&tmp, path).map_err(io_err(path))
+    let file = zip
+        .finish()?
+        .into_inner()
+        .map_err(|e| io_err(tmp)(e.into_error()))?;
+    // On disk before the rename makes it the project: after a power cut the
+    // package is the old one or the new one, never a truncated one.
+    file.sync_all().map_err(io_err(tmp))
+}
+
+/// Extracts the entries of the `.baez` at `package` other than project data
+/// into the folder `dir` (a save as `.bae`), each through a synced temporary
+/// file, before the project data is written there.
+fn extract_embedded(package: &Path, dir: &Path) -> Result<(), ProjectError> {
+    let Some(mut zip) = open_package(package)? else {
+        return Ok(());
+    };
+    let new_folder = !dir.is_dir();
+    let mut folders: BTreeSet<PathBuf> = BTreeSet::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        if is_project_data(entry.name_raw()) {
+            continue;
+        }
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(ProjectError::Zip(format!(
+                "{}: entry {:?} cannot be saved into a folder",
+                package.display(),
+                String::from_utf8_lossy(entry.name_raw())
+            )));
+        };
+        let out = dir.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out).map_err(io_err(&out))?;
+            continue;
+        }
+        replace_file(&out, |f| io::copy(&mut entry, f).map(|_| ()))?;
+        if let Some(parent) = out.parent() {
+            folders.extend(
+                parent
+                    .ancestors()
+                    .take_while(|a| a.starts_with(dir))
+                    .map(Path::to_owned),
+            );
+        }
+    }
+    for folder in &folders {
+        sync_dir(folder)?;
+    }
+    if new_folder && dir.is_dir() {
+        sync_parent(dir)?;
+    }
+    Ok(())
 }
 
 /// Unpack a `.baez` into a `.bae` directory (project data and embedded assets).
@@ -664,6 +968,7 @@ fn find_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{AuthorId, CommandRegistry, Value};
 
     fn bump(json: &mut Json) -> Result<(), String> {
         let stack = json["layers"].take();
@@ -711,5 +1016,217 @@ mod tests {
             sublayer_file(&SublayerId::new("anim/shot010").unwrap()),
             "sublayers/anim/shot010.loro"
         );
+    }
+
+    fn id(s: &str) -> SublayerId {
+        SublayerId::new(s).unwrap()
+    }
+
+    /// Sets `/x`'s opacity in `layer`.
+    fn set(stage: &mut Stage, layer: &str, value: f64) {
+        stage.set_edit_target(&id(layer)).unwrap();
+        CommandRegistry::with_builtins()
+            .execute(
+                stage,
+                &AuthorId::new("user:test").unwrap(),
+                "attr.set",
+                serde_json::json!({"path": "/x", "attr": "opacity",
+                    "value": {"type": "float", "value": value}}),
+            )
+            .unwrap();
+    }
+
+    fn opacity(stage: &Stage, layer: &str) -> Option<Value> {
+        let layer = stage.sublayer(&id(layer))?;
+        layer
+            .spec(&PrimPath::new("/x").unwrap())?
+            .attrs
+            .get("opacity")?
+            .value
+            .clone()
+    }
+
+    /// Stack (strongest first) `[anim/old, b, a, root]`, each layer with a value.
+    fn old_project() -> Project {
+        let mut stage = Stage::new();
+        CommandRegistry::with_builtins()
+            .execute(
+                &mut stage,
+                &AuthorId::new("user:test").unwrap(),
+                "prim.create",
+                serde_json::json!({"path": "/x", "prim_type": "Layer"}),
+            )
+            .unwrap();
+        for layer in ["a", "b", "anim/old"] {
+            stage.create_sublayer(id(layer), 0).unwrap();
+        }
+        for (layer, v) in [("root", 1.0), ("a", 2.0), ("b", 3.0), ("anim/old", 4.0)] {
+            set(&mut stage, layer, v);
+        }
+        Project::from_stage(stage)
+    }
+
+    /// Drops `b` and `anim/old`, adds `c`, `anim/new` and `fx/deep/z` (a new
+    /// folder two levels down) and changes `a` and `root`.
+    fn edit_to_new(stage: &mut Stage) {
+        stage.remove_sublayer(&id("b")).unwrap();
+        stage.remove_sublayer(&id("anim/old")).unwrap();
+        for layer in ["c", "anim/new", "fx/deep/z"] {
+            stage.create_sublayer(id(layer), 0).unwrap();
+            set(stage, layer, 9.0);
+        }
+        set(stage, "a", 20.0);
+        set(stage, "root", 10.0);
+    }
+
+    fn stack(ids: &[&str]) -> Vec<SublayerId> {
+        ids.iter().map(|s| id(s)).collect()
+    }
+
+    /// Stops a folder save after every one of its steps in turn (as if the
+    /// process were killed there): the project on disk always opens, with the
+    /// old layer stack or the new one, and every sublayer its manifest lists is
+    /// readable.
+    #[test]
+    fn an_interrupted_folder_save_leaves_a_manifest_whose_sublayers_are_all_there() {
+        let old = stack(&["anim/old", "b", "a", "root"]);
+        let new = stack(&["fx/deep/z", "anim/new", "c", "a", "root"]);
+        let mut stopped = 0;
+        for stop in 0.. {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("Film.bae");
+            let mut project = old_project();
+            project.save_as(&dir).unwrap();
+            edit_to_new(&mut project.stage);
+
+            fault::stop_at(Some(stop));
+            let saved = project.save();
+            let steps = fault::steps();
+            fault::stop_at(None);
+
+            let reopened = Project::open(&dir).unwrap_or_else(|e| {
+                panic!("stopped at step {stop}: the project does not open: {e}")
+            });
+            let on_disk = reopened.stage.layer_stack().to_vec();
+            assert!(
+                on_disk == old || on_disk == new,
+                "stopped at step {stop}: {on_disk:?}"
+            );
+            for layer in &on_disk {
+                assert!(
+                    reopened.stage.sublayer(layer).is_some(),
+                    "stopped at step {stop}: {layer} not readable"
+                );
+            }
+            if on_disk == new {
+                assert_eq!(opacity(&reopened.stage, "a"), Some(Value::Float(20.0)));
+                assert_eq!(
+                    opacity(&reopened.stage, "fx/deep/z"),
+                    Some(Value::Float(9.0))
+                );
+            }
+            if saved.is_ok() {
+                assert!(steps <= stop, "the save went past step {stop}");
+                assert_eq!(on_disk, new);
+                for gone in ["b", "anim/old"] {
+                    assert!(!dir.join(sublayer_file(&id(gone))).exists(), "{gone}");
+                }
+                break;
+            }
+            stopped += 1;
+        }
+        // Five snapshots, the folder sync, the manifest, two removals.
+        assert_eq!(stopped, 9);
+    }
+
+    /// A package save stopped before or after its rename leaves the old package
+    /// or the new one, both with the embedded file, and no temporary file.
+    #[test]
+    fn an_interrupted_package_save_leaves_the_old_package_or_the_new_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("clip.bin");
+        let bytes: Vec<u8> = (0..300_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        fs::write(&media, &bytes).unwrap();
+        let baez = tmp.path().join("Film.baez");
+        for stop in 0..3 {
+            let mut project = old_project();
+            project
+                .write_baez(
+                    &baez,
+                    &[BaezAsset {
+                        name: "assets/clip.bin".into(),
+                        source: media.clone(),
+                    }],
+                )
+                .unwrap();
+            let mut project = Project::open(&baez).unwrap();
+            edit_to_new(&mut project.stage);
+            fault::stop_at(Some(stop));
+            let saved = project.save();
+            fault::stop_at(None);
+
+            let reopened = Project::open(&baez).unwrap();
+            let expect = if stop == 0 {
+                stack(&["anim/old", "b", "a", "root"])
+            } else {
+                stack(&["fx/deep/z", "anim/new", "c", "a", "root"])
+            };
+            assert_eq!(reopened.stage.layer_stack(), expect, "stop {stop}");
+            let mut zip = ZipArchive::new(fs::File::open(&baez).unwrap()).unwrap();
+            assert_eq!(
+                read_entry(&mut zip, "assets/clip.bin").unwrap(),
+                Some(bytes.clone()),
+                "stop {stop}"
+            );
+            let left: Vec<_> = fs::read_dir(tmp.path())
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+                .collect();
+            assert!(left.is_empty(), "stop {stop}: {left:?}");
+            assert_eq!(saved.is_ok(), stop == 2, "stop {stop}");
+        }
+    }
+
+    /// In a shared folder (`updates/`), B adds layer `b` and writes its
+    /// snapshot; A, whose stack does not have `b`, saves; then B's manifest
+    /// (listing `b`) lands. A's save must not have removed `b`'s snapshot, or
+    /// the project no longer opens.
+    #[test]
+    fn in_a_shared_folder_a_save_does_not_remove_snapshots_someone_else_lists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Shared.bae");
+        let mut first = Project::new();
+        CommandRegistry::with_builtins()
+            .execute(
+                &mut first.stage,
+                &AuthorId::new("user:test").unwrap(),
+                "prim.create",
+                serde_json::json!({"path": "/x", "prim_type": "Layer"}),
+            )
+            .unwrap();
+        first.save_as(&dir).unwrap();
+        fs::create_dir_all(dir.join(UPDATES)).unwrap();
+        let mut alice = Project::open(&dir).unwrap();
+        let mut bob = Project::open(&dir).unwrap();
+
+        bob.stage.create_sublayer(id("b"), 0).unwrap();
+        set(&mut bob.stage, "b", 5.0);
+        // Bob's save writes his snapshots and stops before his manifest.
+        fault::stop_at(Some(bob.stage.layer_stack().len()));
+        assert!(bob.save().is_err());
+        fault::stop_at(None);
+        assert!(dir.join(sublayer_file(&id("b"))).is_file());
+
+        set(&mut alice.stage, "root", 7.0);
+        alice.save().unwrap();
+        // Bob's manifest, as his save writes it next.
+        let json = serde_json::to_vec_pretty(&bob.manifest).unwrap();
+        write_atomic(&dir.join(MANIFEST), &json).unwrap();
+
+        let reopened = Project::open(&dir).unwrap();
+        assert_eq!(reopened.stage.layer_stack(), stack(&["b", "root"]));
+        assert_eq!(opacity(&reopened.stage, "b"), Some(Value::Float(5.0)));
+        assert_eq!(opacity(&reopened.stage, "root"), Some(Value::Float(7.0)));
     }
 }

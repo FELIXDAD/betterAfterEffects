@@ -1,4 +1,6 @@
+use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use bae_model::{
@@ -335,4 +337,227 @@ fn assets_resolve_relink_and_map() {
     write(&root.join("decoy/a.mov"), b"xxxx");
     fs::remove_file(root.join("moved/a.mov")).unwrap();
     assert!(searching.resolve(&a).is_missing());
+}
+
+// ---- saving a `.baez` keeps what it embeds ----
+
+/// Pseudo-random bytes (incompressible, like footage).
+fn noise(len: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed | 1;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x as u8
+        })
+        .collect()
+}
+
+/// Everything in a package besides its project data: name → (compression, bytes).
+fn embedded(baez: &Path) -> BTreeMap<String, (zip::CompressionMethod, Vec<u8>)> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(baez).unwrap()).unwrap();
+    let mut out = BTreeMap::new();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        if name == "project.json" || name.starts_with("sublayers/") {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        out.insert(name, (entry.compression(), bytes));
+    }
+    out
+}
+
+fn entry_names(baez: &Path) -> Vec<String> {
+    let zip = zip::ZipArchive::new(fs::File::open(baez).unwrap()).unwrap();
+    zip.file_names().map(|n| n.unwrap().into_owned()).collect()
+}
+
+/// A package as a user gets it from Package Project: the project data, a
+/// footage file and a font (stored), plus an entry a newer build added
+/// (deflated). Returns its embedded files.
+fn package_with_files(
+    reg: &CommandRegistry,
+    dir: &Path,
+    baez: &Path,
+) -> BTreeMap<String, (zip::CompressionMethod, Vec<u8>)> {
+    let footage = dir.join("clip.mov");
+    fs::write(&footage, noise(3 << 20, 7)).unwrap();
+    let font = dir.join("Font.otf");
+    fs::write(&font, noise(40_000, 11)).unwrap();
+    Project::from_stage(sample(reg))
+        .write_baez(
+            baez,
+            &[
+                BaezAsset {
+                    name: "assets/footage/clip.mov".into(),
+                    source: footage,
+                },
+                BaezAsset {
+                    name: "fonts/Font.otf".into(),
+                    source: font,
+                },
+            ],
+        )
+        .unwrap();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(baez)
+        .unwrap();
+    let mut zip = zip::ZipWriter::new_append(file).unwrap();
+    zip.start_file(
+        "notes/from-a-newer-build.txt",
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated),
+    )
+    .unwrap();
+    zip.write_all(&b"kept as it is ".repeat(500)).unwrap();
+    zip.finish().unwrap();
+    let files = embedded(baez);
+    assert_eq!(files.len(), 3, "{:?}", files.keys());
+    files
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".tmp-"))
+        .collect()
+}
+
+#[test]
+fn saving_a_package_keeps_its_embedded_files_byte_for_byte() {
+    let reg = CommandRegistry::with_builtins();
+    let tmp = tempfile::tempdir().unwrap();
+    let baez = tmp.path().join("Handoff.baez");
+    let files = package_with_files(&reg, tmp.path(), &baez);
+
+    let mut project = Project::open(&baez).unwrap();
+    run(
+        &reg,
+        &mut project.stage,
+        "attr.set",
+        json!({"path": "/comps/main", "attr": "width", "value": {"type": "int", "value": 1920}}),
+    );
+    project.save().unwrap();
+    // Same bytes, same compression (stored media is not compressed again).
+    assert_eq!(embedded(&baez), files);
+    assert!(leftovers(tmp.path()).is_empty());
+
+    // Again, after dropping a sublayer: its snapshot goes, the files stay.
+    let mut project = Project::open(&baez).unwrap();
+    assert_eq!(
+        project
+            .stage
+            .prim(&p("/comps/main"))
+            .unwrap()
+            .value("width"),
+        Some(&Value::Int(1920))
+    );
+    project
+        .stage
+        .remove_sublayer(&SublayerId::new("anim/shot010").unwrap())
+        .unwrap();
+    project.save().unwrap();
+    assert_eq!(embedded(&baez), files);
+    assert!(
+        !entry_names(&baez)
+            .iter()
+            .any(|n| n == "sublayers/anim/shot010.loro")
+    );
+    let again = Project::open(&baez).unwrap();
+    assert_eq!(again.stage.layer_stack(), &[SublayerId::root()]);
+    assert_eq!(
+        again.stage.prim(&p("/comps/main")).unwrap().value("width"),
+        Some(&Value::Int(1920))
+    );
+}
+
+#[test]
+fn save_as_takes_embedded_files_to_another_package_or_a_folder() {
+    let reg = CommandRegistry::with_builtins();
+    let tmp = tempfile::tempdir().unwrap();
+    let baez = tmp.path().join("Handoff.baez");
+    let files = package_with_files(&reg, tmp.path(), &baez);
+
+    let mut project = Project::open(&baez).unwrap();
+    run(
+        &reg,
+        &mut project.stage,
+        "attr.set",
+        json!({"path": "/comps/main", "attr": "width", "value": {"type": "int", "value": 1280}}),
+    );
+    let copy = tmp.path().join("Copy.baez");
+    project.save_as(&copy).unwrap();
+    assert_eq!(project.location(), Some(copy.as_path()));
+    assert_eq!(embedded(&copy), files);
+    // The package it came from is left as it was.
+    assert_eq!(embedded(&baez), files);
+    let reopened = Project::open(&copy).unwrap();
+    assert_eq!(
+        reopened
+            .stage
+            .prim(&p("/comps/main"))
+            .unwrap()
+            .value("width"),
+        Some(&Value::Int(1280))
+    );
+
+    // As a folder: the files are extracted where their relative paths point.
+    let folder = tmp.path().join("Work.bae");
+    project.save_as(&folder).unwrap();
+    for (name, (_, bytes)) in &files {
+        let file = name.split('/').fold(folder.clone(), |p, s| p.join(s));
+        assert_eq!(&fs::read(&file).unwrap(), bytes, "{name}");
+    }
+    let opened = Project::open(&folder).unwrap();
+    assert_eq!(
+        opened.stage.prim(&p("/comps/main")).unwrap().value("width"),
+        Some(&Value::Int(1280))
+    );
+    assert!(leftovers(tmp.path()).is_empty());
+    assert!(leftovers(&folder.join("assets").join("footage")).is_empty());
+}
+
+#[test]
+fn a_package_that_cannot_be_read_any_more_is_not_replaced() {
+    let reg = CommandRegistry::with_builtins();
+    let tmp = tempfile::tempdir().unwrap();
+    let baez = tmp.path().join("Handoff.baez");
+    package_with_files(&reg, tmp.path(), &baez);
+    let mut project = Project::open(&baez).unwrap();
+
+    // Damaged since it was opened: saving would lose its files, so it fails.
+    fs::write(&baez, b"not a zip any more").unwrap();
+    assert!(matches!(project.save(), Err(ProjectError::Zip(_))));
+    assert_eq!(fs::read(&baez).unwrap(), b"not a zip any more");
+    assert!(leftovers(tmp.path()).is_empty());
+
+    // Gone: nothing is left to keep, the project data is written.
+    fs::remove_file(&baez).unwrap();
+    project.save().unwrap();
+    assert!(embedded(&baez).is_empty());
+    assert_eq!(
+        flat(&Project::open(&baez).unwrap().stage),
+        flat(&project.stage)
+    );
+}
+
+#[test]
+fn a_listed_sublayer_without_its_file_fails_the_open() {
+    let reg = CommandRegistry::with_builtins();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("Film.bae");
+    Project::from_stage(sample(&reg)).save_as(&dir).unwrap();
+    fs::remove_file(dir.join("sublayers/anim/shot010.loro")).unwrap();
+    assert!(matches!(
+        Project::open(&dir),
+        Err(ProjectError::MissingSublayer(id)) if id.as_str() == "anim/shot010"
+    ));
 }
