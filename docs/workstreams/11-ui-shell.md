@@ -41,6 +41,8 @@
 
 ## 进度
 
+- 2026-12-19：窗口之间的拖动停靠（`bae_ui::dock` 的 `native_drag`）：拖动时外壳每帧给出系统的鼠标位置和左键状态，鼠标下的窗口（按上一帧各窗口的位置和前后次序）在自己那一帧里画 AE 的停靠区域，松手就停在那里；拖出所有窗口就在那里开新的浮动窗口；拖浮动窗口里唯一的面板或抓手时，整个系统窗口跟着鼠标走，macOS 上半透明（Windows 上分层窗口和 GPU 交换链不兼容，先不透明）；按住 Command / Ctrl 拖动立刻拉成跟着鼠标的新窗口。macOS 上浮动面板默认就是系统窗口（`BAE_NATIVE_FLOATING=0` 回到画在主窗口里），Windows 上在 Windows 实机看过之前仍要 `BAE_NATIVE_FLOATING=1` 打开。截图见 `docs/workstreams/11-ui-shell/native-drag-*.png`。
+
 - 2026-12-19：浮动面板可以是真正的系统窗口（`BAE_NATIVE_FLOATING=1` 打开，默认先关，等窗口之间的拖动停靠合入后再开）。`apps/bae/src/shell/floating.rs` 按 egui 的即时视口接口补上多窗口：每个浮动面板组一个系统窗口，有自己的 surface 和输入，和主窗口共用 GPU 设备与界面渲染器（查看器的画面就注册在那里）；窗口按布局里的屏幕位置打开，屏幕不在了就挪到主窗口上，移动和缩放写回布局；关窗口就关掉里面的面板；macOS 上应用在前台时浮在主窗口之上（和 AE 一样），Windows 上由主窗口拥有；浮动窗口里的按键也交给应用的快捷键（文本框在输入时除外），菜单的编辑命令和 CEP 网页跟着有键盘的窗口走，CEP 面板的网页挪进它所在的窗口。截图见 `docs/workstreams/11-ui-shell/native-floating-windows.png`。
 - [x] 原生多窗口（浮动面板成为系统窗口，开关后面；窗口之间的拖动停靠是下一步）
 

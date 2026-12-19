@@ -21,11 +21,15 @@ use egui::{ViewportBuilder, ViewportId, ViewportInfo};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-/// Floating panels are OS windows (`BAE_NATIVE_FLOATING=1`); otherwise the
-/// dock draws them inside the main window. Off by default until dragging
-/// panels between windows is done.
+/// Floating panels are OS windows, as in AE; `BAE_NATIVE_FLOATING=0` draws
+/// them inside the main window instead (`=1` turns them on where they are
+/// not yet the default). On by default on macOS, where they were checked;
+/// Windows follows once they are checked there.
 pub(super) fn enabled() -> bool {
-    std::env::var_os("BAE_NATIVE_FLOATING").is_some_and(|v| v != "0")
+    match std::env::var_os("BAE_NATIVE_FLOATING") {
+        Some(v) => v != "0",
+        None => cfg!(target_os = "macos"),
+    }
 }
 
 pub(super) type Shared = Rc<RefCell<Floats>>;
