@@ -39,6 +39,10 @@ struct Pass {
     map: vec4<f32>,
     // The target region's origin in its page (x, y).
     origin: vec4<f32>,
+    // First texel of the target's window (x, y) and of the source's (z, w):
+    // regions hold windows of whole rasters, and texels are computed in the
+    // whole raster's coordinates (the same as for a layer shown whole).
+    window: vec4<f32>,
     // Blur direction (x, y), sigma (source texels), radius (taps each side).
     blur: vec4<f32>,
     // Layer frame in source texels (x0, y0, x1, y1).
@@ -145,12 +149,13 @@ fn clip_cov(c: vec4<f32>, cell: vec2<f32>) -> f32 {
     return x * y;
 }
 
-// Coverage of texel `cell` of the source region (0 outside it).
+// Coverage of texel `cell` of the whole source raster (0 outside its window).
 fn load_cov(pd: Pass, cell: vec2<i32>) -> f32 {
-    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(pd.src_rect.zw)) {
+    let local = cell - vec2<i32>(pd.window.zw);
+    if any(local < vec2<i32>(0)) || any(local >= vec2<i32>(pd.src_rect.zw)) {
         return 0.0;
     }
-    let t = textureLoad(t_in, cell + vec2<i32>(pd.src_rect.xy), 0);
+    let t = textureLoad(t_in, local + vec2<i32>(pd.src_rect.xy), 0);
     if pd.mode.x != 0u {
         return t.x;
     }
@@ -177,11 +182,13 @@ fn load_region(pd: Pass, cell: vec2<i32>) -> f32 {
 @fragment
 fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
     let pd = passes[in.pass_index];
-    let s = (in.pos.xy - pd.origin.xy) * pd.map.xy + pd.map.zw;
+    // Target and source texels in their whole rasters' coordinates.
+    let t = (in.pos.xy - pd.origin.xy) + pd.window.xy;
+    let s = t * pd.map.xy + pd.map.zw;
     var c: f32;
     if pd.mode.x == 2u {
         // Bilinear, half a texel into the region's zero gutter, no further.
-        let p = clamp(s, vec2<f32>(-0.5), pd.src_rect.zw + 0.5) - 0.5;
+        let p = clamp(s - pd.window.zw, vec2<f32>(-0.5), pd.src_rect.zw + 0.5) - 0.5;
         let i = floor(p);
         let f = p - i;
         let a = vec2<i32>(i);

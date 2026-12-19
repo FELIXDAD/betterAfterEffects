@@ -1021,3 +1021,123 @@ fn exported_frames_with_kept_masks_match_fresh_renders() {
     }
     r.set_continuous(false);
 }
+
+/// A layer moving across the view's edge, one pixel a frame: its mask is
+/// drawn only where it shows, in a window snapped to 128 texels of the whole
+/// raster, so it is drawn again only in the frame the window crosses a grid
+/// line. Every frame matches a fresh render.
+#[test]
+fn a_layer_crossing_the_view_edge_redraws_its_mask_only_at_grid_lines() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let comp_at = |x: f64| {
+        let mut comp = RenderComp::new(p("/comps/main"), 200, 100);
+        let mut l = solid("l", [400, 80], [x, 10.0]);
+        let mut m = mask(MaskMode::Add, ellipse_path(0.0, 0.0, 400.0, 80.0));
+        m.feather = [12.0, 12.0];
+        l.masks.push(m);
+        comp.layers.push(l);
+        comp
+    };
+    let mut drawn = Vec::new();
+    // The view cuts the layer at layer x 130 to 161 (and 330 to 361).
+    for i in 0..32 {
+        let x = -130.0 - f64::from(i);
+        let comp = comp_at(x);
+        let (frame, stats) = texels(&mut r, &comp);
+        drawn.push(stats.masks_drawn);
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(frame == scratch, "x = {x}: differs from a fresh render");
+    }
+    assert_eq!(drawn[0], 1);
+    assert_eq!(drawn.iter().sum::<usize>(), 2, "{drawn:?}");
+}
+
+/// A white 300 × 200 solid with an ellipse mask (`feather`), placed by
+/// `transform` (layer pixels → comp pixels), in a `w` × `h` comp.
+fn masked_solid(w: u32, h: u32, transform: DAffine2, feather: f32) -> RenderComp {
+    let mut comp = RenderComp::new(p("/comps/main"), w, h);
+    let mut l = RenderLayer::new(
+        p("/comps/main/layers/l"),
+        LayerContent::Solid {
+            color: [1.0, 1.0, 1.0, 1.0],
+            width: 300,
+            height: 200,
+        },
+    );
+    l.transform = transform;
+    let mut m = mask(MaskMode::Add, ellipse_path(10.0, 10.0, 290.0, 190.0));
+    m.feather = [feather; 2];
+    l.masks.push(m);
+    comp.layers.push(l);
+    comp
+}
+
+/// Pixels of `a` (`aw` wide) at `x, y` that differ from those of `b` (`bw`
+/// wide) at `x + dx, y + dy`, over `w` × `h`.
+#[allow(clippy::too_many_arguments)]
+fn differing(
+    a: &[[u32; 4]],
+    aw: u32,
+    b: &[[u32; 4]],
+    bw: u32,
+    [dx, dy]: [u32; 2],
+    w: u32,
+    h: u32,
+) -> usize {
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| a[(y * aw + x) as usize] != b[((y + dy) * bw + x + dx) as usize])
+        .count()
+}
+
+/// A layer the view cuts off shows exactly the mask texels it shows whole:
+/// what shows of it is the same bit for bit as in a view that shows all of
+/// it. Cut by the comp's right and bottom edges (the whole view is a larger
+/// comp): hard and feathered masks at 100 %, scaled down (two layer pixels
+/// per mask texel), scaled up and turned. Cut by the left and top edges
+/// (the layer moved by whole pixels into a larger comp; at 100 % and 50 %
+/// with offsets exact in binary, so the layer's own texel coordinates are the
+/// same in both): hard and feathered.
+#[test]
+fn a_layer_cut_off_by_the_view_shows_the_mask_it_shows_whole() {
+    let Some(gpu) = gpu() else { return };
+    let render = |comp: &RenderComp| texels(&mut uncached(&gpu), comp).0;
+    let cases: [(&str, f64, f64); 4] = [
+        ("100 %", 1.0, 0.0),
+        ("37 %", 0.37, 0.0),
+        ("160 %", 1.6, 0.0),
+        ("80 %, turned 17°", 0.8, 17.0),
+    ];
+    for feather in [0.0f32, 12.0] {
+        for (what, scale, degrees) in cases {
+            // Centred near (240, 160): a 240 × 160 comp shows its top left.
+            let t = DAffine2::from_translation(DVec2::new(240.3, 160.6))
+                * DAffine2::from_angle(degrees.to_radians())
+                * DAffine2::from_scale(DVec2::splat(scale))
+                * DAffine2::from_translation(DVec2::new(-150.0, -100.0));
+            let whole = render(&masked_solid(480, 320, t, feather));
+            let cut = render(&masked_solid(240, 160, t, feather));
+            assert_eq!(
+                differing(&cut, 240, &whole, 480, [0, 0], 240, 160),
+                0,
+                "{what}, feather {feather}"
+            );
+        }
+        // Cut on the left and top in a 240 × 160 comp; whole 128 and 64
+        // pixels further in a 480 × 320 one.
+        for (scale, x, y) in [(1.0, -100.25, -60.75), (0.5, -50.25, -30.75)] {
+            let at = |x: f64, y: f64| {
+                DAffine2::from_translation(DVec2::new(x, y))
+                    * DAffine2::from_scale(DVec2::splat(scale))
+            };
+            let cut = render(&masked_solid(240, 160, at(x, y), feather));
+            let whole = render(&masked_solid(480, 320, at(x + 128.0, y + 64.0), feather));
+            assert_eq!(
+                differing(&cut, 240, &whole, 480, [128, 64], 240, 160),
+                0,
+                "cut on the left and top at {scale}, feather {feather}"
+            );
+        }
+    }
+}

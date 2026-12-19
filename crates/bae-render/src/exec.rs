@@ -1980,12 +1980,14 @@ fn plan_op(
         let mut region = [0.0f32; 4];
         for i in 0..2 {
             uv[i] = (in_scale / mask.scale[i]) as f32;
+            // Texels of the whole mask (the same as for the layer shown whole).
             uv[i + 2] = ((in_origin[i] - mask.px_origin[i]) / mask.scale[i]) as f32;
             region[i] = mask.origin[i] as f32;
             region[i + 2] = mask.texels[i] as f32;
         }
         data.mask_uv = uv;
         data.mask_clip = region;
+        data.mask_window = [mask.window[0] as f32, mask.window[1] as f32, 0.0, 0.0];
         data.mask_val = [m.value[0], m.value[1], 0.0, 0.0];
         data.mode[1] |= flags::MASK;
     }

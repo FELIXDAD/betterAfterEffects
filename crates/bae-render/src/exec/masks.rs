@@ -35,10 +35,13 @@ pub(super) struct MaskOut {
     pub origin: [f64; 2],
     /// Region size in texels.
     pub texels: [f64; 2],
-    /// Layer pixel at the region's texel (0, 0) corner.
+    /// Layer pixel at the corner of the mask's texel (0, 0) (of the whole
+    /// raster or accumulator; the region holds its window).
     pub px_origin: [f64; 2],
     /// Layer pixels per texel along x and y.
     pub scale: [f64; 2],
+    /// The window's first texel (the region's texel (0, 0)).
+    pub window: [f64; 2],
 }
 
 /// A region of an atlas page.
@@ -254,15 +257,17 @@ pub(super) fn encode(
     {
         let accum = accum[place.page].as_ref().expect("a dirty page");
         let [ox, oy] = place.origin.map(|v| v as f32);
+        let lo = [r.window[0] as f32, r.window[1] as f32];
         let size = {
             let [w, h] = accum.texture_size();
             [w as f32, h as f32]
         };
         let first = edges.len() as u32;
+        // Edges stay in the whole raster's texels; the page holds the window.
         edges.extend(r.edges.iter().map(|e| EdgeData {
             p0: e.p0,
             p1: e.p1,
-            origin: [ox, oy],
+            origin: [ox - lo[0], oy - lo[1]],
             size,
             xmax: r.xmax,
             chan: u32::from(e.stroke),
@@ -286,6 +291,7 @@ pub(super) fn encode(
         };
         let map = [1.0, 1.0, 0.0, 0.0];
         let origin = [ox, oy, 0.0, 0.0];
+        let window = [lo[0], lo[1], lo[0], lo[1]];
         h_draws[place.page].push(Draw {
             scissor: *place,
             first: records.len() as u32,
@@ -296,6 +302,7 @@ pub(super) fn encode(
         records.push(MaskPassData {
             map,
             origin,
+            window,
             blur: [1.0, 0.0, sx, kernel_radius(sx) as f32],
             clip: r.clip.unwrap_or_default(),
             value: [0.0, 1.0, kernel_norm(sx), 0.0],
@@ -312,6 +319,7 @@ pub(super) fn encode(
         records.push(MaskPassData {
             map,
             origin,
+            window,
             blur: [0.0, 1.0, sy, kernel_radius(sy) as f32],
             value: [0.0, 1.0, kernel_norm(sy), 0.0],
             mode: [1, 0, 0, 0],
@@ -329,7 +337,8 @@ pub(super) fn encode(
     let acc_sizes: Vec<[u32; 2]> = multi
         .iter()
         .map(|(_, m)| {
-            crate::source::texels_for(m.rect, m.pixel_scale).map(|v| v.clamp(1, limit - 2))
+            let [x0, y0, x1, y1] = m.window;
+            [x1 - x0, y1 - y0].map(|v| v.clamp(1, limit - 2))
         })
         .collect();
     let (acc_places, acc_pages) = pack(&acc_sizes, limit);
@@ -362,6 +371,7 @@ pub(super) fn encode(
             records.push(MaskPassData {
                 map: [1.0, 1.0, 0.0, 0.0],
                 origin: [ax as f32, ay as f32, 0.0, 0.0],
+                window: [m.window[0] as f32, m.window[1] as f32, 0.0, 0.0],
                 value: [1.0, 0.0, 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(&places[first_raster]),
@@ -392,6 +402,12 @@ pub(super) fn encode(
                     (f64::from(m.rect.y0 - r.rect.y0) / sy) as f32,
                 ],
                 origin: [ax as f32, ay as f32, 0.0, 0.0],
+                window: [
+                    m.window[0] as f32,
+                    m.window[1] as f32,
+                    r.window[0] as f32,
+                    r.window[1] as f32,
+                ],
                 value: [r.value[0], r.value[1], 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(rp),
@@ -404,6 +420,7 @@ pub(super) fn encode(
             texels: place.size.map(f64::from),
             px_origin: [f64::from(m.rect.x0), f64::from(m.rect.y0)],
             scale: [ps, ps],
+            window: [f64::from(m.window[0]), f64::from(m.window[1])],
         });
     }
     for ((n, r), place) in rasters.iter().zip(&places) {
@@ -414,6 +431,7 @@ pub(super) fn encode(
                 texels: place.size.map(f64::from),
                 px_origin: [f64::from(r.rect.x0), f64::from(r.rect.y0)],
                 scale: r.pixel_scale,
+                window: [f64::from(r.window[0]), f64::from(r.window[1])],
             });
         }
     }
@@ -739,6 +757,8 @@ struct RasterInputs {
     edges: Vec<([u32; 5], bool)>,
     xmax: u32,
     texels: [u32; 2],
+    /// The window's first texel (the texels are the whole raster's there).
+    window: [u32; 2],
     sigma: [u32; 2],
     clip: Option<[u32; 4]>,
     expansion: Expansion,
@@ -760,12 +780,14 @@ impl RasterInputs {
         let xmax = r.xmax.to_bits();
         let sigma = r.sigma.map(f32::to_bits);
         let clip = r.clip.map(|c| c.map(f32::to_bits));
+        let window = [r.window[0], r.window[1]];
         let mut h = rustc_hash::FxHasher::default();
-        (&edges, xmax, texels, sigma, clip, r.expansion).hash(&mut h);
+        (&edges, xmax, texels, window, sigma, clip, r.expansion).hash(&mut h);
         Self {
             edges,
             xmax,
             texels,
+            window,
             sigma,
             clip,
             expansion: r.expansion,
@@ -778,6 +800,7 @@ impl PartialEq for RasterInputs {
     fn eq(&self, other: &Self) -> bool {
         self.hash == other.hash
             && self.texels == other.texels
+            && self.window == other.window
             && self.expansion == other.expansion
             && self.xmax == other.xmax
             && self.sigma == other.sigma

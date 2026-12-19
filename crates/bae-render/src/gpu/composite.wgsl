@@ -59,6 +59,9 @@ struct Draw {
     // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
     // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
     occl: vec4<f32>,
+    // First texel of the mask's window (x, y): mask_uv gives texels of the
+    // whole mask, its region holds the window.
+    mask_win: vec4<f32>,
 }
 
 // One motion-blur placement: target texel -> input texel (rows of the inverse
@@ -584,7 +587,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     // Layer masks (AE-CMP-038): the combined mask, or one mask's coverage with
     // its value transform, in layer space.
     if (flags & FLAG_MASK) != 0u {
-        let mv = mask_sample(u * d.mask_uv.xy + d.mask_uv.zw, d.mask_clip);
+        let m = u * d.mask_uv.xy + d.mask_uv.zw;
+        let mv = mask_sample(m - d.mask_win.xy, d.mask_clip);
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn
