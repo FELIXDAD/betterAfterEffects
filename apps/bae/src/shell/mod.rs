@@ -1046,6 +1046,9 @@ impl Shell {
                     tr("This version is read-only. Return to the current version to edit.")
                         .to_owned(),
                 ),
+                Outcome::SharedReadOnly => {
+                    self.set_notice(tr(crate::collab::READ_ONLY_SHARE).to_owned())
+                }
                 Outcome::Failed(error) => {
                     tracing::warn!("command `{}` failed: {error}", inv.id);
                     self.set_notice(ui::failure_notice(&error));
@@ -1295,9 +1298,26 @@ impl Shell {
         self.preview_merge();
         self.publish_presence();
         self.show_merge();
+        let read_only = self.document.shared_read_only();
         let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        // The link said it is read-only (spec 7.5), or writable again: Edit
+        // ▸ Undo and Redo follow, and the user is told once.
+        if self.document.shared_read_only() != read_only {
+            self.set_notice(
+                tr(if read_only {
+                    crate::collab::WRITABLE_SHARE
+                } else {
+                    crate::collab::READ_ONLY_SHARE
+                })
+                .to_owned(),
+            );
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
         if pumped.branch_gone {
             self.note_line();
             self.set_notice(

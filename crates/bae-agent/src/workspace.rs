@@ -91,6 +91,10 @@ pub struct UserSide<'a> {
     /// Queues branch work (`branch.*`): the app runs it once the call's
     /// workspace is released, since a switch replaces the stage being edited.
     pub branches: Option<&'a dyn Fn(BranchJob)>,
+    /// The project is shared read-only with them (bae-sync `Access::Read`):
+    /// nothing they write would reach the others, so agents may query and
+    /// render it but not change it or its versions.
+    pub read_only: bool,
 }
 
 /// The project's branches as the desktop app keeps them, for agents
@@ -149,6 +153,21 @@ impl WorkspaceMut<'_> {
     /// [`Workspace::save_history`] for the borrowed parts.
     pub fn save_history(&self) -> Result<bool, SyncError> {
         save_history(self.project, self.history)
+    }
+
+    /// The user's project is shared read-only with them ([`UserSide::read_only`]).
+    pub fn read_only(&self) -> bool {
+        self.user.as_ref().is_some_and(|u| u.read_only)
+    }
+
+    /// An error when [`Self::read_only`]: no edit, undo or version is written.
+    pub fn require_writable(&self) -> Result<(), crate::AgentError> {
+        if self.read_only() {
+            return Err(crate::AgentError::Denied(
+                "the project is shared read-only with this user; it can be queried and rendered but not changed".into(),
+            ));
+        }
+        Ok(())
     }
 }
 

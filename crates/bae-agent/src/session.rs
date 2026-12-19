@@ -189,6 +189,7 @@ impl AgentSession {
         steps: &[Step],
     ) -> Result<ExecOutcome, AgentError> {
         self.require_write()?;
+        ws.require_writable()?;
         if steps.is_empty() {
             return Err(AgentError::Invalid("no commands to run".into()));
         }
@@ -341,12 +342,14 @@ impl AgentSession {
     /// As the user, only when the user's last step is this agent's.
     pub fn undo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.require_writable()?;
         self.step(ws, true)
     }
 
     /// Redo this agent's most recently undone step.
     pub fn redo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.require_writable()?;
         self.step(ws, false)
     }
 
@@ -434,6 +437,43 @@ mod tests {
 
     fn session(p: Permission) -> AgentSession {
         AgentSession::new(AgentIdentity::new("claude").unwrap(), p)
+    }
+
+    /// A project shared read-only with the user (`UserSide::read_only`):
+    /// an agent with write permission changes nothing, undo and redo
+    /// included; nothing is written to any sublayer.
+    #[test]
+    fn a_read_only_share_refuses_agent_edits() {
+        let mut ws = workspace();
+        let before = snapshot(&ws);
+        let user = bae_model::AuthorId::new("user:felix").unwrap();
+        let label_next = |_: &str| {};
+        let selection = crate::Selection::default;
+        let mut view = ws.view();
+        view.user = Some(crate::UserSide {
+            author: &user,
+            label_next: &label_next,
+            selection: &selection,
+            line: bae_sync::Line::Main,
+            branches: None,
+            read_only: true,
+        });
+        let mut s = session(Permission::AnyLayer);
+        assert!(matches!(
+            s.execute(
+            &mut view,
+            None,
+            &[step(
+                "attr.set",
+                json!({ "path": "/comp/title", "attr": "transform:opacity", "value": {"type": "float", "value": 50.0} }),
+            )],
+        ),
+            Err(AgentError::Denied(_))
+        ));
+        assert!(matches!(s.undo(&mut view), Err(AgentError::Denied(_))));
+        assert!(matches!(s.redo(&mut view), Err(AgentError::Denied(_))));
+        drop(view);
+        assert_eq!(snapshot(&ws), before);
     }
 
     #[test]

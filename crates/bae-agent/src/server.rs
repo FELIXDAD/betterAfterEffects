@@ -610,6 +610,7 @@ impl BaeMcpServer {
                         session.identity().name()
                     )));
                 }
+                ws.require_writable()?;
                 let cp = ws.history.create_checkpoint(
                     &ws.line(),
                     &ws.project.stage,

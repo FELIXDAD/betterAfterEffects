@@ -274,8 +274,33 @@ impl MergeJob {
 
 /// A failed version change, for the notice.
 pub fn version_error(error: &anyhow::Error) -> String {
+    if error.is::<ReadOnlyShare>() {
+        return tr(READ_ONLY_SHARE).to_owned();
+    }
     tr("The version could not be changed: {reason}").replace("{reason}", &format!("{error:#}"))
 }
+
+/// Why an edit, version or branch change was refused: the project is shared
+/// read-only with this user (spec 7.5). Shown in English to agents.
+#[derive(Debug)]
+pub struct ReadOnlyShare;
+
+impl std::fmt::Display for ReadOnlyShare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(READ_ONLY_SHARE)
+    }
+}
+
+impl std::error::Error for ReadOnlyShare {}
+
+/// The notice when something would change a project shared read-only with
+/// this user.
+pub const READ_ONLY_SHARE: &str =
+    "This shared project is read-only for you. Ask for write access to edit it.";
+
+/// The notice when a read-only shared project became editable (the folder
+/// can be written now).
+pub const WRITABLE_SHARE: &str = "You can edit this shared project now.";
 
 /// This installation's color for the others: one of the label colors,
 /// picked by its client ID, so it stays the same.
@@ -848,6 +873,11 @@ pub const ZH: &[(&str, &str)] = &[
         LEFT_FOLDER_UNSENT,
         "“{file}”未共享。你的部分修改可能没有写入“{folder}”，它们已保存在“{file}”中。",
     ),
+    (
+        READ_ONLY_SHARE,
+        "此共享项目对你是只读的。需要获得写入权限才能编辑。",
+    ),
+    (WRITABLE_SHARE, "现在可以编辑此共享项目了。"),
     (
         LEFT_FOLDER_VERSIONS,
         "没有写入“{folder}”的版本不会保留：只有项目文件夹 (.bae) 会保留版本。",

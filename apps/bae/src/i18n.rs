@@ -402,6 +402,8 @@ mod tests {
                 crate::collab::LEFT_FOLDER,
                 crate::collab::LEFT_FOLDER_UNSENT,
                 crate::collab::LEFT_FOLDER_VERSIONS,
+                crate::collab::READ_ONLY_SHARE,
+                crate::collab::WRITABLE_SHARE,
             ]
             .map(String::from),
         );

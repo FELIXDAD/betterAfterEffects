@@ -461,6 +461,11 @@ impl Gui {
                     Outcome::Unchanged => "unchanged".to_owned(),
                     Outcome::Unknown => "unknown".to_owned(),
                     Outcome::ReadOnly => "read-only".to_owned(),
+                    Outcome::SharedReadOnly => {
+                        self.status.notice =
+                            crate::i18n::tr(crate::collab::READ_ONLY_SHARE).to_owned();
+                        "shared-read-only".to_owned()
+                    }
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
                         format!("failed: {error}")

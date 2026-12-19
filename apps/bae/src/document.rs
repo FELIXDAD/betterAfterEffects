@@ -33,11 +33,11 @@ use anyhow::Context as _;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, BaezAsset, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
-use bae_sync::{BranchId, CheckpointId, Line, Lines, ProjectDocs, RevertScope, VersionView};
 use bae_sync::{
-    ClientId, Closing, ConcurrentEdit, ConflictConfig, ConflictTracker, Connection,
+    Access, ClientId, Closing, ConcurrentEdit, ConflictConfig, ConflictTracker, Connection,
     ConnectionConfig, ConnectionOutcome, DetachedMerge, DocKey, Target,
 };
+use bae_sync::{BranchId, CheckpointId, Line, Lines, ProjectDocs, RevertScope, VersionView};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use bae_ui::history::HistoryLog;
@@ -168,9 +168,21 @@ pub struct Sharing {
     pub upload_too_large: bool,
     /// The link was online at the last pump.
     online: bool,
+    /// What a link of this share last granted (not [`Access::Unknown`]):
+    /// kept while working offline and while a new link connects (spec 7.3).
+    last_access: Access,
 }
 
 impl Sharing {
+    /// What the link grants; while it does not know yet (connecting, Work
+    /// Online) or working offline, what a link of this share last granted.
+    pub fn access(&self) -> Access {
+        match self.connection.as_ref().map(Connection::access) {
+            Some(access) if access != Access::Unknown => access,
+            _ => self.last_access,
+        }
+    }
+
     /// The link to the folder, unless working offline.
     pub fn connection(&self) -> Option<&Connection> {
         self.connection.as_ref()
@@ -233,6 +245,9 @@ pub enum Outcome {
     Failed(CommandError),
     /// A version is shown read-only: nothing changes it.
     ReadOnly,
+    /// The project is shared read-only with this user (spec 7.5): nothing
+    /// changes it here, since the others would never get it.
+    SharedReadOnly,
 }
 
 /// The layer stack with every sublayer's version vector, strongest first.
@@ -489,6 +504,9 @@ impl Document {
 
     /// Labels for the Edit menu: `(can_undo, undo label, can_redo, redo label)`.
     pub fn undo_state(&self) -> (Option<String>, Option<String>) {
+        if self.shared_read_only() {
+            return (None, None);
+        }
         let stage = &self.project.stage;
         let undo = stage
             .can_undo(&self.author)
@@ -507,10 +525,22 @@ impl Document {
     /// [`Self::run`], with what the command returned (`null` for undo and
     /// redo, and when it did not run).
     pub fn run_with_output(&mut self, inv: &Invocation) -> (Outcome, serde_json::Value) {
-        if self.viewing.is_some() && (self.command(&inv.id).is_some() || is_undo(&inv.id)) {
+        let command = self.command(&inv.id);
+        let edits = command.is_some() || is_undo(&inv.id);
+        // Shared read-only (spec 7.5): scripts still run but write nothing, so
+        // their windows, panels and requests keep answering. A dialog's live
+        // preview can still be taken back (Cancel): its steps were made while
+        // the access was not known yet, or already reached the others.
+        let read_only = self.shared_read_only();
+        let guarded = read_only && inv.id == bae_script::RUN_SCRIPT;
+        // Before anything is labelled for History. Read-only first: going
+        // back to the current version would not make it editable.
+        if edits && read_only && !guarded {
+            return (Outcome::SharedReadOnly, serde_json::Value::Null);
+        }
+        if self.viewing.is_some() && edits {
             return (Outcome::ReadOnly, serde_json::Value::Null);
         }
-        let command = self.command(&inv.id);
         let stage = &mut self.project.stage;
         let label = |text: Option<&str>| {
             if let (Some(log), Some(text)) = (&self.history, text) {
@@ -559,21 +589,33 @@ impl Document {
                     })
                     .unwrap_or(&cmd.info().title)
                     .to_owned();
-                label(Some(&text));
-                if let (Some(log), Some(id), Some(_)) = (&self.history, group_id, group) {
-                    log.group_next(id);
+                if !guarded {
+                    label(Some(&text));
+                    if let (Some(log), Some(id), Some(_)) = (&self.history, group_id, group) {
+                        log.group_next(id);
+                    }
                 }
-                // `CommandRegistry::execute` with our label (same transaction, same
-                // lock and write checks inside `Stage::transact`).
-                match stage.transact(&self.author, &text, |tx| {
+                let run = |tx: &mut bae_model::Transaction<'_>| {
                     if let Some(group) = group {
                         tx.join_undo_group(group);
                     }
                     cmd.run_json(tx, params)
-                }) {
+                };
+                // `CommandRegistry::execute` with our label (same transaction, same
+                // lock and write checks inside `Stage::transact`); a script on a
+                // read-only share may write to no sublayer.
+                let ran = if guarded {
+                    stage.transact_guarded(&self.author, &text, &|_| false, run)
+                } else {
+                    stage.transact(&self.author, &text, run)
+                };
+                match ran {
                     Ok((value, event)) => {
                         output = value;
                         !event.is_empty()
+                    }
+                    Err(CommandError::Model(bae_model::ModelError::WriteDenied(_))) if guarded => {
+                        return (Outcome::SharedReadOnly, output);
                     }
                     Err(error) => return (Outcome::Failed(error), output),
                 }
@@ -598,6 +640,7 @@ impl Document {
 
     /// Name the project as it is now (File ▸ Save Version…).
     pub fn create_version(&self, name: &str, note: &str) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         let mut versions = self.versions.lock();
         let line = versions.line.clone();
         versions
@@ -614,6 +657,7 @@ impl Document {
         name: &str,
         note: &str,
     ) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         let mut versions = self.versions.lock();
         let renamed = versions
             .history
@@ -629,6 +673,7 @@ impl Document {
     }
 
     pub fn delete_version(&mut self, id: &CheckpointId) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         if self.versions.lock().viewing.as_ref() == Some(id) {
             self.return_to_current();
         }
@@ -660,6 +705,7 @@ impl Document {
     /// Put the project back to a version (`History::revert_to`): one
     /// undoable step.
     pub fn restore_version(&mut self, id: &CheckpointId) -> anyhow::Result<bool> {
+        self.ensure_writable()?;
         self.return_to_current();
         if let Some(log) = &self.history {
             log.label_next(tr("Restore Version"));
@@ -684,6 +730,7 @@ impl Document {
         note: &str,
         from: Option<&CheckpointId>,
     ) -> anyhow::Result<Line> {
+        self.ensure_writable()?;
         let mut versions = self.versions.lock();
         let (base, stack, source) = match from {
             Some(id) => {
@@ -762,6 +809,7 @@ impl Document {
     }
 
     pub fn rename_branch(&self, id: &BranchId, name: &str, note: &str) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         self.versions
             .lock()
             .history
@@ -772,6 +820,7 @@ impl Document {
     /// Delete a branch and its versions (the main line is edited if it was
     /// the one).
     pub fn delete_branch(&mut self, id: &BranchId) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         if self.line() == Line::Branch(id.clone()) {
             self.switch_line(&Line::Main)?;
         }
@@ -808,6 +857,7 @@ impl Document {
         target: &Line,
         source_name: &str,
     ) -> anyhow::Result<()> {
+        self.ensure_writable()?;
         self.switch_line(target)?;
         let mut guard = self.versions.lock();
         let versions = &mut *guard;
@@ -825,6 +875,12 @@ impl Document {
     /// Make an automatic snapshot when one is due (Preferences ▸ Project ▸
     /// Version History); returns when one may be due next.
     pub fn tick_versions(&self, now: Instant) -> Option<Instant> {
+        // Spec 7.5: a read-only member's snapshots would never reach the
+        // others and would leave the project unsaved for good. The whole
+        // tick waits (it also prunes the snapshots this client made).
+        if self.shared_read_only() {
+            return None;
+        }
         let made = {
             let mut guard = self.versions.lock();
             let v = &mut *guard;
@@ -883,6 +939,7 @@ impl Document {
         selection: &dyn Fn() -> bae_agent::Selection,
         f: impl FnOnce(&mut bae_agent::WorkspaceMut<'_>) -> R,
     ) -> (R, Vec<String>) {
+        let read_only = self.shared_read_only();
         let registry = self.agent_registry();
         let shared = self.versions.clone();
         let mut versions = shared.lock();
@@ -914,6 +971,7 @@ impl Document {
                 selection,
                 line,
                 branches: Some(&queue),
+                read_only,
             }),
         });
         let changed = versions.history.version() != before;
@@ -1413,6 +1471,7 @@ impl Document {
             online: false,
             pending_download: false,
             upload_too_large: false,
+            last_access: Access::Unknown,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
     }
@@ -1420,6 +1479,24 @@ impl Document {
     /// The shared folder's link, while the project is shared.
     pub fn sharing(&self) -> Option<&Sharing> {
         self.sharing.as_ref()
+    }
+
+    /// The project is shared read-only with this user ([`Sharing::access`]
+    /// is [`Access::Read`]; `Unknown` is not, spec 7.5): commands, undo,
+    /// redo, versions, branches and automatic snapshots are refused.
+    pub fn shared_read_only(&self) -> bool {
+        self.sharing
+            .as_ref()
+            .is_some_and(|s| s.access() == Access::Read)
+    }
+
+    /// An error ([`crate::collab::ReadOnlyShare`]) when
+    /// [`Document::shared_read_only`].
+    fn ensure_writable(&self) -> anyhow::Result<()> {
+        if self.shared_read_only() {
+            return Err(crate::collab::ReadOnlyShare.into());
+        }
+        Ok(())
     }
 
     pub fn sharing_mut(&mut self) -> Option<&mut Sharing> {
@@ -1432,6 +1509,8 @@ impl Document {
     /// merged meanwhile.
     pub fn work_offline(&mut self) -> Option<Closing> {
         let sharing = self.sharing.as_mut()?;
+        // Read-only stays read-only while offline (spec 7.3).
+        sharing.last_access = sharing.access();
         let connection = sharing.connection.take()?;
         let mut guard = self.versions.lock();
         let versions = &mut *guard;
@@ -1673,6 +1752,9 @@ impl Document {
             &mut self.lines,
         );
         let mut outcome = connection.pump(&mut docs);
+        if connection.access() != Access::Unknown {
+            sharing.last_access = connection.access();
+        }
         let online = connection.is_online();
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
         let pending = hub && !connection.behind(&docs).is_empty();
@@ -2528,6 +2610,247 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        for doc in [&mut alice, &mut bob] {
+            let mut closing = doc.stop_sharing().unwrap();
+            assert!(matches!(
+                closing.wait(std::time::Duration::from_secs(10)),
+                Some(Ok(()))
+            ));
+        }
+        hub.shutdown();
+    }
+
+    /// #737 E and item 4 (spec 7.5): a project shared read-only with this
+    /// user refuses commands, undo, redo, versions, branches, agents' edits
+    /// and automatic snapshots, also while working offline; viewing a version
+    /// and switching lines stay. `Unknown` is writable, and so is `Write`.
+    #[test]
+    fn a_read_only_share_refuses_edits_versions_and_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.create_version("v1", "").unwrap();
+        let Line::Branch(branch) = doc.create_branch("B", "", None).unwrap() else {
+            panic!("not a branch");
+        };
+        doc.switch_line(&Line::Main).unwrap();
+        doc.versions().lock().auto.interval = std::time::Duration::ZERO;
+        // What the snapshots cover so far; the change after it is due one.
+        doc.tick_versions(std::time::Instant::now());
+        create(&mut doc, "/Comp2");
+        let autos = |d: &Document| {
+            d.versions()
+                .lock()
+                .history
+                .auto_snapshots(&Line::Main)
+                .len()
+        };
+        let made = autos(&doc);
+        // A folder that is not there: the link never comes up.
+        let gone = dir.path().join("Gone.bae");
+        doc.start_sharing(
+            SharedPlace::Folder(gone.clone()),
+            Target::Folder(gone),
+            ClientId::new("bob").unwrap(),
+            Arc::new(|| {}),
+        );
+        assert!(!doc.shared_read_only(), "Unknown is writable");
+        doc.sharing.as_mut().unwrap().last_access = Access::Read;
+        assert!(doc.shared_read_only());
+
+        let history = |d: &Document| d.versions().lock().history.version();
+        let before = history(&doc);
+        let refused = |outcome: Outcome| matches!(outcome, Outcome::SharedReadOnly);
+        let edit = Invocation::with_params(
+            "prim.create",
+            serde_json::json!({ "path": "/Comp3", "prim_type": "Comp" }),
+        );
+        assert!(refused(doc.run(&edit)));
+        assert!(!has(&doc, "/Comp3"));
+        assert!(refused(doc.run(&Invocation::new(ids::UNDO))));
+        assert!(refused(doc.run(&Invocation::new(ids::REDO))));
+        assert!(has(&doc, "/Comp2"));
+        assert_eq!(doc.undo_state(), (None, None));
+
+        let is_refusal =
+            |r: anyhow::Result<()>| r.unwrap_err().is::<crate::collab::ReadOnlyShare>();
+        let v1 = doc.versions().lock().history.named_checkpoints(&Line::Main)[0]
+            .id
+            .clone();
+        assert!(is_refusal(doc.create_version("v2", "")));
+        assert!(is_refusal(doc.rename_version(&v1, "v1b", "")));
+        assert!(is_refusal(doc.delete_version(&v1)));
+        assert!(is_refusal(doc.restore_version(&v1).map(drop)));
+        assert!(is_refusal(doc.create_branch("C", "", None).map(drop)));
+        assert!(is_refusal(doc.rename_branch(&branch, "B2", "")));
+        assert!(is_refusal(doc.delete_branch(&branch)));
+        let error = doc.create_version("v2", "").unwrap_err();
+        assert_eq!(
+            crate::collab::version_error(&error),
+            tr(crate::collab::READ_ONLY_SHARE)
+        );
+        let agent_refused = doc
+            .with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                ws.require_writable().is_err()
+            })
+            .0;
+        assert!(agent_refused);
+        assert_eq!(doc.tick_versions(std::time::Instant::now()), None);
+        assert_eq!(autos(&doc), made);
+        assert_eq!(history(&doc), before);
+
+        // Looking around changes nothing synced.
+        doc.view_version(&v1, "v1").unwrap();
+        doc.return_to_current();
+        doc.switch_line(&Line::Branch(branch.clone())).unwrap();
+        doc.switch_line(&Line::Main).unwrap();
+
+        // Working offline keeps it read-only; Stop Sharing lifts it.
+        let closing = doc.work_offline();
+        doc.keep_closing(closing, true);
+        assert!(doc.shared_read_only() && refused(doc.run(&edit)));
+        doc.work_online();
+        assert!(doc.shared_read_only());
+        doc.sharing.as_mut().unwrap().last_access = Access::Write;
+        assert!(!doc.shared_read_only());
+        assert!(matches!(doc.run(&edit), Outcome::Changed));
+        doc.tick_versions(std::time::Instant::now());
+        assert!(autos(&doc) > made);
+        doc.sharing.as_mut().unwrap().last_access = Access::Read;
+        let closing = doc.stop_sharing();
+        doc.keep_closing(closing, true);
+        assert!(!doc.shared_read_only());
+        create(&mut doc, "/Comp4");
+    }
+
+    /// #737 E: on a read-only share scripts still run, so their windows,
+    /// panels and requests keep answering, but they change nothing.
+    #[test]
+    fn a_read_only_share_runs_scripts_that_change_nothing() {
+        let mut builder = bae_app::AppBuilder::new();
+        builder.add_module(bae_ui_motion::MotionUiModule);
+        let app = builder.build();
+        let mut doc = Document::new(None);
+        doc.add_module_commands(&app);
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("Gone.bae");
+        doc.start_sharing(
+            SharedPlace::Folder(gone.clone()),
+            Target::Folder(gone),
+            ClientId::new("bob").unwrap(),
+            Arc::new(|| {}),
+        );
+        doc.sharing.as_mut().unwrap().last_access = Access::Read;
+        let script = |source: &str| {
+            Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({ "source": source }),
+            )
+        };
+        let (outcome, output) = doc.run_with_output(&script(r#"$.writeln("read");"#));
+        assert!(matches!(outcome, Outcome::Unchanged), "{outcome:?}");
+        let report: bae_script::ScriptReport = serde_json::from_value(output).unwrap();
+        assert_eq!(report.log, ["read"]);
+        let before = doc.stage().revision();
+        let (outcome, _) = doc.run_with_output(&script(
+            r#"app.project.items.addComp("A", 64, 64, 1, 1, 24);"#,
+        ));
+        assert!(!matches!(outcome, Outcome::Changed), "{outcome:?}");
+        assert_eq!(doc.stage().revision(), before);
+        assert_eq!(doc.undo_state(), (None, None));
+    }
+
+    /// #737 E (spec 7.5): with a read-only hub token the project comes in
+    /// and the others' edits keep coming, but nothing changes it here.
+    #[test]
+    fn a_read_only_hub_token_reads_but_cannot_edit() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![
+            bae_hub::TokenConfig {
+                name: "team".into(),
+                token: "team-token-0123456789".into(),
+                access: bae_hub::Access::Write,
+                projects: None,
+            },
+            bae_hub::TokenConfig {
+                name: "viewers".into(),
+                token: "view-token-0123456789".into(),
+                access: bae_hub::Access::Read,
+                projects: None,
+            },
+        ];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.share_hub(
+            &address,
+            "film",
+            Some("team-token-0123456789".into()),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        let mut idle = Document::new(None);
+        sync_until(&mut alice, &mut idle, |a, _| {
+            a.sharing()
+                .and_then(Sharing::connection)
+                .is_some_and(|c| c.is_online() && !c.status().unsynced)
+        });
+        let mut bob = Document::new(None);
+        bob.share_hub(
+            &address,
+            "film",
+            Some("view-token-0123456789".into()),
+            ClientId::new("bob").unwrap(),
+            wake,
+        );
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/Comp1") && b.shared_read_only()
+        });
+        let edit = Invocation::with_params(
+            "prim.create",
+            serde_json::json!({ "path": "/FromBob", "prim_type": "Comp" }),
+        );
+        assert!(matches!(bob.run(&edit), Outcome::SharedReadOnly));
+        assert!(matches!(
+            bob.run(&Invocation::new(ids::UNDO)),
+            Outcome::SharedReadOnly
+        ));
+        assert!(
+            bob.create_version("v1", "")
+                .unwrap_err()
+                .is::<crate::collab::ReadOnlyShare>()
+        );
+        bob.versions().lock().auto.interval = std::time::Duration::ZERO;
+        bob.tick_versions(std::time::Instant::now());
+        create(&mut alice, "/Comp2");
+        sync_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+        assert_eq!(bob.tick_versions(std::time::Instant::now()), None);
+        assert!(
+            bob.versions()
+                .lock()
+                .history
+                .auto_snapshots(&Line::Main)
+                .is_empty()
+        );
+        assert!(!has(&bob, "/FromBob"));
+        // What the link said holds while working offline and while the next
+        // link connects.
+        let closing = bob.work_offline();
+        bob.keep_closing(closing, true);
+        assert!(bob.shared_read_only());
+        bob.work_online();
+        assert!(bob.shared_read_only());
+        assert!(matches!(bob.run(&edit), Outcome::SharedReadOnly));
+        sync_until(&mut alice, &mut bob, |_, b| {
+            b.sharing()
+                .and_then(Sharing::connection)
+                .is_some_and(Connection::is_online)
+        });
         for doc in [&mut alice, &mut bob] {
             let mut closing = doc.stop_sharing().unwrap();
             assert!(matches!(
