@@ -167,6 +167,7 @@ fn render_offscreen(
         ..StatusInfo::default()
     };
 
+    let pointer = std::env::var("BAE_SMOKE_POINTER").unwrap_or_default();
     let start = Instant::now();
     for frame in 0..frames {
         let frame_start = Instant::now();
@@ -177,6 +178,7 @@ fn render_offscreen(
             )),
             time: Some(start.elapsed().as_secs_f64()),
             max_texture_side: Some(gpu.limits().max_texture_dimension_2d as usize),
+            events: smoke_pointer(&pointer, frame),
             ..Default::default()
         };
         let mut invocations = Vec::new();
@@ -371,6 +373,51 @@ pub fn recovery_dir(app: &App) -> std::path::PathBuf {
 
 /// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON
 /// parameters do not split.
+/// `BAE_SMOKE_POINTER=<x>,<y>[,down|up][,cmd]|…`: one pointer step per frame
+/// from frame 1 on (screenshots of a drag in progress, e.g. a panel tab
+/// dragged over a drop zone). `cmd` holds Command (macOS) / Ctrl.
+fn smoke_pointer(script: &str, frame: u32) -> Vec<egui::Event> {
+    let Some(step) = smoke_step(script, frame) else {
+        return Vec::new();
+    };
+    let mut parts = step.split(',').map(str::trim);
+    let (Some(Ok(x)), Some(Ok(y))) = (
+        parts.next().map(str::parse::<f32>),
+        parts.next().map(str::parse::<f32>),
+    ) else {
+        return Vec::new();
+    };
+    let pos = egui::pos2(x, y);
+    let modifiers = if parts.clone().any(|p| p == "cmd") {
+        egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::NONE
+    };
+    let mut events = vec![
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::PointerMoved(pos),
+    ];
+    for part in parts {
+        if let pressed @ ("down" | "up") = part {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: pressed == "down",
+                modifiers,
+            });
+        }
+    }
+    events
+}
+
+fn smoke_step(script: &str, frame: u32) -> Option<&str> {
+    let index = (frame as usize).checked_sub(1)?;
+    script
+        .split('|')
+        .nth(index)
+        .filter(|s| !s.trim().is_empty())
+}
+
 fn split_actions(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start) = (0i32, 0);
