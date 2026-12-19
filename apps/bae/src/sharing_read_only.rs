@@ -1,0 +1,207 @@
+//! A member who may only read a shared project (a hub's read-only token, a
+//! shared folder they cannot write: `Access::Read`) cannot change it from
+//! the app: no edit, undo or redo, no named version, branch or automatic
+//! snapshot (#737 E, #892 4; spec 7.5). What they do could never reach the
+//! others, so it would only be lost.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bae_sync::{Access, ClientId, Line};
+use bae_ui::Invocation;
+use bae_ui::action::ids;
+
+use crate::document::{Document, Outcome};
+
+const LONG: Duration = Duration::from_secs(60);
+const WRITE: &str = "writer-token-0123456789";
+const READ: &str = "reader-token-0123456789";
+
+fn create(doc: &mut Document, path: &str) -> Outcome {
+    doc.run(&Invocation::with_params(
+        "prim.create",
+        serde_json::json!({ "path": path, "prim_type": "Comp" }),
+    ))
+}
+
+fn has(doc: &Document, path: &str) -> bool {
+    doc.stage().prim(&path.parse().unwrap()).is_some()
+}
+
+fn access(doc: &Document) -> Option<Access> {
+    doc.sharing()
+        .and_then(|s| s.connection())
+        .map(|c| c.status().access)
+}
+
+fn online(doc: &Document) -> bool {
+    doc.sharing()
+        .and_then(|s| s.connection())
+        .is_some_and(|c| c.is_online())
+}
+
+/// Pump both until `done` (a minute at most).
+fn pump_until(a: &mut Document, b: &mut Document, done: impl Fn(&Document, &Document) -> bool) {
+    let deadline = Instant::now() + LONG;
+    while !done(a, b) {
+        assert!(
+            Instant::now() < deadline,
+            "the shared documents never got there"
+        );
+        a.pump_sync();
+        b.pump_sync();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A hub with a token that may write and one that may only read.
+fn hub(data: &std::path::Path) -> bae_hub::RunningHub {
+    let mut config = bae_hub::HubConfig::new(data);
+    config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+    config.tokens = [
+        ("writer", WRITE, bae_hub::Access::Write),
+        ("reader", READ, bae_hub::Access::Read),
+    ]
+    .map(|(name, token, access)| bae_hub::TokenConfig {
+        name: name.into(),
+        token: token.into(),
+        access,
+        projects: None,
+    })
+    .into();
+    bae_hub::start(config).unwrap()
+}
+
+fn join(doc: &mut Document, hub: &bae_hub::RunningHub, client: &str, token: &str) {
+    doc.share_hub(
+        &hub.local_addr().to_string(),
+        "film",
+        Some(token.to_owned()),
+        ClientId::new(client).unwrap(),
+        Arc::new(|| {}),
+    );
+}
+
+/// Alice may write and made the project (a comp, a named version, a
+/// branch); Bob may only read and has all of it.
+fn alice_and_bob(hub: &bae_hub::RunningHub) -> (Document, Document) {
+    let mut alice = Document::new(None);
+    assert!(matches!(create(&mut alice, "/Comp1"), Outcome::Changed));
+    alice.create_version("Cut 1", "").unwrap();
+    join(&mut alice, hub, "alice", WRITE);
+    let mut bob = Document::new(None);
+    join(&mut bob, hub, "bob", READ);
+    pump_until(&mut alice, &mut bob, |a, b| {
+        online(a)
+            && online(b)
+            && access(b) == Some(Access::Read)
+            && has(b, "/Comp1")
+            && b.versions()
+                .lock()
+                .history
+                .named_checkpoints(&Line::Main)
+                .len()
+                == 1
+    });
+    (alice, bob)
+}
+
+fn stop(doc: &mut Document) {
+    doc.stop_sharing();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    doc.wait_own_link(deadline);
+    doc.wait_other_links(deadline);
+}
+
+/// No edit, undo or redo; nothing is left unsaved. Working offline keeps
+/// what the hub said (an edit made then could not be sent either).
+#[test]
+fn a_read_only_member_cannot_edit_undo_or_redo() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, mut bob) = alice_and_bob(&hub);
+    assert!(matches!(create(&mut bob, "/Mine"), Outcome::ReadOnly));
+    assert!(!has(&bob, "/Mine"));
+    for id in [ids::UNDO, ids::REDO] {
+        assert!(matches!(bob.run(&Invocation::new(id)), Outcome::ReadOnly));
+    }
+    assert!(!bob.is_dirty());
+
+    bob.work_offline();
+    assert!(matches!(create(&mut bob, "/Offline"), Outcome::ReadOnly));
+    bob.work_online();
+    assert!(matches!(create(&mut bob, "/Again"), Outcome::ReadOnly));
+    assert!(!bob.is_dirty());
+
+    // Alice's edits still come in.
+    assert!(matches!(create(&mut alice, "/Comp2"), Outcome::Changed));
+    pump_until(&mut alice, &mut bob, |_, b| online(b) && has(b, "/Comp2"));
+    assert!(matches!(create(&mut bob, "/Mine"), Outcome::ReadOnly));
+    stop(&mut alice);
+    // Not shared any more: the project is Bob's own copy.
+    stop(&mut bob);
+    assert!(matches!(create(&mut bob, "/Mine"), Outcome::Changed));
+}
+
+/// Named versions and branches are the project's too: none is made,
+/// renamed, deleted, restored or merged; looking at one is fine.
+#[test]
+fn a_read_only_member_cannot_change_versions_or_branches() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, mut bob) = alice_and_bob(&hub);
+    let branch = match alice.create_branch("Client", "", None).unwrap() {
+        Line::Branch(id) => id,
+        Line::Main => unreachable!(),
+    };
+    alice.switch_line(&Line::Main).unwrap();
+    pump_until(&mut alice, &mut bob, |_, b| {
+        b.versions().lock().history.branch(&branch).is_some()
+    });
+    let before = bob.versions().lock().history.version();
+    let cut = bob.versions().lock().history.named_checkpoints(&Line::Main)[0].clone();
+
+    assert!(bob.create_version("Mine", "").is_err());
+    assert!(bob.rename_version(&cut.id, "Renamed", "").is_err());
+    assert!(bob.delete_version(&cut.id).is_err());
+    assert!(bob.restore_version(&cut.id).is_err());
+    assert!(bob.create_branch("Mine", "", None).is_err());
+    assert!(bob.rename_branch(&branch, "Renamed", "").is_err());
+    assert!(bob.delete_branch(&branch).is_err());
+    assert_eq!(bob.versions().lock().history.version(), before);
+    assert_eq!(bob.line(), Line::Main);
+    assert!(!bob.is_dirty());
+
+    bob.view_version(&cut.id, "Cut 1").unwrap();
+    bob.return_to_current();
+    stop(&mut alice);
+    stop(&mut bob);
+}
+
+/// #892 4: a read-only member makes no automatic snapshots (they could not
+/// be sent, and the project would stay unsaved for good).
+#[test]
+fn a_read_only_member_makes_no_automatic_snapshots() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, mut bob) = alice_and_bob(&hub);
+    bob.versions().lock().auto.interval = Duration::ZERO;
+    bob.tick_versions(Instant::now());
+    assert!(matches!(create(&mut alice, "/Comp2"), Outcome::Changed));
+    pump_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+    bob.tick_versions(Instant::now());
+    assert!(
+        bob.versions()
+            .lock()
+            .history
+            .auto_snapshots(&Line::Main)
+            .is_empty()
+    );
+    for _ in 0..20 {
+        bob.pump_sync();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!bob.is_dirty(), "{}", bob.title());
+    stop(&mut alice);
+    stop(&mut bob);
+}

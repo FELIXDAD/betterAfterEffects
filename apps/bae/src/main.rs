@@ -38,6 +38,8 @@ mod recent;
 mod save_roundtrip;
 mod session;
 #[cfg(test)]
+mod sharing_read_only;
+#[cfg(test)]
 mod sharing_safety;
 mod shell;
 mod startup;
