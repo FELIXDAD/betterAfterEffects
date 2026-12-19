@@ -254,9 +254,29 @@ fn assert_shows(frame: &bae_media::CpuFrame, shows: Shows, index: i64, name: &st
     }
 }
 
+/// The largest difference of any sample of two same-sized frames (0 when
+/// their bytes are equal).
+fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
+    if a.data == b.data {
+        return 0.0;
+    }
+    let mut worst = 0.0_f32;
+    for y in 0..a.height {
+        for x in 0..a.width {
+            let (p, q) = (a.pixel_f32(x, y), b.pixel_f32(x, y));
+            for c in 0..4 {
+                worst = worst.max((p[c] - q[c]).abs());
+            }
+        }
+    }
+    // Equal values with different bytes (e.g. -0 and 0) still count.
+    worst.max(f32::MIN_POSITIVE)
+}
+
 /// Seeks decoded without a reader (issue #1079) deliver exactly what a new
-/// reader per seek delivers: frame, pixel format, color, alpha, pixels, on
-/// the CPU and the GPU path. The movies cover B-frames, an edit list (the
+/// reader per seek delivers: frame, pixel format, color, alpha, pixels (10-bit
+/// HEVC within VideoToolbox's own variation, see below), on the CPU and the
+/// GPU path. The movies cover B-frames, an edit list (the
 /// H.264 fixture's video starts after its audio), open GOPs with pictures
 /// presented before their CRA, 10-bit HEVC (also tagged PQ), HEVC with
 /// premultiplied alpha, ProRes 422 and 4444 with alpha,
@@ -351,7 +371,18 @@ fn direct_seeks_match_new_readers() {
                 let mut direct = AvSource::open(path).unwrap();
                 let mut reader = AvSource::open(path).unwrap();
                 reader.set_direct_seeks(false);
-                let count = direct.info().video.as_ref().unwrap().frame_count.unwrap() as i64;
+                let video = direct.info().video.clone().unwrap();
+                let count = video.frame_count.unwrap() as i64;
+                // VideoToolbox's conversion of 10-bit HEVC to half floats
+                // returns one of two results under heavy load, on both paths:
+                // two new readers disagreed by up to 0.0044 in every RGB value
+                // (alpha equal) while the direct path matched one of them.
+                // Everything else must be identical to the byte.
+                let tolerance = if video.codec == "hevc" && video.bit_depth > 8 {
+                    0.005
+                } else {
+                    0.0
+                };
                 // Every request a seek: each frame backwards, then forward
                 // jumps of more than a second (in one GOP of the long one).
                 let order = (0..count).rev().chain((0..count).step_by(31));
@@ -372,7 +403,11 @@ fn direct_seeks_match_new_readers() {
                         (b.width, b.height, b.format, b.alpha, &b.color),
                         "{name} frame {index}"
                     );
-                    assert!(a.data == b.data, "{name} frame {index}: pixels differ");
+                    let worst = max_difference(&a, &b);
+                    assert!(
+                        worst <= tolerance,
+                        "{name} frame {index}: pixels differ by {worst}"
+                    );
                 }
                 assert!(direct.seeks_decode_directly(), "{name}");
                 if let Some(gpu) = gpu {
@@ -383,10 +418,9 @@ fn direct_seeks_match_new_readers() {
                             reader.decode_gpu(&request, gpu).unwrap(),
                         );
                         assert_eq!(a.alpha, b.alpha);
-                        assert!(
-                            gpu.read_back(&a).unwrap().data == gpu.read_back(&b).unwrap().data,
-                            "{name} GPU frame {index}"
-                        );
+                        let (a, b) = (gpu.read_back(&a).unwrap(), gpu.read_back(&b).unwrap());
+                        let worst = max_difference(&a, &b);
+                        assert!(worst <= tolerance, "{name} GPU frame {index}: {worst}");
                     }
                 }
             });

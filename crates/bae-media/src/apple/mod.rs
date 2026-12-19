@@ -692,15 +692,6 @@ impl AvSource {
         }
     }
 
-    /// The decoded pixel buffer showing frame `index`.
-    ///
-    /// * The frame just read: returned again.
-    /// * Shortly after it: read forward. Coming from a single-frame (scrub)
-    ///   read, reading first moves onto an open-ended range.
-    /// * Anything else is a seek: a single-frame range.
-    ///
-    /// A move starts a new reader unless [`REPOSITION_ON_SEEK`] is on (then the
-    /// running reader is repositioned once its range is used up).
     /// Seeks decode without a reader where the movie allows it (on by
     /// default). Off, every seek starts a new reader: tests compare the two.
     #[doc(hidden)]
@@ -768,6 +759,17 @@ impl AvSource {
         }
     }
 
+    /// The decoded pixel buffer showing frame `index`.
+    ///
+    /// * The frame just read or seeked to: returned again.
+    /// * Shortly after it: read forward. Coming from a seek (a direct one or a
+    ///   single-frame range), reading first moves onto an open-ended range.
+    /// * Anything else is a seek: decoded without a reader where the movie
+    ///   allows it ([`Self::direct_seek`]), else a single-frame range.
+    ///
+    /// A move onto a range starts a new reader unless [`REPOSITION_ON_SEEK`]
+    /// is on (then the running reader is repositioned once its range is used
+    /// up).
     fn pixel_buffer(&mut self, index: i64) -> Result<CFRetained<CVPixelBuffer>, MediaError> {
         check_index(&self.info, index)?;
         let forward_limit = (self.rate.as_f64().ceil() as i64).max(8);

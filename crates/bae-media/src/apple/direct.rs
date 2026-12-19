@@ -15,8 +15,9 @@
 //! each sample's bytes are stored. Movies this cannot read exactly (more than
 //! one edit, a time-scaled edit, several sample descriptions, fragments,
 //! samples stored in another file, codecs other than H.264 / HEVC / ProRes)
-//! never get a direct decoder; a seek it cannot serve (outside the edit, a
-//! decode error) falls back to a new reader, as before.
+//! never get a direct decoder; a seek it cannot serve (outside the edit)
+//! falls back to a new reader, as before. When any frame of a seek's run fails
+//! to decode, that seek and every later one of the source use new readers.
 //!
 //! **Threads and lifetimes.** A seek submits its samples with
 //! `EnableAsynchronousDecompression` (the decoder pipelines a GOP's frames)
@@ -80,19 +81,31 @@ pub(super) struct DirectDecoder {
     /// the last sample fed. `None` after an error (the next seek starts a new
     /// run).
     run: Option<(Retained<AVSampleCursor>, Retained<AVSampleCursor>)>,
+    /// Tests: report every reference frame fed as broken.
+    #[cfg(test)]
+    fail_references: bool,
 }
 
-/// Where the output callback leaves the frame a seek asked for.
+/// What the frames of one seek reported, written by the output callback.
 #[derive(Default)]
 struct Slot {
+    /// The first error any frame of the run reported.
+    failed: Option<i32>,
+    /// The target's callback ran.
     called: bool,
-    status: i32,
     image: Option<CFRetained<CVPixelBuffer>>,
 }
 
-/// `VTDecompressionOutputCallback`: keeps the target frame. Frames fed only
-/// to build up references are decoded with `DoNotOutputFrame` and a null
-/// `frame` reference.
+/// The `sourceFrameRefCon` of a fed frame: the seek's slot, and whether the
+/// frame is the target (reference-only frames are decoded with
+/// `DoNotOutputFrame`).
+struct Fed<'a> {
+    slot: &'a Mutex<Slot>,
+    target: bool,
+}
+
+/// `VTDecompressionOutputCallback`: records the run's first error and keeps
+/// the target frame.
 unsafe extern "C-unwind" fn on_frame(
     _session: *mut c_void,
     frame: *mut c_void,
@@ -102,17 +115,18 @@ unsafe extern "C-unwind" fn on_frame(
     _pts: CMTime,
     _duration: CMTime,
 ) {
-    if frame.is_null() {
-        return;
+    // SAFETY: `frame` is a `Fed` of the seek that fed this sample; the seek's
+    // `Drain` waits for this callback before it and its slot go away.
+    let fed = unsafe { &*frame.cast::<Fed<'_>>() };
+    let mut slot = fed.slot.lock();
+    if status != 0 && slot.failed.is_none() {
+        slot.failed = Some(status);
     }
-    // SAFETY: `frame` is the `Mutex<Slot>` of the seek that fed this sample;
-    // the seek's `Drain` waits for this callback before the slot goes away.
-    let slot = unsafe { &*frame.cast::<Mutex<Slot>>() };
-    let mut slot = slot.lock();
-    slot.called = true;
-    slot.status = status;
-    // SAFETY: a CVImageBuffer from the decoder, retained for the seek (+0 here).
-    slot.image = NonNull::new(image).map(|image| unsafe { CFRetained::retain(image) });
+    if fed.target {
+        slot.called = true;
+        // SAFETY: a CVImageBuffer from the decoder, retained for the seek (+0 here).
+        slot.image = NonNull::new(image).map(|image| unsafe { CFRetained::retain(image) });
+    }
 }
 
 fn same(a: &AVSampleCursor, b: &AVSampleCursor) -> bool {
@@ -252,6 +266,8 @@ impl DirectDecoder {
             edit_offset: target_start - source_start,
             edit_range: target_start..target_start + target_duration,
             run: None,
+            #[cfg(test)]
+            fail_references: false,
         })
     }
 
@@ -292,7 +308,18 @@ impl DirectDecoder {
         };
         self.run = None;
         let slot = Mutex::new(Slot::default());
-        // Declared after `slot`, so dropped (waiting for the callbacks) first.
+        let (reference, wanted) = (
+            Fed {
+                slot: &slot,
+                target: false,
+            },
+            Fed {
+                slot: &slot,
+                target: true,
+            },
+        );
+        // Declared after the slot and its `Fed`s, so dropped (waiting for the
+        // callbacks) first.
         let drain = Drain(&self.session);
         for _ in 0..MAX_RUN {
             let is_target = same(&next, &target);
@@ -307,7 +334,8 @@ impl DirectDecoder {
                 .as_bool();
             let skip =
                 !is_target && (droppable || pts_flicks(&next).is_some_and(|pts| pts < start_pts));
-            if !skip && !self.feed(&next, is_target.then_some(&slot))? {
+            let fed = if is_target { &wanted } else { &reference };
+            if !skip && !self.feed(&next, fed)? {
                 return Ok(None);
             }
             if is_target {
@@ -320,8 +348,13 @@ impl DirectDecoder {
                     ));
                 }
                 let slot = slot.into_inner();
-                if slot.status != 0 || !slot.called {
-                    return Err(status_error("decoding the frame", slot.status));
+                // Any frame of the run failing fails the seek: a reference the
+                // decoder could not decode may have left the target wrong.
+                if let Some(status) = slot.failed {
+                    return Err(status_error("decoding the run to the frame", status));
+                }
+                if !slot.called {
+                    return Err(platform_error("the decoder did not return the frame"));
                 }
                 let image = slot
                     .image
@@ -337,13 +370,9 @@ impl DirectDecoder {
         Ok(None)
     }
 
-    /// Reads the sample at `cursor` and decodes it, into `slot` if given
-    /// (else without output). `Ok(false)` when the sample is not in this file.
-    fn feed(
-        &self,
-        cursor: &AVSampleCursor,
-        slot: Option<&Mutex<Slot>>,
-    ) -> Result<bool, MediaError> {
+    /// Reads the sample at `cursor` and submits it for decoding (with output
+    /// only for the target). `Ok(false)` when the sample is not in this file.
+    fn feed(&self, cursor: &AVSampleCursor, fed: &Fed<'_>) -> Result<bool, MediaError> {
         // SAFETY: cursor queries.
         let (url, range, timing) = unsafe {
             (
@@ -413,26 +442,23 @@ impl DirectDecoder {
                 .map(|ptr| CFRetained::<CMSampleBuffer>::from_raw(ptr))
                 .ok_or_else(|| status_error("CMSampleBufferCreateReady", status))?
         };
-        let (flags, frame) = match slot {
-            Some(slot) => (
-                VTDecodeFrameFlags::Frame_EnableAsynchronousDecompression,
-                ptr::from_ref(slot).cast_mut().cast::<c_void>(),
-            ),
-            None => (
-                VTDecodeFrameFlags::Frame_EnableAsynchronousDecompression
-                    | VTDecodeFrameFlags::Frame_DoNotOutputFrame,
-                ptr::null_mut(),
-            ),
-        };
+        let mut flags = VTDecodeFrameFlags::Frame_EnableAsynchronousDecompression;
+        if !fed.target {
+            flags |= VTDecodeFrameFlags::Frame_DoNotOutputFrame;
+        }
+        let frame = ptr::from_ref(fed).cast_mut().cast::<c_void>();
         let mut info = VTDecodeInfoFlags(0);
         // SAFETY: valid session and sample (retained by the session while it
         // decodes); `frame` stays valid until the seek's `Drain` waited for
         // the callbacks.
         let status = unsafe { self.session.decode_frame(&sample, flags, frame, &mut info) };
-        // A reference-only picture may fail to decode (a broken leading
-        // picture); only the target's result matters, the callback records it.
-        if status != 0 && slot.is_some() {
+        if status != 0 {
             return Err(status_error("VTDecompressionSessionDecodeFrame", status));
+        }
+        #[cfg(test)]
+        if !fed.target && self.fail_references {
+            // As if the decoder had reported this reference frame broken.
+            fed.slot.lock().failed.get_or_insert(-12909);
         }
         Ok(true)
     }
@@ -485,5 +511,64 @@ impl Drop for DirectDecoder {
             self.session.wait_for_asynchronous_frames();
             self.session.invalidate();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{AvSource, Direct};
+    use crate::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
+        MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
+    };
+
+    fn gray(index: i64) -> f32 {
+        (16 + 7 * index) as f32
+    }
+
+    fn level(frame: &CpuFrame) -> f32 {
+        let [r, g, b, _] = frame.pixel_f32(8, 8);
+        (r + g + b) / 3.0 * 255.0
+    }
+
+    /// A reference frame of a seek's run failing (here reported broken while
+    /// the target still decodes) fails that seek over to a reader, which
+    /// returns the frame, and later seeks of the source use readers too.
+    #[test]
+    fn a_failed_reference_frame_turns_direct_seeks_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gray.mov");
+        let settings = EncodeSettings::new(&path, VideoCodec::H264, 64, 48, FrameRate::FPS_30);
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        for index in 0..30 {
+            let level = gray(index) as u8;
+            encoder
+                .push_frame_owned(CpuFrame {
+                    width: 64,
+                    height: 48,
+                    format: PixelFormat::Rgba8,
+                    data: [level, level, level, 255].repeat(64 * 48),
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        encoder.finish().unwrap();
+
+        let mut source = AvSource::open(&path).unwrap();
+        let frame = source.decode_cpu(&FrameRequest::new(29)).unwrap();
+        assert!((level(&frame) - gray(29)).abs() < 4.0, "{}", level(&frame));
+        assert!(source.seeks_decode_directly());
+        let Direct::Ready(decoder) = &mut source.direct else {
+            unreachable!("checked above");
+        };
+        decoder.fail_references = true;
+        // Backwards: a direct seek from the sync sample at 0 through references.
+        let frame = source.decode_cpu(&FrameRequest::new(10)).unwrap();
+        assert!((level(&frame) - gray(10)).abs() < 4.0, "{}", level(&frame));
+        assert!(!source.seeks_decode_directly());
+        let frame = source.decode_cpu(&FrameRequest::new(3)).unwrap();
+        assert!((level(&frame) - gray(3)).abs() < 4.0, "{}", level(&frame));
     }
 }
