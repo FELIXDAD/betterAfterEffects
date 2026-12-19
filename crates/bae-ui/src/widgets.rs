@@ -1094,19 +1094,21 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
 
 /// Blue text button, like "Reset" in the Properties panel.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), theme::body(), color::ACCENT);
-    let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::click());
-    let resp = resp.labeled(egui::WidgetType::Link, text);
-    let c = if resp.hovered() {
-        color::ACCENT_HOVER
-    } else {
-        color::ACCENT
-    };
-    ui.painter()
-        .galley_with_override_text_color(rect.min, galley, c);
-    resp
+    crate::read_only::lockable(ui, |ui| {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), theme::body(), color::ACCENT);
+        let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::click());
+        let resp = resp.labeled(egui::WidgetType::Link, text);
+        let c = if resp.hovered() {
+            color::ACCENT_HOVER
+        } else {
+            color::ACCENT
+        };
+        ui.painter()
+            .galley_with_override_text_color(rect.min, galley, c);
+        resp
+    })
 }
 
 /// Color swatch button (e.g. the Fill color in the toolbar).
