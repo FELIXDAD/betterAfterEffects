@@ -212,6 +212,128 @@ fn a_folder_that_goes_away_is_offline_until_it_is_back() {
     });
 }
 
+/// The folder goes away and an edit comes at once, before the next poll
+/// could notice (the default poll interval, 1 s): the edit fails the link
+/// instead of recreating the folder on the local disk (the project
+/// directory with `updates/`, our log in it, where nobody reads it): A goes
+/// offline with the edit unsynced, nothing is created at the folder's
+/// path, so the folder can be moved back, and then the edit reaches B.
+/// Both with a log of A's for the document already (the edit finds it
+/// gone) and without (the edit starts it). (Unix: Windows does not let a
+/// folder with an open lock file be moved away.)
+#[cfg(unix)]
+#[test]
+fn an_edit_right_after_the_folder_goes_away_is_not_written_locally() {
+    for logged in [false, true] {
+        let (tmp, dir) = project_dir();
+        let mut slow = config("alice");
+        slow.folder.poll_interval = Duration::from_secs(1);
+        let mut a = App::join(&dir, slow);
+        let mut b = App::join(&dir, config("bob"));
+        wait("both online", LONG, || {
+            a.pump();
+            b.pump();
+            a.conn.is_online() && b.conn.is_online()
+        });
+        if logged {
+            a.set_opacity(1.0);
+            wait("first edit synced", LONG, || {
+                a.pump();
+                b.pump();
+                b.opacity() == Some(Value::Float(1.0)) && !a.conn.status().unsynced
+            });
+        }
+        // Longer than `min_send_interval` (300 ms): the edit goes out at once.
+        let quiet = Instant::now();
+        while quiet.elapsed() < Duration::from_millis(400) {
+            a.pump();
+            b.pump();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        let away = tmp.path().join("Away.bae");
+        std::fs::rename(&dir, &away).unwrap();
+        a.set_opacity(3.0);
+        wait("offline", LONG, || {
+            a.conn.pump(&mut a.stage);
+            !a.conn.is_online()
+        });
+        assert!(matches!(
+            a.conn.status().state,
+            ConnectionState::Offline { .. } | ConnectionState::Unresponsive { .. }
+        ));
+        assert!(a.conn.status().unsynced, "logged: {logged}");
+        // Retries meanwhile (100 ms backoff) do not create it either.
+        let retrying = Instant::now();
+        while retrying.elapsed() < Duration::from_millis(300) {
+            a.conn.pump(&mut a.stage);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!dir.exists(), "logged: {logged}");
+
+        std::fs::rename(&away, &dir).unwrap();
+        wait("back, caught up", LONG, || {
+            a.conn.pump(&mut a.stage);
+            b.conn.pump(&mut b.stage);
+            a.conn.is_online()
+                && b.conn.is_online()
+                && !a.conn.status().unsynced
+                && b.opacity() == Some(Value::Float(3.0))
+        });
+    }
+}
+
+/// The folder is replaced by an empty directory (the mount point a NAS
+/// share leaves on Linux when it is unmounted): the link goes offline and
+/// does not come back on the empty directory, which is not taken for a new
+/// project folder, and nothing is written into it, not even a presence
+/// heartbeat due before the next poll (the folder is polled every second, a
+/// heartbeat is due every 50 ms). Once the real folder is back the link is
+/// online again. (Unix: see above.)
+#[cfg(unix)]
+#[test]
+fn an_empty_mount_point_is_not_joined_again() {
+    let (tmp, dir) = project_dir();
+    let mut c = config("alice");
+    c.folder.poll_interval = Duration::from_secs(1);
+    let target = Target::Folder(dir.clone());
+    let mut session = target.session_config(c.client.clone());
+    session.presence_heartbeat = Duration::from_millis(50);
+    c.session = Some(session);
+    let mut a = App::join(&dir, c);
+    a.conn.set_presence(state("alice"));
+    wait("online", LONG, || {
+        a.pump();
+        a.conn.is_online()
+    });
+
+    let away = tmp.path().join("Away.bae");
+    std::fs::rename(&dir, &away).unwrap();
+    std::fs::create_dir(&dir).unwrap();
+    wait("offline", LONG, || {
+        a.conn.pump(&mut a.stage);
+        !a.conn.is_online()
+    });
+    // Several retries (backoff 100 ms, 200 ms, 400 ms, 800 ms).
+    let attempts = a.conn.connect_attempts();
+    let retrying = Instant::now();
+    while retrying.elapsed() < Duration::from_millis(1600) {
+        a.conn.pump(&mut a.stage);
+        assert!(!a.conn.is_online(), "online on the empty mount point");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(a.conn.connect_attempts() >= attempts + 2);
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+
+    // The share is mounted again.
+    std::fs::remove_dir(&dir).unwrap();
+    std::fs::rename(&away, &dir).unwrap();
+    wait("back", LONG, || {
+        a.conn.pump(&mut a.stage);
+        a.conn.is_online()
+    });
+}
+
 #[test]
 fn closing_writes_the_last_edits_to_the_folder() {
     let (_tmp, dir) = project_dir();

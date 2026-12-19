@@ -138,6 +138,9 @@ fn connect(
     author: &AuthorId,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    // share() creates updates/ before connecting. A remount must not silently
+    // turn an offline folder into a new local project.
+    config.folder.rejoin = true;
     // Who is here (names and colors come with the collaborator list).
     config.presence = Some(bae_sync::PresenceState {
         user: Some(author.clone()),
