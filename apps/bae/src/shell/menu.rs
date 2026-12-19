@@ -274,6 +274,29 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
     ]
 }
 
+/// A registry snapshot shares unchanged specs, including their callbacks.
+#[cfg(windows)]
+fn same_entries(left: &[MenuEntry], right: &[MenuEntry]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(a, b)| match (a, b) {
+            (MenuEntry::Separator, MenuEntry::Separator) => true,
+            (MenuEntry::Item { id: a, spec: x }, MenuEntry::Item { id: b, spec: y }) => {
+                a == b && Arc::ptr_eq(x, y)
+            }
+            (
+                MenuEntry::Submenu {
+                    title: a,
+                    entries: x,
+                },
+                MenuEntry::Submenu {
+                    title: b,
+                    entries: y,
+                },
+            ) => a == b && same_entries(x, y),
+            _ => false,
+        })
+}
+
 /// A native item: plain or with a check mark.
 enum Native {
     Plain(MenuItem),
@@ -332,6 +355,8 @@ pub(super) fn native_themes(
 pub struct AppMenu {
     menu: Menu,
     #[cfg(windows)]
+    tree: MenuTree,
+    #[cfg(windows)]
     theme: (bae_ui::theme::Appearance, bool),
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
@@ -363,7 +388,7 @@ pub struct AppMenu {
 impl AppMenu {
     /// Builds the menu bar from the registered menus (`contributed`, AE order);
     /// `actions` are the action ids modules handle.
-    pub fn new(contributed: &MenuTree, actions: HashSet<String>) -> muda::Result<Self> {
+    pub fn new(contributed: MenuTree, actions: HashSet<String>) -> muda::Result<Self> {
         let menu = Menu::new();
         let mut items: HashMap<String, Contributed> = HashMap::new();
         let mut special = Special::default();
@@ -386,16 +411,47 @@ impl AppMenu {
             }
             menu.append(&sub)?;
         }
+        let mut bar = Self {
+            menu,
+            #[cfg(windows)]
+            tree: contributed,
+            #[cfg(windows)]
+            theme: (
+                bae_ui::theme::appearance(),
+                bae_ui::theme::accessible_contrast(),
+            ),
+            undo_state: (None, None),
+            contributed: items,
+            undo: None,
+            redo: None,
+            reset: None,
+            assign: special.assign,
+            recent: special.recent.map(|sub| (sub, Vec::new())),
+            recent_presets: special.recent_presets.map(|sub| (sub, None)),
+            lines: special.lines.map(|sub| (sub, Vec::new())),
+            assign_slots: Vec::new(),
+            actions,
+            generation: 0,
+            chords_of: None,
+            #[cfg(windows)]
+            hidden_for_preview: false,
+        };
+        bar.bind_actions();
+        Ok(bar)
+    }
+
+    fn bind_actions(&mut self) {
+        let items = &self.contributed;
         let find = |action: &str| {
             items
                 .iter()
                 .find(|(_, c)| c.spec.action == action)
                 .map(|(id, _)| id.clone())
         };
-        let undo = find(ids::UNDO);
-        let redo = find(ids::REDO);
-        let reset = find(ids::RESET_WORKSPACE).map(|id| (id, String::new()));
-        let assign_slots = items
+        self.undo = find(ids::UNDO);
+        self.redo = find(ids::REDO);
+        self.reset = find(ids::RESET_WORKSPACE).map(|id| (id, String::new()));
+        self.assign_slots = items
             .iter()
             .filter(|(_, c)| c.spec.action == ids::ASSIGN_WORKSPACE_SHORTCUT)
             .filter_map(|(id, c)| {
@@ -404,31 +460,87 @@ impl AppMenu {
                 Some((id.clone(), key, Chord::parse(key).ok()?))
             })
             .collect();
-        let mut menu = Self {
-            menu,
-            #[cfg(windows)]
-            theme: (
-                bae_ui::theme::appearance(),
-                bae_ui::theme::accessible_contrast(),
-            ),
-            undo_state: (Some(String::new()), None),
-            contributed: items,
-            undo,
-            redo,
-            reset,
-            assign: special.assign,
-            recent: special.recent.map(|sub| (sub, Vec::new())),
-            recent_presets: special.recent_presets.map(|sub| (sub, None)),
-            lines: special.lines.map(|sub| (sub, Vec::new())),
-            assign_slots,
-            actions,
-            generation: 0,
-            chords_of: None,
-            #[cfg(windows)]
-            hidden_for_preview: false,
-        };
-        menu.set_undo_state((None, None));
-        Ok(menu)
+        self.write_undo_labels();
+    }
+
+    /// Keep the window's HMENU and its top-level buttons attached. Removing the
+    /// bar even briefly resizes the client area and moves every child WebView.
+    #[cfg(windows)]
+    pub fn refresh(
+        &mut self,
+        tree: MenuTree,
+        actions: HashSet<String>,
+        language_changed: bool,
+    ) -> muda::Result<()> {
+        let previous = self
+            .tree
+            .menus
+            .iter()
+            .filter(|(title, _)| title != APP_MENU);
+        let next = tree.menus.iter().filter(|(title, _)| title != APP_MENU);
+        let unchanged: HashSet<_> = previous
+            .zip(next.clone())
+            .filter(|((a, x), (b, y))| !language_changed && a == b && same_entries(x, y))
+            .map(|(_, (title, _))| title.as_str())
+            .collect();
+        // A command may move between menus. Keep its native item while the
+        // registry id is live, even if the containing dropdown has changed.
+        if language_changed {
+            self.contributed.clear();
+        } else {
+            let live: HashSet<_> = tree
+                .items()
+                .into_iter()
+                .filter(|(_, spec)| spec.path.first().is_some_and(|name| name != APP_MENU))
+                .map(|(id, _)| id)
+                .collect();
+            self.contributed.retain(|id, _| live.contains(id.as_str()));
+        }
+        let current = self.menu.items();
+        let mut special = Special::default();
+        let count = next.clone().count();
+        for (at, (title, entries)) in next.enumerate() {
+            if unchanged.contains(title.as_str()) {
+                continue;
+            }
+            let label = menu_text(tr(title), menu_mnemonic(title));
+            let sub = if let Some(muda::MenuItemKind::Submenu(sub)) = current.get(at) {
+                if sub.text() != label {
+                    sub.set_text(label);
+                }
+                while sub.remove_at(0).is_some() {}
+                sub.clone()
+            } else {
+                let sub = Submenu::new(label, true);
+                self.menu.append(&sub)?;
+                sub
+            };
+            append_entries(&sub, entries, &mut self.contributed, &mut special)?;
+        }
+        while self.menu.remove_at(count).is_some() {}
+        if !unchanged.contains("File") {
+            // Reuse the paths already on screen. Looking them up again can
+            // block the UI thread on an offline network share.
+            let recent = self.recent.take().map(|(_, paths)| paths);
+            let lines = self.lines.take().map(|(_, lines)| lines);
+            self.recent = special.recent.map(|sub| (sub, Vec::new()));
+            self.lines = special.lines.map(|sub| (sub, Vec::new()));
+            self.set_recent(recent.unwrap_or_default());
+            self.set_lines(lines.unwrap_or_default());
+        }
+        if !unchanged.contains("Animation") {
+            self.recent_presets = special.recent_presets.map(|sub| (sub, None));
+        }
+        if !unchanged.contains("Window") {
+            self.assign = special.assign;
+        }
+        if !unchanged.contains("Edit") || !unchanged.contains("Window") {
+            self.bind_actions();
+        }
+        self.tree = tree;
+        self.actions = actions;
+        self.chords_of = None;
+        Ok(())
     }
 
     /// A full-screen video preview uses the whole client area. Muda keeps
@@ -659,44 +771,24 @@ impl AppMenu {
         if state == self.undo_state {
             return;
         }
+        self.undo_state = state;
+        self.write_undo_labels();
+    }
+
+    fn write_undo_labels(&self) {
         for (id, base, label) in [
-            (&self.undo, "Undo", state.0.as_deref()),
-            (&self.redo, "Redo", state.1.as_deref()),
+            (&self.undo, "Undo", self.undo_state.0.as_deref()),
+            (&self.redo, "Redo", self.undo_state.1.as_deref()),
         ] {
             if let Some(c) = id.as_ref().and_then(|id| self.contributed.get(id)) {
                 c.item.set_text(&native_text(&undo_redo_text(base, label)));
             }
         }
-        self.undo_state = state;
     }
 
-    /// Takes the menu bar off before another one replaces it (a language change).
-    pub fn detach(&self, window: &winit::window::Window) {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = window;
-            self.menu.remove_for_nsapp();
-        }
-        #[cfg(windows)]
-        {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(handle) = window.window_handle()
-                && let RawWindowHandle::Win32(win32) = handle.as_raw()
-            {
-                super::win_menu_colors::detach(windows::Win32::Foundation::HWND(
-                    win32.hwnd.get() as _
-                ));
-                // SAFETY: `hwnd` is the live window this menu was attached to, on
-                // the thread that owns it.
-                if let Err(error) = unsafe { self.menu.remove_for_hwnd(win32.hwnd.get()) } {
-                    tracing::warn!("cannot remove the native menu: {error}");
-                }
-            }
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = window;
-        }
+    #[cfg(target_os = "macos")]
+    pub fn detach(&self) {
+        self.menu.remove_for_nsapp();
     }
 
     /// The Appearance dialog previews its palette before OK and restores it on Cancel.
@@ -875,6 +967,23 @@ fn append_entries(
             MenuEntry::Item { id, spec } => {
                 if let Some(item) = predefined(spec) {
                     menu.append(&item)?;
+                    continue;
+                }
+                // WM_COMMAND uses 16-bit ids. Reallocating every effect on
+                // each scan update can wrap the allocator in a single scan.
+                #[cfg(windows)]
+                if let Some(c) = items.get_mut(id)
+                    && c.spec.is_checkable() == spec.is_checkable()
+                    && c.spec.title == spec.title
+                    && c.spec.title_zh == spec.title_zh
+                    && c.spec.mnemonic == spec.mnemonic
+                    && c.label.is_none()
+                {
+                    match &c.item {
+                        Native::Plain(item) => menu.append(item)?,
+                        Native::Check(item) => menu.append(item)?,
+                    }
+                    c.spec = spec.clone();
                     continue;
                 }
                 let menu_id = format!("{CONTRIBUTED}{id}");
@@ -1132,6 +1241,120 @@ mod tests {
             native_themes(Appearance::Light),
             (Theme::Light, MenuTheme::Light)
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plugin_updates_keep_the_menu_bar_and_other_dropdowns() {
+        let tree = app_menu_tree();
+        let mut bar = AppMenu::new(tree.clone(), HashSet::new()).unwrap();
+        let root = bar.menu.id().clone();
+        let buttons = |bar: &AppMenu| {
+            bar.menu
+                .items()
+                .iter()
+                .map(|item| item.id().clone())
+                .collect::<Vec<_>>()
+        };
+        let original = buttons(&bar);
+        let path = std::path::PathBuf::from("Example.aep");
+        bar.set_recent(vec![path.clone()]);
+        bar.set_lines(vec![MenuLine {
+            id: "client".into(),
+            name: "Client".into(),
+            current: true,
+        }]);
+        let recent = bar.recent.as_ref().unwrap().0.id().clone();
+        let mut loaded = tree.clone();
+        let (_, entries) = loaded
+            .menus
+            .iter_mut()
+            .find(|(title, _)| title == "Effect")
+            .unwrap();
+        entries.push(MenuEntry::Submenu {
+            title: "Vendor".into(),
+            entries: vec![MenuEntry::Item {
+                id: "vendor.glow".into(),
+                spec: Arc::new(MenuItemSpec::new(
+                    &["Effect", "Vendor"],
+                    "Glow",
+                    "apply.glow",
+                )),
+            }],
+        });
+        bar.refresh(loaded, HashSet::new(), false).unwrap();
+        assert_eq!(
+            bar.contributed_invocation("bae.menu:vendor.glow")
+                .unwrap()
+                .id,
+            "apply.glow"
+        );
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        assert!(bar.contributed_invocation("bae.menu:vendor.glow").is_none());
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        assert_eq!(bar.recent.as_ref().unwrap().0.id(), &recent);
+        // A language change refreshes even unchanged specs, including File.
+        bar.refresh(tree, HashSet::new(), true).unwrap();
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        assert_ne!(bar.recent.as_ref().unwrap().0.id(), &recent);
+        assert_eq!(
+            bar.contributed_invocation("bae.recent:0"),
+            recent_invocation(&[path], "bae.recent:0")
+        );
+        let switch = bar.contributed_invocation("bae.line:0").unwrap();
+        assert_eq!(switch.params["line"], "client");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn moving_a_command_keeps_its_shortcut_and_removes_stale_bindings() {
+        let mut tree = MenuTree::default();
+        let entry = |title: &str, action: &str| MenuEntry::Item {
+            id: "moving".into(),
+            spec: Arc::new(MenuItemSpec::new(&[title], "Command", action)),
+        };
+        tree.menus.push(("File".into(), Vec::new()));
+        tree.menus
+            .push(("Window".into(), vec![entry("Window", ids::OPEN_PROJECT)]));
+        let mut bar = AppMenu::new(tree.clone(), HashSet::new()).unwrap();
+        let stage = bae_model::Stage::new();
+        let resources = bae_app::Resources::new();
+        let cx = MenuContext::new(&stage, &resources, "motion");
+        let keys = bae_ui::presets::ae_keymap();
+        bar.sync(&keys, &cx, false);
+        let open = bar.contributed_chord("bae.menu:moving").unwrap();
+        let Native::Plain(item) = &bar.contributed["moving"].item else {
+            panic!("expected a plain command");
+        };
+        let original = item.clone();
+        tree.menus[1].1.clear();
+        tree.menus.insert(
+            1,
+            ("Vendor".into(), vec![entry("Vendor", ids::OPEN_PROJECT)]),
+        );
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        bar.sync(&keys, &cx, false);
+        assert_eq!(bar.contributed_chord("bae.menu:moving"), Some(open));
+        assert_eq!(bar.menu.items().len(), 3);
+        tree.menus[1].1[0] = entry("Vendor", "plugin.no_shortcut");
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        bar.sync(&keys, &cx, false);
+        assert!(bar.contributed_chord("bae.menu:moving").is_none());
+        // The original native item now dispatches the replacement action.
+        bar.contributed["moving"].item.set_text("Updated");
+        assert_eq!(original.text(), "Updated");
+        assert_eq!(
+            bar.contributed_invocation("bae.menu:moving").unwrap().id,
+            "plugin.no_shortcut"
+        );
+        tree.menus.remove(1);
+        bar.refresh(tree, HashSet::new(), false).unwrap();
+        assert_eq!(bar.menu.items().len(), 2);
+        assert!(bar.contributed_invocation("bae.menu:moving").is_none());
     }
 
     #[test]

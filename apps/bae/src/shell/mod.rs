@@ -1614,10 +1614,8 @@ impl Shell {
         self.schedule_repaint(AGENT_REDRAW);
     }
 
-    /// The UI language changed (Preferences > Appearance > Language, also while
-    /// the window is open): what is not drawn from `tr` every frame follows, the
-    /// menu bar is rebuilt in it and new items are named in it.
-    fn sync_language(&mut self) {
+    /// Follow both live language previews and changes to registered commands.
+    fn sync_menus(&mut self) {
         let lang = bae_ui::i18n::lang();
         let generation = self
             .app
@@ -1630,7 +1628,7 @@ impl Shell {
         self.menu_lang = lang;
         bae_motion::names::set_chinese(lang == bae_ui::Lang::Zh);
         if self.menu.is_some() {
-            self.build_menu();
+            self.build_menu(language_changed);
         }
         // CEP pages: the host environment (its UI locale) changed, with
         // AE's theme event.
@@ -1662,26 +1660,34 @@ impl Shell {
         }
     }
 
-    /// Builds the menu bar from the registered menus in the current language and
-    /// attaches it in place of the previous one.
-    fn build_menu(&mut self) {
+    /// A Windows menu bar remains attached for the lifetime of the window.
+    fn build_menu(&mut self, _language_changed: bool) {
         let Some(view) = self.view.as_ref() else {
             return;
         };
-        if let Some(old) = self.menu.take() {
-            old.detach(&view.window);
-        }
         self.menu_registry_generation = self
             .app
             .get_registry::<bae_ui::MenuItemSpec>()
             .map_or(0, |r| r.generation());
         let contributed = self.workspace.contributed_menus(&self.app);
         let actions = self.workspace.handled_actions(&self.app);
-        match menu::AppMenu::new(&contributed, actions) {
+        #[cfg(windows)]
+        if let Some(menu) = &mut self.menu {
+            if let Err(error) = menu.refresh(contributed, actions, _language_changed) {
+                tracing::warn!("cannot update the native menu: {error}");
+            }
+            return;
+        }
+        match menu::AppMenu::new(contributed, actions) {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
                 if let Some(dirs) = self.app.resource::<AppDirs>() {
                     menu.set_recent(crate::recent::paths(dirs));
+                }
+                self.lines_menu = None;
+                #[cfg(target_os = "macos")]
+                if let Some(old) = self.menu.take() {
+                    old.detach();
                 }
                 menu.attach(&view.window);
                 #[cfg(windows)]
@@ -3052,7 +3058,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
-                    self.build_menu();
+                    self.build_menu(false);
                 }
                 if let Some(message) = self.startup_error.take() {
                     tracing::error!("{message}");
@@ -3333,7 +3339,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.run_pending(event_loop);
         self.finish_read();
         self.sync_prefs();
-        self.sync_language();
+        self.sync_menus();
         self.run_settings_requests(event_loop);
         // OK in Keyboard Shortcuts: save the shortcuts now, not only at exit.
         if self.workspace.take_save_request() {
