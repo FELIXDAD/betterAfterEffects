@@ -190,6 +190,28 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
 }
 
 impl Chunks {
+    /// Path Options › Path: the mask with this id, as AE writes it (the
+    /// value in `tdli`, `cdat` zero).
+    fn text_path(&mut self, timing: Timing, mask: u32) {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 1;
+        info[9] = 1;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[59] = 4;
+        info[60] = 4;
+        info[72] = 0x80;
+        prop.leaf(b"tdb4", &info);
+        prop.leaf(b"cdat", &[0; 40]);
+        prop.number(b"tdli", mask);
+        self.match_name("ADBE Text Path");
+        self.list(b"tdbs", prop);
+    }
     pub(super) fn text_layer(&mut self, t: &PrimTree, timing: Timing, id: u32) -> Result<()> {
         let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
         let attr = t
@@ -232,8 +254,28 @@ impl Chunks {
         }
         guids.leaf(b"pgui", &[0; 16]);
         text.list(b"btgu", guids);
-        for mn in ["ADBE Text Path Options", "ADBE Text More Options"] {
-            text.subgroup(mn, Self::group("-_0_/-"));
+        // Path Options (the path is one of the layer's masks, by its id: its
+        // place among them, see `masks`) and More Options.
+        let mut path_options = Self::group("-_0_/-");
+        let path = names::encode_names(&[
+            "ADBE Text Properties",
+            "ADBE Text Path Options",
+            "ADBE Text Path",
+        ]);
+        if let Some(mask) = reference(t, &path) {
+            let id = children(&t.children, "masks")
+                .iter()
+                .position(|m| mask.rsplit('/').next() == Some(m.name.as_str()))
+                .ok_or_else(|| format_error("text path on a mask the layer does not have"))?;
+            path_options.text_path(timing, id as u32 + 1);
+        }
+        for (mn, group) in [
+            ("ADBE Text Path Options", path_options),
+            ("ADBE Text More Options", Self::group("-_0_/-")),
+        ] {
+            let mut group = group;
+            group.attributes(t, timing, &["ADBE Text Properties", mn])?;
+            text.subgroup(mn, group);
         }
         let mut animators = Self::group("-_0_/-");
         for a in children(&t.children, "animators") {

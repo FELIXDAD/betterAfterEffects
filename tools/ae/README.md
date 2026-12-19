@@ -71,6 +71,22 @@ tools/ae/aectl lock --lock-timeout 600 -- bash path/to/golden.sh
 
 默认最多等 30 分钟，等待超时返回 1。`aectl lock` 返回所执行命令的退出码，命令结束时释放锁。若持锁进程被 SIGKILL，确认持有者和它启动的任务都已退出后，再清理遗留的锁。
 
+## 在 AE 里打开 BAE 写的 .aep（aep_check）
+
+BAE 写出的 `.aep` 如果有错，AE 可能报“文件已损坏”，也可能在读的时候一直分配内存、卡住不动（#1087 遇到过：关键帧记录长度不对，AE 停在 `TDBp_ConvertFromKeyDiskList`，内存涨到几百 GB 的虚拟地址，拖住了整台机器）。验证这类文件一律用 `aep_check`，不要直接 `app.open()`：
+
+```sh
+tools/ae/aep_check --out /private/tmp/rb original.aep written.aep   # 一个文件一行 JSON
+tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/written.aep.json
+```
+
+- 一次只开一个文件，每个文件单独拿一次 AE 锁（正常几秒，最长是超时加上结束、重启 AE 的时间），不会连续占着锁。
+- 每个文件有脚本超时（`--timeout`，默认 40 秒）和一个看门狗：每秒看一次 AE 的内存（`ps -o rss`），比打开前多出 `--rss-limit-mb`（默认 4096）就结束 AE。按增量算，是因为渲染过的 AE 本来就可能占好几 GB。超时也结束 AE。结束时一并结束挂在它上面的 `AdobeCrashReport -p <AE 的 pid>`（不结束它，被杀的 AE 会一直停在退出状态，新的 AE 起不来），然后启动一个干净的 AE 再开下一个文件。
+- 输出的 `status`：`ok` 打开了；`error` AE 报错（`result.error.message` 是 AE 的原话，例如“文件已损坏”）；`timeout`、`memory` 是被看门狗结束的。全部 `ok` 时退出码为 0。
+- 读回的内容（`aep_readback.jsx`）：每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式（路径给出顶点和切线，文字给出字符串，图层和蒙版引用给出序号）。
+- `aep_readback_diff.py` 按合成名、图层序号和属性路径比较两份读回，数字容差 0.001，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
+- 先拿一个已知没问题的文件（例如 AE 自己存的工程）跑一次，确认 AE 能正常打开和读回，再开可疑的文件。
+
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。

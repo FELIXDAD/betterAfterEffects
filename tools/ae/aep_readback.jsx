@@ -1,0 +1,120 @@
+// Opens BAE_AEP_CHECK_FILE in After Effects and returns what it holds as
+// JSON: every comp with its layers, and on each layer every property that
+// has keyframes, an expression or a value other than its default (with
+// the keys' times and values; a layer or mask reference as its index). Run by tools/ae/aep_check, which sets the
+// global first; the project is closed without saving afterwards.
+(function () {
+    function num(v) {
+        return Math.round(v * 10000) / 10000;
+    }
+    function ser(v) {
+        if (v === null || v === undefined) return "null";
+        if (typeof v === "number") return isFinite(v) ? String(num(v)) : "null";
+        if (typeof v === "boolean") return v ? "true" : "false";
+        if (typeof v === "string") {
+            return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+                .replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + '"';
+        }
+        if (v instanceof Array) {
+            var a = [];
+            for (var i = 0; i < v.length; i++) a.push(ser(v[i]));
+            return "[" + a.join(",") + "]";
+        }
+        var o = [];
+        for (var k in v) {
+            if (v.hasOwnProperty(k)) o.push(ser(k) + ":" + ser(v[k]));
+        }
+        return "{" + o.join(",") + "}";
+    }
+    // A property value as numbers or text (paths: their vertices and
+    // tangents; text: the string).
+    function value(p, v) {
+        switch (p.propertyValueType) {
+            case PropertyValueType.SHAPE:
+                return { closed: v.closed, vertices: v.vertices, inTangents: v.inTangents, outTangents: v.outTangents };
+            case PropertyValueType.TEXT_DOCUMENT:
+                return v.text;
+            case PropertyValueType.MARKER:
+                return v.comment;
+            case PropertyValueType.NO_VALUE:
+            case PropertyValueType.CUSTOM_VALUE:
+                return null;
+            default:
+                return v;
+        }
+    }
+    function walk(group, path, out) {
+        for (var i = 1; i <= group.numProperties; i++) {
+            var p = group.property(i);
+            var label = p.matchName;
+            if (p.parentProperty && p.parentProperty.propertyType === PropertyType.INDEXED_GROUP) {
+                label += "[" + p.name + "]";
+            }
+            var at = path === "" ? label : path + "/" + label;
+            if (p.propertyType !== PropertyType.PROPERTY) {
+                walk(p, at, out);
+                continue;
+            }
+            var keyed = p.numKeys > 0;
+            var expr = p.canSetExpression && p.expressionEnabled ? p.expression : "";
+            if (!keyed && expr === "" && !p.isModified) continue;
+            var e = { path: at };
+            try {
+                e.value = value(p, p.value);
+            } catch (err) {
+                e.value = null;
+            }
+            if (expr !== "") e.expression = expr;
+            if (keyed) {
+                e.keys = [];
+                for (var k = 1; k <= p.numKeys; k++) {
+                    var key = { time: p.keyTime(k) };
+                    try {
+                        key.value = value(p, p.keyValue(k));
+                    } catch (err2) {
+                        key.value = null;
+                    }
+                    key["in"] = p.keyInInterpolationType(k);
+                    key.out = p.keyOutInterpolationType(k);
+                    e.keys.push(key);
+                }
+            }
+            out.push(e);
+        }
+    }
+    var file = new File(BAE_AEP_CHECK_FILE);
+    if (!file.exists) throw new Error("no such file: " + BAE_AEP_CHECK_FILE);
+    if (app.project) app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+    app.open(file);
+    var result = { items: app.project.numItems, comps: [] };
+    for (var i = 1; i <= app.project.numItems; i++) {
+        var item = app.project.item(i);
+        if (!(item instanceof CompItem)) continue;
+        var comp = {
+            name: item.name,
+            width: item.width,
+            height: item.height,
+            duration: item.duration,
+            frameRate: item.frameRate,
+            layers: []
+        };
+        for (var l = 1; l <= item.numLayers; l++) {
+            var layer = item.layer(l);
+            var props = [];
+            walk(layer, "", props);
+            comp.layers.push({
+                index: l,
+                name: layer.name,
+                matchName: layer.matchName,
+                inPoint: layer.inPoint,
+                outPoint: layer.outPoint,
+                startTime: layer.startTime,
+                enabled: layer.enabled,
+                properties: props
+            });
+        }
+        result.comps.push(comp);
+    }
+    app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+    return ser(result);
+})();
