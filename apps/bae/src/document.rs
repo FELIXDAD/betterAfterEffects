@@ -23,6 +23,8 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+#[cfg(test)]
+mod package_tests;
 mod stored;
 pub use aep::{AeRead, AepSource};
 use std::fs;
@@ -196,6 +198,10 @@ pub enum Outcome {
 #[derive(Debug, PartialEq)]
 struct SavePoint(Vec<(SublayerId, VersionVector)>);
 
+/// [`Document::state`]: every line's sublayer versions and the versions'.
+#[derive(Debug, PartialEq)]
+pub struct ProjectState(Vec<(Line, SavePoint)>, VersionVector);
+
 impl SavePoint {
     fn of(stage: &Stage) -> Self {
         SavePoint(
@@ -349,13 +355,24 @@ impl Document {
 
     /// Every line is as it is on disk (or in the shared folder).
     fn mark_saved(&mut self) {
+        self.saved = self.save_points();
+    }
+
+    /// Each line's sublayer versions now.
+    fn save_points(&self) -> Vec<(Line, SavePoint)> {
         let lines = self
             .lines
             .lines()
             .filter_map(|l| Some((l.clone(), SavePoint::of(self.lines.stage(l)?))));
-        self.saved = std::iter::once((self.line(), SavePoint::of(&self.project.stage)))
+        std::iter::once((self.line(), SavePoint::of(&self.project.stage)))
             .chain(lines)
-            .collect();
+            .collect()
+    }
+
+    /// The project and its versions as they are now, to tell later whether
+    /// anything changed (auto-save does not copy the same state twice).
+    pub fn state(&self) -> ProjectState {
+        ProjectState(self.save_points(), self.versions.lock().history.version())
     }
 
     /// The line being edited.
@@ -1206,15 +1223,7 @@ impl Document {
     /// files embedded in the `.baez` the project came from.
     fn write_copy(&self, target: &Path, with_package: bool) -> anyhow::Result<()> {
         let context = || target.display().to_string();
-        let tmp = sibling(target, "saving");
-        let backup = sibling(target, "replaced");
-        if let Some(parent) = tmp.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).with_context(context)?;
-        }
-        // Left over from an earlier attempt whose cleanup failed.
-        let _ = fs::remove_dir_all(&tmp);
-        let _ = fs::remove_dir_all(&backup);
-        fs::create_dir(&tmp).with_context(context)?;
+        let tmp = scratch_next_to(target).with_context(context)?;
         let written = (|| -> anyhow::Result<()> {
             let mut copy = self.detached_copy()?;
             copy.save_as(&tmp)?;
@@ -1224,30 +1233,14 @@ impl Document {
                     pkg.extract_entry(&entry.name, &tmp.join(native(&entry.name)))?;
                 }
             }
+            fault::point();
             Ok(())
         })();
         if let Err(error) = written {
             let _ = fs::remove_dir_all(&tmp);
             return Err(error.context(context()));
         }
-        let replacing = target.exists();
-        if replacing && let Err(error) = fs::rename(target, &backup) {
-            let _ = fs::remove_dir_all(&tmp);
-            return Err(anyhow::Error::new(error).context(context()));
-        }
-        if let Err(error) = fs::rename(&tmp, target) {
-            let _ = fs::remove_dir_all(&tmp);
-            if replacing {
-                fs::rename(&backup, target).with_context(context)?;
-            }
-            return Err(anyhow::Error::new(error).context(context()));
-        }
-        // The new copy is in place: a backup that will not go away is only
-        // worth a log line, not a failed save.
-        if replacing && let Err(error) = fs::remove_dir_all(&backup) {
-            tracing::warn!("could not remove {}: {error}", backup.display());
-        }
-        Ok(())
+        put_in_place(&tmp, target).with_context(context)
     }
 
     /// The project as an independent copy (same sublayers and manifest, no
@@ -1288,7 +1281,25 @@ impl Document {
             .flat_map(|p| p.entries().map(|e| e.name.clone()))
             .collect();
         let same_place = self.location().is_some_and(|l| same_path(l, target));
-        if is_baez(target) {
+        // The package is the project's own `.baez`: `Project::save` and
+        // `save_as` keep what it embeds themselves (copied into a `.baez`
+        // as they are, extracted into a `.bae`). Only another package (a
+        // template's, for an untitled project) is copied out here.
+        let own_package = package.as_ref().is_some_and(|pkg| {
+            self.project
+                .location()
+                .is_some_and(|l| same_path(l, pkg.path()))
+        });
+        if is_baez(target) && own_package {
+            self.with_main(|p| {
+                if same_place {
+                    p.save()
+                } else {
+                    p.save_as(target)
+                }
+            })
+            .with_context(context)?;
+        } else if is_baez(target) {
             // Copy the embedded files out first: `target` may be the very package
             // they are read from.
             let mut assets = Vec::with_capacity(embedded.len());
@@ -1323,7 +1334,7 @@ impl Document {
             self.with_main(|p| p.save_as(target))
                 .with_context(context)?;
             self.save_history(target).with_context(context)?;
-            if let Some(pkg) = &package {
+            if !own_package && let Some(pkg) = &package {
                 for name in &embedded {
                     pkg.extract_entry(name, &target.join(native(name)))
                         .with_context(context)?;
@@ -1830,12 +1841,14 @@ impl CrashSnapshot {
         let context = || target.display().to_string();
         let mut project = Project::from_stage((self.read)()?);
         project.manifest = self.manifest;
-        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
-            fs::create_dir_all(dir).with_context(context)?;
+        // The new copy is complete before the previous one goes.
+        let tmp = scratch_next_to(target).with_context(context)?;
+        if let Err(error) = project.save_as(&tmp) {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(anyhow::Error::new(error).context(context()));
         }
-        let _ = fs::remove_dir_all(target);
-        project.save_as(target).with_context(context)?;
-        Ok(())
+        fault::point();
+        put_in_place(&tmp, target).with_context(context)
     }
 }
 
@@ -1863,6 +1876,89 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
             (fs::canonicalize(a), fs::canonicalize(b)),
             (Ok(a), Ok(b)) if a == b
         )
+}
+
+/// An empty hidden folder next to `target` (`.<name>.saving-<pid>`; one
+/// left by an earlier attempt is removed) to write a copy into.
+fn scratch_next_to(target: &Path) -> std::io::Result<PathBuf> {
+    let tmp = sibling(target, "saving");
+    if let Some(parent) = tmp.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir(&tmp)?;
+    Ok(tmp)
+}
+
+/// Puts the complete folder `tmp` at `target`. A folder already there is
+/// moved aside first (`.<name>.replaced-<pid>`) and removed last, so at any
+/// moment one of the two is a complete copy; a free `target` is one rename.
+/// (A folder cannot be renamed over a full one; auto-save copies always go
+/// to a free name, see [`crate::autosave`].)
+pub(crate) fn put_in_place(tmp: &Path, target: &Path) -> std::io::Result<()> {
+    let backup = sibling(target, "replaced");
+    // Left over from an earlier attempt whose cleanup failed.
+    let _ = fs::remove_dir_all(&backup);
+    let replacing = target.exists();
+    if replacing && let Err(error) = fs::rename(target, &backup) {
+        let _ = fs::remove_dir_all(tmp);
+        return Err(error);
+    }
+    fault::point();
+    if let Err(error) = fs::rename(tmp, target) {
+        let _ = fs::remove_dir_all(tmp);
+        if replacing {
+            fs::rename(&backup, target)?;
+        }
+        return Err(error);
+    }
+    fault::point();
+    // The new copy is in place: a backup that will not go away is only
+    // worth a log line, not a failed save.
+    if replacing && let Err(error) = fs::remove_dir_all(&backup) {
+        tracing::warn!("could not remove {}: {error}", backup.display());
+    }
+    fault::point();
+    Ok(())
+}
+
+/// Steps of a copy's save where a test looks at the disk, as it would be if
+/// the process ended there (`fault::check_each_step`); nothing outside
+/// tests.
+#[cfg(not(test))]
+pub(crate) mod fault {
+    #[inline(always)]
+    pub fn point() {}
+}
+
+#[cfg(test)]
+pub(crate) mod fault {
+    use std::cell::RefCell;
+
+    type Check = Box<dyn FnMut(usize)>;
+
+    thread_local! {
+        static CHECK: RefCell<Option<(usize, Check)>> = const { RefCell::new(None) };
+    }
+
+    /// Run `check` with the step number at each step of the saves on this
+    /// thread until [`stop_checking`].
+    pub fn check_each_step(check: impl FnMut(usize) + 'static) {
+        CHECK.with(|c| *c.borrow_mut() = Some((0, Box::new(check))));
+    }
+
+    /// Steps seen since [`check_each_step`].
+    pub fn stop_checking() -> usize {
+        CHECK.with(|c| c.borrow_mut().take().map_or(0, |(n, _)| n))
+    }
+
+    pub fn point() {
+        let taken = CHECK.with(|c| c.borrow_mut().take());
+        if let Some((step, mut check)) = taken {
+            check(step);
+            CHECK.with(|c| *c.borrow_mut() = Some((step + 1, check)));
+        }
+    }
 }
 
 /// A hidden sibling of `target` for temporary work (`.<name>.<what>-<pid>`).
