@@ -17,9 +17,9 @@
 //! **Frame-accurate random access:** frame `i` is the sample presented at
 //! `start + i / rate`. A seek reads a single-frame time range inside the frame
 //! (AVFoundation decodes from the preceding keyframe and outputs from the range
-//! start); the reader supports random access, so the next seek repositions it
-//! instead of building a new one (scrubbing). A request shortly after the
-//! current frame switches to an open-ended range and reads forward (playback).
+//! start) with a new reader: repositioning the running one crashes
+//! AVFoundation ([`REPOSITION_ON_SEEK`]). A request shortly after the current
+//! frame switches to an open-ended range and reads forward (playback).
 
 mod audio_input;
 mod encode;
@@ -77,6 +77,42 @@ use crate::timing::{self, Stage};
 const FRAMEWORK: &str = "AVFoundation";
 /// Timescale used for seek times: one flick.
 const FLICKS_TIMESCALE: i32 = Time::FLICKS_PER_SECOND as i32;
+
+/// Whether a seek repositions the running `AVAssetReader`
+/// (`resetForReadingTimeRanges`) instead of starting a new one. Off since
+/// issue #249: resetting a random-access output corrupts AVFoundation's own
+/// heap.
+///
+/// * What happens: `resetForReadingTimeRanges`, called as its header
+///   documents (`supportsRandomAccess` set before reading, only after
+///   `copyNextSampleBuffer` returned NULL and the reader has not failed),
+///   edits CFArrays inside MediaToolbox while deferred notifications on the
+///   reader's own queues (`com.apple.coremedia.assetreader`, `…editmentor`)
+///   edit them too. The process dies with "pointer being freed was not
+///   allocated" (SIGABRT), a malloc free-list trap (SIGTRAP) or a SIGSEGV,
+///   inside `resetForReadingTimeRanges` or on those queues.
+/// * Reproduced (macOS 27.0, Apple silicon, debug build): one source on one
+///   thread, every request a seek in a 64×16 H.264 movie, nothing else
+///   decoding: the process died after 0.3 to 11 s in 3 runs out of 3, so a
+///   process-wide lock or a cap on decoders cannot help. A 57-line Swift
+///   program doing only that crashes the same way within seconds. Without
+///   resets: no crash in 3 × 30 s, nor in 10 multi-threaded stress runs.
+///   Sleeping 5 ms before each reset avoided it over 7500 resets, but timing
+///   only lowers the odds. `tests/video.rs` `rapid_scrubbing_of_one_source`
+///   repeats the single-thread case.
+/// * Cost (debug build, 4K, median of 3 runs on a loaded machine, before →
+///   after): scrubbing ProRes 422 5.8 → 36.6 ms a frame, ProRes 4444 6.5 →
+///   39.0 ms, H.264 with a 30-frame GOP 25.7 → 47.7 ms. Seeking away from
+///   playback is unchanged. Starting playback right after a seek also starts
+///   a new reader (about 25 ms once, from the benchmark's sequential figure);
+///   reading on is the same open-ended reader as before. Of a new reader,
+///   about 13 ms is creating and starting it, most of the rest its first
+///   frame (a new decoder session); the asset and track are already shared.
+///
+/// Outputs keep `supportsRandomAccess` on regardless: with it off (its header
+/// says the reader may then read more efficiently), a seek away from 4K
+/// ProRes playback took about 10 ms longer (34–37 → 46–49 ms).
+const REPOSITION_ON_SEEK: bool = false;
 
 fn platform_error(message: impl Into<String>) -> MediaError {
     MediaError::Platform {
@@ -145,15 +181,28 @@ impl MediaFormat for AvFoundationFormat {
     }
 }
 
-/// Keeps a decoded pixel buffer (and its Metal texture) alive until wgpu drops
-/// the texture made from it.
+/// Keeps a decoded pixel buffer, its Metal texture and the texture cache that
+/// made it alive until wgpu drops the texture made from them.
+///
+/// wgpu drops it once the GPU has finished with the texture, on whichever
+/// thread polls or submits next, possibly after the source dropped its own
+/// reference to the cache. Releasing a `CVMetalTexture` hands its backing
+/// back to the cache, and CoreVideo does not order that against the cache's
+/// finalization: a cache finalized on one thread while another released one
+/// of its textures crashed (`CVMetalTextureCache::bufferBackingNotInUse`,
+/// issue #249). Holding the cache here makes its last release come after
+/// every texture it made, on the same thread. Fields drop in order: texture,
+/// buffer, cache.
 struct KeepAlive {
     _texture: CFRetained<CVMetalTexture>,
     _buffer: CFRetained<CVPixelBuffer>,
+    _cache: CFRetained<CVMetalTextureCache>,
 }
 
 // SAFETY: CoreFoundation objects may be retained and released from any thread;
-// nothing else is done with them.
+// nothing else is done with them. A texture may be released while its cache
+// makes new textures on another thread (as when Metal completion handlers
+// release them); the cache itself outlives it (see above).
 unsafe impl Send for KeepAlive {}
 // SAFETY: as above.
 unsafe impl Sync for KeepAlive {}
@@ -171,8 +220,6 @@ struct Reader {
     /// output may be repositioned (`resetForReadingTimeRanges` throws — and
     /// aborts the process — otherwise).
     exhausted: bool,
-    /// The output was created with `supportsRandomAccess`.
-    random_access: bool,
 }
 
 /// An opened movie.
@@ -510,12 +557,9 @@ impl AvSource {
                 Some(&settings),
             );
             output.setAlwaysCopiesSampleData(false);
-            // Lets later seeks reposition this reader instead of building a
-            // new one (most of a seek's cost).
-            // Measured: sequential throughput is unchanged, scrubbing 4K ProRes
-            // drops from ~40 ms to ~9 ms per frame.
-            let random_access = true;
-            output.setSupportsRandomAccess(random_access);
+            // Lets a seek reposition this reader (off: REPOSITION_ON_SEEK);
+            // also keeps a seek away from playback ~10 ms faster.
+            output.setSupportsRandomAccess(true);
             if !reader.canAddOutput(&output) {
                 return Err(platform_error("cannot add a video output to the reader"));
             }
@@ -531,7 +575,6 @@ impl AvSource {
                 ahead: None,
                 single,
                 exhausted: false,
-                random_access,
             });
         }
         Ok(())
@@ -543,7 +586,7 @@ impl AvSource {
         crate::timing::note(crate::timing::Event::Seek);
         let range = self.frame_range(index, single);
         match self.reader.as_mut() {
-            Some(reader) if reader.exhausted && reader.random_access => {
+            Some(reader) if REPOSITION_ON_SEEK && reader.exhausted => {
                 // SAFETY: the output supports random access, its range returned
                 // NULL and the reader has not failed (`exhausted` is only set then).
                 unsafe {
@@ -631,9 +674,11 @@ impl AvSource {
     ///
     /// * The frame just read: returned again.
     /// * Shortly after it: read forward. Coming from a single-frame (scrub)
-    ///   read, the reader is first repositioned onto an open-ended range.
-    /// * Anything else is a seek: a single-frame range, repositioning the
-    ///   reader when possible (scrubbing never rebuilds it).
+    ///   read, reading first moves onto an open-ended range.
+    /// * Anything else is a seek: a single-frame range.
+    ///
+    /// A move starts a new reader unless [`REPOSITION_ON_SEEK`] is on (then the
+    /// running reader is repositioned once its range is used up).
     fn pixel_buffer(&mut self, index: i64) -> Result<CFRetained<CVPixelBuffer>, MediaError> {
         check_index(&self.info, index)?;
         let forward_limit = (self.rate.as_f64().ceil() as i64).max(8);
@@ -790,6 +835,7 @@ impl AvSource {
         let keep_alive = KeepAlive {
             _texture: cv_texture,
             _buffer: buffer,
+            _cache: cache.clone(),
         };
         let (width, height) = (width as u32, height as u32);
         // SAFETY: `mtl` is a 2D, single-mip texture of `format` and `width`×`height`

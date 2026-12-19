@@ -113,6 +113,90 @@ fn h264_decodes_to_gpu_frames() {
     }
 }
 
+/// Sources closing while the GPU still uses the decoder pictures they
+/// wrapped (playheads closing, decoders evicted): wgpu releases each picture
+/// once the GPU is done with it, on whichever thread submits or polls next,
+/// here mostly another thread. A picture released while its source's Metal
+/// texture cache was being finalized crashed CoreVideo
+/// (`CVMetalTextureCache::bufferBackingNotInUse`, issue #249); without the
+/// fix this test crashed within 1.2 s in 10 runs out of 10.
+#[test]
+fn gpu_frames_outlive_their_source() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = bae_media::MediaGpu::new(ctx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("closing.mov");
+    write_movie(&path, Codec::H264 { gop: 4 }, 64, 16, FrameRate::FPS_30, 8);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let sources = AtomicU64::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let (path, media, sources) = (&path, &media, &sources);
+            scope.spawn(move || {
+                while Instant::now() < deadline {
+                    let mut source = open(path);
+                    // Several pictures, so the cache holds several surfaces.
+                    for index in 0..4 {
+                        let frame = source.decode_gpu(&FrameRequest::new(index), media).unwrap();
+                        if index == 3 && sources.load(Ordering::Relaxed) % 16 == 0 {
+                            let pixels = media.read_back(&frame).unwrap();
+                            assert_eq!(frame_of(64, |x| pixels.pixel_f32(x, 8)), 3);
+                        }
+                    }
+                    drop(source);
+                    sources.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    assert!(sources.into_inner() > 0);
+}
+
+/// One source, one thread, every request a seek (backwards or more than a
+/// second ahead), as when scrubbing quickly. Repositioning a random-access
+/// AVAssetReader corrupts AVFoundation's heap within seconds (issue #249);
+/// each seek now starts a new reader. With repositioning on, this test
+/// crashed within its 3 s in 5 to 6 runs out of 10.
+#[test]
+fn rapid_scrubbing_of_one_source() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scrub.mov");
+    write_movie(
+        &path,
+        Codec::H264 { gop: 10 },
+        64,
+        16,
+        FrameRate::FPS_30,
+        120,
+    );
+    let mut source = open(&path);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let (mut seed, mut current) = (0x9E37_79B9_u64, 60_i64);
+    while Instant::now() < deadline {
+        let index = loop {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let index = ((seed >> 33) % 120) as i64;
+            if index < current || index > current + 30 {
+                break index;
+            }
+        };
+        let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+        // The bars show the frame number modulo 64.
+        assert_eq!(
+            i64::from(frame_of(64, |x| frame.pixel_f32(x, 8))),
+            index % 64
+        );
+        current = index;
+    }
+}
+
 #[test]
 fn prores4444_keeps_alpha_and_precision() {
     let dir = tempfile::tempdir().unwrap();
