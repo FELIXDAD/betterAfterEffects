@@ -26,6 +26,10 @@ use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, NotWritten, Transport};
 
+mod read;
+
+pub use read::{LogsRead, read_logs};
+
 /// `format` of a log header.
 pub const LOG_FORMAT: &str = "bae.sync.log";
 /// Log format version written by this build.
