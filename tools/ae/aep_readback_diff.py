@@ -49,8 +49,11 @@ def diff(original, written):
         if other is None:
             out.append(f"comp {name}: missing")
             continue
-        for k in ("width", "height", "duration", "frameRate"):
-            if not same(comp[k], other[k]):
+        for k in ("width", "height", "duration", "frameRate", "dropFrame", "resolutionFactor", "displayStartTime"):
+            # Readbacks made before these were read have none of them.
+            if k not in comp:
+                continue
+            if not same(comp[k], other.get(k)):
                 out.append(f"comp {name}: {k} {comp[k]} != {other[k]}")
         if len(comp["layers"]) != len(other["layers"]):
             out.append(f"comp {name}: {len(comp['layers'])} layers != {len(other['layers'])}")
