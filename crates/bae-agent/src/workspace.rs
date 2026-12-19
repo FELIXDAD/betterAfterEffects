@@ -41,8 +41,17 @@ impl Workspace {
         Self::with_registry(project, agent_registry(extra))
     }
 
+    /// A `history.loro` that cannot be read is logged and left as it is: the
+    /// workspace starts with no named versions, reads the file again before
+    /// listing or saving them, and does not save over it while it cannot be
+    /// read ([`WorkspaceMut::save_history`]).
     pub fn with_registry(project: Project, registry: CommandRegistry) -> Self {
-        let history = named_versions(&project);
+        let history = load_named_versions(&project).unwrap_or_else(|e| {
+            tracing::warn!(
+                "{e}; it is left as it is and read again before versions are listed or saved"
+            );
+            History::new()
+        });
         Workspace {
             project,
             registry,
@@ -146,9 +155,31 @@ impl WorkspaceMut<'_> {
         self.user.as_ref().map_or(Line::Main, |u| u.line.clone())
     }
 
-    /// [`Workspace::save_history`] for the borrowed parts.
-    pub fn save_history(&self) -> Result<bool, SyncError> {
-        save_history(self.project, self.history)
+    /// Writes the named versions into the project's `.bae` folder
+    /// (`history.loro`): the versions already in the file are merged in first,
+    /// so the file always keeps them. `Ok(false)`: the project has no folder
+    /// (unsaved, or a `.baez`), they stay in memory. A file that cannot be
+    /// read is not written over ([`HistoryError::Unreadable`]); the versions
+    /// in memory are written by the first save after it can be read again.
+    pub fn save_history(&mut self) -> Result<bool, HistoryError> {
+        let Some(dir) = history_dir(self.project) else {
+            return Ok(false);
+        };
+        merge_saved(&dir, self.history)?;
+        self.history.save(&dir)?;
+        Ok(true)
+    }
+
+    /// Merges the named versions in the project's `.bae` folder into the ones
+    /// in memory: versions saved there since (by someone else), or all of them
+    /// when the file could not be read when the project was opened. `Ok(false)`:
+    /// the project has no folder.
+    pub fn reload_history(&mut self) -> Result<bool, HistoryError> {
+        let Some(dir) = history_dir(self.project) else {
+            return Ok(false);
+        };
+        merge_saved(&dir, self.history)?;
+        Ok(true)
     }
 }
 
@@ -194,23 +225,58 @@ pub fn agent_registry(extra: impl IntoIterator<Item = Arc<dyn DynCommand>>) -> C
     registry
 }
 
-/// The project's named versions (`history.loro` in its `.bae` folder); empty
-/// for an unsaved project, a `.baez` file or an unreadable file.
-pub fn named_versions(project: &Project) -> History {
+/// `bae-sync`'s file name for named versions in a `.bae` folder.
+const HISTORY_FILE: &str = "history.loro";
+
+/// Named versions that could not be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum HistoryError {
+    /// `history.loro` is there but cannot be read (I/O error, no permission,
+    /// not a Loro document). Saving the versions in memory over it would lose
+    /// every version in it, so it is not written.
+    #[error("the named versions in {path} cannot be read: {source}")]
+    Unreadable {
+        path: PathBuf,
+        #[source]
+        source: SyncError,
+    },
+    #[error(transparent)]
+    Sync(#[from] SyncError),
+}
+
+/// The project's named versions (`history.loro` in its `.bae` folder). Empty
+/// for an unsaved project, a `.baez` file or a folder without the file; a file
+/// that is there but cannot be read is [`HistoryError::Unreadable`].
+pub fn load_named_versions(project: &Project) -> Result<History, HistoryError> {
     match history_dir(project) {
-        Some(dir) => History::load(&dir).unwrap_or_else(|e| {
-            tracing::warn!("named versions in {} unreadable: {e}", dir.display());
-            History::new()
-        }),
-        None => History::new(),
+        Some(dir) => load_from(&dir),
+        None => Ok(History::new()),
     }
 }
 
-fn save_history(project: &Project, history: &History) -> Result<bool, SyncError> {
-    match history_dir(project) {
-        Some(dir) => history.save(dir).map(|()| true),
-        None => Ok(false),
-    }
+/// [`load_named_versions`], empty (and logged) when the file cannot be read.
+/// Whoever saves that empty history over the file loses every version in it:
+/// prefer [`load_named_versions`] (the desktop app still calls this one).
+pub fn named_versions(project: &Project) -> History {
+    load_named_versions(project).unwrap_or_else(|e| {
+        tracing::warn!("{e}");
+        History::new()
+    })
+}
+
+fn load_from(dir: &Path) -> Result<History, HistoryError> {
+    History::load(dir).map_err(|source| HistoryError::Unreadable {
+        path: dir.join(HISTORY_FILE),
+        source,
+    })
+}
+
+/// Imports the versions saved in `dir` into `history` (a CRDT merge: nothing
+/// in memory is lost, saving the same file twice changes nothing).
+fn merge_saved(dir: &Path, history: &mut History) -> Result<(), HistoryError> {
+    let saved = load_from(dir)?;
+    history.import(&saved.export_snapshot()?)?;
+    Ok(())
 }
 
 /// The `.bae` folder named versions are stored in, if the project has one.
