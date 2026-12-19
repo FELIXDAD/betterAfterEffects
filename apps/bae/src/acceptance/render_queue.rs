@@ -40,6 +40,24 @@ fn configure(h: &Ui, index: usize, format: ExportFormat, output: &Path, start: i
     item.end = end;
 }
 
+/// #302: a render that could not write says why in the UI's words, naming
+/// the file or folder — never the system's or the encoder's text.
+fn assert_explained(message: &str, says: &str, file: &str) {
+    assert!(
+        message.starts_with(says) && message.contains(file),
+        "expected “{says} … {file}”: {message}"
+    );
+    for raw in [
+        "os error",
+        "AVAssetWriter",
+        "No space left",
+        "Disk Full",
+        "cannot write",
+    ] {
+        assert!(!message.contains(raw), "raw {raw:?} shown: {message}");
+    }
+}
+
 /// Frames until no item renders (or `timeout`).
 fn wait_done(h: &mut Ui, timeout: Duration) {
     let started = Instant::now();
@@ -501,7 +519,14 @@ fn full_disk_fails_cleanly() {
         let status = items(&h)[0].status.clone();
         let files = files_in(&volume, "tif");
         println!("FULL DISK: {status:?}; files {files:?}");
-        assert!(matches!(status, ItemStatus::Failed(_)), "{status:?}");
+        let ItemStatus::Failed(message) = status else {
+            panic!("not failed: {status:?}");
+        };
+        assert_explained(
+            &message,
+            "There is not enough disk space to write",
+            "满 盘_",
+        );
         // The app keeps working.
         new_solid(&mut h);
     }));
@@ -1000,7 +1025,11 @@ fn a_movie_into_a_read_only_folder_fails_with_a_message() {
         panic!("not failed: {status:?}");
     };
     println!("read-only folder: {message}");
-    assert!(!message.is_empty());
+    assert_explained(
+        &message,
+        "You don't have permission to write to",
+        "只读 影片",
+    );
     new_solid(&mut h); // the app keeps working
 }
 
@@ -1039,7 +1068,14 @@ fn a_movie_on_a_full_disk_fails_cleanly() {
         wait_done(&mut h, Duration::from_secs(300));
         let status = items(&h)[0].status.clone();
         println!("FULL DISK (movie): {status:?}");
-        assert!(matches!(status, ItemStatus::Failed(_)), "{status:?}");
+        let ItemStatus::Failed(message) = status else {
+            panic!("not failed: {status:?}");
+        };
+        assert_explained(
+            &message,
+            "There is not enough disk space to write",
+            "满 盘.mov",
+        );
         new_solid(&mut h);
     }));
     let _ = std::process::Command::new("hdiutil")

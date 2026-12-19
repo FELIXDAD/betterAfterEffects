@@ -2,7 +2,8 @@
 //! (the item's Best Settings link) with Custom Time Span, and Output Module
 //! Settings (its output module link) with each format's Format Options. What
 //! BAE's renderer follows is editable — Resolution, Proxy Use, Time Span,
-//! Format, Channels, Post-Render Action ▸ Set Proxy, the H.264 bit rate, the
+//! Format, Channels, Post-Render Action (Import, Import & Replace Usage of
+//! the rendered comp, Set Proxy), the H.264 bit rate, the
 //! QuickTime codec and sound; AE's other settings show what BAE does,
 //! greyed. OK changes the queue item.
 
@@ -14,7 +15,7 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 
 use super::fields;
-use crate::render_queue::{self, Channels, QueueResolution, SharedRenderQueue};
+use crate::render_queue::{self, Channels, PostRender, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -748,9 +749,38 @@ enum SubDialog {
     Wav,
 }
 
-/// Post-Render Action ▸ Set Proxy (after None, a separator, Import and
-/// Import & Replace Usage).
-const POST_SET_PROXY: usize = 3;
+/// Post-Render Action's menu, every entry BAE's: None, a separator,
+/// Import, Import & Replace Usage, Set Proxy.
+fn post_menu() -> [Choice<'static>; 5] {
+    [
+        Choice::Item(tr("None")),
+        Choice::Separator,
+        Choice::Item(tr("Import")),
+        Choice::Item(tr("Import & Replace Usage")),
+        Choice::Item(tr("Set Proxy")),
+    ]
+}
+
+/// The entry of [`post_menu`] (separators not counted) showing `action`.
+fn post_index(action: &PostRender) -> usize {
+    match action {
+        PostRender::None => 0,
+        PostRender::Import => 1,
+        PostRender::ImportReplace(_) => 2,
+        PostRender::SetProxy(_) => 3,
+    }
+}
+
+/// The action entry `index` of [`post_menu`] picks; Import & Replace Usage
+/// and Set Proxy act on `target`.
+fn post_action(index: usize, target: impl FnOnce() -> PrimPath) -> PostRender {
+    match index {
+        1 => PostRender::Import,
+        2 => PostRender::ImportReplace(target()),
+        3 => PostRender::SetProxy(target()),
+        _ => PostRender::None,
+    }
+}
 
 /// The open Output Module Settings dialog.
 #[derive(Clone, Debug)]
@@ -773,8 +803,11 @@ pub struct OutputModule {
     /// right, bottom], comp pixels), for Use Region of Interest.
     comp_size: [u32; 2],
     roi: Option<[f64; 4]>,
-    /// Post-Render Action.
+    /// Post-Render Action (its [`post_index`]).
     post: usize,
+    /// The project item Import & Replace Usage and Set Proxy act on (AE's
+    /// pick whip; the rendered comp by default).
+    post_target: Option<PrimPath>,
     /// Main Options / Color.
     tab: usize,
     /// The open Format Options dialog and what it edits, kept apart until
@@ -848,10 +881,10 @@ impl OutputModule {
             geo: out.geometry.clone(),
             comp_size: [0; 2],
             roi: None,
-            post: if it.set_proxy.is_some() {
-                POST_SET_PROXY
-            } else {
-                0
+            post: post_index(&it.post_render),
+            post_target: match &it.post_render {
+                PostRender::ImportReplace(t) | PostRender::SetProxy(t) => Some(t.clone()),
+                _ => None,
             },
             tab: 0,
             sub: None,
@@ -909,7 +942,11 @@ impl OutputModule {
                 let queue = render_queue::shared(cx.resources);
                 let mut q = queue.lock();
                 if let Some(item) = q.item_mut(self.item) {
-                    item.set_proxy = (self.post == POST_SET_PROXY).then(|| item.comp.clone());
+                    item.post_render = post_action(self.post, || {
+                        self.post_target
+                            .clone()
+                            .unwrap_or_else(|| item.comp.clone())
+                    });
                     if let Some(it) = item.outputs.get_mut(self.module) {
                         let o = &self.o;
                         if it.format != o.format {
@@ -1009,19 +1046,7 @@ impl OutputModule {
             dialog::line(ui, 24.0, |ui| {
                 dialog::label_to(ui, 97.0, tr("Post-Render Action:"));
                 dialog::at_x(ui, 105.0);
-                dialog::dropdown(
-                    ui,
-                    "om-post",
-                    &mut self.post,
-                    &[
-                        Choice::Item(tr("None")),
-                        Choice::Separator,
-                        Choice::Disabled(tr("Import")),
-                        Choice::Disabled(tr("Import & Replace Usage")),
-                        Choice::Item(tr("Set Proxy")),
-                    ],
-                    200.0,
-                );
+                dialog::dropdown(ui, "om-post", &mut self.post, &post_menu(), 200.0);
                 dialog::at_x(ui, 315.0);
                 dialog::fixed_check(ui, false, tr("Include Source XMP Metadata"));
             });
@@ -2104,6 +2129,40 @@ pub(crate) const STRINGS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Post-Render Action: every entry can be picked (Import and Import &
+    /// Replace Usage too) and shows the action it sets; Import & Replace
+    /// Usage and Set Proxy act on the item given (the rendered comp).
+    #[test]
+    fn post_render_menu_picks_each_action() {
+        let menu = post_menu();
+        assert!(menu.iter().all(|c| !matches!(c, Choice::Disabled(_))));
+        let labels: Vec<&str> = menu
+            .iter()
+            .filter_map(|c| match c {
+                Choice::Item(l) => Some(*l),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            ["None", "Import", "Import & Replace Usage", "Set Proxy"]
+        );
+        let comp = PrimPath::new("/comps/a").unwrap();
+        for (action, label) in [
+            (PostRender::None, "None"),
+            (PostRender::Import, "Import"),
+            (
+                PostRender::ImportReplace(comp.clone()),
+                "Import & Replace Usage",
+            ),
+            (PostRender::SetProxy(comp.clone()), "Set Proxy"),
+        ] {
+            let index = post_index(&action);
+            assert_eq!(labels[index], label);
+            assert_eq!(post_action(index, || comp.clone()), action);
+        }
+    }
 
     #[test]
     fn resize_lock_and_roi_edges() {

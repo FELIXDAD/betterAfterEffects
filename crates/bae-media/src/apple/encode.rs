@@ -37,7 +37,7 @@ use objc2_core_video::{
     kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
     kCVPixelFormatType_64RGBAHalf, kCVReturnSuccess,
 };
-use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString, NSURL, NSUnderlyingErrorKey};
 use objc2_video_toolbox::{
     kVTAlphaChannelMode_PremultipliedAlpha, kVTAlphaChannelMode_StraightAlpha,
     kVTCompressionPropertyKey_AlphaChannelMode, kVTProfileLevel_HEVC_Main10_AutoLevel,
@@ -54,13 +54,72 @@ use crate::source::MediaError;
 
 pub(super) fn writer_error(writer: &AVAssetWriter, what: &str) -> MediaError {
     // SAFETY: error query.
-    let detail = unsafe { writer.error() }
+    let error = unsafe { writer.error() };
+    // SAFETY: the writer's output URL, set when it was created.
+    let path = unsafe { writer.outputURL() }
+        .path()
+        .map(|p| PathBuf::from(p.to_string()));
+    let detail = error
+        .as_ref()
         .map(|e| e.localizedDescription().to_string())
         .unwrap_or_else(|| "unknown error".into());
-    MediaError::Platform {
-        framework: "AVAssetWriter",
-        message: format!("{what}: {detail}"),
+    platform_error(error.as_deref(), path, format!("{what}: {detail}"))
+}
+
+/// An AVAssetWriter failure: [`MediaError::Write`] when the file system is the
+/// cause (a full disk, no permission, a read-only volume, a missing folder),
+/// so callers can say so in their own words instead of the framework's text
+/// (#302); [`MediaError::Platform`] otherwise. Both keep `message`.
+pub(super) fn platform_error(
+    error: Option<&NSError>,
+    path: Option<PathBuf>,
+    message: String,
+) -> MediaError {
+    match (error.and_then(file_system_kind), path) {
+        (Some(kind), Some(path)) => MediaError::Write {
+            path,
+            source: std::io::Error::new(kind, format!("AVAssetWriter: {message}")),
+        },
+        _ => MediaError::Platform {
+            framework: "AVAssetWriter",
+            message,
+        },
     }
+}
+
+/// The I/O error kind behind `error` (or the errors under it) when writing
+/// failed because of the file system.
+fn file_system_kind(error: &NSError) -> Option<std::io::ErrorKind> {
+    use std::io::ErrorKind;
+    // AVErrorDiskFull; NSFileWriteOutOfSpaceError, NSFileWriteNoPermissionError,
+    // NSFileWriteVolumeReadOnlyError, NSFileNoSuchFileError.
+    const AV_ERROR_DISK_FULL: isize = -11807;
+    let kind = match (error.domain().to_string().as_str(), error.code()) {
+        ("AVFoundationErrorDomain", AV_ERROR_DISK_FULL) => Some(ErrorKind::StorageFull),
+        ("NSCocoaErrorDomain", 640) => Some(ErrorKind::StorageFull),
+        ("NSCocoaErrorDomain", 513) => Some(ErrorKind::PermissionDenied),
+        ("NSCocoaErrorDomain", 642) => Some(ErrorKind::ReadOnlyFilesystem),
+        ("NSCocoaErrorDomain", 4) => Some(ErrorKind::NotFound),
+        ("NSPOSIXErrorDomain", errno) => i32::try_from(errno)
+            .ok()
+            .map(|errno| std::io::Error::from_raw_os_error(errno).kind())
+            .filter(|kind| {
+                matches!(
+                    kind,
+                    ErrorKind::StorageFull
+                        | ErrorKind::QuotaExceeded
+                        | ErrorKind::PermissionDenied
+                        | ErrorKind::ReadOnlyFilesystem
+                        | ErrorKind::NotFound
+                )
+            }),
+        _ => None,
+    };
+    kind.or_else(|| {
+        // SAFETY: reading the error's user info.
+        let underlying = unsafe { error.userInfo().objectForKey(NSUnderlyingErrorKey) }?;
+        file_system_kind(underlying.downcast_ref::<NSError>()?)
+    })
 }
 
 /// Bridges a CoreFoundation string to `NSString` (toll-free).
@@ -265,9 +324,9 @@ impl AvWriterEncoder {
             }
             .expect("AVFoundation file types");
             let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, file_type)
-                .map_err(|e| MediaError::Platform {
-                    framework: "AVAssetWriter",
-                    message: e.localizedDescription().to_string(),
+                .map_err(|e| {
+                    let message = e.localizedDescription().to_string();
+                    platform_error(Some(&e), Some(path.to_owned()), message)
                 })?;
             writer.setMovieTimeScale(settings.frame_rate.num as i32);
 

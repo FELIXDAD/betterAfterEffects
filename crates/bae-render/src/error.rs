@@ -61,6 +61,16 @@ pub enum RenderError {
     /// Writing output failed.
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    /// Writing an output file (or creating its folder) failed. Keeps the I/O
+    /// error so callers can tell a full disk or a missing permission from other
+    /// failures (the Render Queue says so in the UI language).
+    #[error("cannot write {}: {source}", path.display())]
+    Write {
+        /// The file or folder.
+        path: PathBuf,
+        /// What the system reported.
+        source: std::io::Error,
+    },
     /// Something else (effect or source specific).
     #[error("{0}")]
     Other(String),

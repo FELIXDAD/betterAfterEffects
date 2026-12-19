@@ -310,6 +310,8 @@ const ZH: &[(&str, &str)] = &[
 /// language).
 pub fn register_tables() {
     i18n::register(ZH);
+    // `bae render`'s messages (bae-render cannot reach the UI's table).
+    i18n::register(bae_render::ZH);
     i18n::register(crate::collab::ZH);
     i18n::register(bae_ui_collab::ZH);
 }

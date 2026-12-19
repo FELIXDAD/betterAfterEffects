@@ -151,18 +151,9 @@ pub fn describe_open(path: &Path, error: &anyhow::Error) -> String {
     sentence(path, &problem)
 }
 
-/// Why a save failed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveProblem {
-    /// No write permission in the folder (or the file is read-only).
-    NoPermission,
-    /// The folder to save in is gone.
-    FolderMissing,
-    /// The disk is full.
-    DiskFull,
-    /// Anything else (the cause is in the details).
-    Other,
-}
+/// Why a save failed: the classification the Render Queue uses for the files
+/// it writes too (`bae_platform::disk::WriteProblem`).
+pub type SaveProblem = bae_platform::disk::WriteProblem;
 
 /// Classify why saving to `path` failed.
 pub fn classify_save(error: &anyhow::Error) -> SaveProblem {
@@ -186,14 +177,7 @@ fn classify_save_chain<'a>(
                 _ => None,
             })
     });
-    match io.map(std::io::Error::kind) {
-        Some(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) => {
-            SaveProblem::NoPermission
-        }
-        Some(ErrorKind::NotFound) => SaveProblem::FolderMissing,
-        Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => SaveProblem::DiskFull,
-        _ => SaveProblem::Other,
-    }
+    io.map_or(SaveProblem::Other, |io| SaveProblem::from_kind(io.kind()))
 }
 
 /// The message for a failed save to `path` (the cause goes to the log).
