@@ -225,6 +225,19 @@ fn show_id(id: &[u8; 4]) -> String {
     String::from_utf8_lossy(id).trim_end().to_owned()
 }
 
+/// The attribute an effect keeps one of its Compositing Options in
+/// (`ADBE Effect Mask Opacity`: Effect Opacity; `ADBE Force CPU GPU`).
+pub fn compositing_attr(match_name: &str) -> String {
+    names::encode_names(&["ADBE Effect Built In Params", match_name])
+}
+
+/// Whether `attr` is one of an effect's Compositing Options.
+pub fn is_compositing_attr(attr: &str) -> bool {
+    ["ADBE Effect Mask Opacity", "ADBE Force CPU GPU"]
+        .iter()
+        .any(|m| attr == compositing_attr(m))
+}
+
 /// Whether `bytes` look like an `.aep` file.
 pub fn is_aep(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[..4] == b"RIFX" && &bytes[8..12] == b"Egg!"
@@ -1488,10 +1501,24 @@ fn text_animator(
         match m.as_str() {
             // AE lists every property an animator can have; the ones nobody
             // added are hidden (`tdsb` bit 1), and AE drops their expressions.
+            // A property added at its default value (Fill Hue 0°) is visible
+            // and kept. Only without a `tdsb` is a property at the value AE
+            // gives one nobody added taken as not added.
             "ADBE Text Animator Properties" if c.is_list(b"tdgp") => {
                 for (p, pc) in items(c) {
-                    if !hidden(pc) {
-                        at.member(&p, pc, &[&m], &mut spec, report);
+                    if hidden(pc) {
+                        continue;
+                    }
+                    at.member(&p, pc, &[&m], &mut spec, report);
+                    let key = names::encode_names(&[m.as_str(), p.as_str()]);
+                    if pc.child(b"tdsb").is_none()
+                        && let Some(a) = spec.attrs.get(&key)
+                        && let Some(map) = names::decode(&key)
+                            .and_then(|path| crate::mapping::property("TextAnimator", &path))
+                        && !crate::import::is_authored(a)
+                        && crate::import::is_animator_default(map.attr, a)
+                    {
+                        spec.attrs.remove(&key);
                     }
                 }
             }
@@ -2833,7 +2860,7 @@ impl Effects<'_> {
     }
 
     /// Compositing Options (`ADBE Effect Built In Params`): Effect Opacity
-    /// and the GPU switch, stored as shown.
+    /// and the GPU switch, stored as shown ([`compositing_attr`]).
     fn compositing(
         &self,
         group: &Chunk<'_>,
@@ -2859,8 +2886,7 @@ impl Effects<'_> {
             {
                 let a = raw_prop(c).into_attr(&mn, [1.0; 3], self.clock, self.layer, report, path);
                 if let Some(a) = a {
-                    let key = names::encode_names(&["ADBE Effect Built In Params", &mn]);
-                    spec.attrs.insert(key, a);
+                    spec.attrs.insert(compositing_attr(&mn), a);
                 }
             } else if c.list.is_some() {
                 // Mask references and anything newer.

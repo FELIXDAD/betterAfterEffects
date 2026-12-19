@@ -87,6 +87,20 @@ fn from_ffx(
         };
         let [w, h] = ffx.size;
         for (attr, spec) in e.params {
+            // Compositing Options (Effect Opacity) stay as AE has them.
+            if bae_interop_ae::aep::is_compositing_attr(&attr) {
+                if let Some(v) = spec.value {
+                    out.values.insert(attr.clone(), v);
+                }
+                if !spec.keyframes.is_empty() {
+                    out.keys
+                        .insert(attr.clone(), spec.keyframes.into_iter().collect());
+                }
+                if let Some(x) = spec.expression {
+                    out.expressions.insert(attr, x.source);
+                }
+                continue;
+            }
             let Some(kind) = bae_model::effect::param_id(&attr)
                 .and_then(|id| def.param(id))
                 .map(|p| p.kind.clone())

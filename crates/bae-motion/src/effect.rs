@@ -345,13 +345,19 @@ impl bae_model::Command for ApplyPreset {
                         Value::String(json),
                     )?;
                 }
+                // Parameters, and the Compositing Options of AE presets.
+                let settable = |attr: &str| {
+                    bae_model::effect::param_id(attr).is_some()
+                        || bae_interop_ae::aep::is_compositing_attr(attr)
+                };
                 for (attr, value) in &e.values {
-                    if attr.starts_with("param:") {
+                    if attr.starts_with("param:") || bae_interop_ae::aep::is_compositing_attr(attr)
+                    {
                         set(tx, &effect, attr, value.clone())?;
                     }
                 }
                 for (attr, keys) in &e.keys {
-                    if bae_model::effect::param_id(attr).is_none() {
+                    if !settable(attr) {
                         return Err(fail("expected an effect parameter for the preset keys"));
                     }
                     for (offset, keyframe) in keys {
@@ -366,7 +372,7 @@ impl bae_model::Command for ApplyPreset {
                     }
                 }
                 for (attr, source) in &e.expressions {
-                    if bae_model::effect::param_id(attr).is_none() {
+                    if !settable(attr) {
                         return Err(fail(
                             "expected an effect parameter for the preset expressions",
                         ));

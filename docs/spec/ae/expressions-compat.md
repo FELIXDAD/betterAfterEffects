@@ -36,7 +36,7 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript`、`array_callbacks_and_null_match_javascript`、`objects_and_switch_lets_match_javascript` 和 `arrays_changed_in_place_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
   - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
   - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。AE 26.2.1 的 621 个预设，2026-12-19 在协调用的 Mac 上量：实际求值的 504 条里 476 条能静态编译，461 条每次都走编译路径，在 QuickJS 里报错的只剩 1 条（文字预设放到非文字图层上读 `text`）。全部预设的 1341 条表达式里 1274 条能静态编译：这条命令不输出这个数，它是同一天在换机前的旧机器上量的。
-  - AE 预设依赖、BAE 已按 AE 实现的：`Intl.NumberFormat`（en、de、fr 的分组、小数点、货币符号和 `-0`，按 AE 26.2.1 的输出）和按语言格式化的 `toLocaleString`、`instanceof Group`、文字动画器属性的 `propertyGroup(n)`（Properties、动画器、Animators、Text）、`effect(…)(n)` 按 AE 的位置数参数（组的结尾也算一个，`effect("Fractal Noise")(24)` 是 Evolution；见“效果参数的位置”）、数组里的属性在 `createPath`、`sampleImage` 和表达式结果里按值读。
+  - AE 预设依赖、BAE 已按 AE 实现的：`Intl.NumberFormat`（en、de、fr 的分组、小数点、货币符号和 `-0`，按 AE 26.2.1 的输出；`preset_idioms_run_as_in_ae` 的 14 个字符串 2026-12-19 在 AE 26.2.1 里逐个放到源文本上实测，全部相同；其他语言和选项见“已知差异”）和按语言格式化的 `toLocaleString`、`instanceof Group`、文字动画器属性的 `propertyGroup(n)`（Properties、动画器、Animators、Text）、`effect(…)(n)` 按 AE 的位置数参数（组的结尾也算一个，`effect("Fractal Noise")(24)` 是 Evolution；见“效果参数的位置”）、数组里的属性在 `createPath`、`sampleImage` 和表达式结果里按值读。
 
 ## 比较规则
 
@@ -192,6 +192,34 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 - 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
 - 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
 - 文字动画的“摆动选择器”仍用 BAE 自己的噪声，和 AE 的数值不同。
+- `Intl`：AE 26.2.1 带完整的 ICU，BAE 只实现了 `Intl.NumberFormat` 的一部分。下面是 2026-12-19 在 AE 26.2.1（macOS）里把每条表达式放到源文本上得到的结果，和 BAE 的对照（`f(l, o, x)` 即 `new Intl.NumberFormat(l, o).format(x)`）：
+  - 相同（`intl_matches_ae_outside_en_de_fr` 固定了这几条）：`f("ja-JP", {}, 1234567.891)`、`f("zh-CN", {}, …)`、`f("en-GB", {}, …)` 都是 `1,234,567.891`；不给语言 `f(undefined, {}, 1234.5)` 和 `(1234.5).toLocaleString()` 都是 `1,234.5`（AE 中文界面下也按 en-US）；`signDisplay: "exceptZero"` 下的 0 是 `0`。
+  - 其他语言按英文格式化（de-CH 按德文）：
+
+    | 表达式 | AE 26.2.1 | BAE |
+    |---|---|---|
+    | `f("es-ES", {}, 1234567.891)`，it-IT、pt-BR 相同 | `1.234.567,891` | `1,234,567.891` |
+    | `f("es-ES", {}, 1234.5)`（西班牙语四位数不分组） | `1234,5` | `1,234.5` |
+    | `f("ru-RU", {}, 1234567.891)` | `1 234 567,891`（不换行空格） | `1,234,567.891` |
+    | `f("de-CH", {}, 1234567.891)` | `1’234’567.891` | `1.234.567,891` |
+    | `f("en-IN", {}, 1234567.891)`，hi-IN 相同 | `12,34,567.891` | `1,234,567.891` |
+    | `f("ar-EG", {}, 1234.5)` | `١٬٢٣٤٫٥` | `1,234.5` |
+    | `f("ja-JP", { style: "currency", currency: "JPY" }, 1234.5)` | `￥1,235`（全角） | `¥1,235` |
+    | `f("zh-CN", { style: "currency", currency: "CNY" }, 1234.5)` | `¥1,234.50` | `CNY 1,234.50`（不换行空格） |
+
+  - 不报错但被忽略的选项：
+
+    | 表达式（语言 en-US） | AE 26.2.1 | BAE |
+    |---|---|---|
+    | `{ maximumSignificantDigits: 3 }`，1234.5678 | `1,230` | `1,234.568` |
+    | `{ minimumSignificantDigits: 5 }`，1.5 | `1.5000` | `1.5` |
+    | `{ notation: "compact" }`，1234567 | `1.2M` | `1,234,567` |
+    | `{ notation: "scientific" }` 或 `"engineering"`，1234567 | `1.235E6` | `1,234,567` |
+    | `{ style: "unit", unit: "kilometer-per-hour" }`，50 | `50 km/h` | `50` |
+    | `{ signDisplay: "always" }`，5 | `+5` | `5` |
+    | `{ style: "currency", currency: "USD", currencySign: "accounting" }`，−5 | `($5.00)` | `-$5.00` |
+
+  - 没有的：`resolvedOptions()`（AE 的 `locale` 是 `en-US`，BAE 报 “not a function”），`Intl.DateTimeFormat`、`Intl.PluralRules` 等其他 `Intl` 构造函数（AE 里 `typeof` 是 `"function"`，BAE 是 `"undefined"`）。AE 自带的 621 个预设里用到 `Intl` 的只有 Text › Number Counters 的三个（Counter Countdown、Currency Counter、Percentage Counter，都是 Monospaced），只用 en-US、de-DE、fr-FR 和 USD、EUR、GBP、JPY 货币，都在 BAE 已实现的范围里。
 - 不能迭代的值的报错，有几种少见写法的措辞和 AE 不同：带括号的值 `var [a] = (position)`（AE 印值的类型，BAE 印名字）、`for (const [k] of …)` 里每一项的解构和解构赋值里的嵌套（仍是 QuickJS 的“value is not iterable”）、`new` 出来的对象上的方法调用。
 
 ## 没有覆盖

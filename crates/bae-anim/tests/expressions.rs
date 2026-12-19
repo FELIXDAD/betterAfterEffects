@@ -1788,8 +1788,42 @@ fn expression_selectors_run_per_text_unit() {
 }
 
 /// What AE's own presets rely on: `Intl.NumberFormat` (strings as AE 26.2.1
-/// gives them), `Group`, a text animator's groups, and properties inside
+/// gives them: each checked on a Source Text in AE 26.2.1 on macOS,
+/// 2026-12-19), `Group`, a text animator's groups, and properties inside
 /// arrays where numbers are needed.
+/// `Intl.NumberFormat` outside en, de and fr where BAE gives AE's strings
+/// (AE 26.2.1 on macOS, 2026-12-19, each on a Source Text). The rest is
+/// listed in `docs/spec/ae/expressions-compat.md` under known differences.
+#[test]
+fn intl_matches_ae_outside_en_de_fr() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "t", "text");
+        b.expr(
+            &l,
+            "text:source",
+            doc(""),
+            r#"const f = (l, o, x) => new Intl.NumberFormat(l, o).format(x);
+            [f("ja-JP", {}, 1234567.891), f("zh-CN", {}, 1234567.891), f("en-GB", {}, 1234567.891),
+             f(undefined, {}, 1234.5), (1234.5).toLocaleString(),
+             f("en-US", { signDisplay: "exceptZero" }, 0)].join("|")"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[0].text.as_ref().unwrap().text,
+        [
+            "1,234,567.891",
+            "1,234,567.891",
+            "1,234,567.891",
+            "1,234.5",
+            "1,234.5",
+            "0",
+        ]
+        .join("|")
+    );
+}
+
 #[test]
 fn preset_idioms_run_as_in_ae() {
     let s = stage(|b| {
