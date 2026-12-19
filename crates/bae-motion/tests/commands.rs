@@ -3283,3 +3283,63 @@ fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
     }
     assert_eq!(kinds, ["solid", "text"]);
 }
+
+/// Moving a layer in time moves its out point with it, also a layer without
+/// an out point of its own (one that ends with its comp), past the comp's end
+/// if need be. AE 26.2.1 (`layer.startTime`, 4 s comp): a solid +1 s spans
+/// 1–5 s and -1 s spans -1–3 s; a pre-comp layer of a 6 s comp spans 0–6 s
+/// and +1 / -1 s give 1–7 / -1–5 s; of a 2 s comp 1–3 / -1–1 s; the layer of
+/// a pre-compose (4 s) 1–5 s and, at -1.5 s, -1.5–2.5 s.
+#[test]
+fn shifting_a_layer_moves_its_out_point_even_without_one_of_its_own() {
+    let mut fx = Fx::new();
+    let comp = |fx: &mut Fx, secs: i64| {
+        let out = fx.run(
+            "comp.create",
+            json!({"width": 640, "height": 360, "fps": 24, "duration": secs * SEC}),
+        );
+        p(out["path"].as_str().unwrap())
+    };
+    let span = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        [t.start_time.0, t.in_point.0, t.out_point.0].map(|f| f as f64 / SEC as f64)
+    };
+    let shift = |fx: &mut Fx, l: &PrimPath, delta: f64| {
+        fx.run(
+            "layer.shift_time",
+            json!({"layers": [l], "delta": (delta * SEC as f64) as i64}),
+        );
+    };
+    let main = comp(&mut fx, 4);
+    let solid = fx.layer(&main, "solid", json!({}));
+    assert_eq!(fx.value(&solid, "out_point"), None);
+    shift(&mut fx, &solid, 1.);
+    assert_eq!(span(&fx, &solid), [1., 1., 5.]);
+    shift(&mut fx, &solid, -2.);
+    assert_eq!(span(&fx, &solid), [-1., -1., 3.]);
+
+    for (secs, plus, minus) in [
+        (6, [1., 1., 7.], [-1., -1., 5.]),
+        (2, [1., 1., 3.], [-1., -1., 1.]),
+    ] {
+        let inner = comp(&mut fx, secs);
+        let layer = fx.layer(&main, "pre_comp", json!({"source": inner}));
+        assert_eq!(span(&fx, &layer), [0., 0., secs as f64]);
+        shift(&mut fx, &layer, 1.);
+        assert_eq!(span(&fx, &layer), plus, "{secs} s pre-comp");
+        shift(&mut fx, &layer, -2.);
+        assert_eq!(span(&fx, &layer), minus, "{secs} s pre-comp");
+    }
+
+    let moved = fx.layer(&main, "solid", json!({}));
+    let out = fx.run(
+        "layer.precompose",
+        json!({"layers": [moved], "name": "Pre", "mode": "move"}),
+    );
+    let pre = p(out["layer"].as_str().unwrap());
+    assert_eq!(span(&fx, &pre), [0., 0., 4.]);
+    shift(&mut fx, &pre, 1.);
+    assert_eq!(span(&fx, &pre), [1., 1., 5.]);
+    shift(&mut fx, &pre, -2.5);
+    assert_eq!(span(&fx, &pre), [-1.5, -1.5, 2.5]);
+}
