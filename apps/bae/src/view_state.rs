@@ -236,7 +236,9 @@ pub fn open_read_project(
     tracing::info!("opened {}", path.display());
 }
 
-/// The unsaved-changes question before quitting (a Save there keeps the view).
+/// The questions before quitting (a Save there keeps the view): unsaved
+/// changes, or for a shared project the changes that may not have reached
+/// it; then links still writing in the background.
 pub fn confirm_quit(
     app: &App,
     doc: &mut Document,
@@ -245,7 +247,8 @@ pub fn confirm_quit(
 ) -> bool {
     workspace.remember_project_workspace(doc);
     remember(app, doc);
-    files::confirm_discard(doc, dialogs)
+    files::wait_for_links(doc);
+    files::confirm_discard(doc, dialogs) && files::confirm_links_done(doc, dialogs)
 }
 
 fn remember(app: &App, doc: &mut Document) {

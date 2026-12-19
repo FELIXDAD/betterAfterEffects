@@ -401,6 +401,11 @@ impl Workspace {
             || !self.modal_open(resources)
     }
 
+    /// An alert is showing or waiting to show.
+    pub fn has_alerts(&self) -> bool {
+        !self.alerts.is_empty()
+    }
+
     /// Shows `pending` after the alerts before it (the same alert once).
     pub fn alert(&mut self, pending: PendingAlert) {
         if !self.alerts.iter().any(|a| a.alert == pending.alert) {

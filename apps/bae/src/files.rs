@@ -8,6 +8,7 @@
 //! Cmd/Ctrl+Shift+S (`bae_ui::presets::ae_keymap`).
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use bae_ui::Invocation;
 use bae_ui::action::ids;
@@ -22,6 +23,35 @@ pub enum UnsavedChoice {
     DontSave,
     Cancel,
 }
+
+/// The answer to "Some changes may not have reached the shared project".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsentChoice {
+    /// Keep them in a project of their own (Save As).
+    SaveAs,
+    /// Close the project without them.
+    DontSave,
+    Cancel,
+}
+
+/// The question before a shared project goes away when some of its
+/// changes may not have reached the shared folder or hub (`{}`: the
+/// project).
+pub const UNSENT_QUESTION: &str = "Some changes to “{}” may not have reached the shared project. Save them as a separate project before closing?";
+
+/// The question before quitting while a closed link still writes (`{}`: the
+/// shared folder or hub project).
+pub const WRITING_QUESTION: &str = "BAE is still writing the last changes to the shared project “{}”. If you quit now, they may not arrive.";
+
+/// Quit although a link is still writing.
+pub const QUIT_ANYWAY: &str = "Quit Anyway";
+
+/// Why Save As does not replace a shared project's folder (`{file}`: it).
+pub const SHARED_TARGET: &str = "“{file}” is a shared project. Replacing it would delete the changes and versions your collaborators keep in it. Choose another name.";
+
+/// How long a shared project's link gets to finish writing before the
+/// project goes away (and, together, every other link before quitting).
+pub const LINK_WAIT: Duration = Duration::from_secs(5);
 
 /// The dialogs the file commands need.
 pub trait FileDialogs {
@@ -47,6 +77,19 @@ pub trait FileDialogs {
     /// Ask whether to drop the changes and reload the last saved version
     /// (File > Revert). `true` = revert.
     fn confirm_revert(&mut self) -> bool {
+        false
+    }
+    /// Before a shared project goes away (quit, close, open, new): some of
+    /// the changes to project `name` may not have reached the shared folder
+    /// or hub ([`UNSENT_QUESTION`]).
+    fn ask_unsent(&mut self, name: &str) -> UnsentChoice {
+        tracing::warn!("{name} has changes that may not be synced and no dialog can ask");
+        UnsentChoice::Cancel
+    }
+    /// Before quitting: a link is still writing the last changes to the
+    /// shared place `place` ([`WRITING_QUESTION`]). `true` = quit.
+    fn confirm_quit_writing(&mut self, place: &str) -> bool {
+        tracing::warn!("{place} is still being written and no dialog can ask");
         false
     }
     /// Tell the user something failed.
@@ -96,6 +139,8 @@ pub enum Answer {
     DontSave,
     Replace,
     Revert,
+    SaveAs,
+    QuitAnyway,
 }
 
 /// The question a run stopped at.
@@ -107,6 +152,10 @@ pub enum Question {
     Replace(String),
     /// Revert to the last saved version?
     Revert,
+    /// Changes to this shared project may not have arrived: Save As?
+    Unsent(String),
+    /// Quit while a link is still writing to this shared place?
+    Writing(String),
 }
 
 /// The parameter that carries a command's [`Answer`]s.
@@ -220,6 +269,23 @@ impl<'a> Asking<'a> {
                 vec![AlertButton::new(tr("Revert")).key('R').default(), cancel()],
                 vec![Some(Answer::Revert), None],
             ),
+            Question::Unsent(name) => (
+                tr(UNSENT_QUESTION).replace("{}", name),
+                vec![
+                    AlertButton::new(tr("Save As...")).key('S').default(),
+                    AlertButton::new(tr("Don't Save")).key('D'),
+                    cancel(),
+                ],
+                vec![Some(Answer::SaveAs), Some(Answer::DontSave), None],
+            ),
+            Question::Writing(place) => (
+                tr(WRITING_QUESTION).replace("{}", place),
+                vec![
+                    AlertButton::new(tr(QUIT_ANYWAY)).key('Q'),
+                    cancel().default(),
+                ],
+                vec![Some(Answer::QuitAnyway), None],
+            ),
         };
         let then = answers
             .into_iter()
@@ -271,6 +337,21 @@ impl FileDialogs for Asking<'_> {
 
     fn confirm_revert(&mut self) -> bool {
         self.answer(Question::Revert, |a| *a == Answer::Revert)
+            .is_some()
+    }
+
+    fn ask_unsent(&mut self, name: &str) -> UnsentChoice {
+        let question = Question::Unsent(name.to_owned());
+        match self.answer(question, |a| matches!(a, Answer::SaveAs | Answer::DontSave)) {
+            Some(Answer::SaveAs) => UnsentChoice::SaveAs,
+            Some(_) => UnsentChoice::DontSave,
+            None => UnsentChoice::Cancel,
+        }
+    }
+
+    fn confirm_quit_writing(&mut self, place: &str) -> bool {
+        let question = Question::Writing(place.to_owned());
+        self.answer(question, |a| *a == Answer::QuitAnyway)
             .is_some()
     }
 
@@ -459,8 +540,13 @@ pub fn run(
 
 /// Before the open project goes away (close, new, open, quit): when it has
 /// unsaved changes, ask Save / Don't Save / Cancel. `true` = go ahead (saved or
-/// discarded), `false` = keep the project open.
+/// discarded), `false` = keep the project open. A shared project is asked
+/// about what may not have reached the shared folder or hub instead
+/// ([`confirm_unsent`]).
 pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> bool {
+    if let Some(go) = confirm_unsent(doc, dialogs) {
+        return go;
+    }
     if !doc.is_dirty() {
         return true;
     }
@@ -468,6 +554,56 @@ pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> boo
         UnsavedChoice::Save => save(doc, dialogs) == FileOutcome::Saved,
         UnsavedChoice::DontSave => true,
         UnsavedChoice::Cancel => false,
+    }
+}
+
+/// Before a shared project goes away (spec 7.7): its link closes now and
+/// gets up to [`LINK_WAIT`] to finish writing, so the changes that may not
+/// have arrived are known while the project can still be kept (the
+/// document resumes the link if it stays: [`Document::resume_link`]). Those
+/// changes are all a shared project's unsaved changes; when there are any,
+/// or the link is still writing them, ask Save As (a project of their own,
+/// not shared) / Don't Save / Cancel. The same for a project whose link is
+/// still closing (Stop Sharing just before). `None`: neither, ask about
+/// unsaved changes as usual.
+fn confirm_unsent(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Option<bool> {
+    let shared = doc.sharing().is_some();
+    if !shared && !doc.own_link_closing() {
+        return None;
+    }
+    doc.pause_link();
+    doc.wait_own_link(Instant::now() + LINK_WAIT);
+    if !doc.own_link_closing() && !(shared && doc.is_dirty()) {
+        // Everything arrived; or not shared any more and its link done:
+        // unsaved changes (a link that failed to close leaves some) are
+        // asked about as usual.
+        return None;
+    }
+    Some(match dialogs.ask_unsent(&doc.display_name()) {
+        UnsentChoice::SaveAs => save_as(doc, dialogs) == FileOutcome::Saved,
+        UnsentChoice::DontSave => true,
+        UnsentChoice::Cancel => false,
+    })
+}
+
+/// Before quitting: the shared project's link closes ([`confirm_unsent`])
+/// and every link still closing in the background gets up to [`LINK_WAIT`],
+/// one deadline for all of them, before anything is asked.
+pub fn wait_for_links(doc: &mut Document) {
+    doc.pause_link();
+    let deadline = Instant::now() + LINK_WAIT;
+    doc.wait_own_link(deadline);
+    doc.wait_other_links(deadline);
+}
+
+/// Before quitting, after the project's own questions: a link of another
+/// project (or of this one before it was saved) still writing in the
+/// background is asked about: Quit Anyway / Cancel. `true` = quit.
+pub fn confirm_links_done(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> bool {
+    doc.wait_other_links(Instant::now() + LINK_WAIT);
+    match doc.others_closing().first() {
+        Some(place) => dialogs.confirm_quit_writing(place),
+        None => true,
     }
 }
 
@@ -577,6 +713,17 @@ pub(crate) fn save_picked(
         return FileOutcome::Cancelled;
     }
     let result = if is_bae_project_dir(&path) && !is_open_project {
+        // #737 D: a shared folder keeps everyone's edits and versions since
+        // its last save in `updates/`; replacing it would delete them. Not
+        // even when the save panel or a script already said "replace".
+        if crate::collab::was_shared(&path) {
+            dialogs.error(&format!(
+                "{}\n\n{}",
+                tr("Could not save the project."),
+                tr(SHARED_TARGET).replace("{file}", &path.display().to_string())
+            ));
+            return FileOutcome::Failed;
+        }
         let native_asked = path == picked && native_confirmed;
         let name = path
             .file_name()

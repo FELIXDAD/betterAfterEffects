@@ -277,6 +277,20 @@ const ZH: &[(&str, &str)] = &[
         "缺少 {n} 个素材文件，没有写出任何文件。",
     ),
     ("Could not save the project.", "无法保存项目。"),
+    // A shared project (`files`): before it goes away, and Save As onto one.
+    (
+        crate::files::UNSENT_QUESTION,
+        "“{}”的部分更改可能没有同步到共享项目。关闭前要把这些更改另存为一个单独的项目吗？",
+    ),
+    (
+        crate::files::WRITING_QUESTION,
+        "BAE 还在把最后的更改写入共享项目“{}”。现在退出，这些更改可能无法送达。",
+    ),
+    (crate::files::QUIT_ANYWAY, "仍然退出"),
+    (
+        crate::files::SHARED_TARGET,
+        "“{file}”是共享项目。替换它会删除协作者保存在其中的更改和版本。请换一个名称。",
+    ),
     ("copy", "副本"),
     (
         "“{file}” already exists. Choose another name.",
@@ -424,6 +438,15 @@ mod tests {
                 crate::document::stored::BRANCHES_UNREADABLE,
                 crate::document::stored::SAVED_WITHOUT_VERSIONS,
                 crate::document::stored::RECOVERED,
+                "Save As...",
+                crate::files::UNSENT_QUESTION,
+                crate::files::WRITING_QUESTION,
+                crate::files::QUIT_ANYWAY,
+                crate::files::SHARED_TARGET,
+                crate::collab::UNSENT_AFTER_STOP,
+                crate::collab::CLOSE_FAILED,
+                crate::collab::LEFT_FOLDER,
+                crate::collab::LEFT_FOLDER_UNSENT,
             ]
             .map(String::from),
         );

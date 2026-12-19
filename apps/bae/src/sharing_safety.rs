@@ -1,11 +1,12 @@
-//! Acceptance tests: stopping sharing, Save As and quitting never lose a
-//! shared project's edits nor mark what did not reach the shared folder or
-//! hub as saved (#737 A–D, #892 1–2).
+//! Stopping sharing, Save As and quitting never lose a shared project's
+//! edits nor mark what did not reach the shared folder or hub as saved
+//! (#737 A–D, F, G, J, #892 1–2).
 //!
-//! Each test goes through the app's own entry points (the document, the file
-//! commands, the question before quitting) and only checks what the user
-//! sees: the unsaved-changes mark, what is on disk, and whether quitting
-//! asks.
+//! The acceptance tests come first: each goes through the app's own entry
+//! points (the document, the file commands, the questions before quitting)
+//! and only checks what the user sees: the unsaved-changes mark, what is on
+//! disk, and whether quitting asks. The tests after them pin the parts of
+//! the fix they rely on.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,7 +17,7 @@ use bae_sync::{ClientId, Line};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 
-use crate::document::{Document, Outcome, SharedPlace};
+use crate::document::{Document, Outcome, SharedPlace, SharingNotice};
 use crate::files::{self, FileDialogs, FileOutcome, UnsavedChoice};
 
 /// How long the tests wait for a link to get somewhere.
@@ -76,9 +77,10 @@ fn shared_and_synced(path: &Path, client: &str) -> Document {
 
 /// Stop sharing and let the link finish (the test's own clean-up).
 fn stop(doc: &mut Document) {
-    if let Some(mut closing) = doc.stop_sharing() {
-        closing.wait(Duration::from_secs(10));
-    }
+    doc.stop_sharing();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    doc.wait_own_link(deadline);
+    doc.wait_other_links(deadline);
 }
 
 fn reopened(path: &Path) -> Document {
@@ -146,8 +148,8 @@ fn offline_edits_stay_unsaved_after_stop_sharing() {
     // File ▸ Collaborate ▸ Work Offline, then edits.
     let path = dir.path().join("Offline.bae");
     let mut doc = shared_and_synced(&path, "alice");
-    let mut closing = doc.work_offline().unwrap();
-    closing.wait(Duration::from_secs(10));
+    doc.work_offline();
+    doc.wait_own_link(Instant::now() + Duration::from_secs(10));
     create(&mut doc, "/Offline");
     stop(&mut doc);
     assert!(doc.sharing().is_none());
@@ -268,6 +270,8 @@ fn save_as_onto_a_shared_folder_is_refused() {
         FileOutcome::Failed
     );
     assert_eq!(dialogs.errors.len(), 2, "{:?}", dialogs.errors);
+    // Refused outright, not left to the generic "replace?".
+    assert!(dialogs.asked.is_empty(), "{:?}", dialogs.asked);
     assert!(doc.location().is_none() && doc.is_dirty());
 
     // From another shared project.
@@ -345,8 +349,7 @@ fn quitting_after_stop_sharing_with_unsent_edits_asks() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Shared.bae");
     let mut doc = shared_and_synced(&path, "alice");
-    let closing = doc.work_offline();
-    drop(closing);
+    doc.work_offline();
     create(&mut doc, "/Offline");
     stop(&mut doc);
     let (go, alerts) = quit(&mut doc);
@@ -396,4 +399,296 @@ fn quitting_with_edits_the_hub_did_not_confirm_asks() {
     assert!(!alerts.is_empty());
     assert!(has(&doc, "/Late"));
     stop(&mut doc);
+}
+
+// ---- around the acceptance tests ----
+
+/// A hub on this machine anyone may write to.
+fn open_hub(data: &Path) -> bae_hub::RunningHub {
+    let mut config = bae_hub::HubConfig::new(data);
+    config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+    config.anonymous = bae_hub::Anonymous::Write;
+    bae_hub::start(config).unwrap()
+}
+
+fn share_on(doc: &mut Document, hub: &bae_hub::RunningHub, client: &str) {
+    doc.share_hub(
+        &hub.local_addr().to_string(),
+        "film",
+        None,
+        ClientId::new(client).unwrap(),
+        Arc::new(|| {}),
+    );
+}
+
+/// A link that fails to close (the hub went away under it) is told, and the
+/// project keeps unsaved changes until it is saved: its last edit may not
+/// have arrived.
+#[test]
+fn a_link_that_fails_to_close_is_told_and_leaves_the_project_unsaved() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let hub = open_hub(data.path());
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    doc.save_as(&dir.path().join("Film.bae")).unwrap();
+    share_on(&mut doc, &hub, "alice");
+    pump_until(&mut [&mut doc], |d| online(d[0]) && !d[0].is_dirty());
+    create(&mut doc, "/Late");
+    doc.pump_sync();
+    hub.shutdown();
+    doc.stop_sharing();
+    let deadline = Instant::now() + LONG;
+    doc.wait_own_link(deadline);
+    assert!(!doc.has_closing_links());
+    assert_eq!(
+        doc.take_sharing_notices(),
+        [SharingNotice::CloseFailed {
+            place: "film".into()
+        }]
+    );
+    assert!(doc.is_dirty());
+    doc.save().unwrap();
+    assert!(!doc.is_dirty());
+}
+
+/// Opening another project while some edits have not reached the shared
+/// folder asks first (the link is paused to know): Cancel keeps the
+/// project and its link comes back; Don't Save opens the other one.
+#[test]
+fn opening_another_project_asks_about_unsent_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let other = dir.path().join("Other.bae");
+    Document::new(None).save_as(&other).unwrap();
+    let mut doc = shared_and_synced(&path, "alice");
+    doc.work_offline();
+    doc.work_online();
+    // Edited while the new link is still connecting: nothing went out.
+    create(&mut doc, "/Unsent");
+    let open = Invocation::with_params(
+        ids::OPEN_PROJECT,
+        serde_json::json!({ "path": other.display().to_string() }),
+    );
+
+    let mut pickers = GoAhead::default();
+    let mut asking = files::Asking::new(&mut pickers, &open);
+    assert_eq!(
+        files::run(&mut doc, &mut asking, &open, None),
+        Some(FileOutcome::Cancelled)
+    );
+    let alerts = asking.alerts(&open);
+    assert_eq!(alerts.len(), 1);
+    assert!(
+        alerts[0]
+            .alert
+            .message
+            .contains("may not have reached the shared project"),
+        "{}",
+        alerts[0].alert.message
+    );
+    let labels: Vec<_> = alerts[0]
+        .alert
+        .buttons
+        .iter()
+        .map(|b| b.label.clone())
+        .collect();
+    assert_eq!(labels, ["Save As...", "Don't Save", "Cancel"]);
+    assert!(doc.is_paused() && doc.is_dirty());
+    // Cancel: nothing runs again; the shell brings the link back.
+    assert!(alerts[0].then[2].is_none());
+    doc.resume_link();
+    assert!(!doc.is_paused() && doc.sharing().unwrap().connection().is_some());
+
+    // Asked again; Don't Save.
+    doc.work_offline();
+    let mut asking = files::Asking::new(&mut pickers, &open);
+    files::run(&mut doc, &mut asking, &open, None);
+    let again = asking.alerts(&open)[0].then[1].clone().unwrap();
+    let mut asking = files::Asking::new(&mut pickers, &again);
+    assert_eq!(
+        files::run(&mut doc, &mut asking, &again, None),
+        Some(FileOutcome::Read(other.clone()))
+    );
+    assert!(asking.alerts(&again).is_empty());
+    stop(&mut doc);
+}
+
+/// Save As from that question keeps the edits in a project of their own:
+/// it is not shared, and the others in the folder do not get them.
+#[test]
+fn save_as_from_the_question_keeps_the_unsent_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let mine = dir.path().join("Mine.bae");
+    let mut doc = shared_and_synced(&path, "alice");
+    doc.work_offline();
+    create(&mut doc, "/Offline");
+    let close = Invocation::new(ids::CLOSE_PROJECT);
+    let mut pickers = GoAhead {
+        save: vec![mine.clone()],
+        ..Default::default()
+    };
+    let mut asking = files::Asking::new(&mut pickers, &close);
+    files::run(&mut doc, &mut asking, &close, None);
+    let again = asking.alerts(&close)[0].then[0].clone().unwrap();
+    let mut asking = files::Asking::new(&mut pickers, &again);
+    assert_eq!(
+        files::run(&mut doc, &mut asking, &again, None),
+        Some(FileOutcome::Replaced)
+    );
+    assert!(doc.location().is_none() && doc.sharing().is_none());
+    assert_eq!(
+        doc.take_sharing_notices(),
+        [SharingNotice::LeftFolder {
+            place: "Shared.bae".into(),
+            unsent: true
+        }]
+    );
+    assert!(has(&reopened(&mine), "/Offline"));
+    assert!(!crate::collab::was_shared(&mine));
+    assert!(!has(&reopened(&path), "/Offline"));
+}
+
+/// A save in the shared folder itself, Save a Copy, and Save As of a
+/// project on a hub go on sharing; Save As into a folder tells that the
+/// project left the shared one.
+#[test]
+fn only_a_save_elsewhere_leaves_a_shared_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let mut doc = shared_and_synced(&path, "alice");
+    create(&mut doc, "/Comp2");
+    doc.save().unwrap();
+    doc.save_a_copy(&dir.path().join("Copy.bae")).unwrap();
+    assert_eq!(
+        doc.sharing().map(|s| s.place.clone()),
+        Some(SharedPlace::Folder(path.clone()))
+    );
+    assert!(doc.take_sharing_notices().is_empty() && !doc.has_closing_links());
+    pump_until(&mut [&mut doc], |d| !d[0].is_dirty());
+    doc.save_as(&dir.path().join("Mine.bae")).unwrap();
+    assert!(doc.sharing().is_none());
+    assert_eq!(
+        doc.take_sharing_notices(),
+        [SharingNotice::LeftFolder {
+            place: "Shared.bae".into(),
+            unsent: false
+        }]
+    );
+    stop(&mut doc);
+
+    let data = tempfile::tempdir().unwrap();
+    let hub = open_hub(data.path());
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    share_on(&mut doc, &hub, "alice");
+    doc.save_as(&dir.path().join("Hub.bae")).unwrap();
+    assert!(doc.sharing().is_some_and(|s| s.connection().is_some()));
+    assert!(doc.take_sharing_notices().is_empty());
+    stop(&mut doc);
+}
+
+/// Save As over another (never shared) project leaves the shared folder
+/// too, and the document refuses to replace a shared folder whoever asks.
+#[test]
+fn replacing_another_project_leaves_the_shared_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let other = dir.path().join("Other.bae");
+    Document::new(None).save_as(&other).unwrap();
+    let mut doc = shared_and_synced(&path, "alice");
+    let mut second = shared_and_synced(&dir.path().join("Second.bae"), "bob");
+    assert!(second.save_as_replacing(&path).is_err());
+    assert_eq!(
+        second.location(),
+        Some(dir.path().join("Second.bae").as_path())
+    );
+    stop(&mut second);
+
+    doc.save_as_replacing(&other).unwrap();
+    assert!(doc.sharing().is_none());
+    assert_eq!(doc.location(), Some(other.as_path()));
+    assert_eq!(doc.take_sharing_notices().len(), 1);
+    stop(&mut doc);
+}
+
+/// #737 G: a playhead held back that comes back where it was sent leaves
+/// nothing due; one that only moved is held back a step, anything else
+/// goes at once (also to a new link: nothing sent to it yet).
+#[test]
+fn a_playhead_back_where_it_was_sent_leaves_nothing_due() {
+    use crate::collab::{PresenceStep, presence_step};
+    let at = |time: i64| bae_sync::PresenceState {
+        name: "Alice".into(),
+        playhead: Some(bae_sync::Playhead {
+            comp: "/Comp1".parse().unwrap(),
+            time: bae_model::Time(time),
+        }),
+        ..Default::default()
+    };
+    let step = Duration::from_millis(250);
+    let t = Instant::now();
+    let sent = (at(0), t);
+    assert_eq!(presence_step(None, &at(0), t, step), PresenceStep::Send);
+    assert_eq!(
+        presence_step(Some(&sent), &at(5), t + Duration::from_millis(10), step),
+        PresenceStep::Hold(t + step)
+    );
+    assert_eq!(
+        presence_step(Some(&sent), &at(0), t + Duration::from_millis(20), step),
+        PresenceStep::Keep
+    );
+    assert_eq!(
+        presence_step(Some(&sent), &at(5), t + step, step),
+        PresenceStep::Send
+    );
+    let renamed = bae_sync::PresenceState {
+        name: "Al".into(),
+        ..at(0)
+    };
+    assert_eq!(
+        presence_step(Some(&sent), &renamed, t + Duration::from_millis(1), step),
+        PresenceStep::Send
+    );
+}
+
+/// #892-1: what the link took of the project and of its versions is judged
+/// apart. An untouched project (nothing to send of it) with a version the
+/// link did not take: the project counts as saved, the versions do not.
+#[test]
+fn the_versions_are_judged_apart_from_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let mut doc = Document::new(None);
+    doc.save_as(&path).unwrap();
+    share(&mut doc, "alice");
+    doc.create_version("Cut", "").unwrap();
+    stop(&mut doc);
+    assert!(doc.versions().lock().unsaved());
+    assert!(doc.is_dirty());
+}
+
+/// #737 C: the link of a project another one replaced is kept until it is
+/// done (not dropped): quitting waits for it, and what it had arrives.
+#[test]
+fn a_replaced_projects_link_is_waited_for_before_quitting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let mut alice = shared_and_synced(&path, "alice");
+    let mut bob = reopened(&path);
+    share(&mut bob, "bob");
+    pump_until(&mut [&mut alice, &mut bob], |d| {
+        online(d[0]) && online(d[1])
+    });
+    create(&mut alice, "/Last");
+    alice.pump_sync();
+    alice.new_project();
+    assert!(alice.has_closing_links() && !alice.own_link_closing());
+    assert!(!alice.is_dirty());
+    let (go, alerts) = quit(&mut alice);
+    assert!(go && alerts.is_empty(), "{alerts:?}");
+    assert!(!alice.has_closing_links(), "quit did not wait for it");
+    pump_until(&mut [&mut bob], |d| has(d[0], "/Last"));
+    stop(&mut bob);
 }
