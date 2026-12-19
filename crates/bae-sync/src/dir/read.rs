@@ -31,8 +31,9 @@ pub struct LogsRead {
     /// Records merged in: log records, and base snapshots with something
     /// the documents did not have yet.
     pub records: u64,
-    /// Sublayers someone made that the stage did not have, added at its
-    /// weakest end as a sharing app adds them (spec 2.5).
+    /// Sublayers someone made that the stage did not have, added where a
+    /// sharing app adds them (spec 2.5, `arriving_sublayer_index`): at its
+    /// weakest end, an agent's proposal layer at its strongest.
     pub added_sublayers: Vec<SublayerId>,
     /// Documents of which some record claims ops that no file in the folder
     /// holds, and that stayed so on a read with nothing new: a log deleted,
@@ -73,8 +74,9 @@ const MAX_WAIT: Duration = Duration::from_millis(200);
 /// `Project::open`, `History::load` and `Lines::load` read: every client's
 /// log in `updates/`, and base snapshots newer than the ones read (someone
 /// saved since) or of sublayers not in the stack. A sublayer only the logs
-/// have is added at the weakest end of the stack ([`LogsRead::added_sublayers`]),
-/// as a sharing app adds a collaborator's. A branch only the history lists is
+/// have is added where a sharing app adds a collaborator's
+/// ([`LogsRead::added_sublayers`]: at the weakest end of the stack, an
+/// agent's proposal layer at the strongest). A branch only the history lists is
 /// added to `lines` (`Lines::refresh`); without `history`, branches are not
 /// read, and without `lines` neither are their logs.
 ///
@@ -200,8 +202,8 @@ impl Targets<'_> {
             if let Some((Line::Main, id)) = doc.line_sublayer()
                 && self.stage.sublayer(id).is_none()
             {
-                self.stage
-                    .insert_sublayer(Sublayer::new(id.clone()), usize::MAX)?;
+                let at = crate::docs::arriving_sublayer_index(self.stage, id);
+                self.stage.insert_sublayer(Sublayer::new(id.clone()), at)?;
                 out.added_sublayers.push(id.clone());
             }
         }
