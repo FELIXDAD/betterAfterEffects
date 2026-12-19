@@ -4,8 +4,9 @@ sees in the original project and in the one BAE wrote.
 
     tools/ae/aep_readback_diff.py original.json written.json
 
-Comps are matched by name (BAE may wrap them in a folder, so the item count
-is not compared), layers by index, properties by their matchName path.
+Footage items and comps are matched by name (BAE may wrap them in a folder,
+so the item count is not compared), layers by index, properties by their
+matchName path.
 Numbers are equal within 0.001. A property read as null with no keys and no
 expression (AE marks a text path set and then cleared as modified, with no
 value) counts as absent. Prints each difference; exit code 1 if any.
@@ -32,6 +33,15 @@ def informative(p):
 
 def diff(original, written):
     out = []
+    footage = {f["name"]: f for f in written.get("footage", [])}
+    for f in original.get("footage", []):
+        other = footage.get(f["name"])
+        if other is None:
+            out.append(f"footage {f['name']}: missing")
+            continue
+        for k, v in f.items():
+            if not same(v, other.get(k)):
+                out.append(f"footage {f['name']}: {k} {v!r} != {other.get(k)!r}")
     comps = {c["name"]: c for c in written["comps"]}
     for comp in original["comps"]:
         name = comp["name"]

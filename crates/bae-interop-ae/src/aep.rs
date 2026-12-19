@@ -1165,8 +1165,12 @@ impl<'a> Reader<'a> {
         for mn in TRANSFORM {
             let key = names::encode_names(&["ADBE Transform Group", mn]);
             let units = match (*mn, source_size) {
+                // An audio layer's: a fraction of no picture (0 × 0).
                 ("ADBE Anchor Point", Some((w, h)))
-                    if matches!(info.kind, "solid" | "adjustment" | "footage" | "pre_comp") =>
+                    if matches!(
+                        info.kind,
+                        "solid" | "adjustment" | "footage" | "pre_comp" | "audio"
+                    ) =>
                 {
                     [f64::from(w), f64::from(h), f64::from(h)]
                 }
