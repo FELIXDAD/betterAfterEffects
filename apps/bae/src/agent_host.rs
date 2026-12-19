@@ -401,6 +401,19 @@ mod tests {
         name: &str,
         args: Json,
     ) -> Json {
+        let reply = reply(service, dir, doc, name, args);
+        assert_eq!(reply["result"]["isError"], false, "{name}: {reply}");
+        reply["result"]["structuredContent"].clone()
+    }
+
+    /// [`call`]'s whole JSON-RPC reply, an error too.
+    fn reply(
+        service: &AgentService,
+        dir: &std::path::Path,
+        doc: &mut Document,
+        name: &str,
+        args: Json,
+    ) -> Json {
         let info = read_endpoint_file(dir).unwrap();
         let input = [
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
@@ -425,9 +438,85 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         let out = String::from_utf8(relay.join().unwrap()).unwrap();
-        let reply: Json = serde_json::from_str(out.lines().last().unwrap()).unwrap();
-        assert_eq!(reply["result"]["isError"], false, "{name}: {out}");
-        reply["result"]["structuredContent"].clone()
+        serde_json::from_str(out.lines().last().unwrap()).unwrap()
+    }
+
+    /// #737 E: an agent working in the app of a member who may only read the
+    /// shared project cannot change it either: no edit, undo or named
+    /// version (it could never reach the others).
+    #[test]
+    fn agents_cannot_change_a_read_only_shared_project() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        // Alice made the project; anyone else may only read it.
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "alice".into(),
+            token: "alice-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        config.anonymous = bae_hub::Anonymous::Read;
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let online = |doc: &Document, access: bae_sync::Access| {
+            doc.sharing()
+                .and_then(|s| s.connection())
+                .is_some_and(|c| c.is_online() && c.status().access == access)
+        };
+        let mut alice = Document::new(None);
+        alice.share_hub(
+            &address,
+            "film",
+            Some("alice-token-0123456789".into()),
+            bae_sync::ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        let mut doc = Document::new(None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !online(&alice, bae_sync::Access::Write) {
+            assert!(std::time::Instant::now() < deadline, "alice not online");
+            alice.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        doc.share_hub(
+            &address,
+            "film",
+            None,
+            bae_sync::ClientId::new("bob").unwrap(),
+            Arc::new(|| {}),
+        );
+        while !online(&doc, bae_sync::Access::Read) {
+            assert!(std::time::Instant::now() < deadline, "not online");
+            doc.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        for (tool, args) in [
+            (
+                "prim_create",
+                json!({"path": "/title", "prim_type": "Comp"}),
+            ),
+            ("history_checkpoint", json!({"name": "Agent cut"})),
+        ] {
+            let reply = reply(&service, dir.path(), &mut doc, tool, args);
+            assert_eq!(reply["result"]["isError"], true, "{tool}: {reply}");
+        }
+        let title = bae_model::PrimPath::new("/title").unwrap();
+        assert!(!doc.stage().has_prim(&title));
+        assert!(
+            doc.versions()
+                .lock()
+                .history
+                .checkpoints(&bae_sync::Line::Main)
+                .is_empty()
+        );
+        assert!(!doc.is_dirty());
+        service.shutdown();
+        doc.stop_sharing();
+        alice.stop_sharing();
     }
 
     /// An agent makes a branch, edits on it, switches back and merges it:

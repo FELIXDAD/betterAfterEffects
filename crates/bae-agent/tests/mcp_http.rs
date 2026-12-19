@@ -232,6 +232,7 @@ impl Host for AppHost {
             selection: &selection,
             line: bae_sync::Line::Main,
             branches: None,
+            read_only: false,
         });
         job(&mut view);
         Ok(())

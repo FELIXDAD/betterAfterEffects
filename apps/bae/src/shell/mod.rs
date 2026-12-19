@@ -1049,6 +1049,9 @@ impl Shell {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::ReadOnly if self.document.read_only() => {
+                    self.set_notice(tr(crate::document::READ_ONLY_SHARED).to_owned())
+                }
                 Outcome::ReadOnly => self.set_notice(
                     tr("This version is read-only. Return to the current version to edit.")
                         .to_owned(),
