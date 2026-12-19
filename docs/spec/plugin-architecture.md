@@ -1126,6 +1126,13 @@ that range. `NON_DETERMINISTIC` disables caching for the node and everything dow
 - Straight-alpha CPU formats are converted with the usual epsilon rule (alpha 0 → RGB
   0, or preserved when `BAE_INPUT_FLAG_PRESERVE_RGB_OF_ZERO_ALPHA` is requested).
 - U16_15BIT is AE's 0..32768 range; U16 is 0..65535.
+- **Input images of their own.** A plugin effect (every form) always gets an input
+  image of its own, starting at texel (0, 0) of its texture. Only built-in Rust effects
+  that declare `bae_render::Effect::premultiplies_input` (they look at the input only
+  through a premultiplied copy that reads an image where it sits in a shared texture)
+  may get a moving vector layer's raster where it sits in the frame's vector atlas
+  (`GpuImage::part`, #1080); the executor copies it out for every other reader, and
+  for what such an effect hands back unchanged.
 
 ### 10.7 Downsample, pixel aspect, time
 
