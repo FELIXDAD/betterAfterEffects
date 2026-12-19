@@ -1,7 +1,13 @@
 //! Texture pool: reuses working textures within and across frames.
 //!
 //! Sizes are bucketed (multiples of 64 texels) so slightly different ROIs reuse
-//! the same allocation. A texture is free when no [`GpuImage`] clone refers to it
+//! the same allocation. For an interactive preview a free texture somewhat
+//! larger than asked for is taken too when none has the bucketed size
+//! ([`TexturePool::set_reuse_larger`]): working images whose size follows
+//! something moving (a turning layer's bounds) then keep reusing the textures
+//! of the frames before. Images address their texels from the texture's
+//! corner up to [`GpuImage::texel_size`]; the rest of the texture is never
+//! read. A texture is free when no [`GpuImage`] clone refers to it
 //! any more (each image carries a lease token; the pool checks the token's
 //! reference count), so the executor frees intermediates simply by dropping them,
 //! and a frame kept in the frame cache stays allocated.
@@ -22,6 +28,10 @@ pub const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHME
     .union(wgpu::TextureUsages::COPY_DST);
 
 const BUCKET: u32 = 64;
+/// With [`TexturePool::set_reuse_larger`], a free texture of another size is
+/// reused up to this many times the area asked for (the smallest that fits);
+/// beyond, a new one is made.
+const MAX_REUSE_AREA: u64 = 2;
 /// Frames an idle texture survives.
 const MAX_IDLE_FRAMES: u64 = 120;
 
@@ -65,6 +75,8 @@ pub struct TexturePool {
     /// Frames are coming one after another: the last frame's textures count
     /// as in use ([`Self::set_continuous`]).
     continuous: bool,
+    /// Larger free textures are handed out too ([`Self::set_reuse_larger`]).
+    reuse_larger: bool,
 }
 
 impl std::fmt::Debug for TexturePool {
@@ -92,6 +104,7 @@ impl TexturePool {
             idle_budget,
             created: 0,
             continuous: false,
+            reuse_larger: false,
         }
     }
 
@@ -179,12 +192,8 @@ impl TexturePool {
         }
         let size = [bucket(w).min(limit), bucket(h).min(limit)];
         let frame = self.frame;
-        let slot = match self
-            .slots
-            .iter_mut()
-            .find(|s| s.format == format && s.usage == usage && s.size == size && s.is_free())
-        {
-            Some(slot) => slot,
+        let slot = match self.reusable(format, usage, size) {
+            Some(i) => &mut self.slots[i],
             None => {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("bae-render.pool"),
@@ -226,6 +235,38 @@ impl TexturePool {
             pixel_scale,
             slot.token.clone(),
         ))
+    }
+
+    /// The free texture to hand out for `size` (bucketed): one of that size,
+    /// else, with [`Self::set_reuse_larger`], the smallest at least as wide
+    /// and as tall, up to [`MAX_REUSE_AREA`] times the area.
+    fn reusable(
+        &self,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+        size: [u32; 2],
+    ) -> Option<usize> {
+        let area = |s: [u32; 2]| u64::from(s[0]) * u64::from(s[1]);
+        let limit = area(size) * MAX_REUSE_AREA;
+        let mut best: Option<(usize, u64)> = None;
+        for (i, s) in self.slots.iter().enumerate() {
+            if s.format != format || s.usage != usage || !s.is_free() {
+                continue;
+            }
+            if s.size == size {
+                return Some(i);
+            }
+            let a = area(s.size);
+            if self.reuse_larger
+                && s.size[0] >= size[0]
+                && s.size[1] >= size[1]
+                && a <= limit
+                && best.is_none_or(|(_, b)| a < b)
+            {
+                best = Some((i, a));
+            }
+        }
+        best.map(|(i, _)| i)
     }
 
     /// Ends a frame: drops textures idle for too long and idle textures beyond
@@ -292,6 +333,19 @@ impl TexturePool {
         });
     }
 
+    /// An interactive preview (the viewer, playback) takes a free texture
+    /// larger than asked for when none has the bucketed size, up to
+    /// [`MAX_REUSE_AREA`] times the area: frames whose working images change
+    /// size a little every frame (a turning layer's bounds) then make almost
+    /// no new textures. Nothing reads the extra texels, but bilinear sampling
+    /// scales sample positions by the texture's size, so a few pixels round
+    /// differently than on a texture of the bucketed size (well under one
+    /// 8-bit step). Final output (export, the render queue) leaves it off:
+    /// a frame renders the same bytes whatever the pool holds.
+    pub fn set_reuse_larger(&mut self, on: bool) {
+        self.reuse_larger = on;
+    }
+
     /// Changes how many idle bytes are kept (from the next frame's end).
     pub fn set_idle_budget(&mut self, bytes: u64) {
         self.idle_budget = bytes;
@@ -331,6 +385,64 @@ mod tests {
             pool.end_frame();
             assert_eq!(pool.stats().textures, 0, "an unused frame later");
         }
+    }
+
+    /// For a preview, without a texture of the bucketed size the smallest
+    /// free one that fits is reused, up to twice the area; never one in use,
+    /// too narrow or of another format. Final output takes only the bucketed
+    /// size.
+    #[test]
+    fn a_larger_free_texture_is_reused() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let mut pool = TexturePool::new(u64::MAX);
+        pool.set_reuse_larger(true);
+        let take = |pool: &mut TexturePool, w: u32, h: u32| {
+            pool.acquire(device, format, IRect::from_size(w, h), 1.0)
+                .unwrap()
+        };
+        let sizes = [[768, 768], [896, 832], [1024, 1024], [2048, 2048]];
+        let images: Vec<_> = sizes.iter().map(|&[w, h]| take(&mut pool, w, h)).collect();
+        drop(images);
+        pool.end_frame();
+        assert_eq!(pool.stats().created, 4);
+        // 830 × 830 buckets to 832 × 832: 896 × 832 is the smallest that fits.
+        let a = take(&mut pool, 830, 830);
+        assert_eq!(a.texture_size(), [896, 832]);
+        assert_eq!(a.texel_size(), [830, 830]);
+        // The next smallest fitting one; 2048² is more than twice the area.
+        let b = take(&mut pool, 830, 830);
+        assert_eq!(b.texture_size(), [1024, 1024]);
+        let c = take(&mut pool, 830, 830);
+        assert_eq!(c.texture_size(), [832, 832], "a new one");
+        // An exact size wins over a smaller larger one.
+        drop((a, b, c));
+        let d = take(&mut pool, 768, 760);
+        assert_eq!(d.texture_size(), [768, 768]);
+        // Too narrow, another format: new textures.
+        let e = take(&mut pool, 900, 700);
+        assert_eq!(e.texture_size(), [1024, 1024]);
+        let f = pool
+            .acquire(
+                device,
+                wgpu::TextureFormat::Rgba8Unorm,
+                IRect::from_size(800, 800),
+                1.0,
+            )
+            .unwrap();
+        assert_eq!(f.texture_size(), [832, 832]);
+        assert_eq!(pool.stats().created, 6);
+        // Off (final output): only the bucketed size.
+        drop((d, e, f));
+        pool.set_reuse_larger(false);
+        let g = take(&mut pool, 830, 830);
+        assert_eq!(g.texture_size(), [832, 832]);
+        let h = take(&mut pool, 830, 830);
+        assert_eq!(h.texture_size(), [832, 832], "not 896 × 832");
+        assert_eq!(pool.stats().created, 7);
     }
 
     #[test]

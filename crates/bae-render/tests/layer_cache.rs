@@ -270,6 +270,37 @@ fn a_batch_render_keeps_only_what_stays_the_same() {
     assert_eq!(s.renders(), 2 + 4);
 }
 
+/// A preview rendering frames one after another (the viewer, playback) keeps
+/// what stays the same like an export; once the frames stop it keeps
+/// everything again.
+#[test]
+fn a_continuous_preview_keeps_only_what_stays_the_same() {
+    let Some(s) = Setup::new("/comps/preview") else {
+        return;
+    };
+    let mut r = s.renderer_with(RendererConfig {
+        frame_cache_bytes: 0,
+        ..RendererConfig::default()
+    });
+    let mut comp = s.comp(vec![
+        s.layer(0, 0.5, "test.tint"),
+        s.layer(1, 0.25, "test.tint_timed"),
+    ]);
+    r.set_continuous_preview(true);
+    for t in 0..4 {
+        comp.time = Time::from_seconds(f64::from(t));
+        assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
+    }
+    assert_eq!(s.renders(), 2 + 4);
+    // Stopped: the timed layer's picture is kept again, and found.
+    r.set_continuous_preview(false);
+    comp.time = Time::from_seconds(10.0);
+    pixels(&mut r, &comp);
+    assert_eq!(s.renders(), 2 + 4 + 1);
+    pixels(&mut r, &comp);
+    assert_eq!(s.renders(), 2 + 4 + 1);
+}
+
 #[test]
 fn effects_varying_with_time_draw_at_every_time() {
     let Some(s) = Setup::new("/comps/timed") else {

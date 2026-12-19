@@ -115,6 +115,8 @@ fn playback_4k() {
         let mut eval = Evaluator::new();
         let mut cpu_ms = 0.0;
         let mut eval_ms = 0.0;
+        // The viewer renderer's texture pool after the last frame.
+        let stats = std::cell::Cell::new(bae_render::PoolStats::default());
         let mut render = |frame: u32, timed: bool, timer: &mut GpuTimer| {
             let start = Instant::now();
             let time = FrameRate::FPS_60.frame_to_time(i64::from(frame));
@@ -133,6 +135,7 @@ fn playback_4k() {
             preview
                 .frame(&h.resources, &h.stage, &comp, [1; 2], None, false)
                 .expect("published preview");
+            stats.set(preview.pool_stats());
             if timed {
                 cpu_ms += (evaluation + encode.elapsed()).as_secs_f64() * 1000.0;
                 eval_ms += evaluation.as_secs_f64() * 1000.0;
@@ -158,9 +161,12 @@ fn playback_4k() {
             .zip(engine_ms())
             .map(|(a, b)| (b - a) / f64::from(frames));
         timer.reset();
+        let created = stats.get().created;
         for f in 3 + frames..3 + frames * 2 {
             render(f, true, &mut timer);
         }
+        let pool = stats.get();
+        let new_textures = (pool.created - created) as f64 / f64::from(frames);
         let n = f64::from(frames);
         let queue_ms = if queue_timestamps {
             let mut encoder = gpu.device().create_command_encoder(&Default::default());
@@ -174,10 +180,19 @@ fn playback_4k() {
             "unavailable".into()
         };
         assert_eq!(registry.get(preview.viewport()).unwrap().size, [3840, 2160]);
+        // Stopped: the pool goes back to its budgets.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        preview.end_continuous_if_idle();
+        let stopped = preview.pool_stats();
+        let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
         println!(
-            "layers={layers} effects={effects} frames={frames} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={queue_ms} engine_ms={busy:?} fps={fps:.2}",
+            "layers={layers} effects={effects} frames={frames} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={queue_ms} engine_ms={busy:?} fps={fps:.2} new_textures_per_frame={new_textures:.2} pool_textures={} pool_mib={:.1} stopped_pool_textures={} stopped_pool_mib={:.1}",
             cpu_ms / n,
-            eval_ms / n
+            eval_ms / n,
+            pool.textures,
+            mib(pool.bytes),
+            stopped.textures,
+            mib(stopped.bytes)
         );
     }
 }
