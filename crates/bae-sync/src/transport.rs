@@ -61,15 +61,17 @@ pub enum NotWritten {
     /// edits.
     NewerFormat { version: u64 },
     /// Our log of it lacks edits and has to be rewritten from a snapshot,
-    /// but the snapshot (`size` bytes) is larger than a log record (1 GiB).
-    /// Nothing more is written for it on this link (the log has a gap, and
-    /// deltas after it would claim ops it lacks), unless a snapshot that
-    /// fits comes after all.
+    /// but the snapshot is larger than a log record (1 GiB): `size` bytes,
+    /// or at least that when the edits the log lacks were one update of
+    /// `size` bytes over the limit (the snapshot holds them all, so it was
+    /// not even exported). Nothing more is written for it on this link (the
+    /// log has a gap, and deltas after it would claim ops it lacks), unless
+    /// a snapshot that fits comes after all.
     TooLarge { size: u64 },
     /// Our log of it lacks edits (it was deleted, cut short or replaced
-    /// underneath us, a write to it failed, an update was larger than a log
-    /// record, or a snapshot too large to write held edits in no file) and
-    /// is being rewritten from a snapshot the link asked its session for.
+    /// underneath us, a write to it failed, or a snapshot too large to write
+    /// held edits in no file) and is being rewritten from a snapshot the
+    /// link asked its session for.
     /// Usually gone within a poll or two (not if the session cannot export
     /// the snapshot: a Loro snapshot over 4 GiB, spec 4.2).
     Rewriting,
