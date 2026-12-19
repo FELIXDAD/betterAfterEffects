@@ -7,7 +7,8 @@ sees in the original project and in the one BAE wrote.
 Footage items and comps are matched by name (BAE may wrap them in a folder,
 so the item count is not compared), layers by index, properties by their
 matchName path.
-Numbers are equal within 0.001. A property read as null with no keys and no
+Numbers are equal within 0.001; an expression's error (one that names an
+effect AE does not find, say) is compared too. A property read as null with no keys and no
 expression (AE marks a text path set and then cleared as modified, with no
 value) counts as absent. Prints each difference; exit code 1 if any.
 """
@@ -68,7 +69,7 @@ def diff(original, written):
                 if q is None:
                     out.append(f"{at}: {p['path']} missing (was {json.dumps(p)[:120]})")
                     continue
-                for k in ("value", "expression", "keys"):
+                for k in ("value", "expression", "expressionError", "keys"):
                     if not same(p.get(k), q.get(k)):
                         out.append(f"{at}: {p['path']} {k} {json.dumps(p.get(k))[:120]} != {json.dumps(q.get(k))[:120]}")
             for path, q in props.items():
