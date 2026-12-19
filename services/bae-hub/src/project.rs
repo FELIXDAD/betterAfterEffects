@@ -357,16 +357,16 @@ impl StoreNotes {
     ///   at load (and in `/v1/projects`, `not_saved`) tells the admin to run
     ///   the newer hub again.
     /// - Its log lacks edits (deleted, cut short or replaced underneath the
-    ///   hub, or an update to write was larger than a log record: several
-    ///   edits written together, the catch-up after the store link
-    ///   reopened, or edits the store wrote sent again together with new
-    ///   ones after its late answer to the relay's `Hello`) and is being
-    ///   rewritten from a snapshot: until then its edits are not saved. An
-    ///   info line follows once it was rewritten.
-    /// - That snapshot is larger than a log record: its edits are relayed
-    ///   but not saved for as long as the project directory's link lasts
-    ///   (unless a snapshot that fits comes after all: an info line then
-    ///   says it was rewritten).
+    ///   hub) and is being rewritten from a snapshot: until then its edits
+    ///   are not saved. An info line follows once it was rewritten.
+    /// - That snapshot is larger than a log record, or an update to write
+    ///   was (several edits written together, the catch-up after the store
+    ///   link reopened, or edits the store wrote sent again together with
+    ///   new ones after its late answer to the relay's `Hello`; the
+    ///   snapshot holds that update, so none is asked for): its edits are
+    ///   relayed but not saved for as long as the project directory's link
+    ///   lasts (unless a snapshot that fits comes after all: an info line
+    ///   then says it was rewritten).
     /// - Not compacted: its snapshot is larger than a log record, so its log
     ///   is saved but keeps growing with edits.
     ///
@@ -468,8 +468,8 @@ impl StoreNotes {
                 docs = ?named(&rewriting),
                 error = error_about(notes, &rewriting),
                 "the hub's own log of these documents lacks edits (it was deleted, cut short or \
-                 replaced, or an update was larger than a log record) and is being rewritten \
-                 from a snapshot; until then their edits are not saved"
+                 replaced) and is being rewritten from a snapshot; until then their edits are not \
+                 saved"
             );
         }
         if !too_large.is_empty() {
@@ -557,7 +557,7 @@ fn describe(doc: &DocKey, why: &NotWritten) -> String {
             format!("{doc} (its log is of a newer format version, {version})")
         }
         NotWritten::TooLarge { size: bytes } => format!(
-            "{doc} (the snapshot to rewrite its log with is {}, larger than a log record)",
+            "{doc} (the snapshot to rewrite its log with is at least {}, larger than a log record)",
             size(usize::try_from(*bytes).unwrap_or(usize::MAX))
         ),
         NotWritten::Rewriting => format!("{doc} (its log lacks edits and was not rewritten yet)"),
@@ -2372,17 +2372,17 @@ mod tests {
     /// (lowered to 64 KiB here; 1 GiB for real, where a client sends at most
     /// 256 MiB, so such an update is several edits written together, or the
     /// catch-up after the store link reopened): the hub relays the edit to
-    /// the other client, and its store asks for a snapshot to rewrite the
-    /// log with, which is larger than a record too. The hub warns that the
-    /// log is being rewritten (unless the store's thread was faster than
-    /// the hub's look at its notes), then once why it is not saved, each
-    /// once, also after the store's notes changed again (the other
-    /// document's log deleted and rewritten), lists the document in
-    /// `not_saved` (`/v1/projects`), keeps its store link (a failure would
-    /// reopen it every 5 seconds, reading the whole project directory and
-    /// exporting that layer again each time),
-    /// goes on saving the other documents, and at unload logs one error
-    /// that says which documents are not saved and why.
+    /// the other client, and its store does not write it, nor ask for a
+    /// snapshot to rewrite the log with (it would hold that update, so it
+    /// is larger than a record too). The hub warns once why the document is
+    /// not saved (and never that its log is being rewritten: it used to ask
+    /// for that snapshot first), also after the store's notes changed again
+    /// (the other document's log deleted and rewritten), lists the document
+    /// in `not_saved` (`/v1/projects`), keeps its store link (a failure
+    /// would reopen it every 5 seconds, reading the whole project directory
+    /// and exporting that layer again each time), goes on saving the other
+    /// documents, and at unload logs one error that says which documents
+    /// are not saved and why.
     #[test]
     fn a_change_over_the_store_record_limit_is_reported_not_saved() {
         const LIMIT: usize = 64 << 10;
@@ -2439,10 +2439,9 @@ mod tests {
         assert!(!text.contains("project directory failed"), "{text}");
         assert_eq!(text.matches(warning).count(), 1, "{text}");
         assert!(
-            text.lines()
-                .filter(|l| l.contains("is being rewritten") && l.contains("[\"anim/a\"]"))
-                .count()
-                <= 1,
+            !text
+                .lines()
+                .any(|l| l.contains("is being rewritten") && l.contains("[\"anim/a\"]")),
             "{text}"
         );
         assert!(
@@ -2636,7 +2635,7 @@ mod tests {
             errors.len() == 1
                 && errors[0].contains("closed the project directory")
                 && errors[0].contains("edits to these documents are not saved")
-                && errors[0].contains("anim/a (its log lacks edits and was not rewritten yet)")
+                && errors[0].contains("anim/a (the snapshot to rewrite its log with is at least")
                 && !errors[0].contains("root (")
                 && !errors[0].contains("anim/b"),
             "{text}"
