@@ -33,6 +33,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 | 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复 |
 | 调用方的脚本超时后，下一个调用方也跟着超时 | osascript 放弃等待之后，AE 仍在执行那段脚本，后来的脚本只能排在它后面 | 超时就保存现场、结束 AE、清理，然后才放锁，下一个调用方会拿到一个干净的 AE。`--timeout` 要按脚本的实际耗时留足余量 |
 | 长脚本运行时主线程出现 `runModalSession` | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| AE 被结束后一直不消失，`ps` 里状态是 `UE`；`aectl status` 仍说在运行，脚本全部超时，新的 AE 也起不来（2026-12-19） | AE 被杀时，Adobe 的崩溃报告程序（`AdobeCrashReport -p <AE 的 pid>`）已经挂在它上面等人点窗口，被杀的 AE 只能停在退出状态 | 状态带 `E`（正在退出）的 AE 不算在运行，`status` 在 `exiting` 里列出它；结束 AE 之后，把挂在它上面的崩溃报告程序也结束（先 TERM，一秒后 KILL），再等 AE 真正消失；`start` 先这样清掉正在退出的 AE。最多等 20 秒（`BAE_AE_EXIT_WAIT`），等不到就报错，写明 AE 的状态，不会无限等 |
 | 需要"允许脚本写入文件和访问网络" | 偏好 `Pref_SCRIPTING_FILE_NETWORK_SECURITY` | AE 关着的时候由 `aectl install` 打开（会先备份） |
 
 检测卡死不需要辅助功能权限：用 `sample <pid>` 读主线程调用栈。对话框原文取自 AE 的 Sentry breadcrumb（`AEErrorDialog`）。每次恢复前，现场都会存到 `/private/tmp/bae-ae-automation/recoveries/`。
@@ -73,6 +74,7 @@ tools/ae/aectl lock --lock-timeout 600 -- bash path/to/golden.sh
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。
+- `bash tools/ae/tests/exiting_ae.sh` 检查正在退出的 AE 不算在运行、结束 AE 时一并结束挂在它上面的崩溃报告程序、以及别的原因让 AE 不消失时按时报错。它用假的 `ps`（`BAE_AE_PS`）和 `sleep` 进程代替 AE 和崩溃报告程序，不碰真的 AE；要单独调用 aectl 里的函数时设 `BAE_AE_SOURCE_ONLY=1` 再 `source tools/ae/aectl status`。
 - `tools/ae/aectl lock -- bash tools/ae/tests/osascript_exit.sh` 检查 osascript 提前失败和 -1712 超时处理（退出码分别是 5 和 4）。需要本机装有 AE，会结束一次 AE，下一条正常 eval 会重新启动它。
 
 ## 限制
