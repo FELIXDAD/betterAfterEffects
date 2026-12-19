@@ -2,28 +2,31 @@
 # every AE effect of the Effect menu by category. Columns: category | matchName | name | Chinese name | GPU / channel depth support.
 # From AE 26.2.1 app.effects (macOS, en_US) joined by matchName with docs/reference/ae/effects/*.json
 # (AE 26.0, zh_CN). Category names are translated by the menu table (zh.rs).
-# GPU and bit depths: Adobe After Effects effect list, May 2026. A dash means no published flags.
+# GPU and bit depths: the lists of AE 26.2.1's Effects & Presets panel (macOS, 2026-12-19) with "Show 16 bpc-capable Effects Only" in a 16 bpc project,
+# "Show 32 bpc-capable Effects Only" in a 32 bpc project, "Show Effects for All Color Depths" off in an 8 bpc project (it lists every effect) and
+# "Show GPU-capable Effects Only". That panel lists every effect here, ID Matte, Compressor, PS Arbitrary Map and the HDR ones included, so no
+# other source is used. A dash would mean no flags. Windows may differ (GPU), not checked.
 3D Channel	ADBE AUX CHANNEL EXTRACT	3D Channel Extract	3D 通道提取	8,16,32
 3D Channel	Cryptomatte	Cryptomatte	Cryptomatte	8,16,32
 3D Channel	ADBE DEPTH MATTE	Depth Matte	深度遮罩	8,16,32
-3D Channel	ADBE DEPTH FIELD	Depth of Field	场深度	8,16,32
-3D Channel	EXtractoR	EXtractoR	EXtractoR	16,32
+3D Channel	ADBE DEPTH FIELD	Depth of Field	场深度	8,32
+3D Channel	EXtractoR	EXtractoR	EXtractoR	8,16,32
 3D Channel	ADBE FOG_3D	Fog 3D	雾 3D	8,16,32
 3D Channel	ADBE ID MATTE	ID Matte	ID 遮罩	8,16,32
 3D Channel	IDentifier	IDentifier	IDentifier	8,16,32
-Audio	ADBE Aud Reverse	Backwards	倒放	-
-Audio	ADBE Aud BT	Bass & Treble	低音和高音	-
-Audio	ADBE Aud Compressor	Compressor	压缩程序	-
-Audio	ADBE Aud Delay	Delay	延迟	-
-Audio	ADBE Aud Distortion	Distortion	扭曲	-
-Audio	ADBE Aud_Flange	Flange & Chorus	变调与合声	-
-Audio	ADBE Aud Gate	Gate	门	-
-Audio	ADBE Aud HiLo	High-Low Pass	高通/低通	-
-Audio	ADBE Aud Modulator	Modulator	调制器	-
-Audio	ADBE Param EQ	Parametric EQ	参数均衡	-
-Audio	ADBE Aud Reverb	Reverb	混响	-
-Audio	ADBE Aud Stereo Mixer	Stereo Mixer	立体声混合器	-
-Audio	ADBE Aud Tone	Tone	音调	-
+Audio	ADBE Aud Reverse	Backwards	倒放	8
+Audio	ADBE Aud BT	Bass & Treble	低音和高音	8
+Audio	ADBE Aud Compressor	Compressor	压缩程序	8
+Audio	ADBE Aud Delay	Delay	延迟	8
+Audio	ADBE Aud Distortion	Distortion	扭曲	8
+Audio	ADBE Aud_Flange	Flange & Chorus	变调与合声	8
+Audio	ADBE Aud Gate	Gate	门	8
+Audio	ADBE Aud HiLo	High-Low Pass	高通/低通	8
+Audio	ADBE Aud Modulator	Modulator	调制器	8
+Audio	ADBE Param EQ	Parametric EQ	参数均衡	8
+Audio	ADBE Aud Reverb	Reverb	混响	8
+Audio	ADBE Aud Stereo Mixer	Stereo Mixer	立体声混合器	8
+Audio	ADBE Aud Tone	Tone	音调	8
 Blur & Sharpen	ADBE Bilateral	Bilateral Blur	双向模糊	8,16,32
 Blur & Sharpen	ADBE Camera Lens Blur	Camera Lens Blur	摄像机镜头模糊	8,16,32
 Blur & Sharpen	ADBE CameraShakeDeblur	Camera-Shake Deblur	摄像机抖动去模糊	8,16,32
@@ -40,12 +43,12 @@ Blur & Sharpen	ADBE Radial Blur	Radial Blur	径向模糊	8,16,32
 Blur & Sharpen	ADBE Sharpen	Sharpen	锐化	GPU,8,16,32
 Blur & Sharpen	ADBE Smart Blur	Smart Blur	智能模糊	8,16
 Blur & Sharpen	ADBE Unsharp Mask2	Unsharp Mask	钝化蒙版	8,16,32
-Boris FX Mocha	mochaAECC	Mocha AE	Mocha AE	GPU,8,16,32
+Boris FX Mocha	mochaAECC	Mocha AE	Mocha AE	8,16,32
 Channel	ADBE Arithmetic	Arithmetic	算术	8
 Channel	ADBE Blend	Blend	混合	8,16
 Channel	ADBE Calculations	Calculations	计算	8,16
 Channel	CS Composite	CC Composite	CC Composite	8,16,32
-Channel	ADBE Channel Combiner	Channel Combiner	通道合成器	GPU,16,32
+Channel	ADBE Channel Combiner	Channel Combiner	通道合成器	GPU,8,16,32
 Channel	ADBE Compound Arithmetic	Compound Arithmetic	复合运算	8
 Channel	ADBE Invert	Invert	反转	GPU,8,16,32
 Channel	ADBE Minimax	Minimax	最小/最大	GPU,8,16,32
@@ -82,11 +85,11 @@ Color Correction	ADBE Leave Color	Leave Color	保留颜色	8
 Color Correction	ADBE Easy Levels2	Levels	色阶	GPU,8,16,32
 Color Correction	ADBE Pro Levels2	Levels (Individual Controls)	色阶（单独控件）	GPU,8,16,32
 Color Correction	ADBE Lumetri	Lumetri Color	Lumetri 颜色	GPU,8,16,32
-Color Correction	ADBE OCIO CDL Transform	OCIO CDL Transform	OCIO CDL 变换	-
-Color Correction	ADBE OCIO Color Space Transform	OCIO Color Space Transform	OCIO 颜色空间变换	-
-Color Correction	ADBE OCIO Display Transform	OCIO Display Transform	OCIO 显示变换	-
-Color Correction	ADBE OCIO FILE Transform	OCIO File Transform	OCIO 文件转换	-
-Color Correction	ADBE OCIO Look Transform	OCIO Look Transform	OCIO 外观变换	-
+Color Correction	ADBE OCIO CDL Transform	OCIO CDL Transform	OCIO CDL 变换	GPU,8,16,32
+Color Correction	ADBE OCIO Color Space Transform	OCIO Color Space Transform	OCIO 颜色空间变换	GPU,8,16,32
+Color Correction	ADBE OCIO Display Transform	OCIO Display Transform	OCIO 显示变换	GPU,8,16,32
+Color Correction	ADBE OCIO FILE Transform	OCIO File Transform	OCIO 文件转换	GPU,8,16,32
+Color Correction	ADBE OCIO Look Transform	OCIO Look Transform	OCIO 外观变换	GPU,8,16,32
 Color Correction	ADBE PhotoFilterPS	Photo Filter	照片滤镜	8,16,32
 Color Correction	ADBE PS Arbitrary Map	PS Arbitrary Map	PS 任意映射	8
 Color Correction	ADBE SelectiveColor	Selective Color	可选颜色	8,16
@@ -132,14 +135,14 @@ Distort	ADBE Twirl	Twirl	旋转扭曲	8,16,32
 Distort	ADBE WRPMESH	Warp	变形	8,16
 Distort	ADBE SubspaceStabilizer	Warp Stabilizer	变形稳定器	8,16,32
 Distort	ADBE Wave Warp	Wave Warp	波形变形	8,16
-Expression Controls	ADBE Point3D Control	3D Point Control	3D 点控制	-
-Expression Controls	ADBE Angle Control	Angle Control	角度控制	-
-Expression Controls	ADBE Checkbox Control	Checkbox Control	复选框控制	-
-Expression Controls	ADBE Color Control	Color Control	颜色控制	-
-Expression Controls	ADBE Dropdown Control	Dropdown Menu Control	下拉菜单控件	-
-Expression Controls	ADBE Layer Control	Layer Control	图层控制	-
-Expression Controls	ADBE Point Control	Point Control	点控制	-
-Expression Controls	ADBE Slider Control	Slider Control	滑块控制	-
+Expression Controls	ADBE Point3D Control	3D Point Control	3D 点控制	8,16,32
+Expression Controls	ADBE Angle Control	Angle Control	角度控制	8,16,32
+Expression Controls	ADBE Checkbox Control	Checkbox Control	复选框控制	8,16,32
+Expression Controls	ADBE Color Control	Color Control	颜色控制	8,16,32
+Expression Controls	ADBE Dropdown Control	Dropdown Menu Control	下拉菜单控件	8,16,32
+Expression Controls	ADBE Layer Control	Layer Control	图层控制	8,16,32
+Expression Controls	ADBE Point Control	Point Control	点控制	8,16,32
+Expression Controls	ADBE Slider Control	Slider Control	滑块控制	8,16,32
 Generate	ADBE 4ColorGradient	4-Color Gradient	四色渐变	8,16
 Generate	ADBE Lightning 2	Advanced Lightning	高级闪电	8
 Generate	ADBE AudSpect	Audio Spectrum	音频频谱	8,16,32
@@ -188,7 +191,7 @@ Keying	ADBE ATG Extract	Inner/Outer Key	内部/外部键	8,16
 Keying	ADBE KeyCleaner	Key Cleaner	Key Cleaner	8,16,32
 Keying	Keylight 906	Keylight (1.2)	Keylight (1.2)	8,16,32
 Keying	ADBE Linear Color Key2	Linear Color Key	线性颜色键	8,16,32
-Keying	ADBE Unmult	Unmult	Unmult	-
+Keying	ADBE Unmult	Unmult	Unmult	GPU,8,16,32
 Matte	ADBE Matte Choker	Matte Choker	遮罩阻塞工具	8,16
 Matte	ADBE RefineRBMatte	Refine Hard Matte	调整实边遮罩	8,16,32
 Matte	ADBE RefineMatte2	Refine Soft Matte	调整柔和遮罩	8,16,32
@@ -262,7 +265,7 @@ Stylize	ADBE Find Edges	Find Edges	查找边缘	GPU,8
 Stylize	ADBE Glo2	Glow	发光	GPU,8,16,32
 Stylize	ADBE Mosaic	Mosaic	马赛克	8,16
 Stylize	ADBE Tile	Motion Tile	动态拼贴	8
-Stylize	ADBE Posterize	Posterize	色调分离	8,16,32
+Stylize	ADBE Posterize	Posterize	色调分离	GPU,8,16,32
 Stylize	ADBE Roughen Edges	Roughen Edges	毛边	GPU,8,16,32
 Stylize	ADBE Scatter	Scatter	散布	8,16
 Stylize	ADBE Strobe	Strobe Light	闪光灯	8
@@ -297,7 +300,7 @@ Transition	ADBE Radial Wipe	Radial Wipe	径向擦除	8,16,32
 Transition	ADBE Venetian Blinds	Venetian Blinds	百叶窗	GPU,8,16,32
 Utility	ADBE Apply Color LUT2	Apply Color LUT	应用颜色 LUT	8,16,32
 Utility	CC Overbrights	CC Overbrights	CC Overbrights	8,16,32
-Utility	ADBE Cineon Converter2	Cineon Converter	Cineon 转换器	8,16,32
+Utility	ADBE Cineon Converter2	Cineon Converter	Cineon 转换器	GPU,8,16,32
 Utility	ADBE ProfileToProfile	Color Profile Converter	颜色配置文件转换器	8,16,32
 Utility	ADBE GROW BOUNDS	Grow Bounds	范围扩散	8,16,32
 Utility	ADBE Compander	HDR Compander	HDR 压缩扩展器	8,16,32

@@ -13,7 +13,8 @@ pub struct AeEffect {
     pub name: &'static str,
     /// Name in AE's Chinese UI.
     pub name_zh: &'static str,
-    /// GPU and channel depths published in the After Effects effect list.
+    /// GPU and channel depths as After Effects' Effects & Presets panel
+    /// filters them (see `effects.tsv`).
     pub capabilities: u8,
 }
 
