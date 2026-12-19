@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {"name": "kl_default", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1]}, "tolerance": 2, "mean": 0.40},
+    {"name": "kl_matte", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "2": 5}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_soft_4", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "16": 4}, "tolerance": 6, "mean": 0.53},
+    {"name": "kl_soft_10", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "16": 10}, "tolerance": 7, "mean": 0.62},
+    {"name": "kl_shrink_2_5", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "15": -2.5}, "tolerance": 110, "mean": 1.95},
+    {"name": "kl_shrink_9", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "15": -9}, "tolerance": 39, "mean": 1.61},
+    {"name": "kl_grow_3", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "15": 3}, "tolerance": 41, "mean": 1.72},
+    {"name": "kl_grow_12_5", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "15": 12.5}, "tolerance": 116, "mean": 4.74},
+    {"name": "kl_despot_black_3", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "17": 3}, "tolerance": 75, "mean": 0.78},
+    {"name": "kl_despot_black_8", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "17": 8}, "tolerance": 84, "mean": 0.93},
+    {"name": "kl_despot_white_2", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "18": 2}, "tolerance": 26, "mean": 0.65},
+    {"name": "kl_despot_white_6", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "18": 6}, "tolerance": 26, "mean": 0.64},
+    {"name": "kl_alpha_bias", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "9": 0, "8": [0.62, 0.42, 0.5, 1]}, "tolerance": 2, "mean": 0.39},
+    {"name": "kl_despill_bias", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "7": [0.62, 0.42, 0.5, 1]}, "tolerance": 2, "mean": 0.49},
+    {"name": "kl_unpremult_off", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "3": 0}, "tolerance": 2, "mean": 0.12},
+    {"name": "kl_soft_unpremult_off", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "16": 6, "15": 1.5, "3": 0}, "tolerance": 22, "mean": 2.17},
+    {"name": "kl_soft_grow", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "16": 6, "15": 1.5}, "tolerance": 22, "mean": 2.31},
+    {"name": "kl_corrected", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "2": 3}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_corrected_off", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "2": 3, "3": 0}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_semi", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1]}, "tolerance": 2, "mean": 0.40},
+    {"name": "kl_semi_unpremult_off", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1], "3": 0}, "tolerance": 2, "mean": 0.06},
+    {"name": "kl_semi_corrected", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1], "2": 3}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_semi_add_inside", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1], "28": 2}, "tolerance": 3, "mean": 0.36},
+    {"name": "kl_semi_ignore", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1], "28": 1}, "tolerance": 2, "mean": 0.40},
+    {"name": "kl_semi_grow", "effect": "Keylight 906", "input": "greensemi", "params": {"4": [0.13, 0.71, 0.205, 1], "15": 2.5}, "tolerance": 45, "mean": 1.94},
+    {"name": "kl_sweep", "effect": "Keylight 906", "input": "keysweep", "params": {"4": [0.1, 0.8, 0.2, 1]}, "tolerance": 2, "mean": 0.39},
+    {"name": "kl_sweep_matte", "effect": "Keylight 906", "input": "keysweep", "params": {"4": [0.1, 0.8, 0.2, 1], "2": 5}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_sweep_alpha_bias", "effect": "Keylight 906", "input": "keysweep", "params": {"4": [0.1, 0.8, 0.2, 1], "9": 0, "8": [0.62, 0.42, 0.5, 1], "2": 5}, "tolerance": 2, "mean": 0.03},
+    {"name": "kl_preblur", "effect": "Keylight 906", "input": "greenscreen", "params": {"4": [0.13, 0.71, 0.205, 1], "10": 4}, "tolerance": 24, "mean": 0.87}
+  ]
+}
