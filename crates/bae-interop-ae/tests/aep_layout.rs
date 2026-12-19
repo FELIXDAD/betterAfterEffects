@@ -416,3 +416,103 @@ fn cameras_and_lights_are_laid_out_as_ae() {
     };
     assert_eq!(renderers(&bae), renderers(&ae));
 }
+
+/// A footage item's fields that say how AE reads its file, by the file
+/// (a placeholder: by its name).
+fn footage_items(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<String>>) {
+    for n in nodes {
+        if n.kind == Some(*b"Pin ") {
+            let sspc = child(n, b"sspc").unwrap().data;
+            let opti = child(n, b"opti").unwrap().data;
+            let alias = list(n, b"Als2")
+                .and_then(|a| child(a, b"alas"))
+                .map(|a| serde_json::from_slice::<serde_json::Value>(a.data).unwrap());
+            // The prefix and suffix of a sequence's frames.
+            let names: Vec<String> = n
+                .children
+                .iter()
+                .skip_while(|c| c.kind != Some(*b"Als2"))
+                .skip(1)
+                .take_while(|c| &c.id == b"Utf8" && c.kind.is_none())
+                .map(|c| utf8(c.data))
+                .collect();
+            let key = alias.as_ref().map_or_else(
+                || utf8(&opti[10..58]),
+                |a| a["fullpath"].as_str().unwrap().to_owned(),
+            );
+            let byte = |i: usize| format!("{i}:{:02x}", sspc[i]);
+            let mut fields = vec![
+                format!("importer {:?}", String::from_utf8_lossy(&sspc[22..26])),
+                format!("options {:?}", &opti[..10]),
+                format!(
+                    "folder {:?}",
+                    alias.as_ref().map(|a| a["target_is_folder"].clone())
+                ),
+                format!("names {names:?}"),
+            ];
+            // The generic record's container and creator (its format is
+            // the file's codec, which AE reads from the file).
+            if opti.len() == 58 {
+                fields.push(format!("generic {:?} {}", &opti[30..38], opti[42]));
+            }
+            // Size, length, rates; flags; audio; the sequence's numbering.
+            fields.extend(
+                (30..62)
+                    .chain([64, 65, 69, 73, 79, 97, 99, 100, 101, 112, 114, 115])
+                    .chain(152..156)
+                    .chain([159])
+                    .chain(168..188)
+                    .chain([199, 201])
+                    .map(byte),
+            );
+            out.insert(key, fields);
+        }
+        footage_items(&n.children, out);
+    }
+}
+
+/// t23 (build_t23.jsx): PNG, TIFF and EXR sequences (one missing frame,
+/// two with their rate conformed, one to 29.97), stills in each image
+/// format, a QuickTime and an MP4 movie, WAV, AIFF and AAC audio, a
+/// placeholder and a file that is gone. Not compared: what AE takes from
+/// the file again when it opens the project (its bit depth, a movie's
+/// codec, a PNG's color type, a TIFF's or PSD's channels).
+///
+/// `sspc` byte 115 says whether the file was there when the project was
+/// saved. AE set it where it made t23 (`build_t23_media.py`'s files there,
+/// `gone.png` not); BAE sets it as the machine that writes finds the file,
+/// so it is expected as found on the machine running the test. AE 26.2.1
+/// looks every file up again when it opens a project and does not go by
+/// it (a file there marked gone opens, a gone one marked there is missing).
+#[test]
+fn footage_is_laid_out_as_ae() {
+    compare("t23");
+    let ae_bytes = fixture("t23");
+    let bae_bytes = written_by_bae("t23", &ae_bytes);
+    let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
+    footage_items(&top(&ae_bytes), &mut theirs);
+    footage_items(&top(&bae_bytes), &mut ours);
+    assert_eq!(theirs.len(), 18, "{:?}", theirs.keys());
+    for (file, fields) in &mut theirs {
+        // Files and sequence folders (the placeholder has no path).
+        if file.starts_with('/') {
+            let gone = !std::path::Path::new(file).exists();
+            for f in fields.iter_mut().filter(|f| f.starts_with("115:")) {
+                *f = format!("115:{:02x}", u8::from(gone));
+            }
+        }
+    }
+    let mut errors = vec![];
+    for (file, fields) in &theirs {
+        let Some(o) = ours.get(file) else {
+            errors.push(format!("{file}: not written"));
+            continue;
+        };
+        for (a, b) in fields.iter().zip(o) {
+            if a != b {
+                errors.push(format!("{file}: AE {a}, BAE {b}"));
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}

@@ -1,6 +1,6 @@
-//! Seeks without `AVAssetReader` (issue #1079): the compressed samples a
-//! frame needs are read straight from the file and decoded by one
-//! `VTDecompressionSession` that lives as long as the source.
+//! Seeks (issue #1079) and playback (issue #1099) without `AVAssetReader`:
+//! the compressed samples a frame needs are read straight from the file and
+//! decoded by one `VTDecompressionSession` that lives as long as the source.
 //!
 //! A new `AVAssetReader` per seek costs 35–45 ms at 4K (starting it and its
 //! own decoder session), and repositioning a running one corrupts
@@ -11,15 +11,28 @@
 //! (same sync sample, later in decode order) continues where the last one
 //! stopped instead of starting over.
 //!
+//! Playback ([`DirectDecoder::play`]) is a play run: samples fed in decode
+//! order from a sync sample, every picture from the first one asked for on
+//! returned and kept by presentation time until asked for (the decoder
+//! returns them in decode order: B-frames are reordered here), with
+//! [`AHEAD`] frames decoding beyond the one delivered so decoding overlaps
+//! rendering. A reader's `copyNextSampleBuffer` was seen to stall for good,
+//! and new readers to deliver the next frame first, under heavy load
+//! (#1099); these codecs no longer use one.
+//!
 //! [`AVSampleCursor`] provides the sample table: timing, sync flags and where
 //! each sample's bytes are stored. Movies this cannot read exactly (more than
 //! one edit, a time-scaled edit, several sample descriptions, fragments,
 //! samples stored in another file, codecs other than H.264 / HEVC / ProRes)
 //! never get a direct decoder; a seek it cannot serve (outside the edit)
-//! falls back to a new reader, as before. When any frame of a seek's run fails
-//! to decode, that seek and every later one of the source use new readers.
+//! falls back to a new reader, as before. When any frame of a seek's or a
+//! play run fails to decode, that request and every later one of the source
+//! use readers.
 //!
-//! **Threads and lifetimes.** A seek submits its samples with
+//! **Threads and lifetimes.** A play run's frames report to its boxed
+//! [`Playback`] (a condition variable wakes the playing thread); the run waits
+//! for all of them before it ends (a seek, a jump back, an error, the
+//! decoder dropped). A seek submits its samples with
 //! `EnableAsynchronousDecompression` (the decoder pipelines a GOP's frames)
 //! and then waits for all of them
 //! ([`VTDecompressionSession::wait_for_asynchronous_frames`]) before it reads
@@ -65,6 +78,13 @@ use crate::time::Time;
 /// left to a new reader.
 const MAX_RUN: usize = 600;
 
+/// Frames a play run keeps decoding ahead of the one delivered (in flight
+/// or decoded and waiting), so decoding overlaps rendering like a reader's.
+const AHEAD: usize = 4;
+
+/// How long playback waits for the decoder before giving up on the frame.
+const PLAY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Decodes the frames seeks ask for (see the module documentation).
 pub(super) struct DirectDecoder {
     file: File,
@@ -81,6 +101,8 @@ pub(super) struct DirectDecoder {
     /// the last sample fed. `None` after an error (the next seek starts a new
     /// run).
     run: Option<(Retained<AVSampleCursor>, Retained<AVSampleCursor>)>,
+    /// The play run, while frames are asked for one after another.
+    play: Option<Play>,
     /// Tests: report every reference frame fed as broken.
     #[cfg(test)]
     fail_references: bool,
@@ -96,36 +118,102 @@ struct Slot {
     image: Option<CFRetained<CVPixelBuffer>>,
 }
 
-/// The `sourceFrameRefCon` of a fed frame: the seek's slot, and whether the
-/// frame is the target (reference-only frames are decoded with
+/// What a fed frame's `sourceFrameRefCon` points to: both kinds start with
+/// this tag.
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Seek,
+    Play,
+}
+
+/// The `sourceFrameRefCon` of a frame a seek fed: the seek's slot, and whether
+/// the frame is the target (reference-only frames are decoded with
 /// `DoNotOutputFrame`).
+#[repr(C)]
 struct Fed<'a> {
+    kind: Kind,
     slot: &'a Mutex<Slot>,
     target: bool,
 }
 
-/// `VTDecompressionOutputCallback`: records the run's first error and keeps
-/// the target frame.
+/// A play run's state shared with the output callback (the
+/// `sourceFrameRefCon` of every frame it feeds; boxed so its address stays).
+#[repr(C)]
+struct Playback {
+    kind: Kind,
+    state: Mutex<Played>,
+    ready: parking_lot::Condvar,
+}
+
+#[derive(Default)]
+struct Played {
+    /// Decoded pictures not delivered yet, by presentation time (media
+    /// flicks): the decoder returns them in decode order.
+    frames: std::collections::BTreeMap<i64, CFRetained<CVPixelBuffer>>,
+    /// Frames submitted whose callback has not run.
+    pending: usize,
+    /// The first error any frame reported.
+    failed: Option<i32>,
+}
+
+/// A play run: frames fed in decode order from a sync sample, every picture
+/// from the first one asked for on kept until delivered.
+struct Play {
+    shared: Box<Playback>,
+    /// The next sample to feed; `None` past the last one.
+    next: Option<Retained<AVSampleCursor>>,
+    /// Presentation time (media flicks) of the sync sample the run started
+    /// at: pictures before it are its leading pictures, not fed.
+    start_pts: i64,
+    /// Pictures presented before this (media flicks) are decoded without
+    /// output: the run started for a later one.
+    from_pts: i64,
+}
+
+/// `VTDecompressionOutputCallback`: a seek's frame records the run's first
+/// error and the target's picture; a play run's frame its picture by time.
 unsafe extern "C-unwind" fn on_frame(
     _session: *mut c_void,
     frame: *mut c_void,
     status: i32,
     _flags: VTDecodeInfoFlags,
     image: *mut CVImageBuffer,
-    _pts: CMTime,
+    pts: CMTime,
     _duration: CMTime,
 ) {
-    // SAFETY: `frame` is a `Fed` of the seek that fed this sample; the seek's
-    // `Drain` waits for this callback before it and its slot go away.
-    let fed = unsafe { &*frame.cast::<Fed<'_>>() };
-    let mut slot = fed.slot.lock();
-    if status != 0 && slot.failed.is_none() {
-        slot.failed = Some(status);
-    }
-    if fed.target {
-        slot.called = true;
-        // SAFETY: a CVImageBuffer from the decoder, retained for the seek (+0 here).
-        slot.image = NonNull::new(image).map(|image| unsafe { CFRetained::retain(image) });
+    // SAFETY: `frame` is a `Fed` or a `Playback`, both starting with the tag.
+    match unsafe { *frame.cast::<Kind>() } {
+        Kind::Seek => {
+            // SAFETY: a `Fed` of the seek that fed this sample; the seek's
+            // `Drain` waits for this callback before it and its slot go away.
+            let fed = unsafe { &*frame.cast::<Fed<'_>>() };
+            let mut slot = fed.slot.lock();
+            if status != 0 && slot.failed.is_none() {
+                slot.failed = Some(status);
+            }
+            if fed.target {
+                slot.called = true;
+                // SAFETY: a CVImageBuffer from the decoder, retained here (+0).
+                slot.image = NonNull::new(image).map(|image| unsafe { CFRetained::retain(image) });
+            }
+        }
+        Kind::Play => {
+            // SAFETY: the `Playback` of the run that fed this sample; the run
+            // waits for all its frames before the box goes away.
+            let play = unsafe { &*frame.cast::<Playback>() };
+            let mut played = play.state.lock();
+            played.pending = played.pending.saturating_sub(1);
+            if status != 0 {
+                played.failed.get_or_insert(status);
+            } else if let (Some(image), Some(pts)) = (NonNull::new(image), cmtime_to_flicks(pts)) {
+                // SAFETY: a CVImageBuffer from the decoder, retained here (+0).
+                played
+                    .frames
+                    .insert(pts, unsafe { CFRetained::retain(image) });
+            }
+            play.ready.notify_all();
+        }
     }
 }
 
@@ -266,9 +354,186 @@ impl DirectDecoder {
             edit_offset: target_start - source_start,
             edit_range: target_start..target_start + target_duration,
             run: None,
+            play: None,
             #[cfg(test)]
             fail_references: false,
         })
+    }
+
+    /// The sample on screen at track time `time` (flicks): the last one
+    /// presented at or before it. `None` outside the edit.
+    fn sample_at(&self, track: &AVAssetTrack, time: i64) -> Option<Retained<AVSampleCursor>> {
+        if !self.edit_range.contains(&time) {
+            return None;
+        }
+        // SAFETY: CMTime construction.
+        let media = unsafe { CMTime::new(time - self.edit_offset, FLICKS_TIMESCALE) };
+        // SAFETY: AVAssetTrack query; with precise timing the cursor sits on
+        // the last sample presented at or before `media` (the first one when
+        // none is).
+        unsafe { track.makeSampleCursorWithPresentationTimeStamp(media) }
+    }
+
+    /// Ends the play run: waits for its frames, then drops it and its
+    /// pictures (in that order: the callbacks point into it).
+    fn end_play(&mut self) {
+        let play = self.play.take();
+        if play.is_some() {
+            // SAFETY: valid session; afterwards no callback reaches the run.
+            unsafe { self.session.wait_for_asynchronous_frames() };
+        }
+        drop(play);
+    }
+
+    /// The decoded frame on screen at track time `time` while frames are
+    /// asked for in order (playback): continues the play run when `time` is
+    /// not before its last frame, else starts one at the preceding sync
+    /// sample, and keeps [`AHEAD`] frames decoding beyond the one returned.
+    /// `Ok(None)` when this decoder cannot serve it.
+    pub(super) fn play(
+        &mut self,
+        track: &AVAssetTrack,
+        time: i64,
+    ) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
+        let Some(target) = self.sample_at(track, time) else {
+            self.end_play();
+            return Ok(None);
+        };
+        let Some(target_pts) = pts_flicks(&target) else {
+            self.end_play();
+            return Ok(None);
+        };
+        let continues = self.play.as_ref().is_some_and(|play| {
+            let played = play.shared.state.lock();
+            // Not before what the run still holds or will decode.
+            target_pts >= play.from_pts
+                && played
+                    .frames
+                    .keys()
+                    .next()
+                    .is_none_or(|&first| target_pts >= first)
+        });
+        if !continues {
+            self.end_play();
+            // Seeks continue their own runs; this one replaces the decoder state.
+            self.run = None;
+            let Some(start) = sync_start(&target) else {
+                return Ok(None);
+            };
+            self.play = Some(Play {
+                shared: Box::new(Playback {
+                    kind: Kind::Play,
+                    state: Mutex::new(Played::default()),
+                    ready: parking_lot::Condvar::new(),
+                }),
+                start_pts: pts_flicks(&start).unwrap_or(i64::MIN),
+                next: Some(start),
+                from_pts: target_pts,
+            });
+        }
+        match self.play_to(target_pts, &target) {
+            Ok(Some(image)) => Ok(Some(image)),
+            other => {
+                self.end_play();
+                other
+            }
+        }
+    }
+
+    /// Feeds the play run until the picture presented at `target_pts` came
+    /// back, then on until [`AHEAD`] frames are ahead of it.
+    fn play_to(
+        &mut self,
+        target_pts: i64,
+        target: &AVSampleCursor,
+    ) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
+        let play = self.play.as_ref().expect("a play run");
+        let refcon = ptr::from_ref(&*play.shared).cast_mut().cast::<c_void>();
+        let (start_pts, from_pts) = (play.start_pts, play.from_pts);
+        let mut next = play.next.clone();
+        let mut fed_target = next.as_ref().is_none_or(|next| after(next, target));
+        let mut image = None;
+        let mut fed = 0;
+        loop {
+            {
+                let mut played = play.shared.state.lock();
+                if let Some(status) = played.failed {
+                    return Err(status_error("decoding the played frames", status));
+                }
+                if image.is_none() {
+                    // Pictures before the target are past (playback skipped them).
+                    played.frames = played.frames.split_off(&target_pts);
+                    image = played.frames.get(&target_pts).cloned();
+                }
+                let ahead = played.pending + played.frames.len();
+                let done = image.is_some() && (ahead > AHEAD || next.is_none());
+                if done {
+                    break;
+                }
+                if image.is_none() && (next.is_none() || ahead > AHEAD + MAX_RUN) {
+                    if played.pending == 0 {
+                        if fed_target || next.is_none() {
+                            // Fed, decoded, no picture: the decoder dropped it.
+                            return Err(platform_error("the decoder dropped a played frame"));
+                        }
+                    } else if play
+                        .shared
+                        .ready
+                        .wait_for(&mut played, PLAY_TIMEOUT)
+                        .timed_out()
+                    {
+                        return Err(platform_error("the decoder stopped returning frames"));
+                    }
+                    continue;
+                }
+                if image.is_none() && played.pending >= AHEAD && fed_target {
+                    if play
+                        .shared
+                        .ready
+                        .wait_for(&mut played, PLAY_TIMEOUT)
+                        .timed_out()
+                    {
+                        return Err(platform_error("the decoder stopped returning frames"));
+                    }
+                    continue;
+                }
+            }
+            let Some(cursor) = next.take() else {
+                continue;
+            };
+            if fed > MAX_RUN {
+                return Ok(None);
+            }
+            fed += 1;
+            // SAFETY: cursor queries.
+            let (pts, droppable) = unsafe {
+                (
+                    pts_flicks(&cursor),
+                    cursor.currentSampleSyncInfo().sampleIsDroppable.as_bool(),
+                )
+            };
+            let pts = pts.unwrap_or(i64::MIN);
+            let is_target = same(&cursor, target);
+            // The run's leading pictures, and pictures before the first one
+            // asked for nothing depends on, are not needed.
+            let early = pts < from_pts;
+            let skip = !is_target && (pts < start_pts || (early && droppable));
+            if !skip {
+                play.shared.state.lock().pending += 1;
+                if !self.feed(&cursor, refcon, !early || is_target)? {
+                    play.shared.state.lock().pending -= 1;
+                    return Ok(None);
+                }
+            }
+            fed_target |= is_target;
+            let following = cursor.copy();
+            // SAFETY: cursor step.
+            next = (unsafe { following.stepInDecodeOrderByCount(1) } == 1).then_some(following);
+        }
+        if let Some(play) = self.play.as_mut() {
+            play.next = next;
+        }
+        Ok(image)
     }
 
     /// The decoded frame on screen at track time `time` (flicks): the last
@@ -279,16 +544,8 @@ impl DirectDecoder {
         track: &AVAssetTrack,
         time: i64,
     ) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
-        if !self.edit_range.contains(&time) {
-            return Ok(None);
-        }
-        // SAFETY: CMTime construction.
-        let media = unsafe { CMTime::new(time - self.edit_offset, FLICKS_TIMESCALE) };
-        // SAFETY: AVAssetTrack query; with precise timing the cursor sits on
-        // the last sample presented at or before `media` (the first one when
-        // none is).
-        let Some(target) = (unsafe { track.makeSampleCursorWithPresentationTimeStamp(media) })
-        else {
+        self.end_play();
+        let Some(target) = self.sample_at(track, time) else {
             return Ok(None);
         };
         let Some(start) = sync_start(&target) else {
@@ -310,10 +567,12 @@ impl DirectDecoder {
         let slot = Mutex::new(Slot::default());
         let (reference, wanted) = (
             Fed {
+                kind: Kind::Seek,
                 slot: &slot,
                 target: false,
             },
             Fed {
+                kind: Kind::Seek,
                 slot: &slot,
                 target: true,
             },
@@ -335,7 +594,8 @@ impl DirectDecoder {
             let skip =
                 !is_target && (droppable || pts_flicks(&next).is_some_and(|pts| pts < start_pts));
             let fed = if is_target { &wanted } else { &reference };
-            if !skip && !self.feed(&next, fed)? {
+            let refcon = ptr::from_ref(fed).cast_mut().cast::<c_void>();
+            if !skip && !self.feed(&next, refcon, is_target)? {
                 return Ok(None);
             }
             if is_target {
@@ -370,9 +630,15 @@ impl DirectDecoder {
         Ok(None)
     }
 
-    /// Reads the sample at `cursor` and submits it for decoding (with output
-    /// only for the target). `Ok(false)` when the sample is not in this file.
-    fn feed(&self, cursor: &AVSampleCursor, fed: &Fed<'_>) -> Result<bool, MediaError> {
+    /// Reads the sample at `cursor` and submits it for decoding, reporting to
+    /// `refcon` (a [`Fed`] or a [`Playback`]), with a picture only when
+    /// `output`. `Ok(false)` when the sample is not in this file.
+    fn feed(
+        &self,
+        cursor: &AVSampleCursor,
+        refcon: *mut c_void,
+        output: bool,
+    ) -> Result<bool, MediaError> {
         // SAFETY: cursor queries.
         let (url, range, timing) = unsafe {
             (
@@ -443,22 +709,39 @@ impl DirectDecoder {
                 .ok_or_else(|| status_error("CMSampleBufferCreateReady", status))?
         };
         let mut flags = VTDecodeFrameFlags::Frame_EnableAsynchronousDecompression;
-        if !fed.target {
+        if !output {
             flags |= VTDecodeFrameFlags::Frame_DoNotOutputFrame;
         }
-        let frame = ptr::from_ref(fed).cast_mut().cast::<c_void>();
         let mut info = VTDecodeInfoFlags(0);
         // SAFETY: valid session and sample (retained by the session while it
-        // decodes); `frame` stays valid until the seek's `Drain` waited for
-        // the callbacks.
-        let status = unsafe { self.session.decode_frame(&sample, flags, frame, &mut info) };
+        // decodes); `refcon` stays valid until the seek's `Drain` or the play
+        // run waited for the callbacks.
+        let status = unsafe { self.session.decode_frame(&sample, flags, refcon, &mut info) };
         if status != 0 {
             return Err(status_error("VTDecompressionSessionDecodeFrame", status));
         }
         #[cfg(test)]
-        if !fed.target && self.fail_references {
+        if !output && self.fail_references {
             // As if the decoder had reported this reference frame broken.
-            fed.slot.lock().failed.get_or_insert(-12909);
+            // SAFETY: as above; the tag tells which kind `refcon` is.
+            unsafe {
+                match *refcon.cast::<Kind>() {
+                    Kind::Seek => {
+                        (*refcon.cast::<Fed<'_>>())
+                            .slot
+                            .lock()
+                            .failed
+                            .get_or_insert(-12909);
+                    }
+                    Kind::Play => {
+                        (*refcon.cast::<Playback>())
+                            .state
+                            .lock()
+                            .failed
+                            .get_or_insert(-12909);
+                    }
+                }
+            }
         }
         Ok(true)
     }
@@ -505,6 +788,7 @@ fn sync_start(target: &AVSampleCursor) -> Option<Retained<AVSampleCursor>> {
 
 impl Drop for DirectDecoder {
     fn drop(&mut self) {
+        self.end_play();
         // SAFETY: no decode is in progress (`&mut self`); after this no
         // callback runs. Pixel buffers already handed out stay valid.
         unsafe {
@@ -543,5 +827,38 @@ mod tests {
         assert!(!source.seeks_decode_directly());
         let frame = source.decode_cpu(&FrameRequest::new(3)).unwrap();
         assert!((level(&frame) - gray(3)).abs() < 4.0, "{}", level(&frame));
+    }
+
+    /// Playing on without a reader: every frame comes back in order, no
+    /// reader runs; when a reference frame of the play run fails, that frame
+    /// comes from a reader and the source uses readers from then on.
+    #[test]
+    fn playback_without_a_reader_and_its_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gray.mov");
+        gray_movie(&path);
+
+        let mut source = AvSource::open(&path).unwrap();
+        for index in 0..12 {
+            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+            assert!((level(&frame) - gray(index)).abs() < 4.0, "frame {index}");
+        }
+        assert!(source.seeks_decode_directly());
+        assert!(!source.reader_running());
+
+        // A new play run from a seek into the GOP: frames before the one
+        // asked for are decoded without output, as references.
+        let frame = source.decode_cpu(&FrameRequest::new(25)).unwrap();
+        assert!((level(&frame) - gray(25)).abs() < 4.0);
+        let Direct::Ready(decoder) = &mut source.direct else {
+            unreachable!("checked above");
+        };
+        decoder.end_play();
+        decoder.fail_references = true;
+        let frame = source.decode_cpu(&FrameRequest::new(18)).unwrap();
+        assert!((level(&frame) - gray(18)).abs() < 4.0);
+        assert!(!source.seeks_decode_directly());
+        let frame = source.decode_cpu(&FrameRequest::new(19)).unwrap();
+        assert!((level(&frame) - gray(19)).abs() < 4.0);
     }
 }

@@ -284,13 +284,10 @@ fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
 /// picture is also checked against what the movie shows, including the open
 /// GOPs' leading pictures (9, 17–19), which a single-frame reader cannot
 /// start at.
-#[test]
-fn direct_seeks_match_new_readers() {
-    use bae_media::MediaSource as _;
-    use bae_media::apple::AvSource;
-
+/// The movies both comparisons use, written into `dir`, with what their
+/// pictures show.
+fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let dir = tempfile::tempdir().unwrap();
     let mut movies: Vec<(std::path::PathBuf, Shows)> = [
         ("h264-192x128.mp4", Shows::Levels(15)),
         ("hevc-192x128.mp4", Shows::Levels(0)),
@@ -308,7 +305,7 @@ fn direct_seeks_match_new_readers() {
         ("prores422.mov", Codec::ProRes422, 12),
         ("prores4444.mov", Codec::ProRes4444, 12),
     ] {
-        let path = dir.path().join(name);
+        let path = dir.join(name);
         write_movie_with(
             &path,
             codec,
@@ -327,7 +324,7 @@ fn direct_seeks_match_new_readers() {
         ("hevc-pq.mov", 10, AlphaMode::Opaque),
     ] {
         use bae_media::{EncodeSettings, MediaEncoders, VideoCodec};
-        let path = dir.path().join(name);
+        let path = dir.join(name);
         let mut settings = EncodeSettings::new(&path, VideoCodec::Hevc, 128, 64, FrameRate::FPS_30);
         settings.bit_depth = bit_depth;
         if bit_depth > 8 {
@@ -361,6 +358,16 @@ fn direct_seeks_match_new_readers() {
         encoder.finish().unwrap();
         movies.push((path, Shows::Bars));
     }
+    movies
+}
+
+#[test]
+fn direct_seeks_match_new_readers() {
+    use bae_media::MediaSource as _;
+    use bae_media::apple::AvSource;
+
+    let dir = tempfile::tempdir().unwrap();
+    let movies = comparison_movies(dir.path());
     let gpu = common::gpu().map(bae_media::MediaGpu::new);
     let reader_misses = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -451,6 +458,65 @@ fn other_codecs_seek_with_new_readers() {
         assert_eq!(i64::from(frame_of(64, |x| frame.pixel_f32(x, 8))), index);
     }
     assert!(!source.seeks_decode_directly());
+}
+
+/// Playback decoded without a reader (H.264, HEVC, ProRes) delivers what a
+/// reader delivers, frame by frame, on the comparison movies (B-frames
+/// reordered, open GOPs, an edit list, 10-bit, alpha): every frame from the
+/// first, every second frame, and playing on from a seek into a GOP
+/// (including the open GOPs' leading pictures). No reader runs.
+#[test]
+fn direct_playback_matches_readers() {
+    use bae_media::MediaSource as _;
+    use bae_media::apple::AvSource;
+
+    let dir = tempfile::tempdir().unwrap();
+    let movies = comparison_movies(dir.path());
+    std::thread::scope(|scope| {
+        for &(ref path, shows) in &movies {
+            scope.spawn(move || {
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let probe = AvSource::open(path).unwrap();
+                let video = probe.info().video.clone().unwrap();
+                let count = video.frame_count.unwrap() as i64;
+                let tolerance = if video.codec == "hevc" && video.bit_depth > 8 {
+                    0.005
+                } else {
+                    0.0
+                };
+                let mid = (count / 2 + 3).min(count - 1);
+                let plays: [Vec<i64>; 3] = [
+                    (0..count).collect(),
+                    (0..count).step_by(2).collect(),
+                    std::iter::once(mid).chain(mid + 1..count).collect(),
+                ];
+                for play in &plays {
+                    let mut direct = AvSource::open(path).unwrap();
+                    let mut reader = AvSource::open(path).unwrap();
+                    reader.set_direct_seeks(false);
+                    for &index in play {
+                        let request = FrameRequest::new(index);
+                        let a = direct.decode_cpu(&request).unwrap();
+                        assert_shows(&a, shows, index, &name);
+                        let b = reader.decode_cpu(&request).unwrap();
+                        assert_eq!(
+                            (a.width, a.height, a.format, a.alpha, &a.color),
+                            (b.width, b.height, b.format, b.alpha, &b.color),
+                            "{name} frame {index}"
+                        );
+                        let worst = max_difference(&a, &b);
+                        assert!(worst <= tolerance, "{name} frame {index}: {worst}");
+                    }
+                    // The H.264 fixture's first frames lie before its edit and
+                    // need a reader; everything after plays without one.
+                    if !name.starts_with("h264-192x128") || play[0] >= 15 {
+                        assert!(!direct.reader_running(), "{name}: a reader played");
+                    }
+                    assert!(direct.seeks_decode_directly(), "{name}");
+                }
+            });
+        }
+    });
 }
 
 #[test]

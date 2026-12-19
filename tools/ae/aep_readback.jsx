@@ -1,5 +1,6 @@
 // Opens BAE_AEP_CHECK_FILE in After Effects and returns what it holds as
-// JSON: every comp with its layers, and on each layer every property that
+// JSON: every footage item (its file, size, timing), every comp with its
+// layers, and on each layer every property that
 // has keyframes, an expression or a value other than its default (with
 // the keys' times and values; a layer or mask reference as its index). Run by tools/ae/aep_check, which sets the
 // global first; the project is closed without saving afterwards.
@@ -86,7 +87,28 @@
     if (!file.exists) throw new Error("no such file: " + BAE_AEP_CHECK_FILE);
     if (app.project) app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     app.open(file);
-    var result = { items: app.project.numItems, comps: [] };
+    var result = { items: app.project.numItems, comps: [], footage: [] };
+    for (var n = 1; n <= app.project.numItems; n++) {
+        var it = app.project.item(n);
+        if (!(it instanceof FootageItem)) continue;
+        var src = it.mainSource;
+        var f = {
+            name: it.name,
+            width: it.width,
+            height: it.height,
+            duration: it.duration,
+            frameRate: it.frameRate,
+            missing: it.footageMissing,
+            still: src.isStill,
+            kind: src instanceof SolidSource ? "solid" : src instanceof PlaceholderSource ? "placeholder" : "file"
+        };
+        if (src instanceof FileSource) {
+            f.file = src.missingFootagePath || (it.file ? it.file.fsName : null);
+            f.conformFrameRate = src.conformFrameRate;
+            f.hasAlpha = src.hasAlpha;
+        }
+        result.footage.push(f);
+    }
     for (var i = 1; i <= app.project.numItems; i++) {
         var item = app.project.item(i);
         if (!(item instanceof CompItem)) continue;

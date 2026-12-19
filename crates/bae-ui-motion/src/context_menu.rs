@@ -271,6 +271,19 @@ pub(crate) fn native_submenu(
     out
 }
 
+/// The catalog entry at a menu-bar path (an item or a submenu) as system
+/// menu lines, as `catalog_node` draws it.
+pub(crate) fn native_catalog(
+    cx: &PanelContext<'_>,
+    path: &'static str,
+) -> Vec<bae_ui::native_menu::Item> {
+    let mut out = Vec::new();
+    if let Some(n) = find(path) {
+        native_node(cx, n, top_menu(path), true, &mut out);
+    }
+    out
+}
+
 /// The top-level menu of a menu-bar path (`"Layer/Mask"` → `"Layer"`).
 fn top_menu(path: &'static str) -> &'static str {
     path.split('/').next().unwrap_or(path)
