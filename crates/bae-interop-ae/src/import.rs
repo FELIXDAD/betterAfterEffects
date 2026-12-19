@@ -249,6 +249,17 @@ pub fn open_project_into(
     effects: EffectLookup<'_>,
 ) -> Result<ImportReport, crate::Error> {
     let doc = crate::read_project(file)?;
+    open_document_into(&doc, file, stage, effects)
+}
+
+/// Open an already decoded project so the caller can retain the same source
+/// bytes for incremental saves without a second read of a changing file.
+pub fn open_document_into(
+    doc: &Interchange,
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, crate::Error> {
     let options = ImportOptions {
         at_root: true,
         ..ImportOptions::default()
@@ -258,7 +269,7 @@ pub fn open_project_into(
         report,
         settings,
         ..
-    } = plan_import(&doc, file, stage, effects, &options)?;
+    } = plan_import(doc, file, stage, effects, &options)?;
     let root = PrimPath::root();
     let project = root.child(PROJECT_PRIM)?;
     stage.transact(
@@ -293,6 +304,26 @@ pub fn open_project_into(
     )?;
     stage.clear_undo();
     Ok(report)
+}
+
+/// A layer attribute an import does not write: a static value equal to the
+/// schema default, other than the ones that say what the layer is and when.
+fn is_unset_default(prim_type: &PrimType, name: &str, a: &AttrSpec) -> bool {
+    const ALWAYS: &[&str] = &[
+        "kind",
+        "name",
+        "label",
+        "ae_id",
+        "source",
+        "in_point",
+        "out_point",
+        "start_time",
+    ];
+    a.keyframes.is_empty()
+        && a.expression.is_none()
+        && a.value.is_some()
+        && !ALWAYS.contains(&name)
+        && schema::attr_def(prim_type, name).and_then(|d| d.default.to_value()) == a.value
 }
 
 fn sort_items(t: &mut PrimTree) {
@@ -674,6 +705,13 @@ impl Importer<'_> {
                 "camera:type".into(),
                 AttrSpec::with_value(Value::Enum(ty.into())),
             );
+        }
+        // AE writes every property of a layer; BAE leaves the ones at their
+        // default unset (as `layer.create` does), and reading an unset
+        // attribute gives the schema default. Three quarters of an import's
+        // attributes, each a Loro map and two operations to write.
+        if prim_type == PrimType::LAYER {
+            out.retain(|name, a| !is_unset_default(&prim_type, name, a));
         }
         spec.attrs = out;
     }

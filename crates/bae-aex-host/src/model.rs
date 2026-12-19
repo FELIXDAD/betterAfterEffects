@@ -158,7 +158,13 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
                 slider_max: slider.1.to_f64(),
                 precision: (*precision).min(u8::MAX.into()) as u8,
                 integer: false,
-                display: slider_display(*display),
+                // AE shows a fixed slider's percent as its share of the valid
+                // range.
+                display: if display.percent {
+                    "fraction".to_owned()
+                } else {
+                    slider_display(*display)
+                },
             },
             Some(Value::Float(default.to_f64())),
         ),

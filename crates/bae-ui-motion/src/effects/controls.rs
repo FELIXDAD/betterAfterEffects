@@ -122,13 +122,22 @@ fn param_key(effect: &PrimPath, param: &EffectParamDef) -> String {
 fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     if def.match_name == "ADBE Lumetri" && super::lumetri_ui::has_area(param.id) {
         Some(!param.flags.collapsed)
-    } else if is_curves(def, param) || is_levels_histogram(def, param) || is_hue_range(def, param) {
+    } else if is_curves(def, param)
+        || is_levels_histogram(def, param)
+        || is_hue_range(def, param)
+        || is_output_cycle(def, param)
+    {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
         Some(!param.flags.collapsed)
     } else {
         None
     }
+}
+
+/// Colorama's Output Cycle row, which twirls AE's colour wheel open.
+fn is_output_cycle(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.match_name == "APC Colorama" && param.id == 12
 }
 
 /// Whether AE greys `param` because another parameter switches it off (see
@@ -139,6 +148,21 @@ fn greyed_by(
     read: &mut dyn FnMut(u32) -> Option<Value>,
 ) -> bool {
     super::greyed::greyed(&def.match_name, param.id, read)
+}
+
+/// Whether AE 26.2 leaves `param` out of Effect Controls for now: Roto
+/// Brush shows Quality only for Version 2.0, and never its Strokes (a Timeline
+/// group).
+fn hidden_by(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    read: &mut dyn FnMut(u32) -> Option<Value>,
+) -> bool {
+    match (def.match_name.as_str(), param.id) {
+        (bae_vision::ROTO, 2) => read(1).and_then(|v| v.as_f64()) != Some(2.0),
+        (bae_vision::ROTO, 44) => true,
+        _ => false,
+    }
 }
 
 /// `id`'s value as Effect Controls shows it: a drag's, the stage's, or the
@@ -160,6 +184,83 @@ fn shown_value(
         .cloned()
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
         .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+}
+
+/// `id`'s value the instance holds now (live while it is dragged), without
+/// the definition's default.
+fn instance_value(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    id: u32,
+    now: Time,
+) -> Option<Value> {
+    session
+        .lock()
+        .scrub
+        .as_ref()
+        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .cloned()
+        .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
+}
+
+/// Whether `effect`'s parameter `id` has keyframes.
+fn data_keyed(stage: &bae_model::Stage, effect: &PrimPath, id: u32) -> bool {
+    query::attr_spec(stage, effect, &param_attr(id)).is_some_and(|s| s.is_animated())
+}
+
+/// A shown parameter of a [`bae_effects::stored_channels`] effect whose data
+/// is keyframed BAE numbers (AE: the controls then show and edit the data):
+/// the data's parameter and value, the slot shown, the shown values (from
+/// the data, at `now`) and `id`'s place in them.
+pub(crate) type Stored = (u32, Option<Value>, usize, Vec<f64>, usize);
+
+pub(crate) fn stored_shown(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    id: u32,
+    now: Time,
+) -> Option<Stored> {
+    let (selector, data_id, shown_ids) = bae_effects::stored_channels(&def.match_name)?;
+    if !shown_ids.contains(&id) {
+        return None;
+    }
+    if !data_keyed(stage, effect, data_id) {
+        return None;
+    }
+    let data = instance_value(session, eval, stage, effect, data_id, now);
+    let slot = shown_value(session, eval, stage, effect, def, selector, now)
+        .and_then(|v| v.as_f64())
+        .map_or(0, |v| (v.max(1.0) as usize) - 1);
+    let values = bae_effects::stored_shown(&def.match_name, data.as_ref(), slot)?;
+    Some((
+        data_id,
+        data,
+        slot,
+        values,
+        (id - shown_ids.start()) as usize,
+    ))
+}
+
+/// `edit` of a shown parameter (`stored`, from [`stored_shown`]) as an edit
+/// of the effect's data (AE's controls edit the data: once it animates, at
+/// the current time).
+pub(crate) fn stored_edit(def: &EffectDef, stored: Stored, edit: &Edit) -> Option<(String, Edit)> {
+    let (data_id, data, slot, mut values, k) = stored;
+    let mut with = |v: &Value| {
+        values[k] = v.as_f64()?;
+        bae_effects::with_stored(&def.match_name, data.as_ref(), slot, &values)
+    };
+    let edit = match edit {
+        Edit::Live(v) => Edit::Live(with(v)?),
+        Edit::Commit(v) => Edit::Commit(with(v)?),
+        _ => return None,
+    };
+    Some((param_attr(data_id), edit))
 }
 
 /// Hue/Saturation's Hue, Saturation and Lightness rows are named after the
@@ -208,18 +309,36 @@ fn levels_ids(def: &EffectDef, channel: usize) -> [u32; 5] {
 }
 
 /// How a slider shows its value when that differs from the stored one: the
-/// factor and decimals. AE 26.2 shows the Levels effects' input and output
-/// levels in the project's units: 0–255 (one decimal) at 8 bpc, 0–32768
-/// (one decimal) at 16 bpc, 0–1 (four decimals) at 32 bpc; the effects
-/// keep 0–1.
+/// factor, the decimals and the offset (shown = (stored − offset) × factor).
+/// AE 26.2 shows the Levels effects' input and output levels in the
+/// project's units: 0–255 (one decimal) at 8 bpc, 0–32768 (one decimal) at
+/// 16 bpc, 0–1 (four decimals) at 32 bpc; the effects keep 0–1. A fixed
+/// slider with the percent flag shows its share of the valid range (Fill's
+/// Opacity 0–1 as 0–100 %, Glow's Threshold 0–255 as 0–100 %).
 fn display_scale(
     stage: &bae_model::Stage,
     def: &EffectDef,
     param: &EffectParamDef,
-) -> Option<(f64, usize)> {
+) -> Option<(f64, usize, f64)> {
     // CC Power Pin's Perspective is a fraction AE shows as a percentage.
     if def.match_name == "CC Power Pin" && param.id == 6 {
-        return Some((100.0, 1));
+        return Some((100.0, 1, 0.0));
+    }
+    if let ParamKind::Slider {
+        valid_min,
+        valid_max,
+        precision,
+        display,
+        ..
+    } = &param.kind
+        && display == "fraction"
+        && valid_max > valid_min
+    {
+        return Some((
+            100.0 / (valid_max - valid_min),
+            usize::from(*precision),
+            *valid_min,
+        ));
     }
     let level = match def.match_name.as_str() {
         "ADBE Easy Levels2" => matches!(param.id, 3 | 4 | 6 | 7),
@@ -229,9 +348,9 @@ fn display_scale(
         _ => false,
     };
     level.then(|| match bae_motion::project_settings::bit_depth(stage) {
-        8 => (255.0, 1),
-        16 => (32768.0, 1),
-        _ => (1.0, 4),
+        8 => (255.0, 1, 0.0),
+        16 => (32768.0, 1, 0.0),
+        _ => (1.0, 4, 0.0),
     })
 }
 
@@ -263,8 +382,12 @@ fn recursive_click(ui: &Ui) -> bool {
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
 /// Row height; a 1 pt dark rule follows each parameter row (17 pt pitch).
 const ROW_H: f32 = 16.0;
-/// The value column.
-const VALUE_X: f32 = 175.0;
+/// The value column's offset from the panel's left edge: AE 26.2 starts it at
+/// half the panel's width plus 15 pt (175 at the default width; measured from
+/// 260 pt to a maximized panel).
+fn value_x(ui: &Ui) -> f32 {
+    (ui.max_rect().width() / 2.0 + 15.0).round()
+}
 /// Parameter names at the top level.
 const NAME_X: f32 = 50.0;
 /// Rows stop short of the scroll bar's column.
@@ -275,6 +398,8 @@ const STEP: f32 = 17.0;
 const DEPTH_WARNING: Color32 = Color32::from_rgb(0xe8, 0xc4, 0x1c);
 /// A twirled-open slider: its range's row and the slider (AE: 17 + 24 pt).
 const SLIDER_AREA_H: f32 = 41.0;
+/// The text of a row another parameter greys (AE 26.2.1).
+const GREYED_TEXT: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
@@ -539,7 +664,7 @@ fn header(
             } else {
                 goto(ui, left + 36.0);
             }
-            let name_w = (left + VALUE_X - 6.0 - ui.cursor().left()).max(40.0);
+            let name_w = (left + value_x(ui) - 6.0 - ui.cursor().left()).max(40.0);
             if let Some((_, buffer)) = state.rename.as_mut().filter(|(path, _)| path == effect) {
                 let (rect, _) =
                     ui.allocate_exact_size(vec2(name_w.min(140.0), ROW_H), Sense::hover());
@@ -609,7 +734,8 @@ fn header(
             // AE 26 shows only Reset, in the value column (About... is in the
             // effect's context menu).
             if def.is_some() {
-                goto(ui, left + VALUE_X);
+                let vx = left + value_x(ui);
+                goto(ui, vx);
                 if widgets::link(ui, tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
@@ -676,7 +802,7 @@ fn params(
                         });
                         let name = super::param_label(&def.match_name, param);
                         if greyed {
-                            ui.colored_label(color::TEXT_DISABLED, name);
+                            ui.colored_label(GREYED_TEXT, name);
                         } else {
                             ui.label(name);
                         }
@@ -691,6 +817,11 @@ fn params(
             _ => {}
         }
         if param.flags.hidden || hidden_from.is_some_and(|d| depth >= d) {
+            continue;
+        }
+        if hidden_by(def, param, &mut |id| {
+            shown_value(session, eval, cx.stage, effect, def, id, now)
+        }) {
             continue;
         }
         if def.match_name == bae_motion::camera_track::MATCH_NAME && param.id == 313 {
@@ -824,11 +955,45 @@ fn param_row(
         .as_ref()
         .and_then(|s| s.value_for(effect, &attr))
         .cloned()
+        .or_else(|| {
+            stored_shown(session, eval, stage, effect, def, param.id, now)
+                .map(|(.., values, k)| Value::Float(values[k]))
+        })
         .or_else(|| common::current_value(eval.get(cx.stage), stage, effect, &attr, now))
         .or_else(|| {
             let layer = super::layer_of(effect)?;
             bae_motion::effect::instance_default(stage, &layer, param)
         });
+    // The stopwatch of a stored-channels effect's data: turning it on keys
+    // BAE's numbers holding what the controls show (so the keys interpolate
+    // and the picture stays); turning it off leaves the controls showing the
+    // data's current values (they give the shown slot again).
+    let stopwatch_sync: Vec<(u32, Value)> = bae_effects::stored_channels(&def.match_name)
+        .filter(|(_, data_id, _)| *data_id == param.id)
+        .map(|(selector, data_id, shown_ids)| {
+            let data = instance_value(session, eval, stage, effect, data_id, now);
+            let slot = shown_value(session, eval, stage, effect, def, selector, now)
+                .and_then(|v| v.as_f64())
+                .map_or(0, |v| (v.max(1.0) as usize) - 1);
+            if data_keyed(stage, effect, data_id) {
+                let values = bae_effects::stored_shown(&def.match_name, data.as_ref(), slot)
+                    .unwrap_or_default();
+                return shown_ids
+                    .zip(values.into_iter().map(Value::Float))
+                    .collect();
+            }
+            let shown: Vec<f64> = shown_ids
+                .map(|id| {
+                    shown_value(session, eval, stage, effect, def, id, now)
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.0)
+                })
+                .collect();
+            bae_effects::with_stored(&def.match_name, data.as_ref(), slot, &shown)
+                .map(|numbers| vec![(data_id, numbers)])
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
     // A layer's source menu (Source, Masks, Effects & Masks): its id, the
     // chosen option and the options.
     let source_menu = matches!(param.kind, ParamKind::Layer)
@@ -854,7 +1019,12 @@ fn param_row(
     let hue_range = is_hue_range(def, param);
     let levels = is_levels_histogram(def, param);
     let curves = is_curves(def, param);
-    let area = (lumetri && super::lumetri_ui::has_area(param.id)) || hue_range || levels || curves;
+    let output_cycle = is_output_cycle(def, param);
+    let area = (lumetri && super::lumetri_ui::has_area(param.id))
+        || hue_range
+        || levels
+        || curves
+        || output_cycle;
     let twirl = row_twirl(def, param);
     let open_now = state.row_open(effect, def, param);
     let mut edit = Edit::None;
@@ -877,17 +1047,27 @@ fn param_row(
             let mut on = spec.is_animated();
             if widgets::stopwatch_for(ui, &mut on, &label).clicked() {
                 let t = query::to_key_time(stage, effect, now);
+                let sync: Vec<_> = stopwatch_sync
+                    .iter()
+                    .map(|(id, value)| json!({"path": effect, "attr": param_attr(*id), "time": t, "value": value}))
+                    .collect();
+                if !spec.is_animated() && !sync.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"edits": sync}));
+                }
                 cx.invoke_with(
                     "attr.set_animated",
                     json!({"path": effect, "attr": attr, "animated": !spec.is_animated(), "time": t}),
                 );
+                if spec.is_animated() && !sync.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"edits": sync}));
+                }
             }
         }
         // AE: a checkbox's name is beside the box, its name column is empty;
         // a name without a stopwatch starts where the stopwatch would be.
         goto(ui, x + if animatable { NAME_X } else { 27.0 });
         if !matches!(param.kind, ParamKind::Checkbox) {
-            let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
+            let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
             let (r, name) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
             // AE: double-clicking a property name reveals it in the Timeline.
             if bae_ui::clicks::double_clicked(&name) {
@@ -909,15 +1089,12 @@ fn param_row(
                 pos2(r.left(), r.center().y),
                 if unnamed { "" } else { &label },
                 theme::body(),
-                if greyed {
-                    color::TEXT_DISABLED
-                } else {
-                    color::TEXT
-                },
+                if greyed { GREYED_TEXT } else { color::TEXT },
                 r.width(),
             );
         }
-        goto(ui, left + VALUE_X);
+        let vx = left + value_x(ui);
+        goto(ui, vx);
         if area {
             return;
         }
@@ -1083,7 +1260,41 @@ fn param_row(
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
+    if output_cycle && open_now {
+        let mut read = |id: u32| {
+            session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .cloned()
+                .or_else(|| {
+                    common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
+                })
+                .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        };
+        let preset = read(10).and_then(|v| v.as_f64()).unwrap_or(1.0) as i64;
+        let blend = !matches!(read(14), Some(Value::Bool(false)));
+        let stops = bae_effects::colorama_output_cycle(preset, value.as_ref());
+        let id = ui.id().with(("fx-output-cycle", effect.as_str()));
+        if let Some(edit) = super::colorama_ui::area(ui, id, &stops, blend) {
+            // An edited wheel is the effect's own palette ([none]).
+            if preset != 1 && matches!(edit, Edit::Commit(_)) {
+                common::apply_edit(
+                    cx,
+                    session,
+                    effect,
+                    &param_attr(10),
+                    now,
+                    Edit::Commit(Value::Int(1)),
+                );
+            }
+            common::apply_edit(cx, session, effect, &attr, now, edit);
+        }
+        return;
+    }
     if hue_range && open_now {
+        let data = instance_value(session, eval, stage, effect, 3, now);
         let mut read = |id: u32| {
             session
                 .lock()
@@ -1097,12 +1308,8 @@ fn param_row(
                 .or_else(|| def.param(id).and_then(|p| p.default.clone()))
         };
         let channel = hue_channel.unwrap_or(0);
-        let mut ranges = match read(3) {
-            Some(Value::Bytes(b)) => {
-                bae_effects::HueSaturationRange::from_bytes(&b).unwrap_or_default()
-            }
-            _ => bae_effects::HueSaturationRange::default(),
-        };
+        let mut ranges =
+            bae_effects::HueSaturationRange::from_value(data.as_ref()).unwrap_or_default();
         // Colorize on: the output bar is the one colour it makes.
         let colorize = match read(7) {
             Some(Value::Bool(true)) => {
@@ -1110,9 +1317,12 @@ fn param_row(
             }
             _ => None,
         };
-        // The shown range's values are Hue, Saturation and Lightness.
-        ranges.values[channel] =
-            [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        // Hue, Saturation and Lightness give the shown range's values, unless
+        // the data is keyframed (it holds them then).
+        if !data_keyed(stage, effect, 3) {
+            ranges.values[channel] =
+                [4, 5, 6].map(|id| read(id).and_then(|v| v.as_f64()).unwrap_or(0.0));
+        }
         let id = ui.id().with(("fx-hue-range", effect.as_str()));
         if let Some(edit) = super::hue_range_ui::area(ui, id, channel, &ranges, colorize) {
             common::apply_edit(cx, session, effect, &attr, now, edit);
@@ -1120,6 +1330,7 @@ fn param_row(
         return;
     }
     if levels && open_now {
+        let stored = stored_shown(session, eval, stage, effect, def, 3, now).map(|s| s.3);
         let mut read = |id: u32| {
             session
                 .lock()
@@ -1135,7 +1346,10 @@ fn param_row(
         };
         let channel = (read(1).unwrap_or(1.0) as usize).clamp(1, 5) - 1;
         let ids = levels_ids(def, channel);
-        let values = ids.map(|id| read(id).unwrap_or(0.0));
+        let values = match &stored {
+            Some(v) => std::array::from_fn(|i| v.get(i).copied().unwrap_or(0.0)),
+            None => ids.map(|id| read(id).unwrap_or(0.0)),
+        };
         let frame = ui.ctx().cumulative_frame_nr();
         let histogram = {
             let mut s = session.lock();
@@ -1151,7 +1365,11 @@ fn param_row(
         if let Some((which, edit)) =
             super::levels_ui::area(ui, id, histogram.as_deref(), channel, values)
         {
-            common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit);
+            let stored = stored_shown(session, eval, stage, effect, def, ids[which], now);
+            match stored.and_then(|stored| stored_edit(def, stored, &edit)) {
+                Some((data, edit)) => common::apply_edit(cx, session, effect, &data, now, edit),
+                None => common::apply_edit(cx, session, effect, &param_attr(ids[which]), now, edit),
+            }
         }
         return;
     }
@@ -1245,21 +1463,28 @@ fn param_row(
         }
         return;
     }
+    // AE dims a greyed row's twirled-open slider or dial too, and it cannot
+    // be dragged.
     if open_now {
-        if let Some(range) = super::slider_range(stage, effect, param) {
-            let indent = STEP * depth.saturating_sub(1) as f32;
-            let shown = display_scale(stage, def, param);
-            if let Some(e) = slider_area(ui, shown, param, &label, range, value.as_ref(), indent) {
-                edit = e;
-            }
-        } else {
-            ae_row(ui, |ui, left| {
-                goto(ui, left + VALUE_X);
-                if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+        ui.add_enabled_ui(!greyed, |ui| {
+            if let Some(range) = super::slider_range(stage, effect, param) {
+                let indent = STEP * depth.saturating_sub(1) as f32;
+                let shown = display_scale(stage, def, param);
+                if let Some(e) =
+                    slider_area(ui, shown, param, &label, range, value.as_ref(), indent)
+                {
                     edit = e;
                 }
-            });
-        }
+            } else {
+                ae_row(ui, |ui, left| {
+                    let vx = left + value_x(ui);
+                    goto(ui, vx);
+                    if let Some(e) = expanded_control(ui, param, value.as_ref()) {
+                        edit = e;
+                    }
+                });
+            }
+        });
     }
     if def.match_name == "ADBE Lumetri"
         && let Edit::Commit(Value::Color(sample)) = &edit
@@ -1294,28 +1519,27 @@ fn param_row(
         && param.id == selector
         && let Edit::Commit(Value::Int(to)) = &edit
     {
+        let data = common::current_value(eval.get(stage), stage, effect, &param_attr(data_id), now);
         let mut get = |id: u32| {
             common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
                 .or_else(|| def.param(id).and_then(|p| p.default.clone()))
         };
         let from = get(selector).and_then(|v| v.as_f64()).unwrap_or(1.0);
-        let data = match get(data_id) {
-            Some(Value::Bytes(b)) => Some(b),
-            _ => None,
-        };
         let shown: Vec<f64> = shown_ids
             .clone()
             .map(|id| get(id).and_then(|v| v.as_f64()).unwrap_or(0.0))
             .collect();
-        if let Some((bytes, values)) = bae_effects::switch_stored_channel(
+        if let Some((data, values)) = bae_effects::switch_stored_channel(
             &def.match_name,
-            data.as_deref(),
+            data.as_ref(),
+            data_keyed(stage, effect, data_id),
             from.max(1.0) as usize,
             &shown,
             (*to).max(1) as usize,
         ) {
             let time = query::to_key_time(stage, effect, now);
-            let mut edits = vec![(selector, Value::Int(*to)), (data_id, Value::Bytes(bytes))];
+            let mut edits = vec![(selector, Value::Int(*to))];
+            edits.extend(data.map(|d| (data_id, d)));
             edits.extend(shown_ids.zip(values.into_iter().map(Value::Float)));
             let edits: Vec<_> = edits
                 .into_iter()
@@ -1324,6 +1548,12 @@ fn param_row(
             cx.invoke_with("attr.set_many", json!({"edits": edits}));
             return;
         }
+    }
+    if let Some((data, edit)) = stored_shown(session, eval, stage, effect, def, param.id, now)
+        .and_then(|stored| stored_edit(def, stored, &edit))
+    {
+        common::apply_edit(cx, session, effect, &data, now, edit);
+        return;
     }
     common::apply_edit(cx, session, effect, &attr, now, edit);
 }
@@ -1431,11 +1661,14 @@ fn value_control(
             display,
             ..
         } => {
-            let (scale, shown) = display_scale(cx.stage, def, param)
-                .unwrap_or((1.0, if *integer { 0 } else { usize::from(*precision) }));
-            let model = value.and_then(Value::as_f64).unwrap_or(0.0) * scale;
+            let (scale, shown, offset) = display_scale(cx.stage, def, param).unwrap_or((
+                1.0,
+                if *integer { 0 } else { usize::from(*precision) },
+                0.0,
+            ));
+            let model = (value.and_then(Value::as_f64).unwrap_or(0.0) - offset) * scale;
             let suffix = match display.as_str() {
-                "percent" => "%",
+                "percent" | "fraction" => "%",
                 "degrees" => "°",
                 _ => "",
             };
@@ -1443,7 +1676,7 @@ fn value_control(
                 if *integer {
                     Value::Int(v.round() as i64)
                 } else {
-                    Value::Float(v / scale)
+                    Value::Float(v / scale + offset)
                 }
             };
             match hot_number(
@@ -1451,7 +1684,7 @@ fn value_control(
                 id,
                 model,
                 shown,
-                *valid_min * scale..=*valid_max * scale,
+                (*valid_min - offset) * scale..=(*valid_max - offset) * scale,
                 suffix,
                 label,
                 expression,
@@ -1640,7 +1873,7 @@ fn text_field(ui: &mut Ui, id: egui::Id, model: &str) -> Edit {
 /// the panel below them.
 fn slider_area(
     ui: &mut Ui,
-    shown: Option<(f64, usize)>,
+    shown: Option<(f64, usize, f64)>,
     param: &EffectParamDef,
     label: &str,
     [min, max]: [f64; 2],
@@ -1653,7 +1886,7 @@ fn slider_area(
     else {
         return None;
     };
-    let (scale, decimals) = shown.unwrap_or((1.0, usize::from(*precision)));
+    let (scale, decimals, offset) = shown.unwrap_or((1.0, usize::from(*precision), 0.0));
     let left = ui.max_rect().left() + NAME_X + indent;
     let right = ui.max_rect().right() - GUTTER - 8.0;
     let (rect, _) =
@@ -1667,9 +1900,13 @@ fn slider_area(
         p.text(
             pos2(x, labels_y),
             align,
-            format!("{:.decimals$}", end * scale),
+            format!("{:.decimals$}", (end - offset) * scale),
             theme::body(),
-            color::TEXT,
+            if ui.is_enabled() {
+                color::TEXT
+            } else {
+                GREYED_TEXT
+            },
         );
     }
     let track = Rect::from_min_max(pos2(left, rect.top() + ROW_H), pos2(right, rect.bottom()));
@@ -1907,6 +2144,30 @@ mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
 
+    /// AE 26.2's Roto Brush shows Quality only for Version 2.0 (4.0 by
+    /// default) and never its Strokes.
+    #[test]
+    fn roto_brush_hides_quality_but_for_version_2() {
+        let roto = bae_effects::get(bae_vision::ROTO).unwrap().def().clone();
+        let quality = roto.param(2).unwrap();
+        for (version, hidden) in [
+            (None, true),
+            (Some(1), true),
+            (Some(2), false),
+            (Some(4), true),
+        ] {
+            let mut read = |id: u32| {
+                (id == 1)
+                    .then(|| version.map(Value::Int))
+                    .flatten()
+                    .or_else(|| roto.param(id).and_then(|p| p.default.clone()))
+            };
+            assert_eq!(hidden_by(&roto, quality, &mut read), hidden, "{version:?}");
+        }
+        assert!(hidden_by(&roto, roto.param(44).unwrap(), &mut |_| None));
+        assert_eq!(roto.param(1).unwrap().default, Some(Value::Int(4)));
+    }
+
     /// AE 26.2's Exposure greys the groups Channels does not use.
     #[test]
     fn exposure_channels_grey_the_unused_groups() {
@@ -1945,6 +2206,28 @@ mod tests {
         }
     }
 
+    /// AE 26.2 shows a fixed slider with the percent flag as its share of the
+    /// valid range: Change to Color's Hue tolerance 0.1 of 0–2 as 5.0 %,
+    /// Glow's A & B Midpoint 0.5 of 0.01–0.99 as 50 %.
+    #[test]
+    fn fixed_percent_sliders_show_their_share_of_the_range() {
+        let stage = bae_model::Stage::new();
+        for (name, id, stored, shown) in [
+            ("ADBE Change To Color", 5, 0.1, "5.0"),
+            ("ADBE Glo2", 11, 0.5, "50"),
+            ("ADBE Fill", 5, 1.0, "100.0"),
+        ] {
+            let def = bae_effects::get(name).unwrap().registered_def();
+            let param = def.param(id).unwrap();
+            let (scale, decimals, offset) = display_scale(&stage, &def, param).unwrap();
+            assert_eq!(
+                format!("{:.decimals$}", (stored - offset) * scale),
+                shown,
+                "{name}"
+            );
+        }
+    }
+
     /// AE 26.2 shows Levels' levels in the project's units.
     #[test]
     fn levels_levels_show_in_the_projects_units() {
@@ -1953,7 +2236,11 @@ mod tests {
         let mut reg = bae_model::CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let author = bae_model::AuthorId::new("user:test").unwrap();
-        for (depth, shown) in [("8", (255.0, 1)), ("16", (32768.0, 1)), ("32", (1.0, 4))] {
+        for (depth, shown) in [
+            ("8", (255.0, 1, 0.0)),
+            ("16", (32768.0, 1, 0.0)),
+            ("32", (1.0, 4, 0.0)),
+        ] {
             reg.execute(
                 &mut stage,
                 &author,
@@ -1986,6 +2273,71 @@ mod tests {
                 }
                 assert_eq!(display_scale(&stage, &pro, pro.param(gamma).unwrap()), None);
             }
+        }
+    }
+
+    /// AE 26.2's value column at panel widths it was measured at.
+    #[test]
+    fn the_value_column_is_half_the_panel_plus_15() {
+        for (width, x) in [(320.0, 175.0), (520.0, 275.0), (1918.0, 974.0)] {
+            let ctx = egui::Context::default();
+            let mut got = 0.0;
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(2000., 200.))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                ui.allocate_ui(vec2(width, ROW_H), |ui| got = value_x(ui));
+            });
+            output.textures_delta.clear();
+            assert_eq!(got, x, "{width}");
+        }
+    }
+
+    /// AE 26.2 dims a greyed row's twirled-open slider, and dragging it does
+    /// nothing.
+    #[test]
+    fn a_greyed_rows_open_slider_ignores_drags() {
+        let grid = bae_effects::get("ADBE Grid").unwrap().def().clone();
+        let width = grid.param(4).unwrap().clone();
+        for enabled in [true, false] {
+            let ctx = egui::Context::default();
+            let top = std::cell::Cell::new(0.0);
+            let edits = std::cell::Cell::new(0);
+            let frame = |events: Vec<Event>| {
+                let raw = RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600., 200.))),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        top.set(ui.cursor().top());
+                        let value = Value::Float(32.0);
+                        if slider_area(ui, None, &width, "Width", [0.0, 100.0], Some(&value), 0.0)
+                            .is_some()
+                        {
+                            edits.set(edits.get() + 1);
+                        }
+                    });
+                });
+                output.textures_delta.clear();
+            };
+            frame(vec![]);
+            let y = top.get() + ROW_H + (SLIDER_AREA_H - ROW_H) / 2.0;
+            let button = |x: f32, pressed| Event::PointerButton {
+                pos: egui::pos2(x, y),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(vec![
+                Event::PointerMoved(egui::pos2(200.0, y)),
+                button(200.0, true),
+            ]);
+            frame(vec![Event::PointerMoved(egui::pos2(400.0, y))]);
+            frame(vec![button(400.0, false)]);
+            assert_eq!(edits.get() > 0, enabled, "enabled {enabled}");
         }
     }
 

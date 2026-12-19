@@ -758,6 +758,7 @@ mod adv_app;
 mod camera;
 mod collections;
 mod comp;
+mod dynamic;
 mod idle;
 mod items;
 mod layers;
@@ -765,6 +766,7 @@ mod masks;
 mod render;
 mod script;
 mod streams;
+mod text;
 
 pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
 
@@ -863,7 +865,14 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *script::MEMORY_SUITE1).cast()
         }
         n if n == ae::kAEGPItemSuite => items::suite(version)?,
+        n if n == ae::kAEGPTextLayerSuite && v(ae::kAEGPTextLayerSuiteVersion1) => {
+            (&raw const text::TEXT_LAYER_SUITE1).cast()
+        }
+        n if n == ae::kAEGPTextDocumentSuite && v(ae::kAEGPTextDocumentSuiteVersion1) => {
+            (&raw const text::TEXT_DOCUMENT_SUITE1).cast()
+        }
         n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
+        n if n == ae::kAEGPDynamicStreamSuite => dynamic::suite(version)?,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()

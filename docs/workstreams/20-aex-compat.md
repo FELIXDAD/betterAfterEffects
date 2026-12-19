@@ -273,7 +273,8 @@
   - 实测（bae mcp + InData Probe，三维纯色层）：没有摄像机时得到默认摄像机 (160, 90, −444.44)、距离 444.44；加一个摄像机图层后得到它的 ID 和 (160, 90, −444.44)（新摄像机在 AE 里的默认位置）。
 - [x] 空闲图层的流（2026-12-16）：插件在空闲时拿到的图层，变换属性的流（锚点、位置、缩放、X/Y/Z 旋转、方向、不透明度）可以经 BAE 脚本取值（任意时间，表达式前后都可）、改值、读写表达式和表达式开关，以及问是否随时间变化；名称、单位、类型、范围、可用插值和渲染时一样。摄像机、灯光、材质的流在空闲时还不提供（BAE 脚本没有这些属性组），明确报"空闲时还不提供"。渲染中改值、改表达式仍按 AE 的做法拒绝。Stream 套件第 5 版起表达式是 UTF-16，之前按系统代码页。
   - Mac 实测（Idle Layers 测试插件）：新建空对象的位置读到 (64, 32, 0)（合成中心）；设表达式 "[100, 50]" 后读到 (100, 50, 0)，表达式前仍是 (64, 32, 0)。
-- [ ] 下一批：Deep Glow 2 等 5090 的日志；文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [x] 插件调用日志开关 `BAE_AEX_TRACE=1`（2026-12-16，查 Deep Glow 2 整帧全白，不按插件名特判）：runner 在错误输出（BAE 的日志）里逐行记下每个命令的 in_data 关键字段、输出世界和返回值（含 out_flags/out_flags2），每帧渲染后输入和输出世界每个通道的最小、最大、平均值和全白不透明像素的比例，以及每次调用宿主像素工具（iterate、copy、fill、transform_world、blend、convolve、transfer_rect、composite_rect、预乘、checkout）和 GPU 设备套件时的参数和世界格式。关掉时不计算任何东西。
+- [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

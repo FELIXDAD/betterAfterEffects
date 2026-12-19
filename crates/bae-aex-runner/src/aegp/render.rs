@@ -661,6 +661,8 @@ mod tests {
             effects: effects.iter().map(|e| e.to_string()).collect(),
             streams: Vec::new(),
             facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
         }
     }
 

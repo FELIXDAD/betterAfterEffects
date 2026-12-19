@@ -34,33 +34,42 @@ impl Segment {
 /// Encodes one matchName (occurrence 1).
 pub fn encode_segment(match_name: &str) -> String {
     let mut out = String::with_capacity(match_name.len());
+    push_segment(&mut out, match_name);
+    out
+}
+
+/// [`encode_segment`] onto the end of `out`.
+fn push_segment(out: &mut String, match_name: &str) {
+    use std::fmt::Write;
     for c in match_name.chars() {
         match c {
             c if c.is_ascii_alphanumeric() => out.push(c),
             ' ' => out.push('_'),
             '-' => out.push_str("--"),
-            c if c.is_ascii() => out.push_str(&format!("-{:02X}", c as u32)),
+            c if c.is_ascii() => {
+                let _ = write!(out, "-{:02X}", c as u32);
+            }
             c => {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
-                    out.push_str(&format!("-u{unit:04X}"));
+                    let _ = write!(out, "-u{unit:04X}");
                 }
             }
         }
     }
-    out
 }
 
 /// The `ae:` name of a matchName path.
 pub fn encode(path: &[Segment]) -> String {
+    use std::fmt::Write;
     let mut out = String::from(PREFIX);
     for (i, s) in path.iter().enumerate() {
         if i > 0 {
             out.push(':');
         }
-        out.push_str(&encode_segment(&s.match_name));
+        push_segment(&mut out, &s.match_name);
         if s.occurrence >= 2 {
-            out.push_str(&format!("-n{}", s.occurrence));
+            let _ = write!(out, "-n{}", s.occurrence);
         }
     }
     out
@@ -68,11 +77,27 @@ pub fn encode(path: &[Segment]) -> String {
 
 /// [`encode`] for a path of first occurrences.
 pub fn encode_names(path: &[&str]) -> String {
-    encode(&path.iter().map(|m| Segment::new(*m)).collect::<Vec<_>>())
+    let len = path.iter().map(|m| m.len() + 1).sum::<usize>();
+    let mut out = String::with_capacity(PREFIX.len() + len);
+    out.push_str(PREFIX);
+    for (i, m) in path.iter().enumerate() {
+        if i > 0 {
+            out.push(':');
+        }
+        push_segment(&mut out, m);
+    }
+    out
 }
 
 /// Decodes one encoded segment; `None` when it is not a valid encoding.
 pub fn decode_segment(text: &str) -> Option<Segment> {
+    // Most matchNames: letters, digits and spaces.
+    if text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Some(Segment {
+            match_name: text.replace('_', " "),
+            occurrence: 1,
+        });
+    }
     let bytes = text.as_bytes();
     let mut units: Vec<u16> = Vec::with_capacity(text.len());
     let mut occurrence = 1;

@@ -31,6 +31,7 @@
 
 #![warn(missing_docs)]
 
+mod ae_sliders;
 mod ae_static;
 mod ae_twirl;
 mod blur;
@@ -54,7 +55,7 @@ mod target;
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::{GpuContext, wgpu};
-use bae_model::{EffectDef, EffectRegistry};
+use bae_model::{EffectDef, EffectRegistry, Value};
 use bae_plugin::declarative::DeclarativeEffect;
 use bae_plugin::manifest::{ParamType, ShaderStyle};
 use bae_render::{Effect, EffectLibrary, EffectParams, GpuImage, IRect, RenderError};
@@ -64,6 +65,9 @@ pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
+pub use effects::color::colorama::{
+    output_cycle as colorama_output_cycle, output_cycle_value as colorama_output_cycle_value,
+};
 pub use effects::color::curve_settings::{self as curves, CurveSettings};
 pub use effects::color::hue_saturation::ChannelRange as HueSaturationRange;
 
@@ -77,31 +81,64 @@ pub fn stored_channels(match_name: &str) -> Option<(u32, u32, std::ops::RangeInc
     }
 }
 
-/// The selector of a [`stored_channels`] effect going from `from` to `to`
-/// (1-based) while the controls show `shown`: the data keeping `shown` for
-/// `from`, and the values to show for `to`.
-pub fn switch_stored_channel(
-    match_name: &str,
-    data: Option<&[u8]>,
-    from: usize,
-    shown: &[f64],
-    to: usize,
-) -> Option<(Vec<u8>, Vec<f64>)> {
-    let (from, to) = (from.max(1) - 1, to.max(1) - 1);
+/// The values BAE's numbers in a [`stored_channels`] effect's data keep for
+/// slot `slot` (0-based), read at some time; `None` for AE's bytes or no
+/// data. While the data is keyframed they are what the controls show.
+pub fn stored_shown(match_name: &str, data: Option<&Value>, slot: usize) -> Option<Vec<f64>> {
+    if !matches!(data, Some(Value::FloatList(_))) {
+        return None;
+    }
     match match_name {
         "ADBE HUE SATURATION" => {
-            let shown = [0, 1, 2].map(|i| shown.get(i).copied().unwrap_or(0.0));
-            let (data, values) =
-                effects::color::hue_saturation::ChannelRange::switch(data, from, shown, to);
-            Some((data, values.to_vec()))
+            HueSaturationRange::from_value(data).map(|c| c.values[slot.min(6)].to_vec())
         }
         "ADBE Easy Levels2" => {
-            let data = effects::color::levels::with_channel(data, from, shown);
-            let values = effects::color::levels::channels(Some(&data))[to.min(4)].to_vec();
-            Some((data, values))
+            Some(effects::color::levels::channels_in(data)[slot.min(4)].to_vec())
         }
         _ => None,
     }
+}
+
+/// A [`stored_channels`] effect's data with slot `slot` (0-based) set to
+/// `shown`, as BAE's numbers.
+pub fn with_stored(
+    match_name: &str,
+    data: Option<&Value>,
+    slot: usize,
+    shown: &[f64],
+) -> Option<Value> {
+    match match_name {
+        "ADBE HUE SATURATION" => {
+            let mut c = HueSaturationRange::from_value(data).unwrap_or_default();
+            for (k, v) in shown.iter().take(3).enumerate() {
+                c.values[slot.min(6)][k] = *v;
+            }
+            Some(c.to_value())
+        }
+        "ADBE Easy Levels2" => Some(effects::color::levels::with_channel(data, slot, shown)),
+        _ => None,
+    }
+}
+
+/// The selector of a [`stored_channels`] effect going from `from` to `to`
+/// (1-based) while the controls show `shown`: the data to write (none while
+/// it is keyframed, as it keeps every slot; else numbers keeping `shown` for
+/// `from`), and the values to show for `to`.
+pub fn switch_stored_channel(
+    match_name: &str,
+    data: Option<&Value>,
+    keyed: bool,
+    from: usize,
+    shown: &[f64],
+    to: usize,
+) -> Option<(Option<Value>, Vec<f64>)> {
+    let (from, to) = (from.max(1) - 1, to.max(1) - 1);
+    if keyed && let Some(values) = stored_shown(match_name, data, to) {
+        return Some((None, values));
+    }
+    let data = with_stored(match_name, data, from, shown)?;
+    let values = stored_shown(match_name, Some(&data), to)?;
+    Some((Some(data), values))
 }
 pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
@@ -161,12 +198,14 @@ impl Builtin {
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
-    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE), and its
-    /// groups, sliders and angles starting twirled open or closed as AE's.
+    /// AE 26.2 cannot animate marked so (no stopwatch, as in AE), its groups,
+    /// sliders and angles starting twirled open or closed as AE's, and its
+    /// sliders' ranges, decimals and units as AE shows them.
     pub fn registered_def(&self) -> EffectDef {
         let mut def = self.def().clone();
         ae_static::apply(&mut def);
         ae_twirl::apply(&mut def);
+        ae_sliders::apply(&mut def);
         def
     }
 
@@ -577,4 +616,34 @@ fn choices_zh(
             _ => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod stored_tests {
+    use super::*;
+
+    /// Switching channel keeps the shown one in BAE's numbers; keyframed
+    /// numbers already keep every slot, so switching writes nothing then.
+    #[test]
+    fn stored_slots_move_into_numbers() {
+        let levels = "ADBE Easy Levels2";
+        let red = [0.0, 0.6, 1.0, 0.0, 1.0];
+        assert_eq!(stored_shown(levels, None, 1), None);
+        let (data, shown) = switch_stored_channel(levels, None, false, 2, &red, 3).unwrap();
+        let data = data.unwrap();
+        assert_eq!(shown, vec![0.0, 1.0, 1.0, 0.0, 1.0]);
+        assert_eq!(stored_shown(levels, Some(&data), 1), Some(red.to_vec()));
+        let (none, shown) =
+            switch_stored_channel(levels, Some(&data), true, 3, &[9.0; 5], 2).unwrap();
+        assert!(none.is_none());
+        assert_eq!(shown, red.to_vec());
+
+        let hue = "ADBE HUE SATURATION";
+        let data = with_stored(hue, None, 1, &[90.0, -50.0, 20.0]).unwrap();
+        assert_eq!(
+            stored_shown(hue, Some(&data), 1),
+            Some(vec![90.0, -50.0, 20.0])
+        );
+        assert_eq!(stored_shown(hue, Some(&data), 0), Some(vec![0.0; 3]));
+    }
 }

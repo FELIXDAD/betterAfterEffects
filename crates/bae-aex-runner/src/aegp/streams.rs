@@ -13,7 +13,7 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::LayerStream;
+use bae_aex_host::ipc::{LayerStream, StreamKind, StreamNode};
 
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
@@ -22,22 +22,25 @@ use crate::host::{FrameCall, When, running};
 
 /// What a stream handle reads.
 #[derive(Clone, Copy, PartialEq)]
-enum StreamRef {
+pub(super) enum StreamRef {
     /// Parameter `index` of the effect (0 the input layer).
     Param(usize),
+    /// Node `index` of layer `layer`'s property tree (the Dynamic Stream
+    /// suite).
+    Tree { layer: u32, index: u32 },
     /// AEGP_LayerStream `which` of the layer with id `layer`.
     Layer { layer: u32, which: i32 },
     /// AEGP_MaskStream `which` of the effect's layer's mask `index`.
     Mask { index: usize, which: i32 },
 }
 
-fn new_stream(s: StreamRef) -> ae::AEGP_StreamRefH {
+pub(super) fn new_stream(s: StreamRef) -> ae::AEGP_StreamRefH {
     Box::into_raw(Box::new(s)).cast()
 }
 
 /// # Safety
 /// `h` is null or from [`new_stream`], not disposed.
-unsafe fn stream(h: ae::AEGP_StreamRefH) -> Option<StreamRef> {
+pub(super) unsafe fn stream(h: ae::AEGP_StreamRefH) -> Option<StreamRef> {
     // SAFETY: as the caller accepts.
     unsafe { h.cast::<StreamRef>().as_ref() }.copied()
 }
@@ -77,6 +80,54 @@ fn layer_stream_type(which: i32) -> ae::AEGP_StreamType {
         17 | 59 => ae::AEGP_StreamType_COLOR,
         _ => ae::AEGP_StreamType_OneD,
     }) as ae::AEGP_StreamType
+}
+
+/// AE's stream type of a property-tree node.
+fn tree_stream_type(kind: StreamKind) -> ae::AEGP_StreamType {
+    (match kind {
+        StreamKind::NoData => ae::AEGP_StreamType_NO_DATA,
+        StreamKind::OneD => ae::AEGP_StreamType_OneD,
+        StreamKind::TwoD => ae::AEGP_StreamType_TwoD,
+        StreamKind::TwoDSpatial => ae::AEGP_StreamType_TwoD_SPATIAL,
+        StreamKind::ThreeD => ae::AEGP_StreamType_ThreeD,
+        StreamKind::ThreeDSpatial => ae::AEGP_StreamType_ThreeD_SPATIAL,
+        StreamKind::Color => ae::AEGP_StreamType_COLOR,
+        StreamKind::Path => ae::AEGP_StreamType_MASK,
+        StreamKind::Text => ae::AEGP_StreamType_TEXT_DOCUMENT,
+    }) as ae::AEGP_StreamType
+}
+
+/// A property-tree node's value, or why not.
+fn tree_value(node: &StreamNode) -> Result<ae::AEGP_StreamVal2, &'static str> {
+    let v = node.value;
+    Ok(match node.kind {
+        StreamKind::OneD => ae::AEGP_StreamVal2 { one_d: v[0] },
+        StreamKind::TwoD | StreamKind::TwoDSpatial => ae::AEGP_StreamVal2 {
+            two_d: ae::AEGP_TwoDVal { x: v[0], y: v[1] },
+        },
+        StreamKind::ThreeD | StreamKind::ThreeDSpatial => ae::AEGP_StreamVal2 {
+            three_d: ae::AEGP_ThreeDVal {
+                x: v[0],
+                y: v[1],
+                z: v[2],
+            },
+        },
+        StreamKind::Color => ae::AEGP_StreamVal2 {
+            color: ae::AEGP_ColorVal {
+                alphaF: v[0],
+                redF: v[1],
+                greenF: v[2],
+                blueF: v[3],
+            },
+        },
+        StreamKind::Path => ae::AEGP_StreamVal2 {
+            mask: new_outline(node.path.as_ref().ok_or("that path")?),
+        },
+        StreamKind::Text => ae::AEGP_StreamVal2 {
+            text_documentH: super::text::new_document(node.text.as_deref().unwrap_or("")),
+        },
+        StreamKind::NoData => return Err("a value of a property without one"),
+    })
 }
 
 /// The transform property layer stream `which` is, by AE match name: the
@@ -185,6 +236,9 @@ fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
 fn stream_type_of(frame: &FrameCall, s: StreamRef) -> Option<ae::AEGP_StreamType> {
     Some(match s {
         StreamRef::Param(i) => param_stream_type(frame.defs.get(i)?),
+        StreamRef::Tree { layer, index } => {
+            tree_stream_type(super::dynamic::entry(frame, layer, index)?.node.kind)
+        }
         StreamRef::Layer { which, .. } => layer_stream_type(which),
         StreamRef::Mask { which: OUTLINE, .. } => ae::AEGP_StreamType_MASK as ae::AEGP_StreamType,
         StreamRef::Mask {
@@ -330,6 +384,13 @@ fn value_at(
             }
             Ok(layer_value(which, &st.value))
         }
+        StreamRef::Tree { layer, index } => {
+            let e = super::dynamic::entry(frame, layer, index).ok_or("that property")?;
+            if !now && e.node.animated {
+                return Err("an animated property at another time");
+            }
+            tree_value(&e.node)
+        }
         StreamRef::Mask { index, which } => {
             if !now {
                 return Err("a mask at another time");
@@ -444,7 +505,7 @@ unsafe extern "C" fn interpolations(
             })
         }),
         StreamRef::Layer { which, .. } => layer_hold_only(which),
-        StreamRef::Mask { .. } => false,
+        StreamRef::Mask { .. } | StreamRef::Tree { .. } => false,
     };
     let all =
         ae::AEGP_KeyInterpMask_LINEAR | ae::AEGP_KeyInterpMask_BEZIER | ae::AEGP_KeyInterpMask_HOLD;
@@ -630,6 +691,12 @@ unsafe extern "C" fn stream_name(
             Some(d) => crate::host::c_text(&d.name_do_not_use_directly),
             None => return bad(),
         },
+        StreamRef::Tree { layer, index } => {
+            match frame.and_then(|f| super::dynamic::entry(f, layer, index)) {
+                Some(e) => e.node.name.clone(),
+                None => return bad(),
+            }
+        }
         StreamRef::Layer { which, .. } => layer_stream_name(which).to_owned(),
         StreamRef::Mask { which, .. } => match which {
             OUTLINE => "Mask Path",
@@ -662,6 +729,7 @@ unsafe extern "C" fn units_text(
             _ => "",
         },
         StreamRef::Layer { which, .. } => layer_units(which),
+        StreamRef::Tree { .. } => "",
         StreamRef::Mask {
             which: MASK_OPACITY,
             ..
@@ -721,6 +789,20 @@ unsafe extern "C" fn properties(
                 }
             }
         }
+        StreamRef::Tree { layer, index } => {
+            match frame.and_then(|f| super::dynamic::entry(f, layer, index)) {
+                Some(e)
+                    if matches!(
+                        e.node.kind,
+                        StreamKind::TwoDSpatial | StreamKind::ThreeDSpatial
+                    ) =>
+                {
+                    (spatial, None)
+                }
+                Some(_) => (0, None),
+                None => return bad(),
+            }
+        }
         StreamRef::Layer { which: 0 | 1, .. } => (spatial, None),
         StreamRef::Layer { which: 4, .. } => (0, Some((0.0, 100.0))),
         StreamRef::Layer { .. } => (0, None),
@@ -769,8 +851,24 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
                 Err(e) => return e,
             }
         }
+        (StreamRef::Tree { layer, index }, Some(frame)) => {
+            let Some(tree) = super::dynamic::tree(frame, layer) else {
+                return bad();
+            };
+            // A group varies when anything in it does.
+            let mut stack = vec![index];
+            let mut any = false;
+            while let Some(i) = stack.pop() {
+                let Some(e) = tree.get(i as usize) else {
+                    return bad();
+                };
+                any |= e.node.animated;
+                stack.extend(&e.children);
+            }
+            any
+        }
         (StreamRef::Mask { .. }, _) => false,
-        (StreamRef::Param(_), None) => return bad(),
+        (StreamRef::Param(_) | StreamRef::Tree { .. }, None) => return bad(),
     };
     *out = ae::A_Boolean::from(varying);
     ok()
@@ -849,7 +947,24 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         return bad();
     };
     // SAFETY: as above: its stream is still a live handle.
-    if let Some(StreamRef::Mask { which: OUTLINE, .. }) = unsafe { stream(v.streamH) } {
+    let kind = match unsafe { stream(v.streamH) } {
+        Some(StreamRef::Mask { which: OUTLINE, .. }) => Some(StreamKind::Path),
+        // SAFETY: called while the plug-in runs a command.
+        Some(StreamRef::Tree { layer, index }) => unsafe { frame() }
+            .and_then(|f| super::dynamic::entry(f, layer, index))
+            .map(|e| e.node.kind),
+        _ => None,
+    };
+    if kind == Some(StreamKind::Text) {
+        // SAFETY: a text value's member is `text_documentH`, from
+        // `new_document`.
+        unsafe {
+            super::text::free_document(v.val.text_documentH);
+            v.val.text_documentH = std::ptr::null_mut();
+        }
+    }
+    let outline = kind == Some(StreamKind::Path);
+    if outline {
         // SAFETY: an outline value's member is `mask`, from `new_outline`.
         unsafe {
             free_outline(v.val.mask);
@@ -1080,6 +1195,9 @@ unsafe extern "C" fn unique_id(h: ae::AEGP_StreamRefH, id: *mut i32) -> ae::A_Er
                 }
                 StreamRef::Mask { index, which } => {
                     (1 << 30) + (index as i32) * 8 + (which - OUTLINE)
+                }
+                StreamRef::Tree { layer, index } => {
+                    (1 << 29) + ((i64::from(layer) * 4096 + i64::from(index)) % (1 << 28)) as i32
                 }
             };
             ok()
@@ -1341,6 +1459,8 @@ mod tests {
                 },
             ],
             facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {

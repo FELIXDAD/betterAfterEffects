@@ -7,12 +7,27 @@ repo = "FELIXDAD/betterAfterEffects"
 label_actors = ["FELIXDAD"]
 base = "dev"
 
-# Orca repo name used to match worktrees in `orca worktree ps` (local and remote hosts).
-orca_repo = "betterAfterEffect"
-# Paired Orca servers whose worktrees are searched for PR owners and shown on the board.
-orca_environments = ["公司5090D2主机"]  # 米兰Mac retired 2026-11-23
+# Orca repo names used to match worktrees in `orca worktree ps` (local and remote hosts):
+# one name or a list. Each host names its own copy: betterAfterEffects on the coordinator
+# Mac (Milano的Mac Mini), betterAfterEffect on 5090D2 and MacMiniM4.
+orca_repo = ["betterAfterEffects", "betterAfterEffect"]
+# Paired Orca servers (names as `orca host list` prints them on the coordinator Mac) whose
+# worktrees are searched for PR owners and shown on the board. MacMiniM4 was the
+# coordinator until 2026-12-19; many open PRs still have their worktrees there.
+orca_environments = ["5090D2", "MacMiniM4"]
+# Seconds an orca call (worktree ps, send) may take; a switched-off paired server must
+# not hang the daemon.
+orca_timeout_seconds = 60
 # Handle passed to `orca orchestration send --from` (the daemon runs outside any agent).
 orca_from = "merge-train"
+
+# Author and committer of the commits the train makes itself (empty commits that rerun
+# CI, merges of dev into a PR branch, regenerated Cargo.lock). Passed with `git -c` on
+# every such commit, so they do not depend on the machine's or the runner clone's git
+# config; without one git makes up user@hostname and publishes it. Same noreply identity
+# as the agents' commits on dev.
+commit_name = "FELIXDAD"
+commit_email = "72555794+FELIXDAD@users.noreply.github.com"
 
 # Runner: a separate full clone the daemon runs from and fetches every pass. It must live
 # outside ~/Documents: launchd jobs have no access to the Documents folder (macOS privacy

@@ -1173,11 +1173,27 @@ pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'sta
     if path.iter().any(|s| s.occurrence != 1) {
         return None;
     }
-    PROPERTIES.iter().find(|m| {
-        m.prim == prim_type
-            && m.ae.len() == path.len()
-            && m.ae.iter().zip(path).all(|(a, s)| *a == s.match_name)
-    })
+    // The entries of each (prim, property matchName), in table order: an
+    // import looks up every attribute of every layer.
+    static BY_PROPERTY: std::sync::LazyLock<
+        std::collections::HashMap<(&'static str, &'static str), Vec<&'static PropertyMap>>,
+    > = std::sync::LazyLock::new(|| {
+        let mut map: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
+        for m in PROPERTIES {
+            if let Some(last) = m.ae.last() {
+                map.entry((m.prim, *last)).or_default().push(m);
+            }
+        }
+        map
+    });
+    let last = path.last()?;
+    BY_PROPERTY
+        .get(&(prim_type, last.match_name.as_str()))?
+        .iter()
+        .copied()
+        .find(|m| {
+            m.ae.len() == path.len() && m.ae.iter().zip(path).all(|(a, s)| *a == s.match_name)
+        })
 }
 
 /// The AE property of a BAE attribute of a `prim_type` prim (for exporters).

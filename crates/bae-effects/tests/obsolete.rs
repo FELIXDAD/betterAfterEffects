@@ -124,6 +124,11 @@ fn check_schemas(names: &[&str]) {
                     .as_array()
                     .is_some_and(|v| v.iter().map(Json::as_f64).eq(x.iter().copied().map(Some))),
                 None => value.is_null() || matches!(param.kind, ParamKind::Layer | ParamKind::Path),
+                // AE reports no default for custom data; BAE's numeric data
+                // (Levels' settings) starts at its own.
+                Some(Value::FloatList(_)) => {
+                    value.is_null() && param.kind == ParamKind::ArbitraryData
+                }
                 _ => false,
             };
             if !ok {

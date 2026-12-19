@@ -657,6 +657,8 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
             visible: l.visible,
             active: l.active,
             facts: None,
+            tree: None,
+            text_outlines: None,
         })
         .collect()
 }
@@ -696,6 +698,22 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         l.track_matte.hash(h);
         if let Some(f) = &l.facts {
             f.hash_into(h);
+        }
+        if let Some(paths) = &l.text_outlines {
+            for p in paths.iter() {
+                p.closed.hash(h);
+                for v in p
+                    .vertices
+                    .iter()
+                    .chain(&p.in_tangents)
+                    .chain(&p.out_tangents)
+                {
+                    v.map(f64::to_bits).hash(h);
+                }
+            }
+        }
+        if let Some(t) = &l.tree {
+            t.hash_into(h);
         }
     }
 }
@@ -792,6 +810,11 @@ pub trait SourceResolver {
         None
     }
 
+    /// The contours of custom content as bezier paths ([`crate::source::SourceProvider::paths`]).
+    fn paths(&mut self, _content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        None
+    }
+
     /// Custom content drawn as several 3D planes (Per-character 3D); `None`
     /// when its provider draws it as one.
     fn planes(&mut self, _content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
@@ -846,6 +869,12 @@ pub trait CompFrames {
     /// Layer `layer`'s name, switches and source, for effects that read
     /// the comp's layers ([`Effect::uses_comp_layers`]).
     fn layer_facts(&self, _layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+        None
+    }
+
+    /// Layer `layer`'s prims and properties at comp time `time`, for
+    /// effects that walk them ([`Effect::uses_layer_trees`]).
+    fn layer_tree(&self, _layer: &PrimPath, _time: Time) -> Option<crate::effect::TreeNode> {
         None
     }
 
@@ -1170,7 +1199,8 @@ struct Builder<'a, 'f> {
     /// Comp settings for effects that look at the comp, by comp prim.
     comps: FxHashMap<PrimPath, Option<Arc<crate::effect::CompFacts>>>,
     /// Layer tables with properties, by comp prim and time.
-    tables: FxHashMap<(PrimPath, Time), Arc<[crate::effect::SceneLayer]>>,
+    /// Scene tables by comp, time and whether they carry layer trees.
+    tables: FxHashMap<(PrimPath, Time, bool), Arc<[crate::effect::SceneLayer]>>,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -2499,7 +2529,9 @@ impl Builder<'_, '_> {
         let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
-            let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
+            let table = effect
+                .uses_comp_layers()
+                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -2619,7 +2651,9 @@ impl Builder<'_, '_> {
         }
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
-            let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
+            let table = effect
+                .uses_comp_layers()
+                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -3315,10 +3349,10 @@ impl Builder<'_, '_> {
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
         for i in (0..effects.len()).rev() {
-            let table = effects[i]
-                .0
+            let effect = &effects[i].0;
+            let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp));
+                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
             let (keys, document) = self.effect_keys(&*effects[i].0, &effects[i].1);
             let facts = self.comp_facts(&*effects[i].0, &comp.path);
             let params = EffectParams {
@@ -3491,7 +3525,9 @@ impl Builder<'_, '_> {
         };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
-        let comp_layers = effect.uses_comp_layers().then(|| self.scene_table(comp));
+        let comp_layers = effect
+            .uses_comp_layers()
+            .then(|| self.scene_table(comp, effect.uses_layer_trees()));
         if let Some(table) = &comp_layers {
             hash_scene_layers(table, &mut h);
         }
@@ -3866,7 +3902,9 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             for (effect, instance) in effects {
-                let table = effect.uses_comp_layers().then(|| self.scene_table(comp));
+                let table = effect
+                    .uses_comp_layers()
+                    .then(|| self.scene_table(comp, effect.uses_layer_trees()));
                 let (keys, document) = self.effect_keys(&*effect, &instance);
                 let facts = self.comp_facts(&*effect, &comp.path);
                 let params = EffectParams {
@@ -4098,8 +4136,8 @@ impl Builder<'_, '_> {
     }
 
     /// `comp`'s layers with their properties, for effects that read them.
-    fn scene_table(&mut self, comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
-        let key = (comp.path.clone(), comp.time);
+    fn scene_table(&mut self, comp: &RenderComp, trees: bool) -> Arc<[crate::effect::SceneLayer]> {
+        let key = (comp.path.clone(), comp.time, trees);
         if let Some(table) = self.tables.get(&key) {
             return table.clone();
         }
@@ -4109,6 +4147,18 @@ impl Builder<'_, '_> {
                 l.properties = frames.layer_properties(&l.path, comp.time);
                 l.ae_id = frames.ae_id(&l.path);
                 l.facts = frames.layer_facts(&l.path).map(Arc::new);
+                if trees {
+                    l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
+                }
+            }
+        }
+        if trees {
+            for (l, layer) in layers.iter_mut().zip(&comp.layers) {
+                if let crate::input::LayerContent::Custom(c) = &layer.content
+                    && c.provider == crate::anim::TEXT_PROVIDER
+                {
+                    l.text_outlines = self.sources.paths(c);
+                }
             }
         }
         let table: Arc<[_]> = layers.into();

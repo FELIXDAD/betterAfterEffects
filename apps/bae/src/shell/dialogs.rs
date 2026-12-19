@@ -68,7 +68,8 @@ impl FileDialogs for Native {
                 .set_file_name(name)
                 .set_format_label(tr("Format:"))
                 .add_filter(tr("BAE Project"), &["bae"])
-                .add_filter(tr("BAE Package"), &["baez"]);
+                .add_filter(tr("BAE Package"), &["baez"])
+                .add_filter(tr("After Effects Project (.aep)"), &["aep"]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
@@ -81,7 +82,11 @@ impl FileDialogs for Native {
                 title: tr("Save As"),
                 name,
                 dir,
-                types: &[(tr("BAE Project"), "bae"), (tr("BAE Package"), "baez")],
+                types: &[
+                    (tr("BAE Project"), "bae"),
+                    (tr("BAE Package"), "baez"),
+                    (tr("After Effects Project (.aep)"), "aep"),
+                ],
                 parent: self.parent.as_deref().and_then(hwnd),
             })
         }

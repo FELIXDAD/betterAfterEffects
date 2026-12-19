@@ -375,6 +375,74 @@ pub struct CompLayer {
     /// What it is besides its pixels (AE's Layer and Item suites).
     #[serde(default)]
     pub facts: Option<LayerFacts>,
+    /// Its property tree (AE's Dynamic Stream suite), for plug-ins that walk
+    /// layers' properties.
+    #[serde(default)]
+    pub tree: Option<StreamNode>,
+    /// A text layer's character contours in its pixels (AE's text
+    /// outlines; mode, opacity and feathers unused), sent with the tree.
+    #[serde(default)]
+    pub text_outlines: Vec<MaskPath>,
+}
+
+/// A property group or property of a layer as AE's Dynamic Stream suite
+/// sees it, at the frame's time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StreamNode {
+    /// AE's match name (`ADBE Transform Group`, `ADBE Position` …).
+    pub match_name: String,
+    /// Its name as AE shows it.
+    pub name: String,
+    /// A group or a property.
+    pub group: StreamGroup,
+    /// A property's value type.
+    pub kind: StreamKind,
+    /// A property's components (colours alpha first).
+    pub value: [f64; 4],
+    /// A path property's path.
+    pub path: Option<MaskPath>,
+    /// A text property's text.
+    pub text: Option<String>,
+    /// Keyframed or driven by an expression.
+    pub animated: bool,
+    /// A group's members, in order.
+    pub children: Vec<StreamNode>,
+}
+
+/// What a [`StreamNode`] is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamGroup {
+    /// A property.
+    #[default]
+    Leaf,
+    /// A group whose members have fixed names (Transform).
+    Named,
+    /// A group of members the user adds (Masks, Effects, shape contents).
+    Indexed,
+}
+
+/// A property's value type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamKind {
+    /// No value (groups, and properties BAE has no value for).
+    #[default]
+    NoData,
+    /// One number.
+    OneD,
+    /// Two numbers.
+    TwoD,
+    /// A 2D point in the layer.
+    TwoDSpatial,
+    /// Three numbers.
+    ThreeD,
+    /// A 3D point.
+    ThreeDSpatial,
+    /// A colour.
+    Color,
+    /// A mask or shape path.
+    Path,
+    /// A text document.
+    Text,
 }
 
 /// A layer's name, switches, compositing and source, as AE's Layer suite
@@ -706,6 +774,9 @@ pub enum Reply {
     Done,
     /// The plug-in or the runner failed.
     Failed(String),
+    /// The plug-in walked a layer's properties BAE did not send (no
+    /// [`CompLayer::tree`]): render again with them.
+    NeedsLayerTrees,
     /// While a command runs: run this ExtendScript (AEGP_ExecuteScript) and
     /// answer [`Request::ScriptDone`].
     Script {
@@ -724,6 +795,9 @@ pub enum RunnerError {
     Crashed(String),
     /// The plug-in reported an error.
     Failed(String),
+    /// The plug-in walked layers' properties BAE did not send
+    /// ([`Reply::NeedsLayerTrees`]).
+    NeedsLayerTrees,
 }
 
 impl std::fmt::Display for RunnerError {
@@ -731,6 +805,9 @@ impl std::fmt::Display for RunnerError {
         match self {
             RunnerError::Start(m) => write!(f, "cannot start the plug-in runner: {m}"),
             RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
+            RunnerError::NeedsLayerTrees => {
+                write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
         }
     }
 }
@@ -899,6 +976,7 @@ impl Runner {
         };
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Bounds(p) => Ok(p),
+            Reply::NeedsLayerTrees => Err(RunnerError::NeedsLayerTrees),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
@@ -963,6 +1041,10 @@ impl Runner {
             Reply::Rendered => {
                 self.mapped = true;
                 Ok(())
+            }
+            Reply::NeedsLayerTrees => {
+                self.mapped = true;
+                Err(RunnerError::NeedsLayerTrees)
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
