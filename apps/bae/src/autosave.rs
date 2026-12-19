@@ -165,9 +165,11 @@ pub fn tell(result: &anyhow::Result<PathBuf>, failed_before: bool, failures: u32
     }
 }
 
-const FAILED: &str = "Auto-save could not save a copy of the project: {error}\n\nBAE tries again every minute until it can. The project itself is not affected; save it with File > Save.";
-const FAILED_AGAIN: &str = "Auto-save failed again: {error}";
-const WORKS_AGAIN: &str = "Auto-save works again.";
+pub(crate) const FAILED: &str = "Auto-save could not save a copy of the project: {error}\n\nBAE tries again every minute until it can. The project itself is not affected; save it with File > Save.";
+pub(crate) const FAILED_AGAIN: &str = "Auto-save failed again: {error}";
+pub(crate) const WORKS_AGAIN: &str = "Auto-save works again.";
+/// Every name for a copy is taken by something that is not one.
+pub(crate) const IN_USE: &str = "Auto-save destination already in use: {path}";
 
 /// The application's folder for untitled projects' copies.
 pub fn untitled_folder(app: &bae_app::App) -> Option<PathBuf> {
@@ -252,12 +254,25 @@ impl Slots {
         self.dir.join(format!("{} auto-save {k}.bae", self.name))
     }
 
-    /// The copies there now, oldest first (a name taken by anything but a
-    /// project folder is not one of them and is left alone).
+    /// The copies there now, oldest first: every `<name> auto-save <k>.bae`
+    /// in the folder, whatever `k` (a higher maximum may have used more
+    /// names). A name taken by anything but a project folder is not one of
+    /// them and is left alone.
     pub fn copies(&self) -> Vec<PathBuf> {
-        let mut found: Vec<(SystemTime, PathBuf)> = (1..=self.max + 1)
-            .map(|k| self.path(k))
-            .filter_map(|p| {
+        let prefix = format!("{} auto-save ", self.name);
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(SystemTime, PathBuf)> = entries
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.strip_prefix(&prefix)
+                    .and_then(|rest| rest.strip_suffix(".bae"))
+                    .is_some_and(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+            })
+            .filter_map(|e| {
+                let p = e.path();
                 let written = std::fs::metadata(p.join("project.json"))
                     .and_then(|m| m.modified())
                     .ok()?;
@@ -283,8 +298,8 @@ impl Slots {
         self.prune(None);
         let target = self.next().ok_or_else(|| {
             anyhow::anyhow!(
-                "Auto-save destination already in use: {}",
-                self.path(1).display()
+                "{}",
+                crate::i18n::tr(IN_USE).replace("{path}", &self.path(1).display().to_string())
             )
         })?;
         doc.save_copy(&target)?;

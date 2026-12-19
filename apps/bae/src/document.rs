@@ -25,7 +25,7 @@
 mod aep;
 #[cfg(test)]
 mod package_tests;
-mod stored;
+pub(crate) mod stored;
 pub use aep::{AeRead, AepSource};
 use std::fs;
 use std::path::{Path, PathBuf};

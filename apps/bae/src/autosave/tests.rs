@@ -139,6 +139,75 @@ fn the_same_state_is_copied_once() {
     assert!(next.ends_with("Spot auto-save 3.bae"));
 }
 
+/// A lower maximum: the next copy leaves only that many, the copies under
+/// names a higher maximum used included; what is not a copy stays.
+#[test]
+fn a_lower_maximum_removes_every_older_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prefs = Preferences::default();
+    prefs.set(keys::AUTO_SAVE_MAX_VERSIONS, 4);
+    let (mut doc, _) = dirty_project(dir.path(), "Spot.bae");
+    let slots = Slots::of(doc.location(), "", &prefs, None).unwrap();
+    for round in 0..5 {
+        later();
+        edit(&mut doc, &format!("/Round{round}"));
+        slots.save(&doc).unwrap();
+    }
+    assert_eq!(slots.copies().len(), 4);
+    let folder = dir.path().join(FOLDER);
+    let not_a_copy = folder.join("Spot auto-save 9.bae");
+    fs::create_dir_all(&not_a_copy).unwrap();
+    let other_project = folder.join("Spot.baez auto-save 1.bae");
+    fs::create_dir_all(&other_project).unwrap();
+    fs::write(other_project.join("project.json"), b"{}").unwrap();
+    prefs.set(keys::AUTO_SAVE_MAX_VERSIONS, 1);
+    let slots = Slots::of(doc.location(), "", &prefs, None).unwrap();
+    later();
+    edit(&mut doc, "/Last");
+    let newest = slots.save(&doc).unwrap();
+    assert_eq!(slots.copies(), std::slice::from_ref(&newest));
+    // What is in the folder, looked at directly.
+    let mut left: Vec<String> = fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    let newest = newest.file_name().unwrap().to_string_lossy().into_owned();
+    let mut expected = vec![
+        newest,
+        "Spot auto-save 9.bae".to_owned(),
+        "Spot.baez auto-save 1.bae".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(left, expected);
+    assert!(not_a_copy.is_dir() && other_project.is_dir());
+}
+
+/// Every name taken by something that is not a copy: a translated error.
+#[test]
+fn names_taken_by_other_things_are_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prefs = Preferences::default();
+    prefs.set(keys::AUTO_SAVE_MAX_VERSIONS, 1);
+    let (doc, _) = dirty_project(dir.path(), "Spot.bae");
+    let slots = Slots::of(doc.location(), "", &prefs, None).unwrap();
+    for k in 1..=2 {
+        fs::create_dir_all(
+            dir.path()
+                .join(FOLDER)
+                .join(format!("Spot auto-save {k}.bae")),
+        )
+        .unwrap();
+    }
+    let error = slots.save(&doc).unwrap_err().to_string();
+    assert!(
+        error.starts_with("Auto-save destination already in use: "),
+        "{error}"
+    );
+    assert!(error.contains("Spot auto-save 1.bae"), "{error}");
+}
+
 /// A copy that cannot be written is an error the shell shows, tried again
 /// after a minute instead of the whole interval; once it works, normal.
 #[test]
