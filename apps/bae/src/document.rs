@@ -1842,9 +1842,9 @@ impl Document {
     /// [`Document::closing`] until done. `own`: the result decides whether
     /// the open project has unsaved changes. Returns what the link could
     /// not take ([`bae_sync::Closing::unsynced`]). A link with nothing of
-    /// ours in it ([`Sharing::clean`]) is not kept: it takes nothing and
-    /// leaves nothing unsaved, so a NAS or hub that does not answer its
-    /// close holds up no question (#737 review I).
+    /// ours in it ([`Sharing::clean`]) leaves nothing unsaved and is kept
+    /// only to be waited for: a NAS or hub that does not answer its close
+    /// makes no question, and its failure is not told (#737 review I).
     fn close_link(&mut self, own: bool) -> Option<Vec<DocKey>> {
         // Every edit of ours reached the folder or hub (or none was made
         // since the project was opened as it is there): what the link still
@@ -1864,7 +1864,7 @@ impl Document {
         ));
         drop(guard);
         if !ours {
-            // It finishes on its own.
+            self.closing.add_idle(closing, place);
             return Some(Vec::new());
         }
         let unsent = closing.unsynced().to_vec();

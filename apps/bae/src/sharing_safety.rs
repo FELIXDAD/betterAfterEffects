@@ -407,7 +407,7 @@ fn quitting_with_edits_the_hub_did_not_confirm_asks() {
 /// changes while its link is up and has not heard from the hub (a slow
 /// hub or NAS; the link counts everything as unsynced until then): no `*`,
 /// and Quit asks nothing, although the link does not get its close through
-/// either.
+/// either (it waits for it, as for every link, then quits).
 #[test]
 fn a_project_nobody_edited_is_not_unsaved_while_the_hub_is_silent() {
     let dir = tempfile::tempdir().unwrap();
@@ -439,7 +439,7 @@ fn a_project_nobody_edited_is_not_unsaved_while_the_hub_is_silent() {
     assert!(!doc.title().ends_with(" *"), "{}", doc.title());
     let (go, alerts) = quit(&mut doc);
     assert!(go && alerts.is_empty(), "{alerts:?}");
-    assert!(!doc.has_closing_links());
+    assert!(!doc.own_link_closing() && doc.others_closing().is_empty());
     hub.shutdown();
 }
 
