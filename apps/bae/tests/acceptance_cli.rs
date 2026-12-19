@@ -1752,3 +1752,149 @@ fn render_comp_by_display_name() {
         "the comps are not listed: {err}"
     );
 }
+
+/// Every file under `dir` and its bytes.
+fn folder_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.insert(path, bytes);
+            }
+        }
+    }
+    out
+}
+
+/// A project folder being shared was last saved when the sharing started:
+/// everyone's edits since are in its logs (`updates/`). Every command that
+/// reads a project without joining its sharing reads them too (sync spec
+/// 4.9): `export-json` and `pack` have them, `--headless` counts their
+/// prims, `render` renders a composition only the logs have. None of them
+/// changes a byte of the folder, nor adds a file to it.
+#[test]
+fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
+    use bae_sync::{ClientId, DirConfig, DirTransport, SessionConfig, SyncSession, Transport};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tricky(tmp.path());
+    let project = dir.join("共享 工程.bae");
+    let saved = make_project(&project);
+
+    // Someone shares it and adds a composition with a solid; nobody saves.
+    let mut builder = bae_app::AppBuilder::new();
+    builder.add_module(bae_motion::MotionModule);
+    let app = builder.build();
+    let mut reg = bae_model::CommandRegistry::with_builtins();
+    if let Some(r) = app.get_registry::<dyn bae_model::DynCommand>() {
+        for e in r.snapshot().iter() {
+            let _ = reg.register_dyn(e.item().clone());
+        }
+    }
+    let mut stage = Project::open(&project).unwrap().stage;
+    let author = bae_model::AuthorId::new("user:alice").unwrap();
+    let run = |stage: &mut bae_model::Stage, id: &str, p: Json| {
+        reg.execute(stage, &author, id, p)
+            .unwrap_or_else(|e| panic!("{id}: {e}"))
+            .output
+    };
+    let comp = run(
+        &mut stage,
+        "comp.create",
+        json!({"name": "共享 合成", "fps": 30, "duration": SEC, "width": 320, "height": 180}),
+    );
+    let comp = comp["path"].as_str().unwrap().to_owned();
+    run(
+        &mut stage,
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "name": "共享 Solid", "color": [0.9, 0.1, 0.1, 1.0]}),
+    );
+    let alice = ClientId::new("alice").unwrap();
+    let folder = DirConfig {
+        poll_interval: Duration::ZERO,
+        watch: false,
+        ..DirConfig::default()
+    };
+    let mut link = DirTransport::open(&project, alice.clone(), folder).unwrap();
+    let mut config = SessionConfig::new(alice);
+    config.hello_interval = None;
+    config.min_send_interval = Duration::ZERO;
+    let mut session = SyncSession::new(config);
+    for _ in 0..50 {
+        session.pump(&mut stage, &mut link).unwrap();
+        if session.unsynced(&stage).is_empty() {
+            break;
+        }
+    }
+    assert!(session.unsynced(&stage).is_empty(), "written to the folder");
+    link.close().unwrap();
+    let want = bae_model::export_flattened_json(&stage);
+    assert_ne!(want, saved, "the edits are only in the logs");
+    let before = folder_bytes(&project);
+
+    let out = bae()
+        .arg("export-json")
+        .arg(&project)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Json = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(got, want, "export-json lacks the edits in the logs");
+
+    let out = bae()
+        .arg("--headless")
+        .arg(&project)
+        .output_within_limit()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}");
+    let prims: usize = stage.sublayers().map(|l| l.len()).sum();
+    assert!(stdout.contains(&format!("{prims} prim(s)")), "{stdout}");
+
+    let frames = dir.join("共享 帧_####.png");
+    let out = bae()
+        .arg("render")
+        .arg(&project)
+        .args(["--comp", "共享 合成", "--frames", "0-0", "-o"])
+        .arg(&frames)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "render: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(dir.join("共享 帧_0000.png").is_file());
+
+    let baez = dir.join("共享 包.baez");
+    let out = bae()
+        .arg("pack")
+        .arg(&project)
+        .arg("-o")
+        .arg(&baez)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "pack: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let exported = bae()
+        .arg("export-json")
+        .arg(&baez)
+        .output_within_limit()
+        .unwrap();
+    let packed: Json = serde_json::from_slice(&exported.stdout).unwrap();
+    assert_eq!(packed, want, "the package lacks the edits in the logs");
+
+    assert_eq!(folder_bytes(&project), before, "the shared folder changed");
+}

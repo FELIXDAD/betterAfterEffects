@@ -94,6 +94,20 @@ pub enum SyncError {
         /// The top-most ancestor (path at that version) that is gone now.
         revert: bae_model::PrimPath,
     },
+    /// [`crate::read_logs`]: a shared folder's log of a document being read
+    /// is of a newer format than this build reads (a newer BAE wrote it), so
+    /// the edits in it cannot be read. `path` is the first such log.
+    #[error(
+        "{path} was written by a newer version of BAE (log format {version}): the edits in it \
+         cannot be read; open the project with that version"
+    )]
+    NewerLog { path: PathBuf, version: u64 },
+    /// [`crate::read_logs`]: the shared folder kept changing while it was
+    /// read (logs being rewritten or taken over, records arriving out of
+    /// order) and no consistent state was found in the time allowed. Nothing
+    /// is wrong with the folder: reading it again usually succeeds.
+    #[error("{0} kept changing while it was read: try again")]
+    FolderBusy(PathBuf),
 }
 
 impl SyncError {

@@ -185,7 +185,8 @@ pub fn pack(
     options: &PackOptions,
     write: WriteOptions,
 ) -> anyhow::Result<bae_package::PackageReport> {
-    let opened = Document::load(project)
+    // A shared folder with everyone's edits since its last save (sync spec 4.9).
+    let opened = Document::load_with_logs(project)
         .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(project, &error)))?;
     bae_package::pack(&PackSource::project(&opened.project), out, options, write)
         .map_err(|error| anyhow::anyhow!(describe_pack_error(out, error)))

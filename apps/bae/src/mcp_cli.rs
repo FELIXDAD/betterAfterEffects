@@ -91,18 +91,31 @@ impl AppModule for McpCliModule {
                 attach(&dirs.state)?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let project = match m.get_one::<PathBuf>("project") {
+            // The named versions too when a shared folder's logs hold some
+            // (the workspace reads only `history.loro` otherwise).
+            let (project, history) = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
                     project.save_as(path)?;
-                    project
+                    (project, None)
                 }
-                Some(path) => Project::open(path).map_err(|error| {
-                    anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
-                })?,
+                Some(path) => {
+                    let mut project = Project::open(path).map_err(|error| {
+                        anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
+                    })?;
+                    // A shared folder with everyone's edits since its last
+                    // save (sync spec 4.9). A history that does not read is
+                    // left to the workspace, which says so and keeps it.
+                    let mut history = bae_agent::load_named_versions(&project).ok();
+                    crate::collab::read_shared(path, &mut project.stage, history.as_mut())
+                        .map_err(|error| {
+                            anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
+                        })?;
+                    (project, history)
+                }
                 None => {
                     tracing::warn!("no project given: serving an unsaved, empty project");
-                    Project::new()
+                    (Project::new(), None)
                 }
             };
             let permission: Permission = m
@@ -148,7 +161,10 @@ impl AppModule for McpCliModule {
                 .collect();
             // Real frames for render_frame (a headless GPU made on first use).
             let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
-            let workspace = Workspace::with_commands(project, module_commands);
+            let mut workspace = Workspace::with_commands(project, module_commands);
+            if let Some(history) = history {
+                workspace.history = history;
+            }
             let server = BaeMcpServer::new(workspace.shared(), options)
                 .with_renderer(frames)
                 .with_audit_log(Arc::new(audit))

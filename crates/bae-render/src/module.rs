@@ -18,8 +18,9 @@
 //! reports where the time went (evaluation, rendering, readback, encoding,
 //! writing) for comparisons (docs/perf.md).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bae_app::{AppBuilder, AppModule};
@@ -129,6 +130,7 @@ impl AppModule for RenderModule {
             // `bae export-json`) and its translations (#302).
             let wording = Wording {
                 open_error: ctx.app.resource::<cli::ProjectOpenError>().cloned(),
+                opener: ctx.app.resource::<ProjectOpener>().cloned(),
                 translate: ctx
                     .app
                     .resource::<cli::Translator>()
@@ -278,11 +280,29 @@ fn args(cmd: clap::Command) -> clap::Command {
 }
 
 /// How the app words `bae render`'s errors: its sentence for a project that
-/// does not open and its translations (English without an app).
+/// does not open and its translations (English without an app); and how it
+/// opens the project, when it knows more than `Project::open`.
 #[derive(Clone, Debug, Default)]
 struct Wording {
     open_error: Option<cli::ProjectOpenError>,
+    opener: Option<ProjectOpener>,
     translate: cli::Translator,
+}
+
+/// How `bae render` opens its project, installed by the app as a resource:
+/// a project folder being shared was last saved when sharing started, and
+/// everyone's edits since are in its logs, which the app reads too (sync
+/// spec 4.9). Without it (no app), `Project::open`.
+#[derive(Clone)]
+pub struct ProjectOpener(pub OpenProject);
+
+/// Opens the project at a path: [`ProjectOpener`]'s function.
+pub type OpenProject = Arc<dyn Fn(&Path) -> anyhow::Result<Project> + Send + Sync>;
+
+impl std::fmt::Debug for ProjectOpener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ProjectOpener")
+    }
 }
 
 /// Chinese for `bae render`'s messages (keys are the English text). The app adds
@@ -460,8 +480,12 @@ fn run(
     let project_path = m.get_one::<PathBuf>("project").expect("required");
     let comp_arg = m.get_one::<String>("comp").expect("required");
     let json = m.get_flag("json");
-    let project = Project::open(project_path).map_err(|error| {
-        cli::project_open_error(wording.open_error.as_ref(), project_path, error.into())
+    let opened = match &wording.opener {
+        Some(open) => (open.0)(project_path),
+        None => Project::open(project_path).map_err(anyhow::Error::from),
+    };
+    let project = opened.map_err(|error| {
+        cli::project_open_error(wording.open_error.as_ref(), project_path, error)
     })?;
     let stage = &project.stage;
     let comp = resolve_comp(stage, comp_arg, &wording.translate)?;
