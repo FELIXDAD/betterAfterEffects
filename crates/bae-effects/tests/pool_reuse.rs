@@ -117,8 +117,9 @@ fn frame(renderer: &mut Renderer, comp: &RenderComp) -> Vec<u16> {
     let mut out = Vec::new();
     for y in 0..h {
         for x in 0..w {
-            for c in raw.pixel(x, y).chunks_exact(2) {
-                out.push(u16::from_le_bytes([c[0], c[1]]));
+            let px = raw.pixel(x, y);
+            for i in (0..px.len()).step_by(2) {
+                out.push(u16::from_le_bytes([px[i], px[i + 1]]));
             }
         }
     }
