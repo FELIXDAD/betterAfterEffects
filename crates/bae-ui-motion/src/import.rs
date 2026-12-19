@@ -980,12 +980,13 @@ pub(crate) fn import_rendered(
     replace: Option<&PrimPath>,
 ) {
     let defaults = ImportDefaults {
-        // UNVERIFIED against AE: a rendered image sequence plays at the
-        // render's frame rate, not at Preferences ▸ Import's.
+        // A rendered image sequence plays at the render's frame rate, not
+        // at Preferences ▸ Import's (AE 26.2.1: a 12 fps comp rendered at
+        // 6 fps comes back at 6 fps).
         sequence_fps: rate.as_f64(),
         ..ImportDefaults::of(&crate::prefs::current(cx.resources))
     };
-    // UNVERIFIED against AE: a rendered image sequence is one item.
+    // A rendered image sequence is one item (AE 26.2.1).
     let mut probed = probe_selected(&[file.to_owned()], &defaults, SequenceMode::Sequence);
     let alpha = if straight {
         "straight"
@@ -996,8 +997,8 @@ pub(crate) fn import_rendered(
         crate::dialogs::unlabeled_alpha::interpret(&mut probed.files[i], alpha, false);
     }
     if let Some(file) = probed.files.pop() {
-        // UNVERIFIED against AE: the item goes to the Project panel's root
-        // (no `parent`).
+        // The item goes to the Project panel's root (no `parent`), even when
+        // the rendered comp is in a folder (AE 26.2.1).
         match replace {
             Some(item) => cx.invoke_with(
                 "item.import_replace_usage",

@@ -126,8 +126,8 @@ pub mod ids {
     pub const ADD_TO_RENDER_QUEUE: &str = "motion.add_to_render_queue";
     /// Composition > Add Output Module: on the selected render items.
     pub const ADD_OUTPUT_MODULE: &str = "motion.comp.add_output_module";
-    /// Composition > Pre-render...: the active comp queued with Post-Render
-    /// Action > Import & Replace Usage.
+    /// Composition > Pre-render...: asks where, then queues the active comp
+    /// with Post-Render Action > Import & Replace Usage.
     pub const PRE_RENDER: &str = "motion.comp.pre_render";
     /// Composition > Save Frame As > File... (Cmd/Ctrl+Alt+S).
     pub const SAVE_FRAME_AS: &str = "motion.comp.save_frame_as_file";
@@ -3957,8 +3957,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             cx.open_panel("render_queue");
         }
         ids::PRE_RENDER => {
-            crate::render_queue::add_pre_render(cx, &info);
-            cx.open_panel("render_queue");
+            if crate::render_queue::pre_render(cx, &info) {
+                cx.open_panel("render_queue");
+            }
         }
         ids::SELECT_NEXT_LAYER | ids::SELECT_PREV_LAYER => {
             let all = query::comp_layers(stage, &info.path);

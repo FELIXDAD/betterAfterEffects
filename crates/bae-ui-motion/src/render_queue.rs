@@ -32,7 +32,7 @@ use crate::panel_columns::{Column, Columns};
 mod chrome;
 mod filenames;
 mod item_menu;
-pub(crate) use filenames::{add as add_to_queue, add_pre_render};
+pub(crate) use filenames::add as add_to_queue;
 mod templates;
 use item_menu::{ItemAction, LogMode, RenderLog};
 use templates::{Library, NameDialog, Span, Store, Template};
@@ -159,8 +159,45 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
 ];
 
 /// AE's Pre-Render Default output module (Edit ▸ Templates ▸ Output
-/// Module), what Composition ▸ Pre-render… queues.
+/// Module), what Composition ▸ Pre-render… queues: Lossless in AE 26.2.1
+/// (its preferences' "Pre-render OM Index" names 无损, and a Pre-render
+/// item gets that output module).
 const PRE_RENDER_TEMPLATE: &str = "Lossless";
+
+/// What the Pre-Render Default output module writes.
+fn pre_render_settings() -> OmSettings {
+    OM_TEMPLATES
+        .iter()
+        .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
+        .and_then(|(_, settings)| *settings)
+        .expect("Lossless is a built-in template")
+}
+
+/// Composition ▸ Pre-render…: asks where, in AE's Output Movie To dialog
+/// (the comp's name, a QuickTime movie), then queues `comp` with
+/// [`RenderQueue::add_pre_render`]. Cancel queues nothing (AE 26.2.1).
+/// Returns whether it queued.
+pub(crate) fn pre_render(cx: &PanelContext<'_>, comp: &CompInfo) -> bool {
+    let (format, ..) = pre_render_settings();
+    let request = bae_ui::files::SaveRequest {
+        title: tr("Output Movie To").to_owned(),
+        filters: vec![(
+            tr(format_label(format)).to_owned(),
+            vec![format.extension().to_owned()],
+        )],
+        directory: Some(default_output_dir()),
+        file_name: format!("{}.{}", sanitize(&comp.name), format.extension()),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return false;
+    };
+    shared(cx.resources).lock().add_pre_render(comp, &path);
+    true
+}
 
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
@@ -441,8 +478,8 @@ pub enum ItemStatus {
 }
 
 /// AE's Post-Render Action: what happens to the rendered file once the
-/// item is Done (nothing after a failed or stopped render). It acts on the
-/// first output module's file.
+/// item is Done. Nothing happens after a failed or stopped render (AE
+/// 26.2.1). It acts on the first output module's file.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PostRender {
     #[default]
@@ -956,21 +993,19 @@ impl RenderQueue {
         id
     }
 
-    /// Composition ▸ Pre-render…: `comp` queued as Add to Render Queue
-    /// queues it (Best Settings over the work area), with AE's Pre-Render
-    /// Default output module, Lossless, and Post-Render Action ▸ Import &
-    /// Replace Usage of the comp.
-    pub(crate) fn add_pre_render(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        let (format, channels, rate) = OM_TEMPLATES
-            .iter()
-            .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
-            .and_then(|(_, settings)| *settings)
-            .expect("Lossless is a built-in template");
-        let id = self.add_with_format(comp, output_dir, format);
+    /// Composition ▸ Pre-render…: `comp` into `output`, the file picked in
+    /// Output Movie To, with AE 26.2.1's Pre-Render Default templates (Best
+    /// Settings, so the work area; the Lossless output module) and
+    /// Post-Render Action ▸ Import & Replace Usage of the comp.
+    pub(crate) fn add_pre_render(&mut self, comp: &CompInfo, output: &Path) -> u64 {
+        let (format, channels, rate) = pre_render_settings();
+        let id = self.add_with_format(comp, output.parent().unwrap_or(Path::new("")), format);
         if let Some(item) = self.item_mut(id) {
             let module = &mut item.outputs[0];
             module.channels = channels;
             module.bit_rate_mbps = rate;
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
             item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
         id
@@ -3412,15 +3447,16 @@ mod tests {
         );
     }
 
-    /// Composition ▸ Pre-render…: Best Settings over the work area, AE's
-    /// Pre-Render Default output module (Lossless) and Post-Render Action ▸
-    /// Import & Replace Usage of the comp; Add to Render Queue has none.
+    /// Composition ▸ Pre-render… (AE 26.2.1): Best Settings over the work
+    /// area, the Pre-Render Default output module (Lossless) into the file
+    /// picked, and Post-Render Action ▸ Import & Replace Usage of the comp;
+    /// Add to Render Queue has none.
     #[test]
     fn pre_render_queues_lossless_with_import_and_replace_usage() {
         let mut q = RenderQueue::default();
         let comp = comp_info("/comps/a", "Main");
         let plain = q.add(&comp, Path::new("/renders"));
-        let id = q.add_pre_render(&comp, Path::new("/renders"));
+        let id = q.add_pre_render(&comp, Path::new("/renders/Main.mov"));
         assert_eq!(q.item_mut(plain).unwrap().post_render, PostRender::None);
         let item = q.item_mut(id).unwrap();
         assert_eq!(
@@ -3431,10 +3467,9 @@ mod tests {
         assert_eq!((item.start, item.end), (3, 8));
         assert_eq!(item.resolution, QueueResolution::Full);
         assert_eq!(item.proxy_use, ProxyUse::None);
-        assert!(
-            item.outputs[0].output.ends_with(".mov"),
-            "{}",
-            item.outputs[0].output
+        assert_eq!(
+            Path::new(&item.outputs[0].output),
+            Path::new("/renders/Main.mov")
         );
     }
 

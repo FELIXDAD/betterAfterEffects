@@ -1924,13 +1924,25 @@ fn render_queue_post_render_import_and_replace_usage() {
     assert!(imports(&r).is_empty());
 }
 
-/// Composition ▸ Pre-render…: greyed without an active comp; with one, the
-/// comp is queued with AE's Pre-Render Default output module (Lossless:
-/// QuickTime Animation, RGB) and Post-Render Action ▸ Import & Replace Usage
-/// of the comp, and the Render Queue opens.
+/// Composition ▸ Pre-render… as in AE 26.2.1: greyed without an active comp;
+/// with one, it asks where in Output Movie To (the comp's name, a QuickTime
+/// movie) and queues the comp into that file with the Pre-Render Default
+/// output module (Lossless: QuickTime Animation, RGB) and Post-Render Action
+/// ▸ Import & Replace Usage of the comp, and the Render Queue opens. Cancel
+/// queues nothing.
 #[test]
 fn pre_render_menu_queues_import_and_replace_usage() {
     use crate::render_queue::PostRender;
+    struct Pick(Option<std::path::PathBuf>, std::sync::Mutex<Vec<String>>);
+    impl bae_ui::files::FilePicker for Pick {
+        fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, request: &bae_ui::files::SaveRequest) -> Option<std::path::PathBuf> {
+            self.1.lock().unwrap().push(request.file_name.clone());
+            self.0.clone()
+        }
+    }
     let tree = motion_menu_tree();
     let (_, pre_render) = tree
         .items()
@@ -1950,7 +1962,24 @@ fn pre_render_menu_queues_import_and_replace_usage() {
         let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
         assert!(pre_render.is_enabled(&cx));
     }
+    let name = query::display_name_of(&h.stage, &comp);
     let mut tl = TimelinePanel::default();
+    // Cancel: nothing queued, the Render Queue stays closed.
+    let cancel = std::sync::Arc::new(Pick(None, Default::default()));
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker(cancel.clone()));
+    let r = h.action(&mut tl, pre_render.invocation());
+    assert!(r.open.is_empty());
+    assert!(queue.lock().items().is_empty());
+    assert_eq!(*cancel.1.lock().unwrap(), [format!("{name}.mov")]);
+    // Save: the comp queued into the file picked.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pre.mov");
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker::new(Pick(
+            Some(file.clone()),
+            Default::default(),
+        )));
     let r = h.action(&mut tl, pre_render.invocation());
     assert_eq!(r.open, vec![PanelId::new("render_queue")]);
     let q = queue.lock();
@@ -1958,6 +1987,7 @@ fn pre_render_menu_queues_import_and_replace_usage() {
     let item = &q.items()[0];
     assert_eq!(item.comp, comp);
     assert_eq!(item.post_render, PostRender::ImportReplace(comp.clone()));
+    assert_eq!(std::path::Path::new(&item.outputs[0].output), file);
     assert_eq!(
         item.outputs[0].format,
         bae_render::ExportFormat::QuickTimeAnimation
