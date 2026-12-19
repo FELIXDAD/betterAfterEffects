@@ -161,6 +161,15 @@ pub(crate) fn smart_zoom(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(egui::Id::new("mac.smart_zoom"))) == Some(pass)
 }
 
+/// A touchscreen reports individual contacts, unlike a trackpad's Zoom event.
+/// Only the viewer that received the first contact owns this gesture.
+pub(crate) fn touch_pinch(resp: &egui::Response) -> Option<egui::MultiTouchInfo> {
+    if !resp.is_pointer_button_down_on() {
+        return None;
+    }
+    resp.ctx.input(|i| i.multi_touch())
+}
+
 /// What the mouse wheel and trackpad did this frame over a picture (the
 /// viewer and the Layer panel share it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1225,7 +1234,12 @@ impl Panel for CompositionViewer {
         // around the view's center; Shift: scrolls sideways); trackpad scrolling
         // pans (AE 25.3+ on macOS); pinch and Cmd/Ctrl+scroll zoom.
         let mut dolly_notches = 0.0;
-        if resp.hovered() && self.shape.is_none() {
+        let pinch = touch_pinch(&resp);
+        if let Some(touch) = pinch {
+            if touch.zoom_delta != 1.0 {
+                self.zoom_by(touch.zoom_delta, Some(touch.center_pos), area, &info, ppp);
+            }
+        } else if resp.hovered() && self.shape.is_none() {
             let m = Magnification::of(cx.resources);
             let w = wheel(ui, m);
             if smart_zoom(ui.ctx()) {
@@ -2217,7 +2231,8 @@ impl Panel for CompositionViewer {
         // Region of interest on without a region: a drag draws it, with any
         // tool (the tools wait).
         let roi_busy = self.roi_frame(ui, &resp, &view, &painter, &info);
-        let hand = !roi_busy
+        let hand = pinch.is_none()
+            && !roi_busy
             && !navigating
             && (tool == Tool::Hand || self.space_hold.is_some() || self.panning);
         // Cmd/Ctrl makes the pen tools the Selection tool while held (AE-SHP-044).
@@ -2239,7 +2254,9 @@ impl Panel for CompositionViewer {
         };
         let effective = if navigating {
             camera_tool
-        } else if roi_busy || hand {
+        } else if roi_busy || hand || pinch.is_some() {
+            // egui-winit also reports the first finger as a mouse drag.
+            // Keep it out of the editing tools during a pinch.
             Tool::Hand
         } else if tool.is_pen() && command && !self.pen.busy() {
             Tool::Selection

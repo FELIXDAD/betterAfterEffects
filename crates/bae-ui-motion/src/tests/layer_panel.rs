@@ -7,6 +7,21 @@ use bae_motion::query;
 use egui::{Event, PointerButton, pos2};
 
 #[test]
+fn touch_pinch_zooms_the_layer_picture() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().layer_panel = Some(solid);
+    let mut panel = LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    for events in super::touch_pinch(pos2(640.0, 300.0)) {
+        let requests = h.frame("layer", &mut panel, events);
+        assert!(requests.invocations.is_empty());
+    }
+    assert!((panel.zoom.unwrap() - 1.5).abs() < 1e-3);
+}
+
+#[test]
 fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     let mut h = Harness::new();
     let (comp, solid, _shape) = h.comp_with_layers();
