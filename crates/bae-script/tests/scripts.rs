@@ -1134,7 +1134,12 @@ fn renamed_effects_ids_dropdowns_3d_selector_amount_orient_and_line_join() {
 
 /// `Layer.applyPreset(File)` as AE: the preset goes onto the selected layers
 /// of the layer's comp (not the layer itself), or onto a new solid when none
-/// is selected; effects and layer properties, keys from the playhead.
+/// is selected, which is then selected; effects and layer properties, keys
+/// from the playhead. AE 26.2.1, the same script with a bundled preset: B is
+/// selected by its `addSolid`, so the first preset goes onto A and B (one
+/// effect each); after `a.selected = false` B alone takes the second (still
+/// two layers, B on top); with none selected a new solid on top takes the
+/// third and is the only one selected.
 #[test]
 fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
     let dir = std::env::temp_dir().join(format!("bae-script-preset-{}", std::process::id()));
@@ -1159,12 +1164,19 @@ fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
                      a.effect("Gaussian Blur")("Blurriness").value, a.rotation.value];
         a.selected = false;
         b.applyPreset(new File({path:?}));
+        var second = [c.numLayers, c.layer(1).name, b.rotation.value];
+        b.selected = false;
+        b.applyPreset(new File({path:?}));
         var made = c.layer(1);
-        first.concat([c.numLayers, made.property("Effects").numProperties, made.rotation.value])
+        first.concat(second, [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
+                              c.selectedLayers.length, made.selected])
     "#,
         path = file.to_string_lossy()
     ));
-    assert_eq!(out, norm(json!([1, 0, 7.0, 30.0, 3, 1, 30.0])));
+    assert_eq!(
+        out,
+        norm(json!([1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true]))
+    );
     let missing = fx.script(
         "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
         json!({}),
@@ -1312,4 +1324,207 @@ fn selected_groups_are_selected_properties() {
         before.concat([c.selectedProperties.length, b.selected])
     "#);
     assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
+}
+
+/// Scripts select the layer they add, and only it (AE 26.2.1, each with A and
+/// B selected first): `addSolid`, `addNull`, `addText`, `addBoxText`,
+/// `addShape`, `addCamera`, `addLight`, `add` of a comp or a footage item, and
+/// the pre-comp layer `precompose` leaves.
+#[test]
+fn scripts_select_the_layer_they_add() {
+    let out = Fx::new().ok(r#"
+        function sel(c) {
+            var a = [];
+            for (var i = 0; i < c.selectedLayers.length; i++) a.push(c.selectedLayers[i].name);
+            return a;
+        }
+        function none(c) { for (var i = 1; i <= c.numLayers; i++) c.layer(i).selected = false; }
+        var c = app.project.items.addComp('S', 640, 360, 1, 4, 24);
+        var inner = app.project.items.addComp('Inner', 640, 360, 1, 6, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 640, 360, 1);
+        var r = [sel(c)];
+        var b = c.layers.addSolid([0, 1, 0], 'B', 640, 360, 1);
+        r.push(sel(c));
+        a.selected = true;
+        r.push(sel(c));
+        var kinds = [
+            function () { return c.layers.addNull(); },
+            function () { return c.layers.addText('t'); },
+            function () { return c.layers.addBoxText([100, 50], 't'); },
+            function () { return c.layers.addShape(); },
+            function () { return c.layers.addCamera('Cam', [320, 180]); },
+            function () { return c.layers.addLight('Light', [320, 180]); },
+            function () { return c.layers.add(inner); },
+            function () { return c.layers.add(a.source); },
+        ];
+        for (var k = 0; k < kinds.length; k++) {
+            none(c); a.selected = true; b.selected = true;
+            kinds[k]().name = 'L' + k;
+            r.push(sel(c));
+        }
+        none(c); a.selected = true;
+        c.layers.precompose([a.index], 'PC', true);
+        r.push(sel(c));
+        r
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            ["A"],
+            ["B"],
+            ["B", "A"],
+            ["L0"],
+            ["L1"],
+            ["L2"],
+            ["L3"],
+            ["L4"],
+            ["L5"],
+            ["L6"],
+            ["L7"],
+            ["PC"]
+        ])
+    );
+}
+
+/// `propertyGroup(countUp)` and `propertyDepth` as AE 26.2.1 answers them for
+/// a Transform property, an effect parameter, a shape's rectangle size and a
+/// layer: the matchNames up to the layer (`ADBE AV Layer`, `ADBE Vector
+/// Layer`), null one level past it, and an error outside 1 to depth + 1.
+#[test]
+fn property_group_and_depth_count_up_to_the_layer() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp('G', 640, 360, 1, 4, 24);
+        var l = c.layers.addSolid([1, 0, 0], 'L', 640, 360, 1);
+        var blur = l.property('ADBE Effect Parade').addProperty('ADBE Gaussian Blur 2');
+        var shape = c.layers.addShape();
+        var grp = shape.property('ADBE Root Vectors Group').addProperty('ADBE Vector Group');
+        var rect = grp.property('ADBE Vectors Group').addProperty('ADBE Vector Shape - Rect');
+        var position = l.property('ADBE Transform Group').property('ADBE Position');
+        function up(p) {
+            var out = [p.propertyDepth];
+            for (var n = 1; n <= p.propertyDepth + 1; n++) {
+                var g = p.propertyGroup(n);
+                out.push(g === null ? null : g.matchName);
+            }
+            return out;
+        }
+        function err(p, n) { try { p.propertyGroup(n); return 'ok'; } catch (e) { return e.message; } }
+        [up(position), up(blur.property(1)), up(rect.property('ADBE Vector Rect Size')), up(l),
+         position.propertyGroup().matchName, l.propertyGroup(),
+         err(position, 0), err(position, 4), err(position, -1), err(l, 2), shape.matchName]
+    "#,
+    );
+    let range = |n: i32, max: i32| {
+        format!(
+            "After Effects error: Unable to call \u{201c}propertyGroup\u{201d} because of parameter 1. Value {n} out of range 1 to {max}."
+        )
+    };
+    assert_eq!(
+        out,
+        norm(json!([
+            [2, "ADBE Transform Group", "ADBE AV Layer", null],
+            [
+                3,
+                "ADBE Gaussian Blur 2",
+                "ADBE Effect Parade",
+                "ADBE AV Layer",
+                null
+            ],
+            [
+                5,
+                "ADBE Vector Shape - Rect",
+                "ADBE Vectors Group",
+                "ADBE Vector Group",
+                "ADBE Root Vectors Group",
+                "ADBE Vector Layer",
+                null
+            ],
+            [0, null],
+            "ADBE Transform Group",
+            null,
+            range(0, 3),
+            range(4, 3),
+            "After Effects error: Unable to call \u{201c}propertyGroup\u{201d} because of parameter 1. -1 is not an unsigned integer.",
+            range(2, 1),
+            "ADBE Vector Layer"
+        ]))
+    );
+}
+
+/// `keyInTemporalEase` / `keyOutTemporalEase` of keys without an ease of
+/// their own, as AE 26.2.1 reads them (each [speed, influence]): a linear
+/// side has its segment's speed and 16.67 %, 0 at the ends and where the
+/// segment holds (a hold on either facing side); a spatial value's speed runs
+/// along the path; a side a script makes Bezier reads 0 and 0 %, and the
+/// segment stays straight (AE: 0, 12.5 … 100 every 1/8 s).
+#[test]
+fn temporal_ease_of_keys_without_their_own() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp('E', 640, 360, 1, 6, 24);
+        var t = c.layers.addSolid([1, 0, 0], 'L', 640, 360, 1).property('ADBE Transform Group');
+        function r4(x) { return Math.round(x * 10000) / 10000; }
+        function sides(list) {
+            var o = [];
+            for (var d = 0; d < list.length; d++) o.push([r4(list[d].speed), r4(list[d].influence)]);
+            return o;
+        }
+        function ease(p) {
+            var o = [];
+            for (var i = 1; i <= p.numKeys; i++)
+                o.push([sides(p.keyInTemporalEase(i)), sides(p.keyOutTemporalEase(i))]);
+            return o;
+        }
+        var op = t.property('ADBE Opacity');
+        op.setValueAtTime(0, 0); op.setValueAtTime(1, 50); op.setValueAtTime(2, 100);
+        op.setValueAtTime(3, 20); op.setValueAtTime(5, 80);
+        op.setInterpolationTypeAtKey(3, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.HOLD);
+        var pos = t.property('ADBE Position');
+        pos.setValueAtTime(0, [100, 100]); pos.setValueAtTime(1, [400, 500]); pos.setValueAtTime(3, [400, 100]);
+        var rot = t.property('ADBE Rotate Z');
+        rot.setValueAtTime(0, 0); rot.setValueAtTime(1, 90); rot.setValueAtTime(3, 30);
+        rot.setInterpolationTypeAtKey(2, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.BEZIER);
+        var anchor = t.property('ADBE Anchor Point');
+        anchor.setValueAtTime(0, [0, 0]); anchor.setValueAtTime(1, [100, 0]); anchor.setValueAtTime(2, [100, 50]);
+        anchor.setInterpolationTypeAtKey(2, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.LINEAR);
+        var straight = [];
+        for (var s = 0; s <= 8; s++) straight.push(r4(rot.valueAtTime(s / 8, true)));
+        [ease(op), ease(pos), ease(rot), ease(anchor), straight]
+    "#,
+    );
+    let e = |speed: f64, influence: f64| json!([[speed, influence]]);
+    let lin = 16.6667;
+    assert_eq!(
+        out,
+        norm(json!([
+            // Linear into linear; a hold after key 3; the ends.
+            [
+                [e(0., lin), e(50., lin)],
+                [e(50., lin), e(50., lin)],
+                [e(50., lin), e(0., lin)],
+                [e(0., lin), e(30., lin)],
+                [e(30., lin), e(0., lin)]
+            ],
+            // Spatial: one speed along the path.
+            [
+                [e(0., lin), e(500., lin)],
+                [e(500., lin), e(200., lin)],
+                [e(200., lin), e(0., lin)]
+            ],
+            // Bezier without an ease; the linear sides next to it keep theirs.
+            [
+                [e(0., lin), e(90., lin)],
+                [e(0., 0.), e(0., 0.)],
+                [e(-30., lin), e(0., lin)]
+            ],
+            // An incoming hold stops the segment before it too.
+            [
+                [json!([[0., lin]]), json!([[0., lin]])],
+                [json!([[0., lin]]), json!([[50., lin]])],
+                [json!([[50., lin]]), json!([[0., lin]])]
+            ],
+            [0, 11.25, 22.5, 33.75, 45, 56.25, 67.5, 78.75, 90]
+        ]))
+    );
 }

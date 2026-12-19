@@ -456,6 +456,12 @@ pub struct SetInterpolationParams {
     /// Outgoing temporal interpolation; omitted keeps it.
     #[serde(default)]
     pub interp_out: Option<Interpolation>,
+    /// A side made Bezier without an ease of its own gets speed 0 and
+    /// influence 0, so the curve keeps its shape (scripts: AE 26.2.1's
+    /// `setInterpolationTypeAtKey` leaves a linear segment straight and its
+    /// ease reads 0 and 0 %). Otherwise it gets AE's default ease (0, 33.33 %).
+    #[serde(default)]
+    pub keep_curve: bool,
 }
 
 impl Command for SetInterpolation {
@@ -467,6 +473,14 @@ impl Command for SetInterpolation {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), p.keys.iter().map(|k| &k.path))?;
+        let fill = if p.keep_curve {
+            Ease {
+                speed: 0.0,
+                influence: 0.0,
+            }
+        } else {
+            Ease::default()
+        };
         for ((path, attr), times) in group(&p.keys) {
             let mut spec = animated_spec(tx, &path, &attr, &times)?;
             let probe = spec.clone();
@@ -476,13 +490,13 @@ impl Command for SetInterpolation {
                 if let Some(i) = p.interp_in {
                     k.interp_in = i;
                     if i == Interpolation::Bezier && k.ease_in.is_empty() {
-                        k.ease_in = vec![Ease::default(); dims];
+                        k.ease_in = vec![fill; dims];
                     }
                 }
                 if let Some(o) = p.interp_out {
                     k.interp_out = o;
                     if o == Interpolation::Bezier && k.ease_out.is_empty() {
-                        k.ease_out = vec![Ease::default(); dims];
+                        k.ease_out = vec![fill; dims];
                     }
                 }
                 k.flags.temporal_auto_bezier = false;

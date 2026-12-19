@@ -998,15 +998,24 @@ impl RunState<'_, '_, '_> {
             .and_then(Json::as_str)
             .ok_or("layer.create returned no path")?
             .to_owned();
+        let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
         if let Some(d) = seconds(args, "duration").filter(|d| *d > 0.0) {
-            let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
             let start = query::layer_timing(self.stage(), &lp).in_point;
             self.invoke(
                 "layer.trim",
                 json!({ "layers": [&lp], "out_point": Time(start.0 + flicks(d).0) }),
             )?;
         }
+        self.select_only(lp);
         Ok(json!(layer))
+    }
+
+    /// AE 26.2.1 selects a layer a script adds (`layers.add*`, the pre-comp
+    /// layer of `precompose`, the solid `applyPreset` makes), and only it.
+    fn select_only(&mut self, layer: PrimPath) {
+        self.selected = vec![layer];
+        self.selection_changed = true;
+        self.generation += 1;
     }
 
     fn set_comp(&mut self, args: &Json) -> R {
@@ -1745,6 +1754,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "keys": [{ "path": p, "attr": attr, "time": t }],
                     "interp_in": args.get("in"),
                     "interp_out": args.get("out"),
+                    "keep_curve": true,
                 }),
             )
         }
@@ -1841,12 +1851,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 .collect();
             if layers.is_empty() {
                 let out = s.invoke("layer.create", json!({ "comp": comp, "kind": "solid" }))?;
-                layers.push(
-                    out["path"]
-                        .as_str()
-                        .and_then(|p| PrimPath::new(p).ok())
-                        .ok_or("no solid was made")?,
-                );
+                let solid = out["path"]
+                    .as_str()
+                    .and_then(|p| PrimPath::new(p).ok())
+                    .ok_or("no solid was made")?;
+                s.select_only(solid.clone());
+                layers.push(solid);
             }
             let time = s.comp_time(&comp);
             s.invoke(
@@ -1938,7 +1948,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "invoke" => {
             let id = string(args, "id")?;
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            s.invoke(&id, params)
+            let out = s.invoke(&id, params)?;
+            if id == "layer.precompose"
+                && let Some(layer) = out["layer"].as_str().and_then(|p| PrimPath::new(p).ok())
+            {
+                s.select_only(layer);
+            }
+            Ok(out)
         }
         other => Err(format!("unknown host method `{other}`")),
     }

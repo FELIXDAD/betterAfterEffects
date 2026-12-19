@@ -186,6 +186,14 @@
     this.speed = speed;
     this.influence = influence;
   }
+  // A key's ease as read back: AE 26.2.1 reports influence 0 for a side a
+  // script made Bezier, which `new KeyframeEase` does not accept.
+  function readEase(speed, influence) {
+    var e = Object.create(KeyframeEase.prototype);
+    e.speed = speed;
+    e.influence = influence;
+    return e;
+  }
   function MarkerValue(comment, chapter, url, frameTarget, cuePointName) {
     this.comment = String(comment || "");
     this.chapter = String(chapter || "");
@@ -491,6 +499,27 @@
 
   // ---- properties -----------------------------------------------------------
 
+  // AE's PropertyBase.propertyGroup(countUp): the group that many levels up
+  // (1, the default: the parent; a top-level group's is its layer, a layer's
+  // is null), and propertyDepth: the levels between a property and its layer
+  // (0 for a layer). AE 26.2.1 takes 1 to propertyDepth + 1 and throws for
+  // anything else.
+  function propertyGroup(countUp) {
+    var n = countUp === undefined ? 1 : countUp, depth = propertyDepth(this);
+    var fail = "After Effects error: Unable to call \u201cpropertyGroup\u201d because of parameter 1. ";
+    if (typeof n !== "number" || !(n >= 0) || Math.floor(n) !== n)
+      throw new Error(fail + n + " is not an unsigned integer.");
+    if (n < 1 || n > depth + 1)
+      throw new Error(fail + "Value " + n + " out of range 1 to " + (depth + 1) + ".");
+    var p = this;
+    for (; n > 0 && p; n--) p = p._parent || null;
+    return p || null;
+  }
+  function propertyDepth(p) {
+    var depth = 0;
+    for (; p && p._parent; p = p._parent) depth++;
+    return depth;
+  }
   // A property: `attr` on the prim at `path`.
   function Property(path, attr, name, matchName, parent) {
     hide(this, "_p", path);
@@ -505,6 +534,8 @@
     get name() { return this._n; },
     get matchName() { return this._m; },
     get parentProperty() { return this._parent; },
+    propertyGroup: propertyGroup,
+    get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
     get isModified() { return true; },
@@ -589,6 +620,17 @@
     if (!k) throw new RangeError("invalid keyframe index");
     return k;
   }
+  // A linear segment's speed per ease dimension (one, along the path, for
+  // spatial values).
+  function segmentSpeeds(a, b, dims) {
+    var dt = b.time - a.time, va = [].concat(a.value), vb = [].concat(b.value);
+    if (dims === 1 && va.length > 1) {
+      var sum = 0;
+      for (var d = 0; d < va.length; d++) sum += (vb[d] - va[d]) * (vb[d] - va[d]);
+      return [Math.sqrt(sum) / dt];
+    }
+    return va.slice(0, dims).map(function (v, d) { return (vb[d] - v) / dt; });
+  }
   function editKey(p, i, fields) {
     H("editKey", { path: p._p, attr: p._a, index: i, fields: fields });
   }
@@ -597,10 +639,24 @@
     Property.prototype["key" + side + "InterpolationType"] = function (i) {
       return KeyframeInterpolationType[keyData(this, i)["interp_" + field].toUpperCase()];
     };
+    // A key with no ease of its own reads as AE 26.2.1's: a linear side has
+    // the speed of its segment (0 when the segment holds, as it does when
+    // either facing side is hold, and at the ends) and 16.67% influence, a
+    // hold side 0 and 16.67%. A Bezier side always has an ease here (a script
+    // making a side Bezier gives it AE's 0 and 0%; auto-Bezier keys get the
+    // neighbours' slope); without one it reads as the curve uses it, 0 and
+    // 33.33%.
     Property.prototype["key" + side + "TemporalEase"] = function (i) {
       var k = keyData(this, i), e = k["ease_" + field];
-      if (e.length) return e.map(function (v) { return new KeyframeEase(v.speed, v.influence); });
-      return Array.from({length: k.dimensions}, function () { return new KeyframeEase(0, 100 / 3); });
+      if (e.length) return e.map(function (v) { return readEase(v.speed, v.influence); });
+      var keys = keyTimes(this), type = k["interp_" + field];
+      var a = side === "In" ? keys[i - 2] : k, b = side === "In" ? k : keys[i];
+      var speeds = type === "linear" && a && b && a.interp_out !== "hold" && b.interp_in !== "hold"
+        ? segmentSpeeds(a, b, k.dimensions) : [];
+      var influence = type === "bezier" ? 100 / 3 : 100 / 6;
+      return Array.from({length: k.dimensions}, function (_, d) {
+        return readEase(speeds[d] || 0, influence);
+      });
     };
   });
   // AE's keyframe options: keyTemporalContinuous(i) / setTemporalContinuousAtKey(i, on) …
@@ -741,6 +797,8 @@
     get name() { return this._n; },
     get matchName() { return this._m; },
     get parentProperty() { return this._parent; },
+    propertyGroup: propertyGroup,
+    get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.INDEXED_GROUP; },
     // Shape items, masks, effects, text animators and selectors (AE selects
@@ -1200,6 +1258,9 @@
       throw new Error("After Effects error: Unable to set \u201cautoOrient\u201d. The enum is of the incorrect type.");
     },
     get id() { return primId(this); },
+    get matchName() { return this._layerMatchName; },
+    propertyGroup: propertyGroup,
+    get propertyDepth() { return 0; },
     // BAE: the item's or layer's path in the project (`bae.commands.invoke`).
     get primPath() { return this._p; },
     get inPoint() { return this._i().inPoint; },
@@ -1355,6 +1416,11 @@
   CameraLayer.prototype = Object.create(Layer.prototype, { constructor: { value: CameraLayer } });
   function LightLayer(path) { return once(this, path, Layer); }
   LightLayer.prototype = Object.create(Layer.prototype, { constructor: { value: LightLayer } });
+  // Layer.matchName (AE 26.2.1: solids, nulls and pre-comps are AV layers).
+  [[AVLayer, "ADBE AV Layer"], [TextLayer, "ADBE Text Layer"], [ShapeLayer, "ADBE Vector Layer"],
+   [CameraLayer, "ADBE Camera Layer"], [LightLayer, "ADBE Light Layer"]].forEach(function (c) {
+    Object.defineProperty(c[0].prototype, "_layerMatchName", { value: c[1] });
+  });
 
   // ---- project and app ------------------------------------------------------
 
