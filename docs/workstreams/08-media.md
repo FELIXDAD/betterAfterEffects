@@ -44,6 +44,8 @@
 
 ## 进度
 
+- 2026-12-19，找回 macOS 拖动播放头的速度（#1079）。跳帧不再经过 `AVAssetReader`：用 `AVSampleCursor` 取样本的时间、同步标记和它在文件里的位置，直接读出压缩样本，交给每个源一个、与源同寿命的 `VTDecompressionSession` 解码（`apple/direct.rs`）。ProRes 跳一次只解一个样本。H.264 / HEVC 从前一个同步样本解到目标，跳过没有其他帧依赖的帧和开放 GOP 的前导帧；往后跳仍落在同一段里时，接着上次解。播放仍用开放范围的 reader。以下情况仍然每次新建 reader：多段编辑、变速编辑、多个样本描述、分片影片、样本存在别的文件里、H.264 / HEVC / ProRes 以外的编码，以及编辑范围之外的帧。4K 实测（debug，3 次中位数，修崩溃之前 / #1074 / 现在）：拖动 ProRes 422 6.4 / 37.6 / 7.4 ms/帧，4444 6.9 / 38.3 / 8.1，H.264（GOP 30）22.1 / 44.9 / 22.8；从播放中跳出 38–39 / 38–41 / 7–21 ms；顺序解码不比之前慢。两条路径在同一批文件上逐帧逐字节一致。顺带解决了一个旧问题：新建 reader 跳不到开放 GOP 的前导帧（HEVC 样片第 9、17–19 帧拿不到帧），直接路径能取到。
+
 - 2026-12-19，修 macOS 解码崩溃（#249）。一是源关闭时它的 `CVMetalTextureCache` 被释放，另一个线程释放这个缓存做出的纹理时 CoreVideo 崩溃；现在每帧的保活对象同时持有缓存。二是 `resetForReadingTimeRanges` 会让 AVFoundation 自己的堆损坏（单线程连续跳帧几秒内即可复现，与 BAE 无关的 Swift 小程序同样崩溃），跳帧改为每次新建 reader，`apple/mod.rs` 的 `REPOSITION_ON_SEEK` 保留旧路径、默认关闭。代价：4K 拖动 ProRes 约 6 → 37–39 ms/帧，H.264 约 26 → 48 ms/帧（debug、机器有负载）；顺序解码和从播放中跳出不变。
 
 - 2026-12-16，Windows 渲染队列和命令行支持 H.264、HEVC 的 QuickTime 输出。Media Foundation 编码，跨平台 MOV 封装器沿用 Animation 的轨道结构，支持 PCM、AAC 和无声视频。AE 26 与 Windows MediaPlayer 均能读回两种编码的四组文件。30 帧 MOV 和同编码 MP4 逐像素相同，默认 PCM 与 WAV 逐样本相同。Animation 的轨道头与样本描述均为 320×180，AE 读到透明通道，系统播放器对独立来源的 Animation 同样报 0×0。Windows ProRes 编码待解码器表与接口确定后启动。
@@ -74,7 +76,7 @@
 - [x] Windows 视频解码：Media Foundation Source Reader 通过 DXGI 设备管理器在 D3D11 上解码 H.264、HEVC Main / Main 10。跳转复用同一 reader，由容器定位关键帧，再按显示时间戳取目标帧。按显示区域裁掉编码填充，视频帧数取视频轨长度。缺少 HEVC 解码器时，导入提示检查系统的 HEVC 视频扩展。
 - [x] TIFF（静帧和序列）：8 / 16 位整数、32 位浮点，灰度 / RGB，有无 alpha；无压缩、LZW、Deflate、PackBits、JPEG。直接用 `tiff` crate 解码。alpha 方式读 `ExtraSamples`：1 = 预乘，2 或没有这个标签 = 直通，**明确写 0（未指定）= 预乘**——与 AE 2026 实际输出对比发现，AE 的 "TIFF Sequence with Alpha" 写的是预乘像素、标签却是 0，而 `image` 和 `tiff` 都会把这种「未指定」的第 4 个样本丢掉，原来读出来是不透明的；现在遇到这种文件时，先在内存里把这一个标签值改成 1 再解码。用 AE 渲染的文件核对过：alpha 128，颜色是预乘值。
 - [ ] PSD（保留图层）、HEIC
-- [x] 跳帧速度：拖动播放头（连续随机跳帧）不再每次重建 `AVAssetReader`：输出开了 `supportsRandomAccess`，跳帧读单帧时间范围，读完确认范围已读空后用 `resetForReadingTimeRanges` 换位置；往后顺读时切换成开放范围。4K 实测（机器负载较高时 A/B 交替各跑两轮）：拖动 ProRes 422 / 4444 约 8–9 ms/帧（原来 40–54 ms），H.264（GOP 30）约 27 ms/帧（原来约 46 ms，余下主要是从关键帧解码）；顺序解码速度不变。从播放状态跳出的第一次仍要重建（约 40–65 ms）。**2026-12-19 起关闭**：反复 `resetForReadingTimeRanges` 会破坏 AVFoundation 的堆（#249），每次跳帧改为新建 reader，见上面的进度和 `REPOSITION_ON_SEEK`。
+- [x] 跳帧速度：拖动播放头（连续随机跳帧）不再每次重建 `AVAssetReader`：输出开了 `supportsRandomAccess`，跳帧读单帧时间范围，读完确认范围已读空后用 `resetForReadingTimeRanges` 换位置；往后顺读时切换成开放范围。4K 实测（机器负载较高时 A/B 交替各跑两轮）：拖动 ProRes 422 / 4444 约 8–9 ms/帧（原来 40–54 ms），H.264（GOP 30）约 27 ms/帧（原来约 46 ms，余下主要是从关键帧解码）；顺序解码速度不变。从播放状态跳出的第一次仍要重建（约 40–65 ms）。**2026-12-19 起关闭**：反复 `resetForReadingTimeRanges` 会破坏 AVFoundation 的堆（#249），每次跳帧改为新建 reader，见上面的进度和 `REPOSITION_ON_SEEK`。**2026-12-19 起**跳帧走直接解码（#1079），速度回到修崩溃之前的水平，见上面的进度。
 - [x] 打开 `.baez` 里的素材：`MediaLocation`（磁盘文件，或容器里按「存储」方式放入的字节区间）+ `MediaLibrary::resolve`：嵌入条目按容器版本提取一次（保留条目目录结构，序列帧会落在同一目录；原子写入；不可信的条目名不能写到缓存目录外面），返回所有解码器（包括 AVFoundation）都能打开的路径。bae-media 不依赖 bae-package（21 依赖 08），由 bae-package 把 `AssetLocation::Packaged` 映射成 `MediaLocation::Embedded`。以后可以用 AVAssetResourceLoader 按字节区间直接读，省掉提取。
 - [ ] 进一步：播放中跳帧也不重建（有界的播放窗口），以及长 GOP 素材的拖动缓存 / 预读
 - [ ] 预读（后台线程提前解码）、YUV 直出（420v/x420 双平面 + 着色器转换，进一步降低 4K 解码开销）、QuickTime 时码轨、关键帧表（`sync_frames`）
