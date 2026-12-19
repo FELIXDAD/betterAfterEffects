@@ -997,7 +997,10 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
         ((fps * 100.).round() as u32, 100)
     };
     let frames = (duration * fps).round() as u32;
-    Ok((frames * den, (num, den, (fps * 65536.).round() as u32, fps)))
+    Ok((
+        frames.saturating_mul(den),
+        (num, den, (fps * 65536.).round() as u32, fps),
+    ))
 }
 
 /// A file path's folder and file name. Split at `/` and `\` on every
@@ -1029,9 +1032,13 @@ fn extension(file_name: &str) -> Option<&str> {
 /// `frame_####.png`).
 fn numbered(file_name: &str) -> String {
     let stem_end = file_name.rfind('.').unwrap_or(file_name.len());
+    // After the last character that is not a digit, whatever its length
+    // (`镜头0010.png`).
     let digits_start = file_name[..stem_end]
-        .rfind(|c: char| !c.is_ascii_digit())
-        .map_or(0, |i| i + 1);
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !c.is_ascii_digit())
+        .map_or(0, |(i, c)| i + c.len_utf8());
     format!(
         "{}{}{}",
         &file_name[..digits_start],
@@ -1187,7 +1194,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             let count = (time(t, "duration", 0.) * rate.3).round() as u32;
             word(&mut s, 168, 2);
             word(&mut s, 172, first);
-            word(&mut s, 176, first + count.max(1) - 1);
+            word(&mut s, 176, first.saturating_add(count.max(1) - 1));
             word(&mut s, 180, digits);
             s[184] = 1;
             s[186] = u8::from(!prefix.is_empty());
@@ -1428,5 +1435,17 @@ mod tests {
         assert_eq!(extension("f_0001.tar.exr"), Some("exr"));
         assert_eq!(extension(".hidden"), None);
         assert_eq!(extension("plain"), None);
+    }
+
+    #[test]
+    fn sequence_patterns_number_the_last_digits() {
+        use super::numbered;
+        assert_eq!(numbered("frame_0010.png"), "frame_####.png");
+        assert_eq!(numbered("镜头0010.png"), "镜头####.png");
+        assert_eq!(numbered("0010.png"), "####.png");
+        assert_eq!(numbered("a.b_007.exr"), "a.b_###.exr");
+        assert_eq!(numbered("still.png"), "still.png");
+        assert_eq!(numbered("镜头.png"), "镜头.png");
+        assert_eq!(numbered("take12"), "take##");
     }
 }
