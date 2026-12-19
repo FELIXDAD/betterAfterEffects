@@ -510,7 +510,8 @@ impl State {
                         layer: frame.layer,
                         linear: frame.linear,
                     };
-                    match self
+                    let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
+                    let rendered = match self
                         .instance(instance, &when, [frame.width as i32, frame.height as i32])
                         .map_err(bae_aex_runner::host::Error::Load)
                         .and_then(|(module, instance)| {
@@ -528,7 +529,14 @@ impl State {
                         }) {
                         Ok(()) => Reply::Rendered,
                         Err(e) => failure(e),
+                    };
+                    if let Some(began) = began {
+                        eprintln!(
+                            "bae-aex-runner timing: render request {:.2} ms",
+                            began.elapsed().as_secs_f64() * 1000.0
+                        );
                     }
+                    rendered
                 };
                 self.shm = Some(shm);
                 reply

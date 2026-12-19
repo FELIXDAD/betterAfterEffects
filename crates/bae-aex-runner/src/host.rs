@@ -3786,9 +3786,16 @@ impl Module {
             trace::world(output)
         );
         let outer = RUNNING.swap(in_data.effect_ref.cast(), Ordering::Relaxed);
+        let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
         let code =
             unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
+        if let Some(began) = began {
+            eprintln!(
+                "bae-aex-runner timing: {name} {:.2} ms",
+                began.elapsed().as_secs_f64() * 1000.0
+            );
+        }
         RUNNING.store(outer, Ordering::Relaxed);
         trace!(
             "{name} -> {code} out_flags={:#x} out_flags2={:#x} width={} height={} message={:?}",
