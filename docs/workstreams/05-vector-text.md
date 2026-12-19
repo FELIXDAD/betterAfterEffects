@@ -38,6 +38,8 @@
 
 ## 进度
 
+**2026-12-03 · 段落首行基线**　用 AE 新建的文本框对照默认首行基线。72 px 的中英混排在相同 AEP、相同帧的可见字形顶部由 y=178 校正到 y=143，与 AE 一致。布局回归覆盖同一行混合字号、字符缩放、右对齐、缩进和固定行距。
+
 **2026-11-20**
 
 - PR A `[interface] vector`：`crates/bae-vector`。路径几何（AE 顶点形式 ↔ kurbo）、矩形/椭圆/多边星形（AE 顶点顺序）、填充/描边/渐变参数、形状树（从 03 的 `EvaluatedLayer.contents` 解析）、显示列表 `VectorScene`（AE 运算顺序、组变换、隔离组不透明度、合成顺序、边界、哈希）、修剪路径；`render` feature：Vello 编码、共享 `VelloRenderer`、`ShapeSource`/`ShapeProvider`（`bae.shape`）。GPU 测试逐像素检查。bae-render 加了 `LayerSource::bounds()` 默认方法（见 04 的请求一节）。
