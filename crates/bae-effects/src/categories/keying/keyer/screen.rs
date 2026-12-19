@@ -1,11 +1,16 @@
 //! Screen-matte extraction, spatial cleanup and final colour on the render grid.
 use super::{Shader, filter, image_grid, mask};
-use crate::effects::morphology::{self, Extremum};
 use crate::{EffectTarget, blur, params::Params};
 use bae_render::{GpuImage, IRect, RenderError};
 
 fn sigma(v: Params<'_>, id: u32) -> f64 {
     v.f(id) * v.p.scale * 0.5
+}
+
+/// Screen Softness, measured in AE 26.2.1: three box passes of radius
+/// Softness / 3 (fractional end taps), not a Gaussian.
+fn softness(v: Params<'_>) -> f64 {
+    v.f(16).max(0.) * v.p.scale / 3.
 }
 
 fn gaussian_read(roi: IRect, sigma: f64) -> IRect {
@@ -36,7 +41,14 @@ struct Matte {
     sample: IRect,
     extrema_out: IRect,
     raw: IRect,
-    operations: [Extremum; 5],
+    /// Shrink/Grow then the despots: (radius in render px, dilate).
+    operations: Vec<(f64, bool)>,
+}
+
+/// AE 26.2's matte morphology is round and antialiased: a pixel at distance d
+/// counts with weight clamp(r + 1 - d, 0, 1). Reach in whole pixels.
+fn reach(r: f64) -> i32 {
+    (r + 1.).ceil() as i32
 }
 
 impl Matte {
@@ -49,26 +61,25 @@ impl Matte {
             }
         };
         let sample = bounded(crop_read(v, roi, domain));
-        let px = |id| (v.f(id) * v.p.scale).round() as i32;
+        let px = |id| v.f(id) * v.p.scale;
         let grow = px(15);
-        let black = px(17);
-        let white = px(18);
-        let operations = [
-            if grow < 0 {
-                Extremum::Min(-grow)
-            } else {
-                Extremum::Max(grow)
-            },
-            Extremum::Max(black),
-            Extremum::Min(black),
-            Extremum::Min(white),
-            Extremum::Max(white),
-        ];
-        let extrema_out = bounded(gaussian_read(sample, sigma(v, 16)));
+        let black = px(17).max(0.);
+        let white = px(18).max(0.);
+        let operations: Vec<_> = [
+            (grow.abs(), grow > 0.),
+            (black, true),
+            (black, false),
+            (white, false),
+            (white, true),
+        ]
+        .into_iter()
+        .filter(|&(r, _)| r > 0.)
+        .collect();
+        let extrema_out = bounded(sample.inflate(3 * softness(v).ceil() as i32));
         let edge_width = ((v.f(54) + v.f(55).abs()) * v.p.scale).ceil() as i32;
         let raw = bounded(
             extrema_out
-                .inflate(operations.iter().map(Extremum::radius).sum())
+                .inflate(operations.iter().map(|&(r, _)| reach(r)).sum())
                 .union(&gaussian_read(sample, sigma(v, 14)))
                 .union(&sample.inflate(edge_width)),
         );
@@ -163,9 +174,21 @@ pub(super) fn encode(
         [masks[0].as_ref(), masks[1].as_ref(), None],
         [1, 0],
     )?;
-    let extrema =
-        morphology::filter_alpha(target, v.p, &raw, matte.extrema_out, &matte.operations)?;
-    let screen = gaussian(target, &extrema, sigma(v, 16), matte.sample)?;
+    let mut extrema = raw.clone();
+    let mut remaining: i32 = matte.operations.iter().map(|&(r, _)| reach(r)).sum();
+    for &(r, dilate) in &matte.operations {
+        remaining -= reach(r);
+        let index = ((r * 16.).round() as u32) << 1 | u32::from(dilate);
+        let out = matte.extrema_out.inflate(remaining);
+        extrema = shader.dispatch(target, v, out, &extrema, [None; 3], [3, index])?;
+    }
+    let screen = if softness(v) > 0. {
+        let bounds = image_grid::pixel_rect(extrema.rect, 1. / extrema.pixel_scale);
+        let plan = blur::plan_box(bounds, [softness(v); 2], 3, blur::Edge::Repeat, matte.sample);
+        filter(target, &extrema, plan)?
+    } else {
+        extrema
+    };
     let rollback = if v.f(14) > 0. {
         Some(gaussian(target, &raw, sigma(v, 14), matte.sample)?)
     } else {

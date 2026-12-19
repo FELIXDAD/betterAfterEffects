@@ -10,13 +10,15 @@ fn excess(rgb:vec3f, key:vec3f, balance:f32) -> f32 {
     return v.x-mix(v.y,v.z,balance);
 }
 fn raw_matte(source:vec3f)->f32 {
-    let key=u.values[4].rgb;
+    // The Alpha Bias corrects the screen colour as well as the source.
+    let bias=select(u.values[8].rgb,u.values[7].rgb,enabled(9u));
+    let weights=max(bias,vec3f(0.001));
+    let correct=dot(weights,vec3f(1./3.))/weights;
+    let key=u.values[4].rgb*correct;
     let balance=value(6)*0.01;
     let denom=excess(key,key,balance);
     if denom<=0.0001 {return 1.0;}
-    let bias=select(u.values[8].rgb,u.values[7].rgb,enabled(9u));
-    let weights=max(bias,vec3f(0.001));
-    let rgb=source * dot(weights,vec3f(1./3.))/weights;
+    let rgb=source*correct;
     // Screen Gain acts squared (AE 26.2: 50 % keys a quarter as much).
     let gain=value(5)*0.01;
     return saturate(1.-excess(rgb,key,balance)*gain*gain/denom);
@@ -60,6 +62,23 @@ fn crop_axis(x:f32,a:f32,b:f32,mode:u32)->f32 {
     return clamp(x,min(a+0.5,b-0.5),max(a+0.5,b-0.5));
 }
 fn evaluate(pixel:vec2f)->vec4f {
+    if u.stage == 3u {
+        // Round, antialiased dilation (low bit) or erosion of alpha.
+        let r=f32(u.index>>1u)/16.;
+        let dilate=(u.index&1u)==1u;
+        let n=i32(ceil(r+1.));
+        let here=src(pixel);
+        var best=0.;
+        for (var dy=-n; dy<=n; dy++) {
+            for (var dx=-n; dx<=n; dx++) {
+                let w=saturate(r+1.-length(vec2f(f32(dx),f32(dy))));
+                if w<=0. {continue;}
+                let a=src(pixel+vec2f(f32(dx),f32(dy))).a;
+                best=max(best,select(1.-a,a,dilate)*w);
+            }
+        }
+        return vec4f(here.rgb,select(1.-best,best,dilate));
+    }
     if u.stage == 2u {
         return fx_bilinear(input_tex, u.images[0], pixel, false);
     }
@@ -119,12 +138,16 @@ fn evaluate(pixel:vec2f)->vec4f {
     edge=pow(saturate(edge),exp2((value(53)-50.)/50.));
     if view==4u {return gray(edge);}
     let bias=u.values[7].rgb;
+    // AE 26.2: the screen is taken out by the raw matte, and the result
+    // unpremultiplied by the final alpha.
     var rgb=source.rgb-(1.-raw)*u.values[4].rgb;
-    if enabled(3) {rgb/=max(raw,0.0001);}
+    if enabled(3) {rgb/=max(alpha,0.0001);}
     rgb+=(bias-vec3f(dot(bias,vec3f(1./3.))))*(1.-raw);
     rgb=replace_colour(rgb,source.rgb,max(screen-raw,0.),19u);
     rgb=replace_colour(rgb,source.rgb,max(inside-screen,0.),26u);
     if enabled(36){rgb=corrected(rgb,37u);}
     if enabled(52){rgb=mix(rgb,corrected(rgb,56u),edge);}
-    return output(rgb,select(alpha,source.a,view==3u));
+    // Corrected Source: the result over black, opaque.
+    if view==3u {return output(rgb*alpha,source.a);}
+    return output(rgb,alpha);
 }
