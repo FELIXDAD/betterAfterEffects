@@ -672,6 +672,15 @@ impl History {
         out
     }
 
+    /// Whether branch `id` was deleted ([`delete_branch`](Self::delete_branch),
+    /// by anyone, here or elsewhere): its entry was there and is gone. One
+    /// this history has not heard of yet is not: its documents may arrive
+    /// before its entry does (spec 5.7). Branch IDs are never reused, so a
+    /// deleted branch stays deleted.
+    pub fn is_deleted_branch(&self, id: &BranchId) -> bool {
+        deleted_branch(&self.doc, id)
+    }
+
     pub fn branch(&self, id: &BranchId) -> Option<Branch> {
         parse_branch(id.as_str(), &self.branch_map(id).ok()?.get_deep_value())
     }
@@ -1630,6 +1639,13 @@ fn restore_tree(index: &NodeIndex<'_>, node: TreeID, name: String) -> PrimTree {
     }
 }
 
+/// [`History::is_deleted_branch`] on a history document as it is synced
+/// (the hub keeps `@history` as a plain document, [`crate::MemDocs`]).
+pub(crate) fn deleted_branch(history: &LoroDoc, id: &BranchId) -> bool {
+    let map = history.get_map(BRANCHES);
+    map.get(id.as_str()).is_none() && map.get_last_editor(id.as_str()).is_some()
+}
+
 // ---- syncing the history document ----
 
 /// The stage's sublayers plus the history document, as one [`DocSet`] for a
@@ -1708,6 +1724,10 @@ impl<'a> ProjectDocs<'a> {
 }
 
 impl DocSet for ProjectDocs<'_> {
+    fn retired(&self, doc: &DocKey) -> bool {
+        matches!(doc.line_sublayer(), Some((Line::Branch(id), _)) if self.history.is_deleted_branch(&id))
+    }
+
     fn doc_keys(&self) -> Vec<DocKey> {
         let active = self.active();
         let mut keys: Vec<DocKey> = self

@@ -1144,3 +1144,265 @@ fn a_deleted_branch_no_longer_fails_closing_the_shared_folder() {
         .map(|r| r.as_ref().map_err(ToString::to_string).copied());
     assert_eq!(result, Some(Ok(())));
 }
+
+/// A branch deleted by someone on a hub: the hub drops its documents and
+/// stops sending them. It used to keep them (its documents had no way to
+/// remove one) and, as the clients no longer list a deleted branch in
+/// their `Hello`, send each of them the whole branch document again after
+/// every `Hello`, for as long as they stayed connected; a restarted hub
+/// loaded it again from its project directory.
+#[test]
+fn a_branch_deleted_through_a_hub_leaves_it() {
+    use bae_sync::Relay;
+    use std::time::{Duration, Instant};
+
+    let mut relay = Relay::new(ClientId::new("hub").unwrap());
+    let mut a = Project::new(base(), "alice");
+    let mut b = a.copy("bob");
+    let mut sa = SyncSession::new(SessionConfig::new(ClientId::new("alice").unwrap()));
+    let mut sb = SyncSession::new(SessionConfig::new(ClientId::new("bob").unwrap()));
+    let (mut la, ra) = MemoryTransport::pair();
+    relay.connect(Box::new(ra));
+    let (mut lb, rb) = MemoryTransport::pair();
+    relay.connect(Box::new(rb));
+    let mut now = Instant::now();
+    // One hello interval (5 s) per round: everyone says what it has.
+    let mut rounds = |n: usize,
+                      a: &mut Project,
+                      b: &mut Project,
+                      sa: &mut SyncSession,
+                      sb: &mut SyncSession,
+                      relay: &mut Relay| {
+        for _ in 0..n {
+            now += Duration::from_secs(6);
+            for (p, s, l) in [(&mut *a, &mut *sa, &mut la), (&mut *b, &mut *sb, &mut lb)] {
+                let out = s.pump_at(&mut p.docs(), l, now).unwrap();
+                assert!(out.errors.is_empty(), "{:?}", out.errors);
+                p.lines.refresh(&p.history, &p.line, &mut p.stage).unwrap();
+            }
+            relay.pump_at(now);
+        }
+    };
+    let line = a.branch("A");
+    a.edit(set(&layer("title"), "opacity", 20.0));
+    a.switch(&Line::Main);
+    rounds(6, &mut a, &mut b, &mut sa, &mut sb, &mut relay);
+    let doc = DocKey::in_line(&line, &SublayerId::root());
+    assert!(
+        relay.docs().doc_keys().contains(&doc),
+        "the hub has the branch"
+    );
+    assert!(b.lines.stage(&line).is_some(), "bob has it");
+
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    b.history.delete_branch(id, &b.who).unwrap();
+    rounds(6, &mut a, &mut b, &mut sa, &mut sb, &mut relay);
+    assert!(a.lines.stage(&line).is_none(), "alice saw it deleted");
+    assert!(
+        !relay.docs().doc_keys().contains(&doc),
+        "the hub still has the deleted branch"
+    );
+    let received =
+        |sa: &SyncSession, sb: &SyncSession| sa.stats().bytes_received + sb.stats().bytes_received;
+    let before = received(&sa, &sb);
+    rounds(10, &mut a, &mut b, &mut sa, &mut sb, &mut relay);
+    assert_eq!(
+        received(&sa, &sb),
+        before,
+        "the hub sent the deleted branch again"
+    );
+}
+
+/// A deleted branch is known as deleted, not as one not heard of yet (whose
+/// documents may arrive first): where it was deleted, after the history is
+/// saved and loaded again, and where only the deletion arrived.
+#[test]
+fn a_deleted_branch_is_told_from_one_not_heard_of() {
+    let mut a = Project::new(base(), "alice");
+    let line = a.branch("A");
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    let mut b = a.copy("bob");
+    // A branch made elsewhere, not heard of here.
+    let Line::Branch(unknown) = Project::new(base(), "carol").branch("C") else {
+        unreachable!()
+    };
+    assert!(!a.history.is_deleted_branch(id));
+    assert!(!a.history.is_deleted_branch(&unknown));
+    let since = b.history.version();
+    a.history.delete_branch(id, &a.who).unwrap();
+    assert!(a.history.is_deleted_branch(id));
+    assert!(!a.history.is_deleted_branch(&unknown));
+    let reloaded = History::from_snapshot(&a.history.export_snapshot().unwrap()).unwrap();
+    assert!(reloaded.is_deleted_branch(id));
+    b.history
+        .import(&a.history.export_updates(&since).unwrap())
+        .unwrap();
+    assert!(b.history.is_deleted_branch(id));
+    assert!(!History::new().is_deleted_branch(id));
+}
+
+/// A branch deleted in a shared folder leaves it (spec 5.7): each client
+/// that wrote a log of it deletes its own once it sees the deletion, and
+/// reads the others' no more; a departed client's log stays until a client
+/// that cleans up (§4.7) deletes it, as it is, with no takeover (nothing in
+/// it is kept). They used to stay for good: the cleanup took a deleted
+/// branch's logs over like any other's, asking for a snapshot the session
+/// no longer had.
+#[test]
+fn a_deleted_branch_leaves_the_shared_folder() {
+    use bae_sync::{DirConfig, DirTransport};
+    use std::time::{Duration, SystemTime};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let folder = |cleans: bool| DirConfig {
+        poll_interval: Duration::ZERO,
+        watch: false,
+        inactive_after: cleans.then(|| Duration::from_secs(3600)),
+        cleanup_interval: Duration::ZERO,
+        cleanup_budget: Duration::MAX,
+        ..DirConfig::default()
+    };
+    let join = |p: Project, name: &str, cleans: bool| {
+        let id = ClientId::new(name).unwrap();
+        let mut config = SessionConfig::new(id.clone());
+        config.hello_interval = None;
+        config.min_send_interval = Duration::ZERO;
+        (
+            p,
+            SyncSession::new(config),
+            DirTransport::open(dir, id, folder(cleans)).unwrap(),
+        )
+    };
+    let settle = |members: &mut Vec<(Project, SyncSession, DirTransport)>| {
+        for _ in 0..12 {
+            for (p, s, t) in members.iter_mut() {
+                let out = s.pump(&mut p.docs(), t).unwrap();
+                assert!(out.errors.is_empty(), "{:?}", out.errors);
+                p.lines.refresh(&p.history, &p.line, &mut p.stage).unwrap();
+            }
+        }
+    };
+    let mut a = Project::new(base(), "alice");
+    let line = a.branch("A");
+    a.switch(&Line::Main);
+    let (b, c) = (a.copy("bob"), a.copy("carol"));
+    let mut members = vec![
+        join(a, "alice", false),
+        join(b, "bob", false),
+        join(c, "carol", false),
+    ];
+    settle(&mut members);
+    // Everyone edits the branch, so everyone has a log of it.
+    for (n, (p, ..)) in members.iter_mut().enumerate() {
+        p.switch(&line);
+        p.edit(set(&layer("title"), "opacity", n as f64));
+        p.switch(&Line::Main);
+    }
+    settle(&mut members);
+    let logs = dir
+        .join("updates")
+        .join(DocKey::in_line(&line, &SublayerId::root()).as_str());
+    let log = |who: &str| logs.join(format!("{who}.log"));
+    for who in ["alice", "bob", "carol"] {
+        assert!(log(who).is_file(), "{who} wrote the branch");
+    }
+
+    // Carol leaves; two hours later Bob deletes the branch.
+    let (carol, ..) = members.pop().unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(log("carol"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(2 * 3600))
+        .unwrap();
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    let bob = &mut members[1].0;
+    bob.history.delete_branch(id, &bob.who).unwrap();
+    settle(&mut members);
+    assert!(members[0].0.lines.stage(&line).is_none(), "alice saw it");
+    assert!(
+        !log("alice").exists() && !log("bob").exists(),
+        "their own logs went"
+    );
+    assert!(log("carol").exists(), "a departed client's log stays");
+
+    // Someone who cleans up comes along: Carol's log goes, as it is.
+    let mut dave = vec![join(carol.copy("dave"), "dave", true)];
+    dave[0].0.history =
+        History::from_snapshot(&members[0].0.history.export_snapshot().unwrap()).unwrap();
+    settle(&mut dave);
+    assert!(!log("carol").exists(), "the cleanup deleted it");
+    // Not taken over: no log of the branch is written again. (A cleanup
+    // pass in the folder's first scan, before the session saw the
+    // deletion, may ask for it; the session does not answer.)
+    assert!(!log("dave").exists(), "the branch came back");
+    assert_eq!(std::fs::read_dir(&logs).map(|d| d.count()).unwrap_or(0), 0);
+}
+
+/// What the hub does with a project directory (its store: a folder peer of
+/// the relay, `hello_interval` `None`): a deleted branch's log there is
+/// deleted, so a reload does not bring it back.
+#[test]
+fn a_relays_folder_drops_a_deleted_branch() {
+    use bae_sync::{DirConfig, DirTransport, Relay};
+    use std::time::{Duration, Instant};
+
+    let store_dir = tempfile::tempdir().unwrap();
+    let mut relay = Relay::new(ClientId::new("hub").unwrap());
+    let store = DirTransport::open(
+        store_dir.path(),
+        ClientId::new("hub").unwrap(),
+        DirConfig {
+            poll_interval: Duration::ZERO,
+            watch: false,
+            ..DirConfig::default()
+        },
+    )
+    .unwrap();
+    let mut store_config = relay.peer_config();
+    store_config.hello_interval = None;
+    relay.connect_with(Box::new(store), store_config);
+    let mut a = Project::new(base(), "alice");
+    let mut b = a.copy("bob");
+    let mut sa = SyncSession::new(SessionConfig::new(ClientId::new("alice").unwrap()));
+    let mut sb = SyncSession::new(SessionConfig::new(ClientId::new("bob").unwrap()));
+    let (mut la, ra) = MemoryTransport::pair();
+    relay.connect(Box::new(ra));
+    let (mut lb, rb) = MemoryTransport::pair();
+    relay.connect(Box::new(rb));
+    let mut now = Instant::now();
+    let mut rounds = |n: usize, a: &mut Project, b: &mut Project, relay: &mut Relay| {
+        for _ in 0..n {
+            now += Duration::from_secs(6);
+            for (p, s, l) in [(&mut *a, &mut sa, &mut la), (&mut *b, &mut sb, &mut lb)] {
+                let out = s.pump_at(&mut p.docs(), l, now).unwrap();
+                assert!(out.errors.is_empty(), "{:?}", out.errors);
+                p.lines.refresh(&p.history, &p.line, &mut p.stage).unwrap();
+            }
+            relay.pump_at(now);
+        }
+    };
+    let line = a.branch("A");
+    a.edit(set(&layer("title"), "opacity", 20.0));
+    a.switch(&Line::Main);
+    rounds(6, &mut a, &mut b, &mut relay);
+    let log = store_dir
+        .path()
+        .join("updates")
+        .join(DocKey::in_line(&line, &SublayerId::root()).as_str())
+        .join("hub.log");
+    assert!(log.is_file(), "the hub saved the branch");
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    b.history.delete_branch(id, &b.who).unwrap();
+    rounds(6, &mut a, &mut b, &mut relay);
+    assert!(!log.exists(), "the hub's log of the deleted branch stays");
+}

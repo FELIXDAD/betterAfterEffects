@@ -153,3 +153,71 @@ fn a_branch_travels_through_the_hub_and_stays_there() {
         App::opacity(&apps[0].stage) == Some(Value::Float(20.0))
     });
 }
+
+/// A branch deleted by someone on the hub leaves it (spec 5.7): the hub's
+/// own log of it in its project directory is deleted, and after a restart
+/// the hub does not load it (that nobody is sent it again:
+/// `crates/bae-sync/tests/branches.rs`,
+/// `a_branch_deleted_through_a_hub_leaves_it`). It used to stay in
+/// the hub's documents, be sent again to every client after every `Hello`,
+/// and come back with every restart.
+#[test]
+fn a_branch_deleted_through_the_hub_leaves_it() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = start(config(data.path()));
+    let base = base_snapshots();
+    let mut a = App::join(hub.local_addr(), "alice", &base);
+    let mut b = App::join(hub.local_addr(), "bob", &base);
+    wait("both online", &mut [&mut a, &mut b], |apps| {
+        apps.iter().all(|a| a.conn.is_online())
+    });
+    let version = ProjectVersion::current(&a.stage);
+    let branch = a
+        .history
+        .create_branch(
+            &a.who,
+            "Client A",
+            "",
+            &Line::Main,
+            None,
+            &version,
+            a.stage.layer_stack(),
+        )
+        .unwrap();
+    let line = Line::Branch(branch.id.clone());
+    let forked = fork(&a.stage, &version, a.stage.layer_stack()).unwrap();
+    a.lines.insert(line.clone(), forked);
+    let hub_log = config(data.path())
+        .projects_dir()
+        .join(PROJECT)
+        .join("updates")
+        .join(bae_sync::DocKey::in_line(&line, &SublayerId::root()).as_str())
+        .join("hub.log");
+    wait(
+        "the branch at Bob's and saved",
+        &mut [&mut a, &mut b],
+        |apps| {
+            apps[1].lines.stage(&line).is_some()
+                && apps.iter().all(|a| !a.conn.status().unsynced)
+                && hub_log.is_file()
+        },
+    );
+
+    b.history.delete_branch(&branch.id, &b.who).unwrap();
+    wait("deleted everywhere", &mut [&mut a, &mut b], |apps| {
+        apps[0].lines.stage(&line).is_none() && !hub_log.exists()
+    });
+    drop((a, b));
+
+    hub.shutdown();
+    let hub = start(config(data.path()));
+    let mut c = App::join(hub.local_addr(), "carol", &base);
+    wait("carol synced", &mut [&mut c], |apps| {
+        apps[0].conn.is_online() && !apps[0].conn.status().unsynced
+    });
+    let until = Instant::now() + Duration::from_secs(1);
+    wait("a second", &mut [&mut c], |_| Instant::now() >= until);
+    assert!(c.lines.stage(&line).is_none());
+    assert!(!hub_log.exists(), "the restarted hub wrote it again");
+    drop(hub);
+}
