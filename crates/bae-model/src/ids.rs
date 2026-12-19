@@ -134,6 +134,18 @@ impl AuthorId {
     pub fn is_agent(&self) -> bool {
         self.0.starts_with("agent:")
     }
+
+    /// True for people (`user:` prefix): not agents, importers or migrations.
+    pub fn is_user(&self) -> bool {
+        self.0.starts_with("user:")
+    }
+}
+
+impl SublayerId {
+    /// An agent's proposal sublayer (`agent/<name>`), which a person reviews.
+    pub fn is_agent_proposal(&self) -> bool {
+        self.0.starts_with("agent/")
+    }
 }
 
 #[cfg(test)]

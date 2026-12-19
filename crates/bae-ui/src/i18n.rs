@@ -269,6 +269,7 @@ const ZH: &[(&str, &str)] = &[
     ("No proposals.", "没有提案。"),
     ("prims", "个节点"),
     ("Accept All", "全部接受"),
+    ("Taken Over by You", "已由你接手"),
     ("Reject All", "全部拒绝"),
     ("Accept", "接受"),
     // Proposal commands (bae-agent), shown in Undo, History and Keyboard Shortcuts.

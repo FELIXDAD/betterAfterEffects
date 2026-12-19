@@ -46,7 +46,7 @@ pub use effect::{
     EffectDef, EffectParamDef, EffectRegistry, EffectStatus, ParamFlags, ParamKind, PluginRef,
 };
 pub use error::{ModelError, Result, validate_attr_name};
-pub use event::{Change, EventOrigin, StageEvent};
+pub use event::{Change, EditNote, EventOrigin, StageEvent};
 pub use ids::{AuthorId, InvalidId, SublayerId};
 pub use op::{Edit, Op};
 pub use path::{PathError, PrimPath, validate_name};

@@ -45,6 +45,7 @@
 
 ## 进度
 
+- [x] 用户接手 Agent 提案里的属性（2026-12-19）：人在界面或脚本里改一个被 `agent/…` 提案层决定的属性时，同一步把提案的意见移到编辑目标、清掉提案层里的这一项，再应用修改（`Transaction::apply`，规格第 5 节）。被别的更强层盖住时不清，事件里给 `EditNote::Hidden`。`StageEvent` 新增 `notes`（`EditNote`）。`proposal.reject` 删掉提案做的 Prim 时，一并删掉用户层里留下的 `over`。接受提案时用户后来的修改仍可能被覆盖的兜底（指纹）另做。
 - [x] 公共类型与 trait（PR A）：`Time`/`FrameRate`/`TimeRange`、`PrimPath`、`Value`、`AttrSpec`/`Keyframe`/`Expression`、`PrimType`/`PrimSpec`/`PrimTree`/`Reference`、`SublayerId`/`AuthorId`、`Op`/`Edit`、`StageEvent`、`Command`/`DynCommand`/`CommandRegistry`。
 - [x] Sublayer 用 Loro 存储（movable tree + 可合并 map），内存镜像；快照与增量导入导出。
 - [x] 层叠强弱解析、值来源查询、自动补 `over`；命名空间操作作用于所有层。
