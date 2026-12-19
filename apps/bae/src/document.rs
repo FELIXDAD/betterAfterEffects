@@ -3264,6 +3264,7 @@ mod tests {
             egui::Color32::from_rgb(200, 60, 40),
             None,
             edited,
+            None,
             Some("timeline".to_owned()),
             "motion",
         );
@@ -3293,6 +3294,93 @@ mod tests {
         assert_eq!(c.color, egui::Color32::from_rgb(200, 60, 40));
         assert!(c.edits(&comp, "name"));
         assert_eq!(c.panel.as_deref(), Some("timeline"));
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+    }
+
+    /// What one person on a shared project is changing right now (here a
+    /// layer's Position being dragged) reaches the other: the layer and the
+    /// property; a few seconds after they stop, it is gone.
+    #[test]
+    fn others_see_what_someone_is_changing_until_they_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+        let position = "transform:position";
+        let session = bae_ui_motion::SharedSession::default();
+        session
+            .lock()
+            .note_editing([(layer.clone(), position.to_owned())]);
+        let presence = |session: &bae_ui_motion::SharedSession, alice: &Document| {
+            crate::collab::local_presence(
+                alice.author(),
+                "小林",
+                egui::Color32::from_rgb(200, 60, 40),
+                Some(session),
+                None,
+                None,
+                Some("composition".to_owned()),
+                "motion",
+            )
+        };
+        let state = presence(&session, &alice);
+        assert!(state.editing.contains(&layer));
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
+        let changing = |bob: &Document| {
+            bob.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .into_iter()
+                .next()
+                .map(|peer| {
+                    crate::collab::collaborator(peer, &Line::Main, &bob.versions().lock().history)
+                })
+                .is_some_and(|c| c.changing(&layer, position) && c.changing_in(&layer))
+        };
+        sync_until(&mut alice, &mut bob, |_, b| changing(b));
+
+        // Stopped longer ago than what counts as now: gone for the others.
+        session.lock().note_editing_at(
+            [(layer.clone(), position.to_owned())],
+            std::time::Instant::now() - crate::collab::EDITING_NOW * 2,
+        );
+        let state = presence(&session, &alice);
+        assert!(state.editing_props.is_empty());
+        assert!(!state.editing.contains(&layer));
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            !b.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .is_empty()
+                && !changing(b)
+        });
         for doc in [&mut alice, &mut bob] {
             assert!(stop(doc));
         }

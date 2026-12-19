@@ -567,6 +567,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         lines_menu: None,
         presence_sent: None,
         presence_due: None,
+        editing_told: crate::collab::EditingTold::default(),
+        editing_notice_at: None,
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -659,6 +661,11 @@ struct Shell {
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
     presence_due: Option<Instant>,
+    /// Whom this user was told they are editing the same property as.
+    editing_told: crate::collab::EditingTold,
+    /// When the notice became “… is editing …”: a change right after it
+    /// (the drag that started it ending) does not clear it.
+    editing_notice_at: Option<Instant>,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1095,7 +1102,15 @@ impl Shell {
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
                         taken.record(&notes);
                     }
-                    self.set_notice(crate::ui::edit_notice(self.document.stage(), &notes));
+                    let text = crate::ui::edit_notice(self.document.stage(), &notes);
+                    // The drag that started “… is editing …” ending does not
+                    // clear it.
+                    let editing_notice = self
+                        .editing_notice_at
+                        .is_some_and(|at| at.elapsed() < Duration::from_secs(6));
+                    if !text.is_empty() || !editing_notice {
+                        self.set_notice(text);
+                    }
                     let action = crate::ui::edit_notice_action(
                         self.document.stage(),
                         &notes,
@@ -1557,6 +1572,7 @@ impl Shell {
             crate::collab::color_of(&client),
             self.app.resource::<bae_ui_motion::SharedSession>(),
             self.document.edited(EDITING_SHOWN_FOR),
+            self.document.edited(crate::collab::EDITING_NOW),
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
@@ -1564,6 +1580,22 @@ impl Shell {
             line: self.document.line().branch().cloned(),
             ..presence
         };
+        // Starting to change what someone else is changing: say so, once.
+        let others = self
+            .app
+            .resource::<bae_ui::presence::Collaborators>()
+            .map(bae_ui::presence::Collaborators::get)
+            .unwrap_or_default();
+        if let Some(text) = crate::collab::editing_notice(
+            self.document.stage(),
+            &presence.editing_props,
+            &others,
+            &mut self.editing_told,
+        ) {
+            self.set_notice(text);
+            self.editing_notice_at = Some(now);
+            self.request_redraw();
+        }
         match crate::collab::presence_step(
             self.presence_sent.as_ref(),
             &presence,
@@ -1989,6 +2021,7 @@ impl Shell {
 
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
+        self.editing_notice_at = None;
         if let Some(view) = &mut self.view {
             view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
