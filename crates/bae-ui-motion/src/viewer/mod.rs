@@ -1841,7 +1841,20 @@ impl Panel for CompositionViewer {
             // need not wait for them. Not while editing or playing (each
             // update would walk the comp on this thread): once that ends.
             let busy = editing || interacting || session.lock().is_playing();
-            g.prepare_effects(cx.resources, cx.stage, &info.path, busy);
+            let (input, focused) = ui.input(|i| {
+                let input = i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerMoved(_)
+                            | egui::Event::PointerButton { .. }
+                            | egui::Event::MouseWheel { .. }
+                            | egui::Event::Key { .. }
+                            | egui::Event::Text(_)
+                    )
+                });
+                (input, i.focused)
+            });
+            g.prepare_effects(cx.resources, cx.stage, &info.path, busy, input, focused);
         }
         let direct = editing
             || view_camera.is_some()

@@ -980,6 +980,21 @@ pub fn frame_wanted() -> Option<FrameWanted> {
     FRAME_WANTED.with(|w| w.borrow().clone())
 }
 
+/// Counts the times an effect let go of what [`Effect::prepare`] got ready
+/// (an AE plug-in's runner stopped after it went unused): a viewer the
+/// user comes back to prepares its comp's effects again when it changed.
+static READINESS_LOST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An effect let go of what [`Effect::prepare`] got ready.
+pub fn readiness_lost() {
+    READINESS_LOST.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+/// How many times effects let go of what [`Effect::prepare`] got ready.
+pub fn readiness_generation() -> u64 {
+    READINESS_LOST.load(std::sync::atomic::Ordering::Acquire)
+}
+
 /// The id of effect `match_name` in the app registries
 /// (`Registry<bae_model::EffectDef>`, `Registry<dyn Effect>`): registry ids
 /// have no whitespace, AE matchNames do (`ADBE Gaussian Blur 2`), so
