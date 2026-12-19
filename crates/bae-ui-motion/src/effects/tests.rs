@@ -2116,3 +2116,42 @@ fn a_preset_with_no_layer_selected_goes_on_a_new_solid() {
         "Typewriter"
     );
 }
+
+/// A parameter that a sublayer stronger than the edit target decides has
+/// the marker after its name in Effect Controls; the others have none.
+#[test]
+fn effect_controls_mark_parameters_decided_above_the_edit_target() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let anim = bae_model::SublayerId::new("anim/shot").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 0).unwrap();
+    fx.stage.set_edit_target(&anim).unwrap();
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": bae_model::effect::param_attr(1), "value": {"type": "float", "value": 12.0}}),
+    );
+    fx.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::origin::tip(&anim);
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "one marked parameter (Blurriness)");
+}
