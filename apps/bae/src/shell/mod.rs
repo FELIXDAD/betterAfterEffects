@@ -268,8 +268,6 @@ fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
 
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
-/// How long quitting waits for the last edits to reach the shared folder.
-const SYNC_CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// A playhead that only moved is sent to the others at most this often.
 const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
 /// The property last changed counts as being edited this long.
@@ -549,7 +547,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         emergency: None,
         agents: None,
         reading: None,
-        closings: Vec::new(),
         join_read: false,
         merging: None,
         merge_preview: None,
@@ -635,8 +632,6 @@ impl SmokeTest {
 }
 
 struct Shell {
-    /// Shared projects that stopped sharing, finishing in the background.
-    closings: Vec<bae_sync::Closing>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
     /// The offline merge being summarized on a worker.
@@ -1133,6 +1128,10 @@ impl Shell {
         {
             self.start_sharing();
         }
+        self.report_sharing();
+        // Another project, or a save that left the shared folder: the badge
+        // and the others go with the sharing (#737 F).
+        self.publish_collaborators();
         self.publish_sync();
         outcome
     }
@@ -1216,8 +1215,16 @@ impl Shell {
                 ));
             }
             crate::collab::ids::STOP => {
-                if let Some(closing) = self.document.stop_sharing() {
-                    self.closings.push(closing);
+                let shared = self.document.sharing().is_some();
+                self.document.stop_sharing();
+                // What the folder or hub did not get stays an unsaved change
+                // (spec 7.7): say so now, not only when the project closes.
+                if shared && self.document.is_dirty() {
+                    self.workspace
+                        .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                            bae_ui::dialog::AlertKind::Warning,
+                            tr(crate::collab::UNSENT_AFTER_STOP),
+                        )));
                 }
                 self.publish_collaborators();
             }
@@ -1244,7 +1251,7 @@ impl Shell {
                 if self.document.is_offline() {
                     self.document.work_online();
                 } else {
-                    self.closings.extend(self.document.work_offline());
+                    self.document.work_offline();
                 }
                 self.publish_collaborators();
             }
@@ -1278,6 +1285,7 @@ impl Shell {
             .and_then(|l| l.take_token());
         self.document
             .share_hub(address, project, token, client, wake);
+        self.forget_presence();
         self.publish_collaborators();
         self.publish_sync();
         self.request_redraw();
@@ -1293,12 +1301,55 @@ impl Shell {
                     format!("{error:#}"),
                 )));
         }
+        self.forget_presence();
+        self.publish_collaborators();
         self.publish_sync();
+    }
+
+    /// A new link starts with the bare presence `Document` gives it: ours
+    /// is sent to it again, not compared with what the old link got (#737 J).
+    fn forget_presence(&mut self) {
+        self.presence_sent = None;
+        self.presence_due = None;
+    }
+
+    /// Links that finished closing in the background, saves that left the
+    /// shared folder: tell the user. A link paused to ask before the project
+    /// went away comes back once nothing is asked any more and the project
+    /// stayed (not while another one is being read to replace it).
+    fn report_sharing(&mut self) {
+        self.document.poll_closing_links();
+        let notices = self.document.take_sharing_notices();
+        for notice in &notices {
+            let text = crate::collab::notice_text(notice, &self.document.display_name());
+            match notice {
+                crate::document::SharingNotice::CloseFailed { .. } => {
+                    self.workspace
+                        .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                            bae_ui::dialog::AlertKind::Warning,
+                            text,
+                        )))
+                }
+                crate::document::SharingNotice::LeftFolder { .. } => self.set_notice(text),
+            }
+        }
+        let resume =
+            self.document.is_paused() && !self.workspace.has_alerts() && self.reading.is_none();
+        if resume {
+            self.document.resume_link();
+            self.forget_presence();
+        }
+        if resume || !notices.is_empty() {
+            self.publish_collaborators();
+            self.publish_sync();
+            self.request_redraw();
+        }
     }
 
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        self.report_sharing();
         self.preview_merge();
         self.publish_presence();
         self.show_merge();
@@ -1402,9 +1453,15 @@ impl Shell {
     /// changed (a playhead that only moved at most every
     /// [`PRESENCE_TIME_STEP`]).
     fn publish_presence(&mut self) {
-        if self.document.sharing().is_none() {
-            self.presence_sent = None;
-            self.presence_due = None;
+        if self
+            .document
+            .sharing()
+            .and_then(|s| s.connection())
+            .is_none()
+        {
+            // Not shared, or no link (working offline, paused): the next
+            // link starts from the bare presence (#737 J).
+            self.forget_presence();
             return;
         }
         let Some(client) = self.collab_client.clone() else {
@@ -1439,12 +1496,21 @@ impl Shell {
             line: self.document.line().branch().cloned(),
             ..presence
         };
-        if let Some((sent, at)) = &self.presence_sent {
-            if *sent == presence {
+        match crate::collab::presence_step(
+            self.presence_sent.as_ref(),
+            &presence,
+            now,
+            PRESENCE_TIME_STEP,
+        ) {
+            crate::collab::PresenceStep::Send => {}
+            // Also a playhead back where it was sent: nothing is due any
+            // more (the event loop would wake for it forever, #737 G).
+            crate::collab::PresenceStep::Keep => {
+                self.presence_due = None;
                 return;
             }
-            if crate::collab::only_time_differs(sent, &presence) && now < *at + PRESENCE_TIME_STEP {
-                self.presence_due = Some(*at + PRESENCE_TIME_STEP);
+            crate::collab::PresenceStep::Hold(at) => {
+                self.presence_due = Some(at);
                 return;
             }
         }
@@ -2345,6 +2411,11 @@ impl Shell {
                 {
                     self.start_sharing();
                 }
+                // Not shared: the old project's badge, collaborators and
+                // the one followed go (#737 F).
+                self.report_sharing();
+                self.publish_collaborators();
+                self.publish_sync();
                 if self.smoke.is_none() {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
@@ -2423,6 +2494,7 @@ impl Shell {
                 )
             });
             if !go {
+                self.report_sharing();
                 return;
             }
         }
@@ -3394,7 +3466,9 @@ impl ApplicationHandler<UserEvent> for Shell {
         // A shared project's link is pumped at least once a second, also
         // when no frame is drawn (minimized window): the link's own wake-ups
         // come through `UserEvent::Sync`.
-        if self.document.sharing().is_some() {
+        // Links closing in the background are looked at as often (their
+        // own wake-up when done comes through `UserEvent::Sync` too).
+        if self.document.sharing().is_some() || self.document.has_closing_links() {
             let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
                 due.max(now).min(now + SYNC_FALLBACK)
             });
@@ -3428,14 +3502,21 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(service) = &self.agents {
             service.shutdown();
         }
-        // What is still to send to the shared folder goes out first.
-        self.closings.extend(self.document.stop_sharing());
-        for mut closing in self.closings.drain(..) {
-            match closing.wait(SYNC_CLOSE_WAIT) {
-                Some(Ok(())) => {}
-                Some(Err(error)) => tracing::warn!("shared folder: {error}"),
-                None => tracing::warn!("shared folder: edits still being written at exit"),
-            }
+        // What is still to send to the shared folder or hub goes out first
+        // (Quit closed the link and asked already; this is every other way
+        // out). Links quitting waited for are not waited for again.
+        self.document.stop_sharing();
+        let deadline = Instant::now() + files::LINK_WAIT;
+        self.document.wait_own_link(deadline);
+        self.document.wait_other_links(deadline);
+        for notice in self.document.take_sharing_notices() {
+            tracing::warn!("{notice:?}");
+        }
+        for place in self.document.others_closing() {
+            tracing::warn!("{place}: edits still being written at exit");
+        }
+        if self.document.own_link_closing() {
+            tracing::warn!("the project's edits still being written at exit");
         }
         self.save_window_state();
         // Drop GPU objects while the window still exists.

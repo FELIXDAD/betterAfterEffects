@@ -37,6 +37,8 @@ mod recent;
 #[cfg(test)]
 mod save_roundtrip;
 mod session;
+#[cfg(test)]
+mod sharing_safety;
 mod shell;
 mod startup;
 mod ui;

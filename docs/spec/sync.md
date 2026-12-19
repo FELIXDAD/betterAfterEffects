@@ -775,6 +775,7 @@ closing.wait(超时); // 退出时等关闭完成
 - **一条消息放不下的工程层**：`ConnectionOutcome::errors` 里带文档的 `MessageTooLarge` 在跳过时报一次（2.4 第 3 步），之后这个工程层不再发，一直算没同步（状态的 `unsynced`、`Closing::unsynced()`），`session().too_large(docs)` 一直列着它。只有可能放得下时（对方从别的途径拿到了一部分、文档换了）才再试，再试仍放不下时再报一次；每次重连都重新开始（新链路的上限可能更大），所以重连之后也会再报。快照回答放不下只报错，每条链路一次。所以按 `too_large` 提示"这个工程层太大，同步不了"，不要按报错的次数显示。`too_large` 里也可能有 `@history`（命名版本），显示成"版本历史太大，同步不了"，不是工程层。不带文档的 `MessageTooLarge` 是我们的在线状态放不下（选中太多）：别人看到的是我们最后一次发出去的在线状态（旧的选中），过期（`presence_ttl`）之后看不到我们，选中少了就恢复；按 `Connection::presence_too_large()` 提示（它变化时 `generation` 也变），不按报错。反过来，对方有、一直不来的工程层看 `behind(docs)`（7.3）。
 - **离线合并汇总不在界面线程上算**：用 `ConflictTracker::caught_up_detached`，把 `DetachedMerge` 交给后台线程 `summarize()`（6.4）；出错时不要每帧重试。补齐一直完不成时用 `cancel_offline` 或 `catch_up_timeout`。
 - 同一个 `ClientId` 不要在两个窗口 / 两个进程里同时连接同一个共享目录（`ClientIdInUse`）。
+- **应用怎么处理关闭**（`apps/bae`，2026-12-19）：`Document` 关闭的每条链路都留到 `Closing` 有结果，出错时提示，退出时等它们（共用一个 5 秒期限）。关闭以后，`unsynced()` 里的工程层和 `@history` 分别让项目和版本保持未保存；当前项目自己的链路关闭出错，项目也算未保存。共享项目在退出、关闭、打开、新建之前先 `close` 并等结果，有可能没送到的修改时询问（另存为 / 不保存 / 取消），取消后重新连接。
 
 ### 7.10 还没做
 

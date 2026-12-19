@@ -339,6 +339,37 @@ pub fn only_time_differs(a: &PresenceState, b: &PresenceState) -> bool {
     a == *b && comp(&a) == comp(b)
 }
 
+/// What to do with this user's presence now ([`presence_step`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum PresenceStep {
+    /// Give it to the link.
+    Send,
+    /// The link has it already: nothing to send and nothing due (a
+    /// playhead held back that came back where it was sent, #737 G).
+    Keep,
+    /// Only the playhead moved, and the last state went out less than a
+    /// step ago: send it then.
+    Hold(std::time::Instant),
+}
+
+/// Whether to give `state` to the link now: `last` is what it was last
+/// given and when (`None`: nothing, as for a new link), and a playhead
+/// that only moved goes out at most once a `step`.
+pub fn presence_step(
+    last: Option<&(PresenceState, std::time::Instant)>,
+    state: &PresenceState,
+    now: std::time::Instant,
+    step: std::time::Duration,
+) -> PresenceStep {
+    match last {
+        Some((sent, _)) if sent == state => PresenceStep::Keep,
+        Some((sent, at)) if only_time_differs(sent, state) && now < *at + step => {
+            PresenceStep::Hold(*at + step)
+        }
+        _ => PresenceStep::Send,
+    }
+}
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -587,6 +618,37 @@ impl ToolbarBadge for Badge {
     }
 }
 
+/// After Stop Sharing, when some edits did not reach the shared folder or
+/// hub.
+pub const UNSENT_AFTER_STOP: &str = "Some of your changes did not reach the shared project. They are kept here as unsaved changes: save the project, or use Save As to keep them in another place.";
+
+/// A link closing in the background failed (`{place}`: the shared folder's
+/// or hub project's name).
+pub const CLOSE_FAILED: &str = "Some changes may not have reached the shared project “{place}”.";
+
+/// A save put the project outside its shared folder (`{file}`: the project
+/// now, `{place}`: the folder).
+pub const LEFT_FOLDER: &str =
+    "“{file}” is not shared. Your collaborators keep working in “{place}”.";
+
+/// [`LEFT_FOLDER`], when some edits did not reach the folder.
+pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is not shared. Some of your changes did not reach “{place}”; they are saved in “{file}”.";
+
+/// What the shell tells about `notice` (`file`: the open project's name).
+pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> String {
+    use crate::document::SharingNotice;
+    match notice {
+        SharingNotice::CloseFailed { place } => tr(CLOSE_FAILED).replace("{place}", place),
+        SharingNotice::LeftFolder { place, unsent } => tr(if *unsent {
+            LEFT_FOLDER_UNSENT
+        } else {
+            LEFT_FOLDER
+        })
+        .replace("{file}", file)
+        .replace("{place}", place),
+    }
+}
+
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
@@ -680,5 +742,15 @@ pub const ZH: &[(&str, &str)] = &[
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",
+    ),
+    (
+        UNSENT_AFTER_STOP,
+        "部分更改没有同步到共享项目，已作为未保存的更改保留在本机：请保存项目，或用“另存为”保存到别处。",
+    ),
+    (CLOSE_FAILED, "部分更改可能没有同步到共享项目“{place}”。"),
+    (LEFT_FOLDER, "“{file}”未共享。协作者仍在“{place}”中工作。"),
+    (
+        LEFT_FOLDER_UNSENT,
+        "“{file}”未共享。部分更改没有同步到“{place}”，它们已保存在“{file}”中。",
     ),
 ];
