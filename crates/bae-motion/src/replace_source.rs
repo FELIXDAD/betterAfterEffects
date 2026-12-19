@@ -125,20 +125,36 @@ fn replace_sources(
     Ok(changed)
 }
 
-/// Whether Import & Replace Usage also switches locked layers. UNVERIFIED
-/// against AE: they keep their source here (a locked layer takes no edits).
-const REPLACES_LOCKED_LAYERS: bool = false;
-
 /// The layers whose usage of `item` Import & Replace Usage replaces: every
-/// layer whose source is `item`, in every comp of the project (comps nested
-/// in other comps included). UNVERIFIED against AE: the scope.
+/// layer whose source is `item`, in every comp of the project, whatever its
+/// folder, locked ones too (they stay locked). Checked against AE 26.2.1.
 fn usages(stage: &Stage, item: &PrimPath) -> Vec<PrimPath> {
     query::comps(stage)
         .iter()
         .flat_map(|c| query::comp_layers(stage, c))
         .filter(|l| source_of(stage, l).as_ref() == Some(item))
-        .filter(|l| REPLACES_LOCKED_LAYERS || !query::is_locked(stage, l))
         .collect()
+}
+
+/// A layer that now shows a shorter source ends where the source ends, its
+/// start time kept: a pre-render of the work area only starts at the
+/// layer's start, not offset (AE 26.2.1). Time-remapped layers keep their
+/// out point.
+fn end_at_source(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+    let remapped = tx
+        .stage()
+        .prim(layer)
+        .and_then(|v| query::static_value(&v, "time_remap_enabled"))
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    let Some((_, end)) = query::source_span(tx.stage(), layer).filter(|_| !remapped) else {
+        return Ok(());
+    };
+    let timing = query::layer_timing(tx.stage(), layer);
+    if end < timing.out_point && end > timing.in_point {
+        set(tx, layer, "out_point", Value::Time(end))?;
+    }
+    Ok(())
 }
 
 /// `item.import_replace_usage`: the Render Queue's Post-Render Action ▸
@@ -174,7 +190,7 @@ impl Command for ImportReplaceUsage {
     const ID: &'static str = "item.import_replace_usage";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Import & Replace Usage";
-    const DESCRIPTION: &'static str = "Render Queue Post-Render Action Import & Replace Usage (AE Composition > Pre-render): import the rendered `file` (as item.import takes it) as a footage item and make every unlocked layer whose source is `item` (in any comp) use it instead. One undo step. Returns the new item and the layers changed.";
+    const DESCRIPTION: &'static str = "Render Queue Post-Render Action Import & Replace Usage (AE Composition > Pre-render): import the rendered `file` (as item.import takes it) as a footage item and make every layer whose source is `item`, in any comp and locked ones too, use it instead; a layer longer than the new footage ends where it ends. One undo step. Returns the new item and the layers changed.";
 
     fn run(
         &self,
@@ -201,11 +217,14 @@ impl Command for ImportReplaceUsage {
             .next()
             .ok_or_else(|| fail("nothing imported"))?;
         let kind = source_kind(tx.stage(), &item)?;
-        let layers = if REPLACES_LOCKED_LAYERS {
-            tx.allow_locked(|tx| replace_sources(tx, &users, &item, kind))?
-        } else {
-            replace_sources(tx, &users, &item, kind)?
-        };
+        // AE replaces the usage on locked layers as well.
+        let layers = tx.allow_locked(|tx| -> Result<_, CommandError> {
+            let layers = replace_sources(tx, &users, &item, kind)?;
+            for layer in &layers {
+                end_at_source(tx, layer)?;
+            }
+            Ok(layers)
+        })?;
         Ok(ImportReplaceUsageOutput { item, layers })
     }
 }
