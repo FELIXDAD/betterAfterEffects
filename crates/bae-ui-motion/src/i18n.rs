@@ -124,6 +124,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Keyframe Interpolation", "关键帧插值"),
     // Pixel unit after numbers (AE zh_CN unitsText, #197).
     ("px", "像素"),
+    // Where a property's value comes from (`origin`).
+    (
+        "Set by “{layer}”, a proposal: editing it takes it over",
+        "由“{layer}”决定（Agent 提案）：修改它就由你接手",
+    ),
+    (
+        "Set by “{layer}”: what you change here stays hidden under it",
+        "由“{layer}”决定：你在这里的修改会被它盖住",
+    ),
 ];
 
 /// Registers the common strings (`MotionUiModule::build`).

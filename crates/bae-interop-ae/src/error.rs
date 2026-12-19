@@ -16,6 +16,9 @@ pub enum Error {
     Model(#[from] bae_model::ModelError),
     #[error("{0}")]
     Path(#[from] bae_model::PathError),
+    /// A new `.aep` cannot carry these yet (`aep::unwritable`).
+    #[error("cannot be written to an AE project yet: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    NotWritable(Vec<crate::aep::NotWritable>),
 }
 
 impl From<Error> for bae_model::CommandError {

@@ -36,7 +36,7 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
-pub use write::{encode, encode_edits};
+pub use write::{NotWritable, Unwritable, encode, encode_edits, unwritable};
 mod ffx;
 mod pard;
 mod update;

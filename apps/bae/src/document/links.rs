@@ -20,6 +20,10 @@ struct Link {
     /// It is the open project's link and the project was not saved since:
     /// what it did not deliver is only in the open project.
     own: bool,
+    /// It has nothing of ours to deliver (every edit of ours had reached
+    /// the folder or hub): it is waited for like the others, so it lets go
+    /// of the folder, but nobody is asked or told about it.
+    idle: bool,
     /// Waited for once already (by the questions before quitting or
     /// closing the project): not waited for again.
     waited: bool,
@@ -44,6 +48,18 @@ impl ClosingLinks {
             closing,
             place,
             own,
+            idle: false,
+            waited: false,
+        });
+    }
+
+    /// A link with nothing of ours to deliver (#737 review I).
+    pub fn add_idle(&mut self, closing: Closing, place: String) {
+        self.0.push(Link {
+            closing,
+            place,
+            own: false,
+            idle: true,
             waited: false,
         });
     }
@@ -66,11 +82,11 @@ impl ClosingLinks {
     }
 
     /// The places of the links still closing that are not the open
-    /// project's own.
+    /// project's own, and have something of ours to deliver.
     pub fn others_writing(&self) -> Vec<String> {
         self.0
             .iter()
-            .filter(|l| !l.own)
+            .filter(|l| !l.own && !l.idle)
             .map(|l| l.place.clone())
             .collect()
     }
@@ -94,8 +110,10 @@ impl ClosingLinks {
             Some(Ok(())) => false,
             Some(Err(error)) => {
                 tracing::warn!("closing the link to {}: {error}", link.place);
-                failed.own |= link.own;
-                failed.places.push(link.place.clone());
+                if !link.idle {
+                    failed.own |= link.own;
+                    failed.places.push(link.place.clone());
+                }
                 false
             }
         });

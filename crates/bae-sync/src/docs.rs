@@ -36,6 +36,15 @@ pub trait DocSet {
     /// Import updates or a snapshot of `doc`.
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError>;
 
+    /// Whether `doc` is gone for good: a deleted branch's document (spec
+    /// 5.7; branch IDs are never reused). A session does not offer, import
+    /// or count it, and tells the transport to forget it once the remote
+    /// lists it ([`crate::Transport::forget`]). The default: none is.
+    fn retired(&self, doc: &DocKey) -> bool {
+        let _ = doc;
+        false
+    }
+
     /// Import several payloads of `doc` at once; each comes with its version (the
     /// sender had every op up to it). The default imports them one by one,
     /// skipping payloads the document already contains, and merges the events.
@@ -157,6 +166,23 @@ impl MemDocs {
     fn entry(&mut self, doc: DocKey) -> &LoroDoc {
         self.docs.entry(doc).or_default()
     }
+
+    /// Drop the documents of branches the history (`@history`, when held)
+    /// says were deleted; they are not made again on import either
+    /// ([`DocSet::retired`]). Returns those dropped. The relay calls it
+    /// after each pump.
+    pub fn drop_retired(&mut self) -> Vec<DocKey> {
+        let retired: Vec<DocKey> = self
+            .docs
+            .keys()
+            .filter(|doc| self.retired(doc))
+            .cloned()
+            .collect();
+        for doc in &retired {
+            self.docs.remove(doc);
+        }
+        retired
+    }
 }
 
 impl DocSet for MemDocs {
@@ -185,8 +211,19 @@ impl DocSet for MemDocs {
     }
 
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
-        self.entry(doc.clone()).import(data)?;
+        if !self.retired(doc) {
+            self.entry(doc.clone()).import(data)?;
+        }
         Ok(Imported::Done(None))
+    }
+
+    fn retired(&self, doc: &DocKey) -> bool {
+        match (doc.line_sublayer(), self.docs.get(&DocKey::History)) {
+            (Some((crate::Line::Branch(id), _)), Some(history)) => {
+                crate::history::deleted_branch(history, &id)
+            }
+            _ => false,
+        }
     }
 }
 

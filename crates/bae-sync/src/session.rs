@@ -398,6 +398,14 @@ pub struct SyncSession {
     /// one fitted) and `reset` clears it.
     presence_too_large: bool,
     peers: PresenceTable,
+    /// Documents this link carried: the remote listed them, sent them, or
+    /// was sent them. Those retired ([`DocSet::retired`]) the transport is
+    /// told to forget, once (`forgotten`). Not `remote`: a remote's `Hello`
+    /// replaces it, and a folder that answers ours before writing what
+    /// followed it does not list what we just sent.
+    link_docs: BTreeSet<DocKey>,
+    /// Retired documents of `link_docs` the transport was told to forget.
+    forgotten: BTreeSet<DocKey>,
 }
 
 impl SyncSession {
@@ -428,6 +436,8 @@ impl SyncSession {
             last_presence: None,
             presence_too_large: false,
             peers: PresenceTable::default(),
+            link_docs: BTreeSet::new(),
+            forgotten: BTreeSet::new(),
         }
     }
 
@@ -465,6 +475,7 @@ impl SyncSession {
         if !branches {
             keys.retain(|k| !k.is_branch());
         }
+        keys.retain(|k| !docs.retired(k));
         keys
     }
 
@@ -575,6 +586,8 @@ impl SyncSession {
         self.presence_too_large = false;
         self.presence_seq = (self.presence_seq + 1).max(initial_seq());
         self.peers = PresenceTable::default();
+        self.link_docs.clear();
+        self.forgotten.clear();
     }
 
     /// The link failed: what was handed to it may never have arrived. From
@@ -694,6 +707,9 @@ impl SyncSession {
         docs.doc_keys()
             .into_iter()
             .filter(|key| {
+                if docs.retired(key) {
+                    return false;
+                }
                 let Some(local) = docs.version(key) else {
                     return false;
                 };
@@ -821,6 +837,7 @@ impl SyncSession {
         // delivered (a client that sends its last edits and closes at once must
         // not lose them), and the CRDT import does not need the link.
         self.import(docs, incoming.payloads, &mut out);
+        self.forget_retired(docs, transport);
         // Keep every request taken off the transport that `send_snapshot`
         // answers (a request taken here is in no queue any more, and the
         // remote may not ask again soon: the shared folder asks again for a
@@ -832,6 +849,7 @@ impl SyncSession {
         for doc in incoming.snapshot_requests {
             if self.config.send_data
                 && docs.version(&doc).is_some()
+                && !docs.retired(&doc)
                 && !self.snapshot_too_large(docs, &doc)
                 && !self.snapshot_requests.contains(&doc)
             {
@@ -967,6 +985,21 @@ impl SyncSession {
         self.send(transport, hello, out)
     }
 
+    /// Tell the transport to forget the retired documents this link
+    /// carried (a shared folder's logs of a deleted branch), once per link.
+    fn forget_retired(&mut self, docs: &dyn DocSet, transport: &mut dyn Transport) {
+        let retired: Vec<DocKey> = self
+            .link_docs
+            .iter()
+            .filter(|doc| !self.forgotten.contains(*doc) && docs.retired(doc))
+            .cloned()
+            .collect();
+        for doc in retired {
+            transport.forget(&doc);
+            self.forgotten.insert(doc);
+        }
+    }
+
     fn handle(
         &mut self,
         docs: &dyn DocSet,
@@ -986,8 +1019,13 @@ impl SyncSession {
                 self.remote_protocol = Some(protocol);
                 self.remote_client = Some(client);
                 self.remote_hello_seq = self.remote_hello_seq.max(seq);
+                self.link_docs
+                    .extend(versions.iter().map(|(key, _)| key.clone()));
                 for (key, _) in &versions {
-                    if docs.version(key).is_none() && !out.unknown_docs.contains(key) {
+                    if docs.version(key).is_none()
+                        && !docs.retired(key)
+                        && !out.unknown_docs.contains(key)
+                    {
                         out.unknown_docs.push(key.clone());
                     }
                 }
@@ -1010,6 +1048,9 @@ impl SyncSession {
             }
             Message::Updates { doc, version, data } | Message::Snapshot { doc, version, data } => {
                 self.stats.bytes_received += data.len() as u64;
+                if !self.link_docs.contains(&doc) {
+                    self.link_docs.insert(doc.clone());
+                }
                 if let Some(remote) = &mut self.remote {
                     remote.entry(doc.clone()).or_default().merge(&version);
                 }
@@ -1186,6 +1227,11 @@ impl SyncSession {
     /// event per sublayer instead of one per message).
     fn import(&mut self, docs: &mut dyn DocSet, incoming: Payloads, out: &mut PumpOutcome) {
         for (doc, items) in incoming {
+            // A deleted branch's: neither imported nor unknown (spec 5.7).
+            if docs.retired(&doc) {
+                self.stats.redundant += items.len() as u64;
+                continue;
+            }
             // A set may create documents on import (the relay does), so a missing
             // document is only "unknown" if the set says so.
             let have = docs.version(&doc).unwrap_or_default();
@@ -1364,6 +1410,9 @@ impl SyncSession {
             }
             r => {
                 self.too_large.remove(key);
+                if !self.link_docs.contains(key) {
+                    self.link_docs.insert(key.clone());
+                }
                 known.merge(local);
                 if self.config.hello_interval.is_some() {
                     self.in_flight.sent(key, self.hello_seq, local);

@@ -1,6 +1,8 @@
 //! Stopping sharing, Save As and quitting never lose a shared project's
 //! edits nor mark what did not reach the shared folder or hub as saved
-//! (#737 A–D, F, G, J, #892 1–2).
+//! (#737 A–D, F, G, J, #892 1–2); nor do they mark a project nobody edited
+//! as unsaved because its link has not heard from the folder or hub
+//! (#737 review I).
 //!
 //! The acceptance tests come first: each goes through the app's own entry
 //! points (the document, the file commands, the questions before quitting)
@@ -10,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_sync::{ClientId, Line};
@@ -401,7 +403,354 @@ fn quitting_with_edits_the_hub_did_not_confirm_asks() {
     stop(&mut doc);
 }
 
+/// #737 review I: a shared project opened and not edited has no unsaved
+/// changes while its link is up and has not heard from the hub (a slow
+/// hub or NAS; the link counts everything as unsynced until then): no `*`,
+/// and Quit asks nothing, although the link does not get its close through
+/// either (it waits for it, as for every link, then quits).
+#[test]
+fn a_project_nobody_edited_is_not_unsaved_while_the_hub_is_silent() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    doc.save_as(&path).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let hub = open_hub(data.path());
+    let (proxy, answered) = silent_proxy(hub.local_addr());
+
+    let mut doc = reopened(&path);
+    doc.share_hub(
+        &proxy.to_string(),
+        "film",
+        None,
+        ClientId::new("alice").unwrap(),
+        Arc::new(|| {}),
+    );
+    let deadline = Instant::now() + LONG;
+    while !answered.load(Ordering::SeqCst) {
+        assert!(Instant::now() < deadline, "the hub never took the link");
+        doc.pump_sync();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    pump_a_while(&mut doc);
+    assert!(!online(&doc) && unsynced(&doc));
+    assert!(!doc.is_dirty(), "opened and not edited");
+    assert!(!doc.title().ends_with(" *"), "{}", doc.title());
+    let (go, alerts) = quit(&mut doc);
+    assert!(go && alerts.is_empty(), "{alerts:?}");
+    assert!(!doc.own_link_closing() && doc.others_closing().is_empty());
+    hub.shutdown();
+}
+
+/// #737 review I: an edit is unsaved while the hub does not answer, and
+/// until it has the edit; not after. A project never saved is unsaved from
+/// the start.
+#[test]
+fn an_edit_is_unsaved_until_the_hub_has_it() {
+    let port = closed_port();
+    let address = format!("127.0.0.1:{port}");
+    let mut fresh = Document::new(None);
+    create(&mut fresh, "/Comp1");
+    fresh.share_hub(
+        &address,
+        "film",
+        None,
+        ClientId::new("carol").unwrap(),
+        Arc::new(|| {}),
+    );
+    pump_until(&mut [&mut fresh], |d| unsynced(d[0]));
+    assert!(
+        fresh.is_dirty(),
+        "never saved, and the hub does not have it"
+    );
+    stop(&mut fresh);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    doc.save_as(&path).unwrap();
+    let mut doc = reopened(&path);
+    doc.share_hub(
+        &address,
+        "film",
+        None,
+        ClientId::new("alice").unwrap(),
+        Arc::new(|| {}),
+    );
+    pump_until(&mut [&mut doc], |d| unsynced(d[0]));
+    pump_a_while(&mut doc);
+    assert!(!online(&doc));
+    assert!(!doc.is_dirty(), "opened and not edited");
+    create(&mut doc, "/Late");
+    assert!(doc.is_dirty());
+    pump_a_while(&mut doc);
+    assert!(doc.is_dirty(), "the hub does not have it");
+    assert!(doc.title().ends_with(" *"), "{}", doc.title());
+
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub_on(data.path(), port);
+    retry(&mut doc);
+    pump_until(&mut [&mut doc], |d| online(d[0]) && !d[0].is_dirty());
+    let mut bob = Document::new(None);
+    share_on(&mut bob, &hub, "bob");
+    pump_until(&mut [&mut doc, &mut bob], |d| has(d[1], "/Late"));
+    pump_until(&mut [&mut doc], |d| d[0].nothing_unconfirmed());
+    assert!(!doc.is_dirty());
+    let (go, alerts) = quit(&mut doc);
+    assert!(go && alerts.is_empty(), "{alerts:?}");
+    stop(&mut bob);
+    hub.shutdown();
+}
+
+/// #737 review I: a hub that lost the project (started again without its
+/// data) does not have our edits: they do not count as having arrived
+/// until it has them again.
+#[test]
+fn edits_a_hub_lost_count_as_arrived_only_once_it_has_them_again() {
+    let port = closed_port();
+    let first = tempfile::tempdir().unwrap();
+    let hub = hub_on(first.path(), port);
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    doc.share_hub(
+        &format!("127.0.0.1:{port}"),
+        "film",
+        None,
+        ClientId::new("alice").unwrap(),
+        Arc::new(|| {}),
+    );
+    pump_until(&mut [&mut doc], |d| d[0].nothing_unconfirmed());
+    hub.shutdown();
+    pump_until(&mut [&mut doc], |d| !online(d[0]));
+
+    let empty = tempfile::tempdir().unwrap();
+    let hub = hub_on(empty.path(), port);
+    retry(&mut doc);
+    // The pump that hears from it: it has not got them yet.
+    pump_until(&mut [&mut doc], |d| online(d[0]));
+    assert!(!doc.nothing_unconfirmed(), "the hub lost them");
+    pump_until(&mut [&mut doc], |d| d[0].nothing_unconfirmed());
+    let mut bob = Document::new(None);
+    share_on(&mut bob, &hub, "bob");
+    pump_until(&mut [&mut doc, &mut bob], |d| has(d[1], "/Comp1"));
+    stop(&mut bob);
+    stop(&mut doc);
+    hub.shutdown();
+}
+
+/// #737 review I: switching to a branch is no edit: while the link has
+/// not heard from the hub, the project is not unsaved after it (also for a
+/// branch first read from the project's folder when switched to).
+#[test]
+fn switching_to_a_branch_is_no_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Comp1");
+    let branch = doc.create_branch("Alt", "", None).unwrap();
+    create(&mut doc, "/OnBranch");
+    doc.switch_line(&Line::Main).unwrap();
+    doc.save_as(&path).unwrap();
+
+    let mut doc = reopened(&path);
+    doc.share_hub(
+        &format!("127.0.0.1:{}", closed_port()),
+        "film",
+        None,
+        ClientId::new("alice").unwrap(),
+        Arc::new(|| {}),
+    );
+    pump_until(&mut [&mut doc], |d| unsynced(d[0]));
+    assert!(!doc.is_dirty());
+    doc.switch_line(&branch).unwrap();
+    assert!(has(&doc, "/OnBranch"));
+    assert!(!doc.is_dirty(), "a switch is no edit");
+    pump_a_while(&mut doc);
+    assert!(!doc.is_dirty());
+    doc.switch_line(&Line::Main).unwrap();
+    pump_a_while(&mut doc);
+    assert!(!doc.is_dirty());
+    stop(&mut doc);
+}
+
+/// #737 review I: the others' edits the folder hands over when the project
+/// goes back online (before it says what it has) are no edits of ours: the
+/// project is not unsaved at any point.
+#[test]
+fn the_others_edits_arriving_after_working_offline_are_no_unsaved_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let mut alice = shared_and_synced(&path, "alice");
+    let mut bob = reopened(&path);
+    share(&mut bob, "bob");
+    pump_until(&mut [&mut alice, &mut bob], |d| {
+        online(d[0]) && online(d[1])
+    });
+    alice.work_offline();
+    alice.wait_own_link(Instant::now() + LONG);
+    for i in 0..40 {
+        create(&mut bob, &format!("/Bob{i}"));
+        bob.pump_sync();
+    }
+    pump_until(&mut [&mut bob], |d| !d[0].is_dirty());
+    stop(&mut bob);
+
+    alice.work_online();
+    let deadline = Instant::now() + LONG;
+    while !(online(&alice) && has(&alice, "/Bob39")) {
+        assert!(Instant::now() < deadline, "Bob's edits never arrived");
+        alice.pump_sync();
+        assert!(!alice.is_dirty(), "only the others' edits came in");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    stop(&mut alice);
+}
+
+/// #737 review I: back online after working offline, before the folder
+/// answers: without offline edits the project is not unsaved, with them it
+/// is until the folder has them. The folder does not answer while its
+/// `updates/` is away (as on a NAS that is not there yet).
+#[test]
+fn back_online_the_project_is_unsaved_only_with_offline_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shared.bae");
+    let updates = path.join("updates");
+    let away = dir.path().join("updates away");
+    let mut doc = shared_and_synced(&path, "alice");
+    pump_until(&mut [&mut doc], |d| d[0].nothing_unconfirmed());
+
+    // No edits offline.
+    doc.work_offline();
+    doc.wait_own_link(Instant::now() + LONG);
+    assert!(!doc.is_dirty());
+    rename(&updates, &away);
+    doc.work_online();
+    pump_until(&mut [&mut doc], |d| unsynced(d[0]));
+    pump_a_while(&mut doc);
+    assert!(!online(&doc));
+    assert!(!doc.is_dirty(), "nothing was edited offline");
+    rename(&away, &updates);
+    retry(&mut doc);
+    pump_until(&mut [&mut doc], |d| online(d[0]));
+    assert!(!doc.is_dirty());
+
+    // An edit offline.
+    doc.work_offline();
+    doc.wait_own_link(Instant::now() + LONG);
+    create(&mut doc, "/Offline");
+    assert!(doc.is_dirty());
+    rename(&updates, &away);
+    doc.work_online();
+    pump_until(&mut [&mut doc], |d| unsynced(d[0]));
+    pump_a_while(&mut doc);
+    assert!(!online(&doc));
+    assert!(doc.is_dirty(), "the folder does not have the offline edit");
+    assert!(doc.title().ends_with(" *"), "{}", doc.title());
+    rename(&away, &updates);
+    retry(&mut doc);
+    pump_until(&mut [&mut doc], |d| online(d[0]) && !d[0].is_dirty());
+    let mut bob = reopened(&path);
+    share(&mut bob, "bob");
+    pump_until(&mut [&mut doc, &mut bob], |d| has(d[1], "/Offline"));
+    stop(&mut bob);
+    stop(&mut doc);
+}
+
 // ---- around the acceptance tests ----
+
+/// The link counts some edits as unsynced (before the remote's `Hello`:
+/// everything).
+fn unsynced(doc: &Document) -> bool {
+    doc.sharing()
+        .and_then(|s| s.connection())
+        .is_some_and(|c| c.status().unsynced)
+}
+
+/// Pump for a while (the link's attempts go on meanwhile).
+fn pump_a_while(doc: &mut Document) {
+    for _ in 0..20 {
+        doc.pump_sync();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Connect again now rather than after the link's wait.
+fn retry(doc: &mut Document) {
+    doc.sharing_mut()
+        .and_then(|s| s.connection_mut())
+        .expect("a link")
+        .retry();
+}
+
+/// A proxy to `to` that passes on all that comes in, and of what comes
+/// back only the answer to the connection's opening (the HTTP response
+/// that upgrades it to a WebSocket): a hub that took the link and then
+/// says nothing. The flag is set once that answer went through.
+fn silent_proxy(to: std::net::SocketAddr) -> (std::net::SocketAddr, Arc<AtomicBool>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let answered = Arc::new(AtomicBool::new(false));
+    let flag = answered.clone();
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let (Ok(client), Ok(server)) = (client, std::net::TcpStream::connect(to)) else {
+                return;
+            };
+            let (mut from_client, mut to_server) =
+                (client.try_clone().unwrap(), server.try_clone().unwrap());
+            std::thread::spawn(move || std::io::copy(&mut from_client, &mut to_server));
+            let flag = flag.clone();
+            std::thread::spawn(move || {
+                let (mut from_server, mut to_client) = (server, client);
+                let mut head = Vec::new();
+                let mut byte = [0];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if from_server.read_exact(&mut byte).is_err() {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                if to_client.write_all(&head).is_ok() {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                // The rest is dropped; the client's side stays open.
+                let _ = std::io::copy(&mut from_server, &mut std::io::sink());
+                drop(to_client);
+            });
+        }
+    });
+    (addr, answered)
+}
+
+/// A local port nothing listens on (taken and let go).
+fn closed_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// A hub anyone may write to on `port`.
+fn hub_on(data: &Path, port: u16) -> bae_hub::RunningHub {
+    let mut config = bae_hub::HubConfig::new(data);
+    config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    config.anonymous = bae_hub::Anonymous::Write;
+    bae_hub::start(config).unwrap()
+}
+
+/// Rename, again for a while if it fails (Windows: a handle the closed link
+/// let go of may linger for a moment).
+fn rename(from: &Path, to: &Path) {
+    let deadline = Instant::now() + LONG;
+    while let Err(error) = std::fs::rename(from, to) {
+        assert!(Instant::now() < deadline, "{}: {error}", from.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 /// A hub on this machine anyone may write to.
 fn open_hub(data: &Path) -> bae_hub::RunningHub {

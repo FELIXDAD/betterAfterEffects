@@ -190,6 +190,14 @@ pub trait Transport {
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         let _ = docs;
     }
+    /// `doc` is gone for good ([`crate::DocSet::retired`]: a deleted
+    /// branch's), and the remote listed it: a transport may drop what it
+    /// keeps for it. A shared folder deletes its own log of it and reads
+    /// the others' no more (spec 5.7). The session calls it once per link
+    /// and document; the default ignores it.
+    fn forget(&mut self, doc: &DocKey) {
+        let _ = doc;
+    }
     /// Tell the other side this end is going away, without dropping what it
     /// already sent: send nothing more (later sends are dropped), and keep
     /// delivering what arrives until the other side closes too, when `recv`
@@ -244,6 +252,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         (**self).set_held_docs(docs);
+    }
+    fn forget(&mut self, doc: &DocKey) {
+        (**self).forget(doc);
     }
     fn start_closing(&mut self) -> bool {
         (**self).start_closing()

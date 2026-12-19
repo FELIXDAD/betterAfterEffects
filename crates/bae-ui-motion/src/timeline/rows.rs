@@ -1207,7 +1207,7 @@ impl TimelinePanel {
                 }
             }
         }
-        ui.painter().text(
+        let name_text = ui.painter().text(
             pos2(x + 18.0, cy),
             Align2::LEFT_CENTER,
             label,
@@ -1227,6 +1227,12 @@ impl TimelinePanel {
         let nresp = ui
             .interact(name_rect, id.with("name"), Sense::click_and_drag())
             .labeled_toggle(egui::WidgetType::SelectableLabel, &prop_name, selected_prop);
+        // A stronger sublayer decides the value: a marker after the name
+        // (after the name's own response, so hovering it shows whose).
+        if let Some(by) = crate::origin::decided_above(stage, path, attr) {
+            let mx = (name_text.right() + 7.0).min(name_rect.right() - 5.0);
+            crate::origin::marker(ui, pos2(mx, cy), id.with("origin"), &by);
+        }
         // Dragged to the Essential Graphics panel, it is published there.
         if !attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
             && bae_motion::essential::can_publish(stage, path, attr)

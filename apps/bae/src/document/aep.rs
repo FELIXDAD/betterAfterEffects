@@ -1,6 +1,7 @@
 //! A binary project keeps its source file and the corresponding BAE model
 //! together. Both advance only after a successful replacement.
 use super::{AssetLocator, Document, OpenedProject, Project, same_path};
+use crate::i18n::tr;
 use anyhow::Context as _;
 use bae_interop_ae::{EffectLookup, ImportReport, Interchange, aep, export};
 use std::path::{Path, PathBuf};
@@ -59,7 +60,7 @@ impl Document {
                     anyhow::ensure!(result != prev.bytes, "no encoded AE change");
                     result
                 } else {
-                    aep::encode(&model)?
+                    aep::encode(&model).map_err(not_writable)?
                 }
             }
         };
@@ -74,6 +75,53 @@ impl Document {
         })
     }
 }
+/// What a new `.aep` cannot carry yet, each with where it is, in the UI's
+/// language (other errors as they are).
+fn not_writable(e: bae_interop_ae::Error) -> anyhow::Error {
+    use bae_interop_ae::aep::Unwritable;
+    let bae_interop_ae::Error::NotWritable(items) = e else {
+        return e.into();
+    };
+    let lines: Vec<String> = items
+        .iter()
+        .map(|i| {
+            let what = match &i.what {
+                Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
+                Unwritable::FootageFormat(e) => tr("footage in .{ext} format").replace("{ext}", e),
+                Unwritable::EffectData(e) => tr(
+                    "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
+                )
+                .replace("{effect}", e),
+                Unwritable::PseudoEffect(e) => tr(
+                    "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
+                )
+                .replace("{effect}", e),
+                Unwritable::EffectParameter(e) => {
+                    tr("a parameter of the effect “{effect}”").replace("{effect}", e)
+                }
+                Unwritable::DisabledExpression(p) => {
+                    tr("the disabled expression on {property}").replace("{property}", p)
+                }
+                Unwritable::MaskFeather(m) => {
+                    tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)
+                }
+                Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
+                Unwritable::EssentialGraphics => tr("its Essential Graphics").to_owned(),
+                Unwritable::LayerStyles => tr("its layer styles").to_owned(),
+                Unwritable::LayerContent(g) => {
+                    tr("its content of kind {kind}").replace("{kind}", g)
+                }
+            };
+            format!("{}: {what}", i.place)
+        })
+        .collect();
+    anyhow::anyhow!(
+        "{}\n{}",
+        tr("This project cannot be saved as an AE project yet. Not supported:"),
+        lines.join("\n")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

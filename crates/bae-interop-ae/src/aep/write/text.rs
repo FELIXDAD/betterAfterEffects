@@ -227,7 +227,7 @@ impl Chunks {
             };
             docs.push(d.as_ref());
         } else {
-            for (time, k) in &attr.keyframes {
+            for (time, k) in timing.in_layer_order(&attr.keyframes) {
                 let Value::TextDocument(d) = &k.value else {
                     return Err(format_error("expected source text key"));
                 };
