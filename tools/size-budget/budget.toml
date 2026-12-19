@@ -20,6 +20,8 @@
 # 0.0.1：23.31 / 31.07 MiB），按这个比例给 38 MiB，免得 macOS 先卡住；仍在 macOS 应用包 40 MiB 以内。
 # 这是上限，不是目标：单个 PR 增加超过 0.3 MiB 要写理由和去掉了哪些浪费。2026-12-02 已改成
 # panic = "abort"（Windows 约 52.5 → 35.5 MiB，macOS 约 37.1 → 30.4 MiB）；cargo bloat 清理仍在队列里。
+# 2026-12-20 macOS 离上限只剩约 0.5 MiB，开始体积清理（上限不动）。第一批：共用的宿主 JS 和 WGSL 只嵌一份、
+# sha1 / sha2 统一到 0.11、更多冷路径 crate 用 opt-level = "s"：macOS 37.56 → 36.87 MiB，Windows 43.98 → 43.20 MiB。
 # 详见 docs/ARCHITECTURE.md 第 11 节、docs/spec/dependencies.md 第 9 节。
 # 检查方：cargo xtask size
 [app]
