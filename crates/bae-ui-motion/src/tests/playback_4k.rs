@@ -128,6 +128,9 @@ pub(super) struct Measured {
     /// Frames the viewer could not show complete (something still
     /// preparing): they cost less, so the numbers are not comparable.
     pub incomplete: u32,
+    /// Frames in the viewer's frame cache at the end (what the GPU budget
+    /// left it).
+    pub cached_frames: usize,
     pub layers: usize,
 }
 
@@ -135,7 +138,7 @@ impl std::fmt::Display for Measured {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "layers={} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={} engine_ms={:?} fps={:.2} new_textures_per_frame={:.2} pool_textures={} pool_mib={:.1} stopped_pool_textures={} stopped_pool_mib={:.1} incomplete={}",
+            "layers={} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={} engine_ms={:?} fps={:.2} new_textures_per_frame={:.2} pool_textures={} pool_mib={:.1} stopped_pool_textures={} stopped_pool_mib={:.1} incomplete={} cached_frames={}",
             self.layers,
             self.cpu_ms,
             self.eval_ms,
@@ -147,7 +150,8 @@ impl std::fmt::Display for Measured {
             self.pool_mib,
             self.stopped_pool_textures,
             self.stopped_pool_mib,
-            self.incomplete
+            self.incomplete,
+            self.cached_frames
         )
     }
 }
@@ -232,6 +236,7 @@ pub(super) fn measure(
         render(f, true, &mut timer);
     }
     let pool = stats.get();
+    let cached_frames = preview.cached_frames();
     let new_textures = (pool.created - created) as f64 / f64::from(frames);
     let n = f64::from(frames);
     let queue_ms = if queue_timestamps {
@@ -284,6 +289,7 @@ pub(super) fn measure(
         stopped_pool_textures: stopped.textures,
         stopped_pool_mib: mib(stopped.bytes),
         incomplete,
+        cached_frames,
         layers,
     }
 }
