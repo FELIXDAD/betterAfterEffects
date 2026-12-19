@@ -52,6 +52,9 @@ struct View {
     /// The page of an extension without a window: never shown, kept until
     /// it closes itself.
     background: bool,
+    /// The window the WebView is in (its panel's: the main window's, or a
+    /// floating panel window's).
+    parent: egui::ViewportId,
 }
 
 /// The WebViews of the open CEP panels, and the menus their pages set.
@@ -77,14 +80,18 @@ pub(super) struct CepViews {
 }
 
 impl CepViews {
-    /// After a frame: each placed panel's page over its area (created the
-    /// first time, told `pages`), the pages of panels not drawn hidden, those
-    /// of closed panels (not in `open`) dropped. `zoom` turns egui points
-    /// into the window's logical pixels; `wake` wakes the event loop when a
-    /// page posts. Returns the panels whose pages were dropped.
+    /// After a frame: each placed panel's page over its area in its window
+    /// (`windows`: the main window's or a floating panel window's; created
+    /// the first time, told `pages`, moved into another window with its
+    /// panel), the pages of panels not drawn hidden, those of closed panels
+    /// (not in `open`) dropped. `zoom` turns egui points into the window's
+    /// logical pixels; `wake` wakes the event loop when a page posts. Returns
+    /// the panels whose pages were dropped.
+    #[expect(clippy::too_many_arguments)]
     pub fn sync(
         &mut self,
         window: &winit::window::Window,
+        windows: &dyn Fn(egui::ViewportId) -> Option<Arc<winit::window::Window>>,
         zoom: f32,
         placements: Vec<Placement>,
         open: &[PanelId],
@@ -123,6 +130,7 @@ impl CepViews {
                             shown: None,
                             drawn: false,
                             background: true,
+                            parent: egui::ViewportId::ROOT,
                         },
                     );
                 }
@@ -161,11 +169,14 @@ impl CepViews {
                 f64::from(placement.rect.width() * zoom),
                 f64::from(placement.rect.height() * zoom),
             ];
+            let Some(host) = windows(placement.viewport) else {
+                continue;
+            };
             if !self.views.contains_key(&placement.panel) {
                 let Some(loaded) = pages.extensions.by_key(&placement.key) else {
                     continue;
                 };
-                match self.create(window, loaded, pages, Some(bounds), &placement.panel, wake) {
+                match self.create(&host, loaded, pages, Some(bounds), &placement.panel, wake) {
                     Ok(webview) => {
                         self.views.insert(
                             placement.panel.clone(),
@@ -175,6 +186,7 @@ impl CepViews {
                                 shown: Some((bounds, true)),
                                 drawn: true,
                                 background: false,
+                                parent: placement.viewport,
                             },
                         );
                     }
@@ -188,6 +200,11 @@ impl CepViews {
                 }
             }
             if let Some(view) = self.views.get_mut(&placement.panel) {
+                // Its panel moved into another window.
+                if view.parent != placement.viewport && reparent(view, &host) {
+                    view.parent = placement.viewport;
+                    view.shown = None;
+                }
                 if !view.drawn {
                     view.drawn = true;
                     evaluate(view, &bridge::visibility_changed(true));
@@ -196,6 +213,18 @@ impl CepViews {
             }
         }
         closed
+    }
+
+    /// A floating panel window closes: the pages in it go into `main`,
+    /// hidden, until their panels are drawn again.
+    pub fn move_out(&mut self, from: egui::ViewportId, main: &winit::window::Window) {
+        for view in self.views.values_mut().filter(|v| v.parent == from) {
+            show(view, None);
+            if reparent(view, main) {
+                view.parent = egui::ViewportId::ROOT;
+                view.shown = None;
+            }
+        }
     }
 
     fn create(
@@ -516,6 +545,45 @@ fn evaluate(view: &View, script: &str) {
 
 /// Moves and shows (`Some((bounds, true))`) or hides the WebView, when that
 /// changed.
+/// Moves a page's WebView into `window`.
+fn reparent(view: &View, window: &winit::window::Window) -> bool {
+    #[cfg(target_os = "macos")]
+    let moved = {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use wry::WebViewExtMacOS as _;
+        let Ok(RawWindowHandle::AppKit(h)) = window.window_handle().map(|h| h.as_raw()) else {
+            return false;
+        };
+        let ns_view: *mut AnyObject = h.ns_view.as_ptr().cast();
+        // SAFETY: the window's own view, alive while the window is.
+        let ns_window: *mut AnyObject = unsafe { msg_send![ns_view, window] };
+        if ns_window.is_null() {
+            return false;
+        }
+        view.webview.reparent(ns_window.cast())
+    };
+    #[cfg(windows)]
+    let moved = {
+        use wry::WebViewExtWindows as _;
+        let Some(hwnd) = super::dialogs::hwnd(window) else {
+            return false;
+        };
+        view.webview.reparent(hwnd.0 as isize)
+    };
+    match moved {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(
+                "CEP panel {}: moving the WebView to another window failed: {error}",
+                view.loaded.extension.id
+            );
+            false
+        }
+    }
+}
+
 fn show(view: &mut View, state: Option<([f64; 4], bool)>) {
     let visible = state.is_some_and(|(_, v)| v);
     let bounds = state.map(|(b, _)| b);

@@ -128,6 +128,8 @@ pub struct Placement {
     /// Something BAE draws (a menu, a dialog, a floating panel) lies over
     /// part of it: the WebView, always above, hides meanwhile.
     pub covered: bool,
+    /// The window it is in (a floating panel's is its own).
+    pub viewport: egui::ViewportId,
 }
 
 /// What the CEP panels drew in a frame.
@@ -479,6 +481,7 @@ impl bae_ui::DialogHost for Modals {
                 key: panel.as_str().to_owned(),
                 rect,
                 covered: covered(ctx, rect, ui.layer_id()),
+                viewport: ctx.viewport_id(),
             });
         });
         if bae_ui::dialog::closed_by_title_bar(ctx, id) {
@@ -570,6 +573,7 @@ impl Panel for CepPanel {
             key: self.key.clone(),
             rect,
             covered,
+            viewport: ui.ctx().viewport_id(),
         });
     }
 

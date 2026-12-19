@@ -1,0 +1,375 @@
+//! Floating panel windows: each egui immediate viewport the dock opens
+//! (`bae_ui::dock`, a floating panel group) is an OS window of its own, as
+//! AE's floating panels are, with its own surface and input.
+//!
+//! The dock runs one nested egui pass per floating window inside the main
+//! window's pass. The renderer installed here gives that pass its window's
+//! input and keeps its output; after the main pass the shell draws it with
+//! the main window's GPU device and UI renderer (the one the viewers' frames
+//! are registered with), presents it, makes the windows asked for and closes
+//! those the dock no longer shows.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::Instant;
+
+use bae_gpu::GpuContext;
+use bae_gpu::surface::{SurfaceOptions, WindowSurface};
+use egui::{ViewportBuilder, ViewportId, ViewportInfo};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowId};
+
+/// Floating panels are OS windows (`BAE_NATIVE_FLOATING=1`); otherwise the
+/// dock draws them inside the main window. Off by default until dragging
+/// panels between windows is done.
+pub(super) fn enabled() -> bool {
+    std::env::var_os("BAE_NATIVE_FLOATING").is_some_and(|v| v != "0")
+}
+
+pub(super) type Shared = Rc<RefCell<Floats>>;
+
+/// One floating window.
+pub(super) struct Float {
+    pub window: Arc<Window>,
+    pub surface: WindowSurface,
+    pub state: egui_winit::State,
+    info: ViewportInfo,
+    builder: ViewportBuilder,
+    /// A text field had the keyboard in the window's last pass: its keys
+    /// stay in it (otherwise the app's shortcuts hear them too).
+    pub typing: bool,
+    /// Shift held as of the last modifier change, and when it last went up.
+    pub shift: (bool, Option<Instant>),
+    #[cfg(target_os = "macos")]
+    control_click: bool,
+}
+
+/// A floating window's pass this frame, to draw after the main pass.
+pub(super) struct Drawn {
+    pub id: ViewportId,
+    pub shapes: Vec<egui::epaint::ClippedShape>,
+    pub pixels_per_point: f32,
+    pub platform: egui::PlatformOutput,
+}
+
+/// What a new floating window is made with.
+pub(super) struct NewWindows<'a> {
+    pub gpu: &'a Arc<GpuContext>,
+    pub options: SurfaceOptions,
+    /// The main window: Windows keeps owned windows above their owner.
+    pub owner: &'a Window,
+    /// The app is in front (macOS keeps floating panels above the main
+    /// window only then).
+    pub active: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Floats {
+    windows: HashMap<ViewportId, Float>,
+    /// The main window's viewport info this frame: every pass's input
+    /// carries every viewport's.
+    root: ViewportInfo,
+    /// The main pass's clock: nested passes run on it too.
+    time: Option<f64>,
+    drawn: Vec<Drawn>,
+    /// Texture changes of the nested passes, in order.
+    deltas: Vec<egui::TexturesDelta>,
+    /// Viewports shown this frame that have no window yet.
+    wanted: Vec<(ViewportId, ViewportBuilder)>,
+    /// Whether the floating windows float above the main window.
+    above: bool,
+}
+
+impl Floats {
+    /// Makes `shared` the renderer of egui's immediate viewports.
+    pub fn install(shared: &Shared) {
+        let weak: Weak<RefCell<Floats>> = Rc::downgrade(shared);
+        egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
+            let egui::ImmediateViewport {
+                ids,
+                builder,
+                mut viewport_ui_cb,
+            } = viewport;
+            let input = match weak.upgrade() {
+                Some(floats) => floats.borrow_mut().input(ctx, ids.this, &builder),
+                None => egui::RawInput {
+                    viewport_id: ids.this,
+                    ..Default::default()
+                },
+            };
+            // The dock's code runs here (no borrow held: it may open
+            // another viewport).
+            let output = ctx.run_ui(input, |ui| viewport_ui_cb(ui));
+            if let Some(floats) = weak.upgrade() {
+                floats.borrow_mut().record(ctx, ids.this, builder, output);
+            }
+        });
+    }
+
+    /// Before the main pass: the main window's info and clock.
+    pub fn begin(&mut self, root: &ViewportInfo, time: Option<f64>) {
+        self.root = root.clone();
+        self.time = time;
+        self.drawn.clear();
+        self.wanted.clear();
+    }
+
+    /// Every floating window's viewport info.
+    pub fn infos(&self) -> impl Iterator<Item = (ViewportId, ViewportInfo)> + '_ {
+        self.windows.iter().map(|(id, f)| (*id, f.info.clone()))
+    }
+
+    /// The input of viewport `id`'s pass: its window's, or (no window yet)
+    /// an empty one the size it asks for.
+    fn input(
+        &mut self,
+        ctx: &egui::Context,
+        id: ViewportId,
+        builder: &ViewportBuilder,
+    ) -> egui::RawInput {
+        let mut viewports: egui::ViewportIdMap<ViewportInfo> = self.infos().collect();
+        viewports.insert(ViewportId::ROOT, self.root.clone());
+        let mut input = match self.windows.get_mut(&id) {
+            Some(f) => {
+                egui_winit::update_viewport_info(&mut f.info, ctx, &f.window, false);
+                viewports.insert(id, f.info.clone());
+                #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+                let mut input = f.state.take_egui_input(&f.window);
+                #[cfg(target_os = "macos")]
+                super::control_click_as_secondary(&mut input.events, &mut f.control_click);
+                input
+            }
+            None => {
+                if !self.wanted.iter().any(|(w, _)| *w == id) {
+                    self.wanted.push((id, builder.clone()));
+                }
+                let size = builder.inner_size.unwrap_or(egui::vec2(360.0, 420.0));
+                // egui needs the pass's own viewport among them.
+                viewports.insert(
+                    id,
+                    ViewportInfo {
+                        inner_rect: Some(egui::Rect::from_min_size(
+                            builder.position.unwrap_or_default(),
+                            size,
+                        )),
+                        ..Default::default()
+                    },
+                );
+                egui::RawInput {
+                    viewport_id: id,
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                }
+            }
+        };
+        input.viewports = viewports;
+        input.time = self.time.or(input.time);
+        input
+    }
+
+    /// Keeps a nested pass's output and applies its builder to the window.
+    fn record(
+        &mut self,
+        ctx: &egui::Context,
+        id: ViewportId,
+        builder: ViewportBuilder,
+        output: egui::FullOutput,
+    ) {
+        self.deltas.push(output.textures_delta);
+        let Some(f) = self.windows.get_mut(&id) else {
+            return;
+        };
+        f.info.events.clear();
+        let (commands, _recreate) = f.builder.patch(builder);
+        let mut actions = Vec::new();
+        egui_winit::process_viewport_commands(ctx, &mut f.info, commands, &f.window, &mut actions);
+        self.drawn.push(Drawn {
+            id,
+            shapes: output.shapes,
+            pixels_per_point: output.pixels_per_point,
+            platform: output.platform_output,
+        });
+    }
+
+    /// The nested passes' texture changes, in order.
+    pub fn take_deltas(&mut self) -> egui::TexturesDelta {
+        let mut all = egui::TexturesDelta::default();
+        for delta in self.deltas.drain(..) {
+            all.append(delta);
+        }
+        all
+    }
+
+    /// The nested passes of this frame.
+    pub fn take_drawn(&mut self) -> Vec<Drawn> {
+        std::mem::take(&mut self.drawn)
+    }
+
+    /// After the main pass: the viewports' commands, the windows of
+    /// viewports no longer shown closed (returned, still open, so what lives
+    /// in them can move out first), new ones made.
+    pub fn finish(
+        &mut self,
+        ctx: &egui::Context,
+        event_loop: &ActiveEventLoop,
+        viewports: &egui::OrderedViewportIdMap<egui::ViewportOutput>,
+        new: NewWindows<'_>,
+    ) -> Vec<(ViewportId, Arc<Window>)> {
+        for (id, output) in viewports {
+            if let Some(f) = self.windows.get_mut(id) {
+                let mut actions = Vec::new();
+                egui_winit::process_viewport_commands(
+                    ctx,
+                    &mut f.info,
+                    output.commands.iter().cloned(),
+                    &f.window,
+                    &mut actions,
+                );
+            }
+        }
+        let gone: Vec<ViewportId> = self
+            .windows
+            .keys()
+            .filter(|id| !viewports.contains_key(id))
+            .copied()
+            .collect();
+        let closed = gone
+            .into_iter()
+            .filter_map(|id| self.windows.remove(&id).map(|f| (id, f.window)))
+            .collect();
+        for (id, builder) in std::mem::take(&mut self.wanted) {
+            if !viewports.contains_key(&id) || self.windows.contains_key(&id) {
+                continue;
+            }
+            match make_window(ctx, event_loop, id, &builder, &new) {
+                Ok(f) => {
+                    f.window.request_redraw();
+                    self.windows.insert(id, f);
+                }
+                Err(error) => tracing::error!("cannot open a floating panel window: {error:#}"),
+            }
+        }
+        self.set_above(new.active);
+        closed
+    }
+
+    /// macOS: floating windows stay above the main window while the app is
+    /// in front and are ordinary windows otherwise (AE 26.2.1).
+    pub fn set_above(&mut self, active: bool) {
+        if !cfg!(target_os = "macos") || self.above == active {
+            return;
+        }
+        self.above = active;
+        let level = if active {
+            winit::window::WindowLevel::AlwaysOnTop
+        } else {
+            winit::window::WindowLevel::Normal
+        };
+        for f in self.windows.values() {
+            f.window.set_window_level(level);
+        }
+    }
+
+    pub fn viewport_of(&self, window: WindowId) -> Option<ViewportId> {
+        self.windows
+            .iter()
+            .find(|(_, f)| f.window.id() == window)
+            .map(|(id, _)| *id)
+    }
+
+    pub fn get_mut(&mut self, id: ViewportId) -> Option<&mut Float> {
+        self.windows.get_mut(&id)
+    }
+
+    pub fn window(&self, id: ViewportId) -> Option<&Arc<Window>> {
+        self.windows.get(&id).map(|f| &f.window)
+    }
+
+    pub fn windows(&self) -> impl Iterator<Item = &Arc<Window>> {
+        self.windows.values().map(|f| &f.window)
+    }
+
+    /// The user closed a floating window: the dock hears it in the next
+    /// pass (its panels close, as in AE).
+    pub fn close_requested(&mut self, id: ViewportId) {
+        if let Some(f) = self.windows.get_mut(&id) {
+            f.info.events.push(egui::ViewportEvent::Close);
+            f.window.request_redraw();
+        }
+    }
+
+    pub fn any_focused(&self) -> bool {
+        self.windows.values().any(|f| f.window.has_focus())
+    }
+
+    /// The floating window with the keyboard.
+    pub fn focused(&mut self) -> Option<&mut Float> {
+        self.windows.values_mut().find(|f| f.window.has_focus())
+    }
+
+    /// Drops every window (a new GPU device: the dock makes them again).
+    pub fn clear(&mut self) -> Vec<(ViewportId, Arc<Window>)> {
+        self.windows.drain().map(|(id, f)| (id, f.window)).collect()
+    }
+}
+
+fn make_window(
+    ctx: &egui::Context,
+    event_loop: &ActiveEventLoop,
+    id: ViewportId,
+    builder: &ViewportBuilder,
+    new: &NewWindows<'_>,
+) -> anyhow::Result<Float> {
+    use anyhow::Context as _;
+    let attributes = egui_winit::create_winit_window_attributes(ctx, builder.clone());
+    #[cfg(target_os = "macos")]
+    let attributes = attributes.with_theme(Some(winit::window::Theme::Dark));
+    #[cfg(windows)]
+    let attributes = {
+        use winit::platform::windows::WindowAttributesExtWindows as _;
+        let (title, _) = super::menu::native_themes(bae_ui::theme::appearance());
+        let attributes = attributes.with_theme(Some(title)).with_skip_taskbar(true);
+        // Owned by the main window: above it, minimized and hidden with it.
+        match super::dialogs::hwnd(new.owner) {
+            Some(hwnd) => attributes.with_owner_window(hwnd.0 as isize),
+            None => attributes,
+        }
+    };
+    #[cfg(not(windows))]
+    let _ = new.owner;
+    let window = Arc::new(
+        event_loop
+            .create_window(attributes)
+            .context("cannot create the window")?,
+    );
+    egui_winit::apply_viewport_builder_to_window(ctx, &window, builder);
+    if cfg!(target_os = "macos") && new.active {
+        window.set_window_level(winit::window::WindowLevel::AlwaysOnTop);
+    }
+    let surface = new.gpu.create_surface(window.clone())?;
+    let size = window.inner_size();
+    let surface = WindowSurface::new(new.gpu, surface, size.width, size.height, new.options)?;
+    let state = egui_winit::State::new(
+        ctx.clone(),
+        id,
+        &*window,
+        Some(window.scale_factor() as f32),
+        window.theme(),
+        Some(new.gpu.limits().max_texture_dimension_2d as usize),
+    );
+    let mut info = ViewportInfo::default();
+    egui_winit::update_viewport_info(&mut info, ctx, &window, true);
+    Ok(Float {
+        window,
+        surface,
+        state,
+        info,
+        builder: builder.clone(),
+        typing: false,
+        shift: (false, None),
+        #[cfg(target_os = "macos")]
+        control_click: false,
+    })
+}

@@ -853,6 +853,9 @@ pub struct Dock {
     /// Floating windows to grow by this much at their next frame (a viewer's
     /// Zoom In and Resize).
     grow: Vec<(u32, Vec2)>,
+    /// Native floating windows placed already (a saved place off every
+    /// screen is moved once, when the window opens).
+    placed: std::collections::HashSet<u32>,
     /// The panel groups drawn this frame (drop targets).
     targets: Vec<Target>,
     /// The floating windows drawn this frame.
@@ -900,6 +903,7 @@ impl Dock {
             last_frames: Vec::new(),
             pointer: None,
             grow: Vec::new(),
+            placed: std::collections::HashSet::new(),
             targets: Vec::new(),
             windows: Vec::new(),
             area: Rect::NOTHING,
@@ -2417,13 +2421,20 @@ impl Dock {
     ) -> Option<(Landing, Paint)> {
         // Command / Ctrl held, or out of the app window: a new floating window
         // (Adobe help). A window of its own just moves.
-        let outside = drag.native.is_none() && !ctx.content_rect().contains(pos);
+        let outside = !ctx.content_rect().contains(pos);
         if command || outside {
-            if drag.window.is_some() || drag.native.is_some() {
+            if drag.window.is_some() {
                 return None;
             }
+            // Native windows are placed on the screen.
+            let origin = if ctx.embed_viewports() {
+                Vec2::ZERO
+            } else {
+                ctx.input(|i| i.viewport().inner_rect)
+                    .map_or(Vec2::ZERO, |r| r.min.to_vec2())
+            };
             return Some((
-                Landing::Float(pos - Vec2::from(ae::FLOAT_GRAB)),
+                Landing::Float(pos + origin - Vec2::from(ae::FLOAT_GRAB)),
                 Paint::Nothing,
             ));
         }
@@ -2566,7 +2577,7 @@ impl Dock {
             if ctx.embed_viewports() {
                 self.embedded_window(&ctx, n, window, host);
             } else {
-                self.native_window(&ctx, window, host);
+                self.native_window(&ctx, n, window, host);
             }
         }
     }
@@ -2663,10 +2674,25 @@ impl Dock {
         }
     }
 
-    /// A floating window in its own OS window (backends with native
-    /// viewports, e.g. the eframe demo). Panels dock within it; dragging
-    /// between OS windows is not supported there.
-    fn native_window(&mut self, ctx: &egui::Context, window: u32, host: &mut impl PanelHost) {
+    /// A floating window in its own OS window (AE's floating panels are
+    /// windows of their own: they go anywhere, also on another screen). Its
+    /// place and size are on the screen, in points; a place off every
+    /// screen (a screen unplugged since) is moved beside the main window
+    /// when the window opens.
+    fn native_window(
+        &mut self,
+        ctx: &egui::Context,
+        n: usize,
+        window: u32,
+        host: &mut impl PanelHost,
+    ) {
+        if self.placed.insert(window)
+            && let Some(fl) = self.layout.floating.iter_mut().find(|f| f.window == window)
+        {
+            let size = vec2(fl.size[0], fl.size[1]);
+            let corner = visible_corner(ctx, fl.pos.map(Pos2::from), size, n);
+            fl.pos = Some([corner.x, corner.y]);
+        }
         let Some(fl) = self.layout.floating.iter().find(|f| f.window == window) else {
             return;
         };
@@ -2675,6 +2701,8 @@ impl Dock {
             .unwrap_or_default();
         let mut builder = ViewportBuilder::default()
             .with_title(title)
+            // AE's floating panel windows show no title, only the buttons.
+            .with_title_shown(false)
             .with_inner_size(fl.size)
             .with_min_inner_size([120.0, 80.0]);
         if let Some(i) = self.grow.iter().position(|(w, _)| *w == window) {
@@ -2693,15 +2721,17 @@ impl Dock {
             if ui.input(|i| i.viewport().close_requested()) {
                 closed = true;
             }
-            let size = if class == ViewportClass::EmbeddedWindow {
-                None
-            } else {
-                ui.input(|i| i.viewport().inner_rect.map(|r| r.size()))
-            };
-            if let Some(size) = size
+            // Where the window is now (moved or resized by the user).
+            let (inner, outer) = ui.input(|i| (i.viewport().inner_rect, i.viewport().outer_rect));
+            if class != ViewportClass::EmbeddedWindow
                 && let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window)
             {
-                f.size = [size.x, size.y];
+                if let Some(r) = inner {
+                    f.size = [r.width(), r.height()];
+                }
+                if let Some(r) = outer {
+                    f.pos = Some([r.min.x, r.min.y]);
+                }
             }
             self.show_tree(ui, Tree::Floating(window), rect, host);
             self.windows.push(DrawnWindow {
@@ -2848,6 +2878,44 @@ impl Dock {
 
 /// The panel area of a new floating window.
 const FLOATING_SIZE: Vec2 = vec2(360.0, 420.0);
+
+/// Tells the dock where the screens are (their areas in points, on the
+/// global desktop): a native floating window saved off every screen opens
+/// beside the main window instead.
+pub fn set_screens(ctx: &egui::Context, screens: Vec<Rect>) {
+    ctx.data_mut(|d| d.insert_temp(screens_id(), screens));
+}
+
+fn screens_id() -> Id {
+    Id::new("bae-dock-screens")
+}
+
+/// Where a native floating window of `size` opens: at `corner` when its
+/// title bar is on a screen, else over the main window (the `n`th one a
+/// little lower right), kept on that screen.
+fn visible_corner(ctx: &egui::Context, corner: Option<Pos2>, size: Vec2, n: usize) -> Pos2 {
+    let screens: Vec<Rect> = ctx.data(|d| d.get_temp(screens_id())).unwrap_or_default();
+    let title_bar = |p: Pos2| Rect::from_min_size(p, vec2(size.x, 30.0));
+    let on_screen = |p: Pos2| {
+        screens.is_empty()
+            || screens.iter().any(|s| {
+                let seen = s.intersect(title_bar(p));
+                seen.width() >= 60.0 && seen.height() >= 10.0
+            })
+    };
+    if let Some(p) = corner.filter(|p| on_screen(*p)) {
+        return p;
+    }
+    let main = ctx
+        .input(|i| i.viewport().outer_rect)
+        .or(screens.first().copied())
+        .unwrap_or(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)));
+    let p = main.center() - size / 2.0 + Vec2::splat(24.0 * (n % 8) as f32);
+    match screens.iter().find(|s| s.contains(main.center())) {
+        Some(s) => p.clamp(s.min, (s.max - size - vec2(0.0, 30.0)).max(s.min)),
+        None => p,
+    }
+}
 
 /// What shows where a drop would land.
 #[derive(Clone, Copy, Debug)]
@@ -3022,19 +3090,33 @@ impl PanelArea {
 /// The panels drawn in the last frame, with their content areas: which
 /// panel a widget belongs to, and whether a layout fits (tests, diagnostics).
 pub fn panel_areas(ctx: &egui::Context) -> Vec<PanelArea> {
-    ctx.data(|d| d.get_temp::<(u64, Vec<PanelArea>)>(panel_areas_id()))
-        .map(|(_, areas)| areas)
-        .unwrap_or_default()
+    let mut windows: Vec<(ViewportId, Vec<PanelArea>)> = ctx
+        .data(|d| d.get_temp::<PanelAreas>(panel_areas_id()))
+        .map(|areas| {
+            areas
+                .into_iter()
+                .map(|(viewport, (_, areas))| (viewport, areas))
+                .collect()
+        })
+        .unwrap_or_default();
+    // The main window's first, then the floating windows' (each in its
+    // window's points).
+    windows.sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
+    windows.into_iter().flat_map(|(_, areas)| areas).collect()
 }
+
+/// Each window's panels of its last pass (its pass number, its panels).
+type PanelAreas = std::collections::HashMap<ViewportId, (u64, Vec<PanelArea>)>;
 
 fn panel_areas_id() -> Id {
     Id::new("bae-dock-panel-areas")
 }
 
 fn record_panel_area(ctx: &egui::Context, area: PanelArea) {
-    let pass = ctx.cumulative_pass_nr();
+    let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
     ctx.data_mut(|d| {
-        let entry = d.get_temp_mut_or_default::<(u64, Vec<PanelArea>)>(panel_areas_id());
+        let windows = d.get_temp_mut_or_default::<PanelAreas>(panel_areas_id());
+        let entry = windows.entry(viewport).or_default();
         if entry.0 != pass {
             *entry = (pass, Vec::new());
         }
@@ -4449,5 +4531,231 @@ mod drag_tests {
         assert_eq!((f.id, f.active), (FrameId(2), 1));
         assert_eq!(fl.pos, Some([10.0, 20.0]));
         assert_eq!(dock.layout.panel_ids().len(), 3);
+    }
+}
+
+/// Floating panels as OS windows (egui's immediate viewports), with a
+/// headless backend standing in for the app's: each window's place and
+/// size on the screen come from `WINDOWS`.
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput, ViewportInfo};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        /// What each floating window reports (by viewport): its inner rect
+        /// on the screen, and whether the user closed it.
+        static WINDOWS: RefCell<HashMap<ViewportId, (Rect, bool)>> = RefCell::default();
+        /// The builders the dock gave each window last.
+        static BUILT: RefCell<HashMap<ViewportId, ViewportBuilder>> = RefCell::default();
+    }
+
+    const SCREEN: Rect = Rect {
+        min: Pos2::ZERO,
+        max: pos2(1920.0, 1080.0),
+    };
+    /// The main window on the screen (its panels from its top left).
+    const MAIN: Rect = Rect {
+        min: pos2(100.0, 50.0),
+        max: pos2(1500.0, 950.0),
+    };
+
+    struct Host(Vec<PanelId>);
+    impl PanelHost for Host {
+        fn tab(&mut self, panel: &PanelId) -> TabInfo {
+            TabInfo::new(panel.as_str())
+        }
+        fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
+            ui.label(panel.as_str());
+        }
+        fn on_close(&mut self, panel: &PanelId) {
+            self.0.push(panel.clone());
+        }
+    }
+
+    fn info(inner: Rect, close: bool) -> ViewportInfo {
+        ViewportInfo {
+            inner_rect: Some(inner),
+            outer_rect: Some(inner.with_min_y(inner.min.y - 28.0)),
+            events: if close {
+                vec![egui::ViewportEvent::Close]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn context() -> egui::Context {
+        let ctx = crate::testing::ctx_with_fonts();
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(|ctx, viewport| {
+            let egui::ImmediateViewport {
+                ids,
+                builder,
+                mut viewport_ui_cb,
+            } = viewport;
+            BUILT.with(|b| b.borrow_mut().insert(ids.this, builder.clone()));
+            // A new window opens where it was asked to.
+            let (inner, close) = WINDOWS.with(|w| {
+                *w.borrow_mut().entry(ids.this).or_insert_with(|| {
+                    let corner = builder.position.unwrap_or_default() + vec2(0.0, 28.0);
+                    let size = builder.inner_size.unwrap_or(vec2(300.0, 200.0));
+                    (Rect::from_min_size(corner, size), false)
+                })
+            });
+            let input = RawInput {
+                viewport_id: ids.this,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, inner.size())),
+                viewports: [
+                    (ViewportId::ROOT, info(MAIN, false)),
+                    (ids.this, info(inner, close)),
+                ]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| viewport_ui_cb(ui));
+            out.textures_delta.clear();
+        });
+        crate::dock::set_screens(&ctx, vec![SCREEN]);
+        ctx
+    }
+
+    fn pass(ctx: &egui::Context, dock: &mut Dock, host: &mut Host, events: Vec<Event>) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
+            viewports: [(ViewportId::ROOT, info(MAIN, false))]
+                .into_iter()
+                .collect(),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| dock.show(ui, host));
+        out.textures_delta.clear();
+    }
+
+    fn layout() -> Node {
+        Node::row(vec![
+            (1.0, Node::tabs(&["project", "effect_controls"])),
+            (3.0, Node::tabs(&["composition"])),
+        ])
+    }
+
+    fn window_of(dock: &Dock, panel: &str) -> u32 {
+        dock.layout
+            .floating
+            .iter()
+            .find(|f| f.root.frame_of(&panel.into()).is_some())
+            .unwrap()
+            .window
+    }
+
+    /// A floating panel opens where its layout put it on the screen; a place
+    /// off every screen (a screen unplugged since) moves over the main window.
+    #[test]
+    fn floating_windows_open_where_saved_or_over_the_main_window() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.layout.floating = vec![
+            FloatingFrame::new(Frame::new(&["info"]), Some([200.0, 120.0]), [240.0, 160.0]),
+            FloatingFrame::new(
+                Frame::new(&["audio"]),
+                Some([2600.0, 300.0]),
+                [240.0, 160.0],
+            ),
+        ];
+        dock = Dock::from_layout(dock.layout.clone());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let info = dock.layout.floating[0].pos.unwrap();
+        assert_eq!(info, [200.0, 120.0]);
+        let audio = Pos2::from(dock.layout.floating[1].pos.unwrap());
+        assert!(MAIN.contains(audio), "{audio:?}");
+        assert!(SCREEN.contains(audio + vec2(240.0, 30.0)), "{audio:?}");
+        // The dock asked for windows there, untitled as AE's are.
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
+        assert_eq!(built.position, Some(pos2(200.0, 120.0)));
+        assert_eq!(built.inner_size, Some(vec2(240.0, 160.0)));
+        assert_eq!(built.title_shown, Some(false));
+    }
+
+    /// Moved or resized by the user, the window's place and size go into
+    /// the layout, which saves and loads them.
+    #[test]
+    fn a_moved_floating_window_keeps_its_place_in_the_layout() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let moved = Rect::from_min_size(pos2(1600.0, 700.0), vec2(300.0, 250.0));
+        WINDOWS.with(|w| w.borrow_mut().insert(vid, (moved, false)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let fl = &dock.layout.floating[0];
+        assert_eq!(fl.size, [300.0, 250.0]);
+        assert_eq!(fl.pos, Some([1600.0, 672.0]));
+        let back = Layout::from_json(&dock.layout.to_json()).unwrap();
+        assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
+        assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// Closing a floating window closes its panels (AE).
+    #[test]
+    fn closing_a_floating_window_closes_its_panels() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["effect_controls".into()], Some(pos2(600.0, 400.0)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "effect_controls"));
+        WINDOWS.with(|w| w.borrow_mut().get_mut(&vid).unwrap().1 = true);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert!(dock.layout.floating.is_empty());
+        assert_eq!(host.0, [PanelId::from("effect_controls")]);
+        assert!(!dock.contains(&"effect_controls".into()));
+    }
+
+    /// A tab dragged out of the main window becomes a floating window at
+    /// the pointer, on the screen.
+    #[test]
+    fn a_tab_dragged_out_of_the_main_window_floats_on_the_screen() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let fid = dock.frame_of(&"effect_controls".into()).unwrap();
+        let (_, tab) = dock
+            .tab_rects(&ctx, fid)
+            .into_iter()
+            .find(|(i, _)| *i == 1)
+            .unwrap();
+        let from = tab.center();
+        let to = pos2(-60.0, 300.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(from)]);
+        pass(&ctx, &mut dock, &mut host, vec![button(from, true)]);
+        for t in [0.1, 0.5, 1.0] {
+            let p = from + (to - from) * t;
+            pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(p)]);
+        }
+        pass(&ctx, &mut dock, &mut host, vec![button(to, false)]);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        let expected = MAIN.min + to.to_vec2() - Vec2::from(ae::FLOAT_GRAB);
+        assert!(
+            (corner - expected).length() < 1.0,
+            "{corner:?} {expected:?}"
+        );
     }
 }

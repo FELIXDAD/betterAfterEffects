@@ -157,7 +157,8 @@ impl UiRenderer {
         self.free_textures(&mut delta);
     }
 
-    fn upload_textures(&mut self, gpu: &GpuContext, delta: &mut egui::TexturesDelta) {
+    /// Uploads the texture changes of `delta` (its frees stay for [`Self::apply_textures`]).
+    pub fn upload_textures(&mut self, gpu: &GpuContext, delta: &mut egui::TexturesDelta) {
         // epaint asserts that every delta is consumed, so drain rather than iterate.
         for (id, images) in delta.set.drain() {
             for image in &images {
