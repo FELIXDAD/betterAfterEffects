@@ -2126,6 +2126,7 @@ mod tests {
             tx.send(Ok(Link {
                 transport: ThreadedTransport::spawn(Noted(LinkNotes::default()), tick, || {}),
                 access: Access::Write,
+                has_updates: true,
                 _releasing: Releasing(None),
             }))
             .ok()
