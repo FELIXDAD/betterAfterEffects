@@ -126,6 +126,9 @@ pub mod ids {
     pub const ADD_TO_RENDER_QUEUE: &str = "motion.add_to_render_queue";
     /// Composition > Add Output Module: on the selected render items.
     pub const ADD_OUTPUT_MODULE: &str = "motion.comp.add_output_module";
+    /// Composition > Pre-render...: the active comp queued with Post-Render
+    /// Action > Import & Replace Usage.
+    pub const PRE_RENDER: &str = "motion.comp.pre_render";
     /// Composition > Save Frame As > File... (Cmd/Ctrl+Alt+S).
     pub const SAVE_FRAME_AS: &str = "motion.comp.save_frame_as_file";
     /// Toggle the Timeline between layer bars and the Graph Editor (AE Shift+F3).
@@ -904,6 +907,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::TRIM_COMP, "Trim Comp to Work Area"),
     (ids::ADD_TO_RENDER_QUEUE, "Add to Render Queue"),
     (ids::ADD_OUTPUT_MODULE, "Add Output Module"),
+    (ids::PRE_RENDER, "Pre-render..."),
     (ids::SAVE_FRAME_AS, "Save Frame As File"),
     // Edit > Copy / Paste (Cmd+C / Cmd+V): selected keyframes.
     (ids::COPY, "Copy"),
@@ -3952,6 +3956,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             crate::render_queue::add_to_queue(cx, &info, frame);
             cx.open_panel("render_queue");
         }
+        ids::PRE_RENDER => {
+            crate::render_queue::add_pre_render(cx, &info);
+            cx.open_panel("render_queue");
+        }
         ids::SELECT_NEXT_LAYER | ids::SELECT_PREV_LAYER => {
             let all = query::comp_layers(stage, &info.path);
             let add = inv.params.get("add").and_then(|v| v.as_bool()) == Some(true);
@@ -5766,6 +5774,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "错误 - 不支持相机和灯光。",
     ),
     ("Save Current Preview...", "保存当前预览..."),
+    ("Pre-render...", "预渲染..."),
     ("Audio", "音频"),
     // $$$/AE/KB/S/Previewing/PreviewAudio…
     ("Audio Preview (Here Forward)", "音频预览（从当前处开始）"),

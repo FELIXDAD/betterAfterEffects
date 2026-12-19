@@ -32,7 +32,7 @@ use crate::panel_columns::{Column, Columns};
 mod chrome;
 mod filenames;
 mod item_menu;
-pub(crate) use filenames::add as add_to_queue;
+pub(crate) use filenames::{add as add_to_queue, add_pre_render};
 mod templates;
 use item_menu::{ItemAction, LogMode, RenderLog};
 use templates::{Library, NameDialog, Span, Store, Template};
@@ -157,6 +157,10 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
         )),
     ),
 ];
+
+/// AE's Pre-Render Default output module (Edit ▸ Templates ▸ Output
+/// Module), what Composition ▸ Pre-render… queues.
+const PRE_RENDER_TEMPLATE: &str = "Lossless";
 
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
@@ -436,6 +440,22 @@ pub enum ItemStatus {
     },
 }
 
+/// AE's Post-Render Action: what happens to the rendered file once the
+/// item is Done (nothing after a failed or stopped render). It acts on the
+/// first output module's file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PostRender {
+    #[default]
+    None,
+    /// The output becomes a footage item.
+    Import,
+    /// The output becomes a footage item and the layers using this project
+    /// item (the rendered comp by default) show it instead.
+    ImportReplace(PrimPath),
+    /// The output becomes this project item's proxy.
+    SetProxy(PrimPath),
+}
+
 /// One comp in the queue.
 #[derive(Clone, Debug)]
 pub struct QueueItem {
@@ -460,9 +480,10 @@ pub struct QueueItem {
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
     pub(crate) proxy_use: ProxyUse,
-    /// Post-Render Action ▸ Set Proxy (File ▸ Create Proxy): once rendered,
-    /// the output becomes this item's proxy.
-    pub(crate) set_proxy: Option<PrimPath>,
+    /// Output Module ▸ Post-Render Action, run once the item is Done (File
+    /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
+    /// Replace Usage).
+    pub(crate) post_render: PostRender,
     /// Current state.
     pub status: ItemStatus,
     /// The Render column's check box: unchecked items stay in the queue but
@@ -857,7 +878,7 @@ impl RenderQueue {
             end,
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
-            set_proxy: None,
+            post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
             comment: String::new(),
@@ -926,11 +947,31 @@ impl RenderQueue {
             // Draft Settings: half resolution, Current Settings proxies.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
-            item.set_proxy = Some(comp.path.clone());
+            item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.output = output.to_string_lossy().into_owned();
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
+        }
+        id
+    }
+
+    /// Composition ▸ Pre-render…: `comp` queued as Add to Render Queue
+    /// queues it (Best Settings over the work area), with AE's Pre-Render
+    /// Default output module, Lossless, and Post-Render Action ▸ Import &
+    /// Replace Usage of the comp.
+    pub(crate) fn add_pre_render(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
+        let (format, channels, rate) = OM_TEMPLATES
+            .iter()
+            .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
+            .and_then(|(_, settings)| *settings)
+            .expect("Lossless is a built-in template");
+        let id = self.add_with_format(comp, output_dir, format);
+        if let Some(item) = self.item_mut(id) {
+            let module = &mut item.outputs[0];
+            module.channels = channels;
+            module.bit_rate_mbps = rate;
+            item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
         id
     }
@@ -2137,18 +2178,33 @@ impl RenderQueuePanel {
                 .collect();
             (q.running, q.queued())
         };
-        // Post-Render Action ▸ Set Proxy (File ▸ Create Proxy).
-        let proxies: Vec<(PrimPath, PathBuf)> = queue
+        // Post-Render Action, once per finished item (none after a failed
+        // or stopped render): Set Proxy (File ▸ Create Proxy), Import, and
+        // Import & Replace Usage (Composition ▸ Pre-render…).
+        let finished: Vec<(PostRender, PathBuf, FrameRate, bool)> = queue
             .lock()
             .items
             .iter_mut()
             .filter_map(|i| match &i.status {
-                ItemStatus::Done { first, .. } => i.set_proxy.take().map(|c| (c, first.clone())),
+                ItemStatus::Done { first, .. } if i.post_render != PostRender::None => {
+                    let straight = i.outputs.first().is_some_and(QueueOutput::is_straight);
+                    let action = std::mem::take(&mut i.post_render);
+                    Some((action, first.clone(), i.rate, straight))
+                }
                 _ => None,
             })
             .collect();
-        for (item, file) in proxies {
-            crate::import::set_proxy_to(cx, &item, &file);
+        for (action, file, rate, straight) in finished {
+            match action {
+                PostRender::None => {}
+                PostRender::Import => {
+                    crate::import::import_rendered(cx, &file, rate, straight, None)
+                }
+                PostRender::ImportReplace(item) => {
+                    crate::import::import_rendered(cx, &file, rate, straight, Some(&item))
+                }
+                PostRender::SetProxy(item) => crate::import::set_proxy_to(cx, &item, &file),
+            }
         }
         let store = cx.resources.get::<Arc<Store>>();
         let library = store.and_then(|s| s.snapshot());
@@ -3353,6 +3409,32 @@ mod tests {
                 Channels::RgbAlpha,
                 DEFAULT_BIT_RATE_MBPS
             )
+        );
+    }
+
+    /// Composition ▸ Pre-render…: Best Settings over the work area, AE's
+    /// Pre-Render Default output module (Lossless) and Post-Render Action ▸
+    /// Import & Replace Usage of the comp; Add to Render Queue has none.
+    #[test]
+    fn pre_render_queues_lossless_with_import_and_replace_usage() {
+        let mut q = RenderQueue::default();
+        let comp = comp_info("/comps/a", "Main");
+        let plain = q.add(&comp, Path::new("/renders"));
+        let id = q.add_pre_render(&comp, Path::new("/renders"));
+        assert_eq!(q.item_mut(plain).unwrap().post_render, PostRender::None);
+        let item = q.item_mut(id).unwrap();
+        assert_eq!(
+            item.post_render,
+            PostRender::ImportReplace(comp.path.clone())
+        );
+        assert_eq!(om_template(&item.outputs[0]), Some("Lossless"));
+        assert_eq!((item.start, item.end), (3, 8));
+        assert_eq!(item.resolution, QueueResolution::Full);
+        assert_eq!(item.proxy_use, ProxyUse::None);
+        assert!(
+            item.outputs[0].output.ends_with(".mov"),
+            "{}",
+            item.outputs[0].output
         );
     }
 

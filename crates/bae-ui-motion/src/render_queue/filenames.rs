@@ -366,13 +366,29 @@ pub(super) fn menu(
 /// new item's output follows Preferences > Output (default name and folder,
 /// else "Not yet specified"), then the default file name template.
 pub(crate) fn add(cx: &PanelContext<'_>, comp: &CompInfo, frame: Option<i64>) {
+    queue_with(cx, comp, |q, dir| match frame {
+        Some(frame) => q.add_frame(comp, dir, frame),
+        None => q.add(comp, dir),
+    });
+}
+
+/// Composition ▸ Pre-render…: queued as [`add`] queues it, with the
+/// Pre-Render Default output module and Post-Render Action ▸ Import &
+/// Replace Usage.
+pub(crate) fn add_pre_render(cx: &PanelContext<'_>, comp: &CompInfo) {
+    queue_with(cx, comp, |q, dir| q.add_pre_render(comp, dir));
+}
+
+/// Adds an item with `add`, then names its output as [`add`] says.
+fn queue_with(
+    cx: &PanelContext<'_>,
+    comp: &CompInfo,
+    add: impl FnOnce(&mut RenderQueue, &Path) -> u64,
+) {
     let queue = shared(cx.resources);
     let mut q = queue.lock();
     let dir = default_output_dir();
-    let id = match frame {
-        Some(frame) => q.add_frame(comp, &dir, frame),
-        None => q.add(comp, &dir),
-    };
+    let id = add(&mut q, &dir);
     q.assign_output(
         crate::prefs::current(cx.resources).bool("export.use_default_filename_and_folder"),
     );
