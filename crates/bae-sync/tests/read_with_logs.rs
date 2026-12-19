@@ -229,6 +229,41 @@ fn a_reader_has_what_someone_sharing_the_folder_has() {
     assert_eq!(files(&dir), before);
 }
 
+/// An agent's proposal layer someone made while sharing, only in the logs:
+/// the reader stacks it on top, where the agent's machine put it (spec 2.5,
+/// #1125), so a render from the folder shows the proposal. It used to go to
+/// the bottom, under root.
+#[test]
+fn a_proposal_layer_only_the_logs_have_is_read_on_top() {
+    let (_tmp, dir) = project_dir();
+    let mut alice = Sharer::join(&dir, "alice");
+    alice.settle();
+    let comp = p("/comps/main");
+    alice.stage.set_edit_target(&SublayerId::root()).unwrap();
+    alice.edit(set("opacity", 10.0));
+    let proposal = sl("agent/claude");
+    alice.stage.create_sublayer(proposal.clone(), 0).unwrap();
+    alice.stage.set_edit_target(&proposal).unwrap();
+    for path in [p("/comps"), comp.clone()] {
+        alice.edit(Op::CreatePrim {
+            path,
+            specifier: Specifier::Over,
+            prim_type: None,
+            index: None,
+        });
+    }
+    alice.edit(set("opacity", 90.0));
+    alice.stage.set_edit_target(&SublayerId::root()).unwrap();
+    alice.settle();
+
+    let mut project = Project::open(&dir).unwrap();
+    let read = read_logs(&dir, &mut project.stage, None, None).unwrap();
+    assert_eq!(read.added_sublayers, vec![proposal]);
+    assert_eq!(project.stage.layer_stack(), alice.stage.layer_stack());
+    let opacity = |stage: &Stage| stage.prim(&comp)?.attr("opacity")?.value.clone();
+    assert_eq!(opacity(&project.stage), Some(Value::Float(90.0)));
+}
+
 // ---- a writer in another process ----
 
 #[test]

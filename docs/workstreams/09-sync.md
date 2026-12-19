@@ -306,6 +306,11 @@
 - 上面五个命令都改用它（`collab::read_shared`；`bae render` 经 bae-render 的 `ProjectOpener` 资源）。应用里正常打开并加入共享的路径不变。
 - spec 4.9。
 
+### 2026-12-19 对方的提案层加在层叠最强的一端（`sync/proposal-layers-on-top`，#1125）
+
+- Agent 在自己的机器上新建提案层 `agent/…` 时加在最强一端；同步到协作者那里时，应用和 `read_logs` 原来把它和别的工程层一样加在最弱一端，提案被 root 盖住，命令行渲染也没有提案。先写测试复现了（Bob 那里的层叠是 `[root, agent/claude]`）。
+- 现在用新增的 `bae_sync::arriving_sublayer_index`（接口改动）：提案层加在最强一端，多个提案层按 ID 排，几台机器结果相同；其他工程层仍在最弱一端。应用加入共享的路径和 `read_logs` 都用它。spec 2.5、4.9。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）

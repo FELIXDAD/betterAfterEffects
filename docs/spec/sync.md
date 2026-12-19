@@ -94,7 +94,12 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 
 ### 2.5 别人新建的工程层
 
-工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置：
+
+- 一般的工程层加在最弱的一端。
+- Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
+- 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
+- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
 
 ### 2.6 线程
 
@@ -318,7 +323,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - `updates/` 下所有人的日志：工程层、`@history`、分支。规则同 4.2、4.4：跳过读不了的文档目录，停在半条或坏的记录前。
   - 基础快照里比打开时新的（读的同时有人保存了），以及不在层叠里的工程层的快照。
   - 合并顺序：先 `@history`（它列出分支），再主线（分支从它 fork），最后分支（`Lines::refresh` 补上历史里有、本地还没有的分支）。
-  - 日志里有、层叠里没有的工程层（别人新建的），加在层叠最弱的一端，和应用加入共享时一样（2.5），`LogsRead::added_sublayers` 列出它们。
+  - 日志里有、层叠里没有的工程层（别人新建的），加在应用加入共享时加的位置（2.5，`arriving_sublayer_index`）：一般加在层叠最弱的一端，Agent 的提案层加在最强的一端，`LogsRead::added_sublayers` 列出它们。以前提案层也加在最弱的一端，命令行渲染出来没有提案（#1125，`a_proposal_layer_only_the_logs_have_is_read_on_top`）。
   - 不传 `history` 就不读分支；不传 `lines` 就不读分支的日志。
 - **什么都不写**：不建目录、不加锁、不写日志和在线状态文件、不清理（4.7）。所以共享的人察觉不到，没有写权限也能读。
   - 没有 `updates/` 的目录（没共享过）、`.baez` 文件和其他不是目录的路径：没有可合并的，直接返回。
