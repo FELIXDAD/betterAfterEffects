@@ -212,13 +212,17 @@ unsafe impl Send for KeepAlive {}
 // SAFETY: as above.
 unsafe impl Sync for KeepAlive {}
 
+/// A frame a reader delivered: its index, its picture, and the track time
+/// (flicks) at which its sample stops being shown.
+type Delivered = (i64, CFRetained<CVPixelBuffer>, i64);
+
 struct Reader {
     reader: Retained<AVAssetReader>,
     output: Retained<AVAssetReaderTrackOutput>,
-    /// The last frame read (index, buffer); requests at or after it read forward.
-    current: Option<(i64, CFRetained<CVPixelBuffer>)>,
+    /// The last frame read; requests at or after it read forward.
+    current: Option<Delivered>,
     /// A frame read past a gap, returned by the next forward read.
-    ahead: Option<(i64, CFRetained<CVPixelBuffer>)>,
+    ahead: Option<Delivered>,
     /// Reading a single-frame window (scrubbing) rather than open-ended.
     single: bool,
     /// `copyNextSampleBuffer` returned NULL for the current range, so the
@@ -243,6 +247,10 @@ pub struct AvSource {
     seeked: Option<(i64, CFRetained<CVPixelBuffer>)>,
     /// Texture cache for one Metal device (keyed by the device pointer).
     texture_cache: Option<(usize, CFRetained<CVMetalTextureCache>)>,
+    /// Tests: frames readers skip (frame, how many more times), as readers
+    /// were seen to under heavy load.
+    #[cfg(test)]
+    skip_frames: Vec<(i64, u32)>,
 }
 
 /// The direct seek path of a source.
@@ -499,11 +507,30 @@ impl AvSource {
             direct: Direct::Untried,
             seeked: None,
             texture_cache: None,
+            #[cfg(test)]
+            skip_frames: Vec::new(),
         })
     }
 
     fn frame_duration_flicks(&self) -> i64 {
         self.rate.frame_duration().flicks()
+    }
+
+    /// The track time (flicks) frame `index` shows: an eighth of a frame into
+    /// it, where a seek's single-frame range starts.
+    fn probe_time(&self, index: i64) -> i64 {
+        self.start_flicks
+            + self.rate.frame_to_time(index).flicks()
+            + self.frame_duration_flicks() / 8
+    }
+
+    /// Track time (flicks) at which a sample presented at `pts` for
+    /// `duration` stops being shown (at `pts` when the duration is unknown).
+    fn sample_end(pts: CMTime, duration: CMTime) -> i64 {
+        let pts = cmtime_to_flicks(pts).unwrap_or(i64::MIN);
+        cmtime_to_flicks(duration)
+            .filter(|d| *d > 0)
+            .map_or(pts, |d| pts.saturating_add(d))
     }
 
     /// Frame index of a presentation time stamp (nearest frame).
@@ -640,12 +667,18 @@ impl AvSource {
         while let Some(sample) = unsafe { reader.output.copyNextSampleBuffer() } {
             // A second sample in a single-frame range: keep it for a forward read.
             // SAFETY: valid sample buffer.
-            let (pts, image) = unsafe { (sample.presentation_time_stamp(), sample.image_buffer()) };
+            let (pts, duration, image) = unsafe {
+                (
+                    sample.presentation_time_stamp(),
+                    sample.duration(),
+                    sample.image_buffer(),
+                )
+            };
             if let Some(image) = image {
                 let index = self.index_of(pts);
                 let reader = self.reader.as_mut().expect("reader is running");
                 if let Some(index) = index {
-                    reader.ahead = Some((index, image));
+                    reader.ahead = Some((index, image, Self::sample_end(pts, duration)));
                 }
                 return Ok(());
             }
@@ -662,7 +695,7 @@ impl AvSource {
     }
 
     /// Reads the next decoded frame, or `None` at the end.
-    fn next_frame(&mut self) -> Result<Option<(i64, CFRetained<CVPixelBuffer>)>, MediaError> {
+    fn next_frame(&mut self) -> Result<Option<Delivered>, MediaError> {
         loop {
             let Some(reader) = self.reader.as_mut() else {
                 return Ok(None);
@@ -683,12 +716,27 @@ impl AvSource {
                 return Ok(None);
             };
             // SAFETY: valid sample buffer.
-            let (pts, image) = unsafe { (sample.presentation_time_stamp(), sample.image_buffer()) };
+            let (pts, duration, image) = unsafe {
+                (
+                    sample.presentation_time_stamp(),
+                    sample.duration(),
+                    sample.image_buffer(),
+                )
+            };
             // Marker samples carry no image.
             let (Some(image), Some(index)) = (image, self.index_of(pts)) else {
                 continue;
             };
-            return Ok(Some((index, image)));
+            #[cfg(test)]
+            if let Some(skip) = self
+                .skip_frames
+                .iter_mut()
+                .find(|(f, n)| *f == index && *n > 0)
+            {
+                skip.1 -= 1;
+                continue;
+            }
+            return Ok(Some((index, image, Self::sample_end(pts, duration))));
         }
     }
 
@@ -731,9 +779,7 @@ impl AvSource {
             };
         }
         // The same time a reader's single-frame range starts at.
-        let time = self.start_flicks
-            + self.rate.frame_to_time(index).flicks()
-            + self.frame_duration_flicks() / 8;
+        let time = self.probe_time(index);
         let Direct::Ready(decoder) = &mut self.direct else {
             return Ok(None);
         };
@@ -769,7 +815,8 @@ impl AvSource {
     ///
     /// A move onto a range starts a new reader unless [`REPOSITION_ON_SEEK`]
     /// is on (then the running reader is repositioned once its range is used
-    /// up).
+    /// up). A frame the reader skips is recovered ([`Self::recover`]): no
+    /// request ever gets another frame.
     fn pixel_buffer(&mut self, index: i64) -> Result<CFRetained<CVPixelBuffer>, MediaError> {
         check_index(&self.info, index)?;
         let forward_limit = (self.rate.as_f64().ceil() as i64).max(8);
@@ -816,48 +863,91 @@ impl AvSource {
             }
         }
         self.seeked = None;
-        let buffer = loop {
-            match self.next_frame()? {
-                Some((frame, buffer)) => {
-                    let reader = self.reader.as_mut().expect("reader is running");
-                    if frame < index {
-                        reader.current = Some((frame, buffer));
-                        crate::timing::note(crate::timing::Event::Passed);
-                        continue;
-                    }
-                    if frame > index
-                        && let Some((_, previous)) = reader.current.clone()
-                    {
-                        // Gap (variable frame rate): the previous sample is still
-                        // on screen at `index`; keep the new one for later.
-                        reader.ahead = Some((frame, buffer));
-                        reader.current = Some((index, previous.clone()));
-                        break previous;
-                    }
-                    reader.current = Some((frame, buffer.clone()));
-                    break buffer;
-                }
-                None => {
-                    // End of the range: the last frame read stays on screen.
-                    let last = self
-                        .reader
-                        .as_ref()
-                        .and_then(|r| r.current.as_ref())
-                        .map(|c| c.1.clone());
-                    return last.ok_or(MediaError::FrameOutOfRange {
-                        index,
-                        count: self
-                            .info
-                            .video
-                            .as_ref()
-                            .and_then(|v| v.frame_count)
-                            .unwrap_or(0),
-                    });
-                }
-            }
+        let Some(buffer) = self.read_to(index)? else {
+            return self.recover(index);
         };
         self.finish_single()?;
         Ok(buffer)
+    }
+
+    /// Reads on to frame `index` with the running reader. `None` when it
+    /// skipped the frame: a later one came while nothing read is still on
+    /// screen at `index` (a gap in a variable frame rate movie keeps the
+    /// previous frame), or a new reader delivered nothing.
+    fn read_to(&mut self, index: i64) -> Result<Option<CFRetained<CVPixelBuffer>>, MediaError> {
+        let probe = self.probe_time(index);
+        loop {
+            match self.next_frame()? {
+                Some((frame, buffer, end)) => {
+                    let reader = self.reader.as_mut().expect("reader is running");
+                    if frame < index {
+                        reader.current = Some((frame, buffer, end));
+                        crate::timing::note(crate::timing::Event::Passed);
+                        continue;
+                    }
+                    if frame == index {
+                        reader.current = Some((frame, buffer.clone(), end));
+                        return Ok(Some(buffer));
+                    }
+                    if let Some((_, previous, previous_end)) = reader.current.clone()
+                        && previous_end > probe
+                    {
+                        // Gap: the previous sample is still on screen at
+                        // `index`; keep the new one for later.
+                        reader.ahead = Some((frame, buffer, end));
+                        reader.current = Some((index, previous.clone(), previous_end));
+                        return Ok(Some(previous));
+                    }
+                    reader.current = Some((frame, buffer, end));
+                    return Ok(None);
+                }
+                None => {
+                    // End of the range: the last frame read stays on screen
+                    // (the end of the movie), unless a single-frame range
+                    // delivered nothing for `index`.
+                    let reader = self.reader.as_ref();
+                    let single = reader.is_none_or(|r| r.single);
+                    let last = reader
+                        .and_then(|r| r.current.as_ref())
+                        .filter(|(_, _, end)| !single || *end > probe)
+                        .map(|c| c.1.clone());
+                    return Ok(last);
+                }
+            }
+        }
+    }
+
+    /// Frame `index` after a reader skipped it (seen under heavy load, and
+    /// at an open GOP's leading pictures): decoded without a reader where the
+    /// movie allows it, else read on by a new reader from the frame before,
+    /// then from the keyframe before it, then once more from the frame
+    /// itself. An error when all of them miss it, never another frame.
+    fn recover(&mut self, index: i64) -> Result<CFRetained<CVPixelBuffer>, MediaError> {
+        tracing::debug!(
+            "{}: the reader skipped frame {index}",
+            self.info.path.display()
+        );
+        if let Some(buffer) = self.direct_seek(index)? {
+            return Ok(buffer);
+        }
+        let second = (self.rate.as_f64().ceil() as i64).max(1);
+        let keyframe = self
+            .sync_frames()
+            .and_then(|sync| sync.into_iter().rev().find(|&k| k < index))
+            .unwrap_or((index - second).max(0));
+        let mut starts = vec![index - 1, keyframe, index];
+        starts.retain(|&start| (0..=index).contains(&start));
+        starts.dedup();
+        for start in starts {
+            self.start_reader(start, false)?;
+            if let Some(buffer) = self.read_to(index)? {
+                return Ok(buffer);
+            }
+        }
+        Err(MediaError::decode(
+            &self.info.path,
+            format!("no reader delivered frame {index}"),
+        ))
     }
 
     fn texture_cache(
@@ -1166,5 +1256,111 @@ impl Drop for AvSource {
             // SAFETY: cancelling is always allowed.
             unsafe { reader.reader.cancelReading() };
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::path::Path;
+
+    use super::AvSource;
+    use crate::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
+        MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
+    };
+
+    /// The gray level of frame `index` of [`gray_movie`].
+    pub(crate) fn gray(index: i64) -> f32 {
+        (16 + 7 * index) as f32
+    }
+
+    /// The gray level of a decoded frame.
+    pub(crate) fn level(frame: &CpuFrame) -> f32 {
+        let [r, g, b, _] = frame.pixel_f32(8, 8);
+        (r + g + b) / 3.0 * 255.0
+    }
+
+    /// A 30-frame 64×48 H.264 movie at 30 fps (BAE's encoder: B-frames,
+    /// one keyframe), frame `i` a flat [`gray`] level.
+    pub(crate) fn gray_movie(path: &Path) {
+        let settings = EncodeSettings::new(path, VideoCodec::H264, 64, 48, FrameRate::FPS_30);
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        for index in 0..30 {
+            let level = gray(index) as u8;
+            encoder
+                .push_frame_owned(CpuFrame {
+                    width: 64,
+                    height: 48,
+                    format: PixelFormat::Rgba8,
+                    data: [level, level, level, 255].repeat(64 * 48),
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        encoder.finish().unwrap();
+    }
+
+    #[track_caller]
+    fn assert_frame(source: &mut AvSource, index: i64) {
+        let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+        let level = level(&frame);
+        assert!(
+            (level - gray(index)).abs() < 4.0,
+            "frame {index}: level {level}"
+        );
+    }
+
+    /// Playing on right after a direct seek starts a reader; when it skips
+    /// the frame (its first one comes later), the frame is decoded directly
+    /// instead of the later one being returned.
+    #[test]
+    fn a_frame_a_new_reader_skips_is_decoded_directly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gray.mov");
+        gray_movie(&path);
+        let mut source = AvSource::open(&path).unwrap();
+        assert_frame(&mut source, 3);
+        assert!(source.seeks_decode_directly());
+        source.skip_frames = vec![(5, 1)];
+        assert_frame(&mut source, 5);
+        assert_eq!(source.skip_frames, [(5, 0)], "the reader skipped 5");
+        assert_frame(&mut source, 6);
+    }
+
+    /// Without the direct path, a skipped frame is read again by a new
+    /// reader from an earlier frame: after a seek (a single-frame range that
+    /// delivered nothing) and while playing on (a later frame came first).
+    #[test]
+    fn a_frame_a_reader_skips_is_read_again_from_earlier() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gray.mov");
+        gray_movie(&path);
+        let mut source = AvSource::open(&path).unwrap();
+        source.set_direct_seeks(false);
+        source.skip_frames = vec![(10, 1), (14, 1)];
+        assert_frame(&mut source, 10);
+        assert_frame(&mut source, 12);
+        assert_frame(&mut source, 14);
+        assert_eq!(source.skip_frames, [(10, 0), (14, 0)]);
+        assert_frame(&mut source, 15);
+    }
+
+    /// A frame no reader delivers is an error, never another frame; the
+    /// frames around it still decode.
+    #[test]
+    fn a_frame_no_reader_delivers_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gray.mov");
+        gray_movie(&path);
+        let mut source = AvSource::open(&path).unwrap();
+        source.set_direct_seeks(false);
+        source.skip_frames = vec![(20, u32::MAX)];
+        assert_frame(&mut source, 19);
+        assert!(source.decode_cpu(&FrameRequest::new(20)).is_err());
+        assert_frame(&mut source, 21);
+        assert_frame(&mut source, 2);
+        assert!(source.decode_cpu(&FrameRequest::new(20)).is_err());
     }
 }

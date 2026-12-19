@@ -1118,9 +1118,12 @@ impl DirTransport {
         // Never the project directory: one that went away is not recreated.
         // Nor into an empty directory left in its place (the mount point of
         // an unmounted share) between two polls: files there would be hidden
-        // by the next mount and keep the folder from being moved back.
+        // by the next mount and keep the folder from being moved back. Nor
+        // `presence/` itself: `open` made it, and making it here could put
+        // it into such an empty directory if the share went away right after
+        // `check_folder` looked. A `presence/` deleted underneath us fails
+        // this write (the link), and the next `open` makes it again.
         self.check_folder()?;
-        make_dir(&dir)?;
         let tmp = dir.join(format!("{}.tmp-{}", self.client, new_generation()));
         let write = || -> io::Result<()> {
             fs::write(&tmp, &bytes)?;
@@ -5939,5 +5942,36 @@ mod tests {
                 assert!(t.close().is_ok());
             }
         }
+    }
+
+    /// Our heartbeat goes into the `presence/` that `open` made, and never
+    /// makes it: if the share went away right after `check_folder` looked
+    /// and left an empty directory (an unmounted share's mount point),
+    /// making it would put a folder there that hides under the next mount
+    /// and keeps the folder from being moved back. So a `presence/` deleted
+    /// underneath us fails the write and is not made again; the next
+    /// `open` (the reconnect) makes it.
+    #[test]
+    fn a_heartbeat_does_not_make_the_presence_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        let presence = || Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        };
+        let dir = tmp.path().join(PRESENCE);
+        t.send(presence()).unwrap();
+        assert!(dir.join("a.presence").is_file());
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(not_found(t.send(presence())));
+        assert!(!dir.exists(), "not made again");
+        drop(t);
+        let mut t = transport(tmp.path(), "a", quick());
+        assert!(dir.is_dir(), "open makes it");
+        t.send(presence()).unwrap();
+        assert!(dir.join("a.presence").is_file());
     }
 }

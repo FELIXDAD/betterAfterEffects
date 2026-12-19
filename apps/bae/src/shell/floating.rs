@@ -67,6 +67,8 @@ pub(super) struct NewWindows<'a> {
     /// The app is in front (macOS keeps floating panels above the main
     /// window only then).
     pub active: bool,
+    /// Screen readers' requests come back through the event loop.
+    pub proxy: winit::event_loop::EventLoopProxy<super::UserEvent>,
 }
 
 #[derive(Default)]
@@ -86,6 +88,8 @@ pub(super) struct Floats {
     above: bool,
     /// The window shown translucent (following the pointer).
     translucent: Option<ViewportId>,
+    /// Projects dropped on floating windows where no panel took them.
+    dropped: Vec<std::path::PathBuf>,
 }
 
 impl Floats {
@@ -106,8 +110,16 @@ impl Floats {
                 },
             };
             // The dock's code runs here (no borrow held: it may open
-            // another viewport).
-            let output = ctx.run_ui(input, |ui| viewport_ui_cb(ui));
+            // another viewport). A project dropped where no panel of the
+            // window took it opens, as on the main window (#866).
+            let mut dropped = None;
+            let output = ctx.run_ui(input, |ui| {
+                viewport_ui_cb(ui);
+                dropped = bae_ui_motion::import::untaken_project_drop(ui.ctx());
+            });
+            if let (Some(floats), Some(path)) = (weak.upgrade(), dropped) {
+                floats.borrow_mut().dropped.push(path);
+            }
             if let Some(floats) = weak.upgrade() {
                 floats.borrow_mut().record(ctx, ids.this, builder, output);
             }
@@ -208,6 +220,11 @@ impl Floats {
         all
     }
 
+    /// Projects dropped on floating windows where no panel took them.
+    pub fn take_dropped(&mut self) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut self.dropped)
+    }
+
     /// The nested passes of this frame.
     pub fn take_drawn(&mut self) -> Vec<Drawn> {
         std::mem::take(&mut self.drawn)
@@ -285,6 +302,11 @@ impl Floats {
             .map(|(id, _)| *id)
     }
 
+    /// The floating window `window`, by its winit id.
+    pub fn by_window(&mut self, window: WindowId) -> Option<&mut Float> {
+        self.windows.values_mut().find(|f| f.window.id() == window)
+    }
+
     pub fn get_mut(&mut self, id: ViewportId) -> Option<&mut Float> {
         self.windows.get_mut(&id)
     }
@@ -295,6 +317,17 @@ impl Floats {
 
     pub fn windows(&self) -> impl Iterator<Item = &Arc<Window>> {
         self.windows.values().map(|f| &f.window)
+    }
+
+    /// The floating window at `pos` (points on the screen) and `pos` in it.
+    pub fn at(&self, ctx: &egui::Context, pos: egui::Pos2) -> Option<(ViewportId, egui::Pos2)> {
+        self.windows.iter().find_map(|(id, f)| {
+            let ppp = egui_winit::pixels_per_point(ctx, &f.window);
+            let inner = egui_winit::inner_rect_in_points(&f.window, ppp)?;
+            inner
+                .contains(pos)
+                .then(|| (*id, pos - inner.min.to_vec2()))
+        })
     }
 
     /// The user closed a floating window: the dock hears it in the next
@@ -329,7 +362,9 @@ fn make_window(
     new: &NewWindows<'_>,
 ) -> anyhow::Result<Float> {
     use anyhow::Context as _;
-    let attributes = egui_winit::create_winit_window_attributes(ctx, builder.clone());
+    // Shown once its accesskit adapter exists (screen readers).
+    let attributes =
+        egui_winit::create_winit_window_attributes(ctx, builder.clone()).with_visible(false);
     #[cfg(target_os = "macos")]
     let attributes = attributes.with_theme(Some(winit::window::Theme::Dark));
     #[cfg(windows)]
@@ -357,7 +392,7 @@ fn make_window(
     let surface = new.gpu.create_surface(window.clone())?;
     let size = window.inner_size();
     let surface = WindowSurface::new(new.gpu, surface, size.width, size.height, new.options)?;
-    let state = egui_winit::State::new(
+    let mut state = egui_winit::State::new(
         ctx.clone(),
         id,
         &*window,
@@ -365,6 +400,8 @@ fn make_window(
         window.theme(),
         Some(new.gpu.limits().max_texture_dimension_2d as usize),
     );
+    state.init_accesskit(event_loop, &window, new.proxy.clone());
+    window.set_visible(true);
     let mut info = ViewportInfo::default();
     egui_winit::update_viewport_info(&mut info, ctx, &window, true);
     Ok(Float {
