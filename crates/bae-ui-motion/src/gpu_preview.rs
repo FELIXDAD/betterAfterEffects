@@ -412,6 +412,9 @@ pub(crate) struct GpuPreview {
     live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
     /// The comp and resolution it last rendered a frame of ahead of a drag.
     live_warm_frame: Option<(bae_model::PrimPath, [u32; 2])>,
+    /// The comp and project version whose effects were last asked to get
+    /// ready ([`GpuPreview::prepare_effects`]).
+    effects_prepared: Option<(bae_model::PrimPath, u64)>,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -510,6 +513,7 @@ impl GpuPreview {
             live_scene: None,
             live_warmed: None,
             live_warm_frame: None,
+            effects_prepared: None,
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -1154,6 +1158,32 @@ impl GpuPreview {
         self.live_warm_frame = frame;
     }
 
+    /// Asks the effects of `comp`, and of the comps nested in it, to get
+    /// ready in the background ([`bae_render::Effect::prepare`]: an AE
+    /// plug-in starts and warms up its runner, one plug-in after another)
+    /// when the comp or the project changed, so a frame that shows them
+    /// does not wait for that.
+    pub(crate) fn prepare_effects(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+    ) {
+        let key = (comp.clone(), stage.revision());
+        if self.effects_prepared.as_ref() == Some(&key) {
+            return;
+        }
+        self.effects_prepared = Some(key);
+        let Some(effects) = resources.get::<PreviewEffects>() else {
+            return;
+        };
+        for effect in comp_effects(stage, comp) {
+            if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
+                e.prepare();
+            }
+        }
+    }
+
     /// Live frames shown so far.
     #[cfg(test)]
     pub(crate) fn live_frames(&self) -> u64 {
@@ -1513,6 +1543,37 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
         encode(half(2)),
         (a * 255.0).round() as u8,
     ]
+}
+
+/// The match names of the effects in `comp` and the comps nested in it,
+/// each once.
+pub(crate) fn comp_effects(stage: &Stage, comp: &bae_model::PrimPath) -> Vec<String> {
+    use bae_motion::query;
+    let mut names = Vec::new();
+    let mut comps = vec![comp.clone()];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(comp) = comps.pop() {
+        if !seen.insert(comp.clone()) {
+            continue;
+        }
+        for layer in query::comp_layers(stage, &comp) {
+            if let Some(nested) = query::precomp_source(stage, &layer) {
+                comps.push(nested);
+            }
+            for effect in bae_motion::effect::effects_of(stage, &layer) {
+                let name = stage
+                    .prim(&effect)
+                    .and_then(|v| v.value("match_name"))
+                    .and_then(|v| v.as_str().map(str::to_owned));
+                if let Some(name) = name
+                    && !names.contains(&name)
+                {
+                    names.push(name);
+                }
+            }
+        }
+    }
+    names
 }
 
 #[cfg(test)]

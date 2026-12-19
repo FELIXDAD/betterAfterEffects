@@ -922,6 +922,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// The effect is in the comp a viewer shows: get ready to render it in
+    /// the background (an AE plug-in starts its helper process), so its
+    /// first frame does not wait for that. Returns at once and may do
+    /// nothing. Default: nothing to get ready.
+    fn prepare(&self) {}
+
     /// Encodes the effect: reads `input`, returns an image covering at least
     /// `output_roi` (usually allocated with [`EncodeContext::allocate`]).
     fn render(

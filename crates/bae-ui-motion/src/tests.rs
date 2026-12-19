@@ -7233,3 +7233,50 @@ fn levels_data_keys_interpolate_per_number() {
     };
     assert_eq!((attr.as_str(), v[0], v[1]), ("param:0002", 0.25, 1.0));
 }
+
+/// The effects a viewer asks to get ready when it shows a comp: those of
+/// its layers and of the comps nested in it, each once.
+#[test]
+fn the_effects_of_a_comp_and_its_nested_comps_are_found_once() {
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let (inner, solid, shape) = h.comp_with_layers();
+    let apply = |h: &mut Harness, layer: &PrimPath, name: &str| {
+        h.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": name}),
+        );
+    };
+    apply(&mut h, &solid, "ADBE Fill");
+    apply(&mut h, &shape, "ADBE Echo");
+    apply(&mut h, &shape, "ADBE Fill");
+    let outer = PrimPath::new(
+        h.run("comp.create", json!({"width": 640, "height": 360}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.run(
+        "layer.create",
+        json!({"comp": outer, "kind": "pre_comp", "source": inner}),
+    );
+    let top = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": outer, "kind": "solid", "color": [1.0, 1.0, 1.0, 1.0]}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    apply(&mut h, &top, "ADBE Gaussian Blur 2");
+    let mut found = crate::gpu_preview::comp_effects(&h.stage, &outer);
+    found.sort();
+    assert_eq!(found, ["ADBE Echo", "ADBE Fill", "ADBE Gaussian Blur 2"]);
+    let mut inner_only = crate::gpu_preview::comp_effects(&h.stage, &inner);
+    inner_only.sort();
+    assert_eq!(inner_only, ["ADBE Echo", "ADBE Fill"]);
+}

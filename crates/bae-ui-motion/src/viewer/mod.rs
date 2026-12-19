@@ -1824,6 +1824,10 @@ impl Panel for CompositionViewer {
         let probing = histogram_now.is_some() && histogram_now != histogram_stamp;
         if let Some(g) = self.gpu.as_mut() {
             g.set_histogram_probe(histogram_wanted.clone());
+            // The comp's AE plug-ins start and warm up their runners in the
+            // background, from the moment it is shown: the first frames
+            // need not wait for them.
+            g.prepare_effects(cx.resources, cx.stage, &info.path);
         }
         let direct = editing
             || view_camera.is_some()
