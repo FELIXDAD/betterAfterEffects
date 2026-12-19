@@ -8,6 +8,7 @@
 //! Cmd/Ctrl+Shift+S (`bae_ui::presets::ae_keymap`).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bae_ui::Invocation;
 use bae_ui::action::ids;
@@ -22,6 +23,10 @@ pub enum UnsavedChoice {
     DontSave,
     Cancel,
 }
+
+/// How long quitting waits for shared links to finish sending, all of them
+/// together.
+pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
 /// The dialogs the file commands need.
 pub trait FileDialogs {

@@ -383,6 +383,8 @@ mod tests {
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",
                 "The last action failed: {reason}",
+                crate::collab::CLOSE_FAILED,
+                crate::collab::UNSYNCED_AFTER_STOP,
             ]
             .map(String::from),
         );

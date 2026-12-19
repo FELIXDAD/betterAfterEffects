@@ -400,6 +400,13 @@ impl PresenceSent {
     }
 }
 
+/// A link that closed in the background failed: the last edits may not have
+/// arrived (spec 7.7). `{file}`: the project's name.
+pub const CLOSE_FAILED: &str = "Some edits to “{file}” may not have reached the shared project.";
+
+/// After Stop Sharing, when something did not get to the folder or hub.
+pub const UNSYNCED_AFTER_STOP: &str = "Some edits may not have reached the shared project. They are kept here as unsaved changes: save the project, or choose Save As to keep a copy elsewhere.";
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -799,6 +806,11 @@ pub const ZH: &[(&str, &str)] = &[
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",
+    ),
+    (CLOSE_FAILED, "“{file}”的部分修改可能没有同步到共享项目。"),
+    (
+        UNSYNCED_AFTER_STOP,
+        "部分修改可能没有同步到共享项目，已作为未保存的修改保留在本机。请保存项目，或用“另存为”在别处保存一份。",
     ),
 ];
 

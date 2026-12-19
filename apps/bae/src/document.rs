@@ -93,6 +93,26 @@ pub struct Document {
     /// While shared: the local events since the last pump (the conflict
     /// tracker reads them in the same frame).
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
+    /// Links closing in the background (Stop Sharing, Work Offline, another
+    /// project, sharing again): what they still had to send goes out on
+    /// their own threads. The shell reports the ones that fail
+    /// ([`Document::reap_closings`]) and waits for them before quitting
+    /// ([`Document::wait_closings`]).
+    closings: Vec<Leaving>,
+    /// The close of the open project's link failed after the project was
+    /// last saved: some edits may be only here, so the project has unsaved
+    /// changes until it is saved again (spec 7.7).
+    closed_unsynced: bool,
+}
+
+/// A link closing in the background ([`Document::keep_closing`]).
+struct Leaving {
+    /// The project it belonged to, for the message if it fails.
+    name: String,
+    closing: Closing,
+    /// It is the open project's link and nothing saved the project since:
+    /// a failure leaves the project with unsaved changes.
+    open: bool,
 }
 
 /// Where a project is shared.
@@ -235,6 +255,8 @@ impl Document {
             sharing: None,
             edited: Arc::default(),
             local_events: Arc::default(),
+            closings: Vec::new(),
+            closed_unsynced: false,
         };
         doc.watch_history();
         doc
@@ -307,6 +329,8 @@ impl Document {
     /// Whether the project or its versions have unsaved changes.
     /// While connected, this tracks local edits waiting to be pumped or
     /// flagged as unsynced. The link may still be writing accepted edits.
+    /// Otherwise it compares with the last open, save or synced close, and a
+    /// close that failed since counts ([`Document::reap_closings`]).
     pub fn is_dirty(&self) -> bool {
         match &self.sharing {
             Some(Sharing {
@@ -321,7 +345,7 @@ impl Document {
                         .as_ref()
                         .is_some_and(|events| !events.is_empty())
             }
-            _ => self.project_changed() || self.versions.lock().unsaved(),
+            _ => self.closed_unsynced || self.project_changed() || self.versions.lock().unsaved(),
         }
     }
 
@@ -341,7 +365,8 @@ impl Document {
             })
     }
 
-    /// Every line is as it is on disk (or in the shared folder).
+    /// Every line is as it is on disk (or in the shared folder). A link
+    /// still closing no longer decides whether there are unsaved changes.
     fn mark_saved(&mut self) {
         let lines = self
             .lines
@@ -350,6 +375,26 @@ impl Document {
         self.saved = std::iter::once((self.line(), SavePoint::of(&self.project.stage)))
             .chain(lines)
             .collect();
+        self.closed_unsynced = false;
+        for leaving in &mut self.closings {
+            leaving.open = false;
+        }
+    }
+
+    /// After the link closed: what it took is in the shared folder or on
+    /// the hub, so the project and its versions are as they are there. What
+    /// [`Closing::unsynced`] lists did not get there (edits made offline,
+    /// while connecting or read-only, too large, not written: spec 7.7) and
+    /// stays an unsaved change for Save, auto-save and the question before
+    /// closing. The project's lines and its versions (`@history`) are
+    /// decided apart.
+    fn mark_synced(&mut self, unsynced: &[DocKey]) {
+        if unsynced.iter().all(|doc| *doc == DocKey::History) {
+            self.mark_saved();
+        }
+        if !unsynced.contains(&DocKey::History) {
+            self.versions.lock().mark_saved();
+        }
     }
 
     /// The line being edited.
@@ -905,7 +950,8 @@ impl Document {
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first). A shared project stops being shared.
     pub fn replace(&mut self, opened: OpenedProject) {
-        self.stop_sharing();
+        let closing = self.close_link();
+        self.keep_closing(closing, false);
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());
         self.aep = None;
@@ -1259,7 +1305,9 @@ impl Document {
             .context(tr(
                 "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
             ))?;
-        self.stop_sharing();
+        // Sharing again: the new link sends what the old one did not get.
+        let closing = self.close_link();
+        self.keep_closing(closing, false);
         // The mark of a shared folder, made now (with the save before it)
         // rather than by the connection's thread: quitting right after
         // sharing still opens shared next time.
@@ -1282,7 +1330,8 @@ impl Document {
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
-        self.stop_sharing();
+        let closing = self.close_link();
+        self.keep_closing(closing, false);
         let target = Target::Hub {
             url: format!("ws://{address}/projects/{project}"),
             token,
@@ -1340,13 +1389,14 @@ impl Document {
             &versions.line,
             &mut self.lines,
         ));
-        versions.mark_saved();
         drop(guard);
         sharing.conflicts.connection_lost(&self.project.stage);
         sharing.online = false;
         sharing.pending_download = false;
         sharing.upload_too_large = false;
-        self.mark_saved();
+        // From here on edits are only here; what the link did not take
+        // already is too.
+        self.mark_synced(closing.unsynced());
         Some(closing)
     }
 
@@ -1373,25 +1423,91 @@ impl Document {
     }
 
     /// Stop sharing: what is still to send goes out on a background thread
-    /// ([`Closing::wait`] for it at exit).
+    /// ([`Document::keep_closing`] it). What did not get to the folder or hub
+    /// ([`Closing::unsynced`], or every edit since Work Offline) stays an
+    /// unsaved change.
     pub fn stop_sharing(&mut self) -> Option<Closing> {
+        let closing = self.close_link();
+        // Working offline there was no link: the saved state Work Offline
+        // left stays (the edits since are only here).
+        if let Some(closing) = &closing {
+            self.mark_synced(closing.unsynced());
+        }
+        closing
+    }
+
+    /// The project is not shared any more: its link (if not working
+    /// offline) closes, what is still to send going out on a background
+    /// thread. What counts as saved is left as it is.
+    fn close_link(&mut self) -> Option<Closing> {
         let sharing = self.sharing.take()?;
         *self.local_events.lock().unwrap() = None;
         let mut guard = self.versions.lock();
         let versions = &mut *guard;
-        let closing = sharing.connection.map(|connection| {
+        sharing.connection.map(|connection| {
             connection.close(&mut ProjectDocs::with_lines(
                 &mut self.project.stage,
                 &mut versions.history,
                 &versions.line,
                 &mut self.lines,
             ))
-        });
-        versions.mark_saved();
-        drop(guard);
-        // The folder has the edits: the project is as it is on disk.
-        self.mark_saved();
-        closing
+        })
+    }
+
+    /// Keep a closing link until it is done: [`Document::reap_closings`]
+    /// tells when it fails, [`Document::wait_closings`] waits for it before
+    /// quitting. `open`: it is the open project's link, so a failure leaves
+    /// the project with unsaved changes (until it is saved).
+    pub fn keep_closing(&mut self, closing: Option<Closing>, open: bool) {
+        if let Some(closing) = closing {
+            self.closings.push(Leaving {
+                name: self.display_name(),
+                closing,
+                open,
+            });
+        }
+    }
+
+    /// Some link is still closing.
+    pub fn has_closings(&self) -> bool {
+        !self.closings.is_empty()
+    }
+
+    /// Wait until every closing link is done, at most until `deadline` (one
+    /// deadline for all of them).
+    pub fn wait_closings(&mut self, deadline: Instant) {
+        for leaving in &mut self.closings {
+            leaving
+                .closing
+                .wait(deadline.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    /// The projects whose links are still closing.
+    pub fn closing_names(&self) -> Vec<String> {
+        self.closings.iter().map(|l| l.name.clone()).collect()
+    }
+
+    /// Drop the links that are done; a message for each that failed (spec
+    /// 7.7: the last edits may not have arrived). A failure of the open
+    /// project's link leaves it with unsaved changes: the title shows `*`,
+    /// auto-save keeps a copy and closing asks to save.
+    pub fn reap_closings(&mut self) -> Vec<String> {
+        let mut failed = Vec::new();
+        let mut unsaved = false;
+        self.closings
+            .retain_mut(|leaving| match leaving.closing.try_result() {
+                None => true,
+                Some(Ok(())) => false,
+                Some(Err(error)) => {
+                    tracing::warn!("closing the shared link of {}: {error}", leaving.name);
+                    unsaved |= leaving.open;
+                    failed.push(tr(crate::collab::CLOSE_FAILED).replace("{file}", &leaving.name));
+                    false
+                }
+            });
+        self.closed_unsynced |= unsaved;
+        failed
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
@@ -2487,6 +2603,221 @@ mod tests {
         ));
     }
 
+    fn online(doc: &Document) -> bool {
+        doc.sharing()
+            .and_then(Sharing::connection)
+            .is_some_and(Connection::is_online)
+    }
+
+    /// Until no link is closing any more (a minute at most): the messages of
+    /// those that failed.
+    fn reap_all(doc: &mut Document) -> Vec<String> {
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        let mut failed = Vec::new();
+        while doc.has_closings() {
+            assert!(
+                Instant::now() < deadline,
+                "still closing: {:?}",
+                doc.closing_names()
+            );
+            failed.extend(doc.reap_closings());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        failed
+    }
+
+    /// A project saved in `dir/name`, changed and with a version since.
+    fn changed_since_saved(dir: &Path, name: &str) -> Document {
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&dir.join(name)).unwrap();
+        create(&mut doc, "/Comp2");
+        doc.create_version("v1", "").unwrap();
+        assert!(doc.project_changed() && doc.versions.lock().unsaved());
+        doc
+    }
+
+    /// #737 A, #892-1: what a closed link took counts as saved, the
+    /// project's lines and its versions (`@history`) decided apart.
+    #[test]
+    fn a_closed_link_marks_the_lines_and_the_versions_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = changed_since_saved(dir.path(), "A.bae");
+        doc.mark_synced(&[DocKey::History]);
+        assert!(!doc.project_changed() && doc.versions.lock().unsaved());
+
+        let mut doc = changed_since_saved(dir.path(), "B.bae");
+        doc.mark_synced(&[DocKey::sublayer(&SublayerId::root())]);
+        assert!(doc.project_changed() && !doc.versions.lock().unsaved());
+
+        let mut doc = changed_since_saved(dir.path(), "C.bae");
+        doc.mark_synced(&[]);
+        assert!(!doc.is_dirty());
+    }
+
+    /// #737 A: Stop Sharing before the folder took the edits (the link was
+    /// still connecting) leaves them unsaved changes, which Save keeps.
+    #[test]
+    fn stopping_before_the_folder_took_the_edits_keeps_them_unsaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        // No pump: nothing was handed to the link.
+        create(&mut doc, "/Comp2");
+        let mut closing = doc.stop_sharing().unwrap();
+        assert!(
+            closing
+                .unsynced()
+                .iter()
+                .any(|d| matches!(d, DocKey::Sublayer(_))),
+            "{:?}",
+            closing.unsynced()
+        );
+        assert!(doc.is_dirty());
+        assert!(doc.title().ends_with(" *"), "{}", doc.title());
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        doc.save().unwrap();
+        assert!(!doc.is_dirty());
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        assert!(has(&reopened, "/Comp2"));
+    }
+
+    /// #892-1: a version the folder did not take stays unsaved after Stop
+    /// Sharing (while the project itself is unchanged), and Save keeps it.
+    #[test]
+    fn a_version_the_folder_did_not_take_stays_unsaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        doc.create_version("Offline cut", "").unwrap();
+        let mut closing = doc.stop_sharing().unwrap();
+        assert!(closing.unsynced().contains(&DocKey::History));
+        assert!(!doc.project_changed());
+        assert!(doc.versions.lock().unsaved() && doc.is_dirty());
+        closing.wait(std::time::Duration::from_secs(10));
+        doc.save().unwrap();
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        let named = reopened
+            .versions
+            .lock()
+            .history
+            .named_checkpoints(&Line::Main);
+        assert_eq!(named.len(), 1);
+    }
+
+    /// #737 A: Work Offline when synced leaves nothing unsaved; edits and
+    /// versions made offline stay unsaved when sharing stops (there is no
+    /// link to take them).
+    #[test]
+    fn stopping_while_working_offline_keeps_the_offline_edits_unsaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        let mut idle = Document::new(None);
+        sync_until(&mut doc, &mut idle, |d, _| online(d) && !d.is_dirty());
+        let mut closing = doc.work_offline().unwrap();
+        assert!(closing.unsynced().is_empty(), "{:?}", closing.unsynced());
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        assert!(!doc.is_dirty());
+
+        create(&mut doc, "/Offline");
+        doc.create_version("Offline cut", "").unwrap();
+        assert!(doc.stop_sharing().is_none());
+        assert!(doc.sharing().is_none());
+        assert!(doc.project_changed() && doc.versions.lock().unsaved());
+        assert!(doc.is_dirty());
+    }
+
+    /// #737 C: links closed by sharing again or by another project are
+    /// kept until they are done (not dropped), and what they sent arrives.
+    #[test]
+    fn links_closed_by_sharing_again_or_another_project_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        let share = |doc: &mut Document| {
+            doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+                .unwrap();
+        };
+        share(&mut doc);
+        let mut idle = Document::new(None);
+        sync_until(&mut doc, &mut idle, |d, _| online(d));
+        create(&mut doc, "/Comp2");
+        share(&mut doc);
+        assert_eq!(doc.closing_names(), ["Shared.bae"]);
+        sync_until(&mut doc, &mut idle, |d, _| online(d));
+        assert!(reap_all(&mut doc).is_empty());
+        create(&mut doc, "/Comp3");
+        doc.new_project();
+        assert_eq!(doc.closing_names(), ["Shared.bae"]);
+        assert!(reap_all(&mut doc).is_empty());
+        assert!(!doc.is_dirty());
+
+        let mut carol = Document::new(None);
+        carol.open(&path).unwrap();
+        carol
+            .share(ClientId::new("carol").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        sync_until(&mut carol, &mut idle, |c, _| {
+            has(c, "/Comp2") && has(c, "/Comp3")
+        });
+        carol
+            .stop_sharing()
+            .unwrap()
+            .wait(std::time::Duration::from_secs(10));
+    }
+
+    /// #737 C: a link whose close fails (the folder went away) is told, and
+    /// the open project then has unsaved changes; once it is saved, a
+    /// failure no longer marks it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_fails_to_close_is_told_and_leaves_the_project_unsaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let away = dir.path().join("Away.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        let mut idle = Document::new(None);
+        sync_until(&mut doc, &mut idle, |d, _| online(d) && !d.is_dirty());
+        create(&mut doc, "/Comp2");
+        std::fs::rename(&path, &away).unwrap();
+        let closing = doc.stop_sharing();
+        doc.keep_closing(closing, true);
+        let failed = reap_all(&mut doc);
+        assert_eq!(failed.len(), 1, "{failed:?}");
+        assert!(failed[0].contains("Shared.bae"), "{}", failed[0]);
+        assert!(doc.is_dirty());
+        std::fs::rename(&away, &path).unwrap();
+        doc.save().unwrap();
+        assert!(!doc.is_dirty());
+    }
+
     /// #737 J: a new link (sharing again, Work Online) starts with the bare
     /// presence of `connect`, so ours is given to it again.
     #[test]
@@ -2525,11 +2856,14 @@ mod tests {
         assert!(give(&mut doc, &mut sent).is_none());
         share(&mut doc);
         assert!(give(&mut doc, &mut sent).is_some());
-        doc.work_offline();
+        let closing = doc.work_offline();
+        doc.keep_closing(closing, true);
         assert!(sent.next(ours.clone(), None, now).is_none());
         doc.work_online();
         assert!(give(&mut doc, &mut sent).is_some());
-        doc.stop_sharing();
+        let closing = doc.stop_sharing();
+        doc.keep_closing(closing, true);
+        reap_all(&mut doc);
     }
 
     #[test]
