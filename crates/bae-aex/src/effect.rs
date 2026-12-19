@@ -1172,7 +1172,7 @@ impl AexEffect {
             origin[1] + h as i32,
         );
         let out = if self.caps.smart_render {
-            output_roi
+            roi_at_input_scale(output_roi, params.scale, s)
         } else {
             input_rect
         };
@@ -1310,14 +1310,19 @@ impl AexEffect {
         );
         steps[3] = Instant::now();
         timing!(
-            "{}: frame at {} s ({}x{} {:?}): starting frames ahead {}, looking for it ahead {}, \
-             runner (start) {}, pixels to the frame memory (GPU) {}, plug-in in its runner {}, \
-             reading its output {}, all {}",
+            "{}: frame at {} s ({}x{} {:?}, input {:?} at {} layer px/texel, output {:?}, render \
+             scale {}): starting frames ahead {}, looking for it ahead {}, runner (start) {}, \
+             pixels to the frame memory (GPU) {}, plug-in in its runner {}, reading its output \
+             {}, all {}",
             self.def.name,
             params.comp_time.as_seconds(),
             w,
             h,
             depth,
+            input.rect,
+            input.pixel_scale,
+            output_roi,
+            params.scale,
             ms_between(began, ahead_done),
             ms_between(ahead_done, take_done),
             ms_between(take_done, steps[0]),
@@ -1615,6 +1620,25 @@ fn layer_id(layer: &PrimPath) -> u32 {
 
 /// The space pixels of an image covering `out` (layer pixels at the render
 /// scale, `s` space pixels each).
+/// `roi` (layer pixels at the render scale `render_scale`) in the layer
+/// pixels of an input `s` space pixels to a texel, the scale the plug-in
+/// renders at. The renderer may hand an effect its input at another
+/// resolution than the frame's (an image sequence's first frame, before a
+/// reduced copy exists): asking for the region in the frame's pixels would
+/// have the plug-in render only part of its layer.
+fn roi_at_input_scale(roi: IRect, render_scale: f64, s: f64) -> IRect {
+    let k = 1.0 / (render_scale * s);
+    if (k - 1.0).abs() < 1e-9 {
+        return roi;
+    }
+    IRect::new(
+        (f64::from(roi.x0) * k).floor() as i32,
+        (f64::from(roi.y0) * k).floor() as i32,
+        (f64::from(roi.x1) * k).ceil() as i32,
+        (f64::from(roi.y1) * k).ceil() as i32,
+    )
+}
+
 fn space_rect(out: IRect, s: f64) -> IRect {
     IRect::new(
         (f64::from(out.x0) * s).round() as i32,
@@ -1779,6 +1803,29 @@ impl Effect for AexEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The requested region follows the input when the renderer hands it at
+    /// another resolution than the frame's; at the frame's it is unchanged.
+    #[test]
+    fn the_requested_region_is_in_the_inputs_pixels() {
+        let roi = IRect::new(0, 0, 960, 540);
+        // Half-resolution frame, half-resolution input: as asked.
+        assert_eq!(roi_at_input_scale(roi, 0.5, 2.0), roi);
+        // Half-resolution frame, full-resolution input: the whole layer.
+        assert_eq!(
+            roi_at_input_scale(roi, 0.5, 1.0),
+            IRect::new(0, 0, 1920, 1080)
+        );
+        // Odd edges grow outwards.
+        assert_eq!(
+            roi_at_input_scale(IRect::new(-3, 5, 7, 9), 0.5, 1.0),
+            IRect::new(-6, 10, 14, 18)
+        );
+        assert_eq!(
+            roi_at_input_scale(IRect::new(1, 1, 3, 3), 1.0, 2.0),
+            IRect::new(0, 0, 2, 2)
+        );
+    }
 
     /// The warm-up frame is opaque, black to white, in each depth's units.
     #[test]
