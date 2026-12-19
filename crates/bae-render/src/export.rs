@@ -55,8 +55,10 @@ fn export_wav(
     let started = Instant::now();
     let mut report = ExportReport::default();
     let mut audio = ExportAudio::new(job);
-    let io_error =
-        |e: std::io::Error| RenderError::Other(format!("{}: {e}", job.settings.path.display()));
+    let io_error = |source: std::io::Error| RenderError::Write {
+        path: job.settings.path.clone(),
+        source,
+    };
     let format = job.settings.audio;
     let pcm = bae_media::pcm::Pcm::from_bits(format.bits).unwrap_or(bae_media::pcm::Pcm::Int16);
     let mut wav = bae_media::wav::WavWriter::create_with(
@@ -1472,9 +1474,14 @@ pub type Encoders = bae_media::MediaEncoders;
 #[cfg(not(feature = "media"))]
 pub type Encoders = ();
 
+/// A bae-media error as a render error: failed writes keep their I/O error
+/// ([`RenderError::Write`]), everything else its message.
 #[cfg(feature = "media")]
 fn media_error(error: bae_media::MediaError) -> RenderError {
-    RenderError::Other(error.to_string())
+    match error {
+        bae_media::MediaError::Write { path, source } => RenderError::Write { path, source },
+        error => RenderError::Other(error.to_string()),
+    }
 }
 
 /// bae-media encoder settings for `settings` writing `size` frames to `path`.
@@ -1857,8 +1864,13 @@ impl Sink {
                     data: frame.data,
                 };
                 files.push(file.to_owned());
-                crate::png_out::write_rgba8(file, &image)
-                    .map_err(|e| RenderError::Other(format!("{}: {e}", file.display())))?;
+                crate::png_out::write_rgba8(file, &image).map_err(|e| match e {
+                    RenderError::Io(source) => RenderError::Write {
+                        path: file.to_owned(),
+                        source,
+                    },
+                    e => RenderError::Other(format!("{}: {e}", file.display())),
+                })?;
                 *encode += started.elapsed();
                 *bytes += std::fs::metadata(file).map_or(0, |m| m.len());
                 Ok((Duration::ZERO, copy))

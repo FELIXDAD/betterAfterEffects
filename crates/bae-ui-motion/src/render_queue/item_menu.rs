@@ -173,12 +173,25 @@ impl RenderLog {
         }
     }
 
-    pub fn finish(mut self, job: &Job, status: &ItemStatus) -> Option<PathBuf> {
+    /// Ends the log with the item's status, then `cause`, the error as
+    /// reported, when the status words it differently (#302).
+    pub fn finish(
+        mut self,
+        job: &Job,
+        status: &ItemStatus,
+        cause: Option<&str>,
+    ) -> Option<PathBuf> {
         if self.file.is_none() && matches!(status, ItemStatus::Failed(_)) {
             self.file = Self::create(job).ok();
         }
         let (path, mut out) = self.file?;
-        writeln!(out, "{status:?}").and_then(|_| out.flush()).ok()?;
+        writeln!(out, "{status:?}").ok()?;
+        if let Some(cause) =
+            cause.filter(|c| !matches!(status, ItemStatus::Failed(m) if m.as_str() == *c))
+        {
+            writeln!(out, "{cause}").ok()?;
+        }
+        out.flush().ok()?;
         Some(path)
     }
 }
