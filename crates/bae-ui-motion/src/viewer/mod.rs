@@ -470,6 +470,12 @@ impl CompositionViewer {
                 .and_then(|p| p.as_str())
                 .and_then(|p| PrimPath::new(p).ok());
             v.locked = v.pinned.is_some();
+            // Saved before the mode was: the default.
+            v.display.fast = s
+                .get("fast")
+                .and_then(|v| v.as_str())
+                .and_then(display::Fast::parse)
+                .unwrap_or_default();
         }
         v
     }
@@ -923,7 +929,13 @@ impl Panel for CompositionViewer {
     fn save_state(&self) -> Option<serde_json::Value> {
         let (safe, grid) = self.restore.unwrap_or((self.saved.safe, self.saved.grid));
         let pinned = self.pinned.as_ref().filter(|_| self.locked);
-        Some(json!({"safe": safe, "grid": grid, "checker": self.checker, "pinned": pinned}))
+        Some(json!({
+            "safe": safe,
+            "grid": grid,
+            "checker": self.checker,
+            "pinned": pinned,
+            "fast": self.display.fast.mode(),
+        }))
     }
 
     fn key_scope(&self) -> Option<&'static str> {
