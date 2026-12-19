@@ -21,6 +21,7 @@ pub(crate) mod builtin_scripts;
 mod caps_lock;
 mod cep_views;
 mod dialogs;
+mod floating;
 #[cfg(any(target_os = "macos", windows))]
 mod font_changes;
 #[cfg(any(target_os = "macos", windows, test))]
@@ -528,6 +529,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         pending: Vec::new(),
         viewer: None,
         view: None,
+        floats: Default::default(),
+        redrawn: false,
         repaint_at: None,
         last_present: None,
         last_resize: None,
@@ -673,6 +676,11 @@ struct Shell {
     pending: Vec<Invocation>,
     viewer: Option<ViewportTextureId>,
     view: Option<WindowView>,
+    /// The floating panel windows (`floating`).
+    floats: floating::Shared,
+    /// A frame was drawn in this turn of the event loop (several windows
+    /// asking to redraw draw once).
+    redrawn: bool,
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
@@ -731,6 +739,9 @@ struct WindowView {
     /// Shift held as of the last modifier change, and when it last went up
     /// ([`numpad::restore_shift`]).
     shift: (bool, Option<std::time::Instant>),
+    /// The window is covered or minimized: nothing is presented to it (macOS
+    /// would make the frame wait), the floating windows still draw.
+    hidden: bool,
 }
 
 impl Drop for WindowView {
@@ -856,15 +867,19 @@ impl Shell {
         // Clicks are counted as the system counts them, across the whole app
         // (egui called select-then-double-click a triple-click).
         bae_ui::clicks::configure(&egui_ctx, double_click_distance());
-        // Extra egui viewports (floating panels) render embedded in the main
-        // window until native multi-window support lands.
-        egui_ctx.set_embed_viewports(true);
+        // Floating panels: OS windows of their own (`floating`), or drawn in
+        // the main window.
+        let native_floating = floating::enabled() && self.smoke.is_none();
+        egui_ctx.set_embed_viewports(!native_floating);
+        if native_floating {
+            floating::Floats::install(&self.floats);
+        }
         {
+            // A floating window's pass runs in the main window's: any
+            // viewport's repaint is a frame.
             let proxy = self.proxy.clone();
             egui_ctx.set_request_repaint_callback(move |info| {
-                if info.viewport_id == egui::ViewportId::ROOT {
-                    let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
-                }
+                let _ = proxy.send_event(UserEvent::Repaint { delay: info.delay });
             });
         }
         let egui_state = egui_winit::State::new(
@@ -940,6 +955,7 @@ impl Shell {
             offscreen: None,
             screenshots: Vec::new(),
             shift: (false, None),
+            hidden: false,
         })
     }
 
@@ -971,9 +987,11 @@ impl Shell {
     fn schedule_repaint(&mut self, delay: Duration) {
         tracing::trace!(?delay, "egui repaint request");
         let delay = delay.max(self.idle_frame_wait());
-        let Some(view) = &self.view else { return };
+        if self.view.is_none() {
+            return;
+        }
         if delay.is_zero() {
-            view.window.request_redraw();
+            self.request_redraw();
             return;
         }
         if let Some(at) = Instant::now().checked_add(delay) {
@@ -1976,6 +1994,73 @@ impl Shell {
     fn request_redraw(&self) {
         if let Some(view) = &self.view {
             view.window.request_redraw();
+            // A covered or minimized window may not be asked to draw: a
+            // floating panel window asks for the frame instead.
+            if (view.hidden || view.window.is_minimized() == Some(true))
+                && let Some(window) = self.floats.borrow().windows().next()
+            {
+                window.request_redraw();
+            }
+        }
+    }
+
+    /// An event of a floating panel window.
+    fn float_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.redraw(event_loop);
+            return;
+        }
+        let Some(view) = self.view.as_mut() else {
+            return;
+        };
+        let floats = self.floats.clone();
+        let mut floats = floats.borrow_mut();
+        let Some(viewport) = floats.viewport_of(id) else {
+            return;
+        };
+        let Some(f) = floats.get_mut(viewport) else {
+            return;
+        };
+        let (response, before) = feed_event(
+            &mut f.state,
+            &f.window,
+            &view.egui_ctx,
+            &event,
+            &mut f.shift,
+        );
+        // The app's shortcuts work with a floating panel window in front
+        // (AE): its keys reach the main pass too, unless a text field in it
+        // has the keyboard.
+        if !f.typing
+            && matches!(
+                event,
+                WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)
+            )
+        {
+            let keys: Vec<egui::Event> = f.state.egui_input().events[before..]
+                .iter()
+                .filter(|e| matches!(e, egui::Event::Key { .. }))
+                .cloned()
+                .collect();
+            view.egui_state.egui_input_mut().events.extend(keys);
+        }
+        let window = f.window.clone();
+        match event {
+            WindowEvent::CloseRequested => floats.close_requested(viewport),
+            WindowEvent::Resized(size) => {
+                if let Some(f) = floats.get_mut(viewport) {
+                    f.surface.resize(size.width, size.height);
+                }
+                window.request_redraw();
+            }
+            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
+                window.request_redraw();
+            }
+            _ => {
+                if response.repaint {
+                    window.request_redraw();
+                }
+            }
         }
     }
 
@@ -2045,8 +2130,19 @@ impl Shell {
             return;
         };
         let pages = crate::cep::PageInfo::new(extensions, host);
+        // A floating panel's page goes into its window.
+        let floats = self.floats.clone();
+        let main = view.window.clone();
+        let windows = move |id: egui::ViewportId| {
+            if id == egui::ViewportId::ROOT {
+                Some(main.clone())
+            } else {
+                floats.borrow().window(id).cloned()
+            }
+        };
         let closed = self.cep.sync(
             &view.window,
+            &windows,
             view.egui_ctx.zoom_factor(),
             drawn.placements,
             &open,
@@ -2550,6 +2646,14 @@ impl Shell {
             return;
         }
         let window = view.window.clone();
+        // The floating windows' surfaces belong to the dead device: the dock
+        // opens them again; their pages wait in the main window.
+        let closed = self.floats.borrow_mut().clear();
+        #[cfg(any(target_os = "macos", windows))]
+        for (id, _) in &closed {
+            self.cep.move_out(*id, &window);
+        }
+        drop(closed);
         // The accesskit adapter cannot be created again for a visible window:
         // move it to the new egui state.
         let mut view = view;
@@ -2575,7 +2679,73 @@ impl Shell {
         }
     }
 
+    /// Draws and presents the floating windows' passes with the main
+    /// window's renderer; true when the GPU device is lost.
+    fn present_floats(
+        &mut self,
+        frames: Vec<(egui::ViewportId, Vec<egui::epaint::ClippedShape>, f32)>,
+        background: egui::Color32,
+    ) -> bool {
+        let Some(view) = self.view.as_mut() else {
+            return false;
+        };
+        let mut floats = self.floats.borrow_mut();
+        for (id, shapes, pixels_per_point) in frames {
+            let Some(f) = floats.get_mut(id) else {
+                continue;
+            };
+            if f.surface.format() != view.surface.format() {
+                tracing::warn!(
+                    "floating window surface is {:?}, the UI draws {:?}",
+                    f.surface.format(),
+                    view.surface.format()
+                );
+                continue;
+            }
+            match f.surface.acquire() {
+                Ok(Some(frame)) => {
+                    let (width, height) = f.surface.size();
+                    view.renderer.render(
+                        &view.gpu,
+                        &view.egui_ctx,
+                        UiOutput {
+                            shapes,
+                            textures_delta: Default::default(),
+                            pixels_per_point,
+                        },
+                        frame.view(),
+                        [width, height],
+                        background,
+                    );
+                    f.window.pre_present_notify();
+                    let suboptimal = frame.is_suboptimal();
+                    frame.present();
+                    if suboptimal {
+                        f.surface.handle_suboptimal();
+                    }
+                }
+                Ok(None) => {}
+                Err(GpuError::SurfaceLost) => {
+                    match view.gpu.create_surface(f.window.clone()) {
+                        Ok(surface) => f.surface.replace_surface(surface),
+                        Err(error) => {
+                            tracing::error!("cannot recreate a floating surface: {error}")
+                        }
+                    }
+                    f.window.request_redraw();
+                }
+                Err(GpuError::DeviceLost(_)) => return true,
+                Err(error) => tracing::warn!("floating window frame skipped: {error}"),
+            }
+        }
+        false
+    }
+
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        // Every window asking draws one frame (it draws them all).
+        if std::mem::replace(&mut self.redrawn, true) {
+            return;
+        }
         if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
             locks.set_caps_lock(caps_lock::on());
         }
@@ -2606,27 +2776,19 @@ impl Shell {
         input
             .viewports
             .insert(egui::ViewportId::ROOT, view.viewport_info.clone());
-        #[cfg(target_os = "macos")]
-        for event in &mut input.events {
-            if let egui::Event::PointerButton {
-                button,
-                pressed,
-                modifiers,
-                ..
-            } = event
-                && *button == egui::PointerButton::Primary
-            {
-                if *pressed {
-                    view.control_click = modifiers.ctrl;
-                }
-                if view.control_click {
-                    *button = egui::PointerButton::Secondary;
-                }
-                if !*pressed {
-                    view.control_click = false;
-                }
-            }
+        let native_floating = !view.egui_ctx.embed_viewports();
+        if native_floating {
+            let mut floats = self.floats.borrow_mut();
+            floats.begin(&view.viewport_info, input.time);
+            input.viewports.extend(floats.infos());
+            drop(floats);
+            bae_ui::dock::set_screens(
+                &view.egui_ctx,
+                screens(event_loop, view.egui_ctx.zoom_factor()),
+            );
         }
+        #[cfg(target_os = "macos")]
+        control_click_as_secondary(&mut input.events, &mut view.control_click);
         input.events.append(&mut view.screenshots);
         view.viewport_info.events.clear();
 
@@ -2679,6 +2841,11 @@ impl Shell {
             }
         });
         self.ui_passes += 1;
+        // The floating windows' passes (run inside the main one).
+        let (float_passes, float_textures) = {
+            let mut floats = self.floats.borrow_mut();
+            (floats.take_drawn(), floats.take_deltas())
+        };
         if let Some(menu) = &mut self.menu {
             #[cfg(windows)]
             menu.sync_theme(&view.window);
@@ -2753,12 +2920,53 @@ impl Shell {
                     .any(|e| matches!(e, egui::ViewportEvent::Close));
         }
 
+        // Floating windows: their commands and platform output; those no
+        // longer shown close, new ones open.
+        let mut float_frames = Vec::new();
+        let mut closed_floats = Vec::new();
+        if native_floating {
+            let active = view.window.has_focus() || self.floats.borrow().any_focused();
+            let options = SurfaceOptions {
+                present_mode: PresentModePreference::LowLatency,
+                color: surface_color(&self.prefs.current()),
+                ..SurfaceOptions::default()
+            };
+            let mut floats = self.floats.borrow_mut();
+            for pass in float_passes {
+                if let Some(f) = floats.get_mut(pass.id) {
+                    f.typing = pass.platform.ime.is_some();
+                    f.state.handle_platform_output_with_event_loop(
+                        &f.window,
+                        event_loop,
+                        pass.platform,
+                    );
+                    float_frames.push((pass.id, pass.shapes, pass.pixels_per_point));
+                }
+            }
+            closed_floats = floats.finish(
+                &view.egui_ctx,
+                event_loop,
+                &output.viewport_output,
+                floating::NewWindows {
+                    gpu: &view.gpu,
+                    options,
+                    owner: &view.window,
+                    active,
+                },
+            );
+        }
+
         if let Some(registry) = registry.as_deref() {
             view.renderer.sync_viewports(&view.gpu, registry);
         }
+        // Every window's texture changes in pass order (the nested passes
+        // ran first), uploaded before any window draws, freed after all.
+        let mut textures = float_textures;
+        textures.append(output.textures_delta);
+        view.renderer.upload_textures(&view.gpu, &mut textures);
         let ui_output = UiOutput {
             shapes: output.shapes,
-            textures_delta: output.textures_delta,
+            textures_delta: Default::default(),
             pixels_per_point: output.pixels_per_point,
         };
         let session = self.app.resource::<bae_ui_motion::SharedSession>();
@@ -2767,7 +2975,12 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        match view.surface.acquire() {
+        let acquired = if view.hidden && self.smoke.is_none() {
+            Ok(None)
+        } else {
+            view.surface.acquire()
+        };
+        match acquired {
             Ok(Some(frame)) => {
                 view.renderer.render(
                     &view.gpu,
@@ -2823,6 +3036,22 @@ impl Shell {
                 }
             }
         }
+        if !device_lost {
+            device_lost = self.present_floats(float_frames, background);
+        }
+        if let Some(view) = self.view.as_mut() {
+            view.renderer.apply_textures(&view.gpu, textures);
+        }
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(view) = &self.view {
+            for (id, _) in &closed_floats {
+                self.cep.move_out(*id, &view.window);
+            }
+        }
+        drop(closed_floats);
+        let Some(view) = self.view.as_mut() else {
+            return;
+        };
         view.gpu.poll();
         if let Some(shapes) = screenshot_shapes
             && presented
@@ -2903,6 +3132,101 @@ impl Shell {
                     tracing::info!("{summary}");
                     event_loop.exit();
                 }
+            }
+        }
+    }
+}
+
+/// Gives `event` to a window's egui state, with the shell's key fixes
+/// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
+/// response and where the event's egui events start in the state's input.
+fn feed_event(
+    state: &mut egui_winit::State,
+    window: &Window,
+    ctx: &egui::Context,
+    event: &WindowEvent,
+    shift: &mut (bool, Option<std::time::Instant>),
+) -> (egui_winit::EventResponse, usize) {
+    if let WindowEvent::ModifiersChanged(m) = event {
+        let held = m.state().shift_key();
+        if shift.0 && !held {
+            shift.1 = Some(std::time::Instant::now());
+        }
+        shift.0 = held;
+    }
+    let before = state.egui_input().events.len();
+    let response = state.on_window_event(window, event);
+    // Shift+numpad navigation keys (Windows drops Shift around them, #468);
+    // the numpad Enter is its own key for shortcuts.
+    if let WindowEvent::KeyboardInput { event: key, .. } = event
+        && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
+    {
+        numpad::mark_pad_enter(&mut state.egui_input_mut().events, before, code);
+        numpad::restore_shift(
+            &mut state.egui_input_mut().events,
+            before,
+            code,
+            &key.logical_key,
+            shift.1,
+        );
+    }
+    // Numpad keys are their own keys in AE's shortcuts (#261).
+    if let WindowEvent::KeyboardInput { event: key, .. } = event
+        && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
+        && let Some(pad) = numpad::key(code, &key.logical_key)
+    {
+        // egui-winit sends no event for numpad `*`: the modifiers held now.
+        let modifiers =
+            numpad::current_modifiers(&state.egui_input().events, ctx.input(|i| i.modifiers));
+        numpad::rewrite(
+            &mut state.egui_input_mut().events,
+            before,
+            pad,
+            key.state.is_pressed(),
+            key.repeat,
+            modifiers,
+        );
+    }
+    (response, before)
+}
+
+/// The screens' areas in points, on the global desktop
+/// (`bae_ui::dock::set_screens`).
+fn screens(event_loop: &ActiveEventLoop, zoom: f32) -> Vec<egui::Rect> {
+    event_loop
+        .available_monitors()
+        .map(|m| {
+            let scale = m.scale_factor() as f32 * zoom;
+            let (pos, size) = (m.position(), m.size());
+            egui::Rect::from_min_size(
+                egui::pos2(pos.x as f32 / scale, pos.y as f32 / scale),
+                egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
+            )
+        })
+        .collect()
+}
+
+/// macOS: a Control-click is a right click (`down`: Control was held when
+/// the button went down).
+#[cfg(target_os = "macos")]
+fn control_click_as_secondary(events: &mut [egui::Event], down: &mut bool) {
+    for event in events {
+        if let egui::Event::PointerButton {
+            button,
+            pressed,
+            modifiers,
+            ..
+        } = event
+            && *button == egui::PointerButton::Primary
+        {
+            if *pressed {
+                *down = modifiers.ctrl;
+            }
+            if *down {
+                *button = egui::PointerButton::Secondary;
+            }
+            if !*pressed {
+                *down = false;
             }
         }
     }
@@ -3155,10 +3479,14 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         let Some(view) = self.view.as_mut() else {
             return;
         };
+        if view.window.id() != id {
+            self.float_event(event_loop, id, event);
+            return;
+        }
         if matches!(event, WindowEvent::RedrawRequested) {
             // Not an input event: egui-winit answers it with `repaint: true`, and
             // honouring that would redraw forever (no idle).
@@ -3177,48 +3505,13 @@ impl ApplicationHandler<UserEvent> for Shell {
                 .events
                 .push(egui::Event::PointerMoved(pos));
         }
-        if let WindowEvent::ModifiersChanged(m) = &event {
-            let held = m.state().shift_key();
-            if view.shift.0 && !held {
-                view.shift.1 = Some(std::time::Instant::now());
-            }
-            view.shift.0 = held;
-        }
-        let before = view.egui_state.egui_input().events.len();
-        let response = view.egui_state.on_window_event(&view.window, &event);
-        // Shift+numpad navigation keys (Windows drops Shift around them, #468);
-        // the numpad Enter is its own key for shortcuts.
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
-        {
-            numpad::mark_pad_enter(&mut view.egui_state.egui_input_mut().events, before, code);
-            numpad::restore_shift(
-                &mut view.egui_state.egui_input_mut().events,
-                before,
-                code,
-                &key.logical_key,
-                view.shift.1,
-            );
-        }
-        // Numpad keys are their own keys in AE's shortcuts (#261).
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
-            && let Some(pad) = numpad::key(code, &key.logical_key)
-        {
-            // egui-winit sends no event for numpad `*`: the modifiers held now.
-            let modifiers = numpad::current_modifiers(
-                &view.egui_state.egui_input().events,
-                view.egui_ctx.input(|i| i.modifiers),
-            );
-            numpad::rewrite(
-                &mut view.egui_state.egui_input_mut().events,
-                before,
-                pad,
-                key.state.is_pressed(),
-                key.repeat,
-                modifiers,
-            );
-        }
+        let (response, _) = feed_event(
+            &mut view.egui_state,
+            &view.window,
+            &view.egui_ctx,
+            &event,
+            &mut view.shift,
+        );
         tracing::trace!(
             event = egui_winit::short_window_event_description(&event),
             repaint = response.repaint,
@@ -3247,7 +3540,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 view.surface.resize(size.width, size.height);
                 view.window.request_redraw();
             }
-            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
+            WindowEvent::Occluded(covered) => {
+                view.hidden = covered;
+                view.window.request_redraw();
+            }
+            WindowEvent::ScaleFactorChanged { .. } => {
                 view.window.request_redraw();
             }
             WindowEvent::Focused(true) => {
@@ -3404,6 +3701,13 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.redrawn = false;
+        // macOS: floating panel windows float above the main window while
+        // the app is in front.
+        if let Some(view) = &self.view {
+            let active = view.window.has_focus() || self.floats.borrow().any_focused();
+            self.floats.borrow_mut().set_above(active);
+        }
         self.pump_sync();
         #[cfg(any(target_os = "macos", windows))]
         {
@@ -3491,9 +3795,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.repaint_at {
             if at <= now {
                 self.repaint_at = None;
-                if let Some(view) = &self.view {
-                    view.window.request_redraw();
-                }
+                self.request_redraw();
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
             }
