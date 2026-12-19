@@ -5,9 +5,12 @@ use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
+mod check;
 mod property;
 mod streams;
 mod text;
+
+pub use check::{NotWritable, Unwritable, unwritable};
 type Result<T> = std::result::Result<T, Error>;
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
@@ -552,10 +555,7 @@ impl<'a> Index<'a> {
         if let Some(extra) = t.children.iter().find(|g| {
             !g.children.is_empty()
                 && !peer.is_some_and(|p| p.children.contains(g))
-                && !matches!(
-                    g.name.as_str(),
-                    "masks" | "effects" | "markers" | "contents" | "animators"
-                )
+                && !check::LAYER_GROUPS.contains(&g.name.as_str())
         }) {
             return Err(format_error(format!("unsupported group {}", extra.name)));
         }
@@ -1069,7 +1069,7 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
 /// A file path's folder and file name. Split at `/` and `\` on every
 /// system, so the file is written the same wherever BAE runs (on macOS
 /// `Path` takes `C:\clips\a.mov` for one name).
-fn split_path(path: &str) -> (Option<&str>, &str) {
+pub(super) fn split_path(path: &str) -> (Option<&str>, &str) {
     let Some(at) = path.rfind(['/', '\\']) else {
         return (None, path);
     };
@@ -1084,7 +1084,7 @@ fn split_path(path: &str) -> (Option<&str>, &str) {
 
 /// A file name's extension, as `Path::extension` takes it (none for
 /// `.hidden`).
-fn extension(file_name: &str) -> Option<&str> {
+pub(super) fn extension(file_name: &str) -> Option<&str> {
     file_name
         .rsplit_once('.')
         .filter(|(stem, _)| !stem.is_empty())
@@ -1335,7 +1335,14 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
 }
 
 /// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
+///
+/// What it cannot carry yet is found first, all of it, before anything is
+/// encoded ([`unwritable`]): the error lists each with where it is.
 pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
+    let problems = unwritable(doc);
+    if !problems.is_empty() {
+        return Err(Error::NotWritable(problems));
+    }
     encode_index(doc, Index::new(doc)?)
 }
 
