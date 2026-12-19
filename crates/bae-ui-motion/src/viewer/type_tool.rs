@@ -417,7 +417,8 @@ impl Editing {
     }
 }
 
-/// The text layer under `pos`.
+/// The text layer under `pos`: on one of its laid out lines (any of its
+/// characters, wide CJK ones too), else the topmost layer there if it is text.
 fn hit_text(
     stage: &bae_model::Stage,
     comp: &EvaluatedComp,
@@ -432,17 +433,21 @@ fn hit_text(
             && l.visible
             && !l.switches.guide
             && !query::is_locked(stage, &l.path)
-            && (doc.line_orientation == LineOrientation::Vertical
-                || !doc.runs.is_empty()
-                || doc.box_size.is_some()
-                || doc.text.contains(['\r', '\n']))
             && let Some(layout) = crate::ae_panels::character::hit_layout(doc)
         {
             let p = l.world_matrix.inverse().transform_point3(comp_point);
-            let inside = layout
-                .lines
-                .iter()
-                .any(|line| layout.line_rect(line).contains((p.x, p.y)));
+            // Horizontal point text also takes a click a little past its end
+            // (about 0.55 em a character), the caret then at the end.
+            let near =
+                doc.box_size.is_none() && doc.line_orientation == LineOrientation::Horizontal && {
+                    let (a, b) = crate::render::estimated_text_bounds(doc);
+                    (a.x..=b.x).contains(&p.x) && (a.y..=b.y).contains(&p.y)
+                };
+            let inside = near
+                || layout
+                    .lines
+                    .iter()
+                    .any(|line| layout.line_rect(line).contains((p.x, p.y)));
             if inside || top.as_ref() == Some(&l.path) {
                 *hit_layout = Some(layout);
                 return Some(l.path.clone());

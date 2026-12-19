@@ -370,44 +370,110 @@ pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
             }
             (min.x <= max.x).then_some((min, max))
         }
-        LayerKind::Text => layer.text.as_ref().and_then(|t| {
-            if let Some(rect) = bae_text::layout::box_rect(t) {
-                return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
-            }
-            if t.line_orientation == bae_model::LineOrientation::Vertical {
-                let layout = crate::ae_panels::character::hit_layout(t)?;
-                let r = layout
-                    .lines
-                    .iter()
-                    .map(|line| layout.line_rect(line))
-                    .reduce(|a, b| a.union(b))?;
-                return Some((DVec2::new(r.x0, r.y0), DVec2::new(r.x1, r.y1)));
-            }
-            let w = if t.runs.is_empty() {
-                t.style.font_size * 0.55 * t.text.chars().count().max(1) as f64
-            } else {
-                t.text
-                    .chars()
-                    .enumerate()
-                    .map(|(i, _)| {
-                        let style = t.style_at(i);
-                        style.font_size * (0.55 + style.tracking / 1000.)
-                    })
-                    .sum()
-            };
-            let x0 = match t.paragraph.justification.as_str() {
-                "center" => -w / 2.0,
-                "right" => -w,
-                _ => 0.0,
-            };
-            Some((
-                DVec2::new(x0, -t.style.font_size * 0.8),
-                DVec2::new(x0 + w, t.style.font_size * 0.25),
-            ))
-        }),
+        LayerKind::Text => layer.text.as_ref().and_then(|t| text_bounds(t)),
         LayerKind::Null => Some((DVec2::ZERO, DVec2::splat(100.0))),
         _ => None,
     }
+}
+
+/// Set when a text layer's bounds were estimated because the fonts were
+/// busy or not scanned yet ([`take_estimated_text`]).
+static ESTIMATED_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a text layer's bounds were estimated since the last call: the
+/// viewer then draws again shortly, with the laid out text.
+pub(crate) fn take_estimated_text() -> bool {
+    ESTIMATED_TEXT.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A text layer's bounds in layer space: its paragraph box, else its
+/// characters as laid out (AE: the box hugs the glyphs, wide CJK ones too, and
+/// follows every edit). While the fonts are busy, an estimate.
+fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
+    type Bounds = Option<(DVec2, DVec2)>;
+    // The viewer asks every frame for every layer (hit tests, handles,
+    // snapping): each document is laid out once.
+    static KNOWN: std::sync::Mutex<Vec<(bae_model::TextDocument, Bounds)>> =
+        std::sync::Mutex::new(Vec::new());
+    if let Some(rect) = bae_text::layout::box_rect(t) {
+        return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
+    }
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(i) = known.iter().position(|(d, _)| d == t) {
+        let hit = known.remove(i);
+        let bounds = hit.1;
+        known.push(hit);
+        return bounds;
+    }
+    let vertical = t.line_orientation == bae_model::LineOrientation::Vertical;
+    let Some(layout) = crate::ae_panels::character::hit_layout(t) else {
+        ESTIMATED_TEXT.store(true, std::sync::atomic::Ordering::Relaxed);
+        return (!vertical).then(|| estimated_text_bounds(t));
+    };
+    let lines = layout
+        .lines
+        .iter()
+        .map(|line| layout.line_rect(line))
+        .reduce(|a, b| a.union(b));
+    let r = if vertical {
+        lines
+    } else {
+        // Spaces alone draw nothing: their lines; no text at all: the estimate.
+        layout.bounds(false).or(lines.filter(|r| r.width() > 0.0))
+    };
+    let bounds = match r {
+        Some(r) => Some((DVec2::new(r.x0, r.y0), DVec2::new(r.x1, r.y1))),
+        None => (!vertical).then(|| estimated_text_bounds(t)),
+    };
+    if known.len() >= 128 {
+        known.remove(0);
+    }
+    known.push((t.clone(), bounds));
+    bounds
+}
+
+/// Horizontal text's bounds without its layout: about 0.55 em a character, a
+/// wide one (CJK, full-width forms) 1 em.
+pub(crate) fn estimated_text_bounds(t: &bae_model::TextDocument) -> (DVec2, DVec2) {
+    let w: f64 = t
+        .text
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let style = t.style_at(i);
+            let em = if is_wide(c) { 1.0 } else { 0.55 };
+            style.font_size * (em + style.tracking / 1000.)
+        })
+        .sum::<f64>()
+        .max(t.style.font_size * 0.55);
+    let x0 = match t.paragraph.justification.as_str() {
+        "center" => -w / 2.0,
+        "right" => -w,
+        _ => 0.0,
+    };
+    (
+        DVec2::new(x0, -t.style.font_size * 0.8),
+        DVec2::new(x0 + w, t.style.font_size * 0.25),
+    )
+}
+
+/// East Asian wide and full-width characters (one em each).
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F
+        | 0x2E80..=0x303E
+        | 0x3041..=0x33FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xA000..=0xA4CF
+        | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFF60
+        | 0xFFE0..=0xFFE6
+        | 0x20000..=0x3FFFD)
 }
 
 /// Ear-clipping triangulation of a simple polygon (no holes).
