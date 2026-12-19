@@ -802,10 +802,10 @@ pub(super) fn frame(
         && bae_ui::clicks::double_clicked(resp)
         && let Some(pos) = hover
     {
-        // AE: double-clicking a text layer edits its text (Type tool); a shape
-        // layer, its path under the pointer (or its first) in Free Transform;
-        // a pre-comp opens its composition; any other layer opens in the
-        // Layer panel.
+        // AE: double-clicking a text layer edits its text (Type tool, all of it
+        // selected); a shape layer, its path under the pointer (or its first)
+        // in Free Transform; a pre-comp opens its composition; any other layer
+        // opens in the Layer panel.
         let under: Vec<PrimPath> = layers_at(stage, comp, view, pos).collect();
         tracing::debug!(
             target: "bae::viewer::input",
@@ -819,7 +819,9 @@ pub(super) fn frame(
         {
             match comp.layer(layer).map(|l| l.kind) {
                 Some(bae_model::LayerKind::Text) => {
-                    tools.lock().edit_text_request = Some(layer.clone());
+                    let mut t = tools.lock();
+                    t.edit_text_request = Some(layer.clone());
+                    t.edit_text_select_all = true;
                 }
                 Some(bae_model::LayerKind::Shape) => {
                     // AE: the group under the pointer is selected (its box,

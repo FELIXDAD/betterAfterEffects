@@ -198,8 +198,15 @@ fn type_tool_edits_an_existing_text_layer() {
     assert_eq!(h.doc(&layer).style.font_size, 72.0, "style kept");
     h.stage.undo(&h.author).unwrap();
     assert_eq!(h.doc(&layer).text, "Hello");
-    // Past the end of the text: the caret goes to the end.
-    h.click(295.0, 180.0, Modifiers::NONE);
+    // On the right half of the last character: the caret goes to the end. (A
+    // click half an em past it starts new text, AE 26.2.1.)
+    let layout = h.layout(&h.doc(&layer));
+    let last = layout.chars.last().unwrap();
+    h.click(
+        100.0 + last.origin.x + last.advance * 0.8,
+        180.0,
+        Modifiers::NONE,
+    );
     h.type_text(vec![Event::Text("?".into())]);
     let r = h.commit_text();
     assert_eq!(one(&r, "text.set_text")["text"], "Hello?");
@@ -704,4 +711,215 @@ fn the_text_menu_converts_point_and_paragraph_text() {
     assert_eq!(converted.text, format!("{}\r", lines.join("\r")));
     let b = doc.box_position.unwrap();
     assert_eq!(origin, [b[0], layout.lines[0].baseline]);
+}
+
+/// Centers of the selected layers' handles in the last frame (AE 26: eight
+/// solid squares a layer, [`super::super::CompositionViewer`]).
+fn handle_centers(h: &H) -> Vec<Pos2> {
+    fn walk(shape: &egui::Shape, size: f32, out: &mut Vec<Pos2>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, size, out)),
+            egui::Shape::Rect(r)
+                if r.fill.a() == 255
+                    && (r.rect.width() - size).abs() < 0.01
+                    && (r.rect.height() - size).abs() < 0.01 =>
+            {
+                out.push(r.rect.center());
+            }
+            _ => {}
+        }
+    }
+    let size = h.viewer.last_view.expect("a frame ran").point + 3.0;
+    let mut out = Vec::new();
+    for s in &h.shapes {
+        walk(&s.shape, size, &mut out);
+    }
+    out
+}
+
+/// A double-click at comp `(x, y)`: the requests of all its frames.
+fn double_click(h: &mut H, x: f64, y: f64) -> PanelRequests {
+    let p = h.screen(x, y);
+    h.move_to(p, Modifiers::NONE, Vec::new());
+    let mut all = PanelRequests::default();
+    for pressed in [true, false, true, false] {
+        let r = h.pointer_button(p, pressed, Modifiers::NONE);
+        all.invocations.extend(r.invocations);
+        all.open.extend(r.open);
+    }
+    let r = h.frame(Vec::new(), Modifiers::NONE);
+    all.invocations.extend(r.invocations);
+    all.open.extend(r.open);
+    all
+}
+
+fn preedit(text: &str) -> Event {
+    Event::Ime(egui::ImeEvent::Preedit {
+        text: text.into(),
+        active_range_chars: None,
+    })
+}
+
+/// The user's report: Chinese typed into a text layer, its box (the selection
+/// handles) went round only the first half of it, the estimated 0.55 em a
+/// character. The handles go round the characters as laid out (wide CJK ones
+/// too) after the edit, and the double-click that started it ran nothing else.
+#[test]
+fn the_box_follows_the_edited_text() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hi", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = double_click(&mut h, 110.0, 180.0);
+    assert!(
+        r.is_empty(),
+        "the double-click only edits: {:?}",
+        r.invocations
+    );
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    // Pinyin: "asdasd", then the first candidate, over all of the text (the
+    // double-click selected it, AE 26.2).
+    h.type_text(vec![preedit("a")]);
+    h.type_text(vec![preedit("a s d a s d")]);
+    let r = h.type_text(vec![
+        preedit(""),
+        Event::Ime(egui::ImeEvent::Commit("啊实打实的".into())),
+    ]);
+    assert!(r.is_empty(), "{:?}", r.invocations);
+    let r = h.commit_text();
+    assert_eq!(one(&r, "text.set_text")["text"], "啊实打实的");
+    h.apply(&r);
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(
+        h.session().lock().selected_layers,
+        std::slice::from_ref(&layer)
+    );
+    let ink = h.layout(&h.doc(&layer)).bounds(false).expect("drawn");
+    let handles = handle_centers(&h);
+    assert_eq!(handles.len(), 8, "{handles:?}");
+    let (lo, hi) = handles.iter().fold(
+        (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN)),
+        |(lo, hi), p| (lo.min(*p), hi.max(*p)),
+    );
+    let (a, b) = (
+        h.screen(100.0 + ink.x0, 200.0 + ink.y0),
+        h.screen(100.0 + ink.x1, 200.0 + ink.y1),
+    );
+    for (got, want) in [(lo, a), (hi, b)] {
+        assert!(
+            (got.x - want.x).abs() <= 1.0 && (got.y - want.y).abs() <= 1.0,
+            "handles {lo:?}–{hi:?}, characters {a:?}–{b:?}"
+        );
+    }
+}
+
+/// Text the user could not edit: a click on the second half of Chinese text
+/// (past the 0.55 em a character it was estimated at) started new text, and
+/// a commit then made an empty text layer. Every character of a text layer
+/// takes the Type tool's click and the Selection tool's double-click.
+#[test]
+fn every_character_of_wide_text_is_editable() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "啊实打实的WWWW", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let layout = h.layout(&h.doc(&layer));
+    let last = layout.chars.last().unwrap();
+    let at = (100.0 + last.origin.x + last.advance / 2.0, 180.0);
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(at.0, at.1, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    h.type_text(vec![Event::Text("!".into())]);
+    let r = h.commit_text();
+    assert!(
+        one(&r, "text.set_text")["text"]
+            .as_str()
+            .unwrap()
+            .contains('!')
+    );
+    h.apply(&r);
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.session().lock().selected_layers.clear();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    double_click(&mut h, at.0, at.1);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    assert_eq!(h.tools().lock().current(), Tool::TypeHorizontal);
+    let r = h.commit_text();
+    assert!(
+        r.invocations.iter().all(|i| i.id != "text.create"),
+        "{:?}",
+        r.invocations
+    );
+}
+
+/// Where the Type tool edits a text layer and where it starts new text, as
+/// measured in AE 26.2.1 around 72 px "Hello": 0.11 em past the last
+/// character edits, 0.26 em does not; above the ascent and 0.35 em below the
+/// baseline start new text, 0.28 em below edits. In a paragraph box, only its
+/// lines edit.
+#[test]
+fn the_type_tool_edits_text_near_its_lines_as_ae_does() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let layout = h.layout(&h.doc(&layer));
+    let line = &layout.lines[0];
+    let (end, em) = (100.0 + line.x + line.width, 72.0);
+    h.tools().lock().set(Tool::TypeHorizontal);
+    let edits = |h: &mut H, x: f64, y: f64| {
+        for _ in 0..40 {
+            h.frame(Vec::new(), Modifiers::NONE);
+        }
+        h.click(x, y, Modifiers::NONE);
+        assert!(h.viewer.type_tool.editing.is_some(), "({x}, {y})");
+        let edited = h.viewer.type_tool.edited_layer() == Some(&layer);
+        h.escape();
+        edited
+    };
+    assert!(edits(&mut h, end + 0.11 * em, 180.0));
+    assert!(!edits(&mut h, end + 0.3 * em, 180.0));
+    assert!(!edits(&mut h, 150.0, 200.0 - line.ascent - 0.07 * em));
+    assert!(edits(&mut h, 150.0, 200.0 + 0.28 * em));
+    assert!(!edits(&mut h, 150.0, 200.0 + 0.36 * em));
+    // A paragraph box: below its only line, new text.
+    let para = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Box", "position": [400.0, 100.0], "box_size": [200.0, 200.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&para);
+    let (corner, top) = (h.v3(&para, "transform:position"), doc.box_position.unwrap());
+    let (x, y) = (corner[0] + top[0] + 20.0, corner[1] + top[1]);
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x, y + 30.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&para), "its line");
+    h.escape();
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x, y + 170.0, Modifiers::NONE);
+    assert!(h.viewer.type_tool.editing.is_some());
+    assert_eq!(h.viewer.type_tool.edited_layer(), None, "inside the box");
 }

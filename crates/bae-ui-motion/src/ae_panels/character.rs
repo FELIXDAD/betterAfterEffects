@@ -74,7 +74,19 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
         recent.push(hit);
         return Some(layout);
     }
-    let mut fonts = FONTS.get()?.try_lock().ok()?;
+    // Another thread may be laying text out or resolving a font for a moment
+    // (the fonts are only set once their scan is done): wait that long.
+    let fonts = FONTS.get()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(20);
+    let mut fonts = loop {
+        match fonts.try_lock() {
+            Ok(fonts) => break fonts,
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+            Err(_) => return None,
+        }
+    };
     let layout = bae_text::layout_text(&mut fonts, doc);
     if recent.len() >= 16 {
         recent.remove(0);

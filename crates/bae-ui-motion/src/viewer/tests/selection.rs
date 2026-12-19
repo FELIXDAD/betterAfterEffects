@@ -345,6 +345,30 @@ fn double_clicking_shape_and_text_layers_edits_them() {
     assert_eq!(h.viewer.type_tool.edited_layer(), Some(&text));
 }
 
+/// AE 26.2: a double-click on a text layer with the Selection tool edits it
+/// with all of its text selected (typing replaces it), as the Timeline's
+/// double-click does.
+#[test]
+fn double_clicking_text_selects_all_of_it() {
+    let mut h = H::new();
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(110.0, 180.0, Modifiers::NONE);
+    h.click(110.0, 180.0, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&text));
+    assert_eq!(h.session().lock().text_range(Some(&text)), Some(0..5));
+    let r = h.type_text(vec![Event::Text("Bye".into())]);
+    assert!(r.invocations.is_empty());
+    assert_eq!(one(&h.commit_text(), "text.set_text")["text"], "Bye");
+}
+
 /// The bar's Toggle Mask and Shape Path Visibility off: mask paths are not
 /// shown, so their vertices cannot be picked.
 #[test]

@@ -2176,6 +2176,12 @@ impl Panel for CompositionViewer {
             };
             paint_anchor_point(&painter, ap, c);
         }
+        // A text layer's box was estimated (the fonts were busy): again
+        // shortly, with its laid out characters.
+        if render::take_estimated_text() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(25));
+        }
 
         // View Options' masks and the bar's Toggle Mask and Shape Path Visibility.
         if controls.masks && opts.paths {
