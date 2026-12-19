@@ -7425,9 +7425,9 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
     ));
 }
 
-/// The user is back after 5 minutes without input, or when the window is
-/// focused again; then the comp is looked at again only if runners were
-/// stopped meanwhile.
+/// The user is back after 5 minutes without input, when the window is
+/// focused again, or at the first frame after 5 minutes without any; then
+/// the comp is looked at again only if runners were stopped meanwhile.
 #[test]
 fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
     use crate::gpu_preview::{AWAY, PrepareKey, Presence};
@@ -7445,6 +7445,11 @@ fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
     // Another window, then this one again.
     assert!(!p.returned(back + Duration::from_secs(2), false, false));
     assert!(p.returned(back + Duration::from_secs(3), false, true));
+    // Idle behind other windows, no frame drawn for 5 minutes (not even
+    // when the focus went): the next frame is a return.
+    let later = back + Duration::from_secs(3) + AWAY;
+    assert!(p.returned(later, false, true));
+    assert!(!p.returned(later + Duration::from_secs(1), false, true));
 
     let mut key = PrepareKey::default();
     let comp = PrimPath::new("/comps/Main").unwrap();

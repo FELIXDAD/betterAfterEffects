@@ -1646,10 +1646,13 @@ impl PrepareKey {
 pub(crate) const AWAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Whether the user came back to the window: the first pointer or keyboard
-/// input after [`AWAY`] without, or the window focused again.
+/// input after [`AWAY`] without, the window focused again, or the first
+/// frame after [`AWAY`] without any (an app idle behind others draws
+/// none, not even when it loses the focus).
 #[derive(Debug, Default)]
 pub(crate) struct Presence {
     last_input: Option<std::time::Instant>,
+    last_frame: Option<std::time::Instant>,
     focused: bool,
 }
 
@@ -1657,14 +1660,15 @@ impl Presence {
     /// This frame's input (`input`: pointer or keys) and focus at `now`:
     /// whether the user just came back.
     pub(crate) fn returned(&mut self, now: std::time::Instant, input: bool, focused: bool) -> bool {
-        let back = (input
-            && self
-                .last_input
-                .is_some_and(|t| now.saturating_duration_since(t) >= AWAY))
-            || (focused && !self.focused);
+        let away = |t: Option<std::time::Instant>| {
+            t.is_some_and(|t| now.saturating_duration_since(t) >= AWAY)
+        };
+        let back =
+            (input && away(self.last_input)) || (focused && !self.focused) || away(self.last_frame);
         if input {
             self.last_input = Some(now);
         }
+        self.last_frame = Some(now);
         self.focused = focused;
         back
     }
