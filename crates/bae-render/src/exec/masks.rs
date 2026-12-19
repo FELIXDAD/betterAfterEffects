@@ -624,8 +624,9 @@ pub(super) fn encode(
     let drawn = fresh.iter().filter(|f| **f).count();
     buffers.drawn = drawn;
     buffers.reused = rasters.len() - drawn;
-    let (kept, _short) = Kept::new(inputs, places, pages, feathered, charge, idle);
+    let (kept, short) = Kept::new(inputs, places, pages, feathered, charge, idle);
     buffers.kept = Some(kept);
+    buffers.short = short;
     Ok(outs)
 }
 

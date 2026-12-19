@@ -154,6 +154,9 @@ pub(crate) struct MaskBuffers {
     pub drawn: usize,
     /// Mask rasters the last frame reused from the frame before.
     pub reused: usize,
+    /// Bytes the GPU memory budget lacked to keep the last frame's pages
+    /// (the renderer makes room in its frame cache for the next frame).
+    pub short: u64,
 }
 
 impl MaskBuffers {

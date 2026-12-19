@@ -1013,6 +1013,12 @@ impl Renderer {
         }
         let encode_start = Instant::now();
         let feedback = graph.nodes.iter().any(|node|matches!(&node.kind, crate::graph::NodeKind::Effect(fx) if fx.feedback.is_some()));
+        // The mask pages the frame before reused did not fit the GPU memory
+        // budget: this renderer's oldest cached frames make room for them.
+        let short = std::mem::take(&mut self.mask_buffers.short);
+        if short > 0 {
+            self.frames.make_room(short);
+        }
         let tiles = (self.frames.stats().budget > 0 || feedback).then(|| crate::exec::TileCache {
             whole_surfaces: request.roi.is_some(),
             frames: &mut self.frames,
