@@ -36,3 +36,65 @@ fn outline_follows_ae_metrics() {
     );
     assert_eq!(tl.last_bars.len(), rows);
 }
+
+/// A property that a sublayer stronger than the edit target decides has a
+/// marker after its name; hovering it names the sublayer. One the user's
+/// own sublayer decides has none.
+#[test]
+fn a_property_decided_above_the_edit_target_is_marked() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    h.stage.create_sublayer(agent.clone(), 0).unwrap();
+    h.stage.set_edit_target(&agent).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": POS, "value": vec3(10.0, 20.0)}),
+    );
+    h.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().reveal.insert(
+        layer.clone(),
+        crate::session::Reveal::Attrs(vec![POS.into(), ROT.into()]),
+    );
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let name = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s == text)
+            .map(|(_, r)| *r)
+            .unwrap_or_else(|| panic!("no {text}"))
+    };
+    let tip = crate::origin::tip(&agent);
+    let hover = |h: &mut H, tl: &mut TimelinePanel, at: Pos2| {
+        h.frame(tl, vec![Event::PointerMoved(at)], Modifiers::NONE);
+        for _ in 0..60 {
+            h.frame(tl, Vec::new(), Modifiers::NONE);
+        }
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|(s, _)| *s == tip)
+    };
+    let position = name(&h, "Position");
+    assert!(
+        hover(
+            &mut h,
+            &mut tl,
+            pos2(position.right() + 7.0, position.center().y)
+        ),
+        "no tip by the Position marker"
+    );
+    let rotation = name(&h, "Rotation");
+    assert!(!hover(
+        &mut h,
+        &mut tl,
+        pos2(rotation.right() + 7.0, rotation.center().y)
+    ));
+}

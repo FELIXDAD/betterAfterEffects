@@ -1085,14 +1085,30 @@ fn param_row(
                     crate::timeline::menus::MenuPlace::EffectControls,
                 );
             });
+            // A stronger sublayer decides the value: a marker at the end of
+            // the name column.
+            let by = crate::origin::decided_above(stage, effect, &attr);
+            let name_width = if by.is_some() {
+                r.width() - 12.0
+            } else {
+                r.width()
+            };
             widgets::clipped_text(
                 ui.painter(),
                 pos2(r.left(), r.center().y),
                 if unnamed { "" } else { &label },
                 theme::body(),
                 if greyed { GREYED_TEXT } else { color::TEXT },
-                r.width(),
+                name_width,
             );
+            if let Some(by) = by {
+                crate::origin::marker(
+                    ui,
+                    pos2(r.right() - 5.0, r.center().y),
+                    ui.id().with(("origin", effect.as_str(), &attr)),
+                    &by,
+                );
+            }
         }
         let vx = left + value_x(ui);
         goto(ui, vx);
