@@ -267,6 +267,11 @@
 - 离线工作、重新连接时沿用上一次知道的权限；`Unknown` 按 spec 算可写。
 - 新加 `apps/bae/src/sharing_read_only.rs`，`agent_host` 里加了 agent 的测试。
 
+### 2026-12-19 旧 Hub 不发分支时的状态；分支第一次传输（`sync/old-hub-branch-status`）
+
+- 对方是 v0.1.x 的 Hub（协议 1）时，会话从不发分支文档，`SyncSession::unsynced` 却拿分支自己的键去比，这样的 Hub 永远没有它：工程里只要有分支（改没改过），状态一直是"正在同步"，应用每次关闭都当作有没保存的修改。现在对这样的对方，分支文档和对方手里同一工程层的主线文档比：分支用自己的 peer 写，改过的分支照样算没同步（修改只在本机），没改过的、合并进主线之后的，主线同步了就不算。新增 `SyncSession::withholds_branches()`、`ConnectionStatus::branches_withheld`（界面提示 Hub 太旧，11 另做）；`Connection` 不再为这些分支的修改定 `min_send_interval` 的闹钟。
+- 写明分支第一次传给 Hub、写进共享目录时带着基点之前的全部历史：历史超过链路上限的工程层，主线照常同步，分支一建就同步不了（Hub：跳过、`too_large`；共享目录：`TooLarge`、关闭报错）。行为没改，加了测试；只传基点之后的操作、不重复存历史记在 spec 5.7"还没做"。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）

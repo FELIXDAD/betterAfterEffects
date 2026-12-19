@@ -356,8 +356,20 @@ pub struct ConnectionStatus {
     /// snapshot, or one whose snapshot is too large), or not sent because a
     /// document's changes do not fit in one message on the link
     /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
-    /// [`ConnectionOutcome::errors`] when skipped).
+    /// [`ConnectionOutcome::errors`] when skipped), or on a branch the remote
+    /// is too old to be sent ([`branches_withheld`](Self::branches_withheld))
+    /// with ops it does not have of the main line (edits on the branch: no
+    /// retry sends them, they are only here until the hub is upgraded).
     pub unsynced: bool,
+    /// The remote said a protocol too old for branches (a hub that was not
+    /// upgraded), and the project has branches: their documents are never
+    /// sent on this link ([`SyncSession::withholds_branches`]), only the
+    /// history that lists them. Show "this hub is too old to sync branches;
+    /// changes on branches stay on this computer" (spec 7.9). Edits on a
+    /// branch keep [`unsynced`](Self::unsynced) set; a branch never edited
+    /// does not once the main line is synced. Offline, the last link's;
+    /// false on a new link until its remote's `Hello`.
+    pub branches_withheld: bool,
     /// Others online (0 unless online).
     pub peers: usize,
     /// Increases whenever any of the above changes (the countdown in
@@ -724,6 +736,7 @@ struct StatusKey {
     /// Changes of [`Connection::link_notes`].
     notes: u64,
     presence_too_large: bool,
+    branches_withheld: bool,
 }
 
 /// Calls `wake` at the earliest deadline it was given: pumps that are due
@@ -857,7 +870,11 @@ pub struct Connection {
     /// change of the link's notes wakes the app itself. Nor edits handed
     /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
     /// wakes the app once the stall ended ([`ThreadedTransport::stuck`]).
+    /// Nor edits on branches a remote too old for them never gets
+    /// ([`SyncSession::withholds_branches`]): no pump sends those.
     held_back: bool,
+    /// [`ConnectionStatus::branches_withheld`] as of the last pump.
+    branches_withheld: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
     /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
     link_notes: LinkNotes,
@@ -914,6 +931,7 @@ impl Connection {
             attempts: 0,
             unsynced: false,
             held_back: false,
+            branches_withheld: false,
             link_notes: LinkNotes::default(),
             notes_seen: 0,
             notes_changes: 0,
@@ -1100,6 +1118,7 @@ impl Connection {
             state,
             access: self.access,
             unsynced: self.unsynced,
+            branches_withheld: self.branches_withheld,
             peers: self.peer_count(),
             generation: self.generation,
         }
@@ -1153,8 +1172,15 @@ impl Connection {
         self.unresponsive = self
             .connecting_since()
             .is_some_and(|t| now.saturating_duration_since(t) >= self.unresponsive_after());
-        self.held_back = !self.session.unsynced(docs).is_empty();
-        self.unsynced = stuck || self.held_back || !self.not_written(docs).is_empty();
+        let unsynced = self.session.unsynced(docs);
+        // Branch documents a remote too old for them never gets: no pump
+        // sends them, so they are not held back (an alarm for them would
+        // wake the app every `min_send_interval` for nothing), but their
+        // edits are unsynced.
+        let withheld = self.session.withholds_branches();
+        self.held_back = unsynced.iter().any(|d| !(withheld && d.is_branch()));
+        self.branches_withheld = withheld && docs.doc_keys().iter().any(DocKey::is_branch);
+        self.unsynced = stuck || !unsynced.is_empty() || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
         out.presence_changed |= presence;
@@ -1623,6 +1649,7 @@ impl Connection {
             peers: self.peer_count(),
             notes: self.notes_changes,
             presence_too_large: self.presence_too_large(),
+            branches_withheld: self.branches_withheld,
         }
     }
 
@@ -1888,8 +1915,11 @@ impl Closing {
     /// being rewritten, then too large, then of a newer format, which may
     /// be one already listed here. And documents whose changes do not fit
     /// in one message on the link ([`SyncSession::too_large`]: the session
-    /// skips them, also when flushing). Known at once. Warn before quitting
-    /// when this is not empty or the link reports an error.
+    /// skips them, also when flushing). And branch documents a remote too
+    /// old for branches never gets ([`SyncSession::withholds_branches`])
+    /// holding ops it does not have of the main line: edits on the branch,
+    /// only here. Known at once. Warn before quitting when this is not empty
+    /// or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }
@@ -3592,5 +3622,162 @@ mod tests {
             "{:?}",
             c.status()
         );
+    }
+
+    /// A remote too old for branches (protocol 1, a hub that was not
+    /// upgraded) is never sent branch documents. A branch made while
+    /// linked to one sets `branches_withheld` at once (the generation
+    /// moves), and, never edited (a fork of main, which the remote has), the
+    /// status stays synced. Edited, it is unsynced and closing lists it: the
+    /// edits are only here. It is not held back either way: no pump sends
+    /// it, so no alarm is armed for it every `min_send_interval` (300 ms on
+    /// this folder-configured session). A new link withholds nothing before
+    /// its remote's `Hello`, and one that knows branches is sent them.
+    #[test]
+    fn a_remote_too_old_for_branches_sets_branches_withheld_and_only_edits_stay_unsynced() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch =
+            |id: &str| DocKey::branch(&crate::BranchId::parse(id).unwrap(), &SublayerId::root());
+        let (untouched, edited) = (branch("untouched"), branch("edited"));
+        let hello = |protocol| Message::Hello {
+            protocol,
+            client: ClientId::new("hub").unwrap(),
+            versions: Vec::new(),
+            seq: 1,
+            ack: None,
+        };
+        // The documents `theirs` was sent data of since the last call.
+        let data = |theirs: &mut MemoryTransport| {
+            let mut got = Vec::new();
+            while let Some(m) = theirs.recv().unwrap() {
+                if let Message::Updates { doc, .. } | Message::Snapshot { doc, .. } = m {
+                    got.push(doc);
+                }
+            }
+            got
+        };
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        let mut c = bare("old-hub", quiet());
+        assert!(!c.session.config().min_send_interval.is_zero());
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        theirs.send(hello(1)).unwrap();
+        let mut sent = Vec::new();
+        // Synced once handed to the link; received once its I/O thread
+        // sent it.
+        wait_for("main synced and received", || {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            c.is_online() && !c.status().unsynced && sent.contains(&root)
+        });
+        assert!(!c.status().branches_withheld, "no branch yet");
+
+        // A branch, never edited: a fork of main.
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(untouched.clone(), &main).unwrap();
+        let generation = c.generation();
+        c.pump(&mut docs);
+        let status = c.status();
+        assert!(status.branches_withheld);
+        assert!(c.generation() > generation);
+        assert!(!status.unsynced, "only main's ops, which the remote has");
+        assert!(!c.held_back);
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert_eq!(c.generation(), generation, "moves only when it changes");
+
+        // Another branch, edited.
+        docs.load(edited.clone(), &main).unwrap();
+        edit(&mut docs, &edited, 2);
+        c.pump(&mut docs);
+        assert!(c.status().unsynced);
+        assert_eq!(c.session.unsynced(&docs), std::slice::from_ref(&edited));
+        assert!(!c.held_back, "no pump sends it");
+        // Pumped past `min_send_interval`: still nothing of the branches.
+        let until = Instant::now() + 2 * c.session.config().min_send_interval;
+        while Instant::now() < until {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!sent.iter().any(DocKey::is_branch), "{sent:?}");
+        assert!(c.status().unsynced && c.status().branches_withheld);
+
+        // A new link (an upgraded hub): nothing withheld before its `Hello`.
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert!(!c.status().branches_withheld);
+        assert!(c.generation() > generation);
+        theirs.send(hello(crate::BRANCHES_SINCE)).unwrap();
+        let mut sent = Vec::new();
+        wait_for("the branches sent and received", || {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            c.is_online()
+                && !c.status().unsynced
+                && sent.contains(&untouched)
+                && sent.contains(&edited)
+        });
+        assert!(!c.status().branches_withheld);
+    }
+
+    /// Closing while linked to a remote too old for branches lists the
+    /// branch with edits (they are only here: the app warns before
+    /// quitting), not the one never edited, and succeeds: nothing failed.
+    #[test]
+    fn closing_lists_only_edited_branches_a_remote_too_old_for_them_never_got() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch =
+            |id: &str| DocKey::branch(&crate::BranchId::parse(id).unwrap(), &SublayerId::root());
+        let (untouched, edited) = (branch("untouched"), branch("edited"));
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(untouched.clone(), &main).unwrap();
+        docs.load(edited.clone(), &main).unwrap();
+        edit(&mut docs, &edited, 2);
+        let mut c = bare("old-hub-close", quiet());
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        theirs
+            .send(Message::Hello {
+                protocol: 1,
+                client: ClientId::new("hub").unwrap(),
+                versions: Vec::new(),
+                seq: 1,
+                ack: None,
+            })
+            .unwrap();
+        wait_for("main handed to the link", || {
+            c.pump(&mut docs);
+            while theirs.recv().unwrap().is_some() {}
+            c.is_online() && !c.session.unsynced(&docs).contains(&root)
+        });
+        let mut closing = c.close(&mut docs);
+        assert_eq!(closing.unsynced(), std::slice::from_ref(&edited));
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
     }
 }
