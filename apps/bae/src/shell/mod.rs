@@ -1321,7 +1321,11 @@ impl Shell {
             self.publish_collaborators();
         }
         for error in &outcome.errors {
-            tracing::debug!("shared folder: {error}");
+            if matches!(error, bae_sync::SyncError::MessageTooLarge { .. }) {
+                tracing::warn!("sync: {error}");
+            } else {
+                tracing::debug!("sync: {error}");
+            }
         }
         if !outcome.events.is_empty()
             || outcome.status_changed
@@ -1469,6 +1473,13 @@ impl Shell {
             let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
                 place: s.place.clone(),
+                pending_download: s.pending_download,
+                too_large: s.upload_too_large
+                    || notes.as_ref().is_some_and(|n| {
+                        n.not_written
+                            .iter()
+                            .any(|(_, why)| matches!(why, bae_sync::NotWritten::TooLarge { .. }))
+                    }),
                 status: s.connection().map(bae_sync::Connection::status),
                 last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
                 // Only logs of a newer format: the popup's text asks for a
