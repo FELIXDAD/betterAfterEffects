@@ -242,6 +242,8 @@ const MAX_FACES: usize = 5;
 /// A face's diameter, and the gap between two.
 const FACE: f32 = 22.0;
 const FACE_GAP: f32 = 4.0;
+/// The width [`faces`] needs for one face (its margin and the face).
+pub const ONE_FACE_W: f32 = 8.0 + FACE;
 
 /// The letter on someone's face: a Chinese name's first character, another
 /// name's first letter in capitals.

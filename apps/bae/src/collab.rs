@@ -587,15 +587,27 @@ const GREEN: Color32 = Color32::from_rgb(0x3c, 0xb4, 0x4b);
 const AMBER: Color32 = Color32::from_rgb(0xe8, 0xa5, 0x2a);
 const RED: Color32 = Color32::from_rgb(0xe3, 0x4b, 0x4b);
 
-/// One line for the toolbar and its dot's color.
+/// [`status_line_counting`] with the count (tests).
+#[cfg(test)]
+pub(crate) fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+    status_line_counting(status, hub, true)
+}
+
+/// One line for the toolbar and its dot's color. `count`: say how many
+/// others are online ("Shared · 2 online"), else only "Shared" (the
+/// toolbar's faces show them).
 ///
 /// Linked to a hub too old for branches (`branches_withheld`, spec 5.7,
 /// 7.9), an online, editable link says so after its state, in amber: the
 /// branches never reach that hub. Offline, failed and read-only links keep
 /// their own line, as do edits too large to send and changes still on
 /// their way (the toolbar's own lines).
-pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
-    let (text, color) = connection_line(status, hub);
+pub fn status_line_counting(
+    status: &ConnectionStatus,
+    hub: bool,
+    count: bool,
+) -> (String, Color32) {
+    let (text, color) = connection_line(status, hub, count);
     if status.branches_withheld
         && matches!(status.state, ConnectionState::Online { .. })
         && status.access != Access::Read
@@ -606,7 +618,7 @@ pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
 }
 
 /// [`status_line`] before what the hub does with branches.
-fn connection_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+fn connection_line(status: &ConnectionStatus, hub: bool, count: bool) -> (String, Color32) {
     let (unresponsive, offline) = if hub {
         (
             tr("The hub is not responding"),
@@ -625,7 +637,7 @@ fn connection_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
             (tr("Shared (read-only)").to_owned(), AMBER)
         }
         ConnectionState::Online { .. } if status.unsynced => (tr("Syncing…").to_owned(), AMBER),
-        ConnectionState::Online { .. } if status.peers > 0 => (
+        ConnectionState::Online { .. } if status.peers > 0 && count => (
             tr("Shared · {n} online").replace("{n}", &status.peers.to_string()),
             GREEN,
         ),
@@ -741,22 +753,50 @@ impl ToolbarBadge for Badge {
         stage: &bae_model::Stage,
     ) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, mut dot) = match &view.status {
-            Some(status) => status_line(
-                status,
-                matches!(view.place, crate::document::SharedPlace::Hub { .. }),
-            ),
-            None => (tr("Working Offline").to_owned(), AMBER),
-        };
-        let mut text = read_only_text(&view, text);
-        // The state stays shown; what needs attention follows it.
         let notes = sync_notes(&view);
-        if let Some(first) = notes.first() {
-            text = format!("{text} · {first}");
-            if dot == GREEN {
-                dot = AMBER;
+        let line = |count: bool| {
+            let (text, mut dot) = match &view.status {
+                Some(status) => status_line_counting(
+                    status,
+                    matches!(view.place, crate::document::SharedPlace::Hub { .. }),
+                    count,
+                ),
+                None => (tr("Working Offline").to_owned(), AMBER),
+            };
+            let mut text = read_only_text(&view, text);
+            // The state stays shown; what needs attention follows it.
+            if let Some(first) = notes.first() {
+                text = format!("{text} · {first}");
+                if dot == GREEN {
+                    dot = AMBER;
+                }
             }
-        }
+            (text, dot)
+        };
+        let width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(
+                    text.to_owned(),
+                    bae_ui::theme::body(),
+                    bae_ui::theme::color::TEXT,
+                )
+                .size()
+                .x
+                + 26.0
+        };
+        // The others' faces say how many they are: with room for one next
+        // to the shorter line, the line leaves the count out; without, it
+        // keeps it and no face is drawn (the tools keep their place).
+        let others = resources
+            .get::<bae_ui::presence::Collaborators>()
+            .map_or(0, |c| c.get().len());
+        let faces_fit = others > 0
+            && ui.available_width()
+                >= width(&line(false).0)
+                    + ui.spacing().item_spacing.x
+                    + bae_ui_motion::presence::ONE_FACE_W;
+        let (text, dot) = line(!faces_fit);
+        let full = line(true).0;
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -789,7 +829,8 @@ impl ToolbarBadge for Badge {
                 }
             }
             ui.add_space(4.0);
-            ui.label(&text);
+            // With the count, also when the toolbar leaves it to the faces.
+            ui.label(&full);
             if view.read_only {
                 ui.label(tr(crate::document::READ_ONLY_SHARED));
             }
@@ -843,7 +884,9 @@ impl ToolbarBadge for Badge {
             }
         });
         // The others' faces, left of the status.
-        let faces = bae_ui_motion::presence::faces(ui, resources, stage);
+        let faces = faces_fit
+            .then(|| bae_ui_motion::presence::faces(ui, resources, stage))
+            .flatten();
         out.or(faces)
     }
 }
