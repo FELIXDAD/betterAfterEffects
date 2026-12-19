@@ -1051,11 +1051,13 @@ fn append_entries(
 }
 
 /// The chord an item shows: what the keymap binds to its command (plain typing
-/// keys never: the menu would take them from text fields).
+/// keys never: the menu would take them from text fields; nor a plain Esc: the
+/// menu would take it before an open menu or popup, a text field or a drag
+/// sees it; the keymap still runs the command when nothing else wants Esc).
 fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
     keymap
         .chord_for_invocation(invocation)
-        .filter(|ch| !ch.is_typing_key())
+        .filter(|ch| !ch.is_typing_key() && **ch != Chord::key(egui::Key::Escape))
         .cloned()
 }
 
@@ -1422,6 +1424,15 @@ mod tests {
             parse("F3")
         );
         assert_eq!(shown(ids::OPEN_PANEL, panel("timeline")), None);
+        // Esc (Switch to Last 3D View) is no menu key: the menu would take it
+        // before open menus and popups, fields and drags (the keymap runs it).
+        assert_eq!(
+            shown(
+                "motion.view.switch_to_last_3d_view",
+                serde_json::Value::Null
+            ),
+            None
+        );
     }
 
     /// File ▸ Open Recent's items open their project like File ▸ Open
