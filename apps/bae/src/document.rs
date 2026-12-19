@@ -819,6 +819,39 @@ impl Document {
         Ok(!event.is_empty())
     }
 
+    /// Put one layer back the way it was at a version (`RevertScope::Prim`):
+    /// one undoable step (Edit ▸ Undo: Restore Layer “`name`”). `layer` is
+    /// its path now, followed to wherever it was then; a layer deleted since
+    /// (no prim at `layer` now) comes back from where it was then. Shared,
+    /// the others get it like any edit.
+    pub fn restore_layer(
+        &mut self,
+        id: &CheckpointId,
+        layer: &bae_model::PrimPath,
+        name: &str,
+    ) -> anyhow::Result<bool> {
+        self.ensure_writable()?;
+        self.return_to_current();
+        let version = self
+            .versions
+            .lock()
+            .history
+            .checkpoint(id)
+            .map(|c| c.version)
+            .ok_or_else(|| bae_sync::SyncError::UnknownCheckpoint(id.0.clone()))?;
+        if let Some(log) = &self.history {
+            log.label_next(tr("Restore Layer"));
+        }
+        let event = bae_sync::history::revert(
+            &mut self.project.stage,
+            &self.author,
+            &format!("{RESTORE_LAYER_LABEL}“{name}”"),
+            &version,
+            &RevertScope::Prim(layer.clone()),
+        )?;
+        Ok(!event.is_empty())
+    }
+
     // ---- branches ----
 
     /// A branch of the line being edited as it is now, or of the line a
@@ -2338,6 +2371,9 @@ fn shown_label(label: &str) -> String {
     if let Some(name) = label.strip_prefix(MERGE_LABEL) {
         return tr("Merge “{name}”").replace("{name}", name.trim_matches(['“', '”']));
     }
+    if let Some(name) = label.strip_prefix(RESTORE_LAYER_LABEL) {
+        return tr("Restore Layer “{name}”").replace("{name}", name.trim_matches(['“', '”']));
+    }
     match label.strip_prefix("revert to ") {
         Some(rest) if rest.starts_with("automatic snapshot ") => {
             tr("Restore Automatic Snapshot").to_owned()
@@ -2350,6 +2386,10 @@ fn shown_label(label: &str) -> String {
 /// Start of a merge's undo label (`merge “<source>”`; the Edit menu shows
 /// it localized).
 pub const MERGE_LABEL: &str = "merge ";
+
+/// Start of a restored layer's undo label (`restore layer “<name>”`;
+/// localized like [`MERGE_LABEL`]).
+pub const RESTORE_LAYER_LABEL: &str = "restore layer ";
 
 /// A pinned copy of a line, built on the thread that calls it.
 pub type LineReader = Box<dyn FnOnce() -> Result<Stage, bae_sync::SyncError> + Send>;
@@ -2641,6 +2681,59 @@ mod tests {
 
     fn name_of(doc: &Document, path: &str) -> String {
         bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// One prim (what the Version History panel offers for a layer) back to
+    /// a version: the other prims keep their changes, it is one undo step,
+    /// and the others get it.
+    #[test]
+    fn one_restored_layer_reaches_everyone_in_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        create(&mut alice, "/Comp2");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        let (one, two) = (name_of(&alice, "/Comp1"), name_of(&alice, "/Comp2"));
+        alice.create_version("Cut 1", "").unwrap();
+        rename(&mut alice, "/Comp1", "One v2");
+        rename(&mut alice, "/Comp2", "Two v2");
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            named(b).len() == 1 && name_of(b, "/Comp2") == "Two v2"
+        });
+
+        let cut = named(&alice).remove(0);
+        let comp1: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        assert!(alice.restore_layer(&cut.id, &comp1, "One v2").unwrap());
+        assert_eq!(name_of(&alice, "/Comp1"), one);
+        assert_eq!(name_of(&alice, "/Comp2"), "Two v2");
+        assert_eq!(
+            alice.undo_state().0.as_deref(),
+            Some("Restore Layer “One v2”")
+        );
+        sync_until(&mut alice, &mut bob, |_, b| name_of(b, "/Comp1") == one);
+        assert_eq!(name_of(&bob, "/Comp2"), "Two v2");
+
+        assert!(matches!(
+            alice.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert_eq!(name_of(&alice, "/Comp1"), "One v2");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "One v2"
+        });
+        assert_ne!(two, "Two v2");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
     }
 
     /// Two people change the same property at the same time: one is told
