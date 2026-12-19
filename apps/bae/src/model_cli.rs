@@ -84,6 +84,12 @@ impl AppModule for ModelCliModule {
         app.insert_resource(cli::ProjectOpenError(std::sync::Arc::new(|path, error| {
             crate::file_error::describe_open(path, error)
         })));
+        // Subcommands from other crates word their other messages in the UI
+        // language through the app's translation table (`bae render --comp`,
+        // #302).
+        app.insert_resource(cli::Translator(std::sync::Arc::new(|en| {
+            crate::i18n::tr(en).to_owned()
+        })));
         if let Err(error) = cli::implement(&registry, app.current_owner(), export) {
             tracing::warn!("export-json not registered: {error}");
         }

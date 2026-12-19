@@ -18,6 +18,7 @@ use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
+use bae_platform::disk::WriteProblem;
 use bae_render::{
     AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
     RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
@@ -1419,6 +1420,51 @@ pub(crate) fn limited_range(start: i64, end: i64, frames: i64) -> Option<(i64, i
     (start <= end).then_some((start, end))
 }
 
+/// What the status of a failed render says (#302). A file the render could not
+/// write because of the disk (full, no permission, read-only, a missing folder)
+/// is explained in the UI language, naming the file, never with the system's
+/// or the encoder's text (`os error 28`, `AVAssetWriter: …`); other errors
+/// keep their message (the queue's own are already in the UI language). The
+/// error as reported goes to the render log. `tr` is the UI's translation
+/// (tests pass their own).
+pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'static str) -> String {
+    match error {
+        RenderError::Write { path, source } => {
+            write_failure(path, WriteProblem::from_kind(source.kind()), tr)
+        }
+        error => error.to_string(),
+    }
+}
+
+/// The sentence for `path` the render could not write.
+fn write_failure(
+    path: &Path,
+    problem: WriteProblem,
+    tr: fn(&'static str) -> &'static str,
+) -> String {
+    let file = path.display().to_string();
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| file.clone(), |p| p.display().to_string());
+    match problem {
+        WriteProblem::DiskFull => {
+            tr("There is not enough disk space to write “{file}”.").replace("{file}", &file)
+        }
+        // An existing file that is read-only, or a folder that is.
+        WriteProblem::NoPermission if path.is_file() => {
+            tr("You don't have permission to replace “{file}”.").replace("{file}", &file)
+        }
+        WriteProblem::NoPermission => {
+            tr("You don't have permission to write to “{folder}”.").replace("{folder}", &folder)
+        }
+        WriteProblem::FolderMissing => {
+            tr("The folder “{folder}” does not exist.").replace("{folder}", &folder)
+        }
+        WriteProblem::Other => tr("“{file}” could not be written.").replace("{file}", &file),
+    }
+}
+
 pub(crate) fn render_job(
     renderer: &mut Renderer,
     evaluator: &mut AnimEvaluator,
@@ -1700,8 +1746,16 @@ pub(crate) fn run_worker(
             break;
         };
         let mut log = RenderLog::new(&job);
+        // The error as reported, for the render log when the status words it
+        // differently (#302).
+        let mut cause = None;
         let status = match &stage {
-            Err(error) => ItemStatus::Failed(error.clone()),
+            Err(error) => {
+                cause = Some(error.clone());
+                ItemStatus::Failed(
+                    tr("The project could not be prepared for rendering.").to_owned(),
+                )
+            }
             Ok(stage) => {
                 let mut progress = |done: usize, total: usize| {
                     let percent = ((100 * completed + done.saturating_mul(100) / total.max(1))
@@ -1743,13 +1797,20 @@ pub(crate) fn run_worker(
                     preview,
                 ) {
                     Ok(status) => status,
-                    Err(error) => ItemStatus::Failed(error.to_string()),
+                    Err(error) => {
+                        let message = failure_message(&error, tr);
+                        cause = Some(error.to_string());
+                        ItemStatus::Failed(message)
+                    }
                 }
             }
         };
         completed += 1;
         succeeded &= matches!(status, ItemStatus::Done { .. });
-        let log_file = log.finish(&job, &status);
+        if let Some(cause) = &cause {
+            tracing::warn!("rendering {} failed: {cause}", job.comp);
+        }
+        let log_file = log.finish(&job, &status, cause.as_deref());
         let mut q = queue.lock();
         if let Some(it) = q.item_mut(job.id) {
             it.log_file = log_file;
@@ -3101,6 +3162,28 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "帧范围超出了合成（0–{last}）。",
     ),
     ("The composition no longer exists.", "合成已不存在。"),
+    // A render that failed (#302): writing the output, preparing the project.
+    (
+        "There is not enough disk space to write “{file}”.",
+        "磁盘空间不足，无法写入“{file}”。",
+    ),
+    (
+        "You don't have permission to replace “{file}”.",
+        "没有权限替换“{file}”。",
+    ),
+    (
+        "You don't have permission to write to “{folder}”.",
+        "没有权限写入“{folder}”。",
+    ),
+    (
+        "The folder “{folder}” does not exist.",
+        "文件夹“{folder}”不存在。",
+    ),
+    ("“{file}” could not be written.", "无法写入“{file}”。"),
+    (
+        "The project could not be prepared for rendering.",
+        "无法准备要渲染的项目。",
+    ),
     (
         "The file will be saved as .{ext} to match the format.",
         "文件会按格式保存为 .{ext}。",
@@ -3434,6 +3517,126 @@ mod tests {
         assert_eq!(q.items().len(), 1);
         assert_eq!(sanitize("  ../a#b  "), "_a_b");
         assert_eq!(sanitize("..."), "comp");
+    }
+
+    /// This module's Chinese, without switching the UI language under other
+    /// tests.
+    fn zh(en: &'static str) -> &'static str {
+        ZH.iter()
+            .find(|(key, _)| *key == en)
+            .map_or(en, |(_, zh)| zh)
+    }
+
+    /// #302: a render that could not write its output says why in the UI
+    /// language, naming the file, without the system's or encoder's text.
+    #[test]
+    fn write_failures_are_explained_in_the_ui_language() {
+        use std::io::{Error, ErrorKind};
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("满 盘.mov");
+        let file = movie.display().to_string();
+        let folder = dir.path().display().to_string();
+        let write = |source: Error| RenderError::Write {
+            path: movie.clone(),
+            source,
+        };
+        let cases = [
+            // How bae-media reports AVAssetWriter's AVErrorDiskFull.
+            (
+                write(Error::new(
+                    ErrorKind::StorageFull,
+                    "AVAssetWriter: cannot append a frame: Disk Full",
+                )),
+                format!("There is not enough disk space to write “{file}”."),
+                format!("磁盘空间不足，无法写入“{file}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::QuotaExceeded)),
+                format!("There is not enough disk space to write “{file}”."),
+                format!("磁盘空间不足，无法写入“{file}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::PermissionDenied)),
+                format!("You don't have permission to write to “{folder}”."),
+                format!("没有权限写入“{folder}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::ReadOnlyFilesystem)),
+                format!("You don't have permission to write to “{folder}”."),
+                format!("没有权限写入“{folder}”。"),
+            ),
+            (
+                write(Error::from(ErrorKind::NotFound)),
+                format!("The folder “{folder}” does not exist."),
+                format!("文件夹“{folder}”不存在。"),
+            ),
+            (
+                write(Error::from(ErrorKind::IsADirectory)),
+                format!("“{file}” could not be written."),
+                format!("无法写入“{file}”。"),
+            ),
+        ];
+        for (error, en, zh_text) in cases {
+            assert_eq!(failure_message(&error, |s| s), en, "{error}");
+            assert_eq!(failure_message(&error, zh), zh_text, "{error}");
+        }
+        // ENOSPC as the system reports it for image sequences.
+        #[cfg(unix)]
+        {
+            let error = write(Error::from_raw_os_error(28));
+            assert!(error.to_string().contains("os error 28"), "{error}");
+            for message in [failure_message(&error, |s| s), failure_message(&error, zh)] {
+                assert!(message.contains(&file), "{message}");
+                for raw in ["os error", "No space left", "cannot write"] {
+                    assert!(!message.contains(raw), "{raw:?} in {message}");
+                }
+            }
+        }
+        // A read-only file that is already there: replacing it is refused.
+        std::fs::write(&movie, b"x").unwrap();
+        let error = write(Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(
+            failure_message(&error, zh),
+            format!("没有权限替换“{file}”。")
+        );
+        // Other errors keep their message (the queue's own are translated).
+        let own = RenderError::Other("Output modules must use different files.".into());
+        assert_eq!(
+            failure_message(&own, zh),
+            "Output modules must use different files."
+        );
+    }
+
+    /// #302: the render log keeps the error as reported when the status
+    /// words it for the user.
+    #[test]
+    fn the_render_log_keeps_the_reported_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = RenderQueue::default();
+        q.add_with_format(
+            &comp_info("/comps/main", "Main"),
+            dir.path(),
+            ExportFormat::Png,
+        );
+        assert!(q.begin());
+        let job = q.take_next(&|_| Some(30)).unwrap();
+        let error = RenderError::Write {
+            path: dir.path().join("满 盘.mov"),
+            source: std::io::Error::new(
+                std::io::ErrorKind::StorageFull,
+                "AVAssetWriter: cannot append a frame: Disk Full",
+            ),
+        };
+        let status = ItemStatus::Failed(failure_message(&error, |s| s));
+        let log = RenderLog::new(&job)
+            .finish(&job, &status, Some(&error.to_string()))
+            .expect("a failed render writes its log");
+        let text = std::fs::read_to_string(log).unwrap();
+        assert!(text.contains("There is not enough disk space"), "{text}");
+        assert!(
+            text.contains("AVAssetWriter: cannot append a frame: Disk Full"),
+            "{text}"
+        );
     }
 
     /// Issue #110: an empty output is refused; a name without the format's

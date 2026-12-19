@@ -126,8 +126,15 @@ impl AppModule for RenderModule {
                 .map(|e| e.item().clone())
                 .collect();
             // The app's wording for projects that do not open (same as
-            // `bae export-json`).
-            let open_error = ctx.app.resource::<cli::ProjectOpenError>().cloned();
+            // `bae export-json`) and its translations (#302).
+            let wording = Wording {
+                open_error: ctx.app.resource::<cli::ProjectOpenError>().cloned(),
+                translate: ctx
+                    .app
+                    .resource::<cli::Translator>()
+                    .cloned()
+                    .unwrap_or_default(),
+            };
             // Effects (07's built-ins, plugin effects).
             let mut effects = crate::EffectLibrary::new();
             effects.sync(&ctx.app.registry::<dyn crate::Effect>());
@@ -138,7 +145,7 @@ impl AppModule for RenderModule {
                 encoders,
                 &providers,
                 effects,
-                open_error.as_ref(),
+                &wording,
             )
         });
         if let Err(error) = cli::implement(&registry, app.current_owner(), render) {
@@ -270,7 +277,66 @@ fn args(cmd: clap::Command) -> clap::Command {
     )
 }
 
-fn resolve_comp(stage: &Stage, arg: &str) -> anyhow::Result<PrimPath> {
+/// How the app words `bae render`'s errors: its sentence for a project that
+/// does not open and its translations (English without an app).
+#[derive(Clone, Debug, Default)]
+struct Wording {
+    open_error: Option<cli::ProjectOpenError>,
+    translate: cli::Translator,
+}
+
+/// Chinese for `bae render`'s messages (keys are the English text). The app adds
+/// them to its translation table; terms follow AE's Simplified Chinese UI
+/// (docs/glossary.md).
+pub const ZH: &[(&str, &str)] = &[
+    // `--comp` names no composition (#302).
+    (
+        "composition \"{name}\" not found; available compositions: {list}",
+        "找不到合成“{name}”。项目中的合成：{list}",
+    ),
+    (
+        "composition \"{name}\" not found; the project has no compositions",
+        "找不到合成“{name}”。项目中没有合成。",
+    ),
+    // `--comp` is the display name of several compositions.
+    (
+        "composition name \"{name}\" is ambiguous; use a full prim path: {list}",
+        "有多个合成叫“{name}”，请用完整路径：{list}",
+    ),
+    // One composition of a list, and the list joined one item at a time.
+    ("\"{name}\" ({path})", "“{name}”（{path}）"),
+    ("{list}, {item}", "{list}、{item}"),
+];
+
+/// `template` with each `{placeholder}` replaced by its value, left to right in
+/// one pass: a value containing another placeholder (a composition named
+/// `{list}`) is not replaced again.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((at, key, value)) = values
+        .iter()
+        .filter_map(|&(key, value)| rest.find(key).map(|at| (at, key, value)))
+        .min_by_key(|&(at, ..)| at)
+    {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + key.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `items` as one list in the UI language ("a, b" / "a、b").
+fn join_list(tr: &cli::Translator, items: impl IntoIterator<Item = String>) -> String {
+    let join = tr.tr("{list}, {item}");
+    items
+        .into_iter()
+        .reduce(|list, item| fill(&join, &[("{list}", &list), ("{item}", &item)]))
+        .unwrap_or_default()
+}
+
+fn resolve_comp(stage: &Stage, arg: &str, tr: &cli::Translator) -> anyhow::Result<PrimPath> {
     let absolute = arg.starts_with('/');
     let internal = if absolute {
         arg.to_owned()
@@ -296,33 +362,39 @@ fn resolve_comp(stage: &Stage, arg: &str) -> anyhow::Result<PrimPath> {
             comps.push((name, path));
         }
     }
+    // The name the user typed, in the message.
+    let message =
+        |key: &str, list: String| fill(&tr.tr(key), &[("{name}", arg), ("{list}", &list)]);
     let matches: Vec<_> = comps.iter().filter(|(name, _)| name == arg).collect();
     match matches.as_slice() {
         [(_, path)] => return Ok(path.clone()),
         [] => {}
         _ => {
-            let paths: Vec<_> = matches.iter().map(|(_, path)| path.as_str()).collect();
-            anyhow::bail!(
-                "composition name {arg:?} is ambiguous; use a full prim path: {}",
-                paths.join(", ")
-            );
+            let paths = matches.iter().map(|(_, path)| path.as_str().to_owned());
+            anyhow::bail!(message(
+                "composition name \"{name}\" is ambiguous; use a full prim path: {list}",
+                join_list(tr, paths),
+            ));
         }
     }
     if let Some(path) = internal {
         return Ok(path);
     }
 
-    let available: Vec<_> = comps
-        .iter()
-        .map(|(name, path)| format!("{name:?} ({path})"))
-        .collect();
-    if available.is_empty() {
-        anyhow::bail!("composition {arg:?} not found; the project has no compositions");
+    if comps.is_empty() {
+        anyhow::bail!(message(
+            "composition \"{name}\" not found; the project has no compositions",
+            String::new(),
+        ));
     }
-    anyhow::bail!(
-        "composition {arg:?} not found; available compositions: {}",
-        available.join(", ")
-    );
+    let item = tr.tr("\"{name}\" ({path})");
+    let available = comps
+        .iter()
+        .map(|(name, path)| fill(&item, &[("{name}", name), ("{path}", path.as_str())]));
+    anyhow::bail!(message(
+        "composition \"{name}\" not found; available compositions: {list}",
+        join_list(tr, available),
+    ));
 }
 
 fn parse_resolution(s: &str) -> anyhow::Result<Resolution> {
@@ -382,16 +454,17 @@ fn run(
     encoders: Option<Encoders>,
     providers: &[std::sync::Arc<dyn SourceProvider>],
     effects: crate::EffectLibrary,
-    open_error: Option<&cli::ProjectOpenError>,
+    wording: &Wording,
 ) -> anyhow::Result<ExitCode> {
     let entered = Instant::now();
     let project_path = m.get_one::<PathBuf>("project").expect("required");
     let comp_arg = m.get_one::<String>("comp").expect("required");
     let json = m.get_flag("json");
-    let project = Project::open(project_path)
-        .map_err(|error| cli::project_open_error(open_error, project_path, error.into()))?;
+    let project = Project::open(project_path).map_err(|error| {
+        cli::project_open_error(wording.open_error.as_ref(), project_path, error.into())
+    })?;
     let stage = &project.stage;
-    let comp = resolve_comp(stage, comp_arg)?;
+    let comp = resolve_comp(stage, comp_arg, &wording.translate)?;
     let (rate, duration) = comp_timing(stage, &comp)?;
 
     let frames: Vec<i64> = match (
@@ -644,6 +717,94 @@ mod tests {
     use bae_model::Value;
     use std::path::Path;
 
+    /// The app's translator with Chinese as the UI language, over this crate's
+    /// table only (the app adds the same pairs to its own).
+    fn chinese() -> cli::Translator {
+        cli::Translator(std::sync::Arc::new(|en| {
+            ZH.iter()
+                .find(|(key, _)| *key == en)
+                .map_or(en, |(_, zh)| zh)
+                .to_owned()
+        }))
+    }
+
+    /// A stage with comps `/comps/<prim>` showing `name` in the project panel.
+    fn stage_with_comps(comps: &[(&str, &str)]) -> (Stage, Vec<PrimPath>) {
+        let mut b = crate::fixture::SceneBuilder::new();
+        let mut paths = Vec::new();
+        for (prim, name) in comps {
+            let comp = b
+                .comp(prim, 8, 8, FrameRate::FPS_30, Time::ONE_SECOND)
+                .unwrap();
+            b.set(&comp, "name", Value::String((*name).into())).unwrap();
+            paths.push(comp);
+        }
+        (b.into_stage(), paths)
+    }
+
+    fn lookup_error(stage: &Stage, arg: &str, tr: &cli::Translator) -> String {
+        resolve_comp(stage, arg, tr)
+            .expect_err("no such composition")
+            .to_string()
+    }
+
+    /// #302: `--comp` naming no composition says so in the UI language and
+    /// lists the project's compositions.
+    #[test]
+    fn missing_composition_is_explained_in_the_ui_language() {
+        let (stage, _) = stage_with_comps(&[("v", "v"), ("Opening", "片头 ✨")]);
+        let en = cli::Translator::default();
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &en),
+            "composition \"没有 这个\" not found; available compositions: \
+             \"v\" (/comps/v), \"片头 ✨\" (/comps/Opening)"
+        );
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &chinese()),
+            "找不到合成“没有 这个”。项目中的合成：“v”（/comps/v）、“片头 ✨”（/comps/Opening）"
+        );
+        // A name with placeholders in it is shown as typed.
+        assert_eq!(
+            lookup_error(&stage, "{list} {name}", &chinese()),
+            "找不到合成“{list} {name}”。项目中的合成：“v”（/comps/v）、“片头 ✨”（/comps/Opening）"
+        );
+    }
+
+    #[test]
+    fn a_project_without_compositions_says_so_in_the_ui_language() {
+        let (stage, _) = stage_with_comps(&[]);
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &cli::Translator::default()),
+            "composition \"没有 这个\" not found; the project has no compositions"
+        );
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &chinese()),
+            "找不到合成“没有 这个”。项目中没有合成。"
+        );
+    }
+
+    /// #302: a display name shared by several compositions asks for a full
+    /// path, listing each, in the UI language.
+    #[test]
+    fn ambiguous_composition_name_is_explained_in_the_ui_language() {
+        let (stage, paths) =
+            stage_with_comps(&[("重复", "重复"), ("重复_2", "重复"), ("别的", "别的")]);
+        assert_eq!(
+            lookup_error(&stage, "重复", &cli::Translator::default()),
+            "composition name \"重复\" is ambiguous; use a full prim path: \
+             /comps/重复, /comps/重复_2"
+        );
+        assert_eq!(
+            lookup_error(&stage, "重复", &chinese()),
+            "有多个合成叫“重复”，请用完整路径：/comps/重复、/comps/重复_2"
+        );
+        // A full path still picks one.
+        for path in &paths[..2] {
+            let found = resolve_comp(&stage, path.as_str(), &chinese()).unwrap();
+            assert_eq!(&found, path);
+        }
+    }
+
     /// A project opened from a `.baez` finds its embedded footage after the
     /// original file is gone (extracted through bae-package's locator).
     #[cfg(feature = "media")]
@@ -699,7 +860,16 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(
-            run(&m, test_gpu, None, None, &[], Default::default(), None).unwrap(),
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default()
+            )
+            .unwrap(),
             ExitCode::SUCCESS
         );
         let (w, _, data) = crate::png_out::read_rgba8(&out).unwrap();
@@ -741,7 +911,16 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(
-            run(&m, test_gpu, None, None, &[], Default::default(), None).unwrap(),
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default()
+            )
+            .unwrap(),
             ExitCode::SUCCESS
         );
         for f in ["out_00.png", "out_01.png"] {
@@ -897,7 +1076,15 @@ mod tests {
         let m = args(clap::Command::new("render"))
             .try_get_matches_from(std::iter::once("render").chain(argv.iter().copied()))
             .unwrap();
-        run(&m, test_gpu, None, None, &[], Default::default(), None)
+        run(
+            &m,
+            test_gpu,
+            None,
+            None,
+            &[],
+            Default::default(),
+            &Wording::default(),
+        )
     }
 
     /// The context `bae render` runs get in tests: the process-wide test context,
