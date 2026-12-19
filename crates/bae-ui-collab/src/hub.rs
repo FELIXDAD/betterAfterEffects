@@ -129,12 +129,12 @@ impl HubForm {
 
 /// Chinese strings.
 pub(crate) const ZH: &[(&str, &str)] = &[
-    ("Join Hub Project", "加入 Hub 上的工程"),
-    ("Share Project to Hub", "共享工程到 Hub"),
-    ("Join Hub Project...", "加入 Hub 上的工程..."),
-    ("Share Project to Hub...", "共享工程到 Hub..."),
+    ("Join Hub Project", "加入 Hub 上的项目"),
+    ("Share Project to Hub", "共享项目到 Hub"),
+    ("Join Hub Project...", "加入 Hub 上的项目..."),
+    ("Share Project to Hub...", "共享项目到 Hub..."),
     ("Address:", "地址:"),
-    ("Project:", "工程:"),
+    ("Project:", "项目:"),
     ("Token:", "令牌:"),
     (
         "Connects over ws:// without encryption: use it on your own network or a VPN such as Tailscale.",

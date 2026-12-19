@@ -306,6 +306,13 @@
 - 上面五个命令都改用它（`collab::read_shared`；`bae render` 经 bae-render 的 `ProjectOpener` 资源）。应用里正常打开并加入共享的路径不变。
 - spec 4.9。
 
+### 2026-12-19 协作的用户文档和实机验证清单（`docs/user-collab`）
+
+- 写了 [`docs/user/collab.md`](../user/collab.md)（中文用户文档）和 [`docs/user/README.md`](../user/README.md)（用户文档目录）。
+- 完整的实机验证清单在 [`docs/release/collab-field-checks.md`](../release/collab-field-checks.md)。发版前必须过的五项（共享文件夹两人互改、离线再联机、停止共享和退出时的询问、只读成员、Hub 加入）写进了 [0.2.0 发布前检查清单](../release/checklist-0.2.0.md)的“协作实机验证”。
+- Hub 对话框和菜单的中文改成“项目”：“共享项目到 Hub...”“加入 Hub 上的项目...”“项目:”，和术语表一致，原来是“工程”。
+- 第 2 步（共享期间刷新基础快照）合入后，删掉用户文档“已知的限制”里命令行读到旧内容那一条，实机清单的 A13 改成必做。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）
