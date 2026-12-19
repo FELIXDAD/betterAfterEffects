@@ -1922,10 +1922,10 @@ mod tests {
         let online = |d: &Document| d.sharing().unwrap().connection().unwrap().is_online();
         sync_until(&mut doc, &mut other, |d, _| online(d));
         let mut closing = doc.work_offline().unwrap();
-        closing
-            .wait(std::time::Duration::from_secs(10))
-            .unwrap()
-            .unwrap();
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
         std::fs::rename(&path, dir.path().join("Unmounted.bae")).unwrap();
         std::fs::create_dir(&path).unwrap();
         doc.work_online();
