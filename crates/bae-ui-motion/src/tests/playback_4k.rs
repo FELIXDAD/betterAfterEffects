@@ -180,12 +180,19 @@ fn playback_4k() {
             "unavailable".into()
         };
         assert_eq!(registry.get(preview.viewport()).unwrap().size, [3840, 2160]);
+        // Stopped: the pool goes back to its budgets.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        preview.end_continuous_if_idle();
+        let stopped = preview.pool_stats();
+        let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
         println!(
-            "layers={layers} effects={effects} frames={frames} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={queue_ms} engine_ms={busy:?} fps={fps:.2} new_textures_per_frame={new_textures:.2} pool_textures={} pool_mib={:.1}",
+            "layers={layers} effects={effects} frames={frames} cpu_ms={:.3} eval_ms={:.3} gpu_queue_ms={queue_ms} engine_ms={busy:?} fps={fps:.2} new_textures_per_frame={new_textures:.2} pool_textures={} pool_mib={:.1} stopped_pool_textures={} stopped_pool_mib={:.1}",
             cpu_ms / n,
             eval_ms / n,
             pool.textures,
-            pool.bytes as f64 / f64::from(1 << 20)
+            mib(pool.bytes),
+            stopped.textures,
+            mib(stopped.bytes)
         );
     }
 }

@@ -1594,6 +1594,22 @@ mod hdr_tests {
         };
         let registry = Arc::new(ViewportTextureRegistry::new());
         let mut preview = GpuPreview::with(gpu.clone(), registry.clone());
+        let pause = || std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
+        preview.starting_render();
+        assert!(!preview.continuous(), "a single frame");
+        preview.starting_render();
+        preview.starting_render();
+        assert!(preview.continuous(), "frames following one another");
+        pause();
+        preview.end_continuous_if_idle();
+        assert!(!preview.continuous(), "frames stopped");
+        preview.starting_render();
+        assert!(!preview.continuous(), "the first frame of the next run");
+        preview.starting_render();
+        assert!(preview.continuous());
+
+        // Drawing a frame goes through it, and a frame later than the pause
+        // ends it first (the viewer also asks every UI frame).
         registry.set_display_handle(preview.viewport(), Some(1));
         let mut builder = bae_render::fixture::SceneBuilder::new();
         let comp = builder
@@ -1606,30 +1622,12 @@ mod hdr_tests {
             )
             .unwrap();
         let stage = builder.into_stage();
-        let resources = Resources::new();
-        let show = |preview: &mut GpuPreview, frame: i64| {
-            let time = bae_model::FrameRate::FPS_30.frame_to_time(frame);
-            let evaluated = bae_anim::evaluate_comp(&stage, &comp, time).unwrap();
-            preview
-                .frame(&resources, &stage, &evaluated, [1; 2], None, false)
-                .unwrap();
-        };
-        show(&mut preview, 0);
-        assert!(!preview.continuous(), "a single frame");
-        show(&mut preview, 1);
-        show(&mut preview, 2);
-        assert!(preview.continuous(), "frames following one another");
-        // The same frame again draws nothing; after a pause the mode ends.
-        std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
-        show(&mut preview, 2);
-        assert!(!preview.continuous(), "frames stopped");
-        show(&mut preview, 3);
-        assert!(!preview.continuous(), "the first frame of the next run");
-        show(&mut preview, 4);
-        assert!(preview.continuous());
-        std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
-        preview.end_continuous_if_idle();
-        assert!(!preview.continuous(), "the viewer ends it without a frame");
+        let evaluated = bae_anim::evaluate_comp(&stage, &comp, Time::ZERO).unwrap();
+        pause();
+        let before = preview.last_render;
+        preview.frame(&Resources::new(), &stage, &evaluated, [1; 2], None, false);
+        assert_ne!(preview.last_render, before, "the frame was not drawn");
+        assert!(!preview.continuous(), "a frame after a pause");
     }
 
     /// The Info panel reads a float (HDR) frame as the 8-bit display values
