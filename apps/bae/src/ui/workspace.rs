@@ -87,6 +87,49 @@ pub fn failure_notice(error: &bae_model::CommandError) -> String {
     }
 }
 
+/// The status bar text for what a command's step says to the user
+/// ([`bae_model::EditNote`]): the agent proposal they took over by editing
+/// it, or that a stronger sublayer hides their edit. Empty when it says
+/// nothing.
+pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> String {
+    use bae_model::EditNote;
+    let name = |path, attr| bae_ui_motion::attr_display_name(stage, path, attr);
+    let taken: Vec<_> = notes
+        .iter()
+        .filter_map(|n| match n {
+            EditNote::TakenOver {
+                path,
+                attr,
+                proposal,
+            } => Some((path, attr, proposal)),
+            _ => None,
+        })
+        .collect();
+    if let Some((path, attr, proposal)) = taken.first() {
+        let agent = proposal.as_str().trim_start_matches("agent/");
+        let text = if taken.len() == 1 {
+            tr("Took over {agent}’s proposal for “{property}”")
+        } else {
+            tr("Took over {agent}’s proposal for “{property}” and {count} more")
+        };
+        return text
+            .replace("{agent}", agent)
+            .replace("{property}", &name(path, attr))
+            .replace("{count}", &(taken.len() - 1).to_string());
+    }
+    notes
+        .iter()
+        .find_map(|n| match n {
+            EditNote::Hidden { path, attr, by } => Some(
+                tr("“{property}” is overridden by “{layer}”: your change is hidden for now")
+                    .replace("{property}", &name(path, attr))
+                    .replace("{layer}", by.as_str()),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
 /// The status bar template of a plugin notice (`{plugin}`, `{detail}`).
 pub fn plugin_notice_template(kind: bae_plugin::NoticeKind) -> &'static str {
     use bae_plugin::NoticeKind as K;
@@ -944,10 +987,15 @@ fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
         .corner_radius(3.0)
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(&status.notice)
-                    .size(11.5)
-                    .color(bae_ui::theme::color::TEXT_STRONG),
+            // One line: the floating area has no width to wrap to (it broke
+            // the text after every character).
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(&status.notice)
+                        .size(11.5)
+                        .color(bae_ui::theme::color::TEXT_STRONG),
+                )
+                .wrap_mode(egui::TextWrapMode::Extend),
             );
         });
 }

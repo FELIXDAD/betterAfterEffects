@@ -104,9 +104,13 @@ impl AppModule for ShellModule {
         // The MCP endpoint agents connect to (started by the shell).
         let audit = Arc::new(bae_agent::AuditLog::new());
         let service = Arc::new(crate::agent_host::AgentService::new(audit.clone()));
+        let taken = Arc::new(crate::agent_feed::TakeOvers::default());
         let feed: Arc<dyn bae_ui::agent::AgentFeed> = Arc::new(
-            crate::agent_feed::BaeAgentFeed::new(audit.clone()).with_endpoint(service.clone()),
+            crate::agent_feed::BaeAgentFeed::new(audit.clone())
+                .with_endpoint(service.clone())
+                .with_take_overs(taken.clone()),
         );
+        app.insert_resource(taken);
         app.insert_resource(audit);
         app.insert_resource(service);
         app.insert_resource(feed);
@@ -1073,7 +1077,13 @@ impl Shell {
             // undo steps and the disk cache belong to the shell.
             "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
             _ => match self.document.run(&inv) {
-                Outcome::Changed => self.set_notice(String::new()),
+                Outcome::Changed => {
+                    let notes = self.document.take_edit_notes();
+                    if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
+                        taken.record(&notes);
+                    }
+                    self.set_notice(crate::ui::edit_notice(self.document.stage(), &notes));
+                }
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
                 Outcome::ReadOnly if self.document.read_only() => {

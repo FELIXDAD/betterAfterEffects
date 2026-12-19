@@ -11,6 +11,19 @@ use bae_ui::i18n::{self, Lang};
 pub const LANG_ENV: &str = "BAE_LANG";
 
 const ZH: &[(&str, &str)] = &[
+    // A user's edit of what an agent proposed (`EditNote`, status bar).
+    (
+        "Took over {agent}’s proposal for “{property}”",
+        "已接手 {agent} 对“{property}”的提议",
+    ),
+    (
+        "Took over {agent}’s proposal for “{property}” and {count} more",
+        "已接手 {agent} 对“{property}”和另外 {count} 项的提议",
+    ),
+    (
+        "“{property}” is overridden by “{layer}”: your change is hidden for now",
+        "“{property}”被“{layer}”覆盖，你的修改暂时看不到",
+    ),
     (
         "Composition viewer: render output appears here.",
         "合成查看器：渲染结果显示在这里。",
@@ -494,6 +507,45 @@ mod tests {
         assert!(text.contains("“背景”") && text.contains("locked"), "{text}");
         let other = crate::ui::failure_notice(&bae_model::CommandError::Failed("nope".into()));
         assert!(other.ends_with("nope"), "{other}");
+    }
+
+    #[test]
+    fn edit_notices_name_the_agent_the_property_and_the_layer() {
+        use bae_model::{EditNote, PrimPath, SublayerId};
+        let stage = bae_model::Stage::new();
+        let path = PrimPath::new("/comps/c/layers/a").unwrap();
+        let taken = |attr: &str| EditNote::TakenOver {
+            path: path.clone(),
+            attr: attr.into(),
+            proposal: SublayerId::new("agent/claude").unwrap(),
+        };
+        let one = crate::ui::edit_notice(&stage, &[taken("transform:position")]);
+        assert_eq!(one, "Took over claude’s proposal for “Position”");
+        let two = crate::ui::edit_notice(
+            &stage,
+            &[taken("transform:position"), taken("transform:opacity")],
+        );
+        assert!(two.ends_with("and 1 more"), "{two}");
+        let hidden = crate::ui::edit_notice(
+            &stage,
+            &[EditNote::Hidden {
+                path: path.clone(),
+                attr: "transform:opacity".into(),
+                by: SublayerId::new("anim/shot010").unwrap(),
+            }],
+        );
+        assert!(
+            hidden.contains("“Opacity”") && hidden.contains("“anim/shot010”"),
+            "{hidden}"
+        );
+        assert!(crate::ui::edit_notice(&stage, &[]).is_empty());
+        for key in [
+            "Took over {agent}’s proposal for “{property}”",
+            "Took over {agent}’s proposal for “{property}” and {count} more",
+            "“{property}” is overridden by “{layer}”: your change is hidden for now",
+        ] {
+            assert!(ZH.iter().any(|(k, _)| *k == key), "{key}");
+        }
     }
 
     #[test]

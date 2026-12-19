@@ -113,6 +113,9 @@ pub struct Document {
     lost_on_close: bool,
     /// What to tell the user about sharing ([`Document::take_sharing_notices`]).
     notices: Vec<SharingNotice>,
+    /// What the last command's step says to its author
+    /// ([`Document::take_edit_notes`]).
+    edit_notes: Vec<bae_model::EditNote>,
 }
 
 /// Something about the shared project the shell tells the user.
@@ -295,6 +298,7 @@ impl Document {
             closing: links::ClosingLinks::default(),
             lost_on_close: false,
             notices: Vec::new(),
+            edit_notes: Vec::new(),
         };
         doc.watch_history();
         doc
@@ -608,7 +612,8 @@ impl Document {
                 }) {
                     Ok((value, event)) => {
                         output = value;
-                        !event.is_empty()
+                        self.edit_notes = event.notes;
+                        !event.changes.is_empty()
                     }
                     Err(CommandError::Model(bae_model::ModelError::WriteDenied(_)))
                         if read_only =>
@@ -1790,6 +1795,12 @@ impl Document {
     /// What to tell the user about sharing since the last call.
     pub fn take_sharing_notices(&mut self) -> Vec<SharingNotice> {
         std::mem::take(&mut self.notices)
+    }
+
+    /// What the last command's step says to the user: the agent proposals
+    /// they took over by editing, edits a stronger sublayer hides.
+    pub fn take_edit_notes(&mut self) -> Vec<bae_model::EditNote> {
+        std::mem::take(&mut self.edit_notes)
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
