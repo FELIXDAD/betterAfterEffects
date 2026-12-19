@@ -126,11 +126,34 @@ fn size(t: &PrimTree) -> Result<(u16, u16)> {
     };
     Ok((dimension("width")?, dimension("height")?))
 }
+/// The pixel aspect ratio as AE keeps it: a fraction (4:3 HDV is 4/3, not
+/// 1.3333), the simplest one within 1e-9 whose denominator is at most 10000.
 fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
-    let par = number(t, "pixel_aspect", 1.);
-    let scale = if par == 1. { 1 } else { 10000 };
-    word(b, at, (par * f64::from(scale)).round() as u32);
-    word(b, at + 4, scale);
+    let (num, den) = fraction(number(t, "pixel_aspect", 1.));
+    word(b, at, num);
+    word(b, at + 4, den);
+}
+fn fraction(x: f64) -> (u32, u32) {
+    // Continued fraction convergents h/k.
+    let (mut h, mut h1, mut k, mut k1) = (1u64, 0u64, 0u64, 1u64);
+    let mut r = x;
+    loop {
+        let a = r.floor();
+        let (h2, k2) = (a as u64 * h + h1, a as u64 * k + k1);
+        if k2 > 10000 {
+            break;
+        }
+        (h1, h) = (h, h2);
+        (k1, k) = (k, k2);
+        if (x - h as f64 / k as f64).abs() < 1e-9 || r - a < 1e-12 {
+            break;
+        }
+        r = 1. / (r - a);
+    }
+    if k == 0 {
+        return ((x * 10000.).round() as u32, 10000);
+    }
+    (h as u32, k as u32)
 }
 fn switches(b: &mut [u8], t: &PrimTree, flags: &[(usize, u8, &str, bool)]) {
     for &(at, bit, k, d) in flags {
@@ -907,4 +930,23 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     let len = u32::try_from(out.0.len() - 8).map_err(|_| format_error("RIFX exceeds 4 GiB"))?;
     word(&mut out.0, 4, len);
     Ok(out.0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn pixel_aspect_is_a_fraction_as_in_ae() {
+        for (x, f) in [
+            (1., (1, 1)),
+            (2., (2, 1)),
+            (0.9, (9, 10)),
+            (4. / 3., (4, 3)),
+            (10. / 11., (10, 11)),
+            (40. / 33., (40, 33)),
+            // Kept as given.
+            (1.3333, (13333, 10000)),
+        ] {
+            assert_eq!(super::fraction(x), f, "{x}");
+        }
+    }
 }
