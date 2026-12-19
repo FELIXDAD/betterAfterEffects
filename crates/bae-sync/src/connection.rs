@@ -16,6 +16,7 @@
 //! access, no such project, client ID in use) wait for [`Connection::retry`],
 //! or a slow retry.
 
+use std::collections::BTreeSet;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
@@ -876,7 +877,11 @@ pub struct Connection {
     /// [`ConnectionStatus::branches_withheld`] as of the last pump.
     branches_withheld: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
-    /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
+    /// `notes_seq` moved (`notes_seen`).
+    raw_notes: LinkNotes,
+    /// `raw_notes` as [`link_notes`](Self::link_notes) shows them: only
+    /// documents the [`DocSet`] of the last pump or close holds.
+    /// `notes_changes` counts their changes.
     link_notes: LinkNotes,
     notes_seen: u64,
     notes_changes: u64,
@@ -932,6 +937,7 @@ impl Connection {
             unsynced: false,
             held_back: false,
             branches_withheld: false,
+            raw_notes: LinkNotes::default(),
             link_notes: LinkNotes::default(),
             notes_seen: 0,
             notes_changes: 0,
@@ -1003,6 +1009,12 @@ impl Connection {
     /// - `not_compacted`: documents whose log is written but not compacted
     ///   because their snapshot is larger than a log record (only a hint).
     ///
+    /// `not_written` and `not_compacted` list only documents the [`DocSet`]
+    /// of the last [`pump`](Self::pump) or [`close`](Self::close) holds
+    /// (its `doc_keys`): not a deleted branch or a sublayer removed from
+    /// the stack, which the link may still know of, and again once it is
+    /// back. `last_error` is shown as it is.
+    ///
     /// Show them, e.g. "changes to these layers are not saved to the shared
     /// folder: open the project with the newer BAE" or "this layer is too
     /// large to save to the shared folder". A change bumps
@@ -1023,10 +1035,29 @@ impl Connection {
     fn keep_notes(&mut self, fresh: Option<(u64, LinkNotes)>) {
         if let Some((seq, notes)) = fresh {
             self.notes_seen = seq;
-            if notes != self.link_notes {
-                self.link_notes = notes;
-                self.notes_changes += 1;
-            }
+            self.raw_notes = notes;
+        }
+    }
+
+    /// Show the link's notes of the documents in `held` (the `DocSet`'s
+    /// keys), on every pump, offline too: the documents can change while
+    /// the notes do not, and a dead link's last notes must not keep a
+    /// deleted branch listed either.
+    fn show_notes(&mut self, held: &BTreeSet<DocKey>) {
+        let shown = LinkNotes {
+            last_error: self.raw_notes.last_error.clone(),
+            not_written: (self.raw_notes.not_written.iter())
+                .filter(|(doc, _)| held.contains(doc))
+                .cloned()
+                .collect(),
+            not_compacted: (self.raw_notes.not_compacted.iter())
+                .filter(|doc| held.contains(*doc))
+                .cloned()
+                .collect(),
+        };
+        if shown != self.link_notes {
+            self.link_notes = shown;
+            self.notes_changes += 1;
         }
     }
 
@@ -1165,6 +1196,8 @@ impl Connection {
         // on a message, so they are here with every message this pump took
         // (the shared folder's first scan, with its `Hello`).
         self.take_notes();
+        let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
+        self.show_notes(&held);
         if let Some(e) = failed {
             self.lost(e, now);
         }
@@ -1179,7 +1212,7 @@ impl Connection {
         // edits are unsynced.
         let withheld = self.session.withholds_branches();
         self.held_back = unsynced.iter().any(|d| !(withheld && d.is_branch()));
-        self.branches_withheld = withheld && docs.doc_keys().iter().any(DocKey::is_branch);
+        self.branches_withheld = withheld && held.iter().any(DocKey::is_branch);
         self.unsynced = stuck || !unsynced.is_empty() || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
@@ -1250,7 +1283,14 @@ impl Connection {
     /// everything (up to `HubLimits::stall_timeout` without progress).
     /// [`Closing`] tells which documents had edits that could not be sent,
     /// and later whether the link delivered the rest.
+    ///
+    /// Pass the same [`DocSet`] as to [`pump`](Self::pump) (with branches,
+    /// `ProjectDocs::with_lines`): the link is told the documents it holds
+    /// ([`Transport::set_held_docs`]), and a shared folder's close then
+    /// fails only for unwritten edits of those. A deleted branch's, or a
+    /// removed sublayer's, are given up, as [`Closing::unsynced`] does.
     pub fn close(mut self, docs: &mut dyn DocSet) -> Closing {
+        let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
         let mut transport = match phase {
             Phase::Linked { transport, .. } => transport,
@@ -1261,6 +1301,7 @@ impl Connection {
                 if let Phase::Connecting { rx } = other {
                     self.abandon(rx);
                 }
+                self.show_notes(&held);
                 return Closing {
                     unsynced: self.unsynced_docs(docs),
                     rx: None,
@@ -1269,6 +1310,8 @@ impl Connection {
             }
         };
         self.session.clear_presence();
+        // Before anything the last pump sends, so before the close.
+        transport.set_held_docs(&held);
         // The last pump sends as usual (flow control included); what it held
         // back is collected here and sent by the closing thread.
         let mut rest = Collect::for_link(&transport);
@@ -1283,6 +1326,7 @@ impl Connection {
         }
         let fresh = fresh_notes(&transport, self.notes_seen);
         self.keep_notes(fresh);
+        self.show_notes(&held);
         let unsynced = self.unsynced_docs(docs);
         let pacing = Pacing {
             max_backlog: self.session.config().max_backlog,
@@ -1365,6 +1409,7 @@ impl Connection {
                 } = link;
                 drop(adopted);
                 // The old link's notes go with it.
+                self.raw_notes = LinkNotes::default();
                 if !self.link_notes.is_empty() {
                     self.link_notes = LinkNotes::default();
                     self.notes_changes += 1;
@@ -1930,11 +1975,14 @@ impl Closing {
     /// edits to a document were not written ([`LinkNotes::not_written`]):
     /// its log was still being rewritten when the link closed, the snapshot
     /// to rewrite it with is too large, or the log is of a newer format and
-    /// edits to it were sent. `Ok` from a shared folder: every edit it took
-    /// is written, so a document [`unsynced`](Self::unsynced) listed only
-    /// because its log was being rewritten was written by the closing
-    /// (documents listed for another reason, e.g. edits never handed to
-    /// the link, are still not).
+    /// edits to it were sent; only documents the [`DocSet`] passed to
+    /// [`Connection::close`] holds count (a deleted branch's unwritten
+    /// edits are given up, as [`unsynced`](Self::unsynced) does). `Ok` from
+    /// a shared folder: every edit it took of those documents is written,
+    /// so a document [`unsynced`](Self::unsynced) listed only because its
+    /// log was being rewritten was written by the closing (documents listed
+    /// for another reason, e.g. edits never handed to the link, are still
+    /// not). A write that failed is an error whichever document it was for.
     pub fn try_result(&mut self) -> Option<&Result<(), SyncError>> {
         self.wait(Duration::ZERO)
     }
@@ -2143,6 +2191,8 @@ mod tests {
             assert!(!notes.is_empty(), "{notes:?}");
             let mut c = bare("renoted", quiet());
             let mut docs = MemDocs::new();
+            // Notes are shown only for documents the set holds.
+            edit(&mut docs, &doc, 1);
             linked(
                 &mut c,
                 ThreadedTransport::spawn(Noted(notes.clone()), tick, || {}),
@@ -3779,5 +3829,157 @@ mod tests {
             .wait(Duration::from_secs(20))
             .map(|r| r.as_ref().map_err(ToString::to_string).copied());
         assert_eq!(result, Some(Ok(())));
+    }
+
+    /// Says hello once; then has `notes` (from the start); logs what reaches
+    /// it, in order.
+    struct NotedLog {
+        hello: Option<Message>,
+        notes: LinkNotes,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for NotedLog {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let what = match &msg {
+                Message::Hello { .. } => "hello".to_owned(),
+                m => format!("send {}", m.doc().map_or("", DocKey::as_str)),
+            };
+            self.log.lock().unwrap().push(what);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            self.log.lock().unwrap().push("close".into());
+            Ok(())
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.notes.clone()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            1
+        }
+
+        fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+            let names: Vec<&str> = docs.iter().map(DocKey::as_str).collect();
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("held {}", names.join(",")));
+        }
+    }
+
+    /// The link's notes about a document the `DocSet` does not hold (a
+    /// deleted branch, a removed sublayer; here one not added yet) are not
+    /// shown, nor do they make the status unsynced; its `last_error` is
+    /// shown. Once the set holds the document they are shown (the
+    /// generation moves) and its unwritten edits are unsynced; gone again,
+    /// they are not, also offline, where the dead link's last notes stay.
+    #[test]
+    fn link_notes_list_only_documents_the_doc_set_holds() {
+        let (a, b) = (DocKey::parse("a").unwrap(), DocKey::parse("b").unwrap());
+        let notes = LinkNotes {
+            last_error: Some("unreadable".into()),
+            not_written: vec![(b.clone(), NotWritten::Rewriting)],
+            not_compacted: vec![b.clone()],
+        };
+        let only_error = LinkNotes {
+            last_error: notes.last_error.clone(),
+            ..LinkNotes::default()
+        };
+        let mut without_b = MemDocs::new();
+        edit(&mut without_b, &a, 1);
+        let mut with_b = MemDocs::new();
+        edit(&mut with_b, &a, 1);
+        edit(&mut with_b, &b, 2);
+        let mut c = bare("held-notes", quiet());
+        c.session.config_mut().min_send_interval = Duration::ZERO;
+        let link = NotedLog {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            notes: notes.clone(),
+            log: Arc::new(Mutex::new(Vec::new())),
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online with the link's notes", || {
+            c.pump(&mut without_b);
+            c.is_online() && c.link_notes().last_error.is_some() && !c.status().unsynced
+        });
+        assert_eq!(*c.link_notes(), only_error);
+
+        let generation = c.generation();
+        c.pump(&mut with_b);
+        assert_eq!(*c.link_notes(), notes);
+        assert!(c.generation() > generation);
+        assert!(c.status().unsynced, "b's edits are not written");
+
+        let generation = c.generation();
+        c.pump(&mut without_b);
+        assert_eq!(*c.link_notes(), only_error);
+        assert!(c.generation() > generation);
+        assert!(!c.status().unsynced);
+
+        // Offline: the dead link's notes, filtered by each pump's set.
+        c.phase = Phase::Offline {
+            retry_at: Instant::now() + Duration::from_secs(3600),
+            error: "gone".into(),
+        };
+        c.pump(&mut with_b);
+        assert_eq!(*c.link_notes(), notes);
+        c.pump(&mut without_b);
+        assert_eq!(*c.link_notes(), only_error);
+    }
+
+    /// Closing tells the link which documents the `DocSet` holds before the
+    /// last pump sends anything, so before the link closes: a shared folder
+    /// then fails the close only for unwritten edits of those
+    /// (`DirTransport::close`). Pumps do not tell it.
+    #[test]
+    fn closing_tells_the_link_the_documents_it_holds_first() {
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &key("a"), 1);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let link = NotedLog {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            notes: LinkNotes::default(),
+            log: log.clone(),
+        };
+        let mut c = bare("told", quiet());
+        c.session.config_mut().hello_interval = None;
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        let sent = |what: &str| log.lock().unwrap().iter().any(|l| l == what);
+        wait_for("a sent", || {
+            c.pump(&mut docs);
+            sent("send a")
+        });
+        // Not pumped: only the close sends it.
+        edit(&mut docs, &key("b"), 2);
+        let mut closing = c.close(&mut docs);
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+        let log = log.lock().unwrap().clone();
+        let held: Vec<usize> = (log.iter().enumerate())
+            .filter(|(_, l)| l.starts_with("held"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(held.len(), 1, "only the close: {log:?}");
+        assert_eq!(log[held[0]], "held a,b", "{log:?}");
+        let at = |what: &str| log.iter().position(|l| l == what).unwrap();
+        assert!(held[0] < at("send b"), "{log:?}");
+        assert_eq!(log.last().map(String::as_str), Some("close"), "{log:?}");
     }
 }

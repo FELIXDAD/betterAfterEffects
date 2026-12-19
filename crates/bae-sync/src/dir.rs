@@ -513,6 +513,10 @@ pub struct DirTransport {
     awaited: BTreeSet<DocKey>,
     /// The last reading of the file server's clock (`server_now`), and when.
     server_clock: Option<(Instant, SystemTime)>,
+    /// The documents our session still holds ([`Transport::set_held_docs`],
+    /// given before closing); `None`: every document. Only `close` reads
+    /// it: what we know of the other documents' logs is kept.
+    held: Option<BTreeSet<DocKey>>,
     #[cfg(feature = "watch")]
     _watcher: Option<notify::RecommendedWatcher>,
 }
@@ -703,6 +707,7 @@ impl DirTransport {
             absorbed: BTreeMap::new(),
             awaited: BTreeSet::new(),
             server_clock: None,
+            held: None,
             #[cfg(feature = "watch")]
             _watcher: None,
         };
@@ -2362,6 +2367,10 @@ impl Transport for DirTransport {
         self.notes_seq
     }
 
+    fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        self.held = Some(docs.clone());
+    }
+
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         if self.is_read_only() {
             return match &msg {
@@ -2491,15 +2500,22 @@ impl Transport for DirTransport {
     /// for one such log: the first document by key still being rewritten,
     /// else too large, else of a newer format. A write that failed was
     /// returned by its `send`.
+    ///
+    /// Once the session said which documents it still holds
+    /// ([`Transport::set_held_docs`]), only theirs count: the unwritten
+    /// edits of a deleted branch or of a sublayer removed from the stack
+    /// are given up, as the session no longer has them to rewrite the log
+    /// with. The error names the first such log of a held document.
     fn close(&mut self) -> Result<(), SyncError> {
-        if let Some(doc) = self.behind.keys().next() {
+        let held = |doc: &DocKey| self.held.as_ref().is_none_or(|h| h.contains(doc));
+        if let Some(doc) = self.behind.keys().find(|d| held(d)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 "the log lacks edits (a write failed, it was deleted underneath us, or an update \
                  or snapshot was larger than a log record) and was not rewritten yet",
             ));
         }
-        if let Some((doc, size)) = self.too_large.iter().next() {
+        if let Some((doc, size)) = self.too_large.iter().find(|(d, _)| held(d)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 format!(
@@ -2509,7 +2525,7 @@ impl Transport for DirTransport {
                 ),
             ));
         }
-        if let Some(doc) = self.refused.iter().next() {
+        if let Some(doc) = self.refused.iter().find(|d| held(d)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 format!("{NEWER_LOG}: edits to this document were not written"),
@@ -5857,5 +5873,71 @@ mod tests {
         drain(&mut t);
         fs::remove_dir_all(tmp.path().join(UPDATES)).unwrap();
         assert!(not_found(t.recv().map(drop)));
+    }
+
+    /// Once the session said which documents it still holds
+    /// (`set_held_docs`, before closing), closing fails only for unwritten
+    /// edits of those: a deleted branch's or a removed sublayer's are given
+    /// up, whatever kept them from being written (a log being rewritten, a
+    /// repair snapshot larger than a record, a log of a newer format).
+    /// Nothing we know of its log is dropped: held again, closing fails for
+    /// it again (the same key can come back, e.g. an undo puts a sublayer
+    /// back), and once the log is rewritten closing succeeds. Before the
+    /// documents were given every document counted. Closing used to fail
+    /// for a deleted branch's log at every quit for the rest of the link.
+    #[test]
+    fn closing_fails_only_for_documents_the_session_holds() {
+        let other = DocKey::parse("anim/a").unwrap();
+        let held = |docs: &[&DocKey]| docs.iter().map(|&d| d.clone()).collect::<BTreeSet<_>>();
+        for reason in ["rewriting", "too large", "newer format"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let b = blobs();
+            let mut t = match reason {
+                "rewriting" => {
+                    let mut t = transport(tmp.path(), "a", quick());
+                    drain(&mut t);
+                    t.send(updates(&b.v1, &b.snap1)).unwrap();
+                    fs::remove_file(t.log_path(&root())).unwrap();
+                    t.send(updates(&b.v2, &b.update)).unwrap();
+                    t
+                }
+                "too large" => {
+                    let mut t = transport(tmp.path(), "a", limited());
+                    drain(&mut t);
+                    make_too_large(&mut t, &b);
+                    t
+                }
+                _ => {
+                    let dir = tmp.path().join(UPDATES).join("root");
+                    fs::create_dir_all(&dir).unwrap();
+                    let bytes = [newer_header("root"), b"\x01future".to_vec()].concat();
+                    fs::write(dir.join("a.log"), bytes).unwrap();
+                    let mut t = transport(tmp.path(), "a", quick());
+                    drain(&mut t);
+                    t.send(updates(&b.v1, &b.snap1)).unwrap();
+                    t
+                }
+            };
+            let listed = t.not_written();
+            assert_eq!(listed.len(), 1, "{reason}: {listed:?}");
+            assert!(t.close().unwrap_err().is_not_written(), "{reason}");
+
+            // No longer held: its unwritten edits are given up.
+            t.set_held_docs(&held(&[&other]));
+            assert!(t.close().is_ok(), "{reason}");
+            assert_eq!(t.not_written(), listed, "{reason}: kept");
+
+            // Held again.
+            t.set_held_docs(&held(&[&root(), &other]));
+            let e = t.close().unwrap_err();
+            assert!(e.is_not_written(), "{reason}: {e:?}");
+            let path = t.log_path(&root()).display().to_string();
+            assert!(e.to_string().contains(&path), "{reason}: {e}");
+            if reason == "rewriting" {
+                t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+                assert!(t.not_written().is_empty());
+                assert!(t.close().is_ok());
+            }
+        }
     }
 }

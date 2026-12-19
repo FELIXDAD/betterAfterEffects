@@ -1,5 +1,6 @@
 //! [`ThreadedTransport`]: runs a blocking transport on its own thread.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::error::SyncError;
-use crate::protocol::Message;
+use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, Transport, check_size};
 
 type Notify = Box<dyn Fn() + Send>;
@@ -32,6 +33,10 @@ struct Stall {
 enum Out {
     /// A message and its size as counted in [`Backlog::queued`].
     Msg(Message, usize),
+    /// [`Transport::set_held_docs`] for the inner transport, after what was
+    /// sent before it and before what comes after (a [`Out::Close`] too).
+    /// No message: not counted in [`Backlog::queued`] nor in a [`Stall`].
+    HeldDocs(BTreeSet<DocKey>),
     /// [`Transport::close`] the inner transport once everything before this
     /// was sent.
     Close,
@@ -306,6 +311,10 @@ fn run<T: Transport>(
                     unstuck |= std::mem::take(&mut b.watched);
                     r
                 }
+                Out::HeldDocs(docs) => {
+                    inner.set_held_docs(&docs);
+                    Ok(())
+                }
                 Out::Close => {
                     if let Err(e) = inner.close() {
                         let _ = in_tx.send(Err(e));
@@ -418,6 +427,16 @@ impl Transport for ThreadedTransport {
 
     fn max_message_size(&self) -> Option<usize> {
         self.max_message
+    }
+
+    /// Handed to the inner transport in order with the messages: after what
+    /// was sent before, before what is sent after and before `close`. Not
+    /// counted in [`backlog`](Transport::backlog) or a stall; ignored once
+    /// closed.
+    fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Out::HeldDocs(docs.clone()));
+        }
     }
 }
 
@@ -870,5 +889,91 @@ mod tests {
         assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
         assert_eq!(got.lock().unwrap().len(), 1);
+    }
+
+    /// Logs what reaches it, in order. The first `set_held_docs` tells
+    /// `entered` and then waits for `go` (a slow folder).
+    struct InOrder {
+        log: Arc<Mutex<Vec<String>>>,
+        entered: Sender<()>,
+        go: Option<Receiver<()>>,
+    }
+
+    impl Transport for InOrder {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let doc = msg.doc().map_or("", DocKey::as_str).to_owned();
+            self.log.lock().unwrap().push(format!("send {doc}"));
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            self.log.lock().unwrap().push("close".into());
+            Ok(())
+        }
+
+        fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+            let _ = self.entered.send(());
+            if let Some(go) = self.go.take() {
+                let _ = go.recv();
+            }
+            let names: Vec<&str> = docs.iter().map(DocKey::as_str).collect();
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("held {}", names.join(",")));
+        }
+    }
+
+    /// The documents the session holds reach the inner transport in order
+    /// with the messages: after what was sent before, before what is sent
+    /// after, and before `close` (`Connection::close` gives them before its
+    /// last pump, so a shared folder closes knowing them). They are no
+    /// message: while the worker is in a slow `set_held_docs`, nothing
+    /// counts as waiting (backlog, stall). Given after `close`, they are
+    /// ignored.
+    #[test]
+    fn held_docs_reach_the_inner_transport_in_order_with_the_messages() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (entered_tx, entered) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel();
+        let inner = InOrder {
+            log: log.clone(),
+            entered: entered_tx,
+            go: Some(go_rx),
+        };
+        let mut t = ThreadedTransport::spawn(inner, Duration::from_millis(1), || {});
+        let docs = |names: &[&str]| -> BTreeSet<DocKey> {
+            names.iter().map(|n| DocKey::parse(n).unwrap()).collect()
+        };
+        let request = |doc: &str| Message::SnapshotRequest {
+            doc: DocKey::parse(doc).unwrap(),
+        };
+        t.set_held_docs(&docs(&["root"]));
+        entered
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the worker took the documents");
+        assert_eq!(t.backlog(), 0);
+        assert_eq!(t.stalled(), Duration::ZERO);
+        assert!(!t.stuck(Duration::ZERO));
+        go.send(()).unwrap();
+        t.send(request("root")).unwrap();
+        t.set_held_docs(&docs(&["anim/a", "root"]));
+        t.send(request("anim/a")).unwrap();
+        t.close().unwrap();
+        t.set_held_docs(&docs(&["root"]));
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "held root",
+                "send root",
+                "held anim/a,root",
+                "send anim/a",
+                "close"
+            ]
+        );
     }
 }
