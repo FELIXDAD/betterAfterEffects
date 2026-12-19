@@ -401,6 +401,7 @@ mod tests {
                 crate::collab::UNSYNCED_AFTER_STOP,
                 crate::collab::LEFT_FOLDER,
                 crate::collab::LEFT_FOLDER_UNSENT,
+                crate::collab::LEFT_FOLDER_VERSIONS,
             ]
             .map(String::from),
         );

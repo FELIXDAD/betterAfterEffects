@@ -116,6 +116,17 @@ struct Leaving {
     /// It is the open project's link and nothing saved the project since:
     /// a failure leaves the project with unsaved changes.
     open: bool,
+    /// [`Document::wait_closings`] already gave it its time: quitting does
+    /// not wait for it again (the user was told it was still writing).
+    waited: bool,
+}
+
+/// Before a save marks it saved: what working offline kept from the shared
+/// folder.
+#[derive(Clone, Copy, Default)]
+struct OfflineUnsent {
+    edits: bool,
+    versions: bool,
 }
 
 /// A save that moved a shared project out of its folder: the project at its
@@ -125,8 +136,11 @@ pub struct LeftFolder {
     pub folder: PathBuf,
     /// Some edits may not have reached `folder`: the link's close listed
     /// them ([`Closing::unsynced`]) or the project was working offline. They
-    /// are in the saved project.
+    /// are in the saved project (its versions only in a project folder).
     pub unsent: bool,
+    /// Versions `folder` did not get are not in the saved project either: a
+    /// `.baez` or an AE project keeps no versions.
+    pub versions_dropped: bool,
 }
 
 /// Where a project is shared.
@@ -1141,9 +1155,9 @@ impl Document {
             "{} is a shared project folder",
             target.display()
         );
-        let offline_edits = self.is_offline() && self.is_dirty();
+        let offline = self.offline_unsent();
         let written = self.replace_at(target);
-        self.leave_moved_folder(offline_edits);
+        self.leave_moved_folder(offline);
         written
     }
 
@@ -1253,9 +1267,9 @@ impl Document {
     fn write(&mut self, target: &Path) -> anyhow::Result<()> {
         // Edits made offline reached no folder; known before the write marks
         // them saved.
-        let offline_edits = self.is_offline() && self.is_dirty();
+        let offline = self.offline_unsent();
         let written = self.write_to(target);
-        self.leave_moved_folder(offline_edits);
+        self.leave_moved_folder(offline);
         written
     }
 
@@ -1497,11 +1511,19 @@ impl Document {
     /// quitting. `open`: it is the open project's link, so a failure leaves
     /// the project with unsaved changes (until it is saved).
     pub fn keep_closing(&mut self, closing: Option<Closing>, open: bool) {
+        let name = self.display_name();
+        self.keep_closing_as(closing, name, open);
+    }
+
+    /// [`Document::keep_closing`] under the name of the project it belonged
+    /// to.
+    fn keep_closing_as(&mut self, closing: Option<Closing>, name: String, open: bool) {
         if let Some(closing) = closing {
             self.closings.push(Leaving {
-                name: self.display_name(),
+                name,
                 closing,
                 open,
+                waited: false,
             });
         }
     }
@@ -1512,13 +1534,23 @@ impl Document {
     }
 
     /// Wait until every closing link is done, at most until `deadline` (one
-    /// deadline for all of them).
+    /// deadline for all of them). Each link is waited for once: a link
+    /// quitting already waited for (and asked about) is not waited for again
+    /// when Quit runs again with the answer, nor at exit.
     pub fn wait_closings(&mut self, deadline: Instant) {
-        for leaving in &mut self.closings {
+        for leaving in self.closings.iter_mut().filter(|l| !l.waited) {
             leaving
                 .closing
                 .wait(deadline.saturating_duration_since(Instant::now()));
+            leaving.waited = true;
         }
+    }
+
+    /// The open project's own link is still closing and nothing saved the
+    /// project since: its last edits may not have arrived yet (they are
+    /// still here).
+    pub fn open_closing(&self) -> bool {
+        self.closings.iter().any(|l| l.open)
     }
 
     /// The projects whose links are still closing.
@@ -1561,7 +1593,7 @@ impl Document {
     /// the others (and the new folder gets them only when saved, as any
     /// project). What counts as saved is left as the save made it. A hub
     /// link and a save into the same folder keep sharing.
-    fn leave_moved_folder(&mut self, offline_edits: bool) {
+    fn leave_moved_folder(&mut self, offline: OfflineUnsent) {
         let Some(SharedPlace::Folder(folder)) = self.sharing.as_ref().map(|s| s.place.clone())
         else {
             return;
@@ -1570,9 +1602,34 @@ impl Document {
             return;
         }
         let closing = self.close_link();
-        let unsent = offline_edits || closing.as_ref().is_some_and(|c| !c.unsynced().is_empty());
-        self.keep_closing(closing, false);
-        self.left.push(LeftFolder { folder, unsent });
+        let unsynced = closing.as_ref().map_or(&[][..], Closing::unsynced);
+        let unsent = offline.edits || !unsynced.is_empty();
+        let versions_unsent = offline.versions || unsynced.contains(&DocKey::History);
+        // Only a project folder has a place for versions.
+        let versions_dropped = versions_unsent && !self.location().is_some_and(Path::is_dir);
+        // Named after the folder it went to, not the project's new name.
+        let name = folder.file_name().map_or_else(
+            || folder.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        self.keep_closing_as(closing, name, false);
+        self.left.push(LeftFolder {
+            folder,
+            unsent,
+            versions_dropped,
+        });
+    }
+
+    /// What working offline kept from the shared folder, read before a save
+    /// marks it saved.
+    fn offline_unsent(&self) -> OfflineUnsent {
+        if !self.is_offline() {
+            return OfflineUnsent::default();
+        }
+        OfflineUnsent {
+            edits: self.is_dirty(),
+            versions: self.versions.lock().unsaved(),
+        }
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
@@ -2850,7 +2907,8 @@ mod tests {
             alice.take_left(),
             [LeftFolder {
                 folder: path.clone(),
-                unsent: false
+                unsent: false,
+                versions_dropped: false,
             }]
         );
         assert!(reap_all(&mut alice).is_empty());
@@ -2924,11 +2982,56 @@ mod tests {
             doc.take_left(),
             [LeftFolder {
                 folder: path.clone(),
-                unsent: true
+                unsent: true,
+                versions_dropped: false,
             }]
         );
         assert!(reap_all(&mut doc).is_empty());
         assert!(!doc.is_dirty());
+    }
+
+    /// #737 B: the closing link of the folder left is named after it, and a
+    /// version the folder did not get is told as not kept when the project
+    /// went into a `.baez` (no place for versions), but not when it went
+    /// into another project folder.
+    #[test]
+    fn a_version_the_folder_left_did_not_get_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        let share = |doc: &mut Document| {
+            doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+                .unwrap();
+        };
+        share(&mut doc);
+        doc.create_version("Offline cut", "").unwrap();
+        doc.save_as(&dir.path().join("Film.baez")).unwrap();
+        assert_eq!(
+            doc.take_left(),
+            [LeftFolder {
+                folder: path.clone(),
+                unsent: true,
+                versions_dropped: true,
+            }]
+        );
+        assert_eq!(doc.closing_names(), ["Shared.bae"]);
+        reap_all(&mut doc);
+
+        doc.open(&path).unwrap();
+        share(&mut doc);
+        doc.create_version("Offline cut", "").unwrap();
+        doc.save_as(&dir.path().join("Mine.bae")).unwrap();
+        assert_eq!(
+            doc.take_left(),
+            [LeftFolder {
+                folder: path.clone(),
+                unsent: true,
+                versions_dropped: false,
+            }]
+        );
+        reap_all(&mut doc);
     }
 
     /// #737 D: Save As never replaces a shared project's folder, whoever

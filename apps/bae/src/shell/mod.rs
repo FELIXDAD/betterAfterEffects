@@ -1362,11 +1362,7 @@ impl Shell {
             } else {
                 bae_ui::dialog::AlertKind::Info
             };
-            let text = crate::collab::left_folder_text(
-                &self.document.display_name(),
-                &left.folder,
-                left.unsent,
-            );
+            let text = crate::collab::left_folder_text(&self.document.display_name(), &left);
             self.workspace
                 .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(kind, text)));
         }

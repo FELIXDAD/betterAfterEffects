@@ -414,15 +414,25 @@ pub const LEFT_FOLDER: &str = "“{file}” is not shared. Collaborators keep wo
 /// [`LEFT_FOLDER`], when some edits did not reach the folder.
 pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is not shared. Some of your edits may not have reached “{folder}”: they are saved in “{file}”.";
 
-/// What to tell after a save left the shared folder.
-pub fn left_folder_text(file: &str, folder: &Path, unsent: bool) -> String {
-    tr(if unsent {
+/// After [`LEFT_FOLDER_UNSENT`], when versions the folder did not get were
+/// saved into a `.baez` or an AE project.
+pub const LEFT_FOLDER_VERSIONS: &str = "Versions that did not reach “{folder}” are not kept: only a project folder (.bae) keeps versions.";
+
+/// What to tell after a save left the shared folder (`file`: the project's
+/// name now).
+pub fn left_folder_text(file: &str, left: &crate::document::LeftFolder) -> String {
+    let mut text = tr(if left.unsent {
         LEFT_FOLDER_UNSENT
     } else {
         LEFT_FOLDER
     })
-    .replace("{file}", file)
-    .replace("{folder}", &folder.display().to_string())
+    .to_owned();
+    if left.versions_dropped {
+        text.push(' ');
+        text.push_str(tr(LEFT_FOLDER_VERSIONS));
+    }
+    text.replace("{file}", file)
+        .replace("{folder}", &left.folder.display().to_string())
 }
 
 /// Someone else on the project as the panels show them.
@@ -837,6 +847,10 @@ pub const ZH: &[(&str, &str)] = &[
     (
         LEFT_FOLDER_UNSENT,
         "“{file}”未共享。你的部分修改可能没有写入“{folder}”，它们已保存在“{file}”中。",
+    ),
+    (
+        LEFT_FOLDER_VERSIONS,
+        "没有写入“{folder}”的版本不会保留：只有项目文件夹 (.bae) 会保留版本。",
     ),
 ];
 

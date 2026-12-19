@@ -73,6 +73,12 @@ pub trait FileDialogs {
         tracing::warn!("{name} has changes that may not be synced and no dialog can ask");
         UnsyncedChoice::Cancel
     }
+    /// Before quitting, when [`Self::ask_unsynced`] is not asked (any more:
+    /// the links finished since): the answer given to it earlier in this
+    /// quit, if any, used up so the answers after it keep their places.
+    fn replayed_unsynced(&mut self) -> Option<UnsyncedChoice> {
+        None
+    }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
 }
@@ -338,6 +344,20 @@ impl FileDialogs for Asking<'_> {
         }
     }
 
+    fn replayed_unsynced(&mut self) -> Option<UnsyncedChoice> {
+        if self.asked.is_some() {
+            return None;
+        }
+        let choice = match self.replay.front()? {
+            Answer::SaveAs => UnsyncedChoice::SaveAs,
+            Answer::QuitAnyway => UnsyncedChoice::QuitAnyway,
+            _ => return None,
+        };
+        let answer = self.replay.pop_front()?;
+        self.answered.push(answer);
+        Some(choice)
+    }
+
     fn error(&mut self, message: &str) {
         tracing::error!("{message}");
         self.errors.push(message.to_owned());
@@ -557,9 +577,11 @@ pub enum BeforeQuit {
 
 /// Before quitting (spec 7.7): a shared project's link closes now, while
 /// quitting can still be cancelled, and every link still closing gets up to
-/// `wait` (one deadline for all) to send what it has. A link that failed is
-/// told. When some changes may not have arrived (the open project's, or a
-/// link still writing), ask Save As / Quit Anyway / Cancel.
+/// `wait` (one deadline for all; a link waited for before in this quit is
+/// not waited for again). A link that failed is told. When some changes may
+/// not have arrived, ask: Save As / Quit Anyway / Cancel when they are the
+/// open project's (not synced, or its link still writing), Quit Anyway /
+/// Cancel when only another project's link is still writing.
 pub fn confirm_unsynced(
     doc: &mut Document,
     dialogs: &mut dyn FileDialogs,
@@ -575,16 +597,21 @@ pub fn confirm_unsynced(
     // Working offline (the link just closed, or before), the project's
     // unsaved changes are exactly what the shared place does not have.
     let shared_unsaved = doc.sharing().is_some() && doc.is_dirty();
-    let choice = if shared_unsaved {
+    let choice = if shared_unsaved || doc.open_closing() {
+        // Its own link still writing (a stalled NAS): the edits are still
+        // here, Save As keeps them.
         dialogs.ask_unsynced(&doc.display_name(), true)
     } else if let Some(name) = doc.closing_names().first() {
-        // Still writing (a stalled NAS): it may finish, or not.
+        // Another project's link still writing: it may finish, or not.
         dialogs.ask_unsynced(name, false)
-    } else if failed.is_empty() {
-        return BeforeQuit::Proceed;
-    } else {
+    } else if !failed.is_empty() {
         // Show what failed; the next Quit goes on.
         return BeforeQuit::Stay;
+    } else if dialogs.replayed_unsynced() == Some(UnsyncedChoice::SaveAs) {
+        // Asked earlier in this quit; the links finished since.
+        UnsyncedChoice::SaveAs
+    } else {
+        return BeforeQuit::Proceed;
     };
     match choice {
         UnsyncedChoice::SaveAs => {
@@ -1125,6 +1152,27 @@ mod tests {
         let mut reopened = Document::new(None);
         reopened.open(&local).unwrap();
         assert!(has(&reopened, "/Comp2"));
+    }
+
+    /// #737 C: Quit Anyway given to "may not have been synced" stays in its
+    /// place when Quit runs again with the next answer and that question is
+    /// not asked any more (the link finished since): the "Save changes?"
+    /// answer after it is taken, not asked again.
+    #[test]
+    fn an_unsynced_answer_no_longer_asked_keeps_the_next_answer_in_place() {
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Comp1");
+        let mut quit = Invocation::new(bae_ui::action::ids::QUIT);
+        quit.params[ANSWERS] =
+            serde_json::to_value([Answer::QuitAnyway, Answer::DontSave]).unwrap();
+        let mut pickers = Script::default();
+        let mut asking = Asking::new(&mut pickers, &quit);
+        assert_eq!(
+            confirm_unsynced(&mut doc, &mut asking, Duration::ZERO),
+            BeforeQuit::Proceed
+        );
+        assert!(confirm_discard(&mut doc, &mut asking));
+        assert!(asking.alerts(&quit).is_empty());
     }
 
     /// #737 C: a shared project its folder has everything of quits without
