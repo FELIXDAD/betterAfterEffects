@@ -83,6 +83,8 @@ mod stress;
 mod text_orientation;
 #[cfg(any(target_os = "macos", windows))]
 mod timeline;
+#[cfg(any(target_os = "macos", windows))]
+mod timeline_marquee;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;

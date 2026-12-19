@@ -171,17 +171,18 @@ enum Drag {
         start: bool,
         end: bool,
     },
-    /// Keyframes in the time graph.
+    /// A box from empty time-graph space: the keyframes in it, else the
+    /// layers whose bars it touches (BAE; AE selects nothing there).
     Marquee {
         origin: Pos2,
         mode: MarqueeMode,
-        base: Vec<KeyRef>,
+        base: MarqueeBase,
     },
-    /// Layers, from the empty outline below them.
+    /// Layers and properties, from the empty outline below them.
     LayerMarquee {
         origin: Pos2,
         mode: MarqueeMode,
-        base: Vec<PrimPath>,
+        base: MarqueeBase,
     },
     PickWhip {
         layers: Vec<PrimPath>,
@@ -233,7 +234,7 @@ pub(crate) enum MarqueeMode {
 }
 
 impl MarqueeMode {
-    fn of(m: egui::Modifiers) -> Self {
+    pub(crate) fn of(m: egui::Modifiers) -> Self {
         if m.command {
             MarqueeMode::Toggle
         } else if m.shift {
@@ -262,6 +263,152 @@ impl MarqueeMode {
                 out
             }
         }
+    }
+}
+
+/// The selection a marquee started from: every frame applies the box to it
+/// afresh, so the selection follows the box while dragging.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct MarqueeBase {
+    keys: Vec<KeyRef>,
+    layers: Vec<PrimPath>,
+    props: Vec<(PrimPath, String)>,
+    groups: Vec<String>,
+    effects: Vec<PrimPath>,
+}
+
+impl MarqueeBase {
+    fn of(s: &Session) -> Self {
+        Self {
+            keys: s.selected_keys.clone(),
+            layers: s.selected_layers.clone(),
+            props: s.selected_props.clone(),
+            groups: s.selected_groups.clone(),
+            effects: s.selected_effects.clone(),
+        }
+    }
+
+    /// The layer contents selected when the marquee started stay with Shift
+    /// and Cmd/Ctrl; a plain marquee drops them.
+    fn contents(&self, s: &mut Session, mode: MarqueeMode) {
+        if mode == MarqueeMode::Replace {
+            s.selected_groups.clear();
+            s.selected_effects.clear();
+        } else {
+            s.selected_groups = self.groups.clone();
+            s.selected_effects = self.effects.clone();
+        }
+    }
+
+    /// A box in the time graph over `keys` (unlocked, drawn), or with none,
+    /// over the bars of `bars` (unlocked layers).
+    ///
+    /// AE 26.2.1: the keyframes, with their properties and layers selected
+    /// too; Shift toggles keyframes, and Shift or Cmd/Ctrl keep the layers
+    /// and properties that were selected. Without keyframes AE selects
+    /// nothing (a plain box clears the selection); BAE selects the layers whose
+    /// bars the box touches, Shift adding and Cmd/Ctrl toggling them.
+    fn apply_graph(
+        &self,
+        s: &mut Session,
+        stage: &Stage,
+        mode: MarqueeMode,
+        keys: Vec<KeyRef>,
+        bars: Vec<PrimPath>,
+    ) {
+        if keys.is_empty() {
+            s.selected_layers = mode.apply(&self.layers, bars);
+            if mode == MarqueeMode::Replace {
+                s.selected_keys.clear();
+                s.selected_props.clear();
+            } else {
+                s.selected_keys = self.keys.clone();
+                s.selected_props = self.props.clone();
+            }
+        } else {
+            let mut owners: Vec<PrimPath> = Vec::new();
+            let mut props: Vec<(PrimPath, String)> = Vec::new();
+            for k in &keys {
+                if let Some(l) = query::owning_layer(stage, &k.path)
+                    && !owners.contains(&l)
+                {
+                    owners.push(l);
+                }
+                let prop = (k.path.clone(), k.attr.clone());
+                if !props.contains(&prop) {
+                    props.push(prop);
+                }
+            }
+            let key_mode = match mode {
+                MarqueeMode::Add => MarqueeMode::Toggle,
+                m => m,
+            };
+            s.selected_keys = key_mode.apply(&self.keys, keys);
+            let (layers, base_props) = if mode == MarqueeMode::Replace {
+                (&[][..], &[][..])
+            } else {
+                (&self.layers[..], &self.props[..])
+            };
+            s.selected_layers = MarqueeMode::Add.apply(layers, owners);
+            s.selected_props = MarqueeMode::Add.apply(base_props, props);
+        }
+        self.contents(s, mode);
+    }
+
+    /// A box from the empty outline over the rows of `layers`, the property
+    /// rows `props` and other rows of the layers `owners` whose own rows it
+    /// misses (all unlocked).
+    ///
+    /// AE 26.2.1: the layers whose rows it covers; a property row selects the
+    /// property with all its keyframes (as clicking its name) and its layer.
+    fn apply_outline(
+        &self,
+        s: &mut Session,
+        stage: &Stage,
+        mode: MarqueeMode,
+        layers: Vec<PrimPath>,
+        owners: Vec<PrimPath>,
+        props: Vec<(PrimPath, String)>,
+    ) {
+        s.selected_layers = MarqueeMode::Add.apply(&mode.apply(&self.layers, layers), owners);
+        let props = mode.apply(&self.props, props);
+        let keys_of = |(path, attr): &(PrimPath, String)| -> Vec<KeyRef> {
+            query::attr_spec(stage, path, attr)
+                .map(|a| {
+                    a.keyframes
+                        .keys()
+                        .map(|t| KeyRef::new(path.clone(), attr, *t))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        // Shift and Cmd/Ctrl keep the selected keyframes, except those of a
+        // property the box deselects.
+        let mut keys: Vec<KeyRef> = if mode == MarqueeMode::Replace {
+            Vec::new()
+        } else {
+            self.keys
+                .iter()
+                .filter(|k| {
+                    let p = (k.path.clone(), k.attr.clone());
+                    props.contains(&p) || !self.props.contains(&p)
+                })
+                .cloned()
+                .collect()
+        };
+        for p in props
+            .iter()
+            .filter(|p| !self.props.contains(p) || mode == MarqueeMode::Replace)
+        {
+            for k in keys_of(p) {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+        s.selected_keys = keys;
+        s.selected_props = props;
+        self.contents(s, mode);
     }
 }
 
@@ -335,6 +482,8 @@ pub struct TimelinePanel {
     marker_plan: Option<(PrimPath, Time)>,
     /// The bar drag's offset this frame.
     bar_plan: Option<layer_bar::BarPlan>,
+    /// The layer bars drawn this frame (a time-graph marquee selects them).
+    bars: Vec<(Rect, PrimPath)>,
     /// Last frame's time axis, for tests.
     #[cfg(test)]
     pub(crate) last_axis: Option<TimeAxis>,
@@ -378,6 +527,9 @@ pub struct TimelinePanel {
     /// Where the last frame drew the layer bars, for tests.
     #[cfg(test)]
     pub(crate) last_bars: Vec<(PrimPath, Rect)>,
+    /// The marquee box the last frame painted, for tests.
+    #[cfg(test)]
+    pub(crate) last_marquee: Option<Rect>,
     /// The bottom-left pane buttons (Layer Switches, Transfer Controls,
     /// In/Out/Duration/Stretch, Render Time), for tests.
     #[cfg(test)]
@@ -1511,6 +1663,7 @@ impl TimelinePanel {
             self.last_lang.clear();
             self.last_bars.clear();
             self.last_groups.clear();
+            self.last_marquee = None;
         }
 
         let head = full.with_max_y(full.top() + HEAD_H);
@@ -1616,16 +1769,10 @@ impl TimelinePanel {
                     .input(|i| i.pointer.press_origin())
                     .or_else(|| bg.interact_pointer_pos())
             {
-                // AE: Shift-marquee over keyframes adds the unselected ones
-                // and deselects the selected ones.
-                let mode = match MarqueeMode::of(ui.input(|i| i.modifiers)) {
-                    MarqueeMode::Add => MarqueeMode::Toggle,
-                    m => m,
-                };
                 self.drag = Some(Drag::Marquee {
                     origin: p,
-                    mode,
-                    base: session.lock().selected_keys.clone(),
+                    mode: MarqueeMode::of(ui.input(|i| i.modifiers)),
+                    base: MarqueeBase::of(&session.lock()),
                 });
             }
             if bg.clicked() {
@@ -1659,7 +1806,10 @@ impl TimelinePanel {
         let mut drop_slot = None;
         let mut last_row_bottom = body.top();
         let mut key_rects: Vec<(Rect, KeyRef)> = Vec::new();
+        self.bars.clear();
         let mut layer_rows: Vec<(Rect, PrimPath)> = Vec::new();
+        // The other rows (properties, groups …) and their layers.
+        let mut content_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let mut prop_rows: Vec<(Rect, PrimPath, String)> = Vec::new();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         // show_rows measures the stride on its parent before allocating the visible rows.
@@ -1726,6 +1876,9 @@ impl TimelinePanel {
                     &parent_items,
                     &mut key_rects,
                 );
+                if !matches!(row.kind, RowKind::Layer) {
+                    content_rows.push((rect, layers.paths[row.layer_index].clone()));
+                }
                 match &row.kind {
                     RowKind::Layer => {
                         layer_rows.push((rect, layers.paths[row.layer_index].clone()))
@@ -1782,7 +1935,7 @@ impl TimelinePanel {
                 self.drag = Some(Drag::LayerMarquee {
                     origin: p,
                     mode: MarqueeMode::of(ui.input(|i| i.modifiers)),
-                    base: session.lock().selected_layers.clone(),
+                    base: MarqueeBase::of(&session.lock()),
                 });
             }
             if bg.clicked() {
@@ -1872,15 +2025,20 @@ impl TimelinePanel {
         self.finish_switch_drag(switch_input, cx);
 
         // Drags that span rows.
+        let bars = std::mem::take(&mut self.bars);
         self.finish_drags(
             ui,
             cx,
             &session,
             &info,
             graph_body,
-            &key_rects,
-            &layer_rows,
-            &prop_rows,
+            drags::Hits {
+                keys: &key_rects,
+                bars: &bars,
+                layer_rows: &layer_rows,
+                content_rows: &content_rows,
+                prop_rows: &prop_rows,
+            },
             comp_layers,
         );
 
