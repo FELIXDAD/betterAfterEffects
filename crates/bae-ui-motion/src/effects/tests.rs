@@ -2155,3 +2155,51 @@ fn effect_controls_mark_parameters_decided_above_the_edit_target() {
         .count();
     assert_eq!(marked, 1, "one marked parameter (Blurriness)");
 }
+
+/// A checkbox parameter's name is beside its box; its marker stays at the
+/// end of the name column, like the other parameters'.
+#[test]
+fn effect_controls_mark_a_checkbox_decided_above_the_edit_target() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let reg = registries(&fx.resources).unwrap();
+    let def = reg.def("ADBE Gaussian Blur 2").unwrap();
+    let checkbox = def
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, bae_model::ParamKind::Checkbox))
+        .expect("Gaussian Blur has a checkbox")
+        .id;
+    let anim = bae_model::SublayerId::new("anim/shot").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 0).unwrap();
+    fx.stage.set_edit_target(&anim).unwrap();
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": bae_model::effect::param_attr(checkbox),
+               "value": {"type": "bool", "value": true}}),
+    );
+    fx.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::origin::tip(&anim);
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "the checkbox's marker");
+}
