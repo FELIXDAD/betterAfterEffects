@@ -59,6 +59,8 @@ pub struct Plugin {
     walks_layers: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
+    /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
+    queued: std::sync::atomic::AtomicBool,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -168,7 +170,7 @@ const WARM_UP_INSTANCE: u64 = u64::MAX;
 /// The frame a runner started to render ahead renders first, off the render
 /// thread ([`Plugin::start_ahead_runners`]): a small grey ramp with the
 /// effect's parameters, for an instance of its own that is set down after.
-struct WarmUp {
+pub(crate) struct WarmUp {
     at: FrameTime,
     values: Vec<ParamValue>,
     frame: Frame,
@@ -200,6 +202,46 @@ impl WarmUp {
     }
 }
 
+/// The frame an effect's own runner warms up with before a viewer asks for
+/// one ([`Plugin::prepare`]): the small ramp, 8 bits, with the plug-in's
+/// own default values for its `params` parameters, on a layer of its size
+/// at time 0.
+fn default_warm_up(params: usize) -> WarmUp {
+    let side = WARM_UP_SIDE;
+    WarmUp {
+        at: FrameTime {
+            time: 0,
+            step: 1,
+            scale: 30,
+        },
+        values: vec![ParamValue::None; params],
+        frame: Frame {
+            width: side,
+            height: side,
+            origin: [0, 0],
+            depth: Depth::Eight,
+            scale: 1.0,
+            output: Rect::sized(side, side),
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 1.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
+                comp_background: [0.0; 3],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        },
+        comp: Vec::new(),
+        context: FrameContext::default(),
+    }
+}
+
 /// An opaque grey ramp (black to white left to right) as AE pixels of
 /// `frame`'s size and depth: a frame most effects do some work on.
 fn ramp(frame: &Frame) -> Vec<u8> {
@@ -226,6 +268,63 @@ fn ramp(frame: &Frame) -> Vec<u8> {
         }
     }
     row.repeat(h)
+}
+
+/// What the system must have free (without swapping) for another plug-in's
+/// runner to warm up ahead of its first frame ([`Plugin::prepare`]): a
+/// Sapphire runner holds 0.1–0.4 GB once it rendered (ten effects, 30
+/// runners: 3.8 GB at most), a 4K float frame in and out another 0.27 GB;
+/// 2 GiB leaves the rest to the frames being rendered and the preview cache.
+const WARM_UP_ROOM: u64 = 2 << 30;
+
+/// What warming a plug-in's own runner up did ([`Plugin::prepare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Warmed {
+    /// Started, loaded and rendered the warm-up frame.
+    Started,
+    /// Its runner was up already, or the plug-in is disabled.
+    Ready,
+    /// It was rendering (and starts its runner itself).
+    Busy,
+    /// The system has less than [`WARM_UP_ROOM`] free.
+    NoRoom,
+    /// The runner did not start or load.
+    Failed,
+}
+
+/// Plug-ins waiting to warm their own runner up, in the order they were
+/// asked for, and whether the thread doing it runs.
+struct WarmUpQueue {
+    plugins: Vec<(std::sync::Weak<Plugin>, WarmUp)>,
+    running: bool,
+}
+
+static WARM_UP_QUEUE: Mutex<WarmUpQueue> = Mutex::new(WarmUpQueue {
+    plugins: Vec::new(),
+    running: false,
+});
+
+/// Warms the queued plug-ins' runners up, one after another, while memory
+/// allows; ends when the queue is empty.
+fn warm_up_queued() {
+    let room = || bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM);
+    loop {
+        let next = {
+            let mut queue = WARM_UP_QUEUE.lock();
+            if queue.plugins.is_empty() {
+                queue.running = false;
+                return;
+            }
+            queue.plugins.remove(0)
+        };
+        let (plugin, warm) = next;
+        if let Some(plugin) = plugin.upgrade() {
+            plugin.warm_own(&warm, room);
+            plugin
+                .queued
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
 }
 
 /// Environment variable setting how many runners an MFR-safe plug-in
@@ -273,6 +372,7 @@ impl Plugin {
             walks_layers: std::sync::atomic::AtomicBool::new(learned.walks_layers(&match_name)),
             match_name,
             learned,
+            queued: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -309,27 +409,7 @@ impl Plugin {
         if state.disabled {
             return Err("disabled".into());
         }
-        if state.runner.as_ref().is_none_or(|r| !r.alive()) {
-            let started = Instant::now();
-            let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
-            match runner.load(&self.path, self.effect) {
-                Ok(info) => {
-                    (state.idle, state.idled) = (info.idle, None);
-                    timing!(
-                        "{}: runner started and loaded in {}",
-                        self.name,
-                        ms(started)
-                    );
-                }
-                Err(e) => {
-                    state.disabled = true;
-                    self.notice(NoticeKind::LoadFailed, e.to_string());
-                    return Err(e.to_string());
-                }
-            }
-            state.runner = Some(runner);
-            state.memory = None;
-        }
+        self.start_own(&mut state)?;
         let state = &mut *state;
         match call(state.runner.as_mut().unwrap(), &mut state.memory) {
             Ok(v) => Ok(v),
@@ -363,6 +443,106 @@ impl Plugin {
             }
         }
     }
+
+    /// Starts and loads the effect's own runner when it has none alive. A
+    /// plug-in that does not load is disabled (the user is told).
+    fn start_own(&self, state: &mut State) -> Result<(), String> {
+        if state.runner.as_ref().is_some_and(|r| r.alive()) {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
+        match runner.load(&self.path, self.effect) {
+            Ok(info) => {
+                (state.idle, state.idled) = (info.idle, None);
+                timing!(
+                    "{}: runner started and loaded in {}",
+                    self.name,
+                    ms(started)
+                );
+            }
+            Err(e) => {
+                state.disabled = true;
+                self.notice(NoticeKind::LoadFailed, e.to_string());
+                return Err(e.to_string());
+            }
+        }
+        state.runner = Some(runner);
+        state.memory = None;
+        Ok(())
+    }
+
+    /// Gets the effect's own runner ready in the background: started,
+    /// loaded and through `warm` (its first frame, when a GPU plug-in
+    /// compiles its pipelines), so the first frame a viewer asks for does
+    /// not wait for that. Plug-ins warm up one after another on one thread
+    /// ([`warm_up_queued`]), each only while the system has
+    /// [`WARM_UP_ROOM`] free. Does nothing for a plug-in whose runner is up,
+    /// that is queued already, or that is disabled.
+    pub(crate) fn prepare(self: &Arc<Self>, warm: impl FnOnce() -> WarmUp) {
+        use std::sync::atomic::Ordering;
+        if self.queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let ready = self
+            .state
+            .try_lock()
+            .is_none_or(|s| s.disabled || s.runner.as_ref().is_some_and(|r| r.alive()));
+        if ready {
+            self.queued.store(false, Ordering::Release);
+            return;
+        }
+        let mut queue = WARM_UP_QUEUE.lock();
+        queue.plugins.push((Arc::downgrade(self), warm()));
+        if !queue.running {
+            match std::thread::Builder::new()
+                .name("bae-aex-warm-up".into())
+                .spawn(warm_up_queued)
+            {
+                Ok(_) => queue.running = true,
+                Err(e) => {
+                    tracing::debug!("no runner warm-up: {e}");
+                    for (plugin, _) in queue.plugins.drain(..) {
+                        if let Some(plugin) = plugin.upgrade() {
+                            plugin.queued.store(false, Ordering::Release);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// [`Self::prepare`]'s work on the warm-up thread. A plug-in busy
+    /// rendering is skipped: that render starts its runner itself.
+    fn warm_own(&self, warm: &WarmUp, room: impl Fn() -> bool) -> Warmed {
+        if !room() {
+            timing!("{}: no runner warm-up, memory is short", self.name);
+            return Warmed::NoRoom;
+        }
+        let Some(mut state) = self.state.try_lock() else {
+            return Warmed::Busy;
+        };
+        if state.disabled || state.runner.as_ref().is_some_and(|r| r.alive()) {
+            return Warmed::Ready;
+        }
+        let began = Instant::now();
+        if let Err(e) = self.start_own(&mut state) {
+            tracing::debug!("{}: no runner warm-up: {e}", self.name);
+            return Warmed::Failed;
+        }
+        let loaded = Instant::now();
+        if let Some(runner) = state.runner.as_mut() {
+            warm.run(runner);
+        }
+        timing!(
+            "{}: own runner started and loaded in {}, warmed up in {}",
+            self.name,
+            ms_between(began, loaded),
+            ms(loaded)
+        );
+        Warmed::Started
+    }
+
     /// An idle runner for a frame rendered ahead, if one is ready.
     fn ahead_runner(&self) -> Option<(Runner, MemoryBuffer)> {
         self.ahead.lock().idle.pop()
@@ -1653,6 +1833,11 @@ impl Effect for AexEffect {
         &self.def
     }
 
+    /// Starts and warms up the plug-in's own runner in the background.
+    fn prepare(&self) {
+        self.plugin.prepare(|| default_warm_up(self.params.len()));
+    }
+
     /// AE's rule: a picture is reused across times unless the plug-in says
     /// its output varies with more than its parameters (`NON_PARAM_VARY`)
     /// or it reads other times (`WIDE_TIME_INPUT`).
@@ -1825,6 +2010,83 @@ mod tests {
             roi_at_input_scale(IRect::new(1, 1, 3, 3), 1.0, 2.0),
             IRect::new(0, 0, 2, 2)
         );
+    }
+
+    /// A plug-in whose runner cannot start (its files are not there).
+    fn unstartable(name: &str) -> Arc<Plugin> {
+        let dir = std::env::temp_dir().join(format!("bae-aex-warm-{}", std::process::id()));
+        Arc::new(Plugin::new(
+            dir.join(format!("{name}.plugin")),
+            0,
+            name.to_owned(),
+            dir.join("no-runner"),
+            Notices::default(),
+            format!("TEST {name}"),
+            Arc::new(crate::learned::Learned::load(dir.join("learned.json"))),
+        ))
+    }
+
+    fn queued(plugin: &Plugin) -> bool {
+        plugin.queued.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// The runner warms up only while memory allows, and not for a
+    /// plug-in that is rendering or disabled.
+    #[test]
+    fn the_runner_warms_up_only_when_there_is_room_and_nothing_else_runs_it() {
+        let plugin = unstartable("Room");
+        let warm = default_warm_up(3);
+        assert_eq!(warm.values.len(), 3);
+        assert_eq!(plugin.warm_own(&warm, || false), Warmed::NoRoom);
+        {
+            let _rendering = plugin.state.lock();
+            assert_eq!(plugin.warm_own(&warm, || true), Warmed::Busy);
+        }
+        assert_eq!(plugin.warm_own(&warm, || true), Warmed::Failed);
+        // A runner that does not start is not a plug-in that does not load:
+        // the effect is not disabled for it.
+        assert!(!plugin.state.lock().disabled);
+        plugin.state.lock().disabled = true;
+        assert_eq!(plugin.warm_own(&warm, || true), Warmed::Ready);
+    }
+
+    /// Plug-ins asked to get ready are queued once each, warmed up one
+    /// after another on one thread that ends with the queue; a plug-in can
+    /// be queued again after. A disabled one is not queued.
+    #[test]
+    fn plugins_warm_up_one_after_another_once_each() {
+        let disabled = unstartable("Disabled");
+        disabled.state.lock().disabled = true;
+        disabled.prepare(|| panic!("no warm-up frame for a disabled plug-in"));
+        assert!(!queued(&disabled));
+
+        let plugins: Vec<_> = ["A", "B", "C"].map(unstartable).into();
+        let made = std::sync::atomic::AtomicUsize::new(0);
+        let warm = || {
+            made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            default_warm_up(0)
+        };
+        for p in &plugins {
+            p.prepare(warm);
+            // Asked again while it waits: queued once.
+            p.prepare(warm);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while plugins.iter().any(|p| queued(p)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(plugins.iter().all(|p| !queued(p)));
+        assert!(made.load(std::sync::atomic::Ordering::Relaxed) <= 6);
+        assert!(made.load(std::sync::atomic::Ordering::Relaxed) >= 3);
+        while WARM_UP_QUEUE.lock().running && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!WARM_UP_QUEUE.lock().running);
+        assert!(plugins.iter().all(|p| p.state.lock().runner.is_none()));
+        // Done: it may be asked again.
+        let before = made.load(std::sync::atomic::Ordering::Relaxed);
+        plugins[0].prepare(warm);
+        assert_eq!(made.load(std::sync::atomic::Ordering::Relaxed), before + 1);
     }
 
     /// The warm-up frame is opaque, black to white, in each depth's units.

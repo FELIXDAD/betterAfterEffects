@@ -142,6 +142,28 @@ fn size(t: &PrimTree) -> Result<(u16, u16)> {
     };
     Ok((dimension("width")?, dimension("height")?))
 }
+/// A time as AE keeps a layer's start, in and out points: seconds as a
+/// fraction, `base` ticks when it falls on one, else the simplest fraction
+/// within one BAE time unit.
+fn time_pair(b: &mut [u8], at: usize, seconds: f64, base: u32) -> Result<()> {
+    let ticks = seconds * f64::from(base);
+    let (num, den) = if (ticks - ticks.round()).abs() < 1e-6 {
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ticks.round()) {
+            return Err(format_error("time out of range"));
+        }
+        (ticks.round() as i32, base)
+    } else {
+        let (n, d) =
+            simplest_fraction(seconds.abs(), 1. / 705_600_000., u64::from(i32::MAX as u32))
+                .filter(|(n, _)| *n <= i32::MAX as u32)
+                .ok_or_else(|| format_error("time out of range"))?;
+        (if seconds < 0. { -(n as i32) } else { n as i32 }, d)
+    };
+    word(b, at, num as u32);
+    word(b, at + 4, den);
+    Ok(())
+}
+
 /// The pixel aspect ratio as AE keeps it: a fraction (4:3 HDV is 4/3, not
 /// 1.3333), the simplest one within 1e-9 whose denominator is at most 10000.
 fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
@@ -150,26 +172,27 @@ fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
     word(b, at + 4, den);
 }
 fn fraction(x: f64) -> (u32, u32) {
-    // Continued fraction convergents h/k.
+    simplest_fraction(x, 1e-9, 10000).unwrap_or(((x * 10000.).round() as u32, 10000))
+}
+/// The simplest fraction within `tolerance` of `x` (not negative) whose
+/// denominator is at most `max_den` (continued fraction convergents).
+fn simplest_fraction(x: f64, tolerance: f64, max_den: u64) -> Option<(u32, u32)> {
     let (mut h, mut h1, mut k, mut k1) = (1u64, 0u64, 0u64, 1u64);
     let mut r = x;
     loop {
         let a = r.floor();
         let (h2, k2) = (a as u64 * h + h1, a as u64 * k + k1);
-        if k2 > 10000 {
+        if k2 > max_den || h2 > u64::from(u32::MAX) {
             break;
         }
         (h1, h) = (h, h2);
         (k1, k) = (k, k2);
-        if (x - h as f64 / k as f64).abs() < 1e-9 || r - a < 1e-12 {
+        if (x - h as f64 / k as f64).abs() < tolerance || r - a < 1e-12 {
             break;
         }
         r = 1. / (r - a);
     }
-    if k == 0 {
-        return ((x * 10000.).round() as u32, 10000);
-    }
-    (h as u32, k as u32)
+    (k > 0).then_some((h as u32, k as u32))
 }
 fn switches(b: &mut [u8], t: &PrimTree, flags: &[(usize, u8, &str, bool)]) {
     for &(at, bit, k, d) in flags {
@@ -305,7 +328,14 @@ impl<'a> Index<'a> {
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
             item.leaf(b"idta", &header);
-            item.text(name(t));
+            // Footage named after its file has no name of its own in AE
+            // (AE names a sequence after its frames: `frame_[0010-0019].png`).
+            let file_name = string(t, "file:original").map(|p| split_path(p).1);
+            item.text(if ty == 7 && file_name == Some(name(t)) {
+                ""
+            } else {
+                name(t)
+            });
             match ty {
                 1 => {
                     item.number(b"sfdt", 1);
@@ -532,9 +562,17 @@ impl<'a> Index<'a> {
             (timing.stretch * f64::from(div) / 100.).round() as i32 as u32,
         );
         word(&mut ld, 108, div);
-        clock.pair(&mut ld, 12, clock.ticks(timing.start)?);
-        clock.pair(&mut ld, 20, timing.local(time(t, "in_point", 0.))?);
-        clock.pair(&mut ld, 28, timing.local(time(t, "out_point", duration))?);
+        // As exact fractions, as AE keeps them: a source's length need not
+        // fall on the comp's ticks (ten frames at 29.97 are 1000/2997 s).
+        let local = |seconds: f64| (seconds - timing.start) * 100. / timing.stretch;
+        time_pair(&mut ld, 12, timing.start, clock.base)?;
+        time_pair(&mut ld, 20, local(time(t, "in_point", 0.)), clock.base)?;
+        time_pair(
+            &mut ld,
+            28,
+            local(time(t, "out_point", duration)),
+            clock.base,
+        )?;
         ld[38] = if kind == "null" { 128 } else { 0 };
         match string(t, "auto_orient") {
             Some("along_path") => ld[38] |= 1,
@@ -596,7 +634,13 @@ impl<'a> Index<'a> {
                 _ => 1.,
             },
         ) as u8;
-        fixed(&mut ld[64..96], name(t));
+        // A layer named after its source has no name of its own in AE (it
+        // shows the source's, as a sequence's `frame_[0010-0019].png`).
+        let own_name = match reference(t, "source").and_then(|p| self.trees.get(p)) {
+            Some(src) if name(src) == name(t) => "",
+            _ => name(t),
+        };
+        fixed(&mut ld[64..96], own_name);
         ld[131] = match kind {
             "light" => 1,
             "camera" => 2,
@@ -618,7 +662,7 @@ impl<'a> Index<'a> {
         word(&mut ld, 132, self.link(t, "parent")?);
         word(&mut ld, 160, self.link(t, "track_matte_layer")?);
         out.leaf(b"ldta", &ld);
-        out.text(name(t));
+        out.text(own_name);
         let mut root = Chunks::group("");
         let mut transform = Chunks::group("-_0_/-");
         let (w, h) = match reference(t, "source") {
@@ -680,6 +724,15 @@ impl<'a> Index<'a> {
             {
                 continue;
             }
+            // An audio layer's anchor point is a fraction of no picture:
+            // AE's default (its middle) whatever BAE holds.
+            let middle;
+            let a = if kind == "audio" && mn == "ADBE Anchor Point" && a.keyframes.is_empty() {
+                middle = AttrSpec::with_value(Value::Vec3([0.5, 0.5, 0.]));
+                &middle
+            } else {
+                a
+            };
             let units = match mn {
                 "ADBE Anchor Point" if kind != "null" => [f64::from(w), f64::from(h), f64::from(h)],
                 "ADBE Scale" | "ADBE Opacity" => [100.; 3],
@@ -805,6 +858,199 @@ fn wave_format(path: &str) -> Result<(u32, u16)> {
     })
 }
 
+/// How AE 26.2.1 (macOS) imports a file, by its extension: its importer's
+/// code (`sspc` byte 22, `opti` 0), the options record (`opti`) it writes,
+/// and the bit depth and alpha bytes of `sspc` (63, 73). AE reads the
+/// file's own header again when it opens the project.
+#[derive(Clone, Copy)]
+struct Importer {
+    code: [u8; 4],
+    /// The generic 58-byte options: container, creator and format codes.
+    generic: Option<([u8; 4], [u8; 4], [u8; 4])>,
+    /// Otherwise the size and version of its own record.
+    record: (u32, u16),
+    depth: u8,
+    alpha: u8,
+    movie: bool,
+    audio: bool,
+}
+
+impl Importer {
+    fn of(extension: &str) -> Option<Self> {
+        const NONE: [u8; 4] = [255; 4];
+        let generic = |code, container, creator, format, depth, alpha| Importer {
+            code,
+            generic: Some((container, creator, format)),
+            record: (58, 5),
+            depth,
+            alpha,
+            movie: false,
+            audio: false,
+        };
+        let own = |code, size, version, depth, alpha| Importer {
+            code,
+            generic: None,
+            record: (size, version),
+            depth,
+            alpha,
+            movie: false,
+            audio: false,
+        };
+        Some(match extension {
+            "png" => own(*b"png!", 322, 1, 64, 3),
+            "jpg" | "jpeg" => generic(*b"ZPEG", *b"JPEG", NONE, *b"jpeg", 24, 3),
+            "tif" | "tiff" => own(*b"TIF ", 602, 0x0109, 24, 3),
+            "psd" => own(*b"8BPS", 602, 0x0109, 24, 3),
+            "exr" => own(*b"oEXR", 9750, 1, 128, 1),
+            "tga" => own(*b"TPIC", 30, 0x2e, 24, 3),
+            "gif" => generic(*b"IMIO", *b" fig", NONE, *b"UNKN", 32, 0),
+            "bmp" => generic(*b"IMIO", *b" PMB", *b"MIB8", *b"UNKN", 32, 0),
+            // The codec inside is read from the file.
+            "mov" | "mp4" | "m4v" => Importer {
+                movie: true,
+                ..generic(*b"MOoV", *b"VooM", NONE, [0; 4], 24, 3)
+            },
+            "m4a" => Importer {
+                audio: true,
+                ..generic(*b"MOoV", *b"VooM", NONE, [0; 4], 0, 3)
+            },
+            "wav" => Importer {
+                audio: true,
+                ..generic(*b"WAVE", *b"EVAW", NONE, [0; 4], 0, 3)
+            },
+            "aif" | "aiff" => Importer {
+                audio: true,
+                ..generic(*b"AIFC", *b"FFIA", NONE, [0; 4], 0, 3)
+            },
+            _ => return None,
+        })
+    }
+
+    fn generic(&self) -> bool {
+        self.generic.is_some()
+    }
+
+    /// The options record, as AE writes it for a new import of the file.
+    fn options(&self, w: u16, h: u16, file_name: &str, name: &str) -> Vec<u8> {
+        let (size, version) = self.record;
+        let mut opt = vec![0; size as usize];
+        put(&mut opt, 0, self.code);
+        put(&mut opt, 4, version.to_be_bytes());
+        word(&mut opt, 6, size);
+        if let Some((container, creator, format)) = self.generic {
+            put(&mut opt, 30, container);
+            put(&mut opt, 34, creator);
+            put(&mut opt, 38, format);
+            opt[42] = u8::from(!self.audio);
+            opt[46] = 1;
+        }
+        match &self.code {
+            b"png!" => {
+                opt[10] = 1;
+                opt[17] = 1;
+                word(&mut opt, 18, w.into());
+                word(&mut opt, 22, h.into());
+                opt[29] = 16;
+                opt[37] = 6;
+                opt[49] = 4;
+                opt[52] = 10;
+                fixed(
+                    &mut opt[58..],
+                    if file_name.is_empty() {
+                        name
+                    } else {
+                        file_name
+                    },
+                );
+            }
+            b"oEXR" => {
+                opt[10] = 1;
+                opt[14] = 3;
+                opt[16] = 1;
+                opt[18] = 4;
+                opt[46] = 4;
+            }
+            b"TPIC" => opt[10] = 5,
+            _ => {}
+        }
+        opt
+    }
+}
+
+/// A footage item's timing as AE keeps it: its length in frames (times the
+/// rate's denominator) and its rate — numerator and denominator (29.97 is
+/// 2997/100), 16.16 fixed point, and frames per second.
+fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
+    let rate = match value(t, "frame_rate") {
+        Some(Value::FrameRate(r)) => *r,
+        _ => return Err(format_error("missing footage frame rate")),
+    };
+    let fps = rate.as_f64();
+    let duration = time(t, "duration", 0.);
+    if duration <= 0. || !(1.0..=65535.).contains(&fps) {
+        return Err(format_error("invalid footage timing"));
+    }
+    // AE's decimal rates: 30000/1001 is 2997/100.
+    let (num, den) = if rate.den == 1 {
+        (rate.num, 1)
+    } else {
+        ((fps * 100.).round() as u32, 100)
+    };
+    let frames = (duration * fps).round() as u32;
+    Ok((
+        frames.saturating_mul(den),
+        (num, den, (fps * 65536.).round() as u32, fps),
+    ))
+}
+
+/// A file path's folder and file name. Split at `/` and `\` on every
+/// system, so the file is written the same wherever BAE runs (on macOS
+/// `Path` takes `C:\clips\a.mov` for one name).
+fn split_path(path: &str) -> (Option<&str>, &str) {
+    let Some(at) = path.rfind(['/', '\\']) else {
+        return (None, path);
+    };
+    // The root keeps its separator (`/`, `C:\`).
+    let folder = if at == 0 || path[..at].ends_with(':') {
+        &path[..=at]
+    } else {
+        &path[..at]
+    };
+    (Some(folder), &path[at + 1..])
+}
+
+/// A file name's extension, as `Path::extension` takes it (none for
+/// `.hidden`).
+fn extension(file_name: &str) -> Option<&str> {
+    file_name
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(_, ext)| ext)
+}
+
+/// A sequence's pattern from its first frame's file name (`frame_0010.png`:
+/// `frame_####.png`).
+fn numbered(file_name: &str) -> String {
+    let stem_end = file_name.rfind('.').unwrap_or(file_name.len());
+    // After the last character that is not a digit, whatever its length
+    // (`镜头0010.png`).
+    let digits_start = file_name[..stem_end]
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !c.is_ascii_digit())
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    format!(
+        "{}{}{}",
+        &file_name[..digits_start],
+        "#".repeat(stem_end - digits_start),
+        &file_name[stem_end..]
+    )
+}
+
+fn word_at(b: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes(b[at..at + 4].try_into().expect("4 bytes"))
+}
+
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let (w, h) = if !flag(t, "has_video", true) && flag(t, "has_audio", false) {
         (0, 0)
@@ -829,118 +1075,175 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             put(&mut opt, 10 + i * 4, (v as f32).to_be_bytes());
         }
         fixed(&mut opt[26..], name(t));
+    } else if string(t, "kind") == Some("placeholder") {
+        // AE's placeholder: no file, its name in the options.
+        s[105] = 1;
+        s[109] = 1;
+        s[115] = 1;
+        s[134] = 1;
+        opt = vec![0; 266];
+        opt[5] = 2;
+        word(&mut opt, 6, 266);
+        fixed(&mut opt[10..], name(t));
+        s[73] = 3;
+        // Its length in seconds (as a fraction), its rate in 16.16.
+        let (_, rate) = timing_of(t)?;
+        let duration = time(t, "duration", 0.);
+        let (length, base) = if duration.fract() == 0. {
+            (duration as u32, 1)
+        } else {
+            ((duration * 600.).round() as u32, 600)
+        };
+        word(&mut s, 38, length);
+        word(&mut s, 42, base);
+        word(&mut s, 58, rate.2);
+        word(&mut s, 152, rate.2);
     } else if let Some(path) = string(t, "file:original") {
-        let extension = std::path::Path::new(path)
-            .extension()
-            .and_then(|v| v.to_str())
+        let (folder, file_name) = split_path(path);
+        let extension = extension(file_name)
             .ok_or_else(|| format_error("missing footage extension"))?
             .to_ascii_lowercase();
-        if string(t, "kind") == Some("sequence") {
-            return Err(format_error("unsupported image sequence"));
-        }
-        let (codec, container, format) = match extension.as_str() {
-            "png" => (*b"png!", [0; 4], [0; 4]),
-            "jpg" | "jpeg" => (*b"ZPEG", *b"GEPJ", *b"jpeg"),
-            "mp4" => (*b"XCEX", *b" 4PM", *b"avc1"),
-            "wav" => (*b"WAVE", *b"EVAW", [0; 4]),
-            _ => return Err(format_error("unsupported footage codec")),
-        };
+        let importer = Importer::of(&extension)
+            .ok_or_else(|| format_error(format!("footage format .{extension}")))?;
+        let sequence = string(t, "kind") == Some("sequence");
+        let codec = importer.code;
         put(&mut s, 22, codec);
-        s[63] = match &codec {
-            b"png!" => 64,
-            b"WAVE" => 0,
-            _ => 24,
-        };
+        s[63] = importer.depth;
         s[64] = 1;
         s[65] = 1;
+        s[69] = u8::from(&codec == b"oEXR");
+        s[73] = importer.alpha;
         s[79] = 1;
-        s[199] = 1;
-        s[201] = 2;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
-        if &codec != b"png!" {
-            s[73] = 3;
-            s[112] = 8;
+        // Whether the file (a sequence: its folder) is there as the project
+        // is saved, as AE records it. AE looks every file up again when it
+        // opens the project and does not go by this (AE 26.2.1).
+        let present = if sequence {
+            folder.is_some_and(|f| std::path::Path::new(f).exists())
+        } else {
+            std::path::Path::new(path).exists()
+        };
+        s[115] = u8::from(!present);
+        opt = importer.options(w, h, file_name, name(t));
+        if importer.generic() {
+            s[if sequence { 114 } else { 112 }] = 8;
             s[159] = 8;
-            opt = vec![0; 58];
-            put(&mut opt, 0, codec);
-            opt[5] = 5;
-            word(&mut opt, 6, 58);
-            put(&mut opt, 30, container);
-            word(&mut opt, 34, u32::MAX);
-            put(&mut opt, 38, format);
-            opt[42] = u8::from(&codec != b"WAVE");
-            if &codec == b"WAVE" {
-                let (rate, channels) = wave_format(path)?;
-                word(
-                    &mut s,
-                    38,
-                    (time(t, "duration", 0.) * f64::from(rate)).round() as u32,
-                );
-                word(&mut s, 42, rate);
+        } else if sequence {
+            s[114] = 8;
+        }
+        let audio = importer.audio && !flag(t, "has_video", false);
+        if audio {
+            // WAV needs its sample rate (and channels) from the file; an
+            // offline one, or another kind, is taken at 48 kHz stereo.
+            let (rate, channels) = if &codec == b"WAVE" && present {
+                wave_format(path)?
+            } else {
+                (48000, 2)
+            };
+            word(
+                &mut s,
+                38,
+                (time(t, "duration", 0.) * f64::from(rate)).round() as u32,
+            );
+            word(&mut s, 42, rate);
+            s[97] = 3;
+            s[99] = 4;
+            put(&mut s, 100, channels.to_be_bytes());
+            double(&mut s, 160, f64::from(rate));
+        } else if importer.movie || sequence {
+            let (frames, rate) = timing_of(t)?;
+            word(&mut s, 38, frames);
+            word(&mut s, 42, rate.0);
+            word(&mut s, 50, if sequence { 600 } else { rate.0 });
+            word(&mut s, 58, rate.2);
+            word(&mut s, 152, rate.2);
+            // A movie's sound (AE reads its rate and channels from the file).
+            if importer.movie && flag(t, "has_audio", false) {
                 s[97] = 3;
                 s[99] = 4;
-                put(&mut s, 100, channels.to_be_bytes());
-                double(&mut s, 160, f64::from(rate));
-            } else if &codec == b"XCEX" {
-                let Some(Value::FrameRate(rate)) = value(t, "frame_rate") else {
-                    return Err(format_error("missing movie frame rate"));
-                };
-                let duration = time(t, "duration", 0.);
-                if duration <= 0. || !(1.0..=65535.).contains(&rate.as_f64()) {
-                    return Err(format_error("invalid movie timing"));
-                }
-                let frames = (duration * rate.as_f64()).round();
-                word(&mut s, 38, (frames * f64::from(rate.den)) as u32);
-                word(&mut s, 42, rate.num);
-                word(&mut s, 50, rate.num);
-                let fps = (rate.as_f64() * 65536.).round() as u32;
-                word(&mut s, 58, fps);
-                word(&mut s, 150, rate.num);
+                put(&mut s, 100, 2u16.to_be_bytes());
+                double(&mut s, 160, 48000.);
             }
-            opt[46] = 1;
         } else {
-            opt = vec![0; 322];
-            put(&mut opt, 0, *b"png!");
-            opt[5] = 1;
-            word(&mut opt, 6, 322);
-            opt[10] = 1;
-            opt[17] = 1;
-            word(&mut opt, 18, w.into());
-            word(&mut opt, 22, h.into());
-            opt[29] = 16;
-            opt[37] = 6;
-            opt[49] = 4;
-            opt[52] = 10;
-            fixed(&mut opt[58..], name(t));
+            // A still: AE's rate of 600 (PNG 1, EXR 100).
+            let rate = match &codec {
+                b"png!" => 1,
+                b"oEXR" => 100,
+                _ => 600,
+            };
+            word(&mut s, 42, rate);
+        }
+        if !sequence {
+            s[199] = 1;
+            s[201] = 2;
         }
         let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
+        let mut names = Vec::new();
+        let target = if sequence {
+            // The folder, and the frames' numbering (`super::footage_file`).
+            let pattern = string(t, "sequence:pattern")
+                .map(str::to_owned)
+                .unwrap_or_else(|| numbered(file_name));
+            let first = number(t, "sequence:first_frame", 0.) as u32;
+            let digits = pattern.matches('#').count() as u32;
+            let (prefix, suffix) = pattern
+                .split_once('#')
+                .map(|(p, rest)| (p, rest.trim_start_matches('#')))
+                .ok_or_else(|| format_error("sequence pattern without #"))?;
+            let (_, rate) = timing_of(t)?;
+            let count = (time(t, "duration", 0.) * rate.3).round() as u32;
+            word(&mut s, 168, 2);
+            word(&mut s, 172, first);
+            word(&mut s, 176, first.saturating_add(count.max(1) - 1));
+            word(&mut s, 180, digits);
+            s[184] = 1;
+            s[186] = u8::from(!prefix.is_empty());
+            s[187] = u8::from(!suffix.is_empty());
+            names.extend(
+                [prefix, suffix]
+                    .into_iter()
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_owned),
+            );
+            folder.ok_or_else(|| format_error("sequence without a folder"))?
+        } else {
+            path
+        };
+        // The ascend counts give a path relative to the project's folder,
+        // unknown here. A folder's (a sequence's) is not looked up by its
+        // full path when they are wrong; 0 means there is none (as AE writes
+        // for a file it cannot find).
+        let ascend = u32::from(!sequence);
         let mut file = Chunks::default();
-        file.leaf(b"alas",serde_json::json!({"ascendcount_base":1,"ascendcount_target":1,"fullpath":if windows{path.replace('/',"\\")}else{path.to_owned()},"platform":if windows{1}else{0},"server_name":"","server_volume_name":"","target_is_folder":false}).to_string().as_bytes());
-        alias = Some(file);
+        file.leaf(b"alas",serde_json::json!({"ascendcount_base":ascend,"ascendcount_target":ascend,"fullpath":if windows{target.replace('/',"\\")}else{target.to_owned()},"platform":if windows{1}else{0},"server_name":"","server_volume_name":"","target_is_folder":sequence}).to_string().as_bytes());
+        let mut after = Chunks::default();
+        for n in &names {
+            after.text(n);
+        }
+        alias = Some((file, after));
     } else {
         return Err(format_error("missing footage reference"));
     }
     word(&mut s, 30, w.into());
     word(&mut s, 34, h.into());
-    if &s[22..26] != b"XCEX" {
-        word(&mut s, 50, 600);
-    }
-    if matches!(&s[22..26], b"Soli" | b"png!") {
+    if &s[22..26] == b"Soli" {
         word(&mut s, 42, 1);
+    }
+    // A still's (and a solid's) time base.
+    if word_at(&s, 50) == 0 {
+        word(&mut s, 50, 600);
     }
     for (offset, n) in [(122, 12), (126, 1)] {
         word(&mut s, offset, n);
-    }
-    if &s[22..26] == b"ZPEG" {
-        word(&mut s, 42, 600);
     }
     aspect(&mut s, 136, t);
     s[188..196].fill(255);
     s[212] = 1;
     pin.leaf(b"sspc", &s);
     pin.text("");
-    if let Some(a) = alias {
+    if let Some((a, names)) = alias {
         pin.list(b"Als2", a);
+        pin.0.extend(names.0);
     }
     pin.leaf(b"opti", &opt);
     pin.leaf(b"pgui", &u128::from(id).to_be_bytes());
@@ -1092,5 +1395,57 @@ mod tests {
         ] {
             assert_eq!(super::fraction(x), f, "{x}");
         }
+    }
+
+    #[test]
+    fn layer_times_are_exact_fractions_as_in_ae() {
+        let pair = |seconds: f64| {
+            let mut b = [0; 8];
+            super::time_pair(&mut b, 0, seconds, 30720).unwrap();
+            (
+                i32::from_be_bytes(b[..4].try_into().unwrap()),
+                u32::from_be_bytes(b[4..].try_into().unwrap()),
+            )
+        };
+        // On the comp's ticks.
+        assert_eq!(pair(2.), (61440, 30720));
+        assert_eq!(pair(-1.), (-30720, 30720));
+        // A source's length: ten frames at 29.97 (as BAE's time unit gives
+        // it), a sound's 50176 samples at 48 kHz.
+        assert_eq!(pair(235_435_435. / 705_600_000.), (1000, 2997));
+        assert_eq!(pair(50176. / 48000.), (392, 375));
+    }
+
+    #[test]
+    fn file_paths_split_the_same_on_every_system() {
+        use super::{extension, split_path};
+        assert_eq!(split_path("/media/a.png"), (Some("/media"), "a.png"));
+        assert_eq!(
+            split_path(r"C:\media\seq\f_0001.exr"),
+            (Some(r"C:\media\seq"), "f_0001.exr")
+        );
+        assert_eq!(
+            split_path(r"\\server\share\a.mov"),
+            (Some(r"\\server\share"), "a.mov")
+        );
+        assert_eq!(split_path("/a.png"), (Some("/"), "a.png"));
+        assert_eq!(split_path(r"C:\a.png"), (Some(r"C:\"), "a.png"));
+        assert_eq!(split_path("a.png"), (None, "a.png"));
+        assert_eq!(extension("a.PNG"), Some("PNG"));
+        assert_eq!(extension("f_0001.tar.exr"), Some("exr"));
+        assert_eq!(extension(".hidden"), None);
+        assert_eq!(extension("plain"), None);
+    }
+
+    #[test]
+    fn sequence_patterns_number_the_last_digits() {
+        use super::numbered;
+        assert_eq!(numbered("frame_0010.png"), "frame_####.png");
+        assert_eq!(numbered("镜头0010.png"), "镜头####.png");
+        assert_eq!(numbered("0010.png"), "####.png");
+        assert_eq!(numbered("a.b_007.exr"), "a.b_###.exr");
+        assert_eq!(numbered("still.png"), "still.png");
+        assert_eq!(numbered("镜头.png"), "镜头.png");
+        assert_eq!(numbered("take12"), "take##");
     }
 }

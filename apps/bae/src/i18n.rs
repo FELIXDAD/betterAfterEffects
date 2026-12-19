@@ -246,6 +246,14 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”已损坏，或者不是 .baez 项目包。",
     ),
     (
+        "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
+        "“{file}”是共享的项目，其中一些修改是新版 BAE 保存的。请更新 BAE 后再打开。",
+    ),
+    (
+        "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+        "“{file}”是共享的项目，读取时它一直在变。请稍后再试。",
+    ),
+    (
         "The project description (project.json) in “{file}” is damaged.",
         "“{file}”里的项目描述（project.json）已损坏。",
     ),

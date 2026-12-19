@@ -1351,6 +1351,25 @@ fn assert_fresh_aep_round_trip(name: &str) {
     let roots = (report.folder.as_str(), inner.as_str());
     let comp_name = |r: &Run, p: &PrimPath| r.value(p.as_str(), "name");
     let mut errors = vec![];
+    // Footage and solids, by name.
+    assert_eq!(report.assets.len(), again.assets.len(), "{again:#?}");
+    for asset in &report.assets {
+        let Some(other) = again
+            .assets
+            .iter()
+            .find(|c| comp_name(&back, c) == comp_name(&r, asset))
+        else {
+            errors.push(format!("{asset}: not written"));
+            continue;
+        };
+        let (ours, theirs) = (prims_below(&r, asset), prims_below(&back, other));
+        for (k, a) in &ours[""] {
+            match theirs[""].iter().find(|(n, _)| n == k) {
+                Some((_, b)) if same_attr(a, b, roots) => {}
+                b => errors.push(format!("{asset} {k}: {a:?} != {b:?}")),
+            }
+        }
+    }
     for comp in &report.comps {
         let other = again
             .comps
@@ -1377,6 +1396,17 @@ fn assert_fresh_aep_round_trip(name: &str) {
         }
     }
     assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+}
+
+/// build_t23.jsx: sequences (PNG, TIFF, EXR; a missing frame, conformed
+/// rates), stills in each format, movies, sound files, a placeholder and a
+/// missing file come back from BAE's own `.aep`; and t3's movie with sound
+/// and its layers' in and out points off the comp's frames.
+#[test]
+fn footage_round_trips_through_a_new_aep() {
+    for name in ["t23", "t3"] {
+        assert_fresh_aep_round_trip(name);
+    }
 }
 
 /// Cameras and lights (with their options and keys) and the comps' 3D

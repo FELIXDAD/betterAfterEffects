@@ -53,6 +53,38 @@ pub fn was_shared(project: &Path) -> bool {
     project.join("updates").is_dir()
 }
 
+/// Merge into `stage` (and `history`) the edits of everyone sharing the
+/// project at `path` since its last save: a shared folder's saved state is
+/// the project as it was when sharing started, the edits since are in the
+/// logs of `updates/` (`bae_sync::read_logs`, sync spec 4.9). For reading a
+/// project without joining its sharing: `bae render`, `bae export-json`,
+/// `bae mcp`, `bae pack`, `bae --headless`. The folder is only read, so
+/// whoever shares it does not notice. Nothing to do for a project that is
+/// not a shared folder. Blocks while the folder is read.
+pub fn read_shared(
+    path: &Path,
+    stage: &mut bae_model::Stage,
+    history: Option<&mut bae_sync::History>,
+) -> Result<(), bae_sync::SyncError> {
+    let folder = crate::document::project_path(path);
+    let read = bae_sync::read_logs(&folder, stage, history, None)?;
+    if !read.incomplete.is_empty() {
+        tracing::warn!(
+            "{}: some edits are in no file of the shared folder (a log was deleted or cut              short after others read it): {:?} lack them",
+            folder.display(),
+            read.incomplete
+        );
+    }
+    if !read.skipped.is_empty() {
+        tracing::warn!(
+            "{}: files left out because they are damaged: {:?}",
+            folder.display(),
+            read.skipped
+        );
+    }
+    Ok(())
+}
+
 /// This installation's ID in shared folders, kept in the state folder so
 /// every launch writes the same log (`BAE_HOME` gives a second BAE on the
 /// same machine its own).

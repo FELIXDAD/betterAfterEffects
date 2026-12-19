@@ -470,6 +470,12 @@ impl CompositionViewer {
                 .and_then(|p| p.as_str())
                 .and_then(|p| PrimPath::new(p).ok());
             v.locked = v.pinned.is_some();
+            // Saved before the mode was: the default.
+            v.display.fast = s
+                .get("fast")
+                .and_then(|v| v.as_str())
+                .and_then(display::Fast::parse)
+                .unwrap_or_default();
         }
         v
     }
@@ -923,7 +929,13 @@ impl Panel for CompositionViewer {
     fn save_state(&self) -> Option<serde_json::Value> {
         let (safe, grid) = self.restore.unwrap_or((self.saved.safe, self.saved.grid));
         let pinned = self.pinned.as_ref().filter(|_| self.locked);
-        Some(json!({"safe": safe, "grid": grid, "checker": self.checker, "pinned": pinned}))
+        Some(json!({
+            "safe": safe,
+            "grid": grid,
+            "checker": self.checker,
+            "pinned": pinned,
+            "fast": self.display.fast.mode(),
+        }))
     }
 
     fn key_scope(&self) -> Option<&'static str> {
@@ -1824,6 +1836,12 @@ impl Panel for CompositionViewer {
         let probing = histogram_now.is_some() && histogram_now != histogram_stamp;
         if let Some(g) = self.gpu.as_mut() {
             g.set_histogram_probe(histogram_wanted.clone());
+            // The comp's AE plug-ins start and warm up their runners in the
+            // background, from the moment it is shown: the first frames
+            // need not wait for them. Not while editing or playing (each
+            // update would walk the comp on this thread): once that ends.
+            let busy = editing || interacting || session.lock().is_playing();
+            g.prepare_effects(cx.resources, cx.stage, &info.path, busy);
         }
         let direct = editing
             || view_camera.is_some()

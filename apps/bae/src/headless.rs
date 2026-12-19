@@ -63,7 +63,7 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
     }
     if let Some(path) = project {
         let mut document = Document::new(None);
-        return match document.open(path) {
+        return match document.open_with_logs(path) {
             Ok(()) => {
                 let stage = document.stage();
                 println!(
@@ -147,7 +147,7 @@ fn render_offscreen(
     document.add_module_commands(app);
     if let Some(path) = project {
         document
-            .open(path)
+            .open_with_logs(path)
             .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(path, &error)))?;
         crate::view_state::restore(app, &document);
     }
