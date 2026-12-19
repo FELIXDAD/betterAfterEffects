@@ -517,8 +517,16 @@ pub struct DirTransport {
     /// given before closing); `None`: every document. Only `close` reads
     /// it: what we know of the other documents' logs is kept.
     held: Option<BTreeSet<DocKey>>,
+    /// Documents gone for good ([`Transport::forget`]: deleted branches,
+    /// spec 5.7): our log of them deleted, the others' not read, and those
+    /// of departed clients deleted by the cleanup (§4.7) without a takeover.
+    forgotten: BTreeSet<DocKey>,
     #[cfg(feature = "watch")]
     _watcher: Option<notify::RecommendedWatcher>,
+    /// The folders `_watcher` watches recursively; one made later (the first
+    /// branch's `branches/`) is added on the poll its making wakes.
+    #[cfg(feature = "watch")]
+    watched: BTreeSet<PathBuf>,
 }
 
 impl std::fmt::Debug for DirTransport {
@@ -708,8 +716,11 @@ impl DirTransport {
             awaited: BTreeSet::new(),
             server_clock: None,
             held: None,
+            forgotten: BTreeSet::new(),
             #[cfg(feature = "watch")]
             _watcher: None,
+            #[cfg(feature = "watch")]
+            watched: BTreeSet::new(),
         };
         if leftovers {
             t.remove_leftovers();
@@ -902,21 +913,46 @@ impl DirTransport {
         });
         match watcher {
             Ok(mut w) => {
-                for dir in [
-                    self.root.join(UPDATES),
-                    self.root.join(SUBLAYERS),
-                    self.root.join(crate::lines::BRANCHES_DIR),
-                    self.root.join(PRESENCE),
-                ] {
-                    if dir.is_dir()
-                        && let Err(e) = w.watch(&dir, RecursiveMode::Recursive)
-                    {
-                        self.set_error(format!("watch {}: {e}", dir.display()));
-                    }
+                // The project folder itself, for the folders made in it later.
+                if let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive) {
+                    self.set_error(format!("watch {}: {e}", self.root.display()));
                 }
                 self._watcher = Some(w);
+                self.watch_new_dirs();
             }
             Err(e) => self.set_error(format!("file watcher: {e}")),
+        }
+    }
+
+    /// Watch the folders a poll reads that are there now and not watched
+    /// yet. `branches/` is only made with the first branch saved, and
+    /// `sublayers/` may be made after the link opened: they used to go
+    /// unwatched for the rest of the link, read only every poll interval.
+    #[cfg(feature = "watch")]
+    fn watch_new_dirs(&mut self) {
+        use notify::{RecursiveMode, Watcher};
+        let Some(w) = self._watcher.as_mut() else {
+            return;
+        };
+        let mut failed = Vec::new();
+        for dir in [
+            self.root.join(UPDATES),
+            self.root.join(SUBLAYERS),
+            self.root.join(crate::lines::BRANCHES_DIR),
+            self.root.join(PRESENCE),
+        ] {
+            if self.watched.contains(&dir) || !dir.is_dir() {
+                continue;
+            }
+            match w.watch(&dir, RecursiveMode::Recursive) {
+                Ok(()) => {
+                    self.watched.insert(dir);
+                }
+                Err(e) => failed.push(format!("watch {}: {e}", dir.display())),
+            }
+        }
+        for error in failed {
+            self.set_error(error);
         }
     }
 
@@ -941,6 +977,8 @@ impl DirTransport {
 
     fn poll(&mut self) {
         self.stats.polls += 1;
+        #[cfg(feature = "watch")]
+        self.watch_new_dirs();
         let full = self.config.full_check_every > 0
             && self
                 .stats
@@ -953,6 +991,9 @@ impl DirTransport {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
             };
+            if self.forgotten.contains(&doc) {
+                continue;
+            }
             if stem == self.client.as_str() && !self.is_read_only() {
                 if !self.own.contains_key(&doc) && !self.newer.contains_key(&doc) {
                     let r = self.adopt_own(&doc, &path);
@@ -982,7 +1023,9 @@ impl DirTransport {
         }
         for (dir_rel, stem, path) in branch_bases {
             let key = format!("{}{dir_rel}/{stem}", DocKey::BRANCH_PREFIX);
-            if let Ok(doc @ DocKey::Branch(_)) = DocKey::parse(&key) {
+            if let Ok(doc @ DocKey::Branch(_)) = DocKey::parse(&key)
+                && !self.forgotten.contains(&doc)
+            {
                 self.read_base(doc, path, full);
             }
         }
@@ -2026,6 +2069,21 @@ impl DirTransport {
         budget: &mut Budget,
     ) -> Option<Vec<String>> {
         let (now, after) = (pass.now, pass.after);
+        // A deleted branch's (forgotten): nothing to take over, the departed
+        // owners' logs go as they are.
+        if self.forgotten.contains(doc) {
+            let mut removed = Vec::new();
+            for (owner, path) in entries.iter().filter(|(owner, _)| pass.gone(owner)) {
+                let Ok(meta) = fs::metadata(path) else {
+                    continue;
+                };
+                let stamp = (meta.len(), meta.modified().ok());
+                if self.delete_departed_log(owner, path, stamp, now, after) {
+                    removed.push(owner.clone());
+                }
+            }
+            return Some(removed);
+        }
         // The departed owners' logs first: unless one of them could go, the
         // others need not be read at all.
         let (departed, others): (Vec<_>, Vec<_>) =
@@ -2370,6 +2428,46 @@ impl Transport for DirTransport {
 
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         self.held = Some(docs.clone());
+    }
+
+    /// Drop everything kept for `doc`, delete our log of it (not one of a
+    /// newer format, nor anything when opened read-only) and read the
+    /// others' no more: a deleted branch's documents leave the folder as
+    /// each client that wrote them notices, and the cleanup (§4.7) deletes
+    /// those of departed clients without a takeover (spec 5.7).
+    fn forget(&mut self, doc: &DocKey) {
+        if !self.forgotten.insert(doc.clone()) {
+            return;
+        }
+        let newer = self.newer.contains_key(doc);
+        self.own.remove(doc);
+        self.behind.remove(doc);
+        self.too_large.remove(doc);
+        self.unsplittable.remove(doc);
+        self.awaited.remove(doc);
+        self.refused.remove(doc);
+        self.absorbed.remove(doc);
+        self.folder.remove(doc);
+        self.sources.retain(|_, src| src.doc != *doc);
+        self.notes_changed();
+        if self.is_read_only() || newer {
+            return;
+        }
+        let path = self.log_path(doc);
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                // Its folders, once empty (others' logs keep them).
+                let mut dir = path.parent();
+                while let Some(d) = dir.filter(|d| *d != self.root.join(UPDATES)) {
+                    if fs::remove_dir(d).is_err() {
+                        break;
+                    }
+                    dir = d.parent();
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => self.note_cleanup_error(&path, e),
+        }
     }
 
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
