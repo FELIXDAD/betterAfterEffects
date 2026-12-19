@@ -94,7 +94,12 @@ jobs:
         if: ${{ !inputs.packages_only }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Mark the start of the tests (crash reports)
+        if: (!inputs.packages_only && runner.os == 'macOS')
+        run: touch "$RUNNER_TEMP/tests-started"
+
       - name: Test
+        id: test
         if: ${{ !inputs.packages_only }}
         # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
         # Windows runners have the D3D12 debug layer installed; debug builds would turn it
@@ -116,6 +121,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Test the UI crates one by one
+        id: test-ui
         if: ${{ !inputs.packages_only }}
         # `--workspace` unifies features across all crates, so a test that only passes
         # with a feature some other crate enables (e.g. egui's bundled fonts, through a
@@ -125,6 +131,40 @@ jobs:
           for crate in bae-ui bae-ui-motion bae; do
             cargo test --locked -p "$crate"
           done
+
+      - name: Collect the system crash reports of the tests
+        # A test process killed by a signal (issue #249: SIGSEGV / SIGTRAP in bae-media)
+        # prints no backtrace; the system's crash report (.ips, every thread's stack) is
+        # the only trace. Only when a test step failed, only reports written since the
+        # tests started (the test binaries and the system services they used, such as
+        # the VideoToolbox decoder). Never changes the job's result.
+        id: crash-reports
+        if: failure() && runner.os == 'macOS' && (steps.test.outcome == 'failure' || steps.test-ui.outcome == 'failure')
+        continue-on-error: true
+        run: |
+          reports="$HOME/Library/Logs/DiagnosticReports"
+          out="$RUNNER_TEMP/crash-reports"
+          mkdir -p "$out"
+          new() { find "$reports" -name '*.ips' -newer "$RUNNER_TEMP/tests-started" 2>/dev/null || true; }
+          # ReportCrash writes the report a few seconds after the process died.
+          for _ in $(seq 30); do
+            [ -n "$(new)" ] && break
+            sleep 1
+          done
+          sleep 3
+          new | while IFS= read -r f; do cp "$f" "$out/"; done
+          ls -l "$out"
+          echo "count=$(find "$out" -name '*.ips' | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the system crash reports of the tests
+        if: failure() && steps.crash-reports.outputs.count > 0
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports-${{ matrix.target }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-reports
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: One wgpu in the dependency graph
         if: ${{ !inputs.packages_only }}

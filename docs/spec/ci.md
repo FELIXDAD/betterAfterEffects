@@ -34,6 +34,8 @@
 
 `ci.yml` 里原来的全部检查：fmt、clippy、工作区测试、Windows 上开 D3D12 调试层再跑一遍（WARP）、几个界面 crate 逐个单独测、只有一个 wgpu、只有一套字体栈、release 体积预算（`cargo xtask size`）、无窗口冒烟、打包、macOS 签名检查、上传安装包和体积报告。
 
+macOS 上测试步骤失败时，另把测试开始后系统写下的崩溃报告（`~/Library/Logs/DiagnosticReports/*.ips`，含被信号杀掉的测试进程每个线程的栈）上传为产物 `crash-reports-<target>-attempt-<n>`。这两步不改变任何步骤的成败。
+
 ## 改 CI 的规矩
 
 改 `.github/` 要在 PR 里写明原因（AGENTS.md）。改检查名或触发条件时，同时改本文和 `tools/merge-train` 的配置。
