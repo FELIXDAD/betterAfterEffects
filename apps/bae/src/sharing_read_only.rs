@@ -89,6 +89,12 @@ fn alice_and_bob(hub: &bae_hub::RunningHub) -> (Document, Document) {
     assert!(matches!(create(&mut alice, "/Comp1"), Outcome::Changed));
     alice.create_version("Cut 1", "").unwrap();
     join(&mut alice, hub, "alice", WRITE);
+    // The project is on the hub once Alice is online. A read-only token
+    // cannot make it: Bob joining before that gets "no such project" and
+    // tries again only after `Backoff::failed_retry` (a minute), which a
+    // slow machine took past the deadline (Windows CI).
+    let mut idle = Document::new(None);
+    pump_until(&mut alice, &mut idle, |a, _| online(a));
     let mut bob = Document::new(None);
     join(&mut bob, hub, "bob", READ);
     pump_until(&mut alice, &mut bob, |a, b| {
