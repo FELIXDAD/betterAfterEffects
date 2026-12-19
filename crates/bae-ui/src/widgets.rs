@@ -633,6 +633,8 @@ pub fn menu_button<'a, R>(
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> egui::InnerResponse<Option<R>> {
     use egui::containers::menu;
+    // In a small floating panel window it scrolls there (`native_menu`).
+    let add_contents = |ui: &mut Ui| crate::native_menu::scroll_within_window(ui, add_contents);
     let (response, inner) = if menu::is_in_menu(ui) {
         menu::SubMenuButton::from_button(egui::Button::new(title).right_text(SUBMENU_ARROW))
             .ui(ui, add_contents)
@@ -915,10 +917,22 @@ pub(crate) fn dropdown_with_source(
         }
         let id = ui.id().with(id_salt);
         let mut picked = None;
+        let below = resp.rect.left_bottom();
         egui::Popup::menu(&resp)
             .id(id)
             .width(width.max(DROPDOWN_MENU_WIDTH))
             .show(|ui| {
+                let lines = || {
+                    let lines: Vec<Option<&str>> = items.iter().map(|i| Some(*i)).collect();
+                    crate::native_menu::list(&lines, Some(*selected))
+                };
+                match crate::native_menu::instead_of_popup(ui, id, below, lines) {
+                    crate::native_menu::Outcome::Draw => {}
+                    outcome => {
+                        picked = list_choice(ui, outcome);
+                        return;
+                    }
+                }
                 for (i, item) in items.iter().enumerate() {
                     let response = ui.selectable_label(i == *selected, *item);
                     if let Some(class) = source(i) {
@@ -941,6 +955,23 @@ pub(crate) fn dropdown_with_source(
 
 /// Narrowest open dropdown menu.
 const DROPDOWN_MENU_WIDTH: f32 = 160.0;
+
+/// A list dropdown shown as a system menu ([`crate::native_menu`]): the index
+/// chosen, the popup closed once the menu has.
+pub fn list_choice(ui: &Ui, outcome: crate::native_menu::Outcome) -> Option<usize> {
+    use crate::native_menu::Outcome;
+    match outcome {
+        Outcome::Chosen(c) => {
+            ui.close();
+            c.tag.and_then(|t| t.parse().ok())
+        }
+        Outcome::Dismissed => {
+            ui.close();
+            None
+        }
+        Outcome::Draw | Outcome::Waiting => None,
+    }
+}
 
 /// AE's value slider (Effect Controls' twirled-open sliders, Edit Value…): a
 /// thin line across `rect` broken around a ring knob at `value` within
@@ -1032,10 +1063,19 @@ pub fn menu_dropdown<S: AsRef<str>>(
     crate::read_only::lockable(ui, |ui| {
         let resp = dropdown_field(ui, width, current, label);
         let mut picked = None;
+        let below = resp.rect.left_bottom();
         egui::Popup::menu(&resp)
             .id(id)
             .width(width.max(DROPDOWN_MENU_WIDTH))
             .show(|ui| {
+                let lines = || crate::native_menu::list(items, None);
+                match crate::native_menu::instead_of_popup(ui, id, below, lines) {
+                    crate::native_menu::Outcome::Draw => {}
+                    outcome => {
+                        picked = list_choice(ui, outcome);
+                        return;
+                    }
+                }
                 for (i, item) in items.iter().enumerate() {
                     match item {
                         Some(text) => {
