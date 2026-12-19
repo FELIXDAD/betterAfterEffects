@@ -198,8 +198,15 @@ fn type_tool_edits_an_existing_text_layer() {
     assert_eq!(h.doc(&layer).style.font_size, 72.0, "style kept");
     h.stage.undo(&h.author).unwrap();
     assert_eq!(h.doc(&layer).text, "Hello");
-    // Past the end of the text: the caret goes to the end.
-    h.click(295.0, 180.0, Modifiers::NONE);
+    // On the right half of the last character: the caret goes to the end. (A
+    // click half an em past it starts new text, AE 26.2.1.)
+    let layout = h.layout(&h.doc(&layer));
+    let last = layout.chars.last().unwrap();
+    h.click(
+        100.0 + last.origin.x + last.advance * 0.8,
+        180.0,
+        Modifiers::NONE,
+    );
     h.type_text(vec![Event::Text("?".into())]);
     let r = h.commit_text();
     assert_eq!(one(&r, "text.set_text")["text"], "Hello?");
@@ -776,7 +783,8 @@ fn the_box_follows_the_edited_text() {
         r.invocations
     );
     assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
-    // Pinyin: "asdasd", then the first candidate.
+    // Pinyin: "asdasd", then the first candidate, over all of the text (the
+    // double-click selected it, AE 26.2).
     h.type_text(vec![preedit("a")]);
     h.type_text(vec![preedit("a s d a s d")]);
     let r = h.type_text(vec![
@@ -785,7 +793,7 @@ fn the_box_follows_the_edited_text() {
     ]);
     assert!(r.is_empty(), "{:?}", r.invocations);
     let r = h.commit_text();
-    assert_eq!(one(&r, "text.set_text")["text"], "Hi啊实打实的");
+    assert_eq!(one(&r, "text.set_text")["text"], "啊实打实的");
     h.apply(&r);
     h.tools().lock().set(Tool::Selection);
     h.frame(Vec::new(), Modifiers::NONE);
@@ -856,4 +864,62 @@ fn every_character_of_wide_text_is_editable() {
         "{:?}",
         r.invocations
     );
+}
+
+/// Where the Type tool edits a text layer and where it starts new text, as
+/// measured in AE 26.2.1 around 72 px "Hello": 0.11 em past the last
+/// character edits, 0.26 em does not; above the ascent and 0.35 em below the
+/// baseline start new text, 0.28 em below edits. In a paragraph box, only its
+/// lines edit.
+#[test]
+fn the_type_tool_edits_text_near_its_lines_as_ae_does() {
+    let mut h = H::new();
+    h.fonts();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+        )["path"],
+    );
+    let layout = h.layout(&h.doc(&layer));
+    let line = &layout.lines[0];
+    let (end, em) = (100.0 + line.x + line.width, 72.0);
+    h.tools().lock().set(Tool::TypeHorizontal);
+    let edits = |h: &mut H, x: f64, y: f64| {
+        for _ in 0..40 {
+            h.frame(Vec::new(), Modifiers::NONE);
+        }
+        h.click(x, y, Modifiers::NONE);
+        assert!(h.viewer.type_tool.editing.is_some(), "({x}, {y})");
+        let edited = h.viewer.type_tool.edited_layer() == Some(&layer);
+        h.escape();
+        edited
+    };
+    assert!(edits(&mut h, end + 0.11 * em, 180.0));
+    assert!(!edits(&mut h, end + 0.3 * em, 180.0));
+    assert!(!edits(&mut h, 150.0, 200.0 - line.ascent - 0.07 * em));
+    assert!(edits(&mut h, 150.0, 200.0 + 0.28 * em));
+    assert!(!edits(&mut h, 150.0, 200.0 + 0.36 * em));
+    // A paragraph box: below its only line, new text.
+    let para = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Box", "position": [400.0, 100.0], "box_size": [200.0, 200.0]}),
+        )["path"],
+    );
+    let doc = h.doc(&para);
+    let (corner, top) = (h.v3(&para, "transform:position"), doc.box_position.unwrap());
+    let (x, y) = (corner[0] + top[0] + 20.0, corner[1] + top[1]);
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x, y + 30.0, Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&para), "its line");
+    h.escape();
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(x, y + 170.0, Modifiers::NONE);
+    assert!(h.viewer.type_tool.editing.is_some());
+    assert_eq!(h.viewer.type_tool.edited_layer(), None, "inside the box");
 }

@@ -436,7 +436,7 @@ fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
 
 /// Horizontal text's bounds without its layout: about 0.55 em a character, a
 /// wide one (CJK, full-width forms) 1 em.
-pub(crate) fn estimated_text_bounds(t: &bae_model::TextDocument) -> (DVec2, DVec2) {
+fn estimated_text_bounds(t: &bae_model::TextDocument) -> (DVec2, DVec2) {
     let w: f64 = t
         .text
         .chars()

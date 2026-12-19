@@ -418,7 +418,8 @@ impl Editing {
 }
 
 /// The text layer under `pos`: on one of its laid out lines (any of its
-/// characters, wide CJK ones too), else the topmost layer there if it is text.
+/// characters, wide CJK ones too, [`on_line`]), else, while the fonts are
+/// busy, the topmost layer there if it is text.
 fn hit_text(
     stage: &bae_model::Stage,
     comp: &EvaluatedComp,
@@ -436,28 +437,53 @@ fn hit_text(
             && let Some(layout) = crate::ae_panels::character::hit_layout(doc)
         {
             let p = l.world_matrix.inverse().transform_point3(comp_point);
-            // Horizontal point text also takes a click a little past its end
-            // (about 0.55 em a character), the caret then at the end.
-            let near =
-                doc.box_size.is_none() && doc.line_orientation == LineOrientation::Horizontal && {
-                    let (a, b) = crate::render::estimated_text_bounds(doc);
-                    (a.x..=b.x).contains(&p.x) && (a.y..=b.y).contains(&p.y)
-                };
-            let inside = near
-                || layout
-                    .lines
-                    .iter()
-                    .any(|line| layout.line_rect(line).contains((p.x, p.y)));
-            if inside || top.as_ref() == Some(&l.path) {
+            if layout
+                .lines
+                .iter()
+                .any(|line| on_line(doc, &layout, line, [p.x, p.y]))
+            {
                 *hit_layout = Some(layout);
                 return Some(l.path.clone());
             }
+            // AE: off its lines (in its paragraph box too) the click starts
+            // new text, unless the layer hides those below.
+            if top.as_ref() == Some(&l.path) {
+                return None;
+            }
+            continue;
         }
         if top.as_ref() == Some(&l.path) {
             return l.text.is_some().then(|| l.path.clone());
         }
     }
     None
+}
+
+/// Whether the Type tool's click at `p` (layer pixels) is on `line`, as AE
+/// 26.2.1 hit-tests a row (72 px Arial, measured): from the fonts' ascent above
+/// the baseline (0.83 em edits, 0.97 em starts new text) to 0.3 em below it
+/// (0.28 em edits, 0.35 em does not), and up to 0.2 em past either end (0.11
+/// em past the last character's advance edits, 0.26 em does not). A column of
+/// vertical text: its laid out rectangle.
+fn on_line(
+    doc: &TextDocument,
+    layout: &bae_text::TextLayout,
+    line: &bae_text::TextLine,
+    p: [f64; 2],
+) -> bool {
+    if layout.orientation == LineOrientation::Vertical {
+        return layout.line_rect(line).contains((p[0], p[1]));
+    }
+    let em = layout
+        .chars
+        .get(line.chars.start)
+        .map_or(doc.style.font_size, |c| {
+            doc.style_at(c.source.start).font_size
+        });
+    let reach = 0.2 * em;
+    (line.x - reach..=line.x + line.width + reach).contains(&p[0])
+        && (line.baseline - line.ascent..=line.baseline + line.descent.max(0.3 * em))
+            .contains(&p[1])
 }
 
 /// The editor reports exact replacements, including repeated identical letters.
