@@ -422,6 +422,7 @@ mod keyframes;
 mod layer_bars;
 mod layers;
 mod markers;
+mod marquee;
 mod multi_edit;
 mod outline;
 mod search;

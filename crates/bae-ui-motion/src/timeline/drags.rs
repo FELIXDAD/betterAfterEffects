@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// What this frame drew where, for drags that end over it.
+pub(super) struct Hits<'a> {
+    /// Keyframes in the time graph.
+    pub(super) keys: &'a [(Rect, KeyRef)],
+    /// Layer duration bars.
+    pub(super) bars: &'a [(Rect, PrimPath)],
+    /// Layer rows.
+    pub(super) layer_rows: &'a [(Rect, PrimPath)],
+    /// The other rows (properties, groups …) and their layers.
+    pub(super) content_rows: &'a [(Rect, PrimPath)],
+    /// Property rows (an effect or a mask as a whole: empty attribute).
+    pub(super) prop_rows: &'a [(Rect, PrimPath, String)],
+}
+
 impl TimelinePanel {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn finish_drags(
@@ -11,13 +25,22 @@ impl TimelinePanel {
         session: &SharedSession,
         info: &CompInfo,
         graph_body: Rect,
-        key_rects: &[(Rect, KeyRef)],
-        layer_rows: &[(Rect, PrimPath)],
-        prop_rows: &[(Rect, PrimPath, String)],
+        hits: Hits<'_>,
         comp_layers: &[PrimPath],
     ) {
+        let Hits {
+            keys: key_rects,
+            bars,
+            layer_rows,
+            content_rows,
+            prop_rows,
+        } = hits;
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
+        // A marquee box may cross from the outline into the time graph and
+        // back (AE draws it over both).
+        let rows_area =
+            Rect::from_min_max(pos2(ui.max_rect().left(), graph_body.top()), graph_body.max);
         match self.drag.clone() {
             Some(Drag::Keys { .. }) => {
                 let plan = self.key_plan.clone();
@@ -65,20 +88,47 @@ impl TimelinePanel {
             }
             Some(Drag::Marquee { origin, mode, base }) => {
                 if let Some(p) = pointer {
-                    let r = Rect::from_two_pos(origin, p).intersect(graph_body);
-                    ui.painter().rect(
-                        r,
-                        0.0,
-                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
-                        Stroke::new(1.0, color::ACCENT),
-                        egui::StrokeKind::Inside,
-                    );
-                    let inside: Vec<KeyRef> = key_rects
-                        .iter()
-                        .filter(|(kr, _)| r.intersects(*kr))
-                        .map(|(_, k)| k.clone())
-                        .collect();
-                    session.lock().selected_keys = mode.apply(&base, inside);
+                    let r = Rect::from_two_pos(origin, p);
+                    if !released {
+                        let shown = r.intersect(rows_area);
+                        paint_marquee(ui, shown);
+                        #[cfg(test)]
+                        {
+                            self.last_marquee = Some(shown);
+                        }
+                    }
+                    let stage = cx.stage;
+                    let hit = r.intersect(graph_body);
+                    // Keyframes of a locked layer cannot be selected (AE).
+                    let mut keys: Vec<KeyRef> = Vec::new();
+                    for (kr, k) in key_rects {
+                        if hit.intersects(*kr)
+                            && query::locked_layer_of(stage, &k.path).is_none()
+                            && !keys.contains(k)
+                        {
+                            keys.push(k.clone());
+                        }
+                    }
+                    // Without keyframes, the layers whose bars it touches, as
+                    // clicking a bar would select them (not locked ones).
+                    let mut layers: Vec<PrimPath> = Vec::new();
+                    if keys.is_empty() {
+                        for (bar, l) in bars {
+                            if hit.intersects(*bar)
+                                && !query::is_locked(stage, l)
+                                && !layers.contains(l)
+                            {
+                                layers.push(l.clone());
+                            }
+                        }
+                    }
+                    let mut s = session.lock();
+                    let before = MarqueeBase::of(&s);
+                    base.apply_graph(&mut s, stage, mode, keys, layers);
+                    // The rows were drawn already: show the change next frame.
+                    if MarqueeBase::of(&s) != before {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if released {
                     self.drag = None;
@@ -86,28 +136,51 @@ impl TimelinePanel {
             }
             Some(Drag::LayerMarquee { origin, mode, base }) => {
                 if let Some(p) = pointer {
-                    // The outline only: left of the time graph.
-                    let outline = Rect::from_min_max(
-                        pos2(ui.max_rect().left(), graph_body.top()),
-                        pos2(graph_body.left(), graph_body.bottom()),
-                    );
-                    let r = Rect::from_two_pos(origin, p).intersect(outline);
-                    ui.painter().rect(
-                        r,
-                        0.0,
-                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
-                        Stroke::new(1.0, color::ACCENT),
-                        egui::StrokeKind::Inside,
-                    );
-                    let inside: Vec<PrimPath> = layer_rows
+                    let r = Rect::from_two_pos(origin, p);
+                    if !released {
+                        let shown = r.intersect(rows_area);
+                        paint_marquee(ui, shown);
+                        #[cfg(test)]
+                        {
+                            self.last_marquee = Some(shown);
+                        }
+                    }
+                    // The rows it covers, wherever across the panel it reaches.
+                    let rows = r.intersect(rows_area).y_range();
+                    let stage = cx.stage;
+                    let covered = |row: &Rect| rows.intersects(row.y_range());
+                    let unlocked = |l: &PrimPath| !query::is_locked(stage, l);
+                    let layers: Vec<PrimPath> = layer_rows
                         .iter()
-                        .filter(|(row, _)| r.y_range().intersects(row.y_range()))
+                        .filter(|(row, l)| covered(row) && unlocked(l))
                         .map(|(_, l)| l.clone())
-                        .filter(|l| !query::is_locked(cx.stage, l))
+                        .collect();
+                    // Rows of a layer whose own row the box misses select it
+                    // too; with its row covered it follows the mode (a
+                    // Cmd/Ctrl box toggles it).
+                    let row_covered =
+                        |l: &PrimPath| layer_rows.iter().any(|(row, x)| x == l && covered(row));
+                    let mut owners: Vec<PrimPath> = Vec::new();
+                    for (row, l) in content_rows {
+                        if covered(row) && unlocked(l) && !row_covered(l) && !owners.contains(l) {
+                            owners.push(l.clone());
+                        }
+                    }
+                    let props: Vec<(PrimPath, String)> = prop_rows
+                        .iter()
+                        .filter(|(row, path, attr)| {
+                            covered(row)
+                                && !attr.is_empty()
+                                && query::locked_layer_of(stage, path).is_none()
+                        })
+                        .map(|(_, path, attr)| (path.clone(), attr.clone()))
                         .collect();
                     let mut s = session.lock();
-                    s.selected_layers = mode.apply(&base, inside);
-                    s.selected_keys.clear();
+                    let before = MarqueeBase::of(&s);
+                    base.apply_outline(&mut s, stage, mode, layers, owners, props);
+                    if MarqueeBase::of(&s) != before {
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if released {
                     self.drag = None;
@@ -248,6 +321,18 @@ impl TimelinePanel {
             _ => {}
         }
     }
+}
+
+/// The marquee box. Not on the release frame: nothing would repaint the
+/// panel to take it away.
+fn paint_marquee(ui: &Ui, r: Rect) {
+    ui.painter().rect(
+        r,
+        0.0,
+        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
+        Stroke::new(1.0, color::ACCENT),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// The row a pick whip is over.

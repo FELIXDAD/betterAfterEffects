@@ -285,6 +285,7 @@ impl TimelinePanel {
         if bar.width() <= 0.0 {
             return;
         }
+        self.bars.push((bar, layer.clone()));
         #[cfg(test)]
         self.last_bars.push((layer.clone(), bar));
         let c = theme::layer_bar_color(label_of(stage, layer), selected);

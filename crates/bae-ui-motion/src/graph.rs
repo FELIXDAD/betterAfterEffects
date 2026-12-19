@@ -36,7 +36,7 @@ use serde_json::json;
 
 use crate::actions::{self, ids};
 use crate::session::SharedSession;
-use crate::timeline::TimeAxis;
+use crate::timeline::{MarqueeMode, TimeAxis};
 
 /// Height of the button bar at the bottom of the Graph Editor.
 pub(crate) const BAR_H: f32 = 24.0;
@@ -150,13 +150,14 @@ enum GDrag {
         anchor: egui::Vec2,
     },
     /// The transform box's anchor point follows the pointer.
-    Anchor {
-        bounds: Rect,
-        keys: Vec<KeyRef>,
-    },
+    Anchor { bounds: Rect, keys: Vec<KeyRef> },
+    /// `base`: the keyframes (and their picked dimensions) selected when the
+    /// box started; every frame applies the box to them afresh.
     Marquee {
         origin: Pos2,
-        additive: bool,
+        mode: MarqueeMode,
+        base: Vec<KeyRef>,
+        base_dims: HashSet<(KeyRef, usize)>,
     },
 }
 
@@ -198,6 +199,8 @@ pub(crate) struct TestGeometry {
     pub buttons: Vec<(String, Rect)>,
     /// Layer markers drawn (x).
     pub markers: Vec<f32>,
+    /// The marquee box painted.
+    pub marquee: Option<Rect>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1734,7 +1737,14 @@ impl GraphEditor {
         if let Some(y) = hline {
             p.hline(area.x_range(), y, Stroke::new(1.0, SNAP));
         }
-        if let (Some(GDrag::Marquee { origin, .. }), Some(ptr)) = (&self.drag, pointer) {
+        #[cfg(test)]
+        {
+            self.last.marquee = None;
+        }
+        // Not on the release frame: nothing would repaint to take it away.
+        if let (Some(GDrag::Marquee { origin, .. }), Some(ptr), false) =
+            (&self.drag, pointer, released)
+        {
             let r = Rect::from_two_pos(*origin, ptr).intersect(area);
             p.rect(
                 r,
@@ -1743,6 +1753,10 @@ impl GraphEditor {
                 Stroke::new(1.0, color::ACCENT),
                 egui::StrokeKind::Inside,
             );
+            #[cfg(test)]
+            {
+                self.last.marquee = Some(r);
+            }
         }
 
         // Hover: cursor and tooltip.
@@ -1960,31 +1974,64 @@ impl GraphEditor {
                         dim: kp.dim,
                         keys: shown_selected.clone(),
                     }),
+                // AE 26.2.1's Graph Editor: Shift toggles, Cmd/Ctrl adds.
                 _ => Some(GDrag::Marquee {
                     origin,
-                    additive: mods.shift,
+                    mode: if mods.shift {
+                        MarqueeMode::Toggle
+                    } else if mods.command {
+                        MarqueeMode::Add
+                    } else {
+                        MarqueeMode::Replace
+                    },
+                    base: session.lock().selected_keys.clone(),
+                    base_dims: self.sel_dims.clone(),
                 }),
             };
         }
         // Marquee selects the key points inside.
-        if let (Some(GDrag::Marquee { origin, additive }), Some(ptr)) = (&self.drag, pointer) {
+        if let (
+            Some(GDrag::Marquee {
+                origin,
+                mode,
+                base,
+                base_dims,
+            }),
+            Some(ptr),
+        ) = (&self.drag, pointer)
+        {
             let r = Rect::from_two_pos(*origin, ptr);
             let inside: Vec<&KeyPt> = frame
                 .keys
                 .iter()
                 .filter(|k| r.contains(k.pos) && editable(&frame.props[k.prop]))
                 .collect();
-            let mut s = session.lock();
-            if !*additive {
-                s.selected_keys.clear();
-                self.sel_dims.clear();
-            }
-            for k in inside {
-                if !s.selected_keys.contains(&k.key) {
-                    s.selected_keys.push(k.key.clone());
+            let mut keys: Vec<KeyRef> = Vec::new();
+            for k in &inside {
+                if !keys.contains(&k.key) {
+                    keys.push(k.key.clone());
                 }
-                self.sel_dims.insert((k.key.clone(), k.dim));
             }
+            let selected = mode.apply(base, keys);
+            let mut dims = if *mode == MarqueeMode::Replace {
+                HashSet::new()
+            } else {
+                base_dims.clone()
+            };
+            dims.retain(|(k, _)| selected.contains(k));
+            for k in inside {
+                // A key the box toggled off stays off; the others get the
+                // dimensions it covers, unless all of a key's dimensions
+                // were selected already (no entries).
+                let narrowed = *mode != MarqueeMode::Replace
+                    && base.contains(&k.key)
+                    && !base_dims.iter().any(|(b, _)| *b == k.key);
+                if selected.contains(&k.key) && !narrowed {
+                    dims.insert((k.key.clone(), k.dim));
+                }
+            }
+            session.lock().selected_keys = selected;
+            self.sel_dims = dims;
         }
         // Release: one key.edit for the whole drag.
         if released
