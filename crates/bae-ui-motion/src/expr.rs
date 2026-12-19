@@ -59,7 +59,17 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
     }
     let name = js(&query::display_name_of(stage, path));
     if prim.is_a(&PrimType::EFFECT) {
-        let index: u32 = attr.strip_prefix("param:")?.parse().ok()?;
+        // The parameter's position as AE numbers it (`effect("Magnify")(6)`
+        // is Feather): the same in every UI language and unambiguous where
+        // names repeat; `effect(…)(n)` reads it back. An effect the app has
+        // no definition of reads its parameter id.
+        let id: u32 = attr.strip_prefix("param:")?.parse().ok()?;
+        let index = query::static_value(&prim, "match_name")
+            .and_then(|m| m.as_str().map(str::to_owned))
+            .and_then(|m| crate::effects::definition(&m))
+            .map_or(Some(id as usize), |def| {
+                crate::effects::param_position(&def, id)
+            })?;
         return Some(format!("effect({name})({index})"));
     }
     if prim.is_a(&PrimType::MASK) {
