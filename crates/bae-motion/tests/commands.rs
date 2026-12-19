@@ -2981,6 +2981,72 @@ fn replace_layer_source() {
     assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
 }
 
+/// Post-Render Action ▸ Import & Replace Usage (Composition ▸ Pre-render…):
+/// the rendered file becomes a footage item at the Project panel's root and
+/// the unlocked layers using the rendered comp, in any comp, show it; a
+/// locked one keeps its source. One undo step takes it all back.
+#[test]
+fn import_replace_usage_swaps_unlocked_users_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let movie = dir.path().join("A.mov");
+    std::fs::write(&movie, b"rendered").unwrap();
+    let mut fx = Fx::new();
+    let a = fx.comp();
+    let (b, c) = (fx.comp(), fx.comp());
+    let in_b = fx.layer(&b, "pre_comp", json!({"source": a}));
+    let other = fx.layer(&b, "solid", json!({}));
+    let in_c = fx.layer(&c, "pre_comp", json!({"source": a}));
+    fx.run(
+        "attr.set",
+        json!({"path": in_c, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let source = |fx: &Fx, l: &PrimPath| {
+        fx.value(l, "source")
+            .as_ref()
+            .and_then(Value::as_prim_ref)
+            .cloned()
+    };
+    let solid = source(&fx, &other);
+    let out = fx.run(
+        "item.import_replace_usage",
+        json!({"file": {"path": movie, "attrs": {
+            "width": {"type": "int", "value": 640}, "height": {"type": "int", "value": 360}}},
+            "item": a}),
+    );
+    let item = p(out["item"].as_str().unwrap());
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!(item.parent(), Some(p(query::ASSETS_FOLDER)));
+    assert_eq!(query::display_name_of(&fx.stage, &item), "A.mov");
+    assert_eq!(out["layers"], json!([in_b]));
+    assert_eq!(source(&fx, &in_b), Some(item.clone()));
+    assert_eq!(
+        query::layer_kind(&fx.stage, &in_b).as_deref(),
+        Some("footage")
+    );
+    assert_eq!(source(&fx, &in_c), Some(a.clone()), "locked: unchanged");
+    assert_eq!(source(&fx, &other), solid);
+    let after = (source(&fx, &in_b), source(&fx, &in_c));
+    // One undo step: the item goes and the layer shows the comp again.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(!fx.stage.has_prim(&item));
+    assert_eq!(source(&fx, &in_b), Some(a.clone()));
+    assert_eq!(
+        query::layer_kind(&fx.stage, &in_b).as_deref(),
+        Some("pre_comp")
+    );
+    fx.stage.redo(&fx.author).unwrap();
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!((source(&fx, &in_b), source(&fx, &in_c)), after);
+    // The item to replace must exist.
+    assert!(
+        fx.try_run(
+            "item.import_replace_usage",
+            json!({"file": {"path": movie}, "item": "/comps/nope"}),
+        )
+        .is_err()
+    );
+}
+
 #[test]
 fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
     let mut fx = Fx::new();
