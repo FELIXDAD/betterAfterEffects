@@ -7331,6 +7331,67 @@ fn the_effects_that_render_in_a_comp_are_found_once() {
     assert_eq!(found(&h, &outer), ["ADBE Brightness & Contrast 2"]);
 }
 
+/// A comp with an effect that may wait on another process (an AE plug-in)
+/// is never rendered on the UI thread; one without, or with it switched
+/// off, is.
+#[test]
+fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
+    struct Waiting(std::sync::Arc<dyn bae_render::Effect>);
+    impl bae_render::Effect for Waiting {
+        fn def(&self) -> &bae_model::EffectDef {
+            self.0.def()
+        }
+        fn may_wait(&self) -> bool {
+            true
+        }
+        fn render(
+            &self,
+            ctx: &mut bae_render::EncodeContext<'_>,
+            params: &bae_render::EffectParams<'_>,
+            input: &bae_render::GpuImage,
+            output_roi: bae_render::IRect,
+        ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+            self.0.render(ctx, params, input, output_roi)
+        }
+    }
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let effects = app.registry::<dyn bae_render::Effect>();
+    let id = bae_render::effect::registry_id("ADBE Fill").into_owned();
+    let fill = effects.get(&id).unwrap();
+    effects
+        .replace(
+            bae_app::Owner::plugin("test"),
+            id.as_str(),
+            std::sync::Arc::new(Waiting(fill)),
+        )
+        .unwrap();
+    let (comp, solid, _) = h.comp_with_layers();
+    let apply = |h: &mut Harness, name: &str| {
+        h.run(
+            "effect.apply",
+            json!({"layers": [solid], "match_name": name}),
+        )["effects"][0]
+            .clone()
+    };
+    apply(&mut h, "ADBE Gaussian Blur 2");
+    assert!(!crate::gpu_preview::comp_may_wait(
+        &h.stage, &comp, &effects
+    ));
+    let fx = apply(&mut h, "ADBE Fill");
+    assert!(crate::gpu_preview::comp_may_wait(&h.stage, &comp, &effects));
+    h.run(
+        "attr.set",
+        json!({"path": fx, "attr": "enabled", "value": {"type": "bool", "value": false}}),
+    );
+    assert!(!crate::gpu_preview::comp_may_wait(
+        &h.stage, &comp, &effects
+    ));
+}
+
 /// The comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.
