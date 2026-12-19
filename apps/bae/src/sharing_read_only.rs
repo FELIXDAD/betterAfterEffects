@@ -205,3 +205,42 @@ fn a_read_only_member_makes_no_automatic_snapshots() {
     stop(&mut alice);
     stop(&mut bob);
 }
+
+/// Scripts still run for a read-only member (a ScriptUI window must still
+/// close, a script may only look): one that only reads gets its answer,
+/// one that writes stops at the first write and changes nothing.
+#[test]
+fn a_read_only_member_runs_scripts_that_only_read() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, mut bob) = alice_and_bob(&hub);
+    let mut builder = bae_app::AppBuilder::new();
+    builder.add_module(bae_ui_motion::MotionUiModule);
+    let app = builder.build();
+    bob.add_module_commands(&app);
+    let script = |source: &str| {
+        Invocation::with_params(
+            bae_script::RUN_SCRIPT,
+            serde_json::json!({ "source": source }),
+        )
+    };
+    let comps = bae_motion::query::comps(bob.stage());
+    let (outcome, report) = bob.run_with_output(&script("app.project.numItems"));
+    assert!(matches!(outcome, Outcome::Unchanged), "{outcome:?}");
+    assert!(report["error"].is_null(), "{report}");
+    let (outcome, report) = bob.run_with_output(&script(
+        "app.project.items.addComp('Mine', 64, 64, 1, 1, 24)",
+    ));
+    assert!(
+        matches!(outcome, Outcome::Unchanged | Outcome::ReadOnly),
+        "{outcome:?}"
+    );
+    assert!(
+        report.is_null() || !report["error"].is_null(),
+        "the write went through: {report}"
+    );
+    assert_eq!(bae_motion::query::comps(bob.stage()), comps);
+    assert!(!bob.is_dirty());
+    stop(&mut alice);
+    stop(&mut bob);
+}

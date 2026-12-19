@@ -189,6 +189,7 @@ impl AgentSession {
         steps: &[Step],
     ) -> Result<ExecOutcome, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         if steps.is_empty() {
             return Err(AgentError::Invalid("no commands to run".into()));
         }
@@ -341,12 +342,14 @@ impl AgentSession {
     /// As the user, only when the user's last step is this agent's.
     pub fn undo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         self.step(ws, true)
     }
 
     /// Redo this agent's most recently undone step.
     pub fn redo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         self.step(ws, false)
     }
 

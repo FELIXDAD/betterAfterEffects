@@ -101,6 +101,11 @@ pub struct UserSide<'a> {
     /// Queues branch work (`branch.*`): the app runs it once the call's
     /// workspace is released, since a switch replaces the stage being edited.
     pub branches: Option<&'a dyn Fn(BranchJob)>,
+    /// They may only read the project (a shared project they have
+    /// read-only access to): nothing done in their app could reach the
+    /// others, so agents there cannot change it either (edits, undo, redo,
+    /// named versions; the app refuses branch work itself).
+    pub read_only: bool,
 }
 
 /// The project's branches as the desktop app keeps them, for agents
@@ -154,6 +159,19 @@ impl WorkspaceMut<'_> {
     /// The line being edited: the user's in the app, else the main line.
     pub fn line(&self) -> Line {
         self.user.as_ref().map_or(Line::Main, |u| u.line.clone())
+    }
+
+    /// The project cannot be changed here ([`UserSide::read_only`]): what
+    /// an agent is told when it tries.
+    pub fn read_only(&self) -> Result<(), crate::AgentError> {
+        if self.user.as_ref().is_some_and(|u| u.read_only) {
+            Err(crate::AgentError::Denied(
+                "the user may only read this shared project, so it cannot be changed from their app"
+                    .into(),
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     /// Writes the named versions into the project's `.bae` folder

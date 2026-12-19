@@ -748,6 +748,10 @@ pub const ZH: &[(&str, &str)] = &[
         "部分更改没有同步到共享项目，已作为未保存的更改保留在本机：请保存项目，或用“另存为”保存到别处。",
     ),
     (CLOSE_FAILED, "部分更改可能没有同步到共享项目“{place}”。"),
+    (
+        crate::document::READ_ONLY_SHARED,
+        "此共享项目只能查看：你对它只有只读权限。",
+    ),
     (LEFT_FOLDER, "“{file}”未共享。协作者仍在“{place}”中工作。"),
     (
         LEFT_FOLDER_UNSENT,
