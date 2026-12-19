@@ -969,6 +969,146 @@ fn a_hidden_edit_can_be_moved_into_the_layer_that_hides_it() {
     assert!(find_text(&h, notice).is_none(), "the notice stayed");
 }
 
+fn run_all(h: &mut Ui, invocations: Vec<Invocation>) {
+    for inv in invocations {
+        h.state_mut().invoke(inv);
+        settle(h);
+    }
+}
+
+fn opacity_of(h: &Ui, layer: &PrimPath) -> Option<bae_model::Value> {
+    h.state()
+        .stage()
+        .prim(layer)
+        .unwrap()
+        .value("transform:opacity")
+        .cloned()
+}
+
+fn set_opacity(layer: &PrimPath, value: f64) -> Invocation {
+    Invocation::with_params(
+        "attr.set",
+        serde_json::json!({"path": layer, "attr": "transform:opacity",
+                           "value": {"type": "float", "value": value}}),
+    )
+}
+
+fn edit_target(id: &str) -> Invocation {
+    Invocation::with_params("sublayer.set_edit_target", serde_json::json!({ "id": id }))
+}
+
+/// One step hid two edits (two layers' opacity under `anim/shot`): one
+/// click moves both up, one undo takes both back.
+#[test]
+fn edit_in_that_layer_moves_every_hidden_edit_of_the_step() {
+    let mut h = gui();
+    comp_with(
+        &mut h,
+        &["motion.layer.new.solid", "motion.layer.new.solid"],
+    );
+    let layers = h.state().layers();
+    let (a, b) = (layers[0].clone(), layers[1].clone());
+    run_all(
+        &mut h,
+        vec![
+            Invocation::with_params("sublayer.create", serde_json::json!({"id": "anim/shot"})),
+            edit_target("anim/shot"),
+            set_opacity(&a, 50.0),
+            set_opacity(&b, 50.0),
+            edit_target("root"),
+            Invocation::with_params(
+                "attr.set_many",
+                serde_json::json!({"edits": [
+                    {"path": a, "attr": "transform:opacity", "time": 0,
+                     "value": {"type": "float", "value": 20.0}},
+                    {"path": b, "attr": "transform:opacity", "time": 0,
+                     "value": {"type": "float", "value": 20.0}},
+                ]}),
+            ),
+        ],
+    );
+    let notice =
+        "“Opacity” and 1 more are overridden by other layers: your changes are hidden for now";
+    assert!(
+        find_text(&h, notice).is_some(),
+        "no notice: {:?}",
+        painted_texts(&h)
+    );
+    let link = find_text(&h, "Edit in That Layer").expect("no Edit in That Layer link");
+    click_at(&mut h, link.center());
+    settle(&mut h);
+    for layer in [&a, &b] {
+        assert_eq!(opacity_of(&h, layer), Some(bae_model::Value::Float(20.0)));
+    }
+    undo(&mut h);
+    settle(&mut h);
+    for layer in [&a, &b] {
+        assert_eq!(
+            opacity_of(&h, layer),
+            Some(bae_model::Value::Float(50.0)),
+            "one undo takes both back"
+        );
+    }
+}
+
+/// Stack `[agent/claude, anim/shot, root]`, both upper sublayers set the
+/// opacity. The edit in root is hidden by `anim/shot`; “Edit in That Layer”
+/// moves it there and takes the proposal above it over, so it shows, and the
+/// notice says so.
+#[test]
+fn edit_in_that_layer_takes_over_a_proposal_above_that_layer() {
+    let mut h = gui();
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let solid = h.state().layers()[0].clone();
+    run_all(
+        &mut h,
+        vec![
+            Invocation::with_params("sublayer.create", serde_json::json!({"id": "anim/shot"})),
+            Invocation::with_params("sublayer.create", serde_json::json!({"id": "agent/claude"})),
+            edit_target("anim/shot"),
+            set_opacity(&solid, 50.0),
+            edit_target("agent/claude"),
+            set_opacity(&solid, 70.0),
+            edit_target("root"),
+            set_opacity(&solid, 20.0),
+        ],
+    );
+    let stack: Vec<&str> = h
+        .state()
+        .stage()
+        .layer_stack()
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+    assert_eq!(stack, ["agent/claude", "anim/shot", "root"]);
+    assert_eq!(opacity_of(&h, &solid), Some(bae_model::Value::Float(70.0)));
+    assert!(
+        find_text(
+            &h,
+            "“Opacity” is overridden by “anim/shot”: your change is hidden for now"
+        )
+        .is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+    let link = find_text(&h, "Edit in That Layer").expect("no Edit in That Layer link");
+    click_at(&mut h, link.center());
+    settle(&mut h);
+    assert_eq!(opacity_of(&h, &solid), Some(bae_model::Value::Float(20.0)));
+    assert!(
+        find_text(&h, "Took over claude’s proposal for “Opacity”").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+    undo(&mut h);
+    settle(&mut h);
+    assert_eq!(
+        opacity_of(&h, &solid),
+        Some(bae_model::Value::Float(70.0)),
+        "the move and the take-over are one step"
+    );
+}
+
 #[test]
 fn the_lock_notice_is_chinese_in_the_chinese_ui() {
     if !in_child(

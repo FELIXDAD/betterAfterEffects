@@ -24,7 +24,10 @@ const ZH: &[(&str, &str)] = &[
         "“{property}” is overridden by “{layer}”: your change is hidden for now",
         "“{property}”被“{layer}”覆盖，你的修改暂时看不到",
     ),
-    ("Edit in That Layer", "改在那一层"),
+    (
+        "“{property}” and {count} more are overridden by other layers: your changes are hidden for now",
+        "“{property}”和另外 {count} 项被其他层覆盖，你的修改暂时看不到",
+    ),
     (
         "Kept the current “{property}”: it changed after {agent} proposed it",
         "保留了现在的“{property}”：{agent} 提议之后它被改过",
@@ -595,9 +598,25 @@ mod tests {
         let action = crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), true)
             .expect("an action");
         assert_eq!(action.label, "Edit in That Layer");
-        assert_eq!(action.invocation.id, "opinion.move");
-        assert_eq!(action.invocation.params["from"], "root");
-        assert_eq!(action.invocation.params["to"], "anim/shot");
+        assert_eq!(action.invocation.id, "opinion.move_up");
+        let moves = &action.invocation.params["moves"];
+        assert_eq!(moves.as_array().map(Vec::len), Some(1));
+        assert_eq!(moves[0]["from"], "root");
+        assert_eq!(moves[0]["to"], "anim/shot");
+        // Every hidden edit of the step, in one invocation.
+        let other = EditNote::Hidden {
+            path: PrimPath::new("/comps/c/layers/b").unwrap(),
+            attr: "transform:opacity".into(),
+            by: anim.clone(),
+        };
+        let both = crate::ui::edit_notice_action(&stage, &[hidden.clone(), other.clone()], true)
+            .expect("an action");
+        assert_eq!(
+            both.invocation.params["moves"].as_array().map(Vec::len),
+            Some(2)
+        );
+        let text = crate::ui::edit_notice(&stage, &[hidden.clone(), other]);
+        assert!(text.contains("and 1 more"), "{text}");
         assert!(
             crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), false).is_none(),
             "read-only"
@@ -611,7 +630,6 @@ mod tests {
             crate::ui::edit_notice_action(&stage, &[taken, hidden], true).is_none(),
             "the notice is about the take-over"
         );
-        assert!(ZH.iter().any(|(k, _)| *k == "Edit in That Layer"));
     }
 
     #[test]
