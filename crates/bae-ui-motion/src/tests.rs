@@ -14,6 +14,7 @@ use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 mod layer_cache;
 mod layer_panel;
 mod playback_4k;
+mod playback_survey;
 mod playback_worker;
 
 /// The first contact also drives the primary pointer in egui-winit.
