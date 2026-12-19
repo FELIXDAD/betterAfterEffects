@@ -5008,6 +5008,95 @@ mod native_tests {
         );
     }
 
+    /// Two screens: the main one, and one to its left and above it (negative
+    /// coordinates on the desktop), as with a second monitor placed so.
+    const LEFT: Rect = Rect {
+        min: pos2(-1280.0, -300.0),
+        max: pos2(0.0, 724.0),
+    };
+
+    /// A floating window saved on the left screen opens there; with that
+    /// screen unplugged it moves over the main window; its place survives
+    /// saving and loading.
+    #[test]
+    fn floating_windows_on_another_screen() {
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN, LEFT]);
+        let mut host = Host(Vec::new());
+        let layout = Layout {
+            root: layout(),
+            floating: vec![FloatingFrame::new(
+                Frame::new(&["info"]),
+                Some([-900.0, -200.0]),
+                [240.0, 160.0],
+            )],
+        };
+        let json = layout.to_json();
+        let mut dock = Dock::from_layout(Layout::from_json(&json).unwrap());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(dock.layout.floating[0].pos, Some([-900.0, -200.0]));
+        let back = Layout::from_json(&dock.layout.to_json()).unwrap();
+        assert_eq!(back.floating[0].pos, Some([-900.0, -200.0]));
+
+        // The left screen unplugged: the same layout opens over the main window.
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN]);
+        let mut dock = Dock::from_layout(Layout::from_json(&json).unwrap());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        assert!(MAIN.contains(corner), "{corner:?}");
+    }
+
+    /// Dragged from the main screen onto the left one: a floating window
+    /// follows the pointer there and stays; a docked panel let go there opens
+    /// a floating window there.
+    #[test]
+    fn dragging_onto_another_screen() {
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN, LEFT]);
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["info".into()], Some(pos2(1500.0, 300.0)));
+        dock.layout.floating[0].size = [240.0, 160.0];
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let (_, origin) = zones_of(&dock, "info");
+        let from = tab_of(&ctx, &dock, "info");
+        let to = pos2(-700.0, 100.0);
+        drag_across(&ctx, &mut dock, &mut host, vid, origin, from, to, |_, _| {});
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        let grab = from + origin - pos2(1500.0, 300.0);
+        assert!((corner - (to - grab)).length() < 1.0, "{corner:?}");
+        assert!(LEFT.contains(corner), "{corner:?}");
+
+        let from = tab_of(&ctx, &dock, "effect_controls");
+        let to = pos2(-300.0, 500.0);
+        drag_across(
+            &ctx,
+            &mut dock,
+            &mut host,
+            ViewportId::ROOT,
+            MAIN.min.to_vec2(),
+            from,
+            to,
+            |_, _| {},
+        );
+        let fl = dock
+            .layout
+            .floating
+            .iter()
+            .find(|f| f.root.frame_of(&"effect_controls".into()).is_some())
+            .unwrap();
+        let corner = Pos2::from(fl.pos.unwrap());
+        assert!(
+            (corner - (to - Vec2::from(ae::FLOAT_GRAB))).length() < 1.0,
+            "{corner:?}"
+        );
+        assert!(LEFT.contains(corner));
+    }
+
     /// A tab dragged out of the main window becomes a floating window at
     /// the pointer, on the screen.
     #[test]
