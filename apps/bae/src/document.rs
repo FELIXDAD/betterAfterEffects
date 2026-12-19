@@ -206,6 +206,16 @@ pub struct Sharing {
     /// The last access the folder or hub gave (spec 7.5), kept while working
     /// offline and until a new link knows its own: [`Document::read_only`].
     access: Access,
+    /// The project and its versions when nothing of ours was left to reach
+    /// the folder or hub, as far as is known: when sharing started (a
+    /// project with no unsaved changes), or the last time the remote showed
+    /// it has every edit of ours (not only that the link took them). Until
+    /// the remote's first `Hello` a link counts every document as unsynced,
+    /// it does not know what the remote has; without an edit of ours since
+    /// this point that is no unsaved change (#737 review I). `None`: the
+    /// remote lacks some of ours. Kept while working offline: edits made
+    /// then differ from it.
+    clean: Option<ProjectState>,
 }
 
 impl Sharing {
@@ -237,6 +247,27 @@ fn connect(
         ..Default::default()
     });
     Connection::start(target.clone(), config)
+}
+
+/// The remote showed it has every op of `docs` (`remote`:
+/// [`bae_sync::SyncSession::remote_versions`], what it confirmed, not what
+/// the link took). A branch a hub too old for branches never gets is never
+/// confirmed, so it never counts as all there.
+fn has_all_of(
+    remote: Option<&std::collections::BTreeMap<DocKey, VersionVector>>,
+    docs: &dyn bae_sync::DocSet,
+) -> bool {
+    let Some(remote) = remote else {
+        return false;
+    };
+    docs.doc_keys().iter().all(|key| {
+        docs.version(key).is_none_or(|ours| {
+            ours.is_empty()
+                || remote
+                    .get(key)
+                    .is_some_and(|theirs| theirs.includes_vv(&ours))
+        })
+    })
 }
 
 /// What one [`Document::pump_sync`] brought.
@@ -402,7 +433,10 @@ impl Document {
 
     /// Whether the project or its versions have unsaved changes.
     /// While connected, this tracks local edits waiting to be pumped or
-    /// flagged as unsynced. The link may still be writing accepted edits.
+    /// flagged as unsynced, if there are edits of ours the remote has not
+    /// shown it has ([`Sharing::clean`]): a link that has not heard from
+    /// the remote yet (a slow NAS) does not make a project opened and not
+    /// edited unsaved. The link may still be writing accepted edits.
     /// Otherwise it compares with the last open or save, or with what a
     /// closed link delivered; a link that failed to close since counts.
     pub fn is_dirty(&self) -> bool {
@@ -410,20 +444,39 @@ impl Document {
             Some(Sharing {
                 connection: Some(c),
                 ..
-            }) => {
-                c.status().unsynced
-                    || self
-                        .local_events
-                        .lock()
-                        .unwrap()
-                        .as_ref()
-                        .is_some_and(|events| !events.is_empty())
-            }
+            }) => (c.status().unsynced && self.unconfirmed_edits()) || self.edits_to_pump(),
             _ => self.lost_on_close || self.project_changed() || self.versions.lock().unsaved(),
         }
     }
 
+    /// Local edits since the last [`Document::pump_sync`] (while shared).
+    fn edits_to_pump(&self) -> bool {
+        self.local_events
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|events| !events.is_empty())
+    }
+
+    /// While shared: the project or its versions changed since
+    /// [`Sharing::clean`], or it is `None`. Only our edits change them
+    /// between pumps, and a pump keeps the point up to date with what it
+    /// imports ([`Document::pump_sync`]).
+    fn unconfirmed_edits(&self) -> bool {
+        self.edits_to_pump()
+            || self
+                .sharing
+                .as_ref()
+                .and_then(|s| s.clean.as_ref())
+                .is_none_or(|point| self.changed_since(point))
+    }
+
     fn project_changed(&self) -> bool {
+        self.lines_changed_since(&self.saved)
+    }
+
+    /// Some line is not at its version in `points` (in any order).
+    fn lines_changed_since(&self, points: &[(Line, SavePoint)]) -> bool {
         let line = self.line();
         let lines = self
             .lines
@@ -432,11 +485,16 @@ impl Document {
         std::iter::once((&line, &self.project.stage))
             .chain(lines)
             .any(|(l, stage)| {
-                !self
-                    .saved
+                !points
                     .iter()
                     .any(|(s, at)| s == l && *at == SavePoint::of(stage))
             })
+    }
+
+    /// The project or its versions are not as in `point`. Lines in any
+    /// order: switching lines reorders [`Document::state`].
+    fn changed_since(&self, point: &ProjectState) -> bool {
+        self.lines_changed_since(&point.0) || self.versions.lock().history.version() != point.1
     }
 
     /// Every line is as it is on disk: what links still closing deliver
@@ -839,6 +897,13 @@ impl Document {
         if !self.saved.iter().any(|(l, _)| l == to) {
             self.saved
                 .push((to.clone(), SavePoint::of(&self.project.stage)));
+        }
+        // The same for what reached the folder or hub (a line not built
+        // until now is not in the point).
+        if let Some(ProjectState(points, _)) = self.sharing.as_mut().and_then(|s| s.clean.as_mut())
+            && !points.iter().any(|(l, _)| l == to)
+        {
+            points.push((to.clone(), SavePoint::of(&self.project.stage)));
         }
         if let Some(log) = &self.history {
             log.clear();
@@ -1614,6 +1679,10 @@ impl Document {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
         let connection = connect(&target, client.clone(), wake.clone(), &self.author);
+        // Not shared at the moment (`share` stops sharing first): a project
+        // as it was opened or saved has nothing of ours the others lack, as
+        // far as is known before the remote says what it has.
+        let clean = (!self.is_dirty()).then(|| self.state());
         self.sharing = Some(Sharing {
             place,
             target,
@@ -1629,6 +1698,7 @@ impl Document {
             history_too_large: false,
             paused: false,
             access: Access::Unknown,
+            clean,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
     }
@@ -1715,6 +1785,14 @@ impl Document {
         })
     }
 
+    /// The folder or hub showed it has every edit of ours, or none was made
+    /// since the project was opened as it is there ([`Sharing::clean`]);
+    /// for tests.
+    #[cfg(test)]
+    pub(crate) fn nothing_unconfirmed(&self) -> bool {
+        self.sharing.is_some() && !self.unconfirmed_edits()
+    }
+
     /// A reconnect still waits to catch up before the conflict notices
     /// resume and its merge is summarized ([`CATCH_UP_TIMEOUT`]); for tests.
     #[cfg(test)]
@@ -1785,8 +1863,16 @@ impl Document {
     /// offline): what it still has goes out in the background, kept in
     /// [`Document::closing`] until done. `own`: the result decides whether
     /// the open project has unsaved changes. Returns what the link could
-    /// not take ([`bae_sync::Closing::unsynced`]).
+    /// not take ([`bae_sync::Closing::unsynced`]). A link with nothing of
+    /// ours in it ([`Sharing::clean`]) leaves nothing unsaved and is kept
+    /// only to be waited for: a NAS or hub that does not answer its close
+    /// makes no question, and its failure is not told (#737 review I).
     fn close_link(&mut self, own: bool) -> Option<Vec<DocKey>> {
+        // Every edit of ours reached the folder or hub (or none was made
+        // since the project was opened as it is there): what the link still
+        // counts as unsynced only means it has not heard from the remote
+        // since it connected.
+        let ours = self.unconfirmed_edits();
         let sharing = self.sharing.as_mut()?;
         let connection = sharing.connection.take()?;
         let place = sharing.place.name();
@@ -1799,6 +1885,10 @@ impl Document {
             &mut self.lines,
         ));
         drop(guard);
+        if !ours {
+            self.closing.add_idle(closing, place);
+            return Some(Vec::new());
+        }
         let unsent = closing.unsynced().to_vec();
         self.closing.add(closing, place, own);
         Some(unsent)
@@ -1903,6 +1993,9 @@ impl Document {
     /// marks the project offline; once back online and caught up, the merge
     /// of what happened meanwhile comes out to be summarized.
     pub fn pump_sync(&mut self) -> Option<SyncPump> {
+        // Nothing of ours unconfirmed before the pump: what it imports
+        // keeps it so (its changes are the others').
+        let was_clean = self.sharing.as_ref()?.connection.is_some() && !self.unconfirmed_edits();
         let sharing = self.sharing.as_mut()?;
         let events = self
             .local_events
@@ -1939,6 +2032,7 @@ impl Document {
             sharing.access = connection.access();
         }
         let online = connection.is_online();
+        let confirmed = online && has_all_of(connection.session().remote_versions(), &docs);
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
         let now = Instant::now();
         let behind = hub && !connection.behind(&docs).is_empty();
@@ -2016,12 +2110,33 @@ impl Document {
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
             tracing::warn!("back to the main line: {error:#}");
         }
+        self.update_clean_point(was_clean, online, confirmed);
         Some(SyncPump {
             outcome,
             notices,
             merge,
             branch_gone,
         })
+    }
+
+    /// After a pump ([`Sharing::clean`]): the remote showed it has every
+    /// edit of ours (`confirmed`), or nothing of ours was unconfirmed before
+    /// (`was_clean`) and the link has not heard from the remote: the
+    /// project as it is now (what the pump imported is the others'). Clean
+    /// before, and the remote said what it has and lacks some of ours (a
+    /// hub that lost data): unsaved until it has them. Otherwise our edits
+    /// since the point are on their way.
+    fn update_clean_point(&mut self, was_clean: bool, online: bool, confirmed: bool) {
+        let point = if confirmed || (was_clean && !online) {
+            Some(self.state())
+        } else if was_clean {
+            None
+        } else {
+            return;
+        };
+        if let Some(sharing) = self.sharing.as_mut() {
+            sharing.clean = point;
+        }
     }
 
     /// Subscribe the History panel, the conflict tracker's queue and the
