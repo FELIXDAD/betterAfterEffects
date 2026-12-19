@@ -2729,9 +2729,9 @@ impl Dock {
             .with_min_inner_size([120.0, 80.0]);
         if let Some(i) = self.grow.iter().position(|(w, _)| *w == window) {
             let (_, delta) = self.grow.remove(i);
-            // One frame at exactly this size: egui keeps it afterwards.
+            // The OS window takes the new size (and stays resizable).
             let size = (vec2(fl.size[0], fl.size[1]) + delta).max(vec2(120.0, 80.0));
-            builder = builder.with_min_inner_size(size).with_max_inner_size(size);
+            builder = builder.with_inner_size(size);
         }
         if let Some(pos) = fl.pos {
             builder = builder.with_position(pos);
@@ -4751,6 +4751,28 @@ mod native_tests {
         let back = Layout::from_json(&dock.layout.to_json()).unwrap();
         assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
         assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// Zoom In and Resize grows a floating window by what its panel asks;
+    /// the window stays resizable (no size held fixed).
+    #[test]
+    fn a_floating_window_grows_and_stays_resizable() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let before = dock.layout.floating[0].size;
+        assert!(dock.grow_floating(&"info".into(), vec2(100.0, 50.0)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
+        assert_eq!(
+            built.inner_size,
+            Some(vec2(before[0] + 100.0, before[1] + 50.0))
+        );
+        assert_eq!(built.max_inner_size, None);
+        assert_eq!(built.min_inner_size, Some(vec2(120.0, 80.0)));
     }
 
     /// Closing a floating window closes its panels (AE).
