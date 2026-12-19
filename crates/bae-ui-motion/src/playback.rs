@@ -744,22 +744,23 @@ impl PlaybackPreview {
             effects: effects.map(|e| e.0.generation()),
         };
         let mut state = self.shared.state.lock().unwrap();
-        let (budget_mib, reserved_gb) =
-            resources
-                .get::<Arc<bae_prefs::PrefsStore>>()
-                .map_or((512, 0), |store| {
-                    let prefs = store.current();
-                    (
-                        prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
-                        prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
-                    )
-                });
+        let (budget_mib, reserved_gb, explicit) = resources
+            .get::<Arc<bae_prefs::PrefsStore>>()
+            .map_or((512, 0, false), |store| {
+                let prefs = store.current();
+                (
+                    prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),
+                    prefs.int(bae_prefs::keys::RAM_RESERVED_GB),
+                    prefs.explicit_ram_reserved_gb().is_some(),
+                )
+            });
         state.cache.sync(
             stage,
             &key,
             (budget_mib.max(0) as u64) << 20,
-            ram_budget(
+            preview_ram_budget(
                 reserved_gb,
+                explicit,
                 bae_platform::memory::total_bytes(),
                 memory_sample(),
             ),
@@ -1988,9 +1989,7 @@ fn memory_sample() -> MemorySample {
 /// first limit), so a machine short of memory still caches the frames around
 /// the current time. A smaller budget evicts the least recently used frames.
 fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) -> u64 {
-    // Leave room for in-flight transfers and round up non-cache residency
-    // so small fluctuations do not cause repeated eviction.
-    const BLOCK: u64 = 256 << 20;
+    const BLOCK: u64 = RAM_BLOCK;
     let reserved = (reserved_gb.max(0) as u64).saturating_mul(1 << 30);
     let installed = installed.map_or(512 << 20, |total| {
         let available = total.saturating_sub(reserved);
@@ -2005,6 +2004,36 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
         installed.min((room / BLOCK * BLOCK).max(RAM_FLOOR))
     })
 }
+
+/// Leaves room for in-flight transfers and rounds non-cache residency up,
+/// so small fluctuations do not cause repeated eviction.
+const RAM_BLOCK: u64 = 256 << 20;
+
+/// What the RAM preview may keep with Preferences' default reserve: a
+/// quarter of the memory installed (16 GB: 4 GiB, about 120 frames of 8-bit
+/// 4K), as long as the system keeps [`KEEP_FREE`] it can give out without
+/// swapping (the plug-ins' runners and other programs need it), and never
+/// less than [`ram_budget`] allows. A reserve the user set rules alone.
+fn preview_ram_budget(
+    reserved_gb: i64,
+    explicit: bool,
+    installed: Option<u64>,
+    sample: MemorySample,
+) -> u64 {
+    let budget = ram_budget(reserved_gb, installed, sample);
+    let (false, Some(total), Some(available)) = (explicit, installed, sample.available) else {
+        return budget;
+    };
+    let quarter = total / 4 / RAM_BLOCK * RAM_BLOCK;
+    let room = (sample.cached + available).saturating_sub(KEEP_FREE) / RAM_BLOCK * RAM_BLOCK;
+    budget.max(quarter.min(room))
+}
+
+/// What the system should still have free when the preview cache grows
+/// past the reserve's rule ([`preview_ram_budget`]): the runners of a comp
+/// with ten AE plug-ins grow by up to 2 GB while they render (3.8 GB for
+/// 30), and macOS starts swapping well before nothing is free.
+const KEEP_FREE: u64 = 2 << 30;
 
 /// What the RAM preview may keep however little memory the system has free:
 /// 64 1080p frames, 15 in 4K (idle caching fills it around the current time
@@ -2065,6 +2094,58 @@ mod tests {
             super::RAM_FLOOR
         );
         assert_eq!(super::ram_budget(64, Some(16 * gib), sample(0, gib)), 0);
+    }
+
+    /// With Preferences' default reserve the cache may hold a quarter of the
+    /// memory (16 GB: 4 GiB) while 2 GiB stay free, never less than the
+    /// reserve's rule; it shrinks as the system runs short. A reserve the
+    /// user set is the only rule.
+    #[test]
+    fn the_default_cache_holds_a_quarter_of_the_memory() {
+        let gib = 1u64 << 30;
+        let sample = |cached: u64, available: u64| super::MemorySample {
+            cached,
+            other_resident: Some(gib),
+            available: Some(available),
+        };
+        let default = |s| super::preview_ram_budget(3, false, Some(16 * gib), s);
+        // The machine measured: 4.3 GB free gave 1280 MiB.
+        assert_eq!(
+            super::ram_budget(3, Some(16 * gib), sample(0, 4 * gib + (300 << 20))),
+            gib + (256 << 20)
+        );
+        // 6 GB free: the reserve's rule gives 3 GiB, the default 4.
+        assert_eq!(
+            super::ram_budget(3, Some(16 * gib), sample(0, 6 * gib)),
+            3 * gib
+        );
+        assert_eq!(default(sample(0, 6 * gib)), 4 * gib);
+        // Holding 4 GiB, 2.5 GB still free: it keeps them.
+        assert_eq!(default(sample(4 * gib, 5 * gib / 2)), 4 * gib);
+        // Under pressure it gives back down to what leaves 2 GiB free...
+        assert_eq!(default(sample(4 * gib, gib)), 3 * gib);
+        // ...and to the floor.
+        assert_eq!(default(sample(0, gib)), super::RAM_FLOOR);
+        // More than the quarter where the reserve's rule allows it.
+        assert_eq!(
+            super::preview_ram_budget(24, false, Some(128 * gib), sample(10 * gib, 70 * gib)),
+            56 * gib
+        );
+        // A reserve the user set: its rule alone (1280 MiB here).
+        assert_eq!(
+            super::preview_ram_budget(3, true, Some(16 * gib), sample(0, 4 * gib + (300 << 20))),
+            gib + (256 << 20)
+        );
+        // No figure for the free memory: the reserve's rule.
+        let unknown = super::MemorySample {
+            cached: 0,
+            other_resident: Some(gib),
+            available: None,
+        };
+        assert_eq!(
+            super::preview_ram_budget(3, false, Some(16 * gib), unknown),
+            super::ram_budget(3, Some(16 * gib), unknown)
+        );
     }
 
     use super::*;
