@@ -161,6 +161,9 @@ struct AheadFrame {
     /// Where its output is in its runner's frame memory.
     at: u64,
     job: std::thread::JoinHandle<Rendered>,
+    /// When it was started: one never asked for holds its runner until it
+    /// is stopped with the idle ones ([`Plugin::reclaim`]).
+    started: Instant,
 }
 
 /// A frame rendered ahead, done: the runner back (`None`: it died), its
@@ -348,10 +351,16 @@ const AHEAD_IDLE: Duration = Duration::from_secs(30);
 
 /// The effect's own runner unused for this long is stopped, unless its
 /// plug-in asked for idle time (AEGP idle hooks): an effect not rendered
-/// for 5 minutes is not one the user is working with (or no longer in the
-/// project). The next frame of it starts the runner again, 20–90 ms and
-/// its first frame's setup.
-const OWN_IDLE: Duration = Duration::from_secs(5 * 60);
+/// for half an hour is not one the user is working with (or no longer in
+/// the project). Starting it again costs its next frame 20–90 ms and the
+/// plug-in's first-frame setup: ten Sapphire effects took 5.2 s more on
+/// the first edit after their runners had been stopped. A viewer the user
+/// comes back to warms them up again in the background.
+const OWN_IDLE: Duration = Duration::from_secs(30 * 60);
+
+/// [`OWN_IDLE`] while the system has less than [`WARM_UP_ROOM`] free: the
+/// memory is needed then.
+const OWN_IDLE_SHORT: Duration = Duration::from_secs(5 * 60);
 
 /// How often [`reclaim_idle`] looks for idle runners.
 const RECLAIM_EVERY: Duration = Duration::from_secs(5);
@@ -442,9 +451,10 @@ fn reclaim_idle(now: Instant) {
         .iter()
         .filter_map(std::sync::Weak::upgrade)
         .collect();
+    let room = room_for_runner();
     for plugin in plugins {
         // Dropped here, off the plug-in's locks.
-        drop(plugin.reclaim(now, &AHEAD_SLOTS));
+        drop(plugin.reclaim(now, &AHEAD_SLOTS, room));
     }
 }
 
@@ -716,14 +726,34 @@ impl Plugin {
     }
 
     /// Stops the runners left idle too long ([`AHEAD_IDLE`] for those
-    /// rendering ahead, [`OWN_IDLE`] for the effect's own one, unless its
-    /// plug-in asked for idle time), giving their slots back to `slots`.
+    /// rendering ahead; for the effect's own one [`OWN_IDLE`], or
+    /// [`OWN_IDLE_SHORT`] without `room` in memory, unless its plug-in
+    /// asked for idle time), giving their slots back to `slots`.
     /// A plug-in rendering at the time is left alone. The runners come
     /// back to be dropped off the locks (setting a plug-in down takes up
     /// to 2 s); the next frame that needs one starts it again.
-    fn reclaim(&self, now: Instant, slots: &Slots) -> Vec<Runner> {
+    fn reclaim(&self, now: Instant, slots: &Slots, room: bool) -> Vec<Runner> {
+        let own_idle = if room { OWN_IDLE } else { OWN_IDLE_SHORT };
         let mut stopped = Vec::new();
         if let Some(mut ahead) = self.ahead.try_lock() {
+            // Frames rendered ahead that nothing asked for (the preview
+            // stopped): their runners count as idle since then.
+            let (stale, frames): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.frames)
+                .into_iter()
+                .partition(|f| {
+                    f.job.is_finished() && now.saturating_duration_since(f.started) >= AHEAD_IDLE
+                });
+            ahead.frames = frames;
+            for f in stale {
+                ahead.discarded += 1;
+                match f.job.join().map_or(None, |(r, _)| r) {
+                    Some(runner) => ahead.idle.push((runner, f.started)),
+                    None => {
+                        Self::release_ahead(&mut ahead, slots);
+                        ahead.runners -= 1;
+                    }
+                }
+            }
             let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.idle)
                 .into_iter()
                 .partition(|(_, since)| now.saturating_duration_since(*since) >= AHEAD_IDLE);
@@ -738,12 +768,13 @@ impl Plugin {
             && !state.idle
             && state
                 .used
-                .is_some_and(|t| now.saturating_duration_since(t) >= OWN_IDLE)
+                .is_some_and(|t| now.saturating_duration_since(t) >= own_idle)
             && let Some(runner) = state.runner.take()
         {
             state.memory = None;
             state.used = None;
             stopped.push(runner);
+            bae_render::effect::readiness_lost();
         }
         if !stopped.is_empty() {
             timing!("{}: {} idle runner(s) stopped", self.name, stopped.len());
@@ -1430,6 +1461,7 @@ impl AexEffect {
                 output: out,
                 at: layout.output.start as u64,
                 job,
+                started: Instant::now(),
             });
         }
         Ok(())
@@ -2317,8 +2349,9 @@ mod tests {
         assert_eq!((slots.taken(), ahead.charged), (0, 0));
     }
 
-    /// Runners rendering ahead idle for 30 s and the effect's own runner
-    /// unused for 5 minutes are stopped and what they held is given back;
+    /// Runners rendering ahead idle for 30 s (also those holding a frame
+    /// nothing took) and the effect's own runner unused for 30 minutes, 5
+    /// when memory is short, are stopped and what they held is given back;
     /// then the plug-in starts runners to render ahead again. Busy ones,
     /// recent ones and the runner of a plug-in that asked for idle time
     /// stay.
@@ -2342,23 +2375,75 @@ mod tests {
             state.runner = Some(stand_in());
             state.used = Some(t0);
         }
+        // A frame rendered ahead that nothing asked for holds the third.
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert_eq!(
+                Plugin::take_ahead_slots(&mut ahead, 3, &slots, 400 * mb, 100 * mb),
+                1
+            );
+            ahead.runners = 3;
+            let job = std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(())) });
+            while !job.is_finished() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ahead.frames.push(AheadFrame {
+                effect: PrimPath::new("/comp/layers/solid/effects/fx").unwrap(),
+                time: Time::ZERO,
+                values: Vec::new(),
+                frame: default_warm_up(0).frame,
+                output: IRect::new(0, 0, 1, 1),
+                at: 0,
+                job,
+                started: t0,
+            });
+        }
         // 10 s later: nothing is idle long enough.
         assert!(
             plugin
-                .reclaim(t0 + Duration::from_secs(10), &slots)
+                .reclaim(t0 + Duration::from_secs(10), &slots, true)
                 .is_empty()
         );
-        // 31 s: the first runner rendering ahead.
-        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots);
-        assert_eq!(stopped.len(), 1);
-        assert_eq!(plugin.ahead.lock().runners, 1);
+        // 31 s: the first runner rendering ahead and the one whose frame
+        // nothing took.
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots, true);
+        assert_eq!(stopped.len(), 2);
+        {
+            let ahead = plugin.ahead.lock();
+            assert_eq!(
+                (ahead.runners, ahead.frames.len(), ahead.discarded),
+                (1, 0, 1)
+            );
+        }
         assert_eq!(slots.taken(), 100 * mb);
         assert!(plugin.state.lock().runner.is_some());
-        // 6 minutes: the other one and the own runner.
-        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots);
-        assert_eq!(stopped.len(), 2);
+        // 6 minutes: the other one; the own runner stays while memory
+        // allows, and goes when it is short.
+        let lost = bae_render::effect::readiness_generation();
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, true);
+        assert_eq!(stopped.len(), 1);
         assert_eq!(slots.taken(), 0);
+        assert!(plugin.state.lock().runner.is_some());
+        assert_eq!(bae_render::effect::readiness_generation(), lost);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, false);
+        assert_eq!(stopped.len(), 1);
         assert!(plugin.state.lock().runner.is_none());
+        assert!(bae_render::effect::readiness_generation() > lost);
+        // With room, 30 minutes.
+        let roomy = unstartable("Roomy");
+        roomy.state.lock().runner = Some(stand_in());
+        roomy.state.lock().used = Some(t0);
+        assert!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(29 * 60), &slots, true)
+                .is_empty()
+        );
+        assert_eq!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(30 * 60), &slots, true)
+                .len(),
+            1
+        );
         // Playback again: the plug-in starts its runners to render ahead.
         {
             let mut ahead = plugin.ahead.lock();
@@ -2377,7 +2462,7 @@ mod tests {
         }
         assert!(
             hooked
-                .reclaim(t0 + Duration::from_secs(3600), &slots)
+                .reclaim(t0 + Duration::from_secs(3600), &slots, true)
                 .is_empty()
         );
         let busy = unstartable("Busy");
@@ -2385,12 +2470,13 @@ mod tests {
         busy.state.lock().used = Some(t0);
         let rendering = busy.state.lock();
         assert!(
-            busy.reclaim(t0 + Duration::from_secs(3600), &slots)
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
                 .is_empty()
         );
         drop(rendering);
         assert_eq!(
-            busy.reclaim(t0 + Duration::from_secs(3600), &slots).len(),
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .len(),
             1
         );
     }
