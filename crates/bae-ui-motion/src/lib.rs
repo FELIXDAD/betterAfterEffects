@@ -103,6 +103,28 @@ pub use timeline::TimelinePanel;
 pub use tools::{SharedTools, Tool};
 pub use viewer::{CompositionViewer, request_smart_zoom};
 
+/// The localized name of attribute `attr` of `path` as the Timeline shows it
+/// ("Position", an effect's parameter name): for notices about an edit.
+pub fn attr_display_name(
+    stage: &bae_model::Stage,
+    path: &bae_model::PrimPath,
+    attr: &str,
+) -> String {
+    let view = stage.prim(path);
+    if let Some(id) = attr
+        .strip_prefix("param:")
+        .and_then(|n| n.parse::<u32>().ok())
+        && let Some(match_name) = view
+            .as_ref()
+            .and_then(|v| v.value("match_name"))
+            .and_then(|m| m.as_str())
+        && let Some(label) = effects::param_label_of(match_name, id)
+    {
+        return label;
+    }
+    common::attr_label(view.as_ref().and_then(|v| v.prim_type()), attr, false)
+}
+
 /// What each module registers itself: its Chinese strings (`ZH`) and panels.
 /// A new module adds its `register` here, nothing else (new panels at the end
 /// of the panel group).

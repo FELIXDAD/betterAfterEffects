@@ -272,6 +272,60 @@ impl Columns {
                 .flatten()
         });
         crate::common::context_menu(&header, &mut |ui| {
+            use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
+            // A small floating panel window it does not fit in: a system menu.
+            let lines = || {
+                let columns = Column::ALL
+                    .into_iter()
+                    .map(|c| {
+                        Item::tagged(tr(c.title()), c != Column::Name, (c as usize).to_string())
+                            .checked(self.visible(c))
+                    })
+                    .collect();
+                vec![
+                    Item::tagged(
+                        tr("Hide This"),
+                        target.is_some_and(|c| c != Column::Name),
+                        "hide",
+                    ),
+                    Item::tagged(tr("Rename This..."), false, "rename"),
+                    Item::Separator,
+                    Item::Submenu {
+                        label: tr("Columns").to_owned(),
+                        enabled: true,
+                        items: columns,
+                    },
+                ]
+            };
+            match instead_of_popup(ui, ui.id(), super::menus::menu_at(ui), lines) {
+                Outcome::Draw => {}
+                Outcome::Waiting => return,
+                Outcome::Dismissed => {
+                    ui.close();
+                    return;
+                }
+                Outcome::Chosen(chosen) => {
+                    ui.close();
+                    match chosen.tag.as_deref() {
+                        Some("hide") => {
+                            if let Some(c) = target {
+                                self.toggle(c);
+                            }
+                        }
+                        Some(i) => {
+                            if let Some(c) = i
+                                .parse::<usize>()
+                                .ok()
+                                .and_then(|i| Column::ALL.into_iter().find(|c| *c as usize == i))
+                            {
+                                self.toggle(c);
+                            }
+                        }
+                        None => {}
+                    }
+                    return;
+                }
+            }
             if ui
                 .add_enabled(
                     target.is_some_and(|c| c != Column::Name),

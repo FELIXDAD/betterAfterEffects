@@ -120,6 +120,24 @@ pub(super) fn context_menu(ui: &mut Ui, cx: &mut PanelContext<'_>) {
     }
 }
 
+/// [`context_menu`]'s lines for a system menu ([`bae_ui::native_menu`]).
+pub(super) fn native_items(cx: &PanelContext<'_>, enabled: bool) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let layers = common::session(cx.resources).lock().selected_layers.clone();
+    let mut out = Vec::new();
+    for item in items().filter(|it| it.style != "blendingOptions") {
+        if item.style == "dropShadow" {
+            out.push(Item::Separator);
+        }
+        out.push(Item::command(
+            tr(item.title),
+            enabled && item.available(cx.stage, &layers),
+            bae_ui::action::Invocation::with_params(ACTION, item.params()),
+        ));
+    }
+    out
+}
+
 pub(super) struct Actions;
 impl ActionHandler for Actions {
     fn actions(&self) -> Vec<String> {

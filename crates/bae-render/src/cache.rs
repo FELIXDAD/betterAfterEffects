@@ -739,6 +739,7 @@ mod tests {
             author: None,
             sublayers: Vec::new(),
             changes,
+            notes: Vec::new(),
         }
     }
 
