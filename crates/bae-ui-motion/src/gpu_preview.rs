@@ -581,6 +581,7 @@ impl GpuPreview {
             author: None,
             sublayers: vec![],
             changes: vec![bae_model::Change::Resynced { path: item.clone() }],
+            notes: Vec::new(),
         };
         self.engine.renderer.invalidate(&event);
         self.engine.anim.clear_compiled();

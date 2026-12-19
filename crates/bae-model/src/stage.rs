@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::compose::PrimView;
 use crate::error::{ModelError, Result};
-use crate::event::{Change, EventOrigin, StageEvent};
+use crate::event::{Change, EditNote, EventOrigin, StageEvent};
 use crate::ids::{AuthorId, SublayerId};
 use crate::op::{Edit, Op};
 use crate::path::PrimPath;
@@ -315,6 +315,7 @@ impl Stage {
             changes: vec![Change::Resynced {
                 path: PrimPath::root(),
             }],
+            notes: Vec::new(),
         };
         self.publish(event)
     }
@@ -439,6 +440,9 @@ impl Stage {
         let mut tx = Transaction {
             stage: self,
             target,
+            takes_over: author.is_user(),
+            claimed: FxHashSet::default(),
+            notes: Vec::new(),
             inverse: Vec::new(),
             changes: Vec::new(),
             touched: Vec::new(),
@@ -461,6 +465,7 @@ impl Stage {
                     touched,
                     undo_group,
                     undo_label,
+                    notes,
                     ..
                 } = tx;
                 let label = undo_label.as_deref().unwrap_or(label);
@@ -472,6 +477,7 @@ impl Stage {
                     touched,
                     EventOrigin::Local,
                     undo_group.map(|g| (g, undo_label.is_some())),
+                    notes,
                 );
                 Ok((r, event))
             }
@@ -534,6 +540,7 @@ impl Stage {
         touched: Vec<SublayerId>,
         origin: EventOrigin,
         group: Option<(UndoGroup, bool)>,
+        notes: Vec<EditNote>,
     ) -> StageEvent {
         self.commit_layers(&touched, author, label);
         if !inverse.is_empty() {
@@ -573,6 +580,7 @@ impl Stage {
             author: Some(author.clone()),
             sublayers: touched,
             changes,
+            notes,
         })
     }
 
@@ -660,6 +668,7 @@ impl Stage {
             touched,
             origin,
             None,
+            Vec::new(),
         ))
     }
 
@@ -683,6 +692,7 @@ impl Stage {
             author: None,
             sublayers: vec![sublayer.clone()],
             changes,
+            notes: Vec::new(),
         }))
     }
 
@@ -701,6 +711,7 @@ impl Stage {
             author: None,
             sublayers: vec![sublayer],
             changes,
+            notes: Vec::new(),
         }))
     }
 
@@ -715,6 +726,7 @@ impl Stage {
             author: None,
             sublayers: vec![sublayer.clone()],
             changes,
+            notes: Vec::new(),
         }))
     }
 }
@@ -744,6 +756,13 @@ pub struct Transaction<'s> {
     /// The AE id the next prim made in this step gets (read from the
     /// project when the step makes its first).
     next_ae_id: Option<i64>,
+    /// A person's step: their edits of attributes an agent's proposal
+    /// decides take those attributes over ([`Transaction::apply`]).
+    takes_over: bool,
+    /// Attributes this step already looked at for that.
+    claimed: FxHashSet<(PrimPath, String)>,
+    /// [`StageEvent::notes`].
+    notes: Vec<EditNote>,
 }
 
 /// The AE ids of layers and project items by path ([`Stage::ae_ids`]).
@@ -977,6 +996,7 @@ impl Transaction<'_> {
             author: None,
             sublayers: Vec::new(),
             changes: self.changes[from..].to_vec(),
+            notes: Vec::new(),
         };
         if event
             .changes
@@ -1006,9 +1026,122 @@ impl Transaction<'_> {
     }
 
     /// Apply an op to the target sublayer.
+    ///
+    /// A person's edit of an attribute (its value, keyframes or expression)
+    /// that an agent's proposal decides takes the attribute over first
+    /// ([`Transaction::take_over`]): what they edit is what they see.
     pub fn apply(&mut self, op: Op) -> Result<()> {
         let target = self.target.clone();
+        if self.takes_over
+            && let Some((path, attr)) = edited_attr(&op)
+            && self.claimed.insert((path.clone(), attr.to_owned()))
+        {
+            let (path, attr) = (path.clone(), attr.to_owned());
+            self.take_over(&target, &path, &attr)?;
+        }
         self.apply_to(&target, op)
+    }
+
+    /// Something to tell the step's author ([`StageEvent::notes`]).
+    pub fn note(&mut self, note: EditNote) {
+        self.notes.push(note);
+    }
+
+    /// Before a person edits `attr` of `path` in `target`: when sublayers
+    /// stronger than `target` decide it and all of them are agents'
+    /// proposals, the strongest proposal's opinion (what the person sees)
+    /// moves into `target`, the proposals' opinions about it go, and the
+    /// edit then applies on it, all in this step (undo puts both back). A
+    /// stronger sublayer that is not a proposal (a colleague's) is left
+    /// alone: the edit stays hidden under it, and the step says so.
+    fn take_over(&mut self, target: &SublayerId, path: &PrimPath, attr: &str) -> Result<()> {
+        let stack = self.stage.layer_stack();
+        let Some(at) = stack.iter().position(|s| s == target) else {
+            return Ok(());
+        };
+        let deciding: Vec<SublayerId> = stack[..at]
+            .iter()
+            .filter(|id| {
+                self.stage
+                    .sublayers
+                    .get(*id)
+                    .and_then(|l| l.spec(path))
+                    .is_some_and(|spec| spec.attrs.contains_key(attr))
+            })
+            .cloned()
+            .collect();
+        let Some(strongest) = deciding.first().cloned() else {
+            return Ok(());
+        };
+        if let Some(by) = deciding
+            .iter()
+            .find(|id| !id.is_agent_proposal() || !self.may_write(id))
+        {
+            self.notes.push(EditNote::Hidden {
+                path: path.clone(),
+                attr: attr.to_owned(),
+                by: by.clone(),
+            });
+            return Ok(());
+        }
+        let spec = self
+            .stage
+            .sublayers
+            .get(&strongest)
+            .and_then(|l| l.spec(path))
+            .and_then(|spec| spec.attrs.get(attr))
+            .cloned();
+        self.ensure_spec_in(target, path)?;
+        self.apply_to(
+            target,
+            Op::SetAttr {
+                path: path.clone(),
+                attr: attr.to_owned(),
+                spec,
+            },
+        )?;
+        for proposal in &deciding {
+            self.apply_to(
+                proposal,
+                Op::SetAttr {
+                    path: path.clone(),
+                    attr: attr.to_owned(),
+                    spec: None,
+                },
+            )?;
+            self.prune_empty_specs(proposal, path)?;
+        }
+        self.notes.push(EditNote::TakenOver {
+            path: path.clone(),
+            attr: attr.to_owned(),
+            proposal: strongest,
+        });
+        Ok(())
+    }
+
+    /// Delete `path` and then its ancestors from `sublayer` while they are
+    /// empty `over` specs without children.
+    pub fn prune_empty_specs(&mut self, sublayer: &SublayerId, path: &PrimPath) -> Result<()> {
+        let mut cur = Some(path.clone());
+        while let Some(p) = cur {
+            if p.is_root() {
+                break;
+            }
+            let empty = self.stage.sublayer(sublayer).is_some_and(|s| {
+                s.spec(&p).is_some_and(|spec| {
+                    spec.specifier == Specifier::Over
+                        && spec.attrs.is_empty()
+                        && spec.references.is_empty()
+                        && spec.prim_type.is_none()
+                }) && s.children(&p).is_empty()
+            });
+            if !empty {
+                break;
+            }
+            self.apply_to(sublayer, Op::DeletePrim { path: p.clone() })?;
+            cur = p.parent();
+        }
+        Ok(())
     }
 
     /// Whether the transaction's write guard (if any) allows writing `sublayer`.
@@ -1224,5 +1357,23 @@ impl Transaction<'_> {
         self.stage.set_edit_target(id)?;
         self.target = id.clone();
         Ok(())
+    }
+}
+
+/// The attribute an op edits (value, keyframes, expression, or the whole
+/// opinion). Clearing an opinion (`SetAttr` without a spec) is not editing
+/// one: it shows what is below.
+fn edited_attr(op: &Op) -> Option<(&PrimPath, &str)> {
+    match op {
+        Op::SetValue { path, attr, .. }
+        | Op::SetKeyframe { path, attr, .. }
+        | Op::RemoveKeyframe { path, attr, .. }
+        | Op::SetExpression { path, attr, .. }
+        | Op::SetAttr {
+            path,
+            attr,
+            spec: Some(_),
+        } => Some((path, attr)),
+        _ => None,
     }
 }
