@@ -60,7 +60,9 @@ pub use connection::{
     Backoff, Closing, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
     ConnectionStatus, FOLDER_SEND_INTERVAL, Failure, Target,
 };
-pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs};
+pub use dir::{
+    Activity, DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs,
+};
 pub use docs::{DocSet, Imported, MemDocs, arriving_sublayer_index};
 pub use error::SyncError;
 pub use history::{
