@@ -142,6 +142,28 @@ fn size(t: &PrimTree) -> Result<(u16, u16)> {
     };
     Ok((dimension("width")?, dimension("height")?))
 }
+/// A time as AE keeps a layer's start, in and out points: seconds as a
+/// fraction, `base` ticks when it falls on one, else the simplest fraction
+/// within one BAE time unit.
+fn time_pair(b: &mut [u8], at: usize, seconds: f64, base: u32) -> Result<()> {
+    let ticks = seconds * f64::from(base);
+    let (num, den) = if (ticks - ticks.round()).abs() < 1e-6 {
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ticks.round()) {
+            return Err(format_error("time out of range"));
+        }
+        (ticks.round() as i32, base)
+    } else {
+        let (n, d) =
+            simplest_fraction(seconds.abs(), 1. / 705_600_000., u64::from(i32::MAX as u32))
+                .filter(|(n, _)| *n <= i32::MAX as u32)
+                .ok_or_else(|| format_error("time out of range"))?;
+        (if seconds < 0. { -(n as i32) } else { n as i32 }, d)
+    };
+    word(b, at, num as u32);
+    word(b, at + 4, den);
+    Ok(())
+}
+
 /// The pixel aspect ratio as AE keeps it: a fraction (4:3 HDV is 4/3, not
 /// 1.3333), the simplest one within 1e-9 whose denominator is at most 10000.
 fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
@@ -150,26 +172,27 @@ fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
     word(b, at + 4, den);
 }
 fn fraction(x: f64) -> (u32, u32) {
-    // Continued fraction convergents h/k.
+    simplest_fraction(x, 1e-9, 10000).unwrap_or(((x * 10000.).round() as u32, 10000))
+}
+/// The simplest fraction within `tolerance` of `x` (not negative) whose
+/// denominator is at most `max_den` (continued fraction convergents).
+fn simplest_fraction(x: f64, tolerance: f64, max_den: u64) -> Option<(u32, u32)> {
     let (mut h, mut h1, mut k, mut k1) = (1u64, 0u64, 0u64, 1u64);
     let mut r = x;
     loop {
         let a = r.floor();
         let (h2, k2) = (a as u64 * h + h1, a as u64 * k + k1);
-        if k2 > 10000 {
+        if k2 > max_den || h2 > u64::from(u32::MAX) {
             break;
         }
         (h1, h) = (h, h2);
         (k1, k) = (k, k2);
-        if (x - h as f64 / k as f64).abs() < 1e-9 || r - a < 1e-12 {
+        if (x - h as f64 / k as f64).abs() < tolerance || r - a < 1e-12 {
             break;
         }
         r = 1. / (r - a);
     }
-    if k == 0 {
-        return ((x * 10000.).round() as u32, 10000);
-    }
-    (h as u32, k as u32)
+    (k > 0).then_some((h as u32, k as u32))
 }
 fn switches(b: &mut [u8], t: &PrimTree, flags: &[(usize, u8, &str, bool)]) {
     for &(at, bit, k, d) in flags {
@@ -532,9 +555,17 @@ impl<'a> Index<'a> {
             (timing.stretch * f64::from(div) / 100.).round() as i32 as u32,
         );
         word(&mut ld, 108, div);
-        clock.pair(&mut ld, 12, clock.ticks(timing.start)?);
-        clock.pair(&mut ld, 20, timing.local(time(t, "in_point", 0.))?);
-        clock.pair(&mut ld, 28, timing.local(time(t, "out_point", duration))?);
+        // As exact fractions, as AE keeps them: a source's length need not
+        // fall on the comp's ticks (ten frames at 29.97 are 1000/2997 s).
+        let local = |seconds: f64| (seconds - timing.start) * 100. / timing.stretch;
+        time_pair(&mut ld, 12, timing.start, clock.base)?;
+        time_pair(&mut ld, 20, local(time(t, "in_point", 0.)), clock.base)?;
+        time_pair(
+            &mut ld,
+            28,
+            local(time(t, "out_point", duration)),
+            clock.base,
+        )?;
         ld[38] = if kind == "null" { 128 } else { 0 };
         match string(t, "auto_orient") {
             Some("along_path") => ld[38] |= 1,
@@ -1092,5 +1123,24 @@ mod tests {
         ] {
             assert_eq!(super::fraction(x), f, "{x}");
         }
+    }
+
+    #[test]
+    fn layer_times_are_exact_fractions_as_in_ae() {
+        let pair = |seconds: f64| {
+            let mut b = [0; 8];
+            super::time_pair(&mut b, 0, seconds, 30720).unwrap();
+            (
+                i32::from_be_bytes(b[..4].try_into().unwrap()),
+                u32::from_be_bytes(b[4..].try_into().unwrap()),
+            )
+        };
+        // On the comp's ticks.
+        assert_eq!(pair(2.), (61440, 30720));
+        assert_eq!(pair(-1.), (-30720, 30720));
+        // A source's length: ten frames at 29.97 (as BAE's time unit gives
+        // it), a sound's 50176 samples at 48 kHz.
+        assert_eq!(pair(235_435_435. / 705_600_000.), (1000, 2997));
+        assert_eq!(pair(50176. / 48000.), (392, 375));
     }
 }
