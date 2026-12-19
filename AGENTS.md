@@ -5,7 +5,7 @@
 1. `docs/VISION.md`：要做什么、为什么
 2. `docs/ARCHITECTURE.md`：技术选型和全体共同遵守的约定
 3. `docs/WORKSTREAMS.md`：工作流划分、依赖、领取和合并流程
-4. 你自己的任务书：`docs/workstreams/NN-*.md`（看当前分支名对应哪一个）
+4. 领导派给你的任务说明；它涉及哪个工作流，就读对应的 `docs/workstreams/NN-*.md`（按要改的目录找）
 
 ## 基本规则
 

@@ -61,9 +61,9 @@ P3   13 ui/design（框架）◄── 05、11                              │
      14 ui/edit（框架） ◄── 04、08、11 ◄──────────────────────────┘
 ```
 
-## 怎么领取一个工作流
+## 接到任务以后
 
-1. 在 Orca 里打开对应的工作区（已经切到对应分支），在里面启动 Agent，让它先读 `AGENTS.md` 和自己的任务书。
+1. 任务由领导通过 Orca 派发（`orca orchestration`），派发时给出工作树、分支和任务说明。先读 `AGENTS.md`、任务说明，以及任务涉及的工作流的任务书（按要改的目录，在上面总表的“负责目录”一栏里找）。
 2. 开始后把 Orca 工作区状态改成 `in-progress`，备注写当前进度：
    `orca worktree set --worktree active --workspace-status in-progress --comment "..." --json`
 3. 小步提交，经常 `git fetch origin && git rebase origin/dev`。
@@ -73,7 +73,7 @@ P3   13 ui/design（框架）◄── 05、11                              │
 ## 合并规则
 
 - 功能分支 → PR → `dev`。到达里程碑时再把 `dev` 合并到 `main`。
-- PR 合并前：CI 通过，体积预算通过。
+- PR 合并前：快速检查（`CI fast`）通过。体积预算不在 PR 上检查，而是在 `dev`、`main` 和版本标签的完整 CI（`CI full`）里检查；加依赖的 PR 按 `AGENTS.md` 的要求，在描述里写 `cargo xtask size` 的结果。
 - 只改自己负责的目录。确实需要改别人的目录时，改动尽量小并在 PR 里说明；或者在对方任务书末尾的"请求"一节留言。
 - 根 `Cargo.toml` 的成员用通配（`apps/*`、`crates/*`、`services/*`），新增 crate 不需要改它；只有新增 workspace 依赖时才改。
 

@@ -9,7 +9,7 @@ base = "dev"
 
 # Orca repo names used to match worktrees in `orca worktree ps` (local and remote hosts):
 # one name or a list. Each host names its own copy: betterAfterEffects on the coordinator
-# Mac (Milano的Mac Mini), betterAfterEffect on 5090D2 and MacMiniM4.
+# Mac, betterAfterEffect on 5090D2 and MacMiniM4.
 orca_repo = ["betterAfterEffects", "betterAfterEffect"]
 # Paired Orca servers (names as `orca host list` prints them on the coordinator Mac) whose
 # worktrees are searched for PR owners and shown on the board. MacMiniM4 was the
@@ -72,8 +72,8 @@ reference_data = "reference-data"    # squash-merged, like branches under ref/
 # Check-run names (GitHub check_runs[].name, verbatim) that must all be `success` on the
 # PR's current head; for each name the newest check run (highest id) counts, and skipped,
 # cancelled or missing never pass. Defined by the CI-tier work (branch build/ci-tiers):
-# `fast` runs on every PR push; `full` runs on dev/main pushes and on PRs labelled
-# merge-ready (labeled/synchronize), so it reruns by itself after update-branch.
+# `fast` runs on every PR push; `full` (ci.yml) runs on dev/main pushes, version tags and
+# manual runs only, never on PRs.
 fast = ["fast / Windows x64"]  # macOS runs only in the full tier
 full = ["full / macOS arm64", "full / Windows x64"]  # checked on dev after each merge
 # false: a PR merges once its fast checks are green; the full tier runs only on dev after
