@@ -8,6 +8,8 @@ fn components(v: &Value) -> Result<Vec<f64>> {
         Value::Vec3(x) => Ok(x.to_vec()),
         Value::Float(x) => Ok(vec![*x]),
         Value::Int(n) => Ok(vec![*n as f64]),
+        // Time Remapping: seconds.
+        Value::Time(t) => Ok(vec![t.as_seconds()]),
         Value::FloatList(x) if (1..=4).contains(&x.len()) => Ok(x.clone()),
         _ => Err(format_error("expected a numeric AE property")),
     }
@@ -72,9 +74,16 @@ impl Chunks {
     ) -> Result<()> {
         self.numeric(mn, a, timing, units, 1, is_spatial(mn))
     }
-    /// An effect's point parameter: spatial, as AE keeps it.
-    pub(super) fn point(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
-        self.numeric(mn, a, timing, [1.; 3], 1, true)
+    /// An effect's point parameter: spatial, a fraction of `size` (the
+    /// layer's), as AE keeps it.
+    pub(super) fn point(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        size: [f64; 3],
+    ) -> Result<()> {
+        self.numeric(mn, a, timing, size, 1, true)
     }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
         self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)
@@ -156,7 +165,7 @@ impl Chunks {
                 8 + 40 * dims
             };
             let mut keys = Vec::with_capacity(a.keyframes.len() * stride);
-            for (time, k) in &a.keyframes {
+            for (time, k) in timing.in_layer_order(&a.keyframes) {
                 let mut key = vec![0; stride];
                 word(&mut key, 0, timing.local(time.as_seconds())?);
                 key[4] = interpolation(k.interp_in);
@@ -261,7 +270,7 @@ impl Chunks {
             prop.leaf(b"cdat", &[0; 24]);
         } else {
             let mut keys = Vec::new();
-            for (time, k) in &a.keyframes {
+            for (time, k) in timing.in_layer_order(&a.keyframes) {
                 let mut key = [0; 80];
                 word(&mut key, 0, timing.local(time.as_seconds())?);
                 key[4] = interpolation(k.interp_in);

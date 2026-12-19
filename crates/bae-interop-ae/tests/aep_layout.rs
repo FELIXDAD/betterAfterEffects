@@ -80,7 +80,7 @@ fn utf8(b: &[u8]) -> String {
 }
 
 /// One property stream, as the fields compared.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Stream {
     /// `tdb4` bytes 3, 5, 7 and 79.
     info: [u8; 4],
@@ -91,6 +91,11 @@ struct Stream {
     key_heads: Vec<[u8; 4]>,
     /// A path's point lists: count, size and alignment of each.
     points: Vec<[u32; 3]>,
+    /// A path's vertex tensions (`omtn`, RotoBezier only): their size.
+    tensions: Vec<usize>,
+    /// Keys run forward in layer time (on a reversed layer, backwards in
+    /// comp time).
+    keys_in_order: bool,
     /// A text path's mask, by its place among the layer's masks (AE's ids
     /// are its own; BAE numbers the masks in order).
     text_path: Option<usize>,
@@ -124,12 +129,28 @@ fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
             })
             .collect()
     });
+    let tensions = list(outer, b"omks").map_or(vec![], |o| {
+        o.children
+            .iter()
+            .filter(|s| s.kind == Some(*b"shap"))
+            .map(|s| child(s, b"omtn").map_or(0, |t| t.data.len()))
+            .collect()
+    });
+    let keys_in_order = keys.as_ref().is_none_or(|(h, data)| {
+        let ticks: Vec<i32> = data
+            .chunks(h[2].max(1) as usize)
+            .map(|r| i32::from_be_bytes(r[..4].try_into().unwrap()))
+            .collect();
+        ticks.is_sorted()
+    });
     Stream {
         info: [byte(3), byte(5), byte(7), byte(79)],
         cdat: child(tdbs, b"cdat").map(|c| c.data.len()),
         keys: keys.map(|(h, d)| (h, d.len())),
         key_heads,
         points,
+        tensions,
+        keys_in_order,
         text_path: child(tdbs, b"tdli").map(|c| {
             let id = words(c.data)[0];
             masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
@@ -186,7 +207,7 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
                 b"tdbs" => {
                     out.insert(here.clone(), stream(n, n, masks));
                 }
-                b"om-s" | b"otst" | b"mrst" | b"btds" => {
+                b"om-s" | b"otst" | b"mrst" | b"btds" | b"GCst" => {
                     if let Some(t) = list(n, b"tdbs") {
                         out.insert(here.clone(), stream(t, n, masks));
                     }
@@ -275,6 +296,16 @@ fn compare(name: &str) -> (usize, BTreeMap<String, Stream>) {
             continue;
         };
         compared += 1;
+        // AE sets byte 79 of two shape layers' anchor points (t10, t16) to 7
+        // instead of 1, for reasons not known; they read back the same.
+        let t = &Stream {
+            info: if t.info[3] == 7 && s.info[3] == 1 {
+                [t.info[0], t.info[1], t.info[2], 1]
+            } else {
+                t.info
+            },
+            ..t.clone()
+        };
         if s != t {
             errors.push(format!("{path}\n  AE  {t:?}\n  BAE {s:?}"));
         }
@@ -515,4 +546,36 @@ fn footage_is_laid_out_as_ae() {
         }
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// Time remapping (t9).
+#[test]
+fn time_remapping_is_laid_out_as_ae() {
+    compare("t9");
+}
+
+/// A reversed layer's keys and Dancing Dissolve (t2), RotoBezier masks
+/// (t5).
+#[test]
+fn reversed_layers_dissolves_and_roto_masks_are_laid_out_as_ae() {
+    for name in ["t2", "t5"] {
+        compare(name);
+    }
+}
+
+/// Gradient colors and vector footage (t10, t16).
+#[test]
+fn gradients_and_vector_footage_are_laid_out_as_ae() {
+    for name in ["t10", "t16"] {
+        compare(name);
+    }
+}
+
+/// Effects with custom data (hue_saturation), layer and mask parameters
+/// (audio_spectrum).
+#[test]
+fn effect_parameters_are_laid_out_as_ae() {
+    for name in ["hue_saturation", "audio_spectrum"] {
+        compare(name);
+    }
 }

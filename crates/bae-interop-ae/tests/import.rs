@@ -1418,3 +1418,162 @@ fn cameras_lights_and_renderers_round_trip_through_a_new_aep() {
         assert_fresh_aep_round_trip(name);
     }
 }
+
+/// t19 (Constrain Proportions off on a layer, a shape group and a
+/// repeater) and t7 (wiggly and expression selectors) come back from BAE's
+/// own `.aep`; neither is reported as missing from AE any more (a report
+/// item stops the app's "Save as AE project").
+#[test]
+fn unlinked_scales_and_selector_kinds_round_trip_through_a_new_aep() {
+    for name in ["t19", "t7"] {
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        assert!(
+            doc.report.unsupported.is_empty(),
+            "{:#?}",
+            doc.report.unsupported
+        );
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// t9's time-remapped layer (keyed) comes back from BAE's own `.aep`, with
+/// its cameras, light and markers.
+#[test]
+fn time_remapping_round_trips_through_a_new_aep() {
+    assert_fresh_aep_round_trip("t9");
+}
+
+/// A reversed layer's keys (t2), Dancing Dissolve (t2) and RotoBezier
+/// masks (t5) come back from BAE's own `.aep`.
+#[test]
+fn reversed_layers_dissolves_and_roto_masks_round_trip_through_a_new_aep() {
+    for name in ["t2", "t5"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Gradient fills and strokes and vector (PDF) footage come back from
+/// BAE's own `.aep` (t10, t16).
+#[test]
+fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
+    for name in ["t10", "t16"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
+/// layer and its path (a mask) come back from BAE's own `.aep`.
+#[test]
+fn effect_parameters_round_trip_through_a_new_aep() {
+    for name in ["hue_saturation", "audio_spectrum"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Text (t6), markers (t14), a placeholder (t15) and sound files that are
+/// offline (footage_tracks) come back from BAE's own `.aep`.
+#[test]
+fn text_markers_and_offline_footage_round_trip_through_a_new_aep() {
+    for name in ["t6", "t14", "t15", "footage_tracks"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// What a new `.aep` cannot carry yet is found before anything is written,
+/// all of it, each with the comp and layer it is on.
+#[test]
+fn what_cannot_be_written_yet_is_listed_with_its_place() {
+    use bae_interop_ae::aep::{NotWritable, Unwritable};
+    let not_writable = |name: &str| -> Vec<NotWritable> {
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let listed = bae_interop_ae::aep::unwritable(&doc);
+        match bae_interop_ae::aep::encode(&doc) {
+            Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
+            other => panic!("{name}: {other:?}"),
+        }
+        listed
+    };
+    let at = |place: &str, what: Unwritable| NotWritable {
+        place: place.to_owned(),
+        what,
+    };
+    assert_eq!(
+        not_writable("t4"),
+        [at(
+            "Effects › controls",
+            Unwritable::PseudoEffect("Dropdown Menu Control".into())
+        )]
+    );
+    assert_eq!(
+        not_writable("mesh_warp"),
+        [at(
+            "C › chart.png",
+            Unwritable::EffectData("Mesh Warp".into())
+        )]
+    );
+    let levels = not_writable("t11");
+    assert!(levels.contains(&at(
+        "Curves › levels",
+        Unwritable::EffectData("Levels".into())
+    )));
+    assert_eq!(levels.len(), 3, "{levels:?}");
+    let essential = not_writable("t13");
+    assert!(essential.contains(&at("Template", Unwritable::EssentialGraphics)));
+    assert!(essential.contains(&at("Main › instance A", Unwritable::EssentialGraphics)));
+}
+
+/// A layer style (here a Drop Shadow, as the reader keeps one from an AE
+/// file) is listed rather than left out of the new `.aep`; so is content
+/// under a layer the writer does not know.
+#[test]
+fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
+    use bae_interop_ae::aep::Unwritable;
+    let mut r = Run::new();
+    import_aep(&mut r, "t2");
+    let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc), []);
+    fn style(t: &mut bae_model::PrimTree) -> Option<String> {
+        if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+            let key =
+                bae_interop_ae::names::encode_names(&["ADBE Layer Styles", "dropShadow/enabled"]);
+            t.spec
+                .attrs
+                .insert(key, bae_model::AttrSpec::with_value(Value::Float(1.)));
+            return Some(t.name.clone());
+        }
+        t.children.iter_mut().find_map(style)
+    }
+    let layer = doc.prims.iter_mut().find_map(style).unwrap();
+    let listed = bae_interop_ae::aep::unwritable(&doc);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].what, Unwritable::LayerStyles);
+    assert!(
+        listed[0].place.ends_with(&format!(" › {layer}")),
+        "{listed:?}"
+    );
+    assert!(matches!(
+        bae_interop_ae::aep::encode(&doc),
+        Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
+    ));
+
+    fn unknown(t: &mut bae_model::PrimTree) -> bool {
+        if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+            let tree = |name: &str, children| bae_model::PrimTree {
+                name: name.into(),
+                spec: Default::default(),
+                children,
+            };
+            t.children.push(tree("tracks", vec![tree("a", vec![])]));
+            return true;
+        }
+        t.children.iter_mut().any(unknown)
+    }
+    assert!(doc.prims.iter_mut().any(unknown));
+    let listed = bae_interop_ae::aep::unwritable(&doc);
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
+}

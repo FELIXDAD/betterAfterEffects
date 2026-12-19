@@ -27,6 +27,12 @@
 1. Draft、目标分支不是 `dev`：出队并通知。
 2. GitHub 显示 `CONFLICTING`：在独立的工作树 `~/Library/Caches/bae-merge-train/work` 里把 `dev` 合进 PR head。
    - 只有 `Cargo.lock` 冲突：取 `dev` 的 `Cargo.lock`，运行 `cargo metadata` 让 cargo 重新生成（不手改），提交推送到 PR 分支，然后等 CI。
+   - 冲突的文件全是工作流的进度文档 `docs/workstreams/*.md`（可以同时有 `Cargo.lock`，照上一条处理）：两边各往进度一节加了一段的，两边都留。
+     - 判断：每个这样的文件，拿合并基点和两边逐行比，两边都只有新增的行、没有删掉或改动的行，才自动合。两边都新建了这个文件时，基点按空文件算。
+     - 合并方法：`git merge-file --union`，同一处两边都加了的，`dev` 的在前、PR 的在后。合出来的文件里有冲突标记就不算。
+     - 任何一边删了或改了行（包括一边改了一行、另一边紧挨着加了一行），或者一边删了这个文件，都算真正的冲突，照下一条出队。
+     - 提交说明写明自动合了哪些文件（`merge-train: merge dev into <分支>, keep both sides' additions to <文件>`），然后推送、等 CI。
+     - 以前这类冲突每次都退回，一天里退回了 5 次（#1081、#1086、#1108、#1129、#1132），每次多一轮 rebase 和 CI。
    - 还有别的文件冲突：出队，通知负责 agent 和领导。
 3. 必需检查（`config.toml` 的 `[checks]`）：现在 `pr_full = false`，PR 上只看快检查 `fast / Windows x64`；全量不在 PR 上跑，合进 dev 以后由下面的“兜底”检查。按名字取当前 head 上最新的一条 check run，只有 `success` 算通过。
    - 有失败（`failure`、`timed_out` 等），或者别的检查失败：出队，在 PR 上评论失败的检查和链接，通知负责 agent 和领导。

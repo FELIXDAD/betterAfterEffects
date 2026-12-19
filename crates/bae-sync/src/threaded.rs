@@ -37,6 +37,9 @@ enum Out {
     /// sent before it and before what comes after (a [`Out::Close`] too).
     /// No message: not counted in [`Backlog::queued`] nor in a [`Stall`].
     HeldDocs(BTreeSet<DocKey>),
+    /// [`Transport::forget`] for the inner transport, in order with the
+    /// messages like [`Out::HeldDocs`].
+    Forget(DocKey),
     /// [`Transport::close`] the inner transport once everything before this
     /// was sent.
     Close,
@@ -315,6 +318,10 @@ fn run<T: Transport>(
                     inner.set_held_docs(&docs);
                     Ok(())
                 }
+                Out::Forget(doc) => {
+                    inner.forget(&doc);
+                    Ok(())
+                }
                 Out::Close => {
                     if let Err(e) = inner.close() {
                         let _ = in_tx.send(Err(e));
@@ -436,6 +443,12 @@ impl Transport for ThreadedTransport {
     fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(Out::HeldDocs(docs.clone()));
+        }
+    }
+
+    fn forget(&mut self, doc: &DocKey) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Out::Forget(doc.clone()));
         }
     }
 }

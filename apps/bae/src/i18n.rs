@@ -365,6 +365,40 @@ const ZH: &[(&str, &str)] = &[
         "GPU-first motion graphics and compositing.",
         "以 GPU 为基础的动态图形与合成应用。",
     ),
+    // "Save as AE project": what a new .aep cannot carry yet.
+    (
+        "This project cannot be saved as an AE project yet. Not supported:",
+        "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
+    ),
+    ("a layer of kind {kind}", "{kind} 类型的图层"),
+    ("footage in .{ext} format", ".{ext} 格式的素材"),
+    (
+        "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
+        "效果“{effect}”的数据（色阶、曲线、网格变形、Cryptomatte、EXtractoR 或带关键帧的数据）",
+    ),
+    (
+        "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
+        "项目里定义的效果“{effect}”（例如下拉菜单控件）",
+    ),
+    (
+        "a parameter of the effect “{effect}”",
+        "效果“{effect}”的一个参数",
+    ),
+    (
+        "the disabled expression on {property}",
+        "{property} 上已停用的表达式",
+    ),
+    (
+        "the variable-width feather of the mask “{mask}”",
+        "蒙版“{mask}”的可变宽度羽化",
+    ),
+    (
+        "a working gamma other than 2.2 and 2.4",
+        "2.2 和 2.4 以外的工作伽马",
+    ),
+    ("its Essential Graphics", "其中的基本图形"),
+    ("its layer styles", "其中的图层样式"),
+    ("its content of kind {kind}", "其中 {kind} 类型的内容"),
 ];
 
 /// Adds the shell strings to the translation table (without changing the

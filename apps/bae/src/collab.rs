@@ -949,8 +949,8 @@ pub const ZH: &[(&str, &str)] = &[
     ("Delete Branch...", "删除分支..."),
     ("Switch To", "切换到"),
     ("Main Line", "主线"),
-    ("Share Project to Hub...", "共享工程到 Hub..."),
-    ("Join Hub Project...", "加入 Hub 上的工程..."),
+    ("Share Project to Hub...", "共享项目到 Hub..."),
+    ("Join Hub Project...", "加入 Hub 上的项目..."),
     (
         "The branch you were working on was deleted. You are on the main line now.",
         "你正在使用的分支已被删除，现在回到主线。",
