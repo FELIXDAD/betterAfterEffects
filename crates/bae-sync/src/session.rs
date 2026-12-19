@@ -368,6 +368,23 @@ pub struct SyncSession {
     /// version no longer includes this one, see [`TooLarge`]), rather than
     /// exporting the whole document again on every request.
     snapshot_too_large: BTreeMap<DocKey, VersionVector>,
+    /// Documents whose update could not be exported at all (the document
+    /// set failed, e.g. Loro cannot encode that much, spec 4.2): not
+    /// exported again until it may have become smaller (the remote has more
+    /// of the ops it lacked, or the document was replaced, see
+    /// [`TooLarge`]). Each attempt encodes up to the whole document on the
+    /// thread that owns the stage before it fails, and nothing else makes
+    /// it succeed: without this every send (a shared folder's every 300 ms)
+    /// tried again. Kept across [`reset`](Self::reset), unlike
+    /// `too_large`: a new link does not make it smaller.
+    update_unexportable: BTreeMap<DocKey, TooLarge>,
+    /// Documents whose snapshot could not be exported at all, with the
+    /// local version then: a snapshot is the whole history and only grows,
+    /// so their snapshot requests are not answered (nor kept) while the
+    /// document still includes that version, also on later links. A shared
+    /// folder asks again for a repair snapshot every minute, each answer
+    /// encoding the whole document before it failed again (spec 4.2).
+    snapshot_unexportable: BTreeMap<DocKey, VersionVector>,
     stats: SyncStats,
     presence: Option<PresenceState>,
     presence_dirty: bool,
@@ -401,6 +418,8 @@ impl SyncSession {
             snapshot_requests: VecDeque::new(),
             too_large: BTreeMap::new(),
             snapshot_too_large: BTreeMap::new(),
+            update_unexportable: BTreeMap::new(),
+            snapshot_unexportable: BTreeMap::new(),
             stats: SyncStats::default(),
             presence: None,
             presence_dirty: false,
@@ -530,6 +549,8 @@ impl SyncSession {
     /// requests of the old link that are still waiting are dropped, and
     /// documents that did not fit in one message on it are tried again
     /// ([`too_large`](Self::too_large); the new link may take more).
+    /// Documents that could not be exported at all are not: a new link does
+    /// not make them smaller.
     ///
     /// Presence starts over too: our own goes out again on the next pump (the
     /// new link has not seen it), and who is online is whatever the new link
@@ -714,9 +735,15 @@ impl SyncSession {
     /// they do not make it try again. A document replaced under the same key
     /// (a sublayer deleted and created again) is not listed: it is another
     /// document, tried on the next send.
+    ///
+    /// Also listed: documents whose update could not be exported at all
+    /// (the document set failed, e.g. Loro cannot encode that much). They
+    /// are tried again only once the remote has more of the ops they lacked
+    /// or the document was replaced, also after `reset` (a new link does not
+    /// make them smaller), and each failure is reported once.
     pub fn too_large(&self, docs: &dyn DocSet) -> Vec<DocKey> {
-        self.too_large
-            .iter()
+        let mut keys: Vec<DocKey> = (self.too_large.iter())
+            .chain(&self.update_unexportable)
             .filter(|(key, memo)| {
                 docs.version(key).is_some_and(|local| {
                     local.includes_vv(&memo.local)
@@ -728,17 +755,31 @@ impl SyncSession {
                 })
             })
             .map(|(key, _)| key.clone())
-            .collect()
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
     }
 
     /// Whether `doc`'s snapshot is taken not to fit in one message on this
     /// link: it did not, and the document is still the one it was then (it
     /// seldom gets smaller, see `snapshot_too_large`).
     fn snapshot_too_large(&self, docs: &dyn DocSet, doc: &DocKey) -> bool {
-        self.snapshot_too_large.get(doc).is_some_and(|then| {
+        let still = |then: &VersionVector| {
             docs.version(doc)
                 .is_some_and(|local| local.includes_vv(then))
-        })
+        };
+        self.snapshot_too_large.get(doc).is_some_and(still)
+            || self.snapshot_unexportable.get(doc).is_some_and(still)
+    }
+
+    /// Whether `doc`'s update from `known` to `local` is taken not to fit in
+    /// one message on this link, or not to be exportable at all, as it did
+    /// not and cannot have become smaller since (see [`TooLarge`]).
+    fn may_not_fit(&self, doc: &DocKey, local: &VersionVector, known: &VersionVector) -> bool {
+        [&self.too_large, &self.update_unexportable]
+            .iter()
+            .any(|memos| memos.get(doc).is_some_and(|t| !t.may_fit(local, known)))
     }
 
     /// Exchange messages without blocking: say hello when due, import what
@@ -1038,12 +1079,7 @@ impl SyncSession {
         };
         if let Some(mut remote) = self.remote.take() {
             let known = remote.entry(doc.clone()).or_default();
-            let sent = if known.includes_vv(&version)
-                || self
-                    .too_large
-                    .get(&doc)
-                    .is_some_and(|t| !t.may_fit(&version, known))
-            {
+            let sent = if known.includes_vv(&version) || self.may_not_fit(&doc, &version, known) {
                 None
             } else {
                 self.send_updates(docs, transport, &doc, &version, known, out)
@@ -1054,8 +1090,12 @@ impl SyncSession {
             }
         }
         let data = match docs.export_snapshot(&doc) {
-            Ok(data) => data,
+            Ok(data) => {
+                self.snapshot_unexportable.remove(&doc);
+                data
+            }
             Err(e) => {
+                self.snapshot_unexportable.insert(doc, version);
                 out.errors.push(e);
                 return Ok(());
             }
@@ -1210,12 +1250,19 @@ impl SyncSession {
         };
         let max_backlog = self.config.max_backlog.filter(|_| flow);
         let mut keys = self.offered(docs);
-        if !self.too_large.is_empty() || !self.snapshot_too_large.is_empty() {
+        if !self.too_large.is_empty()
+            || !self.snapshot_too_large.is_empty()
+            || !self.update_unexportable.is_empty()
+            || !self.snapshot_unexportable.is_empty()
+        {
             // A set: searching `keys` for each memo would cost documents x
             // memos on every pump when many documents do not fit.
             let present: BTreeSet<&DocKey> = keys.iter().collect();
             self.too_large.retain(|k, _| present.contains(k));
             self.snapshot_too_large.retain(|k, _| present.contains(k));
+            self.update_unexportable.retain(|k, _| present.contains(k));
+            self.snapshot_unexportable
+                .retain(|k, _| present.contains(k));
         }
         if let Some(next) = self.next_doc.take()
             && let Some(i) = keys.iter().position(|k| *k == next)
@@ -1233,13 +1280,10 @@ impl SyncSession {
                 self.too_large.remove(&key);
                 continue;
             }
-            // Did not fit, and cannot have become smaller since: skipped
-            // before flow control, so it never holds up the others.
-            if self
-                .too_large
-                .get(&key)
-                .is_some_and(|t| !t.may_fit(&local, known))
-            {
+            // Did not fit, or could not be exported, and cannot have become
+            // smaller since: skipped before flow control, so it never holds
+            // up the others.
+            if self.may_not_fit(&key, &local, known) {
                 continue;
             }
             if let Some(max) = max_backlog
@@ -1280,8 +1324,13 @@ impl SyncSession {
         out: &mut PumpOutcome,
     ) -> Option<Result<(), SyncError>> {
         let data = match docs.export_updates(key, known) {
-            Ok(data) => data,
+            Ok(data) => {
+                self.update_unexportable.remove(key);
+                data
+            }
             Err(e) => {
+                self.update_unexportable
+                    .insert(key.clone(), TooLarge::new(local, known));
                 out.errors.push(e);
                 return None;
             }
@@ -2497,5 +2546,171 @@ mod tests {
             assert!(!s.withholds_branches());
             assert_eq!(unsynced(&s, &docs), set(&[&root, &untouched, &edited]));
         }
+    }
+
+    /// [`Replaceable`] documents, some of which cannot be exported (Loro
+    /// cannot encode that much: over 4 GiB, spec 4.2); counts the attempts.
+    #[derive(Default)]
+    struct Unexportable {
+        docs: Replaceable,
+        failing: BTreeSet<DocKey>,
+        updates_tried: std::cell::Cell<usize>,
+        snapshots_tried: std::cell::Cell<usize>,
+    }
+
+    impl DocSet for Unexportable {
+        fn doc_keys(&self) -> Vec<DocKey> {
+            self.docs.doc_keys()
+        }
+
+        fn version(&self, doc: &DocKey) -> Option<VersionVector> {
+            self.docs.version(doc)
+        }
+
+        fn export_updates(
+            &self,
+            doc: &DocKey,
+            since: &VersionVector,
+        ) -> Result<Vec<u8>, SyncError> {
+            if self.failing.contains(doc) {
+                self.updates_tried.set(self.updates_tried.get() + 1);
+                return Err(SyncError::Crdt("cannot encode that much".into()));
+            }
+            self.docs.export_updates(doc, since)
+        }
+
+        fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError> {
+            if self.failing.contains(doc) {
+                self.snapshots_tried.set(self.snapshots_tried.get() + 1);
+                return Err(SyncError::Crdt("cannot encode that much".into()));
+            }
+            self.docs.export_snapshot(doc)
+        }
+
+        fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
+            self.docs.import(doc, data)
+        }
+    }
+
+    /// The remote says hello (lists nothing) and the session pumps a few
+    /// times; the errors of those pumps.
+    fn hello_and_pump(s: &mut SyncSession, docs: &mut Unexportable, t: &mut Lagging) -> usize {
+        t.inbox
+            .push_back(Message::hello(ClientId::new("folder").unwrap(), Vec::new()));
+        let mut errors = 0;
+        for _ in 0..5 {
+            errors += s.pump(docs, t).unwrap().errors.len();
+        }
+        errors
+    }
+
+    /// A document whose update cannot be exported at all is tried once, the
+    /// failure reported once, and not tried again on later pumps nor on a
+    /// new link: each attempt would encode up to the whole document on the
+    /// thread that owns the stage before failing, and a shared folder's
+    /// session sends every 300 ms. It stays unsynced and is listed by
+    /// `too_large`; the other document goes out. Tried again once the
+    /// remote has more of the ops it lacked, or once the document is
+    /// replaced.
+    #[test]
+    fn a_document_that_cannot_be_exported_is_not_tried_again() {
+        let mut docs = Unexportable::default();
+        docs.docs.put("a", text(1, 100));
+        docs.docs.put("b", text(2, 100));
+        docs.failing.insert(key("a"));
+        let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+        config.hello_interval = None;
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging::default();
+        assert_eq!(
+            hello_and_pump(&mut s, &mut docs, &mut t),
+            1,
+            "reported once"
+        );
+        assert_eq!(docs.updates_tried.get(), 1);
+        assert_eq!(t.data_sent(), ["b"]);
+        assert_eq!(s.unsynced(&docs), [key("a")]);
+        assert_eq!(s.too_large(&docs), [key("a")]);
+        // Edits only make it larger.
+        docs.docs.0[&key("a")].get_map("m").insert("w", 2).unwrap();
+        docs.docs.0[&key("a")].commit();
+        for _ in 0..5 {
+            s.pump(&mut docs, &mut t).unwrap();
+        }
+        assert_eq!(docs.updates_tried.get(), 1, "not on later pumps");
+        // A new link.
+        s.reset();
+        assert_eq!(hello_and_pump(&mut s, &mut docs, &mut t), 0);
+        assert_eq!(docs.updates_tried.get(), 1, "nor on a new link");
+        assert_eq!(s.too_large(&docs), [key("a")]);
+
+        // The remote got some of its ops another way: it may fit now.
+        let version = docs.version(&key("a")).unwrap();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("folder").unwrap(),
+            vec![(key("a"), version)],
+        ));
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(s.unsynced(&docs).is_empty(), "it has everything now");
+        assert!(s.too_large(&docs).is_empty());
+
+        // Replaced under the same key: another document, tried at once.
+        s.reset();
+        docs.docs.put("a", text(3, 100));
+        hello_and_pump(&mut s, &mut docs, &mut t);
+        assert_eq!(docs.updates_tried.get(), 2);
+        docs.failing.clear();
+        docs.docs.put("a", text(4, 100));
+        hello_and_pump(&mut s, &mut docs, &mut t);
+        assert!(t.data_sent().contains(&"a".to_owned()));
+        assert!(s.too_large(&docs).is_empty());
+    }
+
+    /// A snapshot that cannot be exported at all (a shared folder's repair
+    /// of a document over 4 GiB, asked for again every minute) is tried
+    /// once and reported once; later requests, also on a new link, are not
+    /// answered nor kept, until the document is replaced.
+    #[test]
+    fn a_snapshot_that_cannot_be_exported_is_not_tried_again() {
+        let mut docs = Unexportable::default();
+        docs.docs.put("a", text(1, 100));
+        let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+        config.hello_interval = None;
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging::default();
+        let version = docs.version(&key("a")).unwrap();
+        // The folder has the document: only snapshots are asked for.
+        let hello = || {
+            Message::hello(
+                ClientId::new("folder").unwrap(),
+                vec![(key("a"), version.clone())],
+            )
+        };
+        let request = || Message::SnapshotRequest { doc: key("a") };
+        docs.failing.insert(key("a"));
+        t.inbox.push_back(hello());
+        t.inbox.push_back(request());
+        let errors = s.pump(&mut docs, &mut t).unwrap().errors.len();
+        assert_eq!((errors, docs.snapshots_tried.get()), (1, 1));
+        for _ in 0..3 {
+            t.inbox.push_back(request());
+            assert!(s.pump(&mut docs, &mut t).unwrap().errors.is_empty());
+        }
+        assert_eq!(s.pending_snapshot_requests(), 0, "not kept");
+        s.reset();
+        t.inbox.push_back(hello());
+        t.inbox.push_back(request());
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(docs.snapshots_tried.get(), 1, "nor on a new link");
+        // Replaced under the same key: answered.
+        docs.failing.clear();
+        docs.docs.put("a", text(2, 100));
+        t.inbox.push_back(request());
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(
+            t.sent
+                .iter()
+                .any(|m| matches!(m, Message::Snapshot { doc, .. } if *doc == key("a")))
+        );
     }
 }
