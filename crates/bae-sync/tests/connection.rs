@@ -1279,12 +1279,13 @@ fn closing_after_a_large_held_back_share_delivers_it() {
 /// A hub stand-in for links that fail in ways a real hub does not show on
 /// demand: it accepts one client, says it has the same base project, takes
 /// the client's `Hello`, then reads and sends nothing more (a hub that lost
-/// power, a dropped VPN) until [`FakeHub::hang_up`] drops the connection.
+/// power, a dropped VPN) until [`FakeHub::hang_up`] cuts the connection.
 #[cfg(feature = "hub")]
 struct FakeHub {
     url: String,
     ready: std::sync::mpsc::Receiver<()>,
     hang_up: Option<std::sync::mpsc::Sender<()>>,
+    cut: std::sync::mpsc::Receiver<()>,
 }
 
 #[cfg(feature = "hub")]
@@ -1296,8 +1297,11 @@ impl FakeHub {
         let url = format!("ws://{}/projects/film", listener.local_addr().unwrap());
         let (ready_tx, ready) = std::sync::mpsc::channel();
         let (hang_up, hung_up) = std::sync::mpsc::channel::<()>();
+        let (cut_tx, cut) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
+            // To cut the connection the way a crash or a reset does.
+            let wire = stream.try_clone().unwrap();
             let mut link =
                 HubTransport::accept_granting(stream, None, HubLimits::default(), Access::Write)
                     .unwrap();
@@ -1314,7 +1318,12 @@ impl FakeHub {
             let _ = ready_tx.send(());
             // Silent; later connect attempts hang in the listen backlog.
             let _ = hung_up.recv();
+            // No closing frame: the link's own close on drop finds the
+            // socket shut down. A hub that closed the WebSocket itself
+            // would complete the handshake of the client's close.
+            let _ = wire.shutdown(std::net::Shutdown::Both);
             drop(link);
+            let _ = cut_tx.send(());
             let _ = hung_up.recv();
             drop(listener);
         });
@@ -1322,6 +1331,7 @@ impl FakeHub {
             url,
             ready,
             hang_up: Some(hang_up),
+            cut,
         }
     }
 
@@ -1333,9 +1343,12 @@ impl FakeHub {
             .expect("the hub took our Hello");
     }
 
-    /// Drop the connection without reading what the client sent since.
+    /// Cut the connection as a crash or a reset does (no WebSocket closing
+    /// frame), without reading what the client sent since; returns once it
+    /// is cut.
     fn hang_up(&self) {
         let _ = self.hang_up.as_ref().unwrap().send(());
+        self.cut.recv_timeout(LONG).expect("the hub hung up");
     }
 
     fn join(&self, id: &str, config: ConnectionConfig) -> App {
@@ -1399,22 +1412,22 @@ fn a_hub_that_goes_silent_is_lost() {
 }
 
 /// An edit handed to the link just before the hub went away (a crash, a
-/// reset connection) never arrived: offline, it counts as unsynced, and
-/// closing reports it, so the app warns before quitting. Also when the app
-/// closes before a pump noticed the loss.
+/// reset connection) never arrived. Offline, it counts as unsynced and
+/// closing lists it, so the app warns before quitting. Closed before a
+/// pump noticed the loss, closing lists it only if the link's I/O thread
+/// had reported the loss by then (the unit test
+/// `close_lists_edits_a_lost_link_reported_before_any_pump_saw_it`), which
+/// nothing here can wait for: other wake-ups (the edit leaving the link's
+/// queue, the hub's last message arriving late) come just as well. Either
+/// way closing fails, since the hub never answers the client's close (spec
+/// 7.7 step 3): that is what warns then.
 #[cfg(feature = "hub")]
 #[test]
 fn edits_a_lost_link_did_not_confirm_stay_unsynced() {
     let root = bae_sync::DocKey::sublayer(&SublayerId::root());
     for noticed in [true, false] {
         let hub = FakeHub::start();
-        let woken = Arc::new(AtomicUsize::new(0));
-        let w = woken.clone();
-        let mut cfg = config("alice");
-        cfg.wake = Arc::new(move || {
-            w.fetch_add(1, Ordering::SeqCst);
-        });
-        let mut a = hub.join("alice", cfg);
+        let mut a = hub.join("alice", config("alice"));
         wait("online", LONG, || {
             a.pump();
             a.conn.is_online()
@@ -1423,25 +1436,22 @@ fn edits_a_lost_link_did_not_confirm_stay_unsynced() {
         a.set_opacity(4.0);
         a.pump();
         assert!(!a.conn.status().unsynced, "handed to the link");
-        let before = woken.load(Ordering::SeqCst);
         hub.hang_up();
         if noticed {
             wait_offline(&mut a);
             assert!(a.conn.status().unsynced);
+            let closing = a.conn.close(&mut a.stage);
+            assert!(
+                closing.unsynced().contains(&root),
+                "{:?}",
+                closing.unsynced()
+            );
         } else {
-            // The link's I/O thread saw it (and woke us), no pump did yet.
-            wait("the link noticed", LONG, || {
-                woken.load(Ordering::SeqCst) > before
-            });
-        }
-        let mut closing = a.conn.close(&mut a.stage);
-        assert!(
-            closing.unsynced().contains(&root),
-            "noticed={noticed}: {:?}",
-            closing.unsynced()
-        );
-        if !noticed {
-            assert!(matches!(closing.wait(LONG), Some(Err(_))));
+            let mut closing = a.conn.close(&mut a.stage);
+            let result = closing
+                .wait(LONG)
+                .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+            assert!(matches!(result, Some(Err(_))), "{result:?}");
         }
     }
 }
