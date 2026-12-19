@@ -800,6 +800,7 @@ impl PlaybackPreview {
                 repaint: repaint.clone(),
             });
         }
+        let before = self.shown.clone();
         let d = state.demand.as_mut().unwrap();
         d.present_on_submit = present_on_submit;
         let backwards = d.times.first().is_some_and(|old| time < *old);
@@ -897,6 +898,20 @@ impl PlaybackPreview {
             );
         }
         self.missing = self.shown.is_none();
+        if let Some(shown) = &self.shown
+            && before.as_ref().is_none_or(|b| !Arc::ptr_eq(b, shown))
+        {
+            // Viewer timing (`--log bae_ui_motion::viewer=debug`): each new
+            // picture, the comp time it shows and the project version.
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "shows {:.3} s (asked {:.3} s, project {}, epoch {})",
+                shown.time.as_seconds(),
+                time.as_seconds(),
+                stage.revision(),
+                state.epoch
+            );
+        }
         drop(state);
         if registering {
             repaint.request_repaint();
@@ -1383,6 +1398,8 @@ fn render_worker(
     // Frames follow one another while jobs are queued (see the idle branch).
     engine.renderer.set_continuous(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
+    // The project version the engine's evaluator caches hold.
+    let mut evaluated: Option<u64> = None;
     // Packing one mapped 4K picture can take more than a refresh. Pack two
     // different frames concurrently. A rendezvous plus the producer bounds
     // outstanding transfers at three, including across a scrub or stop.
@@ -1445,6 +1462,15 @@ fn render_worker(
         if synced != Some(generations) {
             sync_engine(&mut engine, &job.scene);
             synced = Some(generations);
+        }
+        // This engine evaluates other times itself (effects that read other
+        // frames, the parameters of frames AE plug-ins render ahead): after
+        // an edit its caches would still answer with the old project.
+        if evaluated != Some(job.scene.key.revision) {
+            if evaluated.is_some() {
+                engine.anim.clear_compiled();
+            }
+            evaluated = Some(job.scene.key.revision);
         }
         engine.extended = job.scene.key.float;
         // A frame kept through an edit: shown again without drawing when its
@@ -1632,6 +1658,13 @@ fn render_worker(
                 shared.changed.notify_one();
             }
             Ok(Some((slot, temporal))) => {
+                tracing::debug!(
+                    target: "bae_ui_motion::viewer",
+                    "rendered {:.3} s in {:.1} ms (epoch {epoch}, now {})",
+                    time.as_seconds(),
+                    started.elapsed().as_secs_f64() * 1e3,
+                    shared.state.lock().unwrap().epoch
+                );
                 let dynamic = job.dynamic || temporal || dynamic_rc;
                 let frame =
                     Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())

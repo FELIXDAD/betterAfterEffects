@@ -11,7 +11,7 @@
     var P = PERF;
     app.project.bitsPerChannel = P.bpc;
     var io = new ImportOptions(new File(P.footage));
-    io.sequence = true;
+    io.sequence = P.sequence !== false;
     var foot = app.project.importFile(io);
     try { foot.mainSource.conformFrameRate = P.fps; } catch (e) {}
     var comp = app.project.items.addComp(P.name, P.w, P.h, 1, P.frames / P.fps, P.fps);
@@ -21,6 +21,12 @@
         var fx = layer.property("ADBE Effect Parade").addProperty(P.match);
         if (!fx) throw new Error("effect not added: " + P.match);
         fxName = fx.name;
+        var vals = P.values || [];
+        for (var v = 0; v < vals.length; v++) {
+            var q = fx.property(vals[v].match);
+            if (!q) throw new Error("parameter not found: " + vals[v].match);
+            q.setValue(vals[v].value);
+        }
         if (P.anim) {
             var p = fx.property(P.anim.match);
             if (!p) throw new Error("parameter not found: " + P.anim.match);

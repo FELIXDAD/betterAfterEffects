@@ -102,6 +102,11 @@ def mcp_script(bae, project, source, env):
           "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "aex-perf", "version": "1"}}})
     recv(1)
     send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    # Into the project's own (root) layer, not an agent proposal layer: the
+    # UI's edits must not be masked by a stronger agent sublayer.
+    send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+          "params": {"name": "sublayer_set_edit_target", "arguments": {"id": "root"}}})
+    recv(3)
     send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
           "params": {"name": "script_run", "arguments": {"source": source, "time_limit": 600}}})
     reply = recv(2)

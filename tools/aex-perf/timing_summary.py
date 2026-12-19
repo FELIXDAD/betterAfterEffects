@@ -9,7 +9,7 @@ import re
 import statistics as st
 import sys
 
-OWN = re.compile(r"frame at ([\d.e-]+) s \((\d+)x(\d+) \w+\): starting frames ahead ([\d.]+) ms, looking for it ahead "
+OWN = re.compile(r"frame at ([\d.e-]+) s \((\d+)x(\d+) \w+.*?\): starting frames ahead ([\d.]+) ms, looking for it ahead "
                  r"([\d.]+) ms, runner \(start\) ([\d.]+) ms, pixels to the frame memory \(GPU\) ([\d.]+) ms, plug-in in "
                  r"its runner ([\d.]+) ms, reading its output ([\d.]+) ms, all ([\d.]+) ms")
 AHEAD = re.compile(r"frame at ([\d.e-]+) s rendered ahead: starting frames ahead ([\d.]+) ms, waiting for it ([\d.]+) ms")
@@ -43,7 +43,8 @@ def main():
         if m:
             pre.append(float(m.group(1)))
             continue
-        m = re.search(r"bae-aex-runner timing: ([A-Z_]+|render request) ([\d.]+) ms", line)
+        # Runners write concurrently: a line may be interleaved with another.
+        m = re.search(r"bae-aex-runner timing: ([A-Z_]+|render request) (\d+\.\d+) ms", line)
         if m:
             cmds.setdefault(m.group(1), []).append(float(m.group(2)))
     print("frames the render thread had the plug-in render: %d, taken from frames rendered ahead: %d" % (len(own), len(ahead)))

@@ -184,6 +184,103 @@ fn view_changes_and_edits_keep_the_restored_project() {
     assert_eq!(worker.projects_restored(), 1);
 }
 
+/// Effects that read other frames show an edit there too: the render
+/// thread evaluates those times itself (Echo's earlier frame here, the frames
+/// AE plug-ins render ahead), and must not answer with the project from
+/// before the edit.
+#[test]
+fn other_frames_follow_an_edit() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    h.resources
+        .insert(crate::gpu_preview::PreviewEffects(app.registry()));
+    h.resources
+        .insert(crate::gpu_preview::PreviewSources(app.registry()));
+    let run = |h: &mut super::Harness, id: &str, params: serde_json::Value| h.run(id, params);
+    let comp = run(
+        &mut h,
+        "comp.create",
+        serde_json::json!({"width": 64, "height": 64, "fps": 30}),
+    );
+    let comp = bae_model::PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
+    let solid = run(
+        &mut h,
+        "layer.create",
+        serde_json::json!({"comp": comp, "kind": "solid", "color": [1.0, 1.0, 1.0, 1.0]}),
+    );
+    let solid = solid["path"].clone();
+    // Red, then the frame before added to it (Echo's defaults).
+    let fill = run(
+        &mut h,
+        "effect.apply",
+        serde_json::json!({"layers": [solid], "match_name": "ADBE Fill"}),
+    )["effects"][0]
+        .clone();
+    run(
+        &mut h,
+        "effect.apply",
+        serde_json::json!({"layers": [solid], "match_name": "ADBE Echo"}),
+    );
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let rate = FrameRate::FPS_30;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
+    let at = rate.frame_to_time(5);
+    let pixel = |worker: &mut PlaybackPreview, h: &super::Harness| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let shown = worker
+                .poll(
+                    &h.stage,
+                    &h.resources,
+                    &comp,
+                    at,
+                    rate,
+                    range,
+                    false,
+                    0,
+                    [1, 1],
+                    false,
+                    &h.ctx,
+                )
+                .is_some();
+            if shown && let Some(frame) = worker.shown_texture() {
+                let image = bae_gpu::transfer::read_texture(&gpu, &frame.texture).unwrap();
+                let bpp = (image.bytes_per_row / image.width) as usize;
+                let at = (image.height / 2 * image.bytes_per_row) as usize
+                    + (image.width / 2) as usize * bpp;
+                return image.data[at..at + 4].to_vec();
+            }
+            assert!(Instant::now() < deadline, "no frame");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let red = pixel(&mut worker, &h);
+    assert!(red[0] > 200 && red[2] < 50, "{red:?}");
+    run(
+        &mut h,
+        "attr.set",
+        serde_json::json!({"path": fill, "attr": "param:0002",
+            "value": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]}}),
+    );
+    let blue = pixel(&mut worker, &h);
+    assert!(
+        blue[0] < 50 && blue[2] > 200,
+        "the earlier frame still has the old colour: {blue:?}"
+    );
+}
+
 /// The live renderer restores the project and renders a frame unseen
 /// before the first drag asks for one, and imports later edits instead of
 /// restoring again.
