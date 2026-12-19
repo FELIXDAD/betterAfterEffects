@@ -672,11 +672,9 @@ fn many_masked_layers_share_atlases_without_crosstalk() {
         let (x0, y0) = ((i % 4) as u32 * 60, (i / 4) as u32 * 60);
         for y in y0..y0 + 60 {
             for x in x0..x0 + 60 {
+                // A mask's texels do not depend on its place in the atlas.
                 let (a, b) = (img.alpha(x, y), together.alpha(x, y));
-                assert!(
-                    a.abs_diff(b) <= 1,
-                    "layer {i} at ({x}, {y}): alone {a}, together {b}"
-                );
+                assert_eq!(a, b, "layer {i} at ({x}, {y}): alone {a}, together {b}");
             }
         }
     }

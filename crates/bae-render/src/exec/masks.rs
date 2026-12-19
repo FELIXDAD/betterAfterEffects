@@ -7,6 +7,9 @@
 //! zero gutter around it; draws are scissored to their region and reads stay in
 //! it, so regions never see each other.
 //!
+//! Everything is computed in region-local texels, so a region's texels do not
+//! depend on where the atlas put it.
+//!
 //! The feathered pages stay for the next frame ([`Kept`]). When it packs the
 //! same regions, a raster whose inputs are the same bit for bit keeps its
 //! texels and only the others are drawn again, in place: a layer that only
@@ -87,11 +90,6 @@ fn pack(sizes: &[[u32; 2]], limit: u32) -> (Vec<Place>, Vec<[u32; 2]>) {
         pages[page][1] = pages[page][1].max(y + h + 1);
     }
     (places, pages)
-}
-
-fn src_of(img: &GpuImage) -> [f32; 4] {
-    let [w, h] = img.texture_size();
-    [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32]
 }
 
 fn rect_of(place: &Place) -> [f32; 4] {
@@ -224,7 +222,6 @@ pub(super) fn encode(
         .filter(|(_, fresh)| **fresh)
     {
         let accum = accum[place.page].as_ref().expect("a dirty page");
-        let resolved = resolved[place.page].as_ref().expect("a dirty page");
         let [ox, oy] = place.origin.map(|v| v as f32);
         let size = {
             let [w, h] = accum.texture_size();
@@ -232,11 +229,12 @@ pub(super) fn encode(
         };
         let first = edges.len() as u32;
         edges.extend(r.edges.iter().map(|e| EdgeData {
-            p0: [e.p0[0] + ox, e.p0[1] + oy],
-            p1: [e.p1[0] + ox, e.p1[1] + oy],
-            xmax: r.xmax + ox,
-            chan: u32::from(e.stroke),
+            p0: e.p0,
+            p1: e.p1,
+            origin: [ox, oy],
             size,
+            xmax: r.xmax,
+            chan: u32::from(e.stroke),
             weight: e.weight,
             _pad: 0.0,
         }));
@@ -255,7 +253,8 @@ pub(super) fn encode(
             Expansion::Grow => 1,
             Expansion::Shrink => 2,
         };
-        let map = [1.0, 1.0, -ox, -oy];
+        let map = [1.0, 1.0, 0.0, 0.0];
+        let origin = [ox, oy, 0.0, 0.0];
         h_draws[place.page].push(Draw {
             scissor: *place,
             first: records.len() as u32,
@@ -265,7 +264,7 @@ pub(super) fn encode(
         });
         records.push(MaskPassData {
             map,
-            src: src_of(accum),
+            origin,
             blur: [1.0, 0.0, sx, kernel_radius(sx) as f32],
             clip: r.clip.unwrap_or_default(),
             value: [0.0, 1.0, kernel_norm(sx), 0.0],
@@ -281,7 +280,7 @@ pub(super) fn encode(
         });
         records.push(MaskPassData {
             map,
-            src: src_of(resolved),
+            origin,
             blur: [0.0, 1.0, sy, kernel_radius(sy) as f32],
             value: [0.0, 1.0, kernel_norm(sy), 0.0],
             mode: [1, 0, 0, 0],
@@ -331,7 +330,7 @@ pub(super) fn encode(
             });
             records.push(MaskPassData {
                 map: [1.0, 1.0, 0.0, 0.0],
-                src: src_of(&feathered[places[first_raster].page]),
+                origin: [ax as f32, ay as f32, 0.0, 0.0],
                 value: [1.0, 0.0, 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(&places[first_raster]),
@@ -352,15 +351,16 @@ pub(super) fn encode(
                 },
                 source: rp.page,
             });
-            // Accumulator texel (page) → layer px → raster texel (region).
+            // Accumulator texel → layer px → raster texel (both in their
+            // regions).
             records.push(MaskPassData {
                 map: [
                     (ps / sx) as f32,
                     (ps / sy) as f32,
-                    ((f64::from(m.rect.x0 - r.rect.x0) - ax * ps) / sx) as f32,
-                    ((f64::from(m.rect.y0 - r.rect.y0) - ay * ps) / sy) as f32,
+                    (f64::from(m.rect.x0 - r.rect.x0) / sx) as f32,
+                    (f64::from(m.rect.y0 - r.rect.y0) / sy) as f32,
                 ],
-                src: src_of(&feathered[rp.page]),
+                origin: [ax as f32, ay as f32, 0.0, 0.0],
                 value: [r.value[0], r.value[1], 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(rp),

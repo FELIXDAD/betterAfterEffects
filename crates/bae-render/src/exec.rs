@@ -1966,20 +1966,18 @@ fn plan_op(
                 )
             }
         };
-        let [pw, ph] = mask.image.texture_size();
-        let page = [f64::from(pw), f64::from(ph)];
+        // Region texels, wherever the atlas put the region (the shader reads
+        // it bilinearly from them): the same mask reads the same everywhere.
         let mut uv = [0.0f32; 4];
-        let mut clip = [0.0f32; 4];
+        let mut region = [0.0f32; 4];
         for i in 0..2 {
-            uv[i] = (in_scale / (mask.scale[i] * page[i])) as f32;
-            uv[i + 2] = (((in_origin[i] - mask.px_origin[i]) / mask.scale[i] + mask.origin[i])
-                / page[i]) as f32;
-            // Half a texel into the zero gutter around the region, no further.
-            clip[i] = ((mask.origin[i] - 0.5) / page[i]) as f32;
-            clip[i + 2] = ((mask.origin[i] + mask.texels[i] + 0.5) / page[i]) as f32;
+            uv[i] = (in_scale / mask.scale[i]) as f32;
+            uv[i + 2] = ((in_origin[i] - mask.px_origin[i]) / mask.scale[i]) as f32;
+            region[i] = mask.origin[i] as f32;
+            region[i + 2] = mask.texels[i] as f32;
         }
         data.mask_uv = uv;
-        data.mask_clip = clip;
+        data.mask_clip = region;
         data.mask_val = [m.value[0], m.value[1], 0.0, 0.0];
         data.mode[1] |= flags::MASK;
     }
