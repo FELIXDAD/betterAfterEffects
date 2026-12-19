@@ -14,6 +14,7 @@ use crate::ids::{AuthorId, SublayerId};
 use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Specifier};
+use crate::proposal_meta;
 use crate::sublayer::Sublayer;
 use crate::value::Value;
 
@@ -1030,16 +1031,67 @@ impl Transaction<'_> {
     /// A person's edit of an attribute (its value, keyframes or expression)
     /// that an agent's proposal decides takes the attribute over first
     /// ([`Transaction::take_over`]): what they edit is what they see.
+    ///
+    /// The first edit of an attribute in an agent's proposal records what
+    /// the proposal covers there ([`crate::proposal_meta`]), for accepting it
+    /// later.
     pub fn apply(&mut self, op: Op) -> Result<()> {
         let target = self.target.clone();
-        if self.takes_over
-            && let Some((path, attr)) = edited_attr(&op)
+        if let Some((path, attr)) = edited_attr(&op)
+            && (self.takes_over || target.is_agent_proposal())
             && self.claimed.insert((path.clone(), attr.to_owned()))
         {
             let (path, attr) = (path.clone(), attr.to_owned());
-            self.take_over(&target, &path, &attr)?;
+            if self.takes_over {
+                self.take_over(&target, &path, &attr)?;
+            }
+            if target.is_agent_proposal() {
+                self.record_cover(&target, &path, &attr)?;
+            }
         }
         self.apply_to(&target, op)
+    }
+
+    /// When `proposal` has no opinion on `path`.`attr` yet: the fingerprint
+    /// of what it is about to cover. Covering nothing (a prim the agent made)
+    /// needs none: accept then counts any value there as changed anyway.
+    fn record_cover(&mut self, proposal: &SublayerId, path: &PrimPath, attr: &str) -> Result<()> {
+        if self
+            .stage
+            .sublayer(proposal)
+            .is_none_or(|l| l.attr(path, attr).is_some())
+        {
+            return Ok(());
+        }
+        let Some(covered) = proposal_meta::covered(self.stage, proposal, path, attr) else {
+            return self.forget_cover(proposal, path, attr);
+        };
+        let fingerprint = proposal_meta::fingerprint(Some(covered));
+        self.apply_to(
+            proposal,
+            Op::SetMeta {
+                key: proposal_meta::key(proposal_meta::COVER, path, attr),
+                value: Some(fingerprint),
+            },
+        )
+    }
+
+    /// Removes `proposal`'s fingerprint of `path`.`attr`, if it has one.
+    pub fn forget_cover(
+        &mut self,
+        proposal: &SublayerId,
+        path: &PrimPath,
+        attr: &str,
+    ) -> Result<()> {
+        let key = proposal_meta::key(proposal_meta::COVER, path, attr);
+        if self
+            .stage
+            .sublayer(proposal)
+            .is_some_and(|l| l.meta(&key).is_some())
+        {
+            self.apply_to(proposal, Op::SetMeta { key, value: None })?;
+        }
+        Ok(())
     }
 
     /// Something to tell the step's author ([`StageEvent::notes`]).
@@ -1110,6 +1162,7 @@ impl Transaction<'_> {
                 },
             )?;
             self.prune_empty_specs(proposal, path)?;
+            self.forget_cover(proposal, path, attr)?;
         }
         self.notes.push(EditNote::TakenOver {
             path: path.clone(),
