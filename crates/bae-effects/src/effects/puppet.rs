@@ -1143,8 +1143,8 @@ fn trace_kernel(
                 label: TRACE_LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
-                    include_str!("../shaders/image_grid.wgsl"),
-                    include_str!("puppet_trace.wgsl"),
+                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("puppet_trace.wgsl"),
                 ]
                 .concat(),
                 entry: "main",
@@ -1177,8 +1177,8 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
-                    include_str!("../shaders/image_grid.wgsl"),
-                    include_str!("puppet.wgsl"),
+                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("puppet.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

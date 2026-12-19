@@ -34,6 +34,7 @@ pub mod timer;
 pub mod transfer;
 pub mod viewport;
 pub mod warm_up;
+pub mod wgsl_text;
 
 pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
