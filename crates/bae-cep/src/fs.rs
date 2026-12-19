@@ -95,19 +95,7 @@ pub fn call(op: &str, args: &Value) -> Value {
             names.sort();
             json!(names)
         }),
-        "stat" => std::fs::metadata(path).map_err(read).map(|meta| {
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_millis() as u64);
-            json!({
-                "isFile": meta.is_file(),
-                "isDirectory": meta.is_dir(),
-                "mtime": mtime,
-                "size": meta.len(),
-            })
-        }),
+        "stat" => std::fs::metadata(path).map_err(read).map(metadata),
         "deleteFile" => {
             if path.is_dir() {
                 Err(err::NOT_FILE)
@@ -141,6 +129,20 @@ fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub(crate) fn metadata(meta: std::fs::Metadata) -> Value {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64);
+    json!({
+        "isFile": meta.is_file(),
+        "isDirectory": meta.is_dir(),
+        "mtime": mtime,
+        "size": meta.len(),
+    })
+}
 
 /// Standard base64 with padding.
 pub fn base64_encode(bytes: &[u8]) -> String {

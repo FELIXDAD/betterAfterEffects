@@ -23,6 +23,7 @@ function page(platform, root, web = {}) {
         result = { data: zlib[args.op + "Sync"](Buffer.from(args.data, "base64")).toString("base64") };
       }
       if (this.url.endsWith("/net/lookup")) result = { data: [{ address: "127.0.0.1", family: 4 }] };
+      if (this.url.includes("/fd/")) result = web.fdRequest(this.url.split("/").pop(), args);
       if (args.path === chunk) {
         if (this.url.endsWith("/fs/stat")) result = { err: 0, data: { isFile: true } };
         if (this.url.endsWith("/fs/readFile")) {
@@ -180,4 +181,209 @@ test("suite listeners receive matching messages, never a callback on registratio
   api.invokeAsync("vulcanRemoveMessageListener", params, receive, owner);
   send(type, "ignored");
   assert.deepEqual(owner.received, ["one", "two"]);
+});
+
+test("descriptors preserve flags, buffers, offsets and closed-handle errors", async () => {
+  const calls = [];
+  function fdRequest(op, args) {
+    calls.push([op, args]);
+    if (args.fd === -1) return { err: "EBADF" };
+    return { data: { open: 3, read: "5Lit", write: 3 }[op] };
+  }
+  const load = page("win32", "C:\\CEP", { fdRequest });
+  const lib = load("fs");
+  const handle = await load("fs/promises").open("中文.bin", "wx+");
+  assert.equal(handle.fd, 3);
+  assert.deepEqual(calls[0][1], { path: "C:\\CEP\\中文.bin", mode: 0o666, read: true, write: true, create: true,
+    append: false, truncate: true, exclusive: true });
+  const buffer = load("buffer").Buffer.from("[...]");
+  const result = await handle.read(buffer, { offset: 1, length: 3, position: 42 });
+  assert.equal(result.buffer, buffer);
+  assert.equal(result.bytesRead, 3);
+  assert.equal(buffer.toString(), "[中]");
+  assert.equal(calls[1][1].position, 42);
+  await new Promise((resolve, reject) => lib.write(handle.fd, buffer, 1, 3, null, (err, n, data) => {
+    if (err) return reject(err);
+    assert.equal(data, buffer);
+    assert.equal(n, 3);
+    resolve();
+  }));
+  assert.equal(calls[2][1].data, "5Lit");
+  assert.throws(() => lib.readSync(handle.fd, buffer, 1, 6), { code: "ERR_OUT_OF_RANGE" });
+  assert.throws(() => lib.openSync("file", "x"), { code: "ERR_INVALID_ARG_VALUE" });
+  await handle.close();
+  await assert.rejects(handle.read(), { code: "EBADF" });
+  lib.openSync("test", lib.constants.O_RDWR | lib.constants.O_CREAT);
+  assert.equal(calls.at(-1)[1].create, true);
+  assert.equal(calls.at(-1)[1].truncate, false);
+});
+
+test("file streams close, pass binary chunks and propagate pipeline errors", async () => {
+  const calls = [];
+  function fdRequest(op, args) {
+    calls.push([op, args]);
+    if (op === "open") return args.path.endsWith("missing") ? { err: "ENOENT" } : { data: calls.length + 3 };
+    if (op === "read") return { data: args.position === 1 ? "YQ==" : "Yg==" };
+    if (op === "write") return { data: 1 };
+    return { data: null };
+  }
+  const load = page("darwin", "/CEP", { fdRequest });
+  const { Readable, PassThrough } = load("stream");
+  const { pipeline } = load("stream/promises");
+  const { createReadStream, createWriteStream } = load("fs");
+  const input = createReadStream("in", { start: 1, end: 2, highWaterMark: 1 });
+  const output = createWriteStream("out");
+  await pipeline(input, new PassThrough(), output);
+  assert.equal(input.bytesRead, 2);
+  assert.equal(output.bytesWritten, 2);
+  assert.deepEqual(calls.filter(([op]) => op === "write").map(([, args]) => args.data), ["YQ==", "Yg=="]);
+  assert.equal(calls.filter(([op]) => op === "close").length, 2);
+  await assert.rejects(pipeline(createReadStream("missing"), createWriteStream("out")), { code: "ENOENT" });
+  const consumer = load("stream/consumers");
+  assert.equal((await consumer.json(Readable.from(['{"text":', '"中文"}']))).text, "中文");
+  assert.equal(load("stream").promises, load("stream/promises"));
+});
+
+test("window visibility is local and updated before host callbacks", () => {
+  const ctx = { BAE_CONSTANTS: { visible: false }, document: { addEventListener() {} }, addEventListener() {} };
+  ctx.window = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/bridge.js"), "utf8"), ctx);
+  const api = ctx.__adobe_cep__;
+  const type = "com.adobe.csxs.events.WindowVisibilityChanged";
+  const values = [api.invokeSync("isWindowVisible")];
+  api.addEventListener(type, () => values.push(api.invokeSync("isWindowVisible")));
+  ctx.__bae_cep.hostEvent(type, "CSXS", true);
+  ctx.__bae_cep.hostEvent(type, "CSXS", false);
+  assert.deepEqual(values, ["false", "true", "false"]);
+});
+
+test("domains route emitter errors and intercept callback failures locally", () => {
+  const load = page("win32", "C:\\CEP");
+  const domain = load("domain");
+  const owner = domain.create();
+  const seen = [];
+  owner.on("error", err => seen.push(err.message));
+  const emitter = new (load("events"))();
+  owner.add(emitter);
+  emitter.emit("error", Error("first"));
+  owner.remove(emitter);
+  assert.throws(() => emitter.emit("error", Error("detached")), /detached/);
+  const cb = owner.intercept(value => seen.push(domain.active === owner && value));
+  cb(Error("second"));
+  cb(null, "third");
+  owner.run(() => { throw Error("fourth"); });
+  assert.equal(domain.active, null);
+  assert.deepEqual(seen, ["first", "second", "third", "fourth"]);
+});
+
+test("diagnostic channel publishers and subscribers share the same page", () => {
+  const load = page("darwin", "/CEP");
+  const api = load("diagnostics_channel"), topic = Symbol("test");
+  const received = [];
+  function listen(data, name) { received.push([data, name]); }
+  const channel = api.channel(topic);
+  channel.subscribe(listen);
+  assert.equal(api.hasSubscribers(topic), true);
+  load("node:diagnostics_channel").channel(topic).publish(12);
+  assert.deepEqual(received, [[12, topic]]);
+  channel.unsubscribe(listen);
+  assert.equal(api.hasSubscribers(topic), false);
+});
+
+test("readline promises reads a line and reports a closed interface", async () => {
+  const load = page("win32", "C:\\CEP");
+  const input = new (load("stream").PassThrough)();
+  const lines = load("readline/promises").createInterface({ input });
+  const result = lines.question("text");
+  input.end("line\r\n");
+  assert.equal(await result, "line");
+  await assert.rejects(lines.question("more"), { code: "ERR_USE_AFTER_CLOSE" });
+});
+
+test("Vulcan reports the local endpoint and responds to unavailable application queries", () => {
+  const ctx = { BAE_CONSTANTS: { hostEnvironment: JSON.stringify({ appId: "AEFT", appVersion: "26.2.0", appLocale: "en_US" }),
+    execPath: "/app/bae" }, document: { addEventListener() {} }, addEventListener() {} };
+  ctx.window = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/bridge.js"), "utf8"), ctx);
+  const sync = ctx.__adobe_cep__.invokeSync;
+  const query = (op, spec) => JSON.parse(sync("vulcan" + op + "Ex", JSON.stringify({ productSAPCodeSpecifier: spec }))).result;
+  const target = JSON.stringify({ targetSpecifier: "aftereffects" });
+  assert.equal(JSON.parse(sync("vulcanGetAppPath", target)).result, "/app/bae");
+  assert.equal(JSON.parse(sync("vulcanLaunchApp", target)).result, false);
+  assert.equal(query("IsAppInstalled", "ILST"), false);
+  assert.equal(query("IsAppRunning", "AEFT-26"), true);
+  assert.equal(query("IsAppRunning", "AEFT-2"), false);
+  assert.equal(query("GetAppPath", "AEFT-26.2.0-en_US"), "/app/bae");
+  assert.equal(query("GetAppPath", "AEFT-26-zh_CN"), "");
+  assert.equal(query("LaunchApp", "ILST"), false);
+  assert.deepEqual(JSON.parse(sync("vulcanGetTargetSpecifiersEx")), ["AEFT-26.2.0-en_US"]);
+  assert.deepEqual(JSON.parse(sync("vulcanGetEndPoints")), [sync("vulcanGetSelfEndPoint")]);
+});
+
+test("creation masks affect only the requesting page", () => {
+  let mode;
+  const load = page("win32", "C:\\CEP", { fdRequest(op, args) {
+    mode = args.mode;
+    return { data: 3 };
+  } });
+  const process = load("process");
+  assert.equal(process.umask("077"), 0);
+  load("fs").openSync("private.txt", "w");
+  assert.equal(mode, 0o600);
+  assert.equal(process.umask(), 0o77);
+  assert.equal(page("win32", "C:\\CEP")("process").umask(), 0);
+  assert.throws(() => process.umask("xyz"), { code: "ERR_INVALID_ARG_VALUE" });
+});
+
+test("path variants preserve drive roots, UNC shares and POSIX literals on both hosts", () => {
+  for (const [platform, root] of [["win32", "C:\\插件\\面板"], ["darwin", "/插件/面板"]]) {
+    const load = page(platform, root);
+    const native = load("path");
+    assert.equal(native, platform === "win32" ? native.win32 : native.posix);
+    for (const variant of ["win32", "posix"]) {
+      const p = load("node:path/" + variant);
+      const ref = path[variant];
+      assert.equal(p, native[variant]);
+      assert.equal(p.sep, ref.sep);
+      for (const input of ["C:\\", "C:\\片段.jsx", "C:..\\项目", "\\文件", "/",
+                            "\\\\files\\共享\\", "\\\\files\\共享\\..\\图.png", "/a/b\\c", "a/../b/", ".env", ".."]) {
+        for (const op of ["normalize", "dirname", "basename", "extname", "isAbsolute"]) {
+          assert.equal(p[op](input), ref[op](input), variant + "." + op + " " + input);
+        }
+        assert.deepEqual({ ...p.parse(input) }, ref.parse(input));
+        assert.equal(p.format(p.parse(input)), ref.format(ref.parse(input)));
+      }
+    }
+    const w = native.win32;
+    assert.equal(w.join("\\", "test", "x"), "\\test\\x");
+    assert.equal(w.resolve("C:\\插件\\bin", "\\temp"), "C:\\temp");
+    assert.equal(w.resolve("\\\\files\\共享\\bin", "..", "..", "库"), "\\\\files\\共享\\库");
+    assert.equal(w.relative("c:\\插件\\bin", "C:\\插件\\Bin\\库"), "库");
+    assert.equal(w.relative("c:\\x", "D:\\a"), "D:\\a");
+    assert.equal(w.toNamespacedPath("\\\\files\\共享\\a"), "\\\\?\\UNC\\files\\共享\\a");
+    assert.equal(native.posix.join("/tmp", "a\\file"), "/tmp/a\\file");
+  }
+});
+
+test("file URLs keep Windows hosts and POSIX backslashes", () => {
+  const win = page("win32", "C:\\插件")("url");
+  const share = "\\\\files\\共享\\A #%?.bin";
+  assert.equal(win.pathToFileURL(share).hostname, "files");
+  assert.equal(win.fileURLToPath(win.pathToFileURL(share)), share);
+  assert.equal(win.fileURLToPath(win.pathToFileURL("D:\\示例\\a%20.bin")), "D:\\示例\\a%20.bin");
+  const posix = page("darwin", "/插件")("url");
+  assert.equal(posix.fileURLToPath(posix.pathToFileURL("/tmp/a\\b")), "/tmp/a\\b");
+  assert.throws(() => posix.fileURLToPath("file://files/share/a"), { code: "ERR_INVALID_FILE_URL_HOST" });
+  assert.throws(() => win.fileURLToPath("file:///D:/a%2Fb"), { code: "ERR_INVALID_FILE_URL_PATH" });
+});
+
+test("module resolution decodes file URLs and stops at the share root", () => {
+  const root = "\\\\files\\共享\\面板";
+  const load = page("win32", root);
+  const url = load("url").pathToFileURL(root + "\\listener\\index.cjs");
+  const nested = load("module").createRequire(url);
+  assert.equal(nested("../assets/shared.cjs"), 4);
+  assert.deepEqual(Array.from(nested.resolve.paths("sample")), [
+    root + "\\listener\\node_modules", root + "\\node_modules", "\\\\files\\共享\\node_modules",
+  ]);
 });

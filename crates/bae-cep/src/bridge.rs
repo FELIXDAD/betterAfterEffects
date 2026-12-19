@@ -24,6 +24,8 @@ pub struct PageConstants {
     pub resource_bundle: Value,
     /// The panel's title.
     pub title: String,
+    /// Background listeners start hidden.
+    pub visible: bool,
     /// Where the page's synchronous calls go (`bae-cep://localhost`).
     pub host_origin: String,
     /// The manifest asks for Node (`--enable-nodejs`): `require`, `module`,
@@ -59,6 +61,7 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "resourceBundle": page.resource_bundle,
         "apiVersion": crate::host::api_version(),
         "title": page.title,
+        "visible": page.visible,
         "hostOrigin": page.host_origin,
         "node": page.node,
         "fileAccess": page.file_access,
@@ -331,6 +334,7 @@ mod tests {
             resource_bundle: json!({}),
             title: "面板 \"A\"".into(),
             host_origin: "bae-cep://localhost".into(),
+            visible: true,
             node: true,
             file_access: true,
             platform: "darwin".into(),

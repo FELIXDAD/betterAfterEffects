@@ -2033,16 +2033,7 @@ impl Shell {
                         self.cep.run(&panel, &bridge::reply(id, &result));
                     }
                 }
-                Message::Event { event } => {
-                    let script = bridge::dispatch(&event);
-                    self.cep.broadcast(|_| script.clone());
-                    // Extensions without a window that start on it.
-                    for loaded in &extensions.0 {
-                        if loaded.is_background() && loaded.starts_on(&event.kind) {
-                            self.cep.start(loaded.clone());
-                        }
-                    }
-                }
+                Message::Event { event } => self.dispatch_cep_event(&extensions, event),
                 Message::Open { extension, .. } => match extensions.by_id(&extension) {
                     Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
                     Some(loaded) => self.pending.push(Invocation::with_params(
@@ -2114,6 +2105,39 @@ impl Shell {
                         self.cep.show_context_menu(&view.window, &panel);
                     }
                 }
+            }
+        }
+        if let Some(desktop) = self
+            .app
+            .resource::<bae_ui_motion::script_services::Desktop>()
+            .cloned()
+        {
+            for (kind, data) in desktop.take_cep_events() {
+                self.dispatch_cep_event(
+                    &extensions,
+                    bridge::Event {
+                        kind,
+                        data,
+                        scope: "APPLICATION".into(),
+                        app_id: bae_cep::HOST.into(),
+                        extension_id: String::new(),
+                    },
+                );
+            }
+        }
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    fn dispatch_cep_event(
+        &mut self,
+        extensions: &crate::cep::Extensions,
+        event: bae_cep::bridge::Event,
+    ) {
+        let script = bae_cep::bridge::dispatch(&event);
+        self.cep.broadcast(|_| script.clone());
+        for loaded in &extensions.0 {
+            if loaded.is_background() && loaded.starts_on(&event.kind) {
+                self.cep.start(loaded.clone());
             }
         }
     }
