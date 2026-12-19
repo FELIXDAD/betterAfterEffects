@@ -452,6 +452,7 @@ impl Plugin {
         }
         let started = Instant::now();
         let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
+        runner.watch_cpu(bae_platform::process::cpu_time);
         match runner.load(&self.path, self.effect) {
             Ok(info) => {
                 (state.idle, state.idled) = (info.idle, None);
@@ -585,6 +586,7 @@ impl Plugin {
     fn start_ahead_runner(&self, warm: &WarmUp) {
         let began = Instant::now();
         let started = Runner::start(&self.runner_exe).and_then(|mut r| {
+            r.watch_cpu(bae_platform::process::cpu_time);
             r.load(&self.path, self.effect)?;
             Ok(r)
         });
@@ -1836,6 +1838,11 @@ impl Effect for AexEffect {
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
         self.plugin.prepare(|| default_warm_up(self.params.len()));
+    }
+
+    /// Its frames wait on its runner for as long as the plug-in works.
+    fn may_wait(&self) -> bool {
+        true
     }
 
     /// AE's rule: a picture is reused across times unless the plug-in says

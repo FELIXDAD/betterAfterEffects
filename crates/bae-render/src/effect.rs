@@ -928,6 +928,13 @@ pub trait Effect: Send + Sync {
     /// nothing. Default: nothing to get ready.
     fn prepare(&self) {}
 
+    /// Whether rendering it can wait on another process for as long as
+    /// that works on the frame (an AE plug-in in its runner): viewers then
+    /// never render it on the UI thread. Default: no.
+    fn may_wait(&self) -> bool {
+        false
+    }
+
     /// Encodes the effect: reads `input`, returns an image covering at least
     /// `output_roi` (usually allocated with [`EncodeContext::allocate`]).
     fn render(
