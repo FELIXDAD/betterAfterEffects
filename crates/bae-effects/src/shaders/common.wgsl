@@ -9,8 +9,9 @@ struct Params {
     // 0 = straight → premultiplied, 1 = opaque (alpha forced to 1).
     mode: u32,
     _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+    // Where the source's texel (0, 0) is in its texture (a part of a shared
+    // texture, e.g. the frame's vector atlas).
+    origin: vec2<u32>,
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -19,7 +20,7 @@ fn to_premultiplied(@builtin(global_invocation_id) id: vec3<u32>) {
     if (any(t >= u.rect.zw - u.rect.xy)) {
         return;
     }
-    let c = textureLoad(src, t, 0);
+    let c = textureLoad(src, t + vec2<i32>(u.origin), 0);
     var o = vec4<f32>(c.rgb * c.a, c.a);
     if (u.mode == 1u) {
         o = vec4<f32>(c.rgb, 1.0);

@@ -1271,7 +1271,18 @@ impl SyncSession {
         }
         let mut sent = false;
         let mut failed = None;
+        // Exports that did not fit in one message this pump: under flow
+        // control the second one ends the pump, as a full backlog does, so a
+        // link that takes little (a peer announcing a tiny limit, a hub with
+        // a small `max_message`) does not make one pump export every
+        // document it cannot send (#1056).
+        let mut wasted = 0;
         for key in keys {
+            if max_backlog.is_some() && wasted >= 2 {
+                self.next_doc = Some(key);
+                self.stats.held_back += 1;
+                break;
+            }
             let Some(local) = docs.version(&key) else {
                 continue;
             };
@@ -1293,11 +1304,15 @@ impl SyncSession {
                 self.stats.held_back += 1;
                 break;
             }
-            if let Some(r) = self.send_updates(docs, transport, &key, &local, known, out) {
-                sent = true;
-                if let Err(e) = r {
-                    failed.get_or_insert(e);
+            match self.send_updates(docs, transport, &key, &local, known, out) {
+                Some(r) => {
+                    sent = true;
+                    if let Err(e) = r {
+                        failed.get_or_insert(e);
+                    }
                 }
+                None if self.too_large.contains_key(&key) => wasted += 1,
+                None => {}
             }
         }
         self.remote = Some(remote);
@@ -1937,6 +1952,57 @@ mod tests {
         assert!(s.unsynced(&docs).is_empty());
     }
 
+    /// A link that takes little (a peer that announced a tiny limit, a hub
+    /// with a small `max_message`) and reads nothing: one pump exports at
+    /// most two documents that do not fit, as flow control holds back the
+    /// rest, instead of exporting every one of them at once; later pumps
+    /// get to the others (#1056).
+    #[test]
+    fn exports_that_do_not_fit_count_against_flow_control() {
+        let mut docs = MemDocs::new();
+        let names: Vec<String> = (0..20).map(|i| format!("d{i:02}")).collect();
+        for (i, doc) in names.iter().enumerate() {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m")
+                .insert("v", text(i as u64 + 1, 8000))
+                .unwrap();
+            d.commit();
+            let snapshot = d.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+            docs.load(key(doc), &snapshot).unwrap();
+        }
+        let mut config = SessionConfig::new(ClientId::new("hub").unwrap());
+        config.hello_interval = Some(Duration::from_secs(3600));
+        config.max_backlog = Some(1 << 20);
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging {
+            max: Some(4096),
+            ..Lagging::default()
+        };
+        t.inbox.push_back(Message::Hello {
+            protocol: PROTOCOL_VERSION,
+            client: ClientId::new("peer").unwrap(),
+            versions: Vec::new(),
+            seq: 1,
+            ack: None,
+        });
+        let too_large = |out: &PumpOutcome| {
+            out.errors
+                .iter()
+                .filter(|e| matches!(e, SyncError::MessageTooLarge { doc: Some(_), .. }))
+                .count()
+        };
+        let mut reported = 0;
+        for pump in 0..10 {
+            let out = s.pump(&mut docs, &mut t).unwrap();
+            let n = too_large(&out);
+            assert!(n <= 2, "pump {pump} exported {n} that do not fit");
+            reported += n;
+        }
+        assert_eq!(reported, 20);
+        assert_eq!(s.too_large(&docs).len(), 20);
+        assert!(t.data_sent().is_empty());
+    }
+
     /// A document whose update does not fit in one message is skipped, not
     /// sent: not on its way, not known by the remote, unsynced and listed by
     /// `too_large`, reported once. It does not hold up the others (flow
@@ -2259,6 +2325,10 @@ mod tests {
             let mut docs = Synthetic::new(n, 600);
             let mut config = SessionConfig::new(ClientId::new("app").unwrap());
             config.hello_interval = None;
+            // Without flow control the first pump tries every document (with
+            // it, two that do not fit end a pump: #1056), so the pumps
+            // measured below all look at n memos.
+            config.max_backlog = None;
             let mut s = SyncSession::new(config);
             let mut t = DataLimited {
                 inbox: VecDeque::new(),

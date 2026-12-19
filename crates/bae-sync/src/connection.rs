@@ -311,6 +311,12 @@ pub enum Failure {
     Refused(u16),
     /// The target itself is unusable: an invalid or unsupported URL.
     BadTarget,
+    /// Our `Hello` does not fit in one message on this link (it lists every
+    /// document): the hub's limit for this connection is too small for the
+    /// project (e.g. its `read_only_max_message_kib` for read-only tokens).
+    /// Retrying does not help; the hub's administrator can raise the limit
+    /// (#1056).
+    LimitTooSmall,
 }
 
 /// Where a connection stands.
@@ -1835,6 +1841,10 @@ impl Drop for Connection {
 fn classify(e: &SyncError) -> Option<Failure> {
     match e {
         SyncError::ClientIdInUse(_) => Some(Failure::ClientIdInUse),
+        // Not a document's data (that is skipped, spec 2.4 step 3) nor our
+        // presence (skipped too): the `Hello`, which the link cannot work
+        // without (#1056).
+        SyncError::MessageTooLarge { doc: None, .. } => Some(Failure::LimitTooSmall),
         SyncError::HubRefused { status, .. } => match *status {
             401 => Some(Failure::BadToken),
             403 => Some(Failure::NoAccess),
@@ -3412,6 +3422,24 @@ mod tests {
         );
         assert_eq!(classify(&SyncError::Closed), None);
         assert_eq!(classify(&SyncError::Hub("reset".into())), None);
+        // A `Hello` that does not fit: retrying does not help (#1056). A
+        // document's data that does not fit is not a link error at all.
+        assert_eq!(
+            classify(&SyncError::MessageTooLarge {
+                doc: None,
+                size: 2 << 20,
+                max: 1 << 20,
+            }),
+            Some(Failure::LimitTooSmall)
+        );
+        assert_eq!(
+            classify(&SyncError::MessageTooLarge {
+                doc: Some(DocKey::History),
+                size: 2 << 20,
+                max: 1 << 20,
+            }),
+            None
+        );
     }
 
     #[test]

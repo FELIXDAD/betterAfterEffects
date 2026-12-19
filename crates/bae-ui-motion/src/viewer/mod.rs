@@ -1831,6 +1831,12 @@ impl Panel for CompositionViewer {
             || probing
             || self.display.render() != bae_render::Display::default()
             || self.display.roi().is_some();
+        // Frames that stopped following one another (playback through this
+        // renderer ended, or the viewer went back to the background renderer):
+        // the working textures kept for the next frame go back to the budgets.
+        if let Some(g) = self.gpu.as_mut() {
+            g.end_continuous_if_idle();
+        }
         // AE: Caps Lock stops the viewer refreshing; the last picture stays.
         let frozen = bae_ui::keylocks::caps_lock(cx.resources);
         let image = if wireframe || frozen {

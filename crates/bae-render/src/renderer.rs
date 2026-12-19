@@ -382,9 +382,12 @@ pub struct Renderer {
     probe: Option<(PrimPath, Option<u64>)>,
     probe_pass: crate::probe::HistogramPass,
     histogram: Arc<parking_lot::Mutex<Option<Arc<crate::probe::Histogram>>>>,
-    /// Batch renderers ([`RendererConfig::batch`]): the content keys of what
-    /// the last frame drew.
+    /// Batch renderers ([`RendererConfig::batch`]) and previews rendering
+    /// frames one after another ([`Renderer::set_continuous_preview`]): the
+    /// content keys of what the last frame drew.
     drawn_before: Option<rustc_hash::FxHashSet<u64>>,
+    /// [`RendererConfig::batch`].
+    batch: bool,
     footage: FootageCache,
     /// AE's colour bars for footage that is missing or cannot be read.
     placeholders: Placeholders,
@@ -540,6 +543,7 @@ impl Renderer {
             probe_pass: Default::default(),
             histogram: Default::default(),
             drawn_before: config.batch.then(Default::default),
+            batch: config.batch,
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -564,12 +568,34 @@ impl Renderer {
         self.slicer = on.then(crate::exec::Slicer::default);
     }
 
-    /// Frames are rendered one after another (export, playback, RAM preview):
+    /// Frames are rendered one after another (export, the render queue):
     /// the textures each frame used stay for the next one outside the memory
     /// budgets. Off (the renders stop) gives back what the budgets do not
-    /// hold at once.
+    /// hold at once. Only textures of the bucketed size are reused: a frame
+    /// renders the same bytes whatever the pool holds.
     pub fn set_continuous(&mut self, on: bool) {
         self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(false);
+        if !self.batch {
+            self.drawn_before = None;
+        }
+    }
+
+    /// [`Self::set_continuous`] for an interactive preview (the viewer,
+    /// playback, RAM preview): the pool also reuses free textures larger than
+    /// asked for ([`TexturePool::set_reuse_larger`]), so frames whose working
+    /// images change size a little every frame make almost no new textures,
+    /// and a few pixels may round differently (well under one 8-bit step).
+    /// While it is on, the layered cache gets only what this renderer drew
+    /// the same in the frame before, as a batch renderer's: what changes from
+    /// frame to frame (a moving layer and its effects) would never be found
+    /// again, and would hold textures and the GPU budget the pool then lacks.
+    pub fn set_continuous_preview(&mut self, on: bool) {
+        self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(on);
+        if !self.batch {
+            self.drawn_before = on.then(Default::default);
+        }
     }
 
     pub fn set_layer_times(&mut self, on: bool) {

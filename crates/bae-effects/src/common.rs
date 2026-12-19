@@ -11,7 +11,9 @@ use crate::target::EffectTarget;
 const SOURCE: &str = include_str!("shaders/common.wgsl");
 
 /// `input` as a premultiplied image: returned as is when it already is one,
-/// converted on the GPU when it is straight or opaque.
+/// converted on the GPU when it is straight or opaque (read where it sits in
+/// its texture: a vector raster may be a part of the frame's atlas, see
+/// `bae_render::Effect::premultiplies_input`).
 pub(crate) fn premultiplied(
     target: &mut dyn EffectTarget,
     input: &GpuImage,
@@ -46,7 +48,10 @@ pub(crate) fn premultiplied(
     let mut w = UniformWriter::with_size(32);
     let [width, height] = input.texel_size();
     let r = IRect::from_size(width, height);
-    w.i32s(0, &[r.x0, r.y0, r.x1, r.y1]).u32(16, mode);
+    w.i32s(0, &[r.x0, r.y0, r.x1, r.y1])
+        .u32(16, mode)
+        .u32(24, input.origin[0])
+        .u32(28, input.origin[1]);
     let offset = gpu::push_uniform(&rt, &w);
     let group = rt.bind_group(
         &kernel,
