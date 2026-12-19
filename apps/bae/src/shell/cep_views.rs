@@ -215,6 +215,11 @@ impl CepViews {
         closed
     }
 
+    /// The window `panel`'s page is in.
+    pub fn viewport_of(&self, panel: &PanelId) -> Option<egui::ViewportId> {
+        self.views.get(panel).map(|v| v.parent)
+    }
+
     /// A floating panel window closes: the pages in it go into `main`,
     /// hidden, until their panels are drawn again.
     pub fn move_out(&mut self, from: egui::ViewportId, main: &winit::window::Window) {

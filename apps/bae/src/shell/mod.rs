@@ -531,6 +531,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         view: None,
         floats: Default::default(),
         redrawn: false,
+        pressed_in: None,
         repaint_at: None,
         last_present: None,
         last_resize: None,
@@ -681,6 +682,9 @@ struct Shell {
     /// A frame was drawn in this turn of the event loop (several windows
     /// asking to redraw draw once).
     redrawn: bool,
+    /// The window the mouse button went down in (it hears the pointer until
+    /// the button goes up).
+    pressed_in: Option<WindowId>,
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
@@ -2028,6 +2032,25 @@ impl Shell {
         let Some(f) = floats.get_mut(viewport) else {
             return;
         };
+        // macOS sends no pointer moves while files are dragged in: where
+        // they were dropped (and a trackpad's smart zoom) is the pointer's
+        // place now, as for the main window.
+        #[cfg(target_os = "macos")]
+        if matches!(
+            event,
+            WindowEvent::DroppedFile(_) | WindowEvent::DoubleTapGesture { .. }
+        ) && let Some(pos) = open_documents::pointer_in_view(&f.window)
+        {
+            let pos = pos / view.egui_ctx.zoom_factor();
+            f.state
+                .egui_input_mut()
+                .events
+                .push(egui::Event::PointerMoved(pos));
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(event, WindowEvent::DoubleTapGesture { .. }) {
+            bae_ui_motion::request_smart_zoom(&view.egui_ctx);
+        }
         let (response, before) = feed_event(
             &mut f.state,
             &f.window,
@@ -2338,8 +2361,16 @@ impl Shell {
                     checked,
                 } => self.cep.update_context_menu(&panel, &id, enabled, checked),
                 Message::ShowContextMenu => {
-                    if let Some(view) = &self.view {
-                        self.cep.show_context_menu(&view.window, &panel);
+                    // In the panel's own window (a floating one's too).
+                    let window = match self.cep.viewport_of(&panel) {
+                        Some(id) if id != egui::ViewportId::ROOT => {
+                            self.floats.borrow().window(id).cloned()
+                        }
+                        _ => None,
+                    }
+                    .or_else(|| self.view.as_ref().map(|v| v.window.clone()));
+                    if let Some(window) = window {
+                        self.cep.show_context_menu(&window, &panel);
                     }
                 }
             }
@@ -2788,6 +2819,7 @@ impl Shell {
             .insert(egui::ViewportId::ROOT, view.viewport_info.clone());
         let native_floating = view.native;
         if native_floating {
+            carry_drag(view, &self.floats, self.pressed_in, &mut input);
             let mut floats = self.floats.borrow_mut();
             floats.begin(&view.viewport_info, input.time);
             input.viewports.extend(floats.infos());
@@ -2860,6 +2892,7 @@ impl Shell {
         // The floating windows' passes (run inside the main one).
         let (float_passes, float_textures) = {
             let mut floats = self.floats.borrow_mut();
+            invocations.extend(open_files_invocation(&floats.take_dropped()));
             (floats.take_drawn(), floats.take_deltas())
         };
         if let Some(menu) = &mut self.menu {
@@ -2976,6 +3009,7 @@ impl Shell {
                     options,
                     owner: &view.window,
                     active,
+                    proxy: self.proxy.clone(),
                 },
             );
         }
@@ -3067,6 +3101,9 @@ impl Shell {
             }
         }
         if native_floating {
+            if let Some(view) = self.view.as_mut() {
+                view.renderer.set_windows(1 + float_frames.len());
+            }
             if !device_lost {
                 device_lost = self.present_floats(float_frames, background);
                 // Nothing presented to a hidden main window paces the frames:
@@ -3173,6 +3210,56 @@ impl Shell {
                 }
             }
         }
+    }
+}
+
+/// Floating windows on: something dragged in the UI (an effect, project
+/// items: egui's drag and drop) over another of the app's windows than the
+/// one it started in: that window hears the pointer, and its release, so it
+/// takes the drop (the window the button went down in hears them all).
+/// `input` is the main window's for this frame.
+fn carry_drag(
+    view: &WindowView,
+    floats: &floating::Shared,
+    pressed_in: Option<WindowId>,
+    input: &mut egui::RawInput,
+) {
+    if !egui::DragAndDrop::has_any_payload(&view.egui_ctx) {
+        return;
+    }
+    let Some(pointer) = floating::os_pointer(&view.window, view.egui_ctx.zoom_factor()) else {
+        return;
+    };
+    let mut floats = floats.borrow_mut();
+    let events = |at: egui::Pos2| {
+        let mut events = vec![egui::Event::PointerMoved(at)];
+        if !pointer.down {
+            events.push(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        events
+    };
+    // Floating windows are above the main one.
+    if let Some((id, at)) = floats.at(&view.egui_ctx, pointer.pos) {
+        if let Some(f) = floats.get_mut(id)
+            && Some(f.window.id()) != pressed_in
+        {
+            f.state.egui_input_mut().events.extend(events(at));
+        }
+        return;
+    }
+    let ppp = egui_winit::pixels_per_point(&view.egui_ctx, &view.window);
+    if let Some(inner) = egui_winit::inner_rect_in_points(&view.window, ppp)
+        && inner.contains(pointer.pos)
+        && Some(view.window.id()) != pressed_in
+    {
+        input
+            .events
+            .extend(events(pointer.pos - inner.min.to_vec2()));
     }
 }
 
@@ -3539,6 +3626,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         let Some(view) = self.view.as_mut() else {
             return;
         };
+        if view.native
+            && let WindowEvent::MouseInput { state, .. } = &event
+        {
+            self.pressed_in = state.is_pressed().then_some(id);
+        }
         if view.native && view.window.id() != id {
             self.float_event(event_loop, id, event);
             return;
@@ -3753,6 +3845,25 @@ impl ApplicationHandler<UserEvent> for Shell {
                 let Some(view) = self.view.as_mut() else {
                     return;
                 };
+                // A floating panel window's: its actions go to it; the main
+                // window turns the tree on and off.
+                if view.native && event.window_id != view.window.id() {
+                    let mut floats = self.floats.borrow_mut();
+                    if let Some(f) = floats.by_window(event.window_id) {
+                        match event.window_event {
+                            A::InitialTreeRequested => {
+                                self.accesskit_active = true;
+                                view.egui_ctx.enable_accesskit();
+                            }
+                            A::ActionRequested(request) => {
+                                f.state.on_accesskit_action_request(request);
+                            }
+                            A::AccessibilityDeactivated => {}
+                        }
+                        f.window.request_redraw();
+                    }
+                    return;
+                }
                 match event.window_event {
                     A::InitialTreeRequested => {
                         self.accesskit_active = true;

@@ -31,6 +31,9 @@ pub struct UiRenderer {
     /// Viewport textures holding float frames in the window's extended space
     /// (a viewer's HDR frames), by egui texture.
     hdr_textures: HashMap<egui::TextureId, wgpu::TextureView>,
+    /// Windows drawn each frame (the main one and the floating panel
+    /// windows): HDR keeps a UI texture for each.
+    windows: usize,
 }
 
 impl UiRenderer {
@@ -53,6 +56,7 @@ impl UiRenderer {
             viewports: HashMap::new(),
             hdr: None,
             hdr_textures: HashMap::new(),
+            windows: 1,
         }
     }
 
@@ -74,6 +78,11 @@ impl UiRenderer {
             (Some(space), _) => Some(HdrOutput::new(gpu, format, self.format, space)),
             (None, _) => None,
         };
+    }
+
+    /// How many windows each frame draws (1 + the floating panel windows).
+    pub fn set_windows(&mut self, windows: usize) {
+        self.windows = windows.max(1);
     }
 
     /// Target format.
@@ -211,7 +220,9 @@ impl UiRenderer {
                 .update_buffers(device, queue, &mut encoder, &paint_jobs, &screen);
         // HDR: the UI goes to its own texture first.
         let ui_target = match &mut self.hdr {
-            Some(hdr) => hdr.ui_view(device, self.format, size_in_pixels).clone(),
+            Some(hdr) => hdr
+                .ui_view(device, self.format, size_in_pixels, self.windows)
+                .clone(),
             None => target.clone(),
         };
         {
@@ -278,8 +289,10 @@ struct HdrOutput {
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    /// The UI's texture, its size and the bind group reading it.
-    ui: Option<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
+    /// The UI's textures, their sizes and the bind groups reading them: one
+    /// per window size (floating panel windows draw with this renderer too),
+    /// the last used last.
+    ui: Vec<(wgpu::TextureView, [u32; 2], wgpu::BindGroup)>,
     /// A viewer's float frame drawn into the surface ([`HdrMesh`]).
     show: wgpu::RenderPipeline,
     /// The same frame cutting through the UI by its alpha.
@@ -564,7 +577,7 @@ impl HdrOutput {
             format,
             pipeline,
             layout,
-            ui: None,
+            ui: Vec::new(),
             show,
             cut,
             mesh_layout,
@@ -672,8 +685,12 @@ impl HdrOutput {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         size: [u32; 2],
+        keep: usize,
     ) -> &wgpu::TextureView {
-        if self.ui.as_ref().is_none_or(|(_, s, _)| *s != size) {
+        if let Some(i) = self.ui.iter().position(|(_, s, _)| *s == size) {
+            let used = self.ui.remove(i);
+            self.ui.push(used);
+        } else {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("bae.ui.hdr.ui"),
                 size: wgpu::Extent3d {
@@ -698,9 +715,12 @@ impl HdrOutput {
                     resource: wgpu::BindingResource::TextureView(&view),
                 }],
             });
-            self.ui = Some((view, size, group));
+            self.ui.push((view, size, group));
+            while self.ui.len() > keep {
+                self.ui.remove(0);
+            }
         }
-        &self.ui.as_ref().expect("made above").0
+        &self.ui.last().expect("made above").0
     }
 
     /// Draws the viewers' float frames, then the UI's texture over them, into
@@ -712,7 +732,7 @@ impl HdrOutput {
         meshes: &[Arc<HdrMesh>],
         size: [u32; 2],
     ) {
-        let Some((_, _, group)) = &self.ui else {
+        let Some((_, _, group)) = self.ui.iter().find(|(_, s, _)| *s == size) else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -810,6 +830,73 @@ mod tests {
                 [0, 1, 2, 3].map(|i| half(u16::from_le_bytes([px[2 * i], px[2 * i + 1]])))
             }
             _ => [px[2], px[1], px[0], px[3]].map(|v| f32::from(v) / 255.0),
+        }
+    }
+
+    /// HDR output drawing windows of two sizes in turn (the main window and
+    /// a floating panel window): one UI texture each, kept, not made again
+    /// every frame; still grey in both.
+    #[test]
+    fn hdr_keeps_a_ui_texture_per_window_size() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
+        renderer.set_output(&gpu, format, wgpu::SurfaceColorSpace::ExtendedDisplayP3);
+        renderer.set_windows(2);
+        let ctx = egui::Context::default();
+        let mut first = Some(ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta);
+        let target = |size: [u32; 2]| {
+            gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("test"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let (main, float) = (target([8, 6]), target([4, 4]));
+        let mut kept = Vec::new();
+        for _ in 0..3 {
+            for (texture, size) in [(&main, [8, 6]), (&float, [4, 4])] {
+                let output = UiOutput {
+                    shapes: Vec::new(),
+                    textures_delta: first.take().unwrap_or_default(),
+                    pixels_per_point: 1.0,
+                };
+                renderer.render(
+                    &gpu,
+                    &ctx,
+                    output,
+                    &texture.create_view(&Default::default()),
+                    size,
+                    egui::Color32::from_gray(128),
+                );
+            }
+            let hdr = renderer.hdr.as_ref().unwrap();
+            kept.push(
+                hdr.ui
+                    .iter()
+                    .map(|(v, s, _)| (v.clone(), *s))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(kept[0].len(), 2);
+        // The same textures every frame.
+        assert!(kept.windows(2).all(|w| w[0] == w[1]));
+        for texture in [&main, &float] {
+            let image = bae_gpu::transfer::read_texture(&gpu, texture).unwrap();
+            let px = image.pixel(0, 0);
+            let r = half(u16::from_le_bytes([px[0], px[1]]));
+            assert!((r - 128.0 / 255.0).abs() < 0.003, "{r}");
         }
     }
 
