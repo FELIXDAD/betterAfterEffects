@@ -729,11 +729,17 @@ fn details(view: &SyncView) -> Option<String> {
 }
 
 /// The connection's state in the toolbar, left of the workspaces; a click
-/// shows the folder, Details, Retry and Stop Sharing.
+/// shows the folder, Details, Retry and Stop Sharing. The others' faces
+/// follow it on the left ([`bae_ui_motion::presence::faces`]).
 pub struct Badge;
 
 impl ToolbarBadge for Badge {
-    fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
+    fn ui(
+        &self,
+        ui: &mut Ui,
+        resources: &bae_app::Resources,
+        stage: &bae_model::Stage,
+    ) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
         let (text, mut dot) = match &view.status {
             Some(status) => status_line(
@@ -836,7 +842,9 @@ impl ToolbarBadge for Badge {
                 ui.close();
             }
         });
-        out
+        // The others' faces, left of the status.
+        let faces = bae_ui_motion::presence::faces(ui, resources, stage);
+        out.or(faces)
     }
 }
 

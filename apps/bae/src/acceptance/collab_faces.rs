@@ -1,0 +1,208 @@
+//! The others on a shared project as faces in the toolbar (#737): one circle
+//! per person in their color with the first letter of their name, their
+//! name and where they are for screen readers and on hover, a click goes
+//! where they are; six people: four faces and "+2". Nothing while the
+//! project is not shared or nobody else is on it.
+
+use std::time::Instant;
+
+use bae_ui::presence::{Collaborator, Collaborators};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+use super::*;
+
+/// Someone on `comp` at `time` with `selection` selected.
+fn person(
+    id: &str,
+    name: &str,
+    comp: &PrimPath,
+    time: bae_model::Time,
+    selection: &[PrimPath],
+) -> Collaborator {
+    Collaborator {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
+        selection: selection.to_vec(),
+        open: vec![comp.clone()],
+        playhead: Some((comp.clone(), time)),
+        property: None,
+        panel: None,
+        elsewhere: None,
+    }
+}
+
+/// The toolbar as it is with the project shared through a folder.
+fn shared(h: &mut Ui, peers: usize) {
+    let view = crate::collab::SyncView {
+        place: crate::document::SharedPlace::Folder("/Volumes/NAS/Film.bae".into()),
+        read_only: false,
+        status: Some(bae_sync::ConnectionStatus {
+            state: bae_sync::ConnectionState::Online {
+                since: Instant::now(),
+            },
+            access: bae_sync::Access::Write,
+            unsynced: false,
+            branches_withheld: false,
+            peers,
+            generation: 0,
+        }),
+        last_error: None,
+        not_written: 0,
+        pending_download: false,
+        too_large: false,
+        history_too_large: false,
+        presence_too_large: false,
+    };
+    let sync = h
+        .state()
+        .app
+        .resources()
+        .get::<crate::collab::SharedSync>()
+        .cloned()
+        .expect("the toolbar's sharing state");
+    sync.set(Some(view));
+    settle(h);
+}
+
+fn set_others(h: &mut Ui, people: Vec<Collaborator>) {
+    h.state()
+        .app
+        .resources()
+        .get::<Collaborators>()
+        .expect("the collaborators")
+        .set(people);
+    settle(h);
+}
+
+/// Buttons whose accessible name starts with `name`.
+fn faces_named(h: &Ui, name: &str) -> Vec<egui::Rect> {
+    h.query_all_by_role(egui::accesskit::Role::Button)
+        .filter(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l == name || l.starts_with(&format!("{name} ")))
+        })
+        .map(|n| n.rect())
+        .collect()
+}
+
+/// A window wide enough for five faces next to the status.
+fn wide() -> Ui {
+    gui_sized(Gui::new(), egui::vec2(2400.0, 1000.0))
+}
+
+#[test]
+fn the_others_show_as_faces_in_the_toolbar() {
+    let mut h = wide();
+    new_comp(&mut h);
+    new_solid(&mut h);
+    let comp = h.state().active_comp().expect("a comp");
+    let layer = h.state().layers()[0].clone();
+    let at = bae_model::Time(bae_model::Time::ONE_SECOND.0 * 2);
+    let xiaolin = person("c-1", "小林", &comp, at, std::slice::from_ref(&layer));
+    let alex = person("c-2", "alex", &comp, bae_model::Time(0), &[]);
+
+    // Not shared: nobody's face, even with others known.
+    set_others(&mut h, vec![xiaolin.clone(), alex.clone()]);
+    assert!(faces_named(&h, "小林").is_empty(), "a face without sharing");
+
+    // Shared, nobody else on it: none either.
+    set_others(&mut h, Vec::new());
+    shared(&mut h, 0);
+    assert!(faces_named(&h, "小林").is_empty());
+
+    // Two people: two faces with their first letters; screen readers hear
+    // the name and where they are.
+    set_others(&mut h, vec![xiaolin.clone(), alex.clone()]);
+    shared(&mut h, 2);
+    let face = faces_named(&h, "小林");
+    assert_eq!(face.len(), 1, "no face for 小林");
+    assert_eq!(faces_named(&h, "alex").len(), 1, "no face for alex");
+    let place = h.state().name(&layer);
+    assert!(
+        h.query_all_by_role(egui::accesskit::Role::Button).any(|n| n
+            .accesskit_node()
+            .label()
+            .is_some_and(|l| l.starts_with("小林 ") && l.ends_with(&place))),
+        "the face does not say where 小林 is"
+    );
+    assert!(find_text(&h, "小").is_some(), "no 小 on the face");
+    assert!(find_text(&h, "A").is_some(), "no A on alex's face");
+
+    // A click goes where 小林 is: the comp at 2 s, the layer selected.
+    h.state().session().lock().set_time(
+        &bae_motion::query::comp_info(h.state().stage(), &comp).unwrap(),
+        bae_model::Time(0),
+    );
+    h.state().session().lock().selected_layers.clear();
+    click_at(&mut h, face[0].center());
+    settle(&mut h);
+    assert_eq!(h.state().now(), at, "the click did not go to 小林's time");
+    assert_eq!(h.state().selected_layers(), [layer]);
+
+    // Six people: four faces and "+2".
+    let six: Vec<Collaborator> = (1..=6)
+        .map(|i| {
+            person(
+                &format!("p-{i}"),
+                &format!("P{i}"),
+                &comp,
+                bae_model::Time(0),
+                &[],
+            )
+        })
+        .collect();
+    set_others(&mut h, six);
+    shared(&mut h, 6);
+    for i in 1..=4 {
+        assert_eq!(
+            faces_named(&h, &format!("P{i}")).len(),
+            1,
+            "no face for P{i}"
+        );
+    }
+    assert!(faces_named(&h, "P5").is_empty() && faces_named(&h, "P6").is_empty());
+    assert!(find_text(&h, "+2").is_some(), "no +2 for the two more");
+}
+
+/// Narrower windows: the faces give way (fewer of them, the rest in
+/// "+N"; none when not one fits next to the status), the tools keep their
+/// place.
+#[test]
+fn faces_give_way_in_a_narrow_window() {
+    for (width, some) in [(1600.0, true), (1440.0, false)] {
+        let mut h = gui_sized(Gui::new(), egui::vec2(width, 900.0));
+        new_comp(&mut h);
+        let comp = h.state().active_comp().expect("a comp");
+        let tools = |h: &Ui| {
+            h.query_all_by_role(egui::accesskit::Role::RadioButton)
+                .count()
+        };
+        let tools_before = tools(&h);
+        let six: Vec<Collaborator> = (1..=6)
+            .map(|i| {
+                person(
+                    &format!("p-{i}"),
+                    &format!("P{i}"),
+                    &comp,
+                    bae_model::Time(0),
+                    &[],
+                )
+            })
+            .collect();
+        set_others(&mut h, six);
+        shared(&mut h, 6);
+        let shown = (1..=6)
+            .filter(|i| !faces_named(&h, &format!("P{i}")).is_empty())
+            .count();
+        let more = (1..=6).find(|n| find_text(&h, &format!("+{n}")).is_some());
+        if some {
+            assert!((1..4).contains(&shown), "{shown} faces at {width} pt");
+            assert_eq!(shown + more.unwrap_or(0), 6, "faces and +N at {width} pt");
+        } else {
+            assert_eq!((shown, more), (0, None), "faces at {width} pt");
+        }
+        assert_eq!(tools(&h), tools_before, "the faces took the tools' place");
+    }
+}
