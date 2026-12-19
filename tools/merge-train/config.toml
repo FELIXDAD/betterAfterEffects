@@ -21,6 +21,14 @@ orca_timeout_seconds = 60
 # Handle passed to `orca orchestration send --from` (the daemon runs outside any agent).
 orca_from = "merge-train"
 
+# Author and committer of the commits the train makes itself (empty commits that rerun
+# CI, merges of dev into a PR branch, regenerated Cargo.lock). Passed with `git -c` on
+# every such commit, so they do not depend on the machine's or the runner clone's git
+# config; without one git makes up user@hostname and publishes it. Same noreply identity
+# as the agents' commits on dev.
+commit_name = "FELIXDAD"
+commit_email = "72555794+FELIXDAD@users.noreply.github.com"
+
 # Runner: a separate full clone the daemon runs from and fetches every pass. It must live
 # outside ~/Documents: launchd jobs have no access to the Documents folder (macOS privacy
 # protection), and a worktree of the main checkout would keep its .git there.

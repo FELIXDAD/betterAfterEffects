@@ -71,6 +71,8 @@ launchctl kickstart -k gui/$(id -u)/com.bae.merge-train      # 当场跑一轮�
 
 `install.sh` 要在能找到 `gh`、`orca`、`git`（还有 `cargo`）的终端里运行。launchd 启动任务时 `PATH` 几乎是空的，而各台机器的程序放的位置不一样（Homebrew 可能在 `/opt/homebrew`、`/usr/local` 或用户目录下的 `~/homebrew`，orca 在 `/Applications/Orca.app/Contents/Resources/bin`），所以 `install.sh` 先取当前终端里这几个程序所在的目录，再接上常用的默认目录，写进 plist 的 `PATH`。`gh`、`orca`、`git` 有一个找不到就停下来报错；找不到 `cargo` 只警告。
 
+脚本自己做的提交（催 CI 的空提交、把 dev 合进 PR 分支的提交、重新生成的 `Cargo.lock`）用 `config.toml` 里的 `commit_name` 和 `commit_email` 作为作者和提交者，每次提交时用 `git -c` 传进去，不依赖这台机器的全局 git 配置，也不依赖运行用 clone 的配置，所以安装时不用另外设 git 身份。没有身份时 git 会用“用户名@主机名”顶替，仓库是公开的，这会把机器信息写进历史。
+
 `install.sh` 做这些事：
 
 1. 建立运行用的独立完整 clone：`~/Library/Application Support/bae-merge-train/repo`。它分离 HEAD，跟踪 `origin/dev`；冲突修复用的工作树也从这个 clone 建，放在 `~/Library/Caches/bae-merge-train/work`，用独立的 `CARGO_TARGET_DIR`。

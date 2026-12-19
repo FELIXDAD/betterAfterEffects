@@ -289,6 +289,16 @@ def git(*args, cwd=None, check=True):
     return sh(["git"] + list(args), cwd=cwd or repo_git_dir(), check=check)
 
 
+def commit_ident():
+    """`git -c` options naming the author and committer of the train's own commits
+    (commit_name / commit_email in config.toml). A machine without a git identity would
+    otherwise publish a made-up user@hostname on the PR branch."""
+    name, email = CFG.get("commit_name"), CFG.get("commit_email")
+    if not name or not email:
+        return []
+    return ["-c", "user.name=" + name, "-c", "user.email=" + email]
+
+
 # --------------------------------------------------------------------------- orca
 
 
@@ -769,7 +779,7 @@ def nudge_ci(pr, ps):
                   % (branch, head[:7])):
         return
     w = scratch_at(head)
-    w("commit", "-q", "--allow-empty", "-m",
+    w(*commit_ident(), "commit", "-q", "--allow-empty", "-m",
       "merge-train: retrigger CI (required checks missing on %s)" % head[:7])
     rc, out, err = w("push", "origin", "HEAD:refs/heads/" + branch, check=False)
     if rc != 0:
@@ -786,7 +796,8 @@ def try_conflict_repair(pr):
         return False, "PR 来自 fork，脚本不能推送"
     fetch_pr_head(num)
     w = scratch_at(head)
-    rc, out, err = w("merge", "--no-ff", "--no-commit", "origin/" + CFG["base"], check=False)
+    rc, out, err = w(*commit_ident(), "merge", "--no-ff", "--no-commit", "origin/" + CFG["base"],
+                     check=False)
     conflicts = set(filter(None, w("diff", "--name-only", "--diff-filter=U").splitlines()))
     if rc != 0 and not conflicts:
         w("merge", "--abort", check=False)
@@ -811,7 +822,7 @@ def try_conflict_repair(pr):
     if not mutate("commit + push to %s: %s" % (branch, what)):
         w("merge", "--abort", check=False)
         return True, "(dry-run) " + what
-    w("commit", "-q", "-m", "merge-train: " + what)
+    w(*commit_ident(), "commit", "-q", "-m", "merge-train: " + what)
     rc, out, err = w("push", "origin", "HEAD:refs/heads/" + branch, check=False)
     if rc != 0:
         return False, "推送失败：%s" % err.strip()[:200]

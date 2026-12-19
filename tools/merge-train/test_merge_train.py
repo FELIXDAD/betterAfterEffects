@@ -440,6 +440,70 @@ class ConflictRepairTest(Base):
         self.assertIn("a.txt", msg)
 
 
+class CommitIdentityTest(Base):
+    """The train's own commits name config.toml's identity even on a machine whose git
+    has none, globally or in the runner clone (git would otherwise invent user@host)."""
+
+    def setUp(self):
+        super().setUp()
+        gitconfig = os.path.join(self.tmp, "global-gitconfig")
+        with open(gitconfig, "w") as f:
+            f.write("[user]\n\tuseConfigOnly = true\n")  # no identity, and none made up
+        env = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1"})
+        env.start()
+        self.addCleanup(env.stop)  # also restores the variables popped below
+        for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL", "EMAIL"):
+            os.environ.pop(k, None)
+        self.want = "%s <%s>" % (mt.CFG["commit_name"], mt.CFG["commit_email"])
+
+    def forget_identity(self, repo):
+        run(repo, "git", "config", "--unset", "user.name")
+        run(repo, "git", "config", "--unset", "user.email")
+        with self.assertRaises(subprocess.CalledProcessError):  # git has no identity now
+            run(repo, "git", "commit", "-q", "--allow-empty", "-m", "x")
+
+    def pushed_ident(self, repo, ref):
+        run(repo, "git", "fetch", "-q", "origin")
+        return run(repo, "git", "log", "-1", "--format=%an <%ae>|%cn <%ce>", ref).split("|")
+
+    def test_config_names_the_noreply_identity(self):
+        self.assertEqual(self.want, "FELIXDAD <72555794+FELIXDAD@users.noreply.github.com>")
+
+    def test_empty_ci_commit_uses_configured_identity(self):
+        repo = self.make_repo()
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, {"c.txt": "pr\n"}, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        self.forget_identity(repo)
+        with mock.patch.object(mt, "fetch_pr_head", side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin")):
+            mt.nudge_ci(pr(headRefName="feat", headRefOid=head), {})
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat^"), head)
+        self.assertEqual(self.pushed_ident(repo, "origin/feat"), [self.want, self.want])
+
+    def test_cargo_lock_merge_commit_uses_configured_identity(self):
+        repo = self.make_repo()
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, {"Cargo.lock": "lock-pr\n"}, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        run(repo, "git", "checkout", "-q", "dev")
+        self.commit(repo, {"Cargo.lock": "lock-dev\n"}, "dev")
+        run(repo, "git", "push", "-q", "origin", "dev")
+        self.forget_identity(repo)
+        real_sh = mt.sh
+
+        def fake_sh(cmd, **kw):
+            if cmd[:2] == ["cargo", "metadata"]:
+                return (0, "{}", "")
+            return real_sh(cmd, **kw)
+        with mock.patch.object(mt, "sh", side_effect=fake_sh), \
+                mock.patch.object(mt, "fetch_pr_head", side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin")):
+            ok, msg = mt.try_conflict_repair(pr(headRefName="feat", headRefOid=head))
+        self.assertTrue(ok, msg)
+        self.assertEqual(len(run(repo, "git", "log", "-1", "--format=%P", "origin/feat").split()), 2)
+        self.assertEqual(self.pushed_ident(repo, "origin/feat"), [self.want, self.want])
+
+
 class UnstickTest(Base):
     MISSING = ("pending", [("fast / macOS arm64", "missing", ""), ("full / macOS arm64", "skipped", "")])
     RUNNING = ("pending", [("fast / macOS arm64", "in_progress", ""), ("full / macOS arm64", "missing", "")])
