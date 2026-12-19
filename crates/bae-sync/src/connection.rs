@@ -2915,6 +2915,16 @@ mod tests {
     /// third of the time on a busy machine. Here `schedule` is called with
     /// a pump's start just before the stall reached `io_stall`, after it
     /// did.
+    ///
+    /// The stall is started by a message the test hands the link itself,
+    /// so no pump sees it before that `schedule`, however long anything
+    /// takes on a busy machine. It used to be started by the pump that
+    /// handed an edit over, which then had to ask `stuck` within
+    /// `io_stall` (200 ms) of handing it: a pump descheduled for that long
+    /// saw the link stuck already, and the test failed. Nothing else can
+    /// wake the app meanwhile: no `min_send_interval`, neither a heartbeat
+    /// nor the "unresponsive" alarm armed while linking for an hour, and
+    /// the link's I/O thread is stuck. So the wake-up is that `schedule`'s.
     #[test]
     fn a_stall_that_reaches_io_stall_during_a_pump_wakes_the_app() {
         let (wake_tx, woken) = mpsc::channel::<()>();
@@ -2925,8 +2935,11 @@ mod tests {
         let io_stall = Duration::from_millis(200);
         c.config.io_stall = io_stall;
         let hour = Duration::from_secs(3600);
+        c.config.unresponsive_after = hour;
         c.session.config_mut().presence_heartbeat = hour;
         c.session.config_mut().hello_interval = None;
+        // No alarm for edits held back.
+        c.session.config_mut().min_send_interval = Duration::ZERO;
         let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (entered_tx, entered) = mpsc::channel();
         let (release, release_rx) = mpsc::channel::<()>();
@@ -2951,28 +2964,30 @@ mod tests {
         entered
             .recv_timeout(Duration::from_secs(10))
             .expect("the I/O thread got stuck");
-        edit(&mut docs, &root, 2);
-        // Pumped until the edit is handed to the link (not held back).
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            c.pump(&mut docs);
-            if c.session.unsynced(&docs).is_empty() {
-                break;
-            }
-            assert!(Instant::now() < deadline, "not handed to the link");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let Phase::Linked { transport, .. } = &c.phase else {
+        // A message waits for the stuck I/O thread; no pump runs until the
+        // alarm below.
+        let Phase::Linked { transport, .. } = &mut c.phase else {
             panic!("linked");
         };
+        transport
+            .send(Message::hello(
+                ClientId::new("crossing").unwrap(),
+                Vec::new(),
+            ))
+            .unwrap();
         let since = transport.stall_start().expect("a stall");
-        // Past `io_stall`; the alarm that pump armed has fired (not pumped).
-        std::thread::sleep(io_stall + Duration::from_millis(100));
-        while woken.recv_timeout(Duration::from_millis(100)).is_ok() {}
-        assert!(!c.unsynced, "this pump did not see it stuck");
+        // Until it reached `io_stall` (as long as that takes).
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while transport.stalled() < io_stall {
+            assert!(Instant::now() < deadline, "the stall did not last");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Wake-ups from before (the first edit's): none can come now.
+        while woken.try_recv().is_ok() {}
+        assert!(!c.unsynced, "no pump saw it stuck");
         c.schedule(since + io_stall - Duration::from_millis(1));
         woken
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(Duration::from_secs(30))
             .expect("woken for the stall");
         c.pump(&mut docs);
         assert!(c.status().unsynced, "stuck");
@@ -2982,6 +2997,109 @@ mod tests {
             let left = deadline.saturating_duration_since(Instant::now());
             woken.recv_timeout(left).expect("woken once unstuck");
             c.pump(&mut docs);
+        }
+    }
+
+    /// Says hello once and takes every message (`sent` hears of each); once
+    /// `lose` is set, its next read reports `error` (the link is lost), with
+    /// `reported` set right before, then nothing more.
+    struct Losing {
+        hello: Option<Message>,
+        sent: mpsc::Sender<Message>,
+        lose: Arc<std::sync::atomic::AtomicBool>,
+        reported: Arc<std::sync::atomic::AtomicBool>,
+        error: Option<SyncError>,
+    }
+
+    impl Transport for Losing {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let _ = self.sent.send(msg);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            if let Some(m) = self.hello.take() {
+                return Ok(Some(m));
+            }
+            if self.lose.load(Ordering::Acquire)
+                && let Some(e) = self.error.take()
+            {
+                self.reported.store(true, Ordering::Release);
+                return Err(e);
+            }
+            Ok(None)
+        }
+    }
+
+    /// The link's I/O thread reported the link lost (a hub that went away)
+    /// but no pump took the report yet: closing still finds it, in its last
+    /// pump, so an edit handed to the link that the remote never confirmed
+    /// is listed as unsynced, and the result is that error. Whether the
+    /// error ends the I/O thread (`Closed`) or not. Deterministic: the test
+    /// closes on the I/O thread's first wake-up after its read returned the
+    /// error, and the thread wakes the app only after it queued the error
+    /// for `recv` (it is the only thread that calls `on_receive`). The hub
+    /// test `edits_a_lost_link_did_not_confirm_stay_unsynced` closes before
+    /// anything noticed the loss; it used to wait for any wake-up instead,
+    /// which may come first from something else.
+    #[test]
+    fn close_lists_edits_a_lost_link_reported_before_any_pump_saw_it() {
+        use std::sync::atomic::AtomicBool;
+        let root = DocKey::sublayer(&SublayerId::root());
+        for error in [SyncError::Closed, SyncError::Hub("connection reset".into())] {
+            let lose = Arc::new(AtomicBool::new(false));
+            let reported = Arc::new(AtomicBool::new(false));
+            let (sent_tx, sent) = mpsc::channel();
+            let inner = Losing {
+                hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+                sent: sent_tx,
+                lose: lose.clone(),
+                reported: reported.clone(),
+                error: Some(error),
+            };
+            let (noticed_tx, noticed) = mpsc::channel();
+            let on_receive = move || {
+                if reported.load(Ordering::Acquire) {
+                    let _ = noticed_tx.send(());
+                }
+            };
+            let mut c = bare("losing", quiet());
+            c.session.config_mut().hello_interval = None;
+            c.session.config_mut().min_send_interval = Duration::ZERO;
+            linked(
+                &mut c,
+                ThreadedTransport::spawn(inner, Duration::from_millis(1), on_receive),
+            );
+            let mut docs = MemDocs::new();
+            edit(&mut docs, &root, 1);
+            wait_for("the edit handed to the link", || {
+                c.pump(&mut docs);
+                c.is_online() && c.session.unsynced(&docs).is_empty()
+            });
+            // Handed over counts as synced while the link is up; the
+            // remote's `Hello` confirmed nothing of it.
+            assert!(!c.status().unsynced);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                match sent.recv_timeout(left).expect("the edit reached the link") {
+                    Message::Updates { doc, .. } | Message::Snapshot { doc, .. } if doc == root => {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            lose.store(true, Ordering::Release);
+            noticed
+                .recv_timeout(Duration::from_secs(20))
+                .expect("the I/O thread reported the loss");
+            // No pump since.
+            let mut closing = c.close(&mut docs);
+            assert_eq!(closing.unsynced(), std::slice::from_ref(&root));
+            let result = closing
+                .wait(Duration::from_secs(20))
+                .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+            assert!(matches!(result, Some(Err(_))), "{result:?}");
         }
     }
 
