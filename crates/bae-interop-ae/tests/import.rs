@@ -1445,6 +1445,15 @@ fn time_remapping_round_trips_through_a_new_aep() {
     assert_fresh_aep_round_trip("t9");
 }
 
+/// A reversed layer's keys (t2), Dancing Dissolve (t2) and RotoBezier
+/// masks (t5) come back from BAE's own `.aep`.
+#[test]
+fn reversed_layers_dissolves_and_roto_masks_round_trip_through_a_new_aep() {
+    for name in ["t2", "t5"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
 /// Text (t6), markers (t14), a placeholder (t15) and sound files that are
 /// offline (footage_tracks) come back from BAE's own `.aep`.
 #[test]

@@ -158,7 +158,7 @@ impl Chunks {
                 8 + 40 * dims
             };
             let mut keys = Vec::with_capacity(a.keyframes.len() * stride);
-            for (time, k) in &a.keyframes {
+            for (time, k) in timing.in_layer_order(&a.keyframes) {
                 let mut key = vec![0; stride];
                 word(&mut key, 0, timing.local(time.as_seconds())?);
                 key[4] = interpolation(k.interp_in);
@@ -263,7 +263,7 @@ impl Chunks {
             prop.leaf(b"cdat", &[0; 24]);
         } else {
             let mut keys = Vec::new();
-            for (time, k) in &a.keyframes {
+            for (time, k) in timing.in_layer_order(&a.keyframes) {
                 let mut key = [0; 80];
                 word(&mut key, 0, timing.local(time.as_seconds())?);
                 key[4] = interpolation(k.interp_in);

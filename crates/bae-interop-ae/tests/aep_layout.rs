@@ -91,6 +91,11 @@ struct Stream {
     key_heads: Vec<[u8; 4]>,
     /// A path's point lists: count, size and alignment of each.
     points: Vec<[u32; 3]>,
+    /// A path's vertex tensions (`omtn`, RotoBezier only): their size.
+    tensions: Vec<usize>,
+    /// Keys run forward in layer time (on a reversed layer, backwards in
+    /// comp time).
+    keys_in_order: bool,
     /// A text path's mask, by its place among the layer's masks (AE's ids
     /// are its own; BAE numbers the masks in order).
     text_path: Option<usize>,
@@ -124,12 +129,28 @@ fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
             })
             .collect()
     });
+    let tensions = list(outer, b"omks").map_or(vec![], |o| {
+        o.children
+            .iter()
+            .filter(|s| s.kind == Some(*b"shap"))
+            .map(|s| child(s, b"omtn").map_or(0, |t| t.data.len()))
+            .collect()
+    });
+    let keys_in_order = keys.as_ref().is_none_or(|(h, data)| {
+        let ticks: Vec<i32> = data
+            .chunks(h[2].max(1) as usize)
+            .map(|r| i32::from_be_bytes(r[..4].try_into().unwrap()))
+            .collect();
+        ticks.is_sorted()
+    });
     Stream {
         info: [byte(3), byte(5), byte(7), byte(79)],
         cdat: child(tdbs, b"cdat").map(|c| c.data.len()),
         keys: keys.map(|(h, d)| (h, d.len())),
         key_heads,
         points,
+        tensions,
+        keys_in_order,
         text_path: child(tdbs, b"tdli").map(|c| {
             let id = words(c.data)[0];
             masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
@@ -521,4 +542,13 @@ fn footage_is_laid_out_as_ae() {
 #[test]
 fn time_remapping_is_laid_out_as_ae() {
     compare("t9");
+}
+
+/// A reversed layer's keys and Dancing Dissolve (t2), RotoBezier masks
+/// (t5).
+#[test]
+fn reversed_layers_dissolves_and_roto_masks_are_laid_out_as_ae() {
+    for name in ["t2", "t5"] {
+        compare(name);
+    }
 }

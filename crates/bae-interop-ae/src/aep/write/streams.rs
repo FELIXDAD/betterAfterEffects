@@ -115,10 +115,17 @@ impl Chunks {
         if markers.is_empty() {
             return Ok(());
         }
+        // In layer-time order, as AE keeps them (reversed on a reversed
+        // layer).
+        let mut markers = markers
+            .iter()
+            .map(|m| Ok((timing.local(time(m, "time", 0.))?, m)))
+            .collect::<Result<Vec<_>>>()?;
+        markers.sort_by_key(|&(ticks, _)| ticks as i32);
         let mut keys = Self::default();
         let mut times = vec![];
-        for m in markers {
-            times.push(timing.local(time(m, "time", 0.))?);
+        for (ticks, m) in markers {
+            times.push(ticks);
             let mut r = Self::default();
             let mut hd = [0; 20];
             hd[3] = 4
@@ -164,19 +171,32 @@ impl Chunks {
         Ok(())
     }
 
-    fn path(&mut self, mn: &str, a: &AttrSpec, timing: Timing, units: [f64; 2]) -> Result<()> {
+    /// A path stream; `roto` for a RotoBezier mask path.
+    fn path(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 2],
+        roto: bool,
+    ) -> Result<()> {
         let mut shapes = Self::default();
         let aspect = units[0] / units[1];
-        let keys: Vec<_> = a.keyframes.iter().map(|(t, k)| (*t, k)).collect();
-        let tdbs = if keys.is_empty() {
-            shapes.list(b"shap", shape(a.value.as_ref(), units)?);
+        let keys = timing.in_layer_order(&a.keyframes);
+        let mut tdbs = if keys.is_empty() {
+            shapes.list(b"shap", shape(a.value.as_ref(), units, roto)?);
             Self::split(timing, &[], Some(aspect))
         } else {
             for (_, k) in &keys {
-                shapes.list(b"shap", shape(Some(&k.value), units)?);
+                shapes.list(b"shap", shape(Some(&k.value), units, roto)?);
             }
             Self::path_keys(timing, &keys, aspect)?
         };
+        // RotoBezier: the stream's `tdsb` bit 24.
+        if roto {
+            debug_assert_eq!(&tdbs.0[..4], b"tdsb");
+            tdbs.0[8] |= 1;
+        }
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
         stream.list(b"omks", shapes);
@@ -219,7 +239,7 @@ impl Chunks {
             ] {
                 if let Some(a) = m.spec.attrs.get(&names::encode_names(&[mn])) {
                     if mn == "ADBE Mask Shape" {
-                        props.path(mn, a, timing, units)?;
+                        props.path(mn, a, timing, units, flag(m, "ae:rotoBezier", false))?;
                     } else {
                         props.property(
                             mn,
@@ -289,7 +309,7 @@ impl Chunks {
             if path.len() > prefix.len() + 1 {
                 groups.insert(segment.match_name.clone());
             } else if mn == "ADBE Vector Shape" {
-                self.path(mn, a, timing, [1., 1.])?;
+                self.path(mn, a, timing, [1., 1.], false)?;
             } else {
                 let start = self.0.len();
                 self.property(mn, a, timing, [1.; 3])?;
@@ -406,7 +426,9 @@ impl Chunks {
     }
 }
 
-fn shape(v: Option<&Value>, units: [f64; 2]) -> Result<Chunks> {
+/// One path value; a RotoBezier path also gets its vertices' tensions
+/// (AE writes 1 for each, then works the tangents out from them).
+fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
     let Some(Value::Bezier(p)) = v else {
         return Err(format_error("expected Bezier path"));
     };
@@ -462,6 +484,11 @@ fn shape(v: Option<&Value>, units: [f64; 2]) -> Result<Chunks> {
     let mut shape = Chunks::default();
     shape.leaf(b"shph", &header);
     shape.grouped_records(8, 4, 3, &data);
-    shape.leaf(b"omtn", &[]);
+    let tensions: Vec<u8> = if roto {
+        (0..n).flat_map(|_| 1f32.to_be_bytes()).collect()
+    } else {
+        vec![]
+    };
+    shape.leaf(b"omtn", &tensions);
     Ok(shape)
 }

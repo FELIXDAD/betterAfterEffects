@@ -2,8 +2,8 @@
 //! Layouts measured from our own AE 26 projects, not a project template.
 use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error};
 use crate::{Error, Interchange, names};
-use bae_model::{AttrSpec, FrameRate, Interpolation, PrimTree, Value};
-use std::collections::HashMap;
+use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
+use std::collections::{BTreeMap, HashMap};
 
 mod property;
 mod streams;
@@ -222,6 +222,20 @@ impl Timing {
     fn pair(self, b: &mut [u8], at: usize, ticks: u32) {
         word(b, at, ticks);
         word(b, at + 4, self.base);
+    }
+    /// Whether the layer plays backwards (its layer time runs against comp
+    /// time).
+    fn reversed(self) -> bool {
+        self.stretch < 0.
+    }
+    /// Keys in layer-time order, as AE keeps them: on a reversed layer the
+    /// latest comp time comes first.
+    fn in_layer_order(self, keys: &BTreeMap<Time, Keyframe>) -> Vec<(Time, &Keyframe)> {
+        let mut keys: Vec<_> = keys.iter().map(|(t, k)| (*t, k)).collect();
+        if self.reversed() {
+            keys.reverse();
+        }
+        keys
     }
 }
 
@@ -601,9 +615,17 @@ impl<'a> Index<'a> {
             );
             word(&mut ld, 40, source);
             ld[59] = 1;
+            // Dancing Dissolve: Dissolve with a flag of its own.
+            let blend = match string(t, "blend_mode") {
+                Some("dancing_dissolve") => {
+                    ld[103] |= 2;
+                    Some("dissolve")
+                }
+                other => other,
+            };
             ld[99] = BLEND_MODES
                 .iter()
-                .find(|(_, k)| Some(*k) == string(t, "blend_mode"))
+                .find(|(_, k)| Some(*k) == blend)
                 .map_or(2, |x| x.0);
             ld[107] = TRACK_MATTES
                 .iter()
