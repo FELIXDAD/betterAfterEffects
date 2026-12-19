@@ -29,6 +29,7 @@ mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
 mod menu;
+mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
@@ -539,6 +540,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         floats: Default::default(),
         redrawn: false,
         pressed_in: None,
+        native_menus: Vec::new(),
+        native_menu_shown: None,
         repaint_at: None,
         last_present: None,
         last_resize: None,
@@ -692,6 +695,12 @@ struct Shell {
     /// The window the mouse button went down in (it hears the pointer until
     /// the button goes up).
     pressed_in: Option<WindowId>,
+    /// System menus asked for in the last frame by popups too big for their
+    /// floating panel window (`bae_ui::native_menu`), shown in `about_to_wait`.
+    native_menus: Vec<bae_ui::native_menu::Request>,
+    /// The popup whose system menu was shown, its viewport and the paths of
+    /// the menu's lines by id number, until its menu event comes.
+    native_menu_shown: Option<(egui::Id, egui::ViewportId, Vec<Vec<usize>>)>,
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
@@ -2891,6 +2900,10 @@ impl Shell {
             invocations.extend(open_files_invocation(&floats.take_dropped()));
             (floats.take_drawn(), floats.take_deltas())
         };
+        if native_floating {
+            self.native_menus
+                .extend(bae_ui::native_menu::take_requests(&view.egui_ctx));
+        }
         if let Some(menu) = &mut self.menu {
             #[cfg(windows)]
             menu.sync_theme(&view.window);
@@ -3205,6 +3218,78 @@ impl Shell {
                     event_loop.exit();
                 }
             }
+        }
+    }
+}
+
+impl Shell {
+    /// Shows the system menu a popup asked for in the last frame
+    /// (`bae_ui::native_menu`) in the popup's window; one at a time (the
+    /// others close). A choice comes back as its menu event.
+    fn show_native_menu(&mut self) {
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        // A menu whose choice did not come: closed without one.
+        if let Some((owner, viewport, _)) = self.native_menu_shown.take() {
+            bae_ui::native_menu::deliver(&view.egui_ctx, owner, None);
+            self.redraw_viewport(viewport);
+        }
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        let mut requests = std::mem::take(&mut self.native_menus);
+        let Some(request) = requests.pop() else {
+            return;
+        };
+        for other in requests {
+            bae_ui::native_menu::deliver(&view.egui_ctx, other.owner, None);
+        }
+        let window = self.viewport_window(request.viewport);
+        let chosen = window.as_ref().is_some_and(|window| {
+            let zoom = view.egui_ctx.zoom_factor();
+            let (paths, chosen) =
+                native_menus::show(window, &request, zoom, self.workspace.keymap());
+            tracing::debug!(at = ?request.at, lines = paths.len(), chosen, "popup shown as a system menu");
+            if chosen {
+                self.native_menu_shown = Some((request.owner, request.viewport, paths));
+            }
+            chosen
+        });
+        if !chosen {
+            bae_ui::native_menu::deliver(&view.egui_ctx, request.owner, None);
+        }
+        self.redraw_viewport(request.viewport);
+    }
+
+    /// Line `index` of the popup's system menu was chosen: its popup runs it.
+    fn native_menu_chosen(&mut self, index: &str) {
+        let Some((owner, viewport, paths)) = self.native_menu_shown.take() else {
+            return;
+        };
+        if let Some(view) = self.view.as_ref() {
+            let path = index
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| paths.get(i).cloned());
+            tracing::debug!(index, ?path, "popup system menu line chosen");
+            bae_ui::native_menu::deliver(&view.egui_ctx, owner, path);
+        }
+        self.redraw_viewport(viewport);
+    }
+
+    /// The OS window drawing `viewport`: the main one or a floating one.
+    fn viewport_window(&self, viewport: egui::ViewportId) -> Option<Arc<Window>> {
+        if viewport == egui::ViewportId::ROOT {
+            return self.view.as_ref().map(|v| v.window.clone());
+        }
+        self.floats.borrow().window(viewport).cloned()
+    }
+
+    /// Redraws `viewport`'s window (and so the frame that draws it).
+    fn redraw_viewport(&self, viewport: egui::ViewportId) {
+        if let Some(window) = self.viewport_window(viewport) {
+            window.request_redraw();
         }
     }
 }
@@ -3721,6 +3806,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::Menu(event, keys) => {
                 let id = event.id.as_ref();
+                if let Some(index) = id.strip_prefix(native_menus::POPUP) {
+                    self.native_menu_chosen(index);
+                    return;
+                }
                 #[cfg(any(target_os = "macos", windows))]
                 if let Some(index) = id.strip_prefix(cep_views::CONTEXT_MENU) {
                     self.cep.context_menu_chosen(index);
@@ -3887,6 +3976,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.floats.borrow_mut().set_above(active);
         }
         self.pump_sync();
+        self.show_native_menu();
         #[cfg(any(target_os = "macos", windows))]
         {
             self.sync_cep();

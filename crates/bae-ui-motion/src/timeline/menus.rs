@@ -131,158 +131,211 @@ pub(crate) fn property_menu(
     now: Time,
     place: MenuPlace,
 ) {
+    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
     let stage = cx.stage;
     let key_now = query::to_key_time(stage, path, now);
-    for (title, enabled) in property_menu_entries(stage, path, attr, key_now, place) {
-        let Some(title) = title else {
-            ui.separator();
-            continue;
-        };
-        if title == "Keyframe Assistant" {
-            ui.add_enabled_ui(enabled, |ui| {
-                common::submenu(ui, tr(title), &mut |ui| {
-                    keyframe_assistant_menu(ui, cx, session);
-                });
-            });
-            continue;
+    let entries = property_menu_entries(stage, path, attr, key_now, place);
+    // A small floating panel window it does not fit in: a system menu.
+    let at = ui
+        .ctx()
+        .input(|i| i.pointer.interact_pos())
+        .unwrap_or(ui.min_rect().min);
+    let lines = || {
+        entries
+            .iter()
+            .map(|(title, enabled)| match *title {
+                None => Item::Separator,
+                Some("Keyframe Assistant") => Item::Submenu {
+                    label: tr("Keyframe Assistant").to_owned(),
+                    enabled: *enabled,
+                    items: crate::context_menu::native_submenu(cx, "Animation/Keyframe Assistant"),
+                },
+                Some(title) => Item::tagged(tr(title), *enabled, title),
+            })
+            .collect()
+    };
+    let mut chosen = None;
+    match instead_of_popup(ui, ui.id(), at, lines) {
+        Outcome::Waiting => return,
+        Outcome::Dismissed => {
+            ui.close();
+            return;
         }
-        if !ui
-            .add_enabled(enabled, egui::Button::new(tr(title)))
-            .clicked()
-        {
-            continue;
+        Outcome::Chosen(c) => {
+            ui.close();
+            if let Some(inv) = c.invocation {
+                cx.invoke_with(&inv.id, inv.params);
+                return;
+            }
+            chosen = entries
+                .iter()
+                .filter_map(|(t, _)| *t)
+                .find(|t| c.tag.as_deref() == Some(*t));
         }
-        ui.close();
-        let spec = query::attr_spec(stage, path, attr)
-            .cloned()
-            .unwrap_or_default();
-        match title {
-            "Edit Value..." if crate::effects::param_of(stage, path, attr).is_some() => {
-                if let Some((match_name, param)) = crate::effects::param_of(stage, path, attr) {
-                    let title = crate::effects::param_label(&match_name, &param);
-                    crate::dialogs::slider_value(cx, path, &param, title, now);
-                }
-            }
-            "Edit Value..." => {
-                if let (Some(kind), Some(info)) = (
-                    crate::dialogs::TransformKind::of_attr(attr),
-                    common::active_comp(stage, session),
-                ) {
-                    let layers = [path.clone()];
-                    crate::dialogs::transform_value(cx, &info.path, &layers, now, kind, Some(attr));
-                }
-            }
-            "Separate Dimensions" => {
-                let separated = bae_motion::dimensions::is_separated(stage, path);
-                cx.invoke_with(
-                    "transform.separate_dimensions",
-                    json!({"layers": [path], "separated": !separated}),
-                );
-            }
-            "Add Keyframe" => {
-                if spec.is_animated() {
-                    let value = common::current_value(
-                        &mut bae_anim::Evaluator::new(),
-                        stage,
-                        path,
-                        attr,
-                        now,
-                    );
-                    if let Some(value) = value {
-                        cx.invoke_with(
-                            "attr.set_at",
-                            json!({"path": path, "attr": attr, "time": key_now, "value": value}),
-                        );
-                    }
-                } else {
-                    cx.invoke_with(
-                        "attr.set_animated",
-                        json!({"path": path, "attr": attr, "animated": true, "time": key_now}),
-                    );
-                }
-            }
-            "Remove All Keyframes" => {
-                cx.invoke_with(
-                    "attr.set_animated",
-                    json!({"path": path, "attr": attr, "animated": false, "time": key_now}),
-                );
-            }
-            "Previous Keyframe" | "Next Keyframe" => {
-                let target = if title == "Previous Keyframe" {
-                    spec.keyframes
-                        .keys()
-                        .copied()
-                        .filter(|t| *t < key_now)
-                        .max()
-                } else {
-                    spec.keyframes.keys().copied().find(|t| *t > key_now)
+        Outcome::Draw => {
+            for (title, enabled) in &entries {
+                let Some(title) = *title else {
+                    ui.separator();
+                    continue;
                 };
-                if let (Some(t), Some(info)) = (target, common::active_comp(stage, session)) {
-                    session
-                        .lock()
-                        .set_time(&info, query::to_comp_time(stage, path, t));
+                if title == "Keyframe Assistant" {
+                    ui.add_enabled_ui(*enabled, |ui| {
+                        common::submenu(ui, tr(title), &mut |ui| {
+                            keyframe_assistant_menu(ui, cx, session);
+                        });
+                    });
+                    continue;
+                }
+                if ui
+                    .add_enabled(*enabled, egui::Button::new(tr(title)))
+                    .clicked()
+                {
+                    ui.close();
+                    chosen = Some(title);
                 }
             }
-            // An Essential Property: back to the pre-comp's own value.
-            "Reset" if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
-                cx.invoke_with("attr.clear", json!({"path": path, "attr": attr}));
+        }
+    }
+    if let Some(title) = chosen {
+        run_property_entry(cx, session, path, attr, now, key_now, title);
+    }
+}
+
+/// Runs the entry `title` of a property's right-click menu.
+fn run_property_entry(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    path: &PrimPath,
+    attr: &str,
+    now: Time,
+    key_now: Time,
+    title: &str,
+) {
+    let stage = cx.stage;
+    let spec = query::attr_spec(stage, path, attr)
+        .cloned()
+        .unwrap_or_default();
+    match title {
+        "Edit Value..." if crate::effects::param_of(stage, path, attr).is_some() => {
+            if let Some((match_name, param)) = crate::effects::param_of(stage, path, attr) {
+                let title = crate::effects::param_label(&match_name, &param);
+                crate::dialogs::slider_value(cx, path, &param, title, now);
             }
-            "Add Property to Essential Graphics" => {
-                let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
-                let label = common::attr_label(ty.as_ref(), attr, false);
-                crate::essential_graphics::add_from_timeline(cx, session, path, attr, &label);
+        }
+        "Edit Value..." => {
+            if let (Some(kind), Some(info)) = (
+                crate::dialogs::TransformKind::of_attr(attr),
+                common::active_comp(stage, session),
+            ) {
+                let layers = [path.clone()];
+                crate::dialogs::transform_value(cx, &info.path, &layers, now, kind, Some(attr));
             }
-            "Reset" => {
-                let default = stage
-                    .prim(path)
-                    .and_then(|v| v.prim_type().cloned())
-                    .and_then(|t| bae_model::schema::attr_def(&t, attr))
-                    .and_then(|d| d.default.to_value());
-                if let Some(value) = default {
+        }
+        "Separate Dimensions" => {
+            let separated = bae_motion::dimensions::is_separated(stage, path);
+            cx.invoke_with(
+                "transform.separate_dimensions",
+                json!({"layers": [path], "separated": !separated}),
+            );
+        }
+        "Add Keyframe" => {
+            if spec.is_animated() {
+                let value =
+                    common::current_value(&mut bae_anim::Evaluator::new(), stage, path, attr, now);
+                if let Some(value) = value {
                     cx.invoke_with(
                         "attr.set_at",
                         json!({"path": path, "attr": attr, "time": key_now, "value": value}),
                     );
                 }
+            } else {
+                cx.invoke_with(
+                    "attr.set_animated",
+                    json!({"path": path, "attr": attr, "animated": true, "time": key_now}),
+                );
             }
-            "Edit Expression" => {
-                session.lock().focus_expression =
-                    Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
-                if spec.expression.is_none() {
-                    cx.invoke_with(
-                        "attr.set_expression",
-                        json!({"path": path, "attr": attr,
-                               "source": crate::expr::default_expression(stage, path, attr)}),
-                    );
-                }
-            }
-            "Copy Expression Only" => {
-                let clip =
-                    crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
-                if !clip.is_empty() {
-                    let mut s = session.lock();
-                    s.info.note = Some((
-                        s.selected_layers.clone(),
-                        crate::ae_panels::info::expressions_note(false, clip.len()),
-                    ));
-                    s.set_expression_clipboard(clip);
-                }
-            }
-            "Reveal in Timeline" => {
-                crate::essential_graphics::reveal(cx, session, path, attr);
-            }
-            "Reveal in Effect Controls" => {
-                if let Some(layer) = crate::effects::layer_of(path) {
-                    {
-                        let mut s = session.lock();
-                        s.selected_layers = vec![layer.clone()];
-                        s.select_effects(vec![path.clone()]);
-                    }
-                    crate::effects::open_controls(cx, &layer);
-                }
-            }
-            _ => {}
         }
+        "Remove All Keyframes" => {
+            cx.invoke_with(
+                "attr.set_animated",
+                json!({"path": path, "attr": attr, "animated": false, "time": key_now}),
+            );
+        }
+        "Previous Keyframe" | "Next Keyframe" => {
+            let target = if title == "Previous Keyframe" {
+                spec.keyframes
+                    .keys()
+                    .copied()
+                    .filter(|t| *t < key_now)
+                    .max()
+            } else {
+                spec.keyframes.keys().copied().find(|t| *t > key_now)
+            };
+            if let (Some(t), Some(info)) = (target, common::active_comp(stage, session)) {
+                session
+                    .lock()
+                    .set_time(&info, query::to_comp_time(stage, path, t));
+            }
+        }
+        // An Essential Property: back to the pre-comp's own value.
+        "Reset" if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
+            cx.invoke_with("attr.clear", json!({"path": path, "attr": attr}));
+        }
+        "Add Property to Essential Graphics" => {
+            let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
+            let label = common::attr_label(ty.as_ref(), attr, false);
+            crate::essential_graphics::add_from_timeline(cx, session, path, attr, &label);
+        }
+        "Reset" => {
+            let default = stage
+                .prim(path)
+                .and_then(|v| v.prim_type().cloned())
+                .and_then(|t| bae_model::schema::attr_def(&t, attr))
+                .and_then(|d| d.default.to_value());
+            if let Some(value) = default {
+                cx.invoke_with(
+                    "attr.set_at",
+                    json!({"path": path, "attr": attr, "time": key_now, "value": value}),
+                );
+            }
+        }
+        "Edit Expression" => {
+            session.lock().focus_expression =
+                Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
+            if spec.expression.is_none() {
+                cx.invoke_with(
+                    "attr.set_expression",
+                    json!({"path": path, "attr": attr,
+                               "source": crate::expr::default_expression(stage, path, attr)}),
+                );
+            }
+        }
+        "Copy Expression Only" => {
+            let clip =
+                crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
+            if !clip.is_empty() {
+                let mut s = session.lock();
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(false, clip.len()),
+                ));
+                s.set_expression_clipboard(clip);
+            }
+        }
+        "Reveal in Timeline" => {
+            crate::essential_graphics::reveal(cx, session, path, attr);
+        }
+        "Reveal in Effect Controls" => {
+            if let Some(layer) = crate::effects::layer_of(path) {
+                {
+                    let mut s = session.lock();
+                    s.selected_layers = vec![layer.clone()];
+                    s.select_effects(vec![path.clone()]);
+                }
+                crate::effects::open_controls(cx, &layer);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -301,7 +354,7 @@ pub(crate) fn catalog_entry(top: &str, title: &str) -> Option<&'static Node> {
 }
 
 /// AE's title of a catalog item on this platform.
-fn menu_title(title: &'static str) -> &'static str {
+pub(crate) fn menu_title(title: &'static str) -> &'static str {
     match title {
         "Reveal in Explorer" if cfg!(target_os = "macos") => "Reveal in Finder",
         t => t,

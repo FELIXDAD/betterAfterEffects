@@ -1613,21 +1613,36 @@ fn popup_well(
         );
     }
     let mut chosen = None;
-    egui::Popup::menu(&resp)
-        .id(id.with("popup"))
-        .width(width)
-        .show(|ui| {
-            for (i, o) in options.iter().enumerate() {
-                let n = i as i64 + 1;
-                if o.starts_with("(-") {
-                    ui.separator();
-                    continue;
-                }
-                if ui.selectable_label(n == current, o).clicked() {
-                    chosen = Some(n);
-                }
+    let popup = id.with("popup");
+    let below = rect.left_bottom();
+    egui::Popup::menu(&resp).id(popup).width(width).show(|ui| {
+        // Too long for a small floating window: a system menu.
+        let lines = || {
+            let lines: Vec<Option<&str>> = options
+                .iter()
+                .map(|o| (!o.starts_with("(-")).then_some(o.as_str()))
+                .collect();
+            let selected = usize::try_from(current - 1).ok();
+            bae_ui::native_menu::list(&lines, selected)
+        };
+        match bae_ui::native_menu::instead_of_popup(ui, popup, below, lines) {
+            bae_ui::native_menu::Outcome::Draw => {}
+            outcome => {
+                chosen = widgets::list_choice(ui, outcome).map(|i| i as i64 + 1);
+                return;
             }
-        });
+        }
+        for (i, o) in options.iter().enumerate() {
+            let n = i as i64 + 1;
+            if o.starts_with("(-") {
+                ui.separator();
+                continue;
+            }
+            if ui.selectable_label(n == current, o).clicked() {
+                chosen = Some(n);
+            }
+        }
+    });
     chosen
 }
 

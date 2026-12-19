@@ -130,7 +130,7 @@ pub(crate) fn show_marked(
     off: &[&str],
     marked: &[&str],
 ) -> Option<&'static str> {
-    show_entries(ui, cx, entries, off, marked, ANY)
+    show_top(ui, cx, entries, off, marked, ANY)
 }
 
 /// [`show_with`] for a Project item of `kind` ([`COMP`] …): [`Entry::Only`]
@@ -142,7 +142,251 @@ pub(crate) fn show_item(
     off: &[&str],
     kind: u8,
 ) -> Option<&'static str> {
-    show_entries(ui, cx, entries, off, &[], kind)
+    show_top(ui, cx, entries, off, &[], kind)
+}
+
+/// The open menu: drawn, or (a small floating panel window it does not fit
+/// in) a system menu whose chosen line runs as a click on it would.
+fn show_top(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    entries: &'static [Entry],
+    off: &[&str],
+    marked: &[&str],
+    kind: u8,
+) -> Option<&'static str> {
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
+    let owner = ui.id();
+    let at = ui
+        .ctx()
+        .input(|i| i.pointer.interact_pos())
+        .unwrap_or(ui.min_rect().min);
+    let lines = || native_items(cx, entries, off, marked, kind, true);
+    match instead_of_popup(ui, owner, at, lines) {
+        Outcome::Draw => show_entries(ui, cx, entries, off, marked, kind),
+        Outcome::Waiting => None,
+        Outcome::Dismissed => {
+            ui.close();
+            None
+        }
+        Outcome::Chosen(chosen) => {
+            ui.close();
+            if let Some(inv) = chosen.invocation {
+                cx.invoke_with(&inv.id, inv.params);
+                return None;
+            }
+            chosen.tag.and_then(|t| own_title(entries, &t))
+        }
+    }
+}
+
+/// The [`Own`] entry titled `title` among `entries`.
+fn own_title(entries: &'static [Entry], title: &str) -> Option<&'static str> {
+    entries.iter().find_map(|e| match *e {
+        Own(t) if t == title => Some(t),
+        Only(_, entry) => own_title(std::slice::from_ref(entry), title),
+        Sub(_, list) => own_title(list, title),
+        _ => None,
+    })
+}
+
+/// `entries` as lines of a system menu ([`bae_ui::native_menu`]), as
+/// [`show_entries`] draws them (greyed unless `enabled`). Catalog items run
+/// their command; [`Own`] items are tagged with their title. Items that
+/// change the project are greyed while it may only be read, as in the menu
+/// bar.
+fn native_items(
+    cx: &PanelContext<'_>,
+    entries: &'static [Entry],
+    off: &[&str],
+    marked: &[&str],
+    kind: u8,
+    enabled: bool,
+) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut out = Vec::new();
+    for e in entries {
+        match *e {
+            Only(kinds, entry) => out.extend(native_items(
+                cx,
+                std::slice::from_ref(entry),
+                off,
+                marked,
+                kind,
+                enabled && kinds & kind != 0,
+            )),
+            RevealProject => {
+                let saved = cx
+                    .resources
+                    .get::<bae_ui::files::ProjectFile>()
+                    .is_some_and(|f| f.get().is_some());
+                out.push(Item::command(
+                    tr(reveal_project_title()),
+                    enabled && saved,
+                    bae_ui::action::Invocation::new(bae_ui::action::ids::REVEAL_PROJECT),
+                ));
+            }
+            Menu(path) => {
+                if let Some(n) = find(path) {
+                    native_node(cx, n, top_menu(path), enabled, &mut out);
+                }
+            }
+            Items(path) => native_nodes(cx, children(path), top_menu(path), enabled, &mut out),
+            As(title, path) => {
+                if let Some(Node::Item(it)) = find(path) {
+                    out.push(Item::command(
+                        tr(title),
+                        enabled && item_runs(cx, it, top_menu(path)),
+                        catalog_invocation(it, serde_json::from_str(it.params).ok()),
+                    ));
+                }
+            }
+            Sep => out.push(Item::Separator),
+            Sub(title, list) => out.push(Item::Submenu {
+                label: tr(title).to_owned(),
+                enabled: enabled && !list.is_empty(),
+                items: native_items(cx, list, off, marked, kind, enabled),
+            }),
+            Own(title) => {
+                let item = Item::tagged(tr(title), enabled && !off.contains(&title), title);
+                out.push(if marked.is_empty() {
+                    item
+                } else {
+                    item.checked(marked.contains(&title))
+                });
+            }
+            Off(title) => out.push(Item::tagged(tr(title), false, title)),
+        }
+    }
+    out
+}
+
+/// The lines of the catalog submenu at a menu-bar path, for a system menu.
+pub(crate) fn native_submenu(
+    cx: &PanelContext<'_>,
+    path: &'static str,
+) -> Vec<bae_ui::native_menu::Item> {
+    let mut out = Vec::new();
+    native_nodes(cx, children(path), top_menu(path), true, &mut out);
+    out
+}
+
+/// The top-level menu of a menu-bar path (`"Layer/Mask"` → `"Layer"`).
+fn top_menu(path: &'static str) -> &'static str {
+    path.split('/').next().unwrap_or(path)
+}
+
+/// A catalog item runs ([`runs`]), and may (not changing a project that may
+/// only be read, `menu` being its top-level menu).
+fn item_runs(cx: &PanelContext<'_>, it: &catalog::Item, menu: &str) -> bool {
+    runs(cx, it)
+        && !(bae_ui::read_only::ProjectReadOnly::of(cx.resources)
+            && catalog::edits_project(menu, it.action))
+}
+
+/// What a catalog item runs: its command with its parameters (`{}` without).
+fn catalog_invocation(
+    it: &catalog::Item,
+    params: Option<serde_json::Value>,
+) -> bae_ui::action::Invocation {
+    bae_ui::action::Invocation::with_params(
+        it.action,
+        params.unwrap_or_else(|| serde_json::json!({})),
+    )
+}
+
+/// Catalog nodes as system menu lines, as `catalog_nodes` draws them (the
+/// marked items of a group sorted by their localized title).
+fn native_nodes(
+    cx: &PanelContext<'_>,
+    nodes: &'static [Node],
+    menu: &'static str,
+    enabled: bool,
+    out: &mut Vec<bae_ui::native_menu::Item>,
+) {
+    let mut i = 0;
+    while i < nodes.len() {
+        if matches!(&nodes[i], Node::Item(it) if it.sorted) {
+            let mut run: Vec<&'static catalog::Item> = Vec::new();
+            while let Some(Node::Item(it)) = nodes
+                .get(i)
+                .filter(|n| matches!(n, Node::Item(it) if it.sorted))
+            {
+                run.push(it);
+                i += 1;
+            }
+            run.sort_by(|a, b| tr(a.title).cmp(tr(b.title)));
+            for it in run {
+                native_catalog_item(cx, it, menu, enabled, out);
+            }
+            continue;
+        }
+        native_node(cx, &nodes[i], menu, enabled, out);
+        i += 1;
+    }
+}
+
+/// One catalog node as `catalog_node` draws it.
+fn native_node(
+    cx: &PanelContext<'_>,
+    node: &'static Node,
+    menu: &'static str,
+    enabled: bool,
+    out: &mut Vec<bae_ui::native_menu::Item>,
+) {
+    use bae_ui::native_menu::Item;
+    match node {
+        Node::Item(it) => native_catalog_item(cx, it, menu, enabled, out),
+        Node::Separator => out.push(Item::Separator),
+        Node::Submenu(s) if s.platform.current() => {
+            let items = if s.title == "Layer Styles" {
+                crate::layer_styles::native_items(cx, enabled)
+            } else {
+                let mut items = Vec::new();
+                native_nodes(cx, s.children, menu, enabled, &mut items);
+                items
+            };
+            if items.is_empty() {
+                out.push(Item::tagged(tr(s.title), false, s.title));
+            } else {
+                out.push(Item::Submenu {
+                    label: tr(s.title).to_owned(),
+                    enabled,
+                    items,
+                });
+            }
+        }
+        Node::Submenu(_) => {}
+        Node::Effects => {
+            for c in catalog::effect_categories() {
+                out.push(Item::tagged(tr(c), false, *c));
+            }
+        }
+    }
+}
+
+/// One catalog item as `catalog_item` draws it (run-time lists and items of
+/// other platforms left out).
+fn native_catalog_item(
+    cx: &PanelContext<'_>,
+    it: &'static catalog::Item,
+    menu: &str,
+    enabled: bool,
+    out: &mut Vec<bae_ui::native_menu::Item>,
+) {
+    if !it.platform.current() || it.status == catalog::Status::Dynamic {
+        return;
+    }
+    let params = if it.params.is_empty() {
+        None
+    } else {
+        serde_json::from_str(it.params).ok()
+    };
+    out.push(bae_ui::native_menu::Item::command(
+        tr(crate::timeline::menus::menu_title(it.title)),
+        enabled && item_runs(cx, it, menu),
+        catalog_invocation(it, params),
+    ));
 }
 
 fn show_entries(
