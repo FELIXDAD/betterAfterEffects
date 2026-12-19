@@ -2800,6 +2800,12 @@ impl Shell {
             floats.begin(&view.viewport_info, input.time);
             input.viewports.extend(floats.infos());
             drop(floats);
+            // A panel being dragged between windows: where the pointer is on
+            // the screen (the window it started in may not hear it).
+            let pointer = bae_ui::dock::dragging(&view.egui_ctx)
+                .then(|| floating::os_pointer(&view.window, view.egui_ctx.zoom_factor()))
+                .flatten();
+            bae_ui::dock::set_pointer(&view.egui_ctx, pointer);
             bae_ui::dock::set_screens(
                 &view.egui_ctx,
                 screens(event_loop, view.egui_ctx.zoom_factor()),
@@ -2943,10 +2949,14 @@ impl Shell {
         }
 
         // Floating windows: their commands and platform output; those no
-        // longer shown close, new ones open.
+        // longer shown close, new ones open; the one following the pointer
+        // is translucent.
         let mut float_frames = Vec::new();
         let mut closed_floats = Vec::new();
         if native_floating {
+            self.floats
+                .borrow_mut()
+                .set_translucent(bae_ui::dock::translucent_window(&view.egui_ctx));
             let active = view.window.has_focus() || self.floats.borrow().any_focused();
             let options = SurfaceOptions {
                 present_mode: PresentModePreference::LowLatency,
@@ -3241,15 +3251,23 @@ fn feed_event(
 fn screens(event_loop: &ActiveEventLoop, zoom: f32) -> Vec<egui::Rect> {
     event_loop
         .available_monitors()
-        .map(|m| {
-            let scale = m.scale_factor() as f32 * zoom;
-            let (pos, size) = (m.position(), m.size());
-            egui::Rect::from_min_size(
-                egui::pos2(pos.x as f32 / scale, pos.y as f32 / scale),
-                egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
-            )
-        })
+        .map(|m| screen_rect(m.position(), m.size(), m.scale_factor(), zoom))
         .collect()
+}
+
+/// A monitor's area in egui points: its pixels at its own scale, as winit
+/// places windows on it.
+fn screen_rect(
+    position: winit::dpi::PhysicalPosition<i32>,
+    size: winit::dpi::PhysicalSize<u32>,
+    scale_factor: f64,
+    zoom: f32,
+) -> egui::Rect {
+    let scale = scale_factor as f32 * zoom;
+    egui::Rect::from_min_size(
+        egui::pos2(position.x as f32 / scale, position.y as f32 / scale),
+        egui::vec2(size.width as f32 / scale, size.height as f32 / scale),
+    )
 }
 
 /// macOS: a Control-click is a right click (`down`: Control was held when
@@ -3912,5 +3930,45 @@ fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::Ext
             Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::screen_rect;
+    use winit::dpi::{PhysicalPosition, PhysicalSize};
+
+    /// Two monitors at different scales, the second left of and above the
+    /// main one (negative desktop coordinates): each in its own points.
+    #[test]
+    fn monitors_in_points() {
+        let main = screen_rect(
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(3024, 1964),
+            2.0,
+            1.0,
+        );
+        assert_eq!(
+            main,
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1512.0, 982.0))
+        );
+        let left = screen_rect(
+            PhysicalPosition::new(-1920, -300),
+            PhysicalSize::new(1920, 1080),
+            1.0,
+            1.0,
+        );
+        assert_eq!(
+            left,
+            egui::Rect::from_min_size(egui::pos2(-1920.0, -300.0), egui::vec2(1920.0, 1080.0))
+        );
+        // The UI's zoom is in the points too.
+        let zoomed = screen_rect(
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(3024, 1964),
+            2.0,
+            1.25,
+        );
+        assert_eq!(zoomed.size(), egui::vec2(1209.6, 785.6));
     }
 }

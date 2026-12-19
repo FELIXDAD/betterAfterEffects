@@ -44,9 +44,6 @@ pub enum ModelGap {
     /// `CANNOT_INTERP` (keyframes always hold) has no flag; numeric params
     /// would interpolate in BAE.
     HoldOnlyFlag,
-    /// Point defaults are a fraction of the layer size; left empty and
-    /// resolved against the layer bounds by the compat host.
-    RelativePointDefault,
     /// A layer param defaulting to "this layer" cannot be told apart from
     /// "none" in the definition.
     LayerDefaultSelf,
@@ -87,7 +84,6 @@ impl ModelGap {
         match self {
             ModelGap::NoDataKind => (GapClass::ReserveNow, "R02-01"),
             ModelGap::HoldOnlyFlag => (GapClass::ReserveNow, "R02-01"),
-            ModelGap::RelativePointDefault => (GapClass::ReserveNow, "19:R02-9"),
             ModelGap::LayerDefaultSelf => (GapClass::ReserveNow, "R02-07"),
             ModelGap::MaskDefaultIndex => (GapClass::Later, "R02-07"),
             ModelGap::OldProjectValue => (GapClass::ReserveNow, "R02-01"),
@@ -203,14 +199,17 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
                 Some(Value::Color([c[0], c[1], c[2], 1.0])),
             )
         }
-        ParamKind::Point { .. } => {
-            gaps.push(ModelGap::RelativePointDefault);
-            (ModelKind::Point, None)
-        }
-        ParamKind::Point3D { .. } => {
-            gaps.push(ModelGap::RelativePointDefault);
-            (ModelKind::Point3d, None)
-        }
+        // AE gives point defaults in percent of the layer size (z in
+        // pixels): stored as fractions with `relative_default`, which
+        // `effect.apply` turns into layer pixels for the target layer.
+        ParamKind::Point {
+            default_percent: (x, y),
+            ..
+        } => (ModelKind::Point, Some(Value::Vec2([x / 100.0, y / 100.0]))),
+        ParamKind::Point3D { default: [x, y, z] } => (
+            ModelKind::Point3d,
+            Some(Value::Vec3([x / 100.0, y / 100.0, *z])),
+        ),
         ParamKind::Popup { choices, default } => (
             ModelKind::Popup {
                 options: choices
@@ -262,7 +261,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         // follow the flag (groups also need the module flag, see `effect_def`).
         collapsed: f.start_collapsed || matches!(kind, ModelKind::Slider { .. }),
         custom_ui,
-        relative_default: false,
+        relative_default: matches!(p.kind, ParamKind::Point { .. } | ParamKind::Point3D { .. }),
     };
     // Checkboxes, popups and references hold in BAE anyway; only numeric
     // params lose the hold-only behaviour.
@@ -552,10 +551,11 @@ mod tests {
         );
         d.flags.use_value_for_old_projects = true;
         let m = param_def(&d);
-        assert_eq!(
-            m.gaps,
-            vec![ModelGap::RelativePointDefault, ModelGap::OldProjectValue]
-        );
+        assert_eq!(m.gaps, vec![ModelGap::OldProjectValue]);
+        // AE's percent of the layer size, as a fraction `effect.apply`
+        // resolves against the layer.
+        assert_eq!(m.def.default, Some(Value::Vec2([0.5, 0.5])));
+        assert!(m.def.flags.relative_default);
         let mut s = p(
             2,
             ParamKind::FloatSlider {
@@ -576,7 +576,6 @@ mod tests {
         for g in [
             ModelGap::NoDataKind,
             ModelGap::HoldOnlyFlag,
-            ModelGap::RelativePointDefault,
             ModelGap::LayerDefaultSelf,
             ModelGap::MaskDefaultIndex,
             ModelGap::OldProjectValue,

@@ -603,6 +603,7 @@ dependencies = [
  "bae-interop-ae",
  "bae-ipc",
  "bae-model",
+ "bae-motion",
  "bae-platform",
  "bae-plugin",
  "bae-render",
@@ -4525,6 +4526,7 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2-core-foundation",
  "objc2-core-media",
+ "objc2-core-video",
 ]
 
 [[package]]
