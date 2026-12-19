@@ -1461,9 +1461,38 @@ fn all_names(stage: &bae_model::Stage) -> std::collections::BTreeMap<String, Str
         .collect()
 }
 
+/// Whether an app launched with no locale variables at all works in
+/// Chinese: the system's preferred language decides, as `bae`'s
+/// `i18n::init_from_env` reads it (macOS: Language & Region; Windows: the
+/// user's locale; elsewhere English).
+fn system_is_chinese() -> bool {
+    system_locale().is_some_and(|l| bae_ui::i18n::Lang::from_locale(&l) == bae_ui::Lang::Zh)
+}
+
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<String> {
+    let languages = objc2_foundation::NSLocale::preferredLanguages();
+    languages.firstObject().map(|l| l.to_string())
+}
+
+#[cfg(windows)]
+fn system_locale() -> Option<String> {
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer is LOCALE_NAME_MAX_LENGTH (85) UTF-16 units.
+    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+    (n > 1).then(|| String::from_utf16_lossy(&name[..n as usize - 1]))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn system_locale() -> Option<String> {
+    None
+}
+
 /// #152 retest: `bae mcp` names unnamed comps, layers, shape contents and the
 /// default folders in the language of its environment (`BAE_LANG`, then
-/// `LC_ALL` / `LC_MESSAGES` / `LANG`, else English); a project reopened in the
+/// `LC_ALL` / `LC_MESSAGES` / `LANG`, else the system's preferred language,
+/// [`system_is_chinese`]: the test passes whatever the machine's language);
+/// a project reopened in the
 /// other language keeps every name and new items follow that language;
 /// `bae export-json` prints the same in both languages.
 #[test]
@@ -1492,8 +1521,10 @@ fn mcp_names_new_items_in_the_language_of_its_environment() {
         (&[("LANG", "zh_CN.UTF-8")], zh),
         (&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")], zh),
         (&[("BAE_LANG", "en"), ("LC_ALL", "zh_CN.UTF-8")], en),
-        // Launched from Finder / Explorer: no locale variables at all.
-        (&[], en),
+        // Launched from Finder / Explorer: no locale variables at all, so
+        // the system's preferred language (that of the machine running the
+        // test, not always English).
+        (&[], if system_is_chinese() { zh } else { en }),
     ];
     let mut zh_project = None;
     for (i, (env, want)) in cases.iter().enumerate() {
