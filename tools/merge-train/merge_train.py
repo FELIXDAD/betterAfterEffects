@@ -175,10 +175,17 @@ def local_hm(ts):
     return ts.astimezone().strftime("%m-%d %H:%M")
 
 
-def sh(cmd, cwd=None, check=True, env=None, input_text=None):
-    """Run a command; return stdout (str). Raise RuntimeError on failure when check."""
-    p = subprocess.run(cmd, cwd=cwd, env=env, input=input_text, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, universal_newlines=True)
+def sh(cmd, cwd=None, check=True, env=None, input_text=None, timeout=None):
+    """Run a command; return stdout (str). Raise RuntimeError on failure when check.
+    With check=False return (returncode, stdout, stderr); a timeout returns code 124."""
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=env, input=input_text, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        msg = "%s timed out after %ds" % (" ".join(cmd[:4]), timeout)
+        if check:
+            raise RuntimeError(msg)
+        return 124, "", msg
     if check and p.returncode != 0:
         raise RuntimeError("%s failed (%d): %s" % (" ".join(cmd[:4]), p.returncode,
                                                     (p.stderr or p.stdout).strip()[:500]))
@@ -285,19 +292,35 @@ def git(*args, cwd=None, check=True):
 # --------------------------------------------------------------------------- orca
 
 
+def orca_repos():
+    """Orca repo names that mean BAE. Each Orca host names its own copy of the repo
+    (betterAfterEffects on one Mac, betterAfterEffect on others), so `orca_repo` may be
+    one name or a list of names."""
+    names = CFG.get("orca_repo") or []
+    return {names} if isinstance(names, str) else set(names)
+
+
+def orca_timeout():
+    """Seconds an orca call may take: a paired server that is switched off must not
+    hang the daemon."""
+    return CFG.get("orca_timeout_seconds", 60)
+
+
 def orca_worktrees():
     """All BAE worktrees on this host and the paired hosts: list of dicts with
     host, name, branch, comment, status, agents (newest last)."""
     hosts = [("local", [])] + [(e, ["--environment", e]) for e in CFG.get("orca_environments", [])]
+    repos = orca_repos()
     out = []
     for host, extra in hosts:
         try:
-            data = json.loads(sh(["orca", "worktree", "ps", "--json"] + extra))
+            data = json.loads(sh(["orca", "worktree", "ps", "--json"] + extra,
+                                 timeout=orca_timeout()))
         except (RuntimeError, ValueError, OSError) as e:
             log("orca worktree ps on %s failed: %s" % (host, e), "orca")
             continue
         for w in data.get("result", {}).get("worktrees", []):
-            if w.get("repo") != CFG.get("orca_repo") or w.get("isArchived"):
+            if w.get("repo") not in repos or w.get("isArchived"):
                 continue
             agents = sorted(w.get("agents") or [], key=lambda a: a.get("updatedAt") or 0)
             out.append({
@@ -356,12 +379,12 @@ def send(leader_or_addr, subject, body, msg_type="status", priority=None, on=Non
         cmd += ["--priority", priority]
     if not mutate("send %s%s: %s" % (addr, " on " + on if on else "", subject)):
         return
-    rc, out, err = sh(cmd, check=False)
+    rc, out, err = sh(cmd, check=False, timeout=orca_timeout())
     if rc != 0 and msg_type != "status" and "sender_not_assignee" in (err or out):
         # Orca only lets a Dispatch's own worker send escalations; the train is not one,
         # so the pause notice went nowhere for a day (12-14). Resend it as status.
         cmd[cmd.index("--type") + 1] = "status"
-        rc, out, err = sh(cmd, check=False)
+        rc, out, err = sh(cmd, check=False, timeout=orca_timeout())
     if rc != 0:
         log("orca send to %s failed: %s" % (addr, (err or out).strip()[:300]), "orca")
 

@@ -99,6 +99,12 @@ class TomlTest(unittest.TestCase):
         self.assertIn(leaders["default"], leaders["leaders"])
         for rule in leaders.get("rules", []):
             self.assertIn(rule["leader"], leaders["leaders"])
+        # Leaders who are told things must be reachable from the merge-train machine:
+        # local (no `on`) or on one of its paired servers.
+        for key in [leaders["default"]] + leaders.get("pause_notify", []):
+            self.assertIn(key, leaders["leaders"])
+            on = leaders["leaders"][key].get("on")
+            self.assertTrue(on is None or on in cfg["orca_environments"], (key, on))
 
 
 class OverlapTest(Base):
@@ -282,14 +288,104 @@ class ProcessTest(Base):
         sh.assert_not_called()
 
     def test_leader_rules(self):
-        milan = {"host": "米兰Mac", "name": "bae-13-ui-design"}
+        remote = {"host": "MacMiniM4", "name": "bae-13-ui-design"}
         local12 = {"host": "local", "name": "bae-12-menus"}
         # One leader since 2026-11-24: no routing rules, everything goes to the default.
         lead = mt.LEADERS["default"]
-        self.assertEqual(mt.leader_for(pr(headRefName="ui/design"), milan), lead)
+        self.assertEqual(mt.leader_for(pr(headRefName="ui/design"), remote), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="fix/226"), local12), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="ui/x"), None), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="core/x"), None), lead)
+
+
+class OrcaTest(Base):
+    @staticmethod
+    def ps(*worktrees):
+        return mt.json.dumps({"result": {"worktrees": list(worktrees)}})
+
+    @staticmethod
+    def wt(repo, branch, archived=False):
+        return {"repo": repo, "displayName": branch, "branch": "refs/heads/" + branch,
+                "isArchived": archived, "agents": [{"orcaSessionId": "s-" + branch, "updatedAt": 1}]}
+
+    def test_worktrees_match_every_repo_name_on_every_host(self):
+        # This Mac calls the repo betterAfterEffects; the paired servers betterAfterEffect.
+        out = {
+            (): self.ps(self.wt("betterAfterEffects", "core/a"), self.wt("M6日常维护", "x")),
+            ("--environment", "5090D2"): self.ps(self.wt("betterAfterEffect", "win/b"),
+                                                 self.wt("分光镜制作系统", "y"),
+                                                 self.wt("betterAfterEffect", "old", archived=True)),
+            ("--environment", "MacMiniM4"): self.ps(self.wt("betterAfterEffect", "fx/c")),
+        }
+        timeouts = []
+
+        def fake_sh(cmd, **kw):
+            timeouts.append(kw.get("timeout"))
+            return out[tuple(cmd[4:])]
+        with mock.patch.dict(mt.CFG, {"orca_repo": ["betterAfterEffects", "betterAfterEffect"],
+                                      "orca_environments": ["5090D2", "MacMiniM4"]}), \
+                mock.patch.object(mt, "sh", side_effect=fake_sh):
+            got = mt.orca_worktrees()
+        self.assertEqual([(w["host"], w["branch"]) for w in got],
+                         [("local", "core/a"), ("5090D2", "win/b"), ("MacMiniM4", "fx/c")])
+        self.assertTrue(all(timeouts), timeouts)  # every orca call is bounded
+        wt, agent = mt.find_owner("fx/c", got)
+        self.assertEqual(mt.owner_address(agent, wt), ("orca_session_id:s-fx/c", "MacMiniM4"))
+
+    def test_single_repo_name_still_works(self):
+        with mock.patch.dict(mt.CFG, {"orca_repo": "betterAfterEffect", "orca_environments": []}), \
+                mock.patch.object(mt, "sh", return_value=self.ps(
+                    self.wt("betterAfterEffect", "a"), self.wt("betterAfterEffects", "b"))):
+            self.assertEqual([w["branch"] for w in mt.orca_worktrees()], ["a"])
+
+    def test_unreachable_host_is_skipped(self):
+        def fake_sh(cmd, **kw):
+            if "MacMiniM4" in cmd:
+                raise RuntimeError("orca worktree ps timed out after 60s")
+            return self.ps(self.wt("betterAfterEffects", "core/a"))
+        with mock.patch.dict(mt.CFG, {"orca_environments": ["MacMiniM4"]}), \
+                mock.patch.object(mt, "sh", side_effect=fake_sh):
+            self.assertEqual([w["branch"] for w in mt.orca_worktrees()], ["core/a"])
+
+    def test_sh_timeout(self):
+        cmd = ["/bin/sleep", "5"]
+        self.assertEqual(mt.sh(cmd, check=False, timeout=0.2)[0], 124)
+        with self.assertRaises(RuntimeError):
+            mt.sh(cmd, timeout=0.2)
+
+
+class InstallTest(unittest.TestCase):
+    def test_launchd_path_comes_from_where_the_tools_are(self):
+        # e.g. Homebrew in ~/homebrew instead of /opt/homebrew: gh must still be found.
+        tmp = tempfile.mkdtemp(prefix="mt-path-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bindir = os.path.join(tmp, "my homebrew", "bin")
+        os.makedirs(bindir)
+        for tool in ("gh", "orca", "cargo"):
+            p = os.path.join(bindir, tool)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(p, 0o755)
+        env = {"HOME": tmp, "PATH": bindir + ":/usr/bin:/bin"}
+        out = subprocess.run(["/bin/bash", os.path.join(HERE, "install.sh"), "--print-path"],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, check=True).stdout.splitlines()
+        parts = out[0].split(":")
+        self.assertEqual(parts[0], bindir)
+        self.assertEqual(len(parts), len(set(parts)))  # no duplicates
+        for d in ("/usr/bin", "/bin", tmp + "/.cargo/bin"):
+            self.assertIn(d, parts)
+        self.assertIn("  gh: %s/gh" % bindir, out)
+
+    def test_templates_only_use_placeholders_install_fills(self):
+        with open(os.path.join(HERE, "install.sh"), encoding="utf-8") as f:
+            install = f.read()
+        for name in ("com.bae.merge-train.plist", "com.bae.progress-board.plist"):
+            with open(os.path.join(HERE, "launchd", name), encoding="utf-8") as f:
+                body = mt.re.sub(r"<!--.*?-->", "", f.read(), flags=mt.re.S)
+            for ph in set(mt.re.findall(r"__[A-Z_]+__", body)):
+                self.assertIn('replace("%s"' % ph, install, (name, ph))
+            self.assertIn("<string>__PATH__</string>", body)
 
 
 class ConflictRepairTest(Base):

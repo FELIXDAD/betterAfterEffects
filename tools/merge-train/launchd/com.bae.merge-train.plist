@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Template: install.sh fills in the __PLACEHOLDERS__ and copies it to ~/Library/LaunchAgents. -->
+<!-- Template: install.sh fills in the __PLACEHOLDERS__ and copies it to ~/Library/LaunchAgents.
+     PATH: the directories where this machine has gh, orca, cargo and git, then defaults. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -16,7 +17,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>__HOME__/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/Applications/Orca.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>__PATH__</string>
     <key>HOME</key>
     <string>__HOME__</string>
     <key>GH_PROMPT_DISABLED</key>
