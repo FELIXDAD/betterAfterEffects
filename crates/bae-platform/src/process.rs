@@ -109,13 +109,12 @@ mod platform {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     /// A process that works shows its CPU time grow; one that waits does
     /// not.
-    #[cfg(unix)]
     #[test]
     fn a_working_child_uses_cpu_time_and_a_waiting_one_does_not() {
         let mut busy = std::process::Command::new("/bin/sh")
