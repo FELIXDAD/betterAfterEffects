@@ -21,7 +21,7 @@ use bae_model::{
 };
 
 use crate::format::{AssetEntry, Generator, Interchange, ReportItem};
-use crate::mapping::{self, Conv};
+use crate::mapping::{self, Conv, SelectorLayout};
 use crate::names::{self, Segment};
 use crate::time;
 
@@ -69,6 +69,7 @@ pub fn export_mapped(
             if let Some(ty) = &t.spec.prim_type {
                 ex.types.insert(path.clone(), ty.as_str().to_owned());
             }
+            ex.selectors.insert(path.clone(), selector_layout(t));
             index(&t.children, &path, ex);
         }
     }
@@ -187,6 +188,8 @@ struct Exporter {
     stats: [u64; 4],
     /// BAE path → prim type.
     types: HashMap<String, String>,
+    /// How text selectors (BAE paths) lay out their properties in AE.
+    selectors: HashMap<String, SelectorLayout>,
     /// Comp (BAE path) → its published properties by entry name: target
     /// (BAE path) and attribute.
     essential: HashMap<String, HashMap<String, (String, String)>>,
@@ -230,6 +233,12 @@ fn rate_of(tree: &PrimTree) -> Option<FrameRate> {
         Value::FrameRate(r) => Some(*r),
         _ => None,
     }
+}
+
+/// How a text selector lays out its properties in AE.
+fn selector_layout(tree: &PrimTree) -> SelectorLayout {
+    let token = |a| static_value(tree, a).and_then(Value::as_str);
+    SelectorLayout::of(token("selector_type"), token("units"))
 }
 
 fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
@@ -374,6 +383,20 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         _ => ITEM,
     };
     list.contains(&attr)
+}
+
+/// The AE property of `attr` of a `prim_type` prim (`layout`: a text
+/// selector's).
+fn property_of_attr(
+    prim_type: &str,
+    attr: &str,
+    layout: SelectorLayout,
+) -> Option<&'static mapping::PropertyMap> {
+    if prim_type == "TextSelector" {
+        mapping::selector_property_of_attr(attr, layout)
+    } else {
+        mapping::property_of_attr(prim_type, attr)
+    }
 }
 
 /// AE's matchName for a BAE prim that has none of its own (made in BAE).
@@ -555,6 +578,7 @@ impl Exporter {
                 static_value(tree, "kind").and_then(Value::as_str),
                 Some("camera" | "light")
             );
+        let layout = selector_layout(tree);
         // A layer's unset attributes are at their default (see
         // `bae_model::schema`): AE gets them written out, as AE wrote them.
         let defaults = if prim_type == "Layer" {
@@ -615,7 +639,7 @@ impl Exporter {
                 (true, "transform:point_of_interest") => "transform:anchor_point",
                 _ => name,
             };
-            if let Some((name, spec)) = self.attr(prim_type, name, spec, path, &ctx) {
+            if let Some((name, spec)) = self.attr(prim_type, name, spec, path, layout, &ctx) {
                 attrs.insert(name, spec);
             }
         }
@@ -677,7 +701,7 @@ impl Exporter {
         if attr.starts_with(names::PREFIX) || (ty == "Effect" && attr.starts_with("param:")) {
             return Some(attr.to_owned());
         }
-        let m = mapping::property_of_attr(ty, attr)?;
+        let m = property_of_attr(ty, attr, self.layout(target))?;
         let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
         Some(names::encode(&segments))
     }
@@ -697,17 +721,28 @@ impl Exporter {
         let (target, attr) = self.essential.get(comp.as_str())?.get(entry)?.clone();
         let ty = self.types.get(&target)?.clone();
         // Stand-in names give the target's conversion.
-        self.attr(&ty, &attr, spec, &target, ctx)
+        let layout = self.layout(&target);
+        self.attr(&ty, &attr, spec, &target, layout, ctx)
             .map(|(_, out)| out)
     }
 
-    /// One attribute in the file's words, or `None` when AE has no place for it.
+    /// The layout of the text selector at `target` (BAE path).
+    fn layout(&self, target: &str) -> SelectorLayout {
+        self.selectors
+            .get(target)
+            .copied()
+            .unwrap_or(SelectorLayout::Range)
+    }
+
+    /// One attribute in the file's words, or `None` when AE has no place for
+    /// it; `layout`: a text selector's.
     fn attr(
         &mut self,
         prim_type: &str,
         name: &str,
         spec: &AttrSpec,
         path: &str,
+        layout: SelectorLayout,
         ctx: &Ctx,
     ) -> Option<(String, AttrSpec)> {
         // Essential Graphics: names and the template's name as they are.
@@ -745,7 +780,7 @@ impl Exporter {
             }
             return Some((name.to_owned(), out));
         }
-        if let Some(m) = mapping::property_of_attr(prim_type, name) {
+        if let Some(m) = property_of_attr(prim_type, name, layout) {
             let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
             let mut out = self.property(spec, m.conv, ctx);
             if !m.conv.keeps_keyframes() && !out.keyframes.is_empty() {
@@ -987,6 +1022,51 @@ mod tests {
                 .unwrap_or_else(|| panic!("{p} in {path}"));
         }
         t
+    }
+
+    /// Text selectors in AE's places: a Range Selector's range in Index
+    /// units, a Wiggly Selector's properties at its top level.
+    #[test]
+    fn text_selectors_in_ae_words() {
+        let float = |v: f64| serde_json::json!({"value": {"type": "float", "value": v}});
+        let token = |v: &str| serde_json::json!({"value": {"type": "enum", "value": v}});
+        let st = stage(serde_json::json!([
+            {"name": "comps", "prim_type": "Folder", "children": [
+                {"name": "Main", "prim_type": "Comp", "children": [{"name": "layers", "children": [
+                    {"name": "T", "prim_type": "Layer", "attrs": {"kind": token("text")},
+                     "children": [{"name": "animators", "children": [
+                        {"name": "a1", "prim_type": "TextAnimator", "children": [
+                            {"name": "r", "prim_type": "TextSelector",
+                             "attrs": {"units": token("index"), "end": float(3.0), "mode": token("subtract")}},
+                            {"name": "w", "prim_type": "TextSelector",
+                             "attrs": {"selector_type": token("wiggly"), "mode": token("subtract"),
+                                       "max_amount": float(80.0)}}]}]}]}]}]}]}
+        ]));
+        let doc = export(&st, &ExportOptions::default());
+        let attrs = |p: &str| -> Vec<String> {
+            let t = find(
+                &doc.prims,
+                &format!("/comps/Main/layers/T/animators/a1/{p}"),
+            );
+            t.spec.attrs.keys().cloned().collect()
+        };
+        let ae = |path: &[&str]| names::encode_names(path);
+        let advanced = "ADBE Text Range Advanced";
+        let range = attrs("r");
+        assert!(range.contains(&ae(&["ADBE Text Index End"])), "{range:?}");
+        assert!(
+            range.contains(&ae(&[advanced, "ADBE Text Selector Mode"])),
+            "{range:?}"
+        );
+        let wiggly = attrs("w");
+        assert!(
+            wiggly.contains(&ae(&["ADBE Text Selector Mode"])),
+            "{wiggly:?}"
+        );
+        assert!(
+            wiggly.contains(&ae(&["ADBE Text Wiggly Max Amount"])),
+            "{wiggly:?}"
+        );
     }
 
     #[test]

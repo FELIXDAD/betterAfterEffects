@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use bae_model::{EffectDef, Keyframe, Time, Value};
+use bae_model::{EffectDef, Keyframe, ParamKind, Time, Value};
 use serde::Deserialize;
 
 use crate::effect::{PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
@@ -61,7 +61,8 @@ pub fn read_preset(
 }
 
 /// An AE preset as BAE's: its effects, values typed by their definitions
-/// (points stay fractions of the layer, as AE keeps them), and the layer
+/// (points in pixels of the layer it was saved from, as AE applies them),
+/// and the layer
 /// properties BAE has; keys start at the first one (AE puts it at the
 /// playhead). Effects BAE does not have are left out, by name.
 fn from_ffx(
@@ -82,9 +83,9 @@ fn from_ffx(
             match_name: e.match_name,
             name: Some(e.name),
             definition: e.definition,
-            relative_points: true,
             ..Default::default()
         };
+        let [w, h] = ffx.size;
         for (attr, spec) in e.params {
             let Some(kind) = bae_model::effect::param_id(&attr)
                 .and_then(|id| def.param(id))
@@ -92,7 +93,18 @@ fn from_ffx(
             else {
                 continue;
             };
-            let typed = |v: &Value| bae_interop_ae::param_value(&kind, v);
+            let typed = |v: &Value| {
+                let v = bae_interop_ae::param_value(&kind, v)?;
+                Some(match (&kind, v) {
+                    (ParamKind::Point | ParamKind::Point3d, Value::Vec2([x, y])) => {
+                        Value::Vec2([x * w, y * h])
+                    }
+                    (ParamKind::Point | ParamKind::Point3d, Value::Vec3([x, y, z])) => {
+                        Value::Vec3([x * w, y * h, z])
+                    }
+                    (_, v) => v,
+                })
+            };
             if spec.keyframes.is_empty() {
                 if let Some(v) = spec.value.as_ref().and_then(typed) {
                     out.values.insert(attr.clone(), v);

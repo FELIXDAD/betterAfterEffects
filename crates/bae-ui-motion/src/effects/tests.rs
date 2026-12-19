@@ -176,6 +176,37 @@ fn last_effect() -> std::sync::MutexGuard<'static, ()> {
 
 /// AE: an effect applied with no layer selected does nothing (no command,
 /// Effect Controls stays where it is).
+/// `effect("Fractal Noise")(24)` counts parameters as AE's Effect Controls
+/// list them, group ends too (AE 26.2.1: Evolution, Magnify's 6 Feather).
+#[test]
+fn expressions_number_effect_parameters_as_ae() {
+    let fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    let names = ParamNames(defs);
+    use bae_anim::EffectParams as _;
+    assert_eq!(names.id_at("ADBE Fractal Noise", 24), Some(23));
+    assert_eq!(names.id_at("ADBE Fractal Noise", 15), Some(14));
+    assert_eq!(names.id_at("ADBE Magnify", 6), Some(4));
+    assert_eq!(names.id_at("ADBE Magnify", 0), None);
+}
+
+/// AE's preset controls are effects BAE knows (AE defines them; presets
+/// name them by matchName only), with AE's names and defaults.
+#[test]
+fn preset_controls_are_known_effects() {
+    let fx = Fx::new();
+    let throw = fx
+        .resources
+        .get::<EffectRegistries>()
+        .unwrap()
+        .def("ADBE CM Throw")
+        .unwrap();
+    assert_eq!(throw.name, "Drift Over Time");
+    let names: Vec<&str> = throw.params.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Direction", "Speed (pixels/second)"]);
+    assert_eq!(throw.params[0].default, Some(Value::Float(135.0)));
+}
+
 #[test]
 fn an_effect_with_no_selected_layer_does_nothing() {
     let _last = last_effect();

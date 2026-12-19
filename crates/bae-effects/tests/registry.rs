@@ -38,7 +38,10 @@ fn builtins_register_through_the_plugin_registries() {
             "{}",
             def.match_name
         );
-        assert_ne!(category_zh(&b.info.category), "其他", "{}", b.info.category);
+        // AE's preset controls have no category (no list shows them).
+        if !b.info.category.is_empty() {
+            assert_ne!(category_zh(&b.info.category), "其他", "{}", b.info.category);
+        }
         assert!(
             b.info.keywords.iter().any(|k| !k.is_ascii()),
             "no Chinese keyword: {}",

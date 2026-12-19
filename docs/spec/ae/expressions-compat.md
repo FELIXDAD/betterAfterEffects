@@ -35,7 +35,8 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
     - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
   - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript`、`array_callbacks_and_null_match_javascript`、`objects_and_switch_lets_match_javascript` 和 `arrays_changed_in_place_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
   - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
-  - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。
+  - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。AE 26.2.1 的 621 个预设：1317 条表达式里 1250 条能静态编译；实际求值的 504 条里 461 条每次都走编译路径，在 QuickJS 里报错的只剩 1 条（文字预设放到非文字图层上读 `text`）。
+  - AE 预设依赖、BAE 已按 AE 实现的：`Intl.NumberFormat`（en、de、fr 的分组、小数点、货币符号和 `-0`，按 AE 26.2.1 的输出）和按语言格式化的 `toLocaleString`、`instanceof Group`、文字动画器属性的 `propertyGroup(n)`（Properties、动画器、Animators、Text）、`effect(…)(n)` 按效果控件里的顺序数参数（组的结尾也算一个，`effect("Fractal Noise")(24)` 是 Evolution）、数组里的属性在 `createPath`、`sampleImage` 和表达式结果里按值读。
 
 ## 比较规则
 

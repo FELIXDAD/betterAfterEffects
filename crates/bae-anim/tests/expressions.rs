@@ -1787,6 +1787,94 @@ fn expression_selectors_run_per_text_unit() {
     assert!(!eval(&s2, 0.0).errors.is_empty());
 }
 
+/// What AE's own presets rely on: `Intl.NumberFormat` (strings as AE 26.2.1
+/// gives them), `Group`, a text animator's groups, and properties inside
+/// arrays where numbers are needed.
+#[test]
+fn preset_idioms_run_as_in_ae() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "t", "text");
+        let animators = format!("{l}/animators");
+        let a = format!("{animators}/a1");
+        b.prim(&animators, PrimType::FOLDER)
+            .prim(&a, PrimType::TEXT_ANIMATOR)
+            .set(&a, "name", "Animator 1")
+            .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]))
+            .expr(
+                &a,
+                "animator:skew",
+                0.0,
+                "thisProperty.propertyGroup(2).property.position[1] + 1",
+            );
+        let fx = format!("{l}/effects/r");
+        b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+            .prim(&fx, PrimType::EFFECT)
+            .set(&fx, "match_name", "ADBE Slider Control")
+            .set(&fx, "name", "R")
+            .set(&fx, "param:0001", 20.0)
+            .prim(&format!("{l}/masks"), PrimType::FOLDER)
+            .prim(&format!("{l}/masks/m"), PrimType::MASK)
+            .expr(
+                &format!("{l}/masks/m"),
+                "path",
+                rect_path(),
+                r#"const r = effect("R")(1); createPath([[0, -r], [r, 0], [0, r]], [], [], true)"#,
+            )
+            .expr(
+                &l,
+                "transform:position",
+                Value::Vec3([0.0; 3]),
+                r#"[effect("R")(1), 5]"#,
+            );
+        b.expr(
+            &l,
+            "text:source",
+            doc(""),
+            r#"const f = (l, o, x) => new Intl.NumberFormat(l, o).format(x);
+            const pad = { minimumIntegerDigits: 7, maximumFractionDigits: 2, minimumFractionDigits: 2, useGrouping: "always" };
+            const money = (c, d) => ({ minimumIntegerDigits: 4, maximumFractionDigits: 2, minimumFractionDigits: 2,
+                                       useGrouping: "always", style: "currency", currency: c, currencyDisplay: d });
+            const skew = text.animator(1).property.skew;
+            [f("en-US", pad, -0), f("fr-FR", pad, -0), f("de-DE", { ...pad, useGrouping: "" }, -0),
+             f("de-DE", {}, 1234567.891), f("en-US", money("USD", "code"), -0), f("fr-FR", money("GBP", "symbol"), 1234.5),
+             f("de-DE", money("EUR", "narrowSymbol"), 1234.5), f("en-US", { style: "currency", currency: "JPY" }, 1234.5),
+             f("fr-FR", { style: "percent" }, 0.256), (1234.5).toLocaleString("de-DE"),
+             f("en-US", { maximumFractionDigits: 2 }, 1.005), f("en-US", { maximumFractionDigits: 2 }, 1e21),
+             f("en-US", { maximumFractionDigits: 0 }, -2.5), f("en-US", { minimumIntegerDigits: 3 }, 5),
+             thisLayer.text instanceof Group,
+             [1, 2, 3, 4].map((n) => skew.propertyGroup(n).name).join("/")].join("|")"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let l = &ec.layers[0];
+    assert_eq!(
+        l.text.as_ref().unwrap().text,
+        [
+            "-0,000,000.00",
+            "-0\u{202f}000\u{202f}000,00",
+            "-0000000,00",
+            "1.234.567,891",
+            "-USD\u{a0}0,000.00",
+            "1\u{202f}234,50\u{a0}£GB",
+            "1.234,50\u{a0}€",
+            "¥1,235",
+            "26\u{a0}%",
+            "1.234,5",
+            "1.01",
+            "1,000,000,000,000,000,000,000",
+            "-3",
+            "005",
+            "true",
+            "Properties/Animator 1/Animators/Text",
+        ]
+        .join("|")
+    );
+    assert_eq!(l.text_animators[0].f64("animator:skew"), Some(11.0));
+    assert_eq!(l.masks[0].shape.vertices[1], [20.0, 0.0]);
+    assert_eq!(l.transform.position.x, 20.0);
+}
+
 /// The project facts expressions read follow edits of the project and its
 /// footage after `invalidate`; a layer edit keeps them (they are not rebuilt
 /// for every nudge).
