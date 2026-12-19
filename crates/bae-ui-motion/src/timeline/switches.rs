@@ -196,8 +196,18 @@ impl TimelinePanel {
         mut value: SwitchValue,
         locked: bool,
     ) -> egui::Response {
-        let resp = ui.interact(rect, id, Sense::click_and_drag());
-        if attr == "solo" && input.alt {
+        // A project that may only be read: shown, not switched
+        // (`bae_ui::read_only`).
+        let read_only = bae_ui::read_only::locked(ui);
+        let sense = if read_only {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
+        let resp = ui.interact(rect, id, sense);
+        if read_only {
+            // Nothing changes.
+        } else if attr == "solo" && input.alt {
             // AE: Alt/Opt-click Solo solos this layer and unsolos all the
             // others (one step).
             if resp.clicked() {
@@ -260,14 +270,16 @@ impl TimelinePanel {
             )
         };
         let cell = cell(rect);
-        let ink = if resp.hovered() {
+        let ink = if read_only {
+            color::TEXT_DISABLED
+        } else if resp.hovered() {
             color::TEXT_STRONG
         } else {
             color::ICON
         };
         let p = ui.painter();
         paint_cell(p, cell, true);
-        if resp.hovered() {
+        if resp.hovered() && !read_only {
             // AE 26: the switch under the pointer sits in a black cell.
             p.rect_filled(cell.shrink(1.0), 1.5, Color32::BLACK);
         }

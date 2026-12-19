@@ -33,6 +33,7 @@ pub mod menu;
 pub mod panel;
 pub mod presence;
 pub mod presets;
+pub mod read_only;
 pub mod settings;
 pub mod testing;
 pub mod theme;
@@ -55,6 +56,7 @@ pub use menu::{MenuContext, MenuEntry, MenuItemSpec, MenuTree};
 pub use panel::{
     Panel, PanelContext, PanelKind, PanelRequests, PanelSpawn, modal_open, panel_key_pressed,
 };
+pub use read_only::ProjectReadOnly;
 pub use toolbar::Toolbar;
 pub use workbench::{ToolbarBadge, Workbench, WorkbenchContext, WorkbenchState};
 pub use workspace::WorkspacePreset;

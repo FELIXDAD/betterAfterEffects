@@ -222,14 +222,23 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
                 .painter()
                 .layout_no_wrap(a.to_owned(), theme::body(), color::ACCENT);
             let at = pos2(ui.cursor().left(), text_top);
+            // Reset changes the project: shown, not run, while it may only
+            // be read (`bae_ui::read_only`).
+            let locked = bae_ui::read_only::locked(ui);
             let resp = ui
                 .interact(
                     Rect::from_min_size(at, link.size()),
                     ui.id().with(("prop-action", title, a)),
-                    Sense::click(),
+                    if locked {
+                        Sense::hover()
+                    } else {
+                        Sense::click()
+                    },
                 )
                 .labeled(egui::WidgetType::Link, a);
-            let c = if resp.hovered() {
+            let c = if locked {
+                color::TEXT_DISABLED
+            } else if resp.hovered() {
                 color::ACCENT_HOVER
             } else {
                 color::ACCENT
@@ -1119,7 +1128,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     crate::register_panel(
         app,
         "properties",
-        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default())),
+        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default()))
+            .edits_project(),
     );
     crate::register_panel(
         app,
@@ -1132,7 +1142,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
                 .unwrap_or(false);
             Box::new(panel)
         })
-        .multi_instance(),
+        .multi_instance()
+        .edits_project(),
     );
     crate::register_panel(
         app,

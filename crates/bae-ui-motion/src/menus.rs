@@ -405,6 +405,12 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         .workspace(WORKSPACE)
         .at(levels)
         .mnemonic(catalog::item_mnemonic(item.ae));
+    if path
+        .first()
+        .is_some_and(|menu| catalog::edits_project(menu, item.action))
+    {
+        spec = spec.edits_project();
+    }
     if !item.params.is_empty() {
         spec = spec.params(serde_json::from_str(item.params).expect("catalog params are JSON"));
     }

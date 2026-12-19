@@ -1123,3 +1123,60 @@ fn menu_items_use_ae_chinese_labels() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// While the project may only be read, the menus grey what changes it and
+/// keep what only reads it (spec 7.5; `bae_ui::read_only`).
+#[test]
+fn menus_mark_what_changes_the_project() {
+    let mut marked = std::collections::BTreeMap::new();
+    for (path, item) in super::menu_items() {
+        marked.insert(
+            (path.join(" ▸ "), item.title),
+            super::edits_project(path[0], item.action),
+        );
+    }
+    let at = |path: &str, title: &str| -> bool {
+        *marked
+            .get(&(path.to_owned(), title))
+            .unwrap_or_else(|| panic!("no {path} ▸ {title}"))
+    };
+    // Changes the project.
+    for (path, title) in [
+        ("Edit", "Undo"),
+        ("Edit", "Paste"),
+        ("Edit", "Duplicate"),
+        ("Composition", "New Composition..."),
+        ("Composition", "Composition Settings..."),
+        ("Layer ▸ New", "Solid..."),
+        ("Layer ▸ Transform", "Reset"),
+        ("Layer", "Pre-compose..."),
+        ("Effect", "Remove All"),
+        ("Animation", "Add Expression"),
+        ("File ▸ Import", "File..."),
+        ("File", "Project Settings..."),
+        ("View", "Create Camera from 3D View"),
+    ] {
+        assert!(at(path, title), "{path} ▸ {title} changes the project");
+    }
+    // Only reads it.
+    for (path, title) in [
+        ("Edit", "Copy"),
+        ("Edit", "Select All"),
+        ("Edit", "Keyboard Shortcuts"),
+        ("Composition", "Add to Render Queue"),
+        ("Composition ▸ Preview", "Play Current Preview"),
+        ("Composition ▸ Save Frame As", "File..."),
+        ("Layer", "Open Layer"),
+        ("Effect", "Effect Controls"),
+        ("Animation", "Browse Presets..."),
+        ("File", "Save"),
+        ("File ▸ Save As", "Save As..."),
+        ("File", "Open Project..."),
+        ("View", "Zoom In"),
+        ("View", "Show Grid"),
+        ("Window", "Timeline"),
+        ("Help", "Keyboard Shortcuts..."),
+    ] {
+        assert!(!at(path, title), "{path} ▸ {title} only reads the project");
+    }
+}

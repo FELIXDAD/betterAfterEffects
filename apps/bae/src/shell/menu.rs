@@ -207,15 +207,16 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 "Save Version...",
                 bae_ui_collab::ids::SAVE_VERSION,
             )
-            .at(vec![MenuPos::new(1, 13)]),
+            .at(vec![MenuPos::new(1, 13)])
+            .edits_project(),
         ),
         (
             "shell.file.branches.new",
-            branch("New Branch...", bae_ui_collab::ids::NEW_BRANCH, 0, 1),
+            branch("New Branch...", bae_ui_collab::ids::NEW_BRANCH, 0, 1).edits_project(),
         ),
         (
             "shell.file.branches.merge",
-            branch("Merge...", bae_ui_collab::ids::MERGE_DIALOG, 0, 2),
+            branch("Merge...", bae_ui_collab::ids::MERGE_DIALOG, 0, 2).edits_project(),
         ),
         (
             "shell.file.branches.switch_to",
@@ -240,7 +241,8 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 1,
                 3,
             )
-            .enabled_when(on_branch),
+            .enabled_when(on_branch)
+            .edits_project(),
         ),
         (
             "shell.file.branches.delete",
@@ -250,7 +252,8 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 1,
                 4,
             )
-            .enabled_when(on_branch),
+            .enabled_when(on_branch)
+            .edits_project(),
         ),
         (
             "shell.window.collaborators",

@@ -205,6 +205,8 @@ pub struct MenuItemSpec {
     pub handler_needed: bool,
     /// The letter Alt picks on Windows (AE's underlined letter), if any.
     pub mnemonic: Option<char>,
+    /// Running it changes the project ([`MenuItemSpec::edits_project`]).
+    pub edits: bool,
     enabled: Option<Arc<MenuEnabled>>,
     checked: Option<Arc<MenuChecked>>,
     label: Option<Arc<MenuLabel>>,
@@ -253,6 +255,7 @@ impl MenuItemSpec {
             is_placeholder: false,
             handler_needed: false,
             mnemonic: None,
+            edits: false,
             enabled: None,
             checked: None,
             label: None,
@@ -337,6 +340,13 @@ impl MenuItemSpec {
         self
     }
 
+    /// Running it changes the project: greyed while the project may only be
+    /// read ([`crate::ProjectReadOnly`]), whatever its own check says.
+    pub fn edits_project(mut self) -> Self {
+        self.edits = true;
+        self
+    }
+
     /// Greyed until a module handles the action ([`MenuContext::handles`]): the
     /// AE items whose command another module implements light up once it
     /// registers a handler for it.
@@ -353,10 +363,13 @@ impl MenuItemSpec {
     }
 
     /// Whether the item is enabled now: its action can run
-    /// ([`MenuItemSpec::needs_handler`]) and its check passes (always without one).
+    /// ([`MenuItemSpec::needs_handler`]), it does not change a project that may
+    /// only be read ([`MenuItemSpec::edits_project`]) and its check passes
+    /// (always without one).
     pub fn is_enabled(&self, cx: &MenuContext<'_>) -> bool {
         !self.is_placeholder
             && (!self.handler_needed || cx.handles(&self.handler_key()))
+            && !(self.edits && crate::ProjectReadOnly::of(cx.resources))
             && self.enabled.as_ref().is_none_or(|f| f(cx))
     }
 
@@ -716,6 +729,27 @@ mod tests {
         let edit = build_menus(&r.snapshot(), "edit");
         assert_eq!(edit.items()[0].1.action, "b.run");
         assert_eq!(edit.items().len(), 1);
+    }
+
+    /// One switch greys every item that changes the project while it may
+    /// only be read, whatever the item's own check says; the others stay.
+    #[test]
+    fn items_that_change_the_project_grey_while_it_may_only_be_read() {
+        let stage = Stage::new();
+        let flag = crate::ProjectReadOnly::default();
+        let mut resources = Resources::new();
+        resources.insert(flag.clone());
+        let cx = MenuContext::new(&stage, &resources, "motion");
+        let solid = MenuItemSpec::new(&["Layer", "New"], "Solid...", "motion.new_layer")
+            .enabled_when(|_| true)
+            .edits_project();
+        let copy = MenuItemSpec::new(&["Edit"], "Copy", "edit.copy");
+        assert!(solid.is_enabled(&cx) && copy.is_enabled(&cx));
+        flag.set(true);
+        assert!(!solid.is_enabled(&cx));
+        assert!(copy.is_enabled(&cx));
+        flag.set(false);
+        assert!(solid.is_enabled(&cx));
     }
 
     #[test]

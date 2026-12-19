@@ -2237,10 +2237,14 @@ impl Panel for CompositionViewer {
         // Region of interest on without a region: a drag draws it, with any
         // tool (the tools wait).
         let roi_busy = self.roi_frame(ui, &resp, &view, &painter, &info);
+        // A project that may only be read: the tools that change layers
+        // pan the view instead, so nothing is dragged (`bae_ui::read_only`).
+        let read_only =
+            bae_ui::ProjectReadOnly::of(cx.resources) && tool != Tool::Zoom && !tool.is_camera();
         let hand = pinch.is_none()
             && !roi_busy
             && !navigating
-            && (tool == Tool::Hand || self.space_hold.is_some() || self.panning);
+            && (tool == Tool::Hand || self.space_hold.is_some() || self.panning || read_only);
         // Cmd/Ctrl makes the pen tools the Selection tool while held (AE-SHP-044).
         let (command, alt) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
         // Cmd/Ctrl+Alt/Option makes the Selection tool the Pen over a path:
