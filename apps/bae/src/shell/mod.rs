@@ -2856,11 +2856,15 @@ impl Shell {
                 workspace.active_workspace(),
             )
             .with_open_panels(&open);
+            // A text field in a floating window counts too.
+            let float_typing = self.floats.borrow_mut().focused().is_some_and(|f| f.typing);
             #[cfg(target_os = "macos")]
-            let text_focus =
-                view.egui_ctx.text_edit_focused() || self.cep.page_takes_edit_keys(&view.window);
+            let text_focus = view.egui_ctx.text_edit_focused()
+                || float_typing
+                || key_window(view, &self.floats)
+                    .is_some_and(|w| self.cep.page_takes_edit_keys(&w));
             #[cfg(not(target_os = "macos"))]
-            let text_focus = view.egui_ctx.text_edit_focused();
+            let text_focus = view.egui_ctx.text_edit_focused() || float_typing;
             menu.sync(workspace.keymap(), &cx, text_focus);
             menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
@@ -3135,6 +3139,15 @@ impl Shell {
             }
         }
     }
+}
+
+/// The window with the keyboard: the main window, or a floating one.
+#[cfg(target_os = "macos")]
+fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window>> {
+    if view.window.has_focus() {
+        return Some(view.window.clone());
+    }
+    floats.borrow_mut().focused().map(|f| f.window.clone())
 }
 
 /// Gives `event` to a window's egui state, with the shell's key fixes
@@ -3610,7 +3623,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && self
                         .view
                         .as_ref()
-                        .is_some_and(|v| self.cep.page_takes_edit_keys(&v.window))
+                        .and_then(|v| key_window(v, &self.floats))
+                        .is_some_and(|w| self.cep.page_takes_edit_keys(&w))
                 {
                     cep_views::page_edit(&inv.id);
                     return;
@@ -3618,9 +3632,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Undo / Redo, Cut / Copy / Paste and Select All (their native
                 // key equivalents too) while a text field is focused edit the
                 // text, as in any Mac / Windows app.
+                let floats = self.floats.clone();
+                let mut floats = floats.borrow_mut();
+                let typing_float = floats.focused().filter(|f| f.typing);
                 if menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
                     && let Some(view) = self.view.as_mut()
-                    && view.egui_ctx.text_edit_focused()
+                    && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
                     let key = |key: egui::Key, shift: bool| egui::Event::Key {
                         key,
@@ -3642,10 +3659,21 @@ impl ApplicationHandler<UserEvent> for Shell {
                         }
                         _ => key(egui::Key::A, false),
                     };
-                    view.egui_state.egui_input_mut().events.push(event);
-                    view.window.request_redraw();
+                    // The text field's window: a floating one with the
+                    // keyboard, else the main window.
+                    match typing_float {
+                        Some(f) => {
+                            f.state.egui_input_mut().events.push(event);
+                            f.window.request_redraw();
+                        }
+                        None => {
+                            view.egui_state.egui_input_mut().events.push(event);
+                            view.window.request_redraw();
+                        }
+                    }
                     return;
                 }
+                drop(floats);
                 // Queued behind the edits the last frame produced (about_to_wait
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);

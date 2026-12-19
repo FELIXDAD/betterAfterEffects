@@ -292,6 +292,11 @@ impl Floats {
         self.windows.values().any(|f| f.window.has_focus())
     }
 
+    /// The floating window with the keyboard.
+    pub fn focused(&mut self) -> Option<&mut Float> {
+        self.windows.values_mut().find(|f| f.window.has_focus())
+    }
+
     /// Drops every window (a new GPU device: the dock makes them again).
     pub fn clear(&mut self) -> Vec<(ViewportId, Arc<Window>)> {
         self.windows.drain().map(|(id, f)| (id, f.window)).collect()
