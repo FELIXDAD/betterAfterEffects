@@ -5,6 +5,8 @@
 //! (`.aep`, #866) retain their source for Save.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use crate::document::AeRead;
@@ -18,6 +20,9 @@ type Read = anyhow::Result<(OpenedProject, Option<AeRead>)>;
 pub(super) struct ProjectRead {
     pub path: PathBuf,
     rx: mpsc::Receiver<Read>,
+    /// The project read is a folder that was shared (`collab::was_shared`,
+    /// looked at on the worker: the folder may be on a slow NAS, #1056).
+    shared: Arc<AtomicBool>,
 }
 
 impl ProjectRead {
@@ -31,16 +36,33 @@ impl ProjectRead {
         let (tx, rx) = mpsc::channel();
         let file = path.clone();
         let failed = tx.clone();
+        let shared = Arc::new(AtomicBool::new(false));
+        let was_shared = shared.clone();
         let spawned = std::thread::Builder::new()
             .name("bae-open-project".into())
             .spawn(move || {
-                let _ = tx.send(crate::files::read_project(&file, &lookup));
+                let read = crate::files::read_project(&file, &lookup);
+                if let Ok((opened, _)) = &read
+                    && opened
+                        .project
+                        .location()
+                        .is_some_and(crate::collab::was_shared)
+                {
+                    was_shared.store(true, Ordering::Release);
+                }
+                let _ = tx.send(read);
                 wake();
             });
         if let Err(error) = spawned {
             let _ = failed.send(Err(error.into()));
         }
-        ProjectRead { path, rx }
+        ProjectRead { path, rx, shared }
+    }
+
+    /// The project read was shared (it opens shared again); known once
+    /// [`ProjectRead::poll`] gave it.
+    pub fn was_shared(&self) -> bool {
+        self.shared.load(Ordering::Acquire)
     }
 
     /// The project once it is read.

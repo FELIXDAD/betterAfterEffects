@@ -266,17 +266,50 @@ impl Message {
         }
     }
 
-    /// How many bytes [`encode`](Self::encode) produces, without copying the
-    /// payload of `Updates` and `Snapshot`: what a transport compares with its
-    /// limit ([`crate::Transport::max_message_size`]).
+    /// How many bytes [`encode`](Self::encode) produces, counted field by
+    /// field without encoding the message (a `Hello` and our presence are
+    /// checked against the link's limit on every send, #1056): what a
+    /// transport compares with its limit
+    /// ([`crate::Transport::max_message_size`]).
     pub fn encoded_len(&self) -> usize {
         match self {
+            Message::Hello {
+                protocol,
+                client,
+                versions,
+                seq,
+                ack,
+            } => {
+                1 + varint_len(u64::from(*protocol))
+                    + bytes_len(client.as_str().len())
+                    + varint_len(versions.len() as u64)
+                    + versions
+                        .iter()
+                        .map(|(doc, vv)| {
+                            bytes_len(doc.as_str().len()) + bytes_len(vv.encode().len())
+                        })
+                        .sum::<usize>()
+                    + varint_len(*seq)
+                    + varint_len(ack.map_or(0, |a| a.saturating_add(1)))
+            }
             Message::Updates { doc, version, data } | Message::Snapshot { doc, version, data } => {
                 1 + bytes_len(doc.as_str().len())
                     + bytes_len(version.encode().len())
                     + bytes_len(data.len())
             }
-            _ => self.encode().len(),
+            Message::SnapshotRequest { doc } => 1 + bytes_len(doc.as_str().len()),
+            Message::Presence {
+                client,
+                seq,
+                ttl_ms,
+                state,
+            } => {
+                1 + bytes_len(client.as_str().len())
+                    + varint_len(*seq)
+                    + varint_len(u64::from(*ttl_ms))
+                    + 1
+                    + state.as_ref().map_or(0, |s| bytes_len(s.len()))
+            }
         }
     }
 
@@ -428,13 +461,18 @@ fn put_bytes(w: &mut Vec<u8>, b: &[u8]) {
 
 /// Encoded size of a byte string of `len` bytes ([`put_bytes`]).
 fn bytes_len(len: usize) -> usize {
-    let mut prefix = 1;
-    let mut v = len as u64 >> 7;
+    varint_len(len as u64) + len
+}
+
+/// Encoded size of a LEB128 varint ([`put_varint`]).
+fn varint_len(v: u64) -> usize {
+    let mut n = 1;
+    let mut v = v >> 7;
     while v != 0 {
-        prefix += 1;
+        n += 1;
         v >>= 7;
     }
-    prefix + len
+    n
 }
 
 struct Reader<'a> {
