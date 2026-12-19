@@ -1,5 +1,6 @@
 //! [`Transport`]: how protocol messages reach the other side.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use crate::error::SyncError;
@@ -175,6 +176,18 @@ pub trait Transport {
     fn max_message_size(&self) -> Option<usize> {
         None
     }
+    /// The documents the session on this link still holds: its
+    /// [`crate::DocSet`]'s keys. [`crate::Connection::close`] passes them
+    /// before its last pump, so they arrive before
+    /// [`close`](Self::close). A transport with per-document state (the
+    /// shared folder, spec 4.3) then fails `close` only for unwritten edits
+    /// of these documents: those of a deleted branch or a sublayer removed
+    /// from the stack are given up, as [`crate::Closing::unsynced`] does.
+    /// Nothing of the other documents' state is dropped. Until this is
+    /// called every document counts; the default ignores it.
+    fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        let _ = docs;
+    }
 }
 
 /// [`SyncError::MessageTooLarge`] if `msg` is over `max`.
@@ -214,6 +227,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn max_message_size(&self) -> Option<usize> {
         (**self).max_message_size()
+    }
+    fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        (**self).set_held_docs(docs);
     }
 }
 

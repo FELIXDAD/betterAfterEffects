@@ -1054,3 +1054,93 @@ fn a_branch_goes_out_with_its_whole_history_and_may_not_fit_where_main_does() {
     assert_eq!(too_large, std::slice::from_ref(&branch_doc));
     assert!(store.version(&branch_doc).is_none());
 }
+
+/// A branch whose shared-folder log cannot be written on this link (an
+/// edit larger than a log record, lowered to 64 KiB here: `TooLarge`) is
+/// deleted while on it. The connection's notes no longer list it once the
+/// project no longer holds it, the status is synced, and closing succeeds:
+/// its unwritten edits are given up with the branch. They used to stay
+/// listed for the rest of the link, and closing failed with the branch
+/// log's error at every quit.
+#[test]
+fn a_deleted_branch_no_longer_fails_closing_the_shared_folder() {
+    use bae_sync::{Connection, ConnectionConfig, DirConfig, NotWritten, Target};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    const LIMIT: usize = 64 << 10;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut proj = Project::new(base(), "alice");
+    let line = proj.branch("A");
+    let doc = DocKey::in_line(&line, &SublayerId::root());
+    let mut config = ConnectionConfig::new(ClientId::new("alice").unwrap(), Arc::new(|| {}));
+    config.folder = DirConfig {
+        poll_interval: Duration::from_millis(20),
+        watch: false,
+        record_limit: LIMIT,
+        ..DirConfig::default()
+    };
+    let mut conn = Connection::start(Target::Folder(tmp.path().to_owned()), config);
+    let pump_until = |what: &str,
+                      conn: &mut Connection,
+                      proj: &mut Project,
+                      done: &dyn Fn(&Connection) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let out = conn.pump(&mut proj.docs());
+            assert!(out.errors.is_empty(), "{:?}", out.errors);
+            if done(conn) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    pump_until("online", &mut conn, &mut proj, &|c| c.is_online());
+    let mut rng = Rng::new(5);
+    let note: String = (0..LIMIT + (16 << 10))
+        .map(|_| char::from(b'a' + rng.below(26) as u8))
+        .collect();
+    proj.edit(Op::SetValue {
+        path: p("/comps/main"),
+        attr: "note".into(),
+        value: Some(Value::String(note)),
+    });
+    pump_until(
+        "the branch's log reported too large",
+        &mut conn,
+        &mut proj,
+        &|c| {
+            matches!(
+                &c.link_notes().not_written[..],
+                [(d, NotWritten::TooLarge { .. })] if *d == doc
+            )
+        },
+    );
+    assert!(conn.status().unsynced);
+
+    // Deleted while on it: back on the main line.
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    proj.history.delete_branch(id, &proj.who).unwrap();
+    let refreshed = proj
+        .lines
+        .refresh(&proj.history, &proj.line, &mut proj.stage)
+        .unwrap();
+    assert!(refreshed.active_removed);
+    proj.switch(&Line::Main);
+    proj.lines
+        .refresh(&proj.history, &proj.line, &mut proj.stage)
+        .unwrap();
+    assert!(!proj.docs().doc_keys().contains(&doc));
+    pump_until("the branch no longer listed", &mut conn, &mut proj, &|c| {
+        c.link_notes().not_written.is_empty() && !c.status().unsynced
+    });
+    let mut closing = conn.close(&mut proj.docs());
+    assert!(closing.unsynced().is_empty(), "{:?}", closing.unsynced());
+    let result = closing
+        .wait(Duration::from_secs(30))
+        .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+    assert_eq!(result, Some(Ok(())));
+}
