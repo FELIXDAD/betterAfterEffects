@@ -407,6 +407,24 @@ pub const CLOSE_FAILED: &str = "Some edits to “{file}” may not have reached 
 /// After Stop Sharing, when something did not get to the folder or hub.
 pub const UNSYNCED_AFTER_STOP: &str = "Some edits may not have reached the shared project. They are kept here as unsaved changes: save the project, or choose Save As to keep a copy elsewhere.";
 
+/// A save moved the shared project out of its folder (Save As, Increment
+/// and Save). `{file}`: the saved project, `{folder}`: the shared folder.
+pub const LEFT_FOLDER: &str = "“{file}” is not shared. Collaborators keep working in “{folder}”. To keep a version inside the shared project, use File ▸ Save Version... instead.";
+
+/// [`LEFT_FOLDER`], when some edits did not reach the folder.
+pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is not shared. Some of your edits may not have reached “{folder}”: they are saved in “{file}”.";
+
+/// What to tell after a save left the shared folder.
+pub fn left_folder_text(file: &str, folder: &Path, unsent: bool) -> String {
+    tr(if unsent {
+        LEFT_FOLDER_UNSENT
+    } else {
+        LEFT_FOLDER
+    })
+    .replace("{file}", file)
+    .replace("{folder}", &folder.display().to_string())
+}
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -811,6 +829,14 @@ pub const ZH: &[(&str, &str)] = &[
     (
         UNSYNCED_AFTER_STOP,
         "部分修改可能没有同步到共享项目，已作为未保存的修改保留在本机。请保存项目，或用“另存为”在别处保存一份。",
+    ),
+    (
+        LEFT_FOLDER,
+        "“{file}”未共享。协作者仍在“{folder}”中工作。要在共享项目里保留一个版本，请改用 文件 ▸ 保存版本...。",
+    ),
+    (
+        LEFT_FOLDER_UNSENT,
+        "“{file}”未共享。你的部分修改可能没有写入“{folder}”，它们已保存在“{file}”中。",
     ),
 ];
 

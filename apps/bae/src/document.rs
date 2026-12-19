@@ -94,15 +94,18 @@ pub struct Document {
     /// tracker reads them in the same frame).
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
     /// Links closing in the background (Stop Sharing, Work Offline, another
-    /// project, sharing again): what they still had to send goes out on
-    /// their own threads. The shell reports the ones that fail
-    /// ([`Document::reap_closings`]) and waits for them before quitting
-    /// ([`Document::wait_closings`]).
+    /// project, sharing again, a save that left the shared folder): what
+    /// they still had to send goes out on their own threads. The shell
+    /// reports the ones that fail ([`Document::reap_closings`]) and waits
+    /// for them before quitting ([`Document::wait_closings`]).
     closings: Vec<Leaving>,
     /// The close of the open project's link failed after the project was
     /// last saved: some edits may be only here, so the project has unsaved
     /// changes until it is saved again (spec 7.7).
     closed_unsynced: bool,
+    /// Saves that moved the project out of the folder it was shared through
+    /// ([`Document::take_left`]): the shell tells the user.
+    left: Vec<LeftFolder>,
 }
 
 /// A link closing in the background ([`Document::keep_closing`]).
@@ -113,6 +116,17 @@ struct Leaving {
     /// It is the open project's link and nothing saved the project since:
     /// a failure leaves the project with unsaved changes.
     open: bool,
+}
+
+/// A save that moved a shared project out of its folder: the project at its
+/// new place is not shared, the others go on in `folder`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftFolder {
+    pub folder: PathBuf,
+    /// Some edits may not have reached `folder`: the link's close listed
+    /// them ([`Closing::unsynced`]) or the project was working offline. They
+    /// are in the saved project.
+    pub unsent: bool,
 }
 
 /// Where a project is shared.
@@ -257,6 +271,7 @@ impl Document {
             local_events: Arc::default(),
             closings: Vec::new(),
             closed_unsynced: false,
+            left: Vec::new(),
         };
         doc.watch_history();
         doc
@@ -1118,7 +1133,21 @@ impl Document {
     /// project is written to a temporary folder next to it first, then swapped
     /// in; if anything fails, the existing project is left as it was. Files
     /// embedded in a `.baez` the project came from are extracted with it.
+    /// Never over a folder that is or was shared: its `updates/` holds the
+    /// others' edits and versions (`files::save_picked` says so first).
     pub fn save_as_replacing(&mut self, target: &Path) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !crate::collab::was_shared(target),
+            "{} is a shared project folder",
+            target.display()
+        );
+        let offline_edits = self.is_offline() && self.is_dirty();
+        let written = self.replace_at(target);
+        self.leave_moved_folder(offline_edits);
+        written
+    }
+
+    fn replace_at(&mut self, target: &Path) -> anyhow::Result<()> {
         self.write_copy(target, true)?;
         let context = || target.display().to_string();
         self.with_main(|p| p.save_as(target))
@@ -1222,6 +1251,15 @@ impl Document {
     /// into a `.baez` target and extracted into a `.bae` target (whose folder is
     /// the base of relative paths).
     fn write(&mut self, target: &Path) -> anyhow::Result<()> {
+        // Edits made offline reached no folder; known before the write marks
+        // them saved.
+        let offline_edits = self.is_offline() && self.is_dirty();
+        let written = self.write_to(target);
+        self.leave_moved_folder(offline_edits);
+        written
+    }
+
+    fn write_to(&mut self, target: &Path) -> anyhow::Result<()> {
         if crate::files::is_ae_project(target) {
             self.aep = Some(self.write_aep(target)?);
             self.mark_saved();
@@ -1508,6 +1546,33 @@ impl Document {
             });
         self.closed_unsynced |= unsaved;
         failed
+    }
+
+    /// Saves that moved the project out of its shared folder since the last
+    /// call.
+    pub fn take_left(&mut self) -> Vec<LeftFolder> {
+        std::mem::take(&mut self.left)
+    }
+
+    /// After a save: if it moved the project out of the folder it is shared
+    /// through (Save As, Increment and Save, Save As over another project,
+    /// an AE project), the project at its new place is not shared and its
+    /// link to the old folder closes, so edits from now on are not sent to
+    /// the others (and the new folder gets them only when saved, as any
+    /// project). What counts as saved is left as the save made it. A hub
+    /// link and a save into the same folder keep sharing.
+    fn leave_moved_folder(&mut self, offline_edits: bool) {
+        let Some(SharedPlace::Folder(folder)) = self.sharing.as_ref().map(|s| s.place.clone())
+        else {
+            return;
+        };
+        if self.location().is_some_and(|l| same_path(l, &folder)) {
+            return;
+        }
+        let closing = self.close_link();
+        let unsent = offline_edits || closing.as_ref().is_some_and(|c| !c.unsynced().is_empty());
+        self.keep_closing(closing, false);
+        self.left.push(LeftFolder { folder, unsent });
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
@@ -2746,6 +2811,151 @@ mod tests {
         assert!(doc.sharing().is_none());
         assert!(doc.project_changed() && doc.versions.lock().unsaved());
         assert!(doc.is_dirty());
+    }
+
+    /// #737 B, #892-2: Save As out of the shared folder (Increment and Save
+    /// is one too) leaves it. A copy and a save in place do not. The edit
+    /// made just before reaches the others; after it the project is an
+    /// unshared one: its edits and versions are saved where it is now, and
+    /// the others never get them.
+    #[test]
+    fn saving_elsewhere_leaves_the_shared_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        sync_until(&mut alice, &mut bob, |a, b| online(a) && online(b));
+
+        alice.save_a_copy(&dir.path().join("Copy.bae")).unwrap();
+        alice.save().unwrap();
+        assert!(alice.sharing().is_some());
+        assert!(alice.take_left().is_empty() && !alice.has_closings());
+
+        create(&mut alice, "/Comp2");
+        let mine = dir.path().join("Mine.bae");
+        alice.save_as(&mine).unwrap();
+        assert!(alice.sharing().is_none());
+        assert_eq!(alice.location(), Some(mine.as_path()));
+        assert!(!alice.is_dirty());
+        assert!(!crate::collab::was_shared(&mine));
+        assert_eq!(
+            alice.take_left(),
+            [LeftFolder {
+                folder: path.clone(),
+                unsent: false
+            }]
+        );
+        assert!(reap_all(&mut alice).is_empty());
+        let mut idle = Document::new(None);
+        sync_until(&mut bob, &mut idle, |b, _| has(b, "/Comp2"));
+
+        create(&mut alice, "/Comp3");
+        assert!(alice.is_dirty() && alice.pump_sync().is_none());
+        let create_version = Invocation::with_params(
+            bae_ui_collab::ids::CREATE,
+            serde_json::json!({ "name": "Mine v1", "note": "" }),
+        );
+        assert_eq!(
+            crate::collab::run_version(&mut alice, &create_version).unwrap(),
+            crate::collab::VersionDone::Save
+        );
+        alice.save().unwrap();
+        let mut reopened = Document::new(None);
+        reopened.open(&mine).unwrap();
+        assert!(has(&reopened, "/Comp3"));
+        let named = reopened
+            .versions
+            .lock()
+            .history
+            .named_checkpoints(&Line::Main);
+        assert!(named.iter().any(|c| c.name == "Mine v1"), "{named:?}");
+
+        for _ in 0..20 {
+            bob.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!has(&bob, "/Comp3"));
+        bob.stop_sharing()
+            .unwrap()
+            .wait(std::time::Duration::from_secs(10));
+    }
+
+    /// #737 B: Save As over another project leaves the shared folder too,
+    /// and so does a save while working offline, whose edits never reached
+    /// the folder (no link to close).
+    #[test]
+    fn saving_over_another_project_or_offline_leaves_the_shared_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let other = dir.path().join("Other.bae");
+        Document::new(None).save_as(&other).unwrap();
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.save_as(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        let mut idle = Document::new(None);
+        sync_until(&mut doc, &mut idle, |d, _| online(d) && !d.is_dirty());
+        doc.save_as_replacing(&other).unwrap();
+        assert!(doc.sharing().is_none());
+        assert_eq!(doc.location(), Some(other.as_path()));
+        assert_eq!(doc.take_left().len(), 1);
+        assert!(reap_all(&mut doc).is_empty());
+
+        doc.open(&path).unwrap();
+        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        sync_until(&mut doc, &mut idle, |d, _| online(d) && !d.is_dirty());
+        let closing = doc.work_offline();
+        doc.keep_closing(closing, true);
+        create(&mut doc, "/Offline");
+        let mine = dir.path().join("Mine.bae");
+        doc.save_as(&mine).unwrap();
+        assert!(doc.sharing().is_none());
+        assert_eq!(
+            doc.take_left(),
+            [LeftFolder {
+                folder: path.clone(),
+                unsent: true
+            }]
+        );
+        assert!(reap_all(&mut doc).is_empty());
+        assert!(!doc.is_dirty());
+    }
+
+    /// #737 D: Save As never replaces a shared project's folder, whoever
+    /// asks (`files::save_picked` says why first).
+    #[test]
+    fn a_shared_folder_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut owner = Document::new(None);
+        create(&mut owner, "/Theirs");
+        owner.save_as(&path).unwrap();
+        owner
+            .share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+            .unwrap();
+        owner
+            .stop_sharing()
+            .unwrap()
+            .wait(std::time::Duration::from_secs(10));
+        assert!(crate::collab::was_shared(&path));
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Mine");
+        assert!(doc.save_as_replacing(&path).is_err());
+        assert!(doc.location().is_none());
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        assert!(has(&reopened, "/Theirs") && !has(&reopened, "/Mine"));
+        assert!(path.join("updates").is_dir());
     }
 
     /// #737 C: links closed by sharing again or by another project are

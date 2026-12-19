@@ -113,6 +113,11 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("Start in Safe Mode", "以安全模式启动"),
     ("Continue", "继续"),
+    // Save As onto a shared project.
+    (
+        crate::files::SHARED_PROJECT,
+        "“{file}”是共享项目。替换它会删除所有协作者在其中的修改和版本。请换一个名字。",
+    ),
     ("Save As", "另存为"),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
@@ -383,8 +388,11 @@ mod tests {
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",
                 "The last action failed: {reason}",
+                crate::files::SHARED_PROJECT,
                 crate::collab::CLOSE_FAILED,
                 crate::collab::UNSYNCED_AFTER_STOP,
+                crate::collab::LEFT_FOLDER,
+                crate::collab::LEFT_FOLDER_UNSENT,
             ]
             .map(String::from),
         );

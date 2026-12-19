@@ -28,6 +28,9 @@ pub enum UnsavedChoice {
 /// together.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
+/// Why Save As does not replace a shared project's folder (`{file}`: it).
+pub const SHARED_PROJECT: &str = "“{file}” is a shared project. Replacing it would delete the edits and versions of everyone working on it. Choose another name.";
+
 /// The dialogs the file commands need.
 pub trait FileDialogs {
     /// Choose a project to open: a `.bae` folder or a `.baez` file (or the
@@ -582,6 +585,17 @@ pub(crate) fn save_picked(
         return FileOutcome::Cancelled;
     }
     let result = if is_bae_project_dir(&path) && !is_open_project {
+        // #737 D: a shared folder keeps everyone's edits and versions since
+        // its last save in `updates/`; replacing it deletes them. Refused
+        // even when the save panel or a script already said "replace".
+        if crate::collab::was_shared(&path) {
+            dialogs.error(&format!(
+                "{}\n\n{}",
+                tr("Could not save the project."),
+                tr(SHARED_PROJECT).replace("{file}", &path.display().to_string())
+            ));
+            return FileOutcome::Failed;
+        }
         let native_asked = path == picked && native_confirmed;
         let name = path
             .file_name()
@@ -842,6 +856,66 @@ mod tests {
         fn error(&mut self, message: &str) {
             self.errors.push(message.to_owned());
         }
+    }
+
+    /// The files under `dir` and their bytes.
+    fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_owned()];
+        while let Some(d) = todo.pop() {
+            for entry in fs::read_dir(&d).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    out.push((path, bytes));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// #737 D, #892-3: Save As onto a shared project's folder is refused,
+    /// also when the save panel or a script already said "replace", and
+    /// the folder (with everyone's edits and versions in `updates/`) stays
+    /// as it was.
+    #[test]
+    fn save_as_never_replaces_a_shared_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("Shared.bae");
+        let mut owner = Document::new(None);
+        edit(&mut owner, "/Theirs");
+        owner.save_as(&shared).unwrap();
+        fs::create_dir_all(shared.join("updates").join("root")).unwrap();
+        fs::write(shared.join("updates").join("root").join("bob.log"), b"bob").unwrap();
+        let before = tree(&shared);
+
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Mine");
+        let mut d = Script::default();
+        d.save.push_back(Some(shared.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Failed);
+        assert!(d.asked_replace.is_empty());
+        assert_eq!(d.errors.len(), 1);
+        assert!(
+            d.errors[0].contains("is a shared project") && d.errors[0].contains("Shared.bae"),
+            "{}",
+            d.errors[0]
+        );
+        // A path inside the folder (Windows save dialogs walk into it).
+        d.save
+            .push_back(Some(shared.join("sublayers").join("Mine.bae")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Failed);
+        // The save panel (macOS) or a script already confirmed.
+        assert_eq!(
+            save_picked(&mut doc, &mut d, shared.clone(), true),
+            FileOutcome::Failed
+        );
+        assert_eq!(d.errors.len(), 3);
+        assert_eq!(tree(&shared), before);
+        assert!(doc.location().is_none() && doc.is_dirty());
     }
 
     fn edit(doc: &mut Document, path: &str) {

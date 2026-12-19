@@ -1341,11 +1341,12 @@ impl Shell {
         self.publish_sync();
     }
 
-    /// Links that finished closing in the background: tell the user what
-    /// may not have arrived.
+    /// Links that finished closing in the background and saves that left
+    /// the shared folder: tell the user what may not have arrived.
     fn report_sharing_ends(&mut self) {
         let failed = self.document.reap_closings();
-        if failed.is_empty() {
+        let left = self.document.take_left();
+        if failed.is_empty() && left.is_empty() {
             return;
         }
         for message in failed {
@@ -1354,6 +1355,20 @@ impl Shell {
                     bae_ui::dialog::AlertKind::Warning,
                     message,
                 )));
+        }
+        for left in left {
+            let kind = if left.unsent {
+                bae_ui::dialog::AlertKind::Warning
+            } else {
+                bae_ui::dialog::AlertKind::Info
+            };
+            let text = crate::collab::left_folder_text(
+                &self.document.display_name(),
+                &left.folder,
+                left.unsent,
+            );
+            self.workspace
+                .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(kind, text)));
         }
         self.publish_collaborators();
         self.publish_sync();

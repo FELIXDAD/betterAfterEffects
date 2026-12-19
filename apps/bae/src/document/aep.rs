@@ -81,6 +81,51 @@ mod tests {
     use bae_ui::Invocation;
     use serde_json::json;
 
+    /// #737 B: saving a shared project as an AE project (the early return
+    /// in `write`) leaves the shared folder like any Save As; a copy does
+    /// not.
+    #[test]
+    fn saving_as_an_ae_project_leaves_the_shared_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let bae = dir.path().join("Shared.bae");
+        let aep = dir.path().join("Film.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        for (command, args) in [
+            (
+                "comp.create",
+                json!({"name":"Main","width":320,"height":180,"fps":25}),
+            ),
+            (
+                "layer.create",
+                json!({"comp":"/comps/Main","kind":"solid","name":"Tile","size":[80,60],"color":[1.,0.25,0.,1.]}),
+            ),
+        ] {
+            assert!(matches!(
+                doc.run(&Invocation::with_params(command, args)),
+                Outcome::Changed
+            ));
+        }
+        doc.save_as(&bae).unwrap();
+        doc.share(
+            bae_sync::ClientId::new("alice").unwrap(),
+            std::sync::Arc::new(|| {}),
+        )
+        .unwrap();
+        doc.save_a_copy(&dir.path().join("Copy.aep")).unwrap();
+        assert!(doc.sharing().is_some() && doc.take_left().is_empty());
+        doc.save_as(&aep).unwrap();
+        assert!(doc.sharing().is_none());
+        assert_eq!(doc.location(), Some(aep.as_path()));
+        let left = doc.take_left();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].folder, bae);
+        while doc.has_closings() {
+            doc.reap_closings();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn new_solid_save_copy_and_format_switch() {
         let dir = tempfile::tempdir().unwrap();
