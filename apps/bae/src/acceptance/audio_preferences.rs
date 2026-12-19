@@ -46,6 +46,14 @@ fn audio_page_shows_the_open_device_and_applies_channel_mapping() {
     );
 }
 
+/// How long the audio device worker may take to enumerate and open the
+/// output: only a hang should fail the test, not a slow driver. The worker
+/// runs at utility priority and its CoreAudio calls go through `coreaudiod`,
+/// which every acceptance test running in parallel also asks for the default
+/// device (each `gui()` starts its audio output), so under the whole suite
+/// they queue: 8 s was not always enough.
+const DEVICE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[test]
 fn audio_preferences_select_a_native_device_and_reopen_it_at_the_requested_latency() {
     let mut h = gui();
@@ -59,11 +67,11 @@ fn audio_preferences_select_a_native_device_and_reopen_it_at_the_requested_laten
     };
     show_audio(&mut h);
     let wait = |h: &mut Ui| {
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let until = std::time::Instant::now() + DEVICE_LIMIT;
         while session.lock().audio_device_pending() {
             assert!(
                 std::time::Instant::now() < until,
-                "device negotiation timed out"
+                "device negotiation did not finish in {DEVICE_LIMIT:?}"
             );
             frame(h);
             std::thread::sleep(std::time::Duration::from_millis(15));
