@@ -27,6 +27,22 @@ fn fixed(b: &mut [u8], s: &str) {
     b[..n].copy_from_slice(&s.as_bytes()[..n]);
 }
 
+/// A layer's option groups, written from its `ae:` attributes as the
+/// reader keeps them (`super::OPTION_GROUPS`).
+const OPTION_GROUPS: [&str; 6] = [
+    "ADBE Camera Options Group",
+    "ADBE Light Options Group",
+    "ADBE Audio Group",
+    "ADBE Material Options Group",
+    "ADBE Extrsn Options Group",
+    "ADBE Plane Options Group",
+];
+/// Light types by their number in a light layer's `ldta` (byte 139).
+const LIGHT_TYPES: [&str; 4] = ["parallel", "spot", "point", "ambient"];
+/// The double at `ldta` byte 152 of every camera AE 26.2.1 writes, whatever
+/// the comp's size.
+const CAMERA_152: f64 = f64::from_bits(0x4059_8306_0c18_3062);
+
 #[derive(Default)]
 struct Chunks(Vec<u8>);
 impl Chunks {
@@ -126,11 +142,34 @@ fn size(t: &PrimTree) -> Result<(u16, u16)> {
     };
     Ok((dimension("width")?, dimension("height")?))
 }
+/// The pixel aspect ratio as AE keeps it: a fraction (4:3 HDV is 4/3, not
+/// 1.3333), the simplest one within 1e-9 whose denominator is at most 10000.
 fn aspect(b: &mut [u8], at: usize, t: &PrimTree) {
-    let par = number(t, "pixel_aspect", 1.);
-    let scale = if par == 1. { 1 } else { 10000 };
-    word(b, at, (par * f64::from(scale)).round() as u32);
-    word(b, at + 4, scale);
+    let (num, den) = fraction(number(t, "pixel_aspect", 1.));
+    word(b, at, num);
+    word(b, at + 4, den);
+}
+fn fraction(x: f64) -> (u32, u32) {
+    // Continued fraction convergents h/k.
+    let (mut h, mut h1, mut k, mut k1) = (1u64, 0u64, 0u64, 1u64);
+    let mut r = x;
+    loop {
+        let a = r.floor();
+        let (h2, k2) = (a as u64 * h + h1, a as u64 * k + k1);
+        if k2 > 10000 {
+            break;
+        }
+        (h1, h) = (h, h2);
+        (k1, k) = (k, k2);
+        if (x - h as f64 / k as f64).abs() < 1e-9 || r - a < 1e-12 {
+            break;
+        }
+        r = 1. / (r - a);
+    }
+    if k == 0 {
+        return ((x * 10000.).round() as u32, 10000);
+    }
+    (h as u32, k as u32)
 }
 fn switches(b: &mut [u8], t: &PrimTree, flags: &[(usize, u8, &str, bool)]) {
     for &(at, bit, k, d) in flags {
@@ -362,9 +401,11 @@ impl<'a> Index<'a> {
         out.leaf(b"cdta", &data);
         out.leaf(b"cdrp", &[0]);
         out.leaf(b"comr", &[0]);
+        out.list(b"PRin", renderer(string(t, "renderer")));
         for l in children(&t.children, "layers") {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
-            out.layer(b"Layr", self.layer(l, id, clock, duration)?);
+            let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
+            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom)?);
         }
         // Even a 2D comp must have exactly 1 default, 6 side and 3 custom
         // cameras, and a separate marker layer. None are user layers.
@@ -408,7 +449,7 @@ impl<'a> Index<'a> {
                 ld[144] = u8::from((1..=6).contains(&i));
                 ld[145] = 1;
                 ld[151] = 1;
-                double(&mut ld, 152, 102.);
+                double(&mut ld, 152, CAMERA_152);
             }
             l.leaf(b"ldta", &ld);
             l.text(label);
@@ -430,18 +471,28 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    fn layer(&self, t: &PrimTree, id: u32, clock: Timing, duration: f64) -> Result<Chunks> {
+    /// One layer; `zoom`: the comp's default camera zoom.
+    fn layer(
+        &self,
+        t: &PrimTree,
+        id: u32,
+        clock: Timing,
+        duration: f64,
+        zoom: f64,
+    ) -> Result<Chunks> {
         let mut out = Chunks::default();
         let mut ld = [0; 164];
         let source = self.link(t, "source")?;
         let kind = string(t, "kind").unwrap_or("solid");
+        // Cameras and lights: no source, no audio or video switches.
+        let av = !matches!(kind, "camera" | "light");
         let peer = self
             .peers
             .get(&id)
             .copied()
             .filter(|p| string(p, "kind") == string(t, "kind"));
         if peer.is_none()
-            && !matches!(kind, "text" | "shape")
+            && !matches!(kind, "text" | "shape" | "camera" | "light")
             && (!matches!(
                 kind,
                 "solid" | "footage" | "audio" | "null" | "adjustment" | "pre_comp"
@@ -468,10 +519,12 @@ impl<'a> Index<'a> {
             ..clock
         };
         word(&mut ld, 0, id);
-        ld[5] = QUALITIES
-            .iter()
-            .position(|k| Some(*k) == string(t, "quality"))
-            .unwrap_or(2) as u8;
+        if av {
+            ld[5] = QUALITIES
+                .iter()
+                .position(|k| Some(*k) == string(t, "quality"))
+                .unwrap_or(2) as u8;
+        }
         let div = if timing.stretch == 100. { 1 } else { 100000 };
         word(
             &mut ld,
@@ -482,42 +535,86 @@ impl<'a> Index<'a> {
         clock.pair(&mut ld, 12, clock.ticks(timing.start)?);
         clock.pair(&mut ld, 20, timing.local(time(t, "in_point", 0.))?);
         clock.pair(&mut ld, 28, timing.local(time(t, "out_point", duration))?);
-        ld[37] = 1;
         ld[38] = if kind == "null" { 128 } else { 0 };
-        switches(
-            &mut ld,
+        match string(t, "auto_orient") {
+            Some("along_path") => ld[38] |= 1,
+            // Towards the camera; a camera or light: its point of interest.
+            Some("towards_point_of_interest") => ld[38] |= 64,
+            _ => {}
+        }
+        if av {
+            ld[37] = 1;
+            switches(
+                &mut ld,
+                t,
+                &[
+                    (37, 1, "guide", false),
+                    (38, 1, "adjustment_layer", kind == "adjustment"),
+                    (38, 2, "three_d", false),
+                    (38, 3, "solo", false),
+                    (39, 0, "enabled", true),
+                    (39, 1, "audio_enabled", true),
+                    (39, 2, "ae:effectsActive", true),
+                    (39, 3, "motion_blur", false),
+                    (39, 5, "locked", false),
+                    (39, 6, "shy", false),
+                    (39, 7, "collapse_transformation", false),
+                ],
+            );
+            word(&mut ld, 40, source);
+            ld[59] = 1;
+            ld[99] = BLEND_MODES
+                .iter()
+                .find(|(_, k)| Some(*k) == string(t, "blend_mode"))
+                .map_or(2, |x| x.0);
+            ld[107] = TRACK_MATTES
+                .iter()
+                .position(|k| Some(*k) == string(t, "track_matte"))
+                .unwrap_or(0) as u8;
+        } else {
+            // Always 3D; AE has only the video, solo, lock and shy switches.
+            ld[38] |= 4;
+            switches(
+                &mut ld,
+                t,
+                &[
+                    (38, 3, "solo", false),
+                    (39, 0, "enabled", true),
+                    (39, 5, "locked", false),
+                    (39, 6, "shy", false),
+                ],
+            );
+            // A light's source is none, a camera's 0.
+            word(&mut ld, 40, if kind == "light" { u32::MAX } else { 0 });
+        }
+        ld[61] = number(
             t,
-            &[
-                (37, 1, "guide", false),
-                (38, 1, "adjustment_layer", kind == "adjustment"),
-                (38, 2, "three_d", false),
-                (38, 3, "solo", false),
-                (39, 0, "enabled", true),
-                (39, 1, "audio_enabled", true),
-                (39, 2, "ae:effectsActive", true),
-                (39, 3, "motion_blur", false),
-                (39, 5, "locked", false),
-                (39, 6, "shy", false),
-                (39, 7, "collapse_transformation", false),
-            ],
-        );
-        word(&mut ld, 40, source);
-        ld[59] = 1;
-        ld[61] = number(t, "label", 1.) as u8;
+            "label",
+            match kind {
+                "camera" => 4.,
+                "light" => 6.,
+                _ => 1.,
+            },
+        ) as u8;
         fixed(&mut ld[64..96], name(t));
-        ld[99] = BLEND_MODES
-            .iter()
-            .find(|(_, k)| Some(*k) == string(t, "blend_mode"))
-            .map_or(2, |x| x.0);
-        ld[107] = TRACK_MATTES
-            .iter()
-            .position(|k| Some(*k) == string(t, "track_matte"))
-            .unwrap_or(0) as u8;
         ld[131] = match kind {
+            "light" => 1,
+            "camera" => 2,
             "text" => 3,
             "shape" => 4,
             _ => 0,
         };
+        if kind == "light" {
+            ld[139] = LIGHT_TYPES
+                .iter()
+                .position(|k| Some(*k) == string(t, "light:type"))
+                .unwrap_or(0) as u8;
+        }
+        if kind == "camera" {
+            // As AE writes every camera (its views' too).
+            ld[151] = 1;
+            double(&mut ld, 152, CAMERA_152);
+        }
         word(&mut ld, 132, self.link(t, "parent")?);
         word(&mut ld, 160, self.link(t, "track_matte_layer")?);
         out.leaf(b"ldta", &ld);
@@ -571,12 +668,15 @@ impl<'a> Index<'a> {
                 continue;
             };
             let separate = flag(t, "transform:separate_dimensions", false);
-            if (mn.starts_with("ADBE Position_") && !separate)
-                || (!flag(t, "three_d", false)
-                    && matches!(
-                        mn,
-                        "ADBE Rotate X" | "ADBE Rotate Y" | "ADBE Orientation" | "ADBE Position_2"
-                    ))
+            // Position's parts are written even when not separated (AE
+            // writes them, zero): without them the reader takes the layer's
+            // default position for them. A 2D layer has no third dimension.
+            if av
+                && !flag(t, "three_d", false)
+                && matches!(
+                    mn,
+                    "ADBE Rotate X" | "ADBE Rotate Y" | "ADBE Orientation" | "ADBE Position_2"
+                )
             {
                 continue;
             }
@@ -595,10 +695,77 @@ impl<'a> Index<'a> {
         }
         root.match_name("ADBE Transform Group");
         root.list(b"tdgp", transform.end());
+        for mn in OPTION_GROUPS {
+            let prefix =
+                |k: &String| names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn);
+            if t.spec.attrs.keys().any(prefix) {
+                let mut group = Chunks::group("-_0_/-");
+                if mn == "ADBE Camera Options Group" {
+                    group.attributes(&camera_defaults_left_out(t, zoom), timing, &[mn])?;
+                } else {
+                    group.attributes(t, timing, &[mn])?;
+                }
+                root.subgroup(mn, group);
+            }
+        }
         out.list(b"tdgp", root.end());
         Ok(out)
     }
 }
+/// `t` without the camera options at AE's defaults for the comp (its
+/// zoom and focus distance, the aperture). AE leaves them out of its files
+/// and takes its own exact default for them (a written value it shows as
+/// changed).
+fn camera_defaults_left_out(t: &PrimTree, zoom: f64) -> PrimTree {
+    let mut t = t.clone();
+    for (mn, default) in [
+        ("ADBE Camera Zoom", zoom),
+        ("ADBE Camera Focus Distance", zoom),
+        ("ADBE Camera Aperture", super::DEFAULT_APERTURE),
+    ] {
+        let key = names::encode_names(&["ADBE Camera Options Group", mn]);
+        let at_default = t.spec.attrs.get(&key).is_some_and(|a| {
+            a.keyframes.is_empty()
+                && a.expression.is_none()
+                && a.value
+                    .as_ref()
+                    .and_then(Value::as_f64)
+                    .is_some_and(|v| (v - default).abs() <= 1e-6 * default)
+        });
+        if at_default {
+            t.spec.attrs.remove(&key);
+        }
+    }
+    t
+}
+
+/// A comp's 3D renderer (`PRin`): its match name, its name, and the
+/// settings AE 26.2.1 writes for a new comp with it (`prda`).
+fn renderer(token: Option<&str>) -> Chunks {
+    const CALDER: [u8; 52] = [
+        0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0,
+        0x80, 0x3f, 0, 0, 0x80, 0x3f, 0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    const ERNST: [u8; 20] = [
+        0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x19, 0, 0, 0, 1, 0, 0, 0, 0,
+    ];
+    const ESCHER: [u8; 12] = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let (mn, name, settings): (&str, &str, &[u8]) = match token {
+        Some("advanced_3d") => ("ADBE Calder", "Advanced 3D", &CALDER),
+        Some("cinema_4d") => ("ADBE Ernst", "Cinema 4D", &ERNST),
+        // Classic 3D.
+        _ => ("ADBE Escher", "Classic 3D", &ESCHER),
+    };
+    let mut prin = [0; 104];
+    fixed(&mut prin[4..52], mn);
+    fixed(&mut prin[52..100], name);
+    prin[103] = 1;
+    let mut out = Chunks::default();
+    out.leaf(b"prin", &prin);
+    out.leaf(b"prda", settings);
+    out
+}
+
 // WAV import needs the source sample rate. The interchange stores duration
 // but not the rate, so read the format chunk without decoding any samples.
 fn wave_format(path: &str) -> Result<(u32, u16)> {
@@ -907,4 +1074,23 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     let len = u32::try_from(out.0.len() - 8).map_err(|_| format_error("RIFX exceeds 4 GiB"))?;
     word(&mut out.0, 4, len);
     Ok(out.0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn pixel_aspect_is_a_fraction_as_in_ae() {
+        for (x, f) in [
+            (1., (1, 1)),
+            (2., (2, 1)),
+            (0.9, (9, 10)),
+            (4. / 3., (4, 3)),
+            (10. / 11., (10, 11)),
+            (40. / 33., (40, 33)),
+            // Kept as given.
+            (1.3333, (13333, 10000)),
+        ] {
+            assert_eq!(super::fraction(x), f, "{x}");
+        }
+    }
 }
