@@ -32,6 +32,11 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     // black keep falling instead of stopping at output black).
     t = sign(t) * pow(abs(t), 1.0 / max(ch.a.z, 1e-4));
     var y = ob + (ow - ob) * t;
+    // Interpolate inverted highlights from the nearer end to limit rounding
+    // error around 8-bit half steps.
+    if ob > ow && t > 0.5 {
+        y = ow + (ob - ow) * (1.0 - t);
+    }
     if u.clip_black != 0u {
         y = max(y, min(ob, ow));
     }
