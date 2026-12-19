@@ -15,7 +15,7 @@ fn kernel(
     format: wgpu::TextureFormat,
     entry: &'static str,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
-    image_grid::kernel_at(rt, format, LABEL, bae_vision::FILL_SHADER, entry, 32, 5)
+    image_grid::kernel_at(rt, format, LABEL, &[bae_vision::FILL_SHADER], entry, 32, 5)
 }
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for entry in ["horizontal", "seed", "propagate", "fill"] {

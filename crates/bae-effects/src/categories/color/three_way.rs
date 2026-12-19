@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 static SHADER: Shader = Shader {
     label: "bae.effects.three_way",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
-        include_str!("three_way.wgsl")
-    ),
+        include_str!("three_way.wgsl"),
+    ],
 };
 
 pub(super) fn register(r: &mut Registry) {
