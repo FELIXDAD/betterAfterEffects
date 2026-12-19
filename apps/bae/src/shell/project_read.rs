@@ -2,17 +2,17 @@
 //! project is read on a worker, since a big one takes seconds, with AE's
 //! progress window meanwhile (the UI keeps drawing); then it replaces the
 //! open project (`view_state::open_read_project`). After Effects projects
-//! (`.aep`, #866) open as an untitled project named after the file.
+//! (`.aep`, #866) retain their source for Save.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use bae_interop_ae::ImportReport;
+use crate::document::AeRead;
 use bae_package::OpenedProject;
 
 use crate::i18n::tr;
 
-type Read = anyhow::Result<(OpenedProject, Option<ImportReport>)>;
+type Read = anyhow::Result<(OpenedProject, Option<AeRead>)>;
 
 /// A project being read.
 pub(super) struct ProjectRead {

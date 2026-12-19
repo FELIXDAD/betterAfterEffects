@@ -1,0 +1,399 @@
+//! AE property streams with data outside cdat (markers, paths and effect metadata).
+use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
+use super::*;
+
+impl Chunks {
+    pub(super) fn named(t: &PrimTree) -> Self {
+        let mut group = Self::group(name(t));
+        if !flag(t, "enabled", true) {
+            group.0[11] = 0;
+        }
+        group
+    }
+    pub(super) fn subgroup(&mut self, mn: &str, g: Self) {
+        self.match_name(mn);
+        self.list(b"tdgp", g.end());
+    }
+    // AE keeps the separate value list in the same order as these keys.
+    pub(super) fn split(timing: Timing, times: &[u32], aspect: Option<f64>) -> Self {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = u8::from(times.is_empty());
+        info[9] = 1;
+        info[11] = 4;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for offset in [24, 32, 40, 48] {
+            double(&mut info, offset, 1.);
+        }
+        info[57] = 1;
+        info[59] = 8;
+        info[68] = u8::from(!times.is_empty());
+        if let Some(ar) = aspect {
+            info[5] |= 6;
+            info[7] = 1;
+            info[9] = 2;
+            info[11] = 7;
+            info[79] = 1;
+            double(&mut info, 24, ar);
+        }
+        prop.leaf(b"tdb4", &info);
+        if times.is_empty() {
+            prop.number(b"cdat", 0);
+        } else {
+            let mut keys = vec![0; times.len() * 16];
+            for (&tick, k) in times.iter().zip(keys.as_chunks_mut::<16>().0) {
+                word(k, 0, tick);
+                k[4] = 3;
+                k[5] = 3;
+            }
+            prop.records(16, 4, &keys);
+        }
+        prop
+    }
+    pub(super) fn markers(&mut self, t: &PrimTree, timing: Timing) -> Result<()> {
+        let markers = children(&t.children, "markers");
+        if markers.is_empty() {
+            return Ok(());
+        }
+        let mut keys = Self::default();
+        let mut times = vec![];
+        for m in markers {
+            times.push(timing.local(time(m, "time", 0.))?);
+            let mut r = Self::default();
+            let mut hd = [0; 20];
+            hd[3] = 4
+                | u8::from(!flag(m, "ae:eventCuePoint", true))
+                | (u8::from(flag(m, "protected_region", false)) << 1);
+            let params: Vec<_> = m
+                .spec
+                .attrs
+                .keys()
+                .filter_map(|k| {
+                    Some((
+                        names::decode_segment(k.strip_prefix("ae:param:")?)?,
+                        string(m, k)?,
+                    ))
+                })
+                .collect();
+            word(&mut hd, 4, params.len() as u32);
+            timing.pair(&mut hd, 8, timing.ticks(time(m, "duration", 0.))?);
+            hd[16] = number(m, "label", 0.) as u8;
+            r.leaf(b"NmHd", &hd);
+            for k in [
+                "comment",
+                "chapter",
+                "url",
+                "frame_target",
+                "cue_point_name",
+            ] {
+                r.text(string(m, k).unwrap_or(""));
+            }
+            for (k, v) in params {
+                r.text(&k.match_name);
+                r.text(v);
+            }
+            keys.list(b"Nmrd", r);
+        }
+        let mut stream = Self::default();
+        stream.list(b"tdbs", Self::split(timing, &times, None));
+        stream.list(b"mrky", keys);
+        self.match_name("ADBE Marker");
+        self.list(b"mrst", stream);
+        Ok(())
+    }
+
+    fn path(&mut self, mn: &str, a: &AttrSpec, timing: Timing, units: [f64; 2]) -> Result<()> {
+        let mut shapes = Self::default();
+        let mut times = vec![];
+        if a.keyframes.is_empty() {
+            shapes.list(b"shap", shape(a.value.as_ref(), units)?);
+        } else {
+            for (time, k) in &a.keyframes {
+                times.push(timing.local(time.as_seconds())?);
+                shapes.list(b"shap", shape(Some(&k.value), units)?);
+            }
+        }
+        let mut stream = Self::default();
+        stream.list(
+            b"tdbs",
+            Self::split(timing, &times, Some(units[0] / units[1])),
+        );
+        stream.list(b"omks", shapes);
+        self.match_name(mn);
+        self.list(b"om-s", stream);
+        Ok(())
+    }
+    pub(super) fn masks(&mut self, t: &PrimTree, timing: Timing, units: [f64; 2]) -> Result<()> {
+        let masks = children(&t.children, "masks");
+        if masks.is_empty() {
+            return Ok(());
+        }
+        let mut group = Self::group("-_0_/-");
+        for (i, m) in masks.iter().enumerate() {
+            let mut mk = [0; 48];
+            mk[0] = flag(m, "inverted", false).into();
+            mk[1] = flag(m, "locked", false).into();
+            let choice = |attr, opts: &[&str], default| {
+                opts.iter()
+                    .position(|k| Some(*k) == string(m, attr))
+                    .unwrap_or(default) as u8
+            };
+            mk[2] = choice("ae:maskMotionBlur", MASK_MOTION_BLUR, 0);
+            mk[3] = choice("ae:maskFeatherFalloff", MASK_FALLOFF, 0);
+            mk[7] = choice("mode", MASK_MODES, 1);
+            word(&mut mk, 8, i as u32 + 1);
+            if let Some(Value::Color(c)) = value(m, "color") {
+                for j in 0..3 {
+                    mk[45 + j] = (c[j] * 255.).round() as u8;
+                }
+            }
+            group.match_name("ADBE Mask Atom");
+            group.leaf(b"mkif", &mk);
+            let mut props = Self::named(m);
+            for mn in [
+                "ADBE Mask Shape",
+                "ADBE Mask Feather",
+                "ADBE Mask Opacity",
+                "ADBE Mask Offset",
+            ] {
+                if let Some(a) = m.spec.attrs.get(&names::encode_names(&[mn])) {
+                    if mn == "ADBE Mask Shape" {
+                        props.path(mn, a, timing, units)?;
+                    } else {
+                        props.property(
+                            mn,
+                            a,
+                            timing,
+                            if mn == "ADBE Mask Opacity" {
+                                [100.; 3]
+                            } else {
+                                [1.; 3]
+                            },
+                        )?;
+                    }
+                }
+            }
+            group.list(b"tdgp", props.end());
+        }
+        self.subgroup("ADBE Mask Parade", group);
+        Ok(())
+    }
+
+    pub(super) fn vectors(&mut self, t: &PrimTree, timing: Timing, root: bool) -> Result<()> {
+        let mut group = Self::group("-_0_/-");
+        group.0[10] = 4;
+        for item in children(&t.children, "contents") {
+            let mn = string(item, "match_name")
+                .ok_or_else(|| format_error("missing shape match name"))?;
+            let mut props = Self::named(item);
+            if !item.children.is_empty() {
+                props.vectors(item, timing, false)?;
+            }
+            props.attributes(item, timing, &[])?;
+            group.subgroup(mn, props);
+        }
+        self.subgroup(
+            if root {
+                "ADBE Root Vectors Group"
+            } else {
+                "ADBE Vectors Group"
+            },
+            group,
+        );
+        Ok(())
+    }
+
+    pub(super) fn attributes(
+        &mut self,
+        t: &PrimTree,
+        timing: Timing,
+        prefix: &[&str],
+    ) -> Result<()> {
+        let mut groups = std::collections::BTreeSet::new();
+        for (k, a) in &t.spec.attrs {
+            let Some(path) = names::decode(k) else {
+                continue;
+            };
+            let Some(segment) = path.get(prefix.len()) else {
+                continue;
+            };
+            if !prefix.iter().zip(&path).all(|(s, x)| *s == x.match_name) {
+                continue;
+            }
+            let mn = segment.match_name.as_str();
+            if !mn.starts_with("ADBE ") {
+                continue;
+            }
+            if path.len() > prefix.len() + 1 {
+                groups.insert(segment.match_name.clone());
+            } else if mn == "ADBE Vector Shape" {
+                self.path(mn, a, timing, [1., 1.])?;
+            } else {
+                self.property(mn, a, timing, [1.; 3])?;
+            }
+        }
+        for mn in groups {
+            let mut sub = Self::group("-_0_/-");
+            let mut next = prefix.to_vec();
+            next.push(&mn);
+            sub.attributes(t, timing, &next)?;
+            self.subgroup(&mn, sub);
+        }
+        Ok(())
+    }
+
+    pub(super) fn effects(&mut self, t: &PrimTree, timing: Timing, layer: u32) -> Result<()> {
+        let effects = children(&t.children, "effects");
+        if effects.is_empty() {
+            return Ok(());
+        }
+        let mut parade = Self::group("-_0_/-");
+        for effect in effects {
+            let mn = string(effect, "match_name")
+                .ok_or_else(|| format_error("missing effect match name"))?;
+            let mut stream = Self::default();
+            let mut display = Self::default();
+            display.text(mn);
+            stream.leaf(b"fnam", &display.0);
+            let mut table = Self::default();
+            let mut props = Self::named(effect);
+            let params: Vec<_> = effect
+                .spec
+                .attrs
+                .iter()
+                .filter_map(|(k, a)| Some((k.strip_prefix("param:")?, a)))
+                .collect();
+            table.number(b"parn", params.len() as u32 + 2);
+            let source = format!("{mn}-0000");
+            table.match_name(&source);
+            let mut input = [0; 148];
+            input[51] = 2;
+            word(&mut input, 128, u32::MAX);
+            table.leaf(b"pard", &input);
+            let mut src = Self::group("");
+            src.0[11] = 3;
+            let mut info = [0; 124];
+            put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+            info[5] = 1;
+            info[9] = 1;
+            word(&mut info, 12, timing.base);
+            double(&mut info, 16, 0.0001);
+            for at in [24, 32, 40, 48] {
+                double(&mut info, at, 1.);
+            }
+            src.leaf(b"tdb4", &info);
+            src.leaf(b"cdat", &[0; 40]);
+            src.number(b"tdpi", layer);
+            src.number(b"tdps", 0);
+            props.match_name(&source);
+            props.list(b"tdbs", src);
+            for (id, a) in params {
+                let param = format!("{mn}-{id}");
+                if param.len() >= 40 {
+                    return Err(format_error("effect match name too long"));
+                }
+                table.match_name(&param);
+                let mut def = [0; 148];
+                let v = a
+                    .value
+                    .as_ref()
+                    .or_else(|| a.keyframes.values().next().map(|k| &k.value));
+                def[15] = match v {
+                    Some(Value::Bool(_)) => 4,
+                    Some(_) if mn == "ADBE Checkbox Control" => 4,
+                    Some(_) if mn == "ADBE Angle Control" => 3,
+                    Some(Value::Color(_)) => 5,
+                    Some(Value::Vec2(_)) => 6,
+                    Some(Value::Float(_) | Value::Int(_)) => 10,
+                    _ => return Err(format_error(format!("unsupported effect property {param}"))),
+                };
+                fixed(&mut def[16..48], id);
+                put(&mut def, 104, (-1000000f32).to_be_bytes());
+                put(&mut def, 108, 1000000f32.to_be_bytes());
+                put(&mut def, 116, 100f32.to_be_bytes());
+                def[125] = 2;
+                table.leaf(b"pard", &def);
+                // Checkboxes carry a separate caption, even when it is empty.
+                if def[15] == 4 {
+                    table.leaf(b"pdnm", b"Utf8\0\0\0\0");
+                }
+                props.property(&param, a, timing, [1.; 3])?;
+            }
+            let builtin = "ADBE Effect Built In Params";
+            table.match_name(builtin);
+            let mut end = [0; 148];
+            end[15] = 9;
+            table.leaf(b"pard", &end);
+            props.subgroup(builtin, Self::group("Compositing Options"));
+            stream.list(b"parT", table);
+            stream.list(b"tdgp", props.end());
+            stream.leaf(b"pgui", &[0; 16]);
+            parade.match_name(mn);
+            parade.list(b"sspc", stream);
+        }
+        self.subgroup("ADBE Effect Parade", parade);
+        Ok(())
+    }
+}
+
+fn shape(v: Option<&Value>, units: [f64; 2]) -> Result<Chunks> {
+    let Some(Value::Bezier(p)) = v else {
+        return Err(format_error("expected Bezier path"));
+    };
+    let n = p.vertices.len();
+    if n == 0 || !p.feather.is_empty() {
+        return Err(format_error("empty path or variable feather"));
+    }
+    let mut points = Vec::with_capacity(n * 3);
+    let add = |x: [f64; 2], d: Option<&[f64; 2]>| d.map_or(x, |d| [x[0] + d[0], x[1] + d[1]]);
+    for (i, &v) in p.vertices.iter().enumerate() {
+        let j = (i + 1) % n;
+        points.extend([
+            v,
+            add(v, p.out_tangents.get(i)),
+            add(p.vertices[j], p.in_tangents.get(j)),
+        ]);
+    }
+    let mut header = [0; 24];
+    put(
+        &mut header,
+        0,
+        [0xb3, 0xde, 2, if p.closed { 1 } else { 9 }],
+    );
+    header[20] = 1;
+    for i in 0..2 {
+        let lo = points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min);
+        let hi = points
+            .iter()
+            .map(|p| p[i])
+            .fold(f64::NEG_INFINITY, f64::max);
+        put(
+            &mut header,
+            4 + 4 * i,
+            ((lo / units[i]) as f32).to_be_bytes(),
+        );
+        put(
+            &mut header,
+            12 + 4 * i,
+            ((hi / units[i]) as f32).to_be_bytes(),
+        );
+        for pt in &mut points {
+            pt[i] = if hi == lo {
+                0.
+            } else {
+                (pt[i] - lo) / (hi - lo)
+            };
+        }
+    }
+    let mut data = Vec::new();
+    for v in points.into_iter().flatten() {
+        data.extend((v as f32).to_be_bytes());
+    }
+    let mut shape = Chunks::default();
+    shape.leaf(b"shph", &header);
+    shape.grouped_records(8, 4, 3, &data);
+    shape.leaf(b"omtn", &[]);
+    Ok(shape)
+}

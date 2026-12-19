@@ -35,12 +35,16 @@ use bae_model::{
 use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
+mod write;
+pub use write::{encode, encode_edits};
 mod ffx;
 mod pard;
+mod update;
 use crate::import::{sanitize, unique_name};
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
 pub use pard::is_pseudo;
+pub use update::{patch, save_aep};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[

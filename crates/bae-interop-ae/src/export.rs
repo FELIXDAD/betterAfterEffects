@@ -722,6 +722,9 @@ impl Exporter {
         if prim_type == "EssentialProperty" && name == "target" {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
         }
+        if name == bae_model::AE_ID {
+            return Some(("ae:id".to_owned(), spec.clone()));
+        }
         // Kept from an AE import, or an effect parameter (param:NNNN is AE's number).
         if name.starts_with(names::PREFIX) {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));

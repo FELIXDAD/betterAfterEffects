@@ -249,6 +249,17 @@ pub fn open_project_into(
     effects: EffectLookup<'_>,
 ) -> Result<ImportReport, crate::Error> {
     let doc = crate::read_project(file)?;
+    open_document_into(&doc, file, stage, effects)
+}
+
+/// Open an already decoded project so the caller can retain the same source
+/// bytes for incremental saves without a second read of a changing file.
+pub fn open_document_into(
+    doc: &Interchange,
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, crate::Error> {
     let options = ImportOptions {
         at_root: true,
         ..ImportOptions::default()
@@ -258,7 +269,7 @@ pub fn open_project_into(
         report,
         settings,
         ..
-    } = plan_import(&doc, file, stage, effects, &options)?;
+    } = plan_import(doc, file, stage, effects, &options)?;
     let root = PrimPath::root();
     let project = root.child(PROJECT_PRIM)?;
     stage.transact(

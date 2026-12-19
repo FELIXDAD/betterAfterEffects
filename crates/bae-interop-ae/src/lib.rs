@@ -41,7 +41,7 @@ pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
     COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, carried_definition,
-    open_project_into, param_value, plan_import, preview_import,
+    open_document_into, open_project_into, param_value, plan_import, preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 
@@ -52,14 +52,19 @@ pub fn read_project(path: &std::path::Path) -> Result<Interchange, Error> {
         path: path.to_owned(),
         source,
     })?;
-    if aep::is_aep(&bytes) {
+    read_project_bytes(path, &bytes)
+}
+
+/// Decode the exact bytes retained by the file-open worker.
+pub fn read_project_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<Interchange, Error> {
+    if aep::is_aep(bytes) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        return aep::read_aep(&bytes, &name);
+        return aep::read_aep(bytes, &name);
     }
-    Interchange::from_slice(&bytes)
+    Interchange::from_slice(bytes)
 }
 
 /// Whether File ▸ Import should hand `path` to the AE importer: an `.aep`, or
