@@ -1,0 +1,16 @@
+# 用户文档
+
+给用 BAE 做片子的人看的说明。
+
+- [协作：几个人一起改同一个项目](collab.md)：共享文件夹和 Hub 怎么开始、加入，工具栏上的共享状态，离线、停止共享、退出时的询问，只读成员，版本和分支
+- [AE 工程互转](ae-interop.md)
+- [崩溃修复与安全模式](crash-recovery.md)
+- [代理](proxies.md)
+- [无损 MOV（QuickTime Animation）](lossless-mov.md)
+- [动画预设](animation-presets.md)
+- [基本图形与基本属性](essential-graphics.md)
+- [效果参考](effect-reference.md)
+- [表达式参考](expression-reference.md)
+- [BAE 应用内教程](in-app-tutorials.md)
+- [BAE 在线教程](online-tutorials.md)
+- [联机用户论坛](forums.md)
