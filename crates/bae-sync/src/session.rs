@@ -1,5 +1,6 @@
 //! [`SyncSession`]: the transport-independent half of the protocol.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -448,6 +449,37 @@ impl SyncSession {
         keys
     }
 
+    /// The remote said a protocol older than [`BRANCHES_SINCE`] (a hub that
+    /// was not upgraded): branch documents are never sent on this link, and
+    /// no retry or reconnect to such a remote sends them (spec 5.7).
+    /// [`unsynced`](Self::unsynced) then counts a branch document only if it
+    /// holds ops the remote does not have in the main line's document of
+    /// the same sublayer: edits on the branch. False until the remote's
+    /// `Hello` (and after [`reset`](Self::reset) until the next one); after
+    /// [`forget_unconfirmed`](Self::forget_unconfirmed) still the old
+    /// link's.
+    pub fn withholds_branches(&self) -> bool {
+        self.remote_protocol.is_some_and(|p| p < BRANCHES_SINCE)
+    }
+
+    /// The document whose version on the remote tells whether it has the ops
+    /// of `key`: `key` itself, except for a branch document a remote too old
+    /// for branches never gets ([`withholds_branches`](Self::withholds_branches)).
+    /// Its ops can only be on that remote in the main line's document of the
+    /// same sublayer: those from before the branch's base, and the branch's
+    /// own once merged into main. Edits on a branch are ops of peers main
+    /// does not have otherwise: a branch writes with its own peers (spec
+    /// 5.7, [`crate::fork`]).
+    fn remote_key<'k>(&self, key: &'k DocKey) -> Cow<'k, DocKey> {
+        if key.is_branch()
+            && self.withholds_branches()
+            && let Some((_, id)) = key.line_sublayer()
+        {
+            return Cow::Owned(DocKey::sublayer(id));
+        }
+        Cow::Borrowed(key)
+    }
+
     /// Whether the remote has said hello (we know what it has).
     pub fn is_connected(&self) -> bool {
         self.remote.is_some()
@@ -627,6 +659,16 @@ impl SyncSession {
     /// changes"). Everything counts as unsynced before the remote said hello,
     /// and so does a document whose changes do not fit in one message
     /// ([`too_large`](Self::too_large)): nothing of it was sent.
+    ///
+    /// A remote too old for branches never gets branch documents
+    /// ([`withholds_branches`](Self::withholds_branches)). A branch
+    /// document counts then if it holds ops that remote does not have of the
+    /// main line's document of the same sublayer: edits on the branch, which
+    /// are only here and no retry sends (leaving must warn). A branch made
+    /// from main and never edited holds only main's history up to its base,
+    /// and one merged into main holds nothing main lacks: neither counts
+    /// once main is synced. Compared with the branch's own key, as before,
+    /// every branch counted for good, edited or not.
     pub fn unsynced(&self, docs: &dyn DocSet) -> Vec<DocKey> {
         docs.doc_keys()
             .into_iter()
@@ -639,7 +681,9 @@ impl SyncSession {
                 }
                 match &self.remote {
                     None => true,
-                    Some(r) => !r.get(key).is_some_and(|k| k.includes_vv(&local)),
+                    Some(r) => !r
+                        .get(&*self.remote_key(key))
+                        .is_some_and(|k| k.includes_vv(&local)),
                 }
             })
             .collect()
@@ -2349,5 +2393,109 @@ mod tests {
             "{:?}",
             t.sent
         );
+    }
+
+    /// A remote too old for branches (protocol 1, a hub that was not
+    /// upgraded) is never sent branch documents. `unsynced` counts one then
+    /// only with ops the remote does not have of the main line's document
+    /// of the same sublayer: a branch never edited (main's history up to its
+    /// base) does not, one with edits does, until they are merged into main
+    /// and main went out, and again once edited after that. After
+    /// `forget_unconfirmed` it is what the remote confirmed of main that
+    /// counts; after `reset`, until the next `Hello`, nothing is withheld
+    /// and everything counts. A remote that knows branches (protocol 2) is
+    /// sent them, and each counts by its own key.
+    #[test]
+    fn a_remote_too_old_for_branches_counts_only_edits_on_them_as_unsynced() {
+        use bae_model::SublayerId;
+        use bae_model::loro::{ExportMode, LoroDoc};
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch =
+            |id: &str| DocKey::branch(&crate::BranchId::parse(id).unwrap(), &SublayerId::root());
+        let (untouched, edited) = (branch("untouched"), branch("edited"));
+        // An edit of `doc` with a peer of its own, as every line's document
+        // writes with its own.
+        let edit = |docs: &mut MemDocs, doc: &DocKey, v: i64| {
+            let d = LoroDoc::new();
+            d.get_map("m").insert("v", v).unwrap();
+            d.commit();
+            docs.import(doc, &d.export(ExportMode::Snapshot).unwrap())
+                .unwrap();
+        };
+        let snapshot = |docs: &MemDocs, doc: &DocKey| {
+            docs.get(doc).unwrap().export(ExportMode::Snapshot).unwrap()
+        };
+        let set = |keys: &[&DocKey]| keys.iter().map(|&k| k.clone()).collect::<BTreeSet<_>>();
+        let unsynced = |s: &SyncSession, docs: &MemDocs| -> BTreeSet<DocKey> {
+            s.unsynced(docs).into_iter().collect()
+        };
+        for protocol in [1, BRANCHES_SINCE] {
+            let old = protocol < BRANCHES_SINCE;
+            let mut docs = MemDocs::new();
+            edit(&mut docs, &root, 1);
+            let base = docs.version(&root).unwrap();
+            // Two branches forked from main at `base`, one edited since; main
+            // edited since too.
+            let main = snapshot(&docs, &root);
+            docs.load(untouched.clone(), &main).unwrap();
+            docs.load(edited.clone(), &main).unwrap();
+            edit(&mut docs, &edited, 2);
+            edit(&mut docs, &root, 3);
+
+            let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+            config.hello_interval = None;
+            let mut s = SyncSession::new(config);
+            let mut t = Lagging::default();
+            s.pump(&mut docs, &mut t).unwrap();
+            assert!(!s.withholds_branches(), "before the remote's Hello");
+            assert_eq!(unsynced(&s, &docs), set(&[&root, &untouched, &edited]));
+            // The remote has main as it was at the branches' base.
+            t.inbox.push_back(Message::Hello {
+                protocol,
+                client: ClientId::new("hub").unwrap(),
+                versions: vec![(root.clone(), base.clone())],
+                seq: 1,
+                ack: None,
+            });
+            for _ in 0..3 {
+                s.pump(&mut docs, &mut t).unwrap();
+            }
+            assert_eq!(s.withholds_branches(), old, "protocol {protocol}");
+            let sent = t.data_sent();
+            assert!(sent.contains(&root.to_string()), "{sent:?}");
+            if old {
+                assert!(!sent.iter().any(|d| d.starts_with("@branch")), "{sent:?}");
+                // The edits on the branch are only here.
+                assert_eq!(unsynced(&s, &docs), set(&[&edited]));
+                // Merged into main, and main went out: the remote has them.
+                let ops = snapshot(&docs, &edited);
+                docs.import(&root, &ops).unwrap();
+                s.pump(&mut docs, &mut t).unwrap();
+                assert!(s.unsynced(&docs).is_empty(), "{:?}", s.unsynced(&docs));
+                // Edited again since.
+                edit(&mut docs, &edited, 4);
+                s.pump(&mut docs, &mut t).unwrap();
+                assert_eq!(unsynced(&s, &docs), set(&[&edited]));
+                assert!(!t.data_sent().iter().any(|d| d.starts_with("@branch")));
+            } else {
+                assert!(sent.contains(&untouched.to_string()), "{sent:?}");
+                assert!(sent.contains(&edited.to_string()), "{sent:?}");
+                assert!(s.unsynced(&docs).is_empty(), "{:?}", s.unsynced(&docs));
+            }
+            // The link failed: what the remote confirmed counts, main as it
+            // was at the base. Still the old link's protocol.
+            s.forget_unconfirmed();
+            assert_eq!(s.withholds_branches(), old);
+            let expected = if old {
+                set(&[&root, &edited])
+            } else {
+                set(&[&root, &untouched, &edited])
+            };
+            assert_eq!(unsynced(&s, &docs), expected, "protocol {protocol}");
+            // A new link, before its remote's `Hello`.
+            s.reset();
+            assert!(!s.withholds_branches());
+            assert_eq!(unsynced(&s, &docs), set(&[&root, &untouched, &edited]));
+        }
     }
 }

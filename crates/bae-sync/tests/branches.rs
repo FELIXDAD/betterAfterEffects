@@ -407,9 +407,18 @@ fn a_branch_made_while_its_base_is_not_here_yet_is_filled_by_the_sync() {
     assert_eq!(value(&net.b.stage, &layer("title"), "opacity"), f(20.0));
 }
 
+/// A peer too old for branches (protocol 1) is never offered branch
+/// documents, neither in a `Hello` nor as data, and no retry would send
+/// them. Their edits are only here, so the session counts a branch with
+/// edits as unsynced (leaving warns), but not one never edited, nor one
+/// merged into main once main went out: that peer has all their ops, in
+/// main. A peer that knows branches is offered them.
 #[test]
 fn an_older_peer_is_never_offered_branches() {
     let mut proj = Project::new(base(), "alice");
+    // Made and never edited: main's history up to its base.
+    let untouched = proj.branch("B");
+    proj.switch(&Line::Main);
     let line = proj.branch("A");
     proj.edit(set(&layer("title"), "opacity", 20.0));
     let mut config = SessionConfig::new(ClientId::new("alice").unwrap());
@@ -424,6 +433,7 @@ fn an_older_peer_is_never_offered_branches() {
         ack: None,
     };
     let branch_doc = DocKey::in_line(&line, &SublayerId::root());
+    let untouched_doc = DocKey::in_line(&untouched, &SublayerId::root());
     let sent = |theirs: &mut MemoryTransport| {
         let mut docs = Vec::new();
         while let Some(m) = theirs.recv().unwrap() {
@@ -443,13 +453,43 @@ fn an_older_peer_is_never_offered_branches() {
     let docs = sent(&mut theirs);
     assert!(docs.contains(&DocKey::sublayer(&SublayerId::root())));
     assert!(!docs.iter().any(DocKey::is_branch), "{docs:?}");
+    assert!(session.withholds_branches());
+    assert_eq!(
+        session.unsynced(&proj.docs()),
+        std::slice::from_ref(&branch_doc)
+    );
+
+    // Merged into main, and main went out: the peer has the branch's ops.
+    proj.switch(&Line::Main);
+    proj.merge(&line, Prefer::Source);
+    for _ in 0..3 {
+        session.pump(&mut proj.docs(), &mut ours).unwrap();
+    }
+    assert!(!sent(&mut theirs).iter().any(DocKey::is_branch));
+    assert!(
+        session.unsynced(&proj.docs()).is_empty(),
+        "{:?}",
+        session.unsynced(&proj.docs())
+    );
+    // Edited again since.
+    proj.switch(&line);
+    proj.edit(set(&layer("logo"), "opacity", 30.0));
+    session.pump(&mut proj.docs(), &mut ours).unwrap();
+    assert_eq!(
+        session.unsynced(&proj.docs()),
+        std::slice::from_ref(&branch_doc)
+    );
 
     // A peer that knows branches gets them.
     theirs.send(hello(2)).unwrap();
     for _ in 0..3 {
         session.pump(&mut proj.docs(), &mut ours).unwrap();
     }
-    assert!(sent(&mut theirs).contains(&branch_doc));
+    assert!(!session.withholds_branches());
+    let docs = sent(&mut theirs);
+    assert!(docs.contains(&branch_doc), "{docs:?}");
+    assert!(docs.contains(&untouched_doc), "{docs:?}");
+    assert!(session.unsynced(&proj.docs()).is_empty());
 }
 
 #[test]
@@ -884,4 +924,133 @@ fn each_conflict_can_keep_its_own_side() {
     .unwrap();
     assert_eq!(value(&proj.stage, &layer("title"), "opacity"), f(20.0));
     assert_eq!(value(&proj.stage, &layer("logo"), "opacity"), f(80.0));
+}
+
+/// One end of a lossless link that refuses messages over `max`, as a hub
+/// link does over its `max_message`.
+struct SmallMessages {
+    link: MemoryTransport,
+    max: usize,
+}
+
+impl Transport for SmallMessages {
+    fn send(&mut self, msg: Message) -> Result<(), bae_sync::SyncError> {
+        let size = msg.encoded_len();
+        if size > self.max {
+            return Err(bae_sync::SyncError::MessageTooLarge {
+                doc: msg.doc().cloned(),
+                size,
+                max: self.max,
+            });
+        }
+        self.link.send(msg)
+    }
+
+    fn recv(&mut self) -> Result<Option<Message>, bae_sync::SyncError> {
+        self.link.recv()
+    }
+
+    fn max_message_size(&self) -> Option<usize> {
+        Some(self.max)
+    }
+}
+
+/// A remote that keeps plain documents (a hub's store; a shared folder
+/// alike) knows nothing of a new branch document, so the branch's first
+/// transfer is everything since the empty version: the whole history of
+/// the line it was made from up to its base, plus its own ops, in one
+/// message (spec 5.7). A layer that grew in steps that each fit syncs on
+/// the main line, but once its history is larger than a message, a branch
+/// of it does not, not even with one small edit: the session skips it
+/// (`MessageTooLarge`, listed by `too_large`, unsynced), and the main
+/// line's small edits keep going out. The history is synced: the remote
+/// knows of the branch, not its content. What the protocol does today; a
+/// branch that goes out with only the ops after its base is not done.
+#[test]
+fn a_branch_goes_out_with_its_whole_history_and_may_not_fit_where_main_does() {
+    const MAX: usize = 64 << 10;
+    let mut proj = Project::new(base(), "alice");
+    let mut store = bae_sync::MemDocs::new();
+    let (ours, theirs) = MemoryTransport::pair();
+    let mut ours = SmallMessages {
+        link: ours,
+        max: MAX,
+    };
+    let mut theirs = SmallMessages {
+        link: theirs,
+        max: MAX,
+    };
+    let session = |name: &str| {
+        let mut c = SessionConfig::new(ClientId::new(name).unwrap());
+        c.hello_interval = None;
+        SyncSession::new(c)
+    };
+    let (mut alice, mut hub) = (session("alice"), session("hub"));
+    // Both pump until nothing moves; Alice's errors.
+    let mut settle = |proj: &mut Project, store: &mut bae_sync::MemDocs| {
+        let mut errors = Vec::new();
+        for _ in 0..6 {
+            errors.extend(alice.pump(&mut proj.docs(), &mut ours).unwrap().errors);
+            let out = hub.pump(store, &mut theirs).unwrap();
+            assert!(out.errors.is_empty(), "{:?}", out.errors);
+        }
+        (
+            errors,
+            alice.too_large(&proj.docs()),
+            alice.unsynced(&proj.docs()),
+        )
+    };
+    let root = DocKey::sublayer(&SublayerId::root());
+    assert!(settle(&mut proj, &mut store).0.is_empty());
+    // The layer grows 8 KiB at a time, past one message.
+    for step in 0..12 {
+        let mut rng = Rng::new(step);
+        let note: String = (0..8 << 10)
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect();
+        proj.edit(Op::SetValue {
+            path: p("/comps/main"),
+            attr: "note".into(),
+            value: Some(Value::String(note)),
+        });
+        let (errors, ..) = settle(&mut proj, &mut store);
+        assert!(errors.is_empty(), "step {step}: {errors:?}");
+    }
+    let history = proj
+        .docs()
+        .export_updates(&root, &VersionVector::default())
+        .unwrap();
+    assert!(history.len() > MAX, "{} bytes", history.len());
+    assert_eq!(store.version(&root), proj.docs().version(&root));
+
+    // A branch of it with one small edit: its whole history at once.
+    let line = proj.branch("A");
+    let branch_doc = DocKey::in_line(&line, &SublayerId::root());
+    proj.edit(set(&layer("title"), "opacity", 20.0));
+    let (errors, too_large, unsynced) = settle(&mut proj, &mut store);
+    assert!(
+        matches!(
+            &errors[..],
+            [bae_sync::SyncError::MessageTooLarge { doc: Some(d), .. }] if *d == branch_doc
+        ),
+        "{errors:?}"
+    );
+    assert_eq!(too_large, std::slice::from_ref(&branch_doc));
+    assert!(unsynced.contains(&branch_doc), "{unsynced:?}");
+    assert!(store.version(&branch_doc).is_none());
+    assert_eq!(
+        store.version(&DocKey::History),
+        proj.docs().version(&DocKey::History),
+        "the branch is listed"
+    );
+
+    // Main's small edits still go out; the branch is not tried again (it
+    // cannot have become smaller), nor reported again.
+    proj.switch(&Line::Main);
+    proj.edit(set(&layer("title"), "opacity", 50.0));
+    let (errors, too_large, _) = settle(&mut proj, &mut store);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(store.version(&root), proj.docs().version(&root));
+    assert_eq!(too_large, std::slice::from_ref(&branch_doc));
+    assert!(store.version(&branch_doc).is_none());
 }
