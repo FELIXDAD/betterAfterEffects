@@ -923,3 +923,44 @@ fn the_type_tool_edits_text_near_its_lines_as_ae_does() {
     assert!(h.viewer.type_tool.editing.is_some());
     assert_eq!(h.viewer.type_tool.edited_layer(), None, "inside the box");
 }
+
+/// Backspace deletes the character before the caret while typing new text,
+/// also right after an input method committed, and while it is composing
+/// it only takes back the composition (the input method's own key).
+#[test]
+fn backspace_deletes_while_typing_new_text() {
+    let backspace = |pressed| Event::Key {
+        key: Key::Backspace,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let mut h = H::new();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(100.0, 200.0, Modifiers::NONE);
+    h.type_text(vec![Event::Text("BAE 02x".into())]);
+    h.type_text(vec![backspace(true), backspace(false)]);
+    let r = h.commit_text();
+    assert_eq!(one(&r, "text.create")["text"], "BAE 02");
+
+    // After an input method's commit.
+    let mut h = H::new();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(100.0, 200.0, Modifiers::NONE);
+    use egui::ImeEvent;
+    h.type_text(vec![Event::Ime(ImeEvent::Preedit {
+        text: "ni".into(),
+        active_range_chars: None,
+    })]);
+    h.type_text(vec![
+        Event::Ime(ImeEvent::Preedit {
+            text: String::new(),
+            active_range_chars: None,
+        }),
+        Event::Ime(ImeEvent::Commit("你x".into())),
+    ]);
+    h.type_text(vec![backspace(true), backspace(false)]);
+    let r = h.commit_text();
+    assert_eq!(one(&r, "text.create")["text"], "你");
+}
