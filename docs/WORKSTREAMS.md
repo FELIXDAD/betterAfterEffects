@@ -80,7 +80,8 @@ P3   13 ui/design（框架）◄── 05、11                              │
 ## 协同流程（2026-11-23 起）
 
 - **合并**：领导审完 PR 后打 `merge-ready` 标签，由合并脚本（`tools/merge-train/`，launchd 常驻）按打标签的先后一个一个合进 `dev`。合什么由领导决定，脚本只负责执行。CI 失败、有冲突时，脚本会去掉标签，评论原因，并通知负责 agent 和领导。dev CI 变红时整个队列暂停。具体规则见 `tools/merge-train/README.md`。
-- **进度**：看置顶 issue「BAE 进度看板」，它每 10 分钟根据 GitHub 和 orca 的数据自动更新。领导每一轮在里面写“交接快照”。
+- **派发**：任务由领导通过 Orca 派发（`orca orchestration`），worker 在派给它的工作树和分支里做，做完发 `worker_done`。
+- **进度**：看置顶 issue「BAE 进度看板」，它每 10 分钟根据 GitHub 和 orca 的数据自动更新。领导每一轮更新正文最上面的“进度总览”（`handoff` 标记之间的一段，脚本改写时保留）。
 - **消息只用来做决定**：进度、合并、CI 结果看看板和脚本通知，不要用消息互相报告。
 - **省额度**：
   - 等 CI、合进 dev、没有冲突的 rebase 这类机械活，交给脚本，或者用 Sonnet；Opus xhigh 只用于设计和写代码。
