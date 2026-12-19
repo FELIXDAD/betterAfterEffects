@@ -571,6 +571,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         discovery.log();
     }
     if global.smoke_test.is_none() {
+        shell.autosave =
+            crate::autosave::AutoSave::new(crate::autosave::untitled_folder(&shell.app));
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
         shell.emergency = Some(crate::emergency::Emergency::install(
@@ -1109,8 +1111,17 @@ impl Shell {
             #[cfg(target_os = "macos")]
             open_documents::note_recent(path);
         }
-        // A save or another project restarts the auto-save interval.
-        self.autosave.reset();
+        // A save or another project restarts the auto-save interval (as in
+        // After Effects 26); a cancelled or failed save, or Save a Copy,
+        // leaves the project unsaved and the interval running.
+        if inv.id != ids::SAVE_A_COPY
+            && matches!(
+                outcome,
+                Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
+            )
+        {
+            self.autosave.reset();
+        }
         if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
             file.set(self.document.location().map(std::path::Path::to_owned));
         }
@@ -1792,12 +1803,23 @@ impl Shell {
         }
         let prefs = self.prefs.current();
         let queue = self.app.resource::<bae_ui_motion::SharedRenderQueue>();
-        match self
+        let failed_before = self.autosave.failures() > 0;
+        let result = self
             .autosave
-            .tick(Instant::now(), &prefs, &self.document, queue)
-        {
+            .tick(Instant::now(), &prefs, &self.document, queue);
+        match &result {
             Some(Ok(path)) => tracing::info!("auto-saved {}", path.display()),
             Some(Err(error)) => tracing::warn!("auto-save failed: {error:#}"),
+            None => {}
+        }
+        let told = result
+            .as_ref()
+            .and_then(|r| crate::autosave::tell(r, failed_before, self.autosave.failures()));
+        match told {
+            Some(crate::autosave::Told::Alert(text)) => self
+                .workspace
+                .alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text))),
+            Some(crate::autosave::Told::Status(text)) => self.set_notice(text),
             None => {}
         }
         self.autosave.deadline(&prefs)
