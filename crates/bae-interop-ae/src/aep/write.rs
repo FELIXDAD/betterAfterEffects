@@ -884,6 +884,16 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     engine.text("javascript-1.0");
     out.list(b"ExEn", engine);
     out.list(b"Fold", fold);
+    // The workspace the project was saved in: its name's length, the name in
+    // UTF-16LE, then in UTF-8. AE 26.2.1 says a project without it is
+    // damaged (#1087).
+    let workspace: Vec<u8> = "Default"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    out.leaf(b"wsns", &(workspace.len() as u16).to_be_bytes());
+    out.leaf(b"wsnm", &workspace);
+    out.text("Default");
     out.number(b"fcid", 0);
     out.leaf(b"oacc", &[0; 2]);
     let mut queue = Chunks::default();

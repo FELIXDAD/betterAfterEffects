@@ -1,0 +1,344 @@
+//! A new `.aep` from BAE (`aep::encode`) stores what it writes the way After
+//! Effects 26.2.1 does: each project made in AE (`tests/aep/tN.aep.gz`) is
+//! opened in BAE, written again, and every property stream in BAE's file is
+//! compared with AE's stream for the same property, field by field. Reading
+//! BAE's own file back would not do: BAE's reader followed the writer, and
+//! AE called files damaged or never finished opening them (#1087).
+//!
+//! Compared: what decides how AE reads a stream (`tdb4` dimensions, kind
+//! and static byte, the spatial and point bytes 7 and 79; the `cdat` size;
+//! every field of a keyframe list's `lhd3` and its data size; a path key's
+//! interpolation and flags; a path's point lists; a text path's mask), and
+//! the project's workspace chunks. Not compared: the rest of `tdb4`, which
+//! AE fills from its own definitions or keeps as interface state (the last
+//! interpolation used, menu kinds), and properties only one side wrote (AE
+//! leaves out some at their defaults). Opening these files in AE 26.2.1 and
+//! reading them back (tools/ae/aep_check) gave the original projects'
+//! comps, layers, values, keys and expressions.
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
+use std::path::Path;
+
+use bae_interop_ae::{aep, export};
+use bae_model::Stage;
+
+struct Node<'a> {
+    id: [u8; 4],
+    /// A list's type (`None`: a leaf).
+    kind: Option<[u8; 4]>,
+    data: &'a [u8],
+    children: Vec<Node<'a>>,
+}
+
+fn parse(b: &[u8]) -> Vec<Node<'_>> {
+    let mut out = vec![];
+    let mut at = 0;
+    while at + 8 <= b.len() {
+        let id: [u8; 4] = b[at..at + 4].try_into().unwrap();
+        let size = u32::from_be_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+        let body = &b[at + 8..at + 8 + size];
+        // A text document's `btdk` holds its own encoding, not chunks.
+        if &id == b"LIST" && &body[..4] != b"btdk" {
+            out.push(Node {
+                id,
+                kind: Some(body[..4].try_into().unwrap()),
+                data: body,
+                children: parse(&body[4..]),
+            });
+        } else {
+            out.push(Node {
+                id,
+                kind: None,
+                data: body,
+                children: vec![],
+            });
+        }
+        at += 8 + size + (size & 1);
+    }
+    out
+}
+
+fn child<'n, 'a>(n: &'n Node<'a>, id: &[u8; 4]) -> Option<&'n Node<'a>> {
+    n.children.iter().find(|c| &c.id == id && c.kind.is_none())
+}
+
+fn list<'n, 'a>(n: &'n Node<'a>, kind: &[u8; 4]) -> Option<&'n Node<'a>> {
+    n.children.iter().find(|c| c.kind == Some(*kind))
+}
+
+fn words(b: &[u8]) -> Vec<u32> {
+    b.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_be_bytes(*w))
+        .collect()
+}
+
+fn utf8(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
+}
+
+/// One property stream, as the fields compared.
+#[derive(Debug, PartialEq)]
+struct Stream {
+    /// `tdb4` bytes 3, 5, 7 and 79.
+    info: [u8; 4],
+    cdat: Option<usize>,
+    /// The keyframe list: `lhd3` fields 2–7 and the data's size.
+    keys: Option<(Vec<u32>, usize)>,
+    /// A path's keys: each one's interpolation and flags (bytes 4–7).
+    key_heads: Vec<[u8; 4]>,
+    /// A path's point lists: count, size and alignment of each.
+    points: Vec<[u32; 3]>,
+    /// A text path's mask, by its place among the layer's masks (AE's ids
+    /// are its own; BAE numbers the masks in order).
+    text_path: Option<usize>,
+}
+
+fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
+    let tdb4 = child(tdbs, b"tdb4").map_or(&[][..], |c| c.data);
+    let byte = |i: usize| tdb4.get(i).copied().unwrap_or(0);
+    let keys = list(tdbs, b"list").map(|l| {
+        let header = words(child(l, b"lhd3").unwrap().data);
+        let data = child(l, b"ldat").map_or(&[][..], |d| d.data);
+        (header[2..8].to_vec(), data)
+    });
+    let key_heads = match &keys {
+        Some((h, data)) if h[2] == 64 => data
+            .as_chunks::<64>()
+            .0
+            .iter()
+            .map(|r| r[4..8].try_into().unwrap())
+            .collect(),
+        _ => vec![],
+    };
+    let points = list(outer, b"omks").map_or(vec![], |o| {
+        o.children
+            .iter()
+            .filter(|s| s.kind == Some(*b"shap"))
+            .filter_map(|s| list(s, b"list"))
+            .map(|l| {
+                let h = words(child(l, b"lhd3").unwrap().data);
+                [h[2], h[4], h[5]]
+            })
+            .collect()
+    });
+    Stream {
+        info: [byte(3), byte(5), byte(7), byte(79)],
+        cdat: child(tdbs, b"cdat").map(|c| c.data.len()),
+        keys: keys.map(|(h, d)| (h, d.len())),
+        key_heads,
+        points,
+        text_path: child(tdbs, b"tdli").map(|c| {
+            let id = words(c.data)[0];
+            masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
+        }),
+    }
+}
+
+/// Every property stream by its place: comp name, layer number, then the
+/// matchNames down to it (with the occurrence among equal siblings).
+fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<String, Stream>) {
+    let mut name: Option<String> = None;
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut layers = 0;
+    for n in nodes {
+        if &n.id == b"tdmn" {
+            name = Some(utf8(n.data));
+            continue;
+        }
+        let Some(kind) = n.kind else {
+            continue;
+        };
+        let segment = match (&kind, name.take()) {
+            (_, Some(mn)) => {
+                let count = seen.entry(mn.clone()).or_default();
+                *count += 1;
+                format!("{mn}#{count}")
+            }
+            (b"Layr", None) => {
+                layers += 1;
+                format!("layer {layers}")
+            }
+            (b"Item", None) if child(n, b"cdta").is_some() => {
+                format!(
+                    "comp {}",
+                    child(n, b"Utf8").map_or(String::new(), |u| utf8(u.data))
+                )
+            }
+            _ => String::new(),
+        };
+        let here = if segment.is_empty() {
+            path.to_owned()
+        } else {
+            format!("{path}/{segment}")
+        };
+        let layer_masks;
+        let masks = if &kind == b"Layr" {
+            layer_masks = mask_ids(n);
+            &layer_masks
+        } else {
+            masks
+        };
+        if !segment.is_empty() {
+            match &kind {
+                b"tdbs" => {
+                    out.insert(here.clone(), stream(n, n, masks));
+                }
+                b"om-s" | b"otst" | b"mrst" | b"btds" => {
+                    if let Some(t) = list(n, b"tdbs") {
+                        out.insert(here.clone(), stream(t, n, masks));
+                    }
+                }
+                _ => {}
+            }
+        }
+        streams(&n.children, &here, masks, out);
+    }
+}
+
+/// A layer's masks' ids (`mkif`), in order.
+fn mask_ids(layer: &Node<'_>) -> Vec<u32> {
+    let mut out = vec![];
+    for c in &layer.children {
+        if &c.id == b"mkif" && c.kind.is_none() {
+            out.push(words(&c.data[8..12])[0]);
+        }
+        out.extend(mask_ids(c));
+    }
+    out
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    bytes
+}
+
+/// The project made in AE, opened in BAE and written as a new `.aep`.
+fn written_by_bae(name: &str, ae: &[u8]) -> Vec<u8> {
+    let file = Path::new("/nonexistent").join(format!("{name}.aep"));
+    let doc = bae_interop_ae::read_project_bytes(&file, ae).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+    aep::encode(&export::export(&stage, &Default::default())).unwrap()
+}
+
+fn top(b: &[u8]) -> Vec<Node<'_>> {
+    assert_eq!(&b[..4], b"RIFX");
+    assert_eq!(&b[8..12], b"Egg!");
+    // AE appends its XMP metadata after the RIFX.
+    let size = u32::from_be_bytes(b[4..8].try_into().unwrap()) as usize;
+    parse(&b[12..8 + size])
+}
+
+/// The workspace after the root folder: `wsns` (the name's length), `wsnm`
+/// (UTF-16LE), `Utf8`. AE says a project without `wsnm` is damaged.
+fn workspace(nodes: &[Node<'_>]) -> String {
+    let fold = nodes
+        .iter()
+        .position(|n| n.kind == Some(*b"Fold"))
+        .expect("root folder");
+    let [wsns, wsnm, name] = &nodes[fold + 1..fold + 4] else {
+        panic!("nothing after the root folder")
+    };
+    assert_eq!((&wsns.id, &wsnm.id, &name.id), (b"wsns", b"wsnm", b"Utf8"));
+    assert_eq!(
+        usize::from(u16::from_be_bytes(wsns.data.try_into().unwrap())),
+        wsnm.data.len()
+    );
+    let name = utf8(name.data);
+    let utf16: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(wsnm.data, utf16.as_slice());
+    name
+}
+
+/// Compares BAE's streams with AE's; returns how many were compared.
+fn compare(name: &str) -> (usize, BTreeMap<String, Stream>) {
+    let ae_bytes = fixture(name);
+    let bae_bytes = written_by_bae(name, &ae_bytes);
+    let (ae, bae) = (top(&ae_bytes), top(&bae_bytes));
+    workspace(&ae);
+    assert_eq!(workspace(&bae), "Default");
+    let mut theirs = BTreeMap::new();
+    streams(&ae, "", &[], &mut theirs);
+    let mut ours = BTreeMap::new();
+    streams(&bae, "", &[], &mut ours);
+    let mut compared = 0;
+    let mut errors = vec![];
+    for (path, s) in &ours {
+        let Some(t) = theirs.get(path) else {
+            continue;
+        };
+        compared += 1;
+        if s != t {
+            errors.push(format!("{path}\n  AE  {t:?}\n  BAE {s:?}"));
+        }
+    }
+    assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+    (compared, ours)
+}
+
+#[test]
+fn text_animators_and_selectors_are_laid_out_as_ae() {
+    for name in ["t7", "t20"] {
+        let (compared, ours) = compare(name);
+        assert!(compared >= 10, "{name}: {compared} streams compared");
+        assert!(
+            ours.keys().any(|p| p.contains("ADBE Text Position 3D")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn keyed_paths_and_shapes_are_laid_out_as_ae() {
+    // t8: the path whose 16-byte keys AE never finished reading.
+    let (compared, ours) = compare("t8");
+    assert!(compared >= 30, "{compared} streams compared");
+    assert!(
+        ours.values()
+            .any(|s| s.keys.as_ref().is_some_and(|(h, _)| h[2] == 64) && !s.key_heads.is_empty()),
+        "no keyed path"
+    );
+}
+
+#[test]
+fn masks_text_paths_and_text_options_are_laid_out_as_ae() {
+    let (_, ours) = compare("t12");
+    assert_eq!(ours.values().filter(|s| s.text_path.is_some()).count(), 3);
+    let (_, ours) = compare("t18");
+    assert!(ours.keys().any(|p| p.contains("ADBE Text Render Order")));
+    compare("t19");
+}
+
+/// t21 (build_t21.jsx): every point of a shape and a text animator, set
+/// away from its default, and keyed points and paths.
+#[test]
+fn points_are_spatial_as_in_ae() {
+    let (compared, ours) = compare("t21");
+    assert!(compared >= 12, "{compared} streams compared");
+    for mn in [
+        "ADBE Vector Anchor",
+        "ADBE Vector Position",
+        "ADBE Vector Rect Position",
+        "ADBE Vector Ellipse Position",
+        "ADBE Vector Star Position",
+        "ADBE Vector Repeater Anchor",
+        "ADBE Vector Repeater Position",
+        "ADBE Vector Grad Start Pt",
+        "ADBE Vector Grad End Pt",
+        "ADBE Text Anchor Point 3D",
+        "ADBE Text Position 3D",
+    ] {
+        let (path, s) = ours
+            .iter()
+            .find(|(p, _)| p.contains(&format!("/{mn}#")))
+            .unwrap_or_else(|| panic!("{mn} not written"));
+        assert_eq!(s.info[1] & 0x08, 0x08, "{path} not spatial");
+    }
+}

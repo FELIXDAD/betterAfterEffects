@@ -1,6 +1,7 @@
 //! AE property streams with data outside cdat (markers, paths and effect metadata).
 use super::super::{MASK_FALLOFF, MASK_MODES, MASK_MOTION_BLUR};
 use super::*;
+use bae_model::{Keyframe, Time};
 
 impl Chunks {
     pub(super) fn named(t: &PrimTree) -> Self {
@@ -15,30 +16,9 @@ impl Chunks {
         self.list(b"tdgp", g.end());
     }
     // AE keeps the separate value list in the same order as these keys.
+    // Markers and source text: keys of 16 bytes (time, then hold).
     pub(super) fn split(timing: Timing, times: &[u32], aspect: Option<f64>) -> Self {
-        let mut prop = Self::group("-_0_/-");
-        let mut info = [0; 124];
-        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
-        info[5] = u8::from(times.is_empty());
-        info[9] = 1;
-        info[11] = 4;
-        word(&mut info, 12, timing.base);
-        double(&mut info, 16, 0.0001);
-        for offset in [24, 32, 40, 48] {
-            double(&mut info, offset, 1.);
-        }
-        info[57] = 1;
-        info[59] = 8;
-        info[68] = u8::from(!times.is_empty());
-        if let Some(ar) = aspect {
-            info[5] |= 6;
-            info[7] = 1;
-            info[9] = 2;
-            info[11] = 7;
-            info[79] = 1;
-            double(&mut info, 24, ar);
-        }
-        prop.leaf(b"tdb4", &info);
+        let mut prop = Self::split_info(timing, !times.is_empty(), aspect);
         if times.is_empty() {
             prop.number(b"cdat", 0);
         } else {
@@ -50,6 +30,69 @@ impl Chunks {
             }
             prop.records(16, 4, &keys);
         }
+        prop
+    }
+    /// A path's keys (their values are the `omks` shapes): 64 bytes each,
+    /// laid out as one-dimensional keys 8 bytes further on, as AE writes
+    /// them. AE never finishes reading 16-byte path keys (#1087).
+    fn path_keys(timing: Timing, keys: &[(Time, &Keyframe)], aspect: f64) -> Result<Self> {
+        let mut prop = Self::split_info(timing, true, Some(aspect));
+        let n = keys.len();
+        let mut data = vec![0; n * 64];
+        for (i, ((time, k), r)) in keys.iter().zip(data.as_chunks_mut::<64>().0).enumerate() {
+            word(r, 0, timing.local(time.as_seconds())?);
+            r[4] = property::interpolation(k.interp_in);
+            r[5] = property::interpolation(k.interp_out);
+            let flags = 1
+                | u16::from(k.flags.temporal_continuous) << 3
+                | u16::from(k.flags.temporal_auto_bezier) << 4
+                | u16::from(k.flags.roving) << 5
+                | u16::from(k.label) << 6;
+            put(r, 6, flags.to_be_bytes());
+            // AE counts the keys down from 2 to 0 in the value's place.
+            double(
+                r,
+                16,
+                if n > 1 {
+                    2. * (n - 1 - i) as f64 / (n - 1) as f64
+                } else {
+                    0.
+                },
+            );
+            for (at, e) in [(24, k.ease_in.first()), (40, k.ease_out.first())] {
+                if let Some(e) = e {
+                    double(r, at, e.speed);
+                    double(r, at + 8, e.influence / 100.);
+                }
+            }
+        }
+        prop.records(64, 4, &data);
+        Ok(prop)
+    }
+    fn split_info(timing: Timing, keyed: bool, aspect: Option<f64>) -> Self {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = u8::from(!keyed);
+        info[9] = 1;
+        info[11] = 4;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for offset in [24, 32, 40, 48] {
+            double(&mut info, offset, 1.);
+        }
+        info[57] = 1;
+        info[59] = 8;
+        info[68] = u8::from(keyed);
+        if let Some(ar) = aspect {
+            info[5] |= 6;
+            info[7] = 1;
+            info[9] = 2;
+            info[11] = 7;
+            info[79] = u8::from(!keyed);
+            double(&mut info, 24, ar);
+        }
+        prop.leaf(b"tdb4", &info);
         prop
     }
     pub(super) fn markers(&mut self, t: &PrimTree, timing: Timing) -> Result<()> {
@@ -106,20 +149,19 @@ impl Chunks {
 
     fn path(&mut self, mn: &str, a: &AttrSpec, timing: Timing, units: [f64; 2]) -> Result<()> {
         let mut shapes = Self::default();
-        let mut times = vec![];
-        if a.keyframes.is_empty() {
+        let aspect = units[0] / units[1];
+        let keys: Vec<_> = a.keyframes.iter().map(|(t, k)| (*t, k)).collect();
+        let tdbs = if keys.is_empty() {
             shapes.list(b"shap", shape(a.value.as_ref(), units)?);
+            Self::split(timing, &[], Some(aspect))
         } else {
-            for (time, k) in &a.keyframes {
-                times.push(timing.local(time.as_seconds())?);
+            for (_, k) in &keys {
                 shapes.list(b"shap", shape(Some(&k.value), units)?);
             }
-        }
+            Self::path_keys(timing, &keys, aspect)?
+        };
         let mut stream = Self::default();
-        stream.list(
-            b"tdbs",
-            Self::split(timing, &times, Some(units[0] / units[1])),
-        );
+        stream.list(b"tdbs", tdbs);
         stream.list(b"omks", shapes);
         self.match_name(mn);
         self.list(b"om-s", stream);
@@ -223,7 +265,8 @@ impl Chunks {
                 continue;
             }
             let mn = segment.match_name.as_str();
-            if !mn.starts_with("ADBE ") {
+            // A text path is a mask reference, written by `text_path`.
+            if !mn.starts_with("ADBE ") || mn == "ADBE Text Path" {
                 continue;
             }
             if path.len() > prefix.len() + 1 {
@@ -319,7 +362,11 @@ impl Chunks {
                 if def[15] == 4 {
                     table.leaf(b"pdnm", b"Utf8\0\0\0\0");
                 }
-                props.property(&param, a, timing, [1.; 3])?;
+                if def[15] == 6 {
+                    props.point(&param, a, timing)?;
+                } else {
+                    props.property(&param, a, timing, [1.; 3])?;
+                }
             }
             let builtin = "ADBE Effect Built In Params";
             table.match_name(builtin);

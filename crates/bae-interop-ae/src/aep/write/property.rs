@@ -12,7 +12,33 @@ fn components(v: &Value) -> Result<Vec<f64>> {
         _ => Err(format_error("expected a numeric AE property")),
     }
 }
-fn interpolation(i: Interpolation) -> u8 {
+/// Point properties AE keeps as spatial (`tdb4` byte 5 bit 3): three
+/// doubles per dimension, keys with spatial tangents. Checked against the
+/// files AE 26.2.1 writes (tests/aep/t21 has every point of a shape and a
+/// text animator; a camera's or light's point of interest is its Anchor
+/// Point; effects' points are spatial too, see `point`). A value laid out
+/// otherwise is not read: AE falls back to the default (a text animator's
+/// Position 3D of 0, -50, 0 came back as 0, 0, 0).
+pub(super) fn is_spatial(mn: &str) -> bool {
+    matches!(
+        mn,
+        "ADBE Anchor Point"
+            | "ADBE Position"
+            | "ADBE Text Anchor Point 3D"
+            | "ADBE Text Position 3D"
+            | "ADBE Vector Anchor"
+            | "ADBE Vector Position"
+            | "ADBE Vector Rect Position"
+            | "ADBE Vector Ellipse Position"
+            | "ADBE Vector Star Position"
+            | "ADBE Vector Repeater Anchor"
+            | "ADBE Vector Repeater Position"
+            | "ADBE Vector Grad Start Pt"
+            | "ADBE Vector Grad End Pt"
+    )
+}
+
+pub(super) fn interpolation(i: Interpolation) -> u8 {
     match i {
         Interpolation::Linear => 1,
         Interpolation::Bezier => 2,
@@ -44,10 +70,14 @@ impl Chunks {
         timing: Timing,
         units: [f64; 3],
     ) -> Result<()> {
-        self.numeric(mn, a, timing, units, 1)
+        self.numeric(mn, a, timing, units, 1, is_spatial(mn))
+    }
+    /// An effect's point parameter: spatial, as AE keeps it.
+    pub(super) fn point(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
+        self.numeric(mn, a, timing, [1.; 3], 1, true)
     }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
-        self.numeric("ADBE Position", a, timing, [1.; 3], 0x801)
+        self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)
     }
     fn numeric(
         &mut self,
@@ -56,6 +86,7 @@ impl Chunks {
         timing: Timing,
         units: [f64; 3],
         switches: u32,
+        spatial: bool,
     ) -> Result<()> {
         let Some(v) = a
             .keyframes
@@ -69,7 +100,7 @@ impl Chunks {
         let values = components(v)?;
         let dims = values.len();
         let color = matches!(v, Value::Color(_));
-        let spatial = color || matches!(mn, "ADBE Position" | "ADBE Anchor Point");
+        let spatial = color || spatial;
         let animated = !a.keyframes.is_empty();
         let mut prop = Self::group("-_0_/-");
         word(&mut prop.0, 8, switches);
@@ -106,7 +137,8 @@ impl Chunks {
         if a.expression.is_some() {
             info[120] = 1;
         }
-        if color {
+        // Set on a static point or color.
+        if spatial && !animated {
             info[79] = 1;
         }
         prop.leaf(b"tdb4", &info);
