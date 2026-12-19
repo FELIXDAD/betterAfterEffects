@@ -427,3 +427,4 @@ mod multi_edit;
 mod outline;
 mod search;
 mod switches;
+mod system_menus;
