@@ -458,6 +458,18 @@ impl From<FloatingRepr> for FloatingFrame {
     }
 }
 
+/// Where a closed panel was ([`Dock::close`]), for opening it there again.
+#[derive(Clone, Debug)]
+struct ClosedAt {
+    frame: FrameId,
+    /// Its place among the group's tabs.
+    index: usize,
+    /// The tabs beside it then: their group takes it if its own has gone.
+    beside: Vec<PanelId>,
+    /// The floating window it was in (top left corner, size), if any.
+    window: Option<(Option<[f32; 2]>, [f32; 2])>,
+}
+
 /// The saved form of a dock: what a workspace stores.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Layout {
@@ -846,9 +858,8 @@ pub struct Dock {
     actions: Vec<Action>,
     next_id: u32,
     id: Id,
-    /// Where closed panels were (frame, tab index, the tabs beside them): AE
-    /// puts a reopened panel back in its place.
-    closed: std::collections::HashMap<PanelId, (FrameId, usize, Vec<PanelId>)>,
+    /// Where closed panels were: AE puts a reopened panel back in its place.
+    closed: std::collections::HashMap<PanelId, ClosedAt>,
     /// The frames drawn last and where the pointer was over the window: AE's
     /// ` maximizes the panel under the pointer.
     last_frames: Vec<(FrameId, Rect)>,
@@ -1092,19 +1103,30 @@ impl Dock {
     /// the frame of the first of `near` that is open, else the focused frame.
     pub fn open_near(&mut self, panel: PanelId, near: &[PanelId]) {
         if self.frame_of(&panel).is_none() {
-            let (frame, index) = match self.closed.remove(&panel) {
-                Some((frame, index, beside)) => (
-                    self.layout
-                        .root
-                        .find(frame)
+            let closed = self.closed.remove(&panel);
+            let (frame, index) = match &closed {
+                Some(c) => (
+                    self.frame(c.frame)
                         .map(|f| f.id)
-                        .or_else(|| beside.iter().find_map(|b| self.layout.root.frame_of(b))),
-                    Some(index),
+                        .or_else(|| c.beside.iter().find_map(|b| self.frame_of(b))),
+                    Some(c.index),
                 ),
                 None => (None, None),
             };
+            // Its floating window has closed since: a new one where that
+            // was, at its size (AE 26.2.1).
+            if frame.is_none()
+                && let Some((pos, size)) = closed.and_then(|c| c.window)
+            {
+                let mut f = Frame::new(&[]);
+                f.id = self.new_frame_id();
+                f.tabs = vec![panel];
+                self.focused = Some(f.id);
+                self.add_window(Node::Frame(f), pos, size);
+                return;
+            }
             let frame = frame.or_else(|| near.iter().find_map(|n| self.layout.root.frame_of(n)));
-            if let Some(f) = frame.and_then(|f| self.layout.root.find_mut(f)) {
+            if let Some(f) = frame.and_then(|f| self.frame_mut(f)) {
                 let i = index.unwrap_or(f.tabs.len()).min(f.tabs.len());
                 f.tabs.insert(i, panel);
                 f.activate(i);
@@ -1163,15 +1185,20 @@ impl Dock {
     }
 
     pub fn close(&mut self, panel: &PanelId) {
-        if let Some(f) = self
-            .layout
-            .root
-            .frame_of(panel)
-            .and_then(|f| self.layout.root.find(f))
-        {
-            let index = f.tabs.iter().position(|t| t == panel).unwrap_or(0);
-            let beside = f.tabs.iter().filter(|t| *t != panel).cloned().collect();
-            self.closed.insert(panel.clone(), (f.id, index, beside));
+        if let Some(f) = self.frame_of(panel).and_then(|f| self.frame(f)) {
+            let window = self
+                .layout
+                .floating
+                .iter()
+                .find(|w| w.root.find(f.id).is_some())
+                .map(|w| (w.pos, w.size));
+            let closed = ClosedAt {
+                frame: f.id,
+                index: f.tabs.iter().position(|t| t == panel).unwrap_or(0),
+                beside: f.tabs.iter().filter(|t| *t != panel).cloned().collect(),
+                window,
+            };
+            self.closed.insert(panel.clone(), closed);
         }
         self.take_panel(panel);
         self.tidy();
@@ -3880,6 +3907,44 @@ mod tests {
         // A panel never opened goes into the frame of a panel it is placed near.
         dock.open_near("render_queue".into(), &["timeline".into()]);
         assert_eq!(dock.frame_of(&"render_queue".into()), Some(focus_elsewhere));
+    }
+
+    /// Window ▸ a floating window's only panel closes the window; choosing it
+    /// again opens a floating window where that was, at its size, not in the
+    /// focused group (AE 26.2.1).
+    #[test]
+    fn a_panel_closed_in_its_own_floating_window_reopens_there() {
+        let mut dock = Dock::new(ae_default());
+        dock.undock(&["align".into()], Some(pos2(500.0, 300.0)));
+        let window = |d: &Dock| (d.layout.floating[0].pos, d.layout.floating[0].size);
+        let before = window(&dock);
+        dock.close(&"align".into());
+        assert!(dock.layout.floating.is_empty());
+        dock.focused = dock.frame_of(&"timeline".into());
+        dock.open("align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        assert_eq!(window(&dock), before);
+        assert!(dock.layout.root.frame_of(&"align".into()).is_none());
+        assert_eq!(dock.focused_panel(), Some(&PanelId::from("align")));
+    }
+
+    /// A panel closed in a floating window that stays open goes back into its
+    /// group there, at its place among the tabs.
+    #[test]
+    fn a_panel_closed_beside_others_in_a_floating_window_goes_back_there() {
+        let mut dock = Dock::new(ae_default());
+        dock.undock(&["align".into()], Some(pos2(500.0, 300.0)));
+        let group = dock.frame_of(&"align".into()).unwrap();
+        dock.move_panel(&"audio".into(), group, DropZone::Center, None);
+        assert_eq!(dock.frame(group).unwrap().tabs.len(), 2);
+        dock.close(&"align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        dock.focused = dock.frame_of(&"timeline".into());
+        dock.open("align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        let f = dock.frame(group).unwrap();
+        assert_eq!(f.tabs[0], PanelId::from("align"));
+        assert_eq!(f.tabs[f.active], PanelId::from("align"));
     }
 
     #[test]
