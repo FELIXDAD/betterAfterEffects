@@ -24,6 +24,7 @@ const ZH: &[(&str, &str)] = &[
         "“{property}” is overridden by “{layer}”: your change is hidden for now",
         "“{property}”被“{layer}”覆盖，你的修改暂时看不到",
     ),
+    ("Edit in That Layer", "改在那一层"),
     (
         "Kept the current “{property}”: it changed after {agent} proposed it",
         "保留了现在的“{property}”：{agent} 提议之后它被改过",
@@ -577,6 +578,40 @@ mod tests {
         ] {
             assert!(ZH.iter().any(|(k, _)| *k == key), "{key}");
         }
+    }
+
+    #[test]
+    fn a_hidden_edit_offers_its_layer_only_when_the_user_may_write() {
+        use bae_model::{EditNote, PrimPath, SublayerId};
+        let mut stage = bae_model::Stage::new();
+        let anim = SublayerId::new("anim/shot").unwrap();
+        stage.create_sublayer(anim.clone(), 0).unwrap();
+        let path = PrimPath::new("/comps/c/layers/a").unwrap();
+        let hidden = EditNote::Hidden {
+            path: path.clone(),
+            attr: "transform:opacity".into(),
+            by: anim.clone(),
+        };
+        let action = crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), true)
+            .expect("an action");
+        assert_eq!(action.label, "Edit in That Layer");
+        assert_eq!(action.invocation.id, "opinion.move");
+        assert_eq!(action.invocation.params["from"], "root");
+        assert_eq!(action.invocation.params["to"], "anim/shot");
+        assert!(
+            crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), false).is_none(),
+            "read-only"
+        );
+        let taken = EditNote::TakenOver {
+            path,
+            attr: "transform:position".into(),
+            proposal: SublayerId::new("agent/claude").unwrap(),
+        };
+        assert!(
+            crate::ui::edit_notice_action(&stage, &[taken, hidden], true).is_none(),
+            "the notice is about the take-over"
+        );
+        assert!(ZH.iter().any(|(k, _)| *k == "Edit in That Layer"));
     }
 
     #[test]

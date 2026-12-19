@@ -901,6 +901,74 @@ fn a_refused_edit_is_explained_in_the_status_bar() {
     );
 }
 
+/// An edit that a colleague's stronger sublayer hides says so in the status
+/// bar; “Edit in That Layer” moves it up into that sublayer, so it shows.
+#[test]
+fn a_hidden_edit_can_be_moved_into_the_layer_that_hides_it() {
+    let mut h = gui();
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let solid = h.state().layers()[0].clone();
+    let opacity = |value: f64| {
+        Invocation::with_params(
+            "attr.set",
+            serde_json::json!({"path": solid, "attr": "transform:opacity",
+                               "value": {"type": "float", "value": value}}),
+        )
+    };
+    for inv in [
+        Invocation::with_params("sublayer.create", serde_json::json!({"id": "anim/shot"})),
+        Invocation::with_params(
+            "sublayer.set_edit_target",
+            serde_json::json!({"id": "anim/shot"}),
+        ),
+        opacity(50.0),
+        Invocation::with_params(
+            "sublayer.set_edit_target",
+            serde_json::json!({"id": "root"}),
+        ),
+        opacity(20.0),
+    ] {
+        h.state_mut().invoke(inv);
+        settle(&mut h);
+    }
+    let shown = |h: &Ui| {
+        h.state()
+            .stage()
+            .prim(&solid)
+            .unwrap()
+            .value("transform:opacity")
+            .cloned()
+    };
+    assert_eq!(shown(&h), Some(bae_model::Value::Float(50.0)));
+    let notice = "“Opacity” is overridden by “anim/shot”: your change is hidden for now";
+    assert!(
+        find_text(&h, notice).is_some(),
+        "no notice: {:?}",
+        painted_texts(&h)
+    );
+    let link = find_text(&h, "Edit in That Layer").expect("no Edit in That Layer link");
+    click_at(&mut h, link.center());
+    settle(&mut h);
+    assert_eq!(shown(&h), Some(bae_model::Value::Float(20.0)));
+    let stage = h.state().stage();
+    assert_eq!(
+        stage
+            .prim(&solid)
+            .unwrap()
+            .attr_source("transform:opacity")
+            .map(|s| s.as_str()),
+        Some("anim/shot")
+    );
+    assert!(
+        stage
+            .sublayer(&bae_model::SublayerId::root())
+            .unwrap()
+            .attr(&solid, "transform:opacity")
+            .is_none()
+    );
+    assert!(find_text(&h, notice).is_none(), "the notice stayed");
+}
+
 #[test]
 fn the_lock_notice_is_chinese_in_the_chinese_ui() {
     if !in_child(

@@ -1096,6 +1096,14 @@ impl Shell {
                         taken.record(&notes);
                     }
                     self.set_notice(crate::ui::edit_notice(self.document.stage(), &notes));
+                    let action = crate::ui::edit_notice_action(
+                        self.document.stage(),
+                        &notes,
+                        !self.document.read_only(),
+                    );
+                    if let Some(view) = &mut self.view {
+                        view.status.notice_action = action;
+                    }
                 }
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
@@ -1984,6 +1992,7 @@ impl Shell {
         if let Some(view) = &mut self.view {
             view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
+            view.status.notice_action = None;
         }
     }
 

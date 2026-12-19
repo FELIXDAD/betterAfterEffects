@@ -457,7 +457,15 @@ impl Gui {
                 // until the next change.
                 let outcome = match self.doc.run(&inv) {
                     Outcome::Changed => {
-                        self.status.notice.clear();
+                        // What the step tells its author (a take-over, a
+                        // hidden edit), else nothing.
+                        let notes = self.doc.take_edit_notes();
+                        self.status.notice = crate::ui::edit_notice(self.doc.stage(), &notes);
+                        self.status.notice_action = crate::ui::edit_notice_action(
+                            self.doc.stage(),
+                            &notes,
+                            !self.doc.read_only(),
+                        );
                         "changed".to_owned()
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
@@ -465,6 +473,7 @@ impl Gui {
                     Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
+                        self.status.notice_action = None;
                         format!("failed: {error}")
                     }
                 };

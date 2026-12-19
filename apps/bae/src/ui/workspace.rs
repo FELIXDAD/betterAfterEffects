@@ -31,6 +31,15 @@ pub struct StatusInfo {
     /// When the notice was set: AE has no status bar, so it shows for a few
     /// seconds at the window's lower left.
     pub notice_at: Option<std::time::Instant>,
+    /// The notice's action, a link after its text ([`edit_notice_action`]).
+    pub notice_action: Option<NoticeAction>,
+}
+
+/// What a notice offers to do about it: a link after its text.
+#[derive(Debug, Clone)]
+pub struct NoticeAction {
+    pub label: String,
+    pub invocation: Invocation,
 }
 
 /// How long a notice stays up.
@@ -144,6 +153,33 @@ pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> S
         })
     };
     taken.or_else(kept).or_else(hidden).unwrap_or_default()
+}
+
+/// The action of [`edit_notice`]'s text when it says the edit is hidden under
+/// another sublayer and the user may write that one: “Edit in That Layer”
+/// moves their new opinion up into it (`opinion.move`), so it shows.
+pub fn edit_notice_action(
+    stage: &bae_model::Stage,
+    notes: &[bae_model::EditNote],
+    writable: bool,
+) -> Option<NoticeAction> {
+    use bae_model::EditNote;
+    // The notice names a take-over or a kept value first; then this is not it.
+    if !writable || notes.iter().any(|n| !matches!(n, EditNote::Hidden { .. })) {
+        return None;
+    }
+    let EditNote::Hidden { path, attr, by } = notes.first()? else {
+        return None;
+    };
+    stage.layer_stack().contains(by).then(|| NoticeAction {
+        label: tr("Edit in That Layer").to_owned(),
+        invocation: Invocation::with_params(
+            "opinion.move",
+            serde_json::json!({
+                "path": path, "attr": attr, "from": stage.edit_target(), "to": by,
+            }),
+        ),
+    })
 }
 
 /// The status bar template of a plugin notice (`{plugin}`, `{detail}`).
@@ -726,7 +762,13 @@ impl Workspace {
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some(),
         );
-        let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
+        self.workbench
+            .set_notice_clickable(status.notice_action.is_some());
+        let mut clicked = None;
+        let mut out = self
+            .workbench
+            .ui(ui, &cx, |ui| clicked = status_bar(ui, status));
+        out.extend(clicked);
         if let Some(dialog) = &self.crash_repair {
             use super::crash_repair::Choice;
             match dialog.show(ui.ctx()) {
@@ -982,16 +1024,16 @@ impl Workspace {
 }
 
 /// A refused edit's notice, shown for a few seconds at the window's lower
-/// left (BAE keeps AE's window: no status bar).
-fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
+/// left (BAE keeps AE's window: no status bar). Its action, when clicked.
+fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) -> Option<Invocation> {
     if status.notice.is_empty() {
-        return;
+        return None;
     }
     let age = status
         .notice_at
         .map_or(0.0, |at| at.elapsed().as_secs_f32());
     if age > NOTICE_SECONDS {
-        return;
+        return None;
     }
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_secs_f32(
@@ -1003,17 +1045,28 @@ fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
         .corner_radius(3.0)
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            // One line: the floating area has no width to wrap to (it broke
-            // the text after every character).
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(&status.notice)
+            ui.horizontal(|ui| {
+                // One line: the floating area has no width to wrap to (it
+                // broke the text after every character).
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&status.notice)
+                            .size(11.5)
+                            .color(bae_ui::theme::color::TEXT_STRONG),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Extend),
+                );
+                let action = status.notice_action.as_ref()?;
+                let link = egui::Link::new(
+                    egui::RichText::new(&action.label)
                         .size(11.5)
-                        .color(bae_ui::theme::color::TEXT_STRONG),
-                )
-                .wrap_mode(egui::TextWrapMode::Extend),
-            );
-        });
+                        .color(bae_ui::theme::color::ACCENT),
+                );
+                ui.add(link).clicked().then(|| action.invocation.clone())
+            })
+            .inner
+        })
+        .inner
 }
 
 /// Shows the published viewport texture, fitted into the panel.
