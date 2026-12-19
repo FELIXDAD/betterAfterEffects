@@ -1,0 +1,298 @@
+//! Composite passes shared by layers that read the backdrop (when nothing
+//! drawn before them in the pass touches their bounds) against one pass per
+//! such layer: the same bits, in every order, with track mattes and
+//! adjustment layers between them.
+
+use std::sync::Arc;
+
+use bae_model::{EffectDef, PrimPath};
+use glam::{DAffine2, DVec2};
+
+use crate::{
+    BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, RenderComp,
+    RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer, RendererConfig, TrackMatte,
+    TrackMatteMode,
+};
+
+fn p(s: &str) -> PrimPath {
+    PrimPath::new(s).unwrap()
+}
+
+/// A `size` solid at `at` (comp pixels) in `mode`, 80 % opaque.
+fn solid(
+    name: &str,
+    color: [f32; 4],
+    size: [u32; 2],
+    at: [f64; 2],
+    mode: BlendMode,
+) -> RenderLayer {
+    let mut l = RenderLayer::new(
+        p(&format!("/comps/main/layers/{name}")),
+        LayerContent::Solid {
+            color,
+            width: size[0],
+            height: size[1],
+        },
+    );
+    l.transform = DAffine2::from_translation(DVec2::new(at[0], at[1]));
+    l.blend_mode = mode;
+    l.opacity = 0.8;
+    l
+}
+
+/// A comp of `layers`, given bottom first, over a grey background.
+fn comp(mut layers: Vec<RenderLayer>) -> RenderComp {
+    let mut comp = RenderComp::new(p("/comps/main"), 160, 120);
+    let mut ground = solid(
+        "ground",
+        [0.4, 0.55, 0.7, 1.0],
+        [160, 120],
+        [0.0, 0.0],
+        BlendMode::Normal,
+    );
+    ground.opacity = 1.0;
+    layers.insert(0, ground);
+    layers.reverse();
+    comp.layers = layers;
+    comp
+}
+
+/// A pass-through effect (an adjustment layer that splits the composite).
+struct Copy(EffectDef);
+
+impl Effect for Copy {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        Ok(input.clone())
+    }
+}
+
+/// Renders `comp` with shared passes and with one pass per layer reading the
+/// backdrop; asserts the same bits and returns both pass counts (`None`
+/// without a GPU).
+fn compare(comp: &RenderComp, what: &str) -> Option<(usize, usize)> {
+    let gpu = bae_gpu::testing::shared_context()?;
+    let render = |split: bool| {
+        super::SPLIT_BACKDROPS.with(|c| c.set(split));
+        let mut r = Renderer::with_config(
+            gpu.clone(),
+            RendererConfig {
+                frame_cache_bytes: 0,
+                layer_cache: false,
+                ..Default::default()
+            },
+        );
+        r.effects_mut().register(Arc::new(Copy(EffectDef {
+            match_name: "test.copy".into(),
+            name: "Copy".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        })));
+        let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
+        let pixels = crate::testing::read_pixels(&gpu, &frame.image).unwrap();
+        super::SPLIT_BACKDROPS.with(|c| c.set(false));
+        let bits: Vec<[u32; 4]> = pixels.iter().map(|p| p.map(f32::to_bits)).collect();
+        (bits, frame.stats.passes)
+    };
+    let (shared, shared_passes) = render(false);
+    let (split, split_passes) = render(true);
+    assert!(
+        shared == split,
+        "{what}: shared passes differ from one pass per layer"
+    );
+    Some((shared_passes, split_passes))
+}
+
+const MODES: [BlendMode; 8] = [
+    BlendMode::Multiply,
+    BlendMode::Normal,
+    BlendMode::Overlay,
+    BlendMode::Difference,
+    BlendMode::Add,
+    BlendMode::SoftLight,
+    BlendMode::ColorBurn,
+    BlendMode::HardLight,
+];
+
+/// Six layers apart on a grid and four over them, in several orders.
+#[test]
+fn layers_reading_the_backdrop_share_passes_in_any_order() {
+    let layers: Vec<RenderLayer> = (0..10)
+        .map(|i| {
+            let (at, size) = if i < 6 {
+                // Apart: a 3 × 2 grid of 40 × 40 with gaps.
+                (
+                    [10.0 + (i % 3) as f64 * 50.0, 10.0 + (i / 3) as f64 * 55.0],
+                    [40, 40],
+                )
+            } else {
+                // Over two or three of the others.
+                (
+                    [25.0 + (i - 6) as f64 * 27.0, 30.0 + (i % 2) as f64 * 20.0],
+                    [60, 45],
+                )
+            };
+            let t = i as f32 / 10.0;
+            solid(
+                &format!("l{i}"),
+                [0.9 - t * 0.5, 0.2 + t * 0.6, 0.5 + t * 0.3, 0.6 + t * 0.4],
+                size,
+                at,
+                MODES[i % MODES.len()],
+            )
+        })
+        .collect();
+    let orders: [(&str, Vec<usize>); 5] = [
+        ("as built", (0..10).collect()),
+        ("reversed", (0..10).rev().collect()),
+        ("overlapping first", (6..10).chain(0..6).collect()),
+        ("interleaved", vec![0, 6, 1, 7, 2, 8, 3, 9, 4, 5]),
+        ("rotated", (0..10).map(|i| (i + 3) % 10).collect()),
+    ];
+    for (what, order) in orders {
+        let ordered = order.iter().map(|&i| layers[i].clone()).collect();
+        compare(&comp(ordered), what);
+    }
+    // Apart only: one pass shared by all six.
+    if let Some((shared, split)) = compare(&comp(layers[..6].to_vec()), "apart") {
+        assert!(shared < split, "{shared} passes, {split} one per layer");
+    }
+}
+
+/// A layer drawn later in a shared pass over the backdrop an earlier one
+/// read, and one reading the backdrop over it (which starts a new pass).
+#[test]
+fn later_layers_over_a_read_backdrop() {
+    let layers = vec![
+        solid(
+            "a",
+            [0.9, 0.3, 0.2, 0.9],
+            [40, 40],
+            [10.0, 10.0],
+            BlendMode::Multiply,
+        ),
+        // Normal, over a's region, in the same pass after it.
+        solid(
+            "b",
+            [0.2, 0.8, 0.3, 0.7],
+            [40, 40],
+            [25.0, 25.0],
+            BlendMode::Normal,
+        ),
+        // Apart: shares the pass.
+        solid(
+            "c",
+            [0.3, 0.3, 0.9, 0.8],
+            [40, 40],
+            [100.0, 10.0],
+            BlendMode::Multiply,
+        ),
+        // Reads the backdrop over b: a new pass.
+        solid(
+            "d",
+            [0.8, 0.8, 0.2, 0.9],
+            [40, 40],
+            [40.0, 40.0],
+            BlendMode::Difference,
+        ),
+        // Apart from everything since d: shares d's pass.
+        solid(
+            "e",
+            [0.6, 0.2, 0.8, 0.8],
+            [30, 30],
+            [110.0, 70.0],
+            BlendMode::Overlay,
+        ),
+    ];
+    if let Some((shared, split)) = compare(&comp(layers), "over a read backdrop") {
+        assert!(shared < split, "{shared} passes, {split} one per layer");
+    }
+}
+
+/// A track-matted layer and an adjustment layer between layers reading the
+/// backdrop.
+#[test]
+fn track_mattes_and_adjustment_layers_between_them() {
+    let mut matte = solid(
+        "matte",
+        [1.0, 1.0, 1.0, 1.0],
+        [30, 50],
+        [60.0, 10.0],
+        BlendMode::Normal,
+    );
+    matte.visible = false;
+    let mut adjust = RenderLayer::new(p("/comps/main/layers/adjust"), LayerContent::None);
+    adjust.adjustment = true;
+    adjust.effects.push(RenderEffect {
+        path: p("/comps/main/layers/adjust/effects/fx"),
+        effect: "test.copy".into(),
+        enabled: true,
+        params: Vec::new(),
+    });
+    // Bottom first; the matte sits right above the layer it mattes.
+    let mut layers = vec![
+        solid(
+            "x",
+            [0.9, 0.4, 0.2, 0.9],
+            [40, 40],
+            [10.0, 10.0],
+            BlendMode::Multiply,
+        ),
+        solid(
+            "y",
+            [0.2, 0.7, 0.9, 0.9],
+            [40, 60],
+            [55.0, 5.0],
+            BlendMode::Overlay,
+        ),
+        matte,
+        solid(
+            "z",
+            [0.5, 0.9, 0.3, 0.8],
+            [30, 30],
+            [110.0, 10.0],
+            BlendMode::Difference,
+        ),
+        adjust,
+        solid(
+            "u",
+            [0.7, 0.2, 0.6, 0.8],
+            [40, 40],
+            [20.0, 60.0],
+            BlendMode::Multiply,
+        ),
+        solid(
+            "v",
+            [0.3, 0.6, 0.2, 0.8],
+            [40, 40],
+            [30.0, 20.0],
+            BlendMode::ColorBurn,
+        ),
+        solid(
+            "w",
+            [0.9, 0.9, 0.5, 0.8],
+            [40, 40],
+            [110.0, 70.0],
+            BlendMode::HardLight,
+        ),
+    ];
+    // Top first (after the background is added below x): the matte is at
+    // index 5, right above y at 6.
+    layers[1].track_matte = Some(TrackMatte {
+        layer: 5,
+        mode: TrackMatteMode::Alpha,
+    });
+    compare(&comp(layers), "track matte and adjustment layer");
+}
