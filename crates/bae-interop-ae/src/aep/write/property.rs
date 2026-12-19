@@ -74,9 +74,16 @@ impl Chunks {
     ) -> Result<()> {
         self.numeric(mn, a, timing, units, 1, is_spatial(mn))
     }
-    /// An effect's point parameter: spatial, as AE keeps it.
-    pub(super) fn point(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
-        self.numeric(mn, a, timing, [1.; 3], 1, true)
+    /// An effect's point parameter: spatial, a fraction of `size` (the
+    /// layer's), as AE keeps it.
+    pub(super) fn point(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        size: [f64; 3],
+    ) -> Result<()> {
+        self.numeric(mn, a, timing, size, 1, true)
     }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
         self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)

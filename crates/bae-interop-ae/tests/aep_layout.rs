@@ -570,3 +570,12 @@ fn gradients_and_vector_footage_are_laid_out_as_ae() {
         compare(name);
     }
 }
+
+/// Effects with custom data (hue_saturation), layer and mask parameters
+/// (audio_spectrum).
+#[test]
+fn effect_parameters_are_laid_out_as_ae() {
+    for name in ["hue_saturation", "audio_spectrum"] {
+        compare(name);
+    }
+}

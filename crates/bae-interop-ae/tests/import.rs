@@ -1463,6 +1463,15 @@ fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
     }
 }
 
+/// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
+/// layer and its path (a mask) come back from BAE's own `.aep`.
+#[test]
+fn effect_parameters_round_trip_through_a_new_aep() {
+    for name in ["hue_saturation", "audio_spectrum"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
 /// Text (t6), markers (t14), a placeholder (t15) and sound files that are
 /// offline (footage_tracks) come back from BAE's own `.aep`.
 #[test]

@@ -790,6 +790,10 @@ impl Exporter {
         if name == bae_model::AE_ID {
             return Some(("ae:id".to_owned(), spec.clone()));
         }
+        // A pseudo effect's definition: written as its parameters' `pard`.
+        if prim_type == "Effect" && name == "definition" {
+            return Some((name.to_owned(), spec.clone()));
+        }
         // A text selector's kind is its matchName (`ae_match_name`).
         if prim_type == "TextSelector" && name == "selector_type" {
             return None;

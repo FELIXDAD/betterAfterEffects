@@ -5,6 +5,39 @@ use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
+/// The id of `t`'s mask at `path` (its place among the masks, as `masks`
+/// writes them).
+fn mask_id(t: &PrimTree, path: &str) -> Option<u32> {
+    let name = path.rsplit('/').next()?;
+    children(&t.children, "masks")
+        .iter()
+        .position(|m| m.name == name)
+        .map(|i| i as u32 + 1)
+}
+
+/// An effect's custom data (`aRbp`) as AE keeps it, from BAE's value:
+/// Hue/Saturation's Channel Range is AE's 45 integers; a plug-in's data is
+/// kept as it was. Levels, Curves, Mesh Warp, Cryptomatte and EXtractoR
+/// become BAE's own parameters when read; writing them back is not done.
+pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
+    match (param, v) {
+        ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Ok(n
+            .iter()
+            .flat_map(|x| (x.round() as i32).to_be_bytes())
+            .collect()),
+        (
+            "ADBE MESH WARP-0004"
+            | "ADBE CurvesCustom-0001"
+            | "ADBE Easy Levels2-0002"
+            | "Cryptomatte-0001"
+            | "EXtractoR-0013",
+            _,
+        ) => Err(format_error(format!("effect data {param}"))),
+        (_, Value::Bytes(b)) => Ok(b.clone()),
+        _ => Err(format_error(format!("effect data {param}"))),
+    }
+}
+
 /// Whether the property `key` of `t` has Constrain Proportions off.
 pub(super) fn unlinked(t: &PrimTree, key: &str) -> bool {
     flag(t, &format!("{key}{}", super::super::UNLINKED), false)
@@ -19,6 +52,63 @@ impl Chunks {
         debug_assert_eq!(&self.0[start + 56..start + 60], b"tdbs");
         debug_assert_eq!(&self.0[at..at + 4], b"tdsb");
         self.0[at + 10] |= 0x20;
+    }
+
+    /// A layer or mask parameter: `tag` (`tdpi` a layer's id, `tdli` a
+    /// mask's) after a static stream, as AE writes them.
+    fn reference(&mut self, mn: &str, timing: Timing, tag: &[u8; 4], id: u32) {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 1;
+        info[9] = 1;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[59] = 4;
+        info[60] = 4;
+        info[72] = 0x80;
+        prop.leaf(b"tdb4", &info);
+        prop.leaf(b"cdat", &[0; 40]);
+        prop.number(tag, id);
+        if tag == b"tdpi" {
+            prop.number(b"tdps", 0);
+        }
+        self.match_name(mn);
+        self.list(b"tdbs", prop);
+    }
+
+    /// A custom data parameter: a static stream, then its data (`aRbs`).
+    fn custom(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
+        if !a.keyframes.is_empty() {
+            return Err(format_error(format!("keyed effect data {mn}")));
+        }
+        let data = custom_data(mn, a.value.as_ref().unwrap_or(&Value::Bool(false)))?;
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 7;
+        info[7] = 1;
+        info[9] = 6;
+        info[11] = 7;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[57] = 1;
+        info[59] = 8;
+        info[79] = 1;
+        prop.leaf(b"tdb4", &info);
+        prop.number(b"cdat", 0);
+        self.match_name(mn);
+        self.list(b"tdbs", prop);
+        let mut data_list = Self::default();
+        data_list.leaf(b"aRbp", &data);
+        self.list(b"aRbs", data_list);
+        Ok(())
     }
 
     pub(super) fn named(t: &PrimTree) -> Self {
@@ -394,7 +484,17 @@ impl Chunks {
         Ok(())
     }
 
-    pub(super) fn effects(&mut self, t: &PrimTree, timing: Timing, layer: u32) -> Result<()> {
+    /// The layer's effects; `size`: what point parameters are a fraction
+    /// of (the source's size, or the comp's for text and shape layers);
+    /// `layer_id`: a layer's id by its path (for layer parameters).
+    pub(super) fn effects(
+        &mut self,
+        t: &PrimTree,
+        timing: Timing,
+        layer: u32,
+        size: [f64; 3],
+        layer_id: &dyn Fn(&str) -> Option<u32>,
+    ) -> Result<()> {
         let effects = children(&t.children, "effects");
         if effects.is_empty() {
             return Ok(());
@@ -409,12 +509,35 @@ impl Chunks {
             stream.leaf(b"fnam", &display.0);
             let mut table = Self::default();
             let mut props = Self::named(effect);
-            let params: Vec<_> = effect
+            // A pseudo effect's own definition (kept from its project): each
+            // of its parameters, at its default when BAE holds no value.
+            let definition: Option<bae_model::EffectDef> =
+                string(effect, "definition").and_then(|j| serde_json::from_str(j).ok());
+            let mut owned: Vec<(String, AttrSpec)> = effect
                 .spec
                 .attrs
                 .iter()
-                .filter_map(|(k, a)| Some((k.strip_prefix("param:")?, a)))
+                .filter_map(|(k, a)| Some((k.strip_prefix("param:")?.to_owned(), a.clone())))
                 .collect();
+            if let Some(d) = &definition {
+                for p in &d.params {
+                    let id = format!("{:04}", p.id);
+                    if !owned.iter().any(|(k, _)| *k == id)
+                        && let Some(v) = p.default.clone().or(match p.kind {
+                            bae_model::effect::ParamKind::Popup { .. } => Some(Value::Int(1)),
+                            bae_model::effect::ParamKind::Checkbox => Some(Value::Bool(false)),
+                            bae_model::effect::ParamKind::Slider { .. }
+                            | bae_model::effect::ParamKind::Angle => Some(Value::Float(0.)),
+                            _ => None,
+                        })
+                    {
+                        owned.push((id, AttrSpec::with_value(v)));
+                    }
+                }
+                owned.sort_by(|a, b| a.0.cmp(&b.0));
+            }
+            let params: Vec<(&str, &AttrSpec)> =
+                owned.iter().map(|(k, a)| (k.as_str(), a)).collect();
             table.number(b"parn", params.len() as u32 + 2);
             let source = format!("{mn}-0000");
             table.match_name(&source);
@@ -456,7 +579,12 @@ impl Chunks {
                     Some(_) if mn == "ADBE Angle Control" => 3,
                     Some(Value::Color(_)) => 5,
                     Some(Value::Vec2(_)) => 6,
+                    Some(Value::Vec3(_)) => 18,
                     Some(Value::Float(_) | Value::Int(_)) => 10,
+                    // A mask of the layer, or a layer.
+                    Some(Value::PrimRef(p)) if p.as_str().contains("/masks/") => 12,
+                    Some(Value::PrimRef(_)) => 0,
+                    Some(Value::FloatList(_) | Value::Bytes(_)) => 11,
                     _ => return Err(format_error(format!("unsupported effect property {param}"))),
                 };
                 fixed(&mut def[16..48], id);
@@ -464,15 +592,58 @@ impl Chunks {
                 put(&mut def, 108, 1000000f32.to_be_bytes());
                 put(&mut def, 116, 100f32.to_be_bytes());
                 def[125] = 2;
+                // A pseudo effect's popup (its definition comes with it):
+                // its items, how many, the default (`super::super::pard`).
+                let popup = definition.as_ref().and_then(|d| {
+                    let id: u32 = id.parse().ok()?;
+                    let p = d.params.iter().find(|p| p.id == id)?;
+                    match &p.kind {
+                        bae_model::effect::ParamKind::Popup { options } => {
+                            let default = match &p.default {
+                                Some(Value::Int(n)) => *n as u16,
+                                _ => 1,
+                            };
+                            Some((options.clone(), default, p.name.clone()))
+                        }
+                        _ => None,
+                    }
+                });
+                if let Some((options, default, name)) = &popup {
+                    def[15] = 7;
+                    def[16..48].fill(0);
+                    fixed(&mut def[16..48], name);
+                    def[104..124].fill(0);
+                    put(&mut def, 60, (options.len() as u16).to_be_bytes());
+                    put(&mut def, 62, default.max(&1).to_be_bytes());
+                }
                 table.leaf(b"pard", &def);
                 // Checkboxes carry a separate caption, even when it is empty.
                 if def[15] == 4 {
                     table.leaf(b"pdnm", b"Utf8\0\0\0\0");
                 }
-                if def[15] == 6 {
-                    props.point(&param, a, timing)?;
-                } else {
-                    props.property(&param, a, timing, [1.; 3])?;
+                if let Some((options, _, _)) = &popup {
+                    let mut items = Self::default();
+                    items.text(&options.join("|"));
+                    table.leaf(b"pdnm", &items.0);
+                }
+                match def[15] {
+                    6 | 18 => props.point(&param, a, timing, size)?,
+                    0 => {
+                        let id = match v {
+                            Some(Value::PrimRef(p)) => layer_id(p.as_str()),
+                            _ => None,
+                        };
+                        props.reference(&param, timing, b"tdpi", id.unwrap_or(0));
+                    }
+                    12 => {
+                        let id = match v {
+                            Some(Value::PrimRef(p)) => mask_id(t, p.as_str()),
+                            _ => None,
+                        };
+                        props.reference(&param, timing, b"tdli", id.unwrap_or(0));
+                    }
+                    11 => props.custom(&param, a, timing)?,
+                    _ => props.property(&param, a, timing, [1.; 3])?,
                 }
             }
             let builtin = "ADBE Effect Built In Params";
@@ -480,7 +651,10 @@ impl Chunks {
             let mut end = [0; 148];
             end[15] = 9;
             table.leaf(b"pard", &end);
-            props.subgroup(builtin, Self::group("Compositing Options"));
+            // Compositing Options: Effect Opacity, the GPU switch.
+            let mut compositing = Self::group("Compositing Options");
+            compositing.attributes(effect, timing, &[builtin])?;
+            props.subgroup(builtin, compositing);
             stream.list(b"parT", table);
             stream.list(b"tdgp", props.end());
             stream.leaf(b"pgui", &[0; 16]);

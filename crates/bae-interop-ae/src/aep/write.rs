@@ -449,7 +449,7 @@ impl<'a> Index<'a> {
         for l in children(&t.children, "layers") {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
             let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
-            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom)?);
+            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom, (w, h))?);
         }
         // Even a 2D comp must have exactly 1 default, 6 side and 3 custom
         // cameras, and a separate marker layer. None are user layers.
@@ -515,7 +515,8 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    /// One layer; `zoom`: the comp's default camera zoom.
+    /// One layer; `zoom`: the comp's default camera zoom; `comp_size`: the
+    /// comp's.
     fn layer(
         &self,
         t: &PrimTree,
@@ -523,6 +524,7 @@ impl<'a> Index<'a> {
         clock: Timing,
         duration: f64,
         zoom: f64,
+        comp_size: (u16, u16),
     ) -> Result<Chunks> {
         let mut out = Chunks::default();
         let mut ld = [0; 164];
@@ -714,7 +716,24 @@ impl<'a> Index<'a> {
             root.masks(t, timing, [w.into(), h.into()])?;
         }
         if changed("effects") {
-            root.effects(t, timing, id)?;
+            // Points are a fraction of the source's size (the comp's for
+            // text and shape layers); layers by their id.
+            let fx_size = match reference(t, "source") {
+                Some(p) if kind != "audio" => size(self.trees[p])?,
+                _ => comp_size,
+            };
+            let layer_id = |p: &str| self.ids.get(p).copied();
+            root.effects(
+                t,
+                timing,
+                id,
+                [
+                    f64::from(fx_size.0),
+                    f64::from(fx_size.1),
+                    f64::from(fx_size.1),
+                ],
+                &layer_id,
+            )?;
         }
         if kind == "shape" && changed("contents") {
             root.vectors(t, timing, true)?;
