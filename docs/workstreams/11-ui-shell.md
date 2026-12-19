@@ -94,6 +94,20 @@
   - 首次启动（没有 `workspaces.json`）弹出"欢迎使用 BAE"选岗位；编辑工作区对话框；窗口 > 工作区 菜单加"另存为新工作区…""编辑工作区…"。
   - 历史面板：`bae_ui::history::HistoryLog`（应用资源）订阅 Stage 事件，显示命令名、作者（你 / 协作者 / Agent xxx）、撤销/重做；向 02 提了 `StageEvent.label` 和列出撤销栈的请求。
 
+### 只读的共享项目（2026-12-19，`collab/read-only-ui`）
+
+- 一个开关：`bae_ui::ProjectReadOnly`（应用资源，外壳按 `Document::read_only()` 设置）。打开它以后：
+  - 菜单：标了 `MenuItemSpec::edits_project` 的项变灰。AE 菜单目录用 `catalog::edits_project` 统一分类：编辑、合成、图层、效果、动画菜单默认算修改，复制、选择、预览、渲染、显示等除外；文件、视图菜单只有导入、素材、项目设置、参考线、摄像机这些算修改。效果、保存版本、分支菜单项也标了。
+  - 面板：标了 `PanelKind::edits_project` 的面板（时间轴、效果控件、属性、基本图形、字符、段落）在锁定状态下绘制，共享控件（`HotNumber`、码表、关键帧菱形、复选框、下拉框、滑块、色块、链接）自动禁用；时间轴自己的开关格、角度盘和属性面板的“重置”看同一个锁。选择、展开、滚动、播放头都照常。
+  - 查看器：会改图层的工具拖动时改成平移视图。
+  - 工具栏的共享状态始终带“只读”，撤销、重做变灰。
+- 截图（只读的共享文件夹，英文界面）：
+
+  ![窗口](11-ui-shell/read-only-window.png)
+  ![离线时的工具栏](11-ui-shell/read-only-toolbar-offline.png)
+  ![查看器里拖动只平移](11-ui-shell/read-only-viewer-drag-pans.png)
+  ![编辑菜单](11-ui-shell/read-only-menu-edit.png) ![合成菜单](11-ui-shell/read-only-menu-composition.png) ![图层菜单](11-ui-shell/read-only-menu-layer.png)
+
 ### 中文输入法验证报告（2026-11-20）
 
 **结论：暂不提替换方案。** egui 0.36 / egui-winit 0.36 / winit 0.30.13 的输入法路径是完整的，组字、提交、退格、候选框定位在模拟测试里都对；BAE 修正了候选框锚点。**还缺真实拼音输入法上的端到端确认**：本机运行 Agent 的终端没有"辅助功能 / 发送事件"权限（`CGPreflightPostEventAccess()` 为 false），合成按键进不了应用，所以没能自动打出拼音。授权后用 `crates/bae-ui/tools/ime_driver.swift` 可以直接跑（用法见文件头）。
