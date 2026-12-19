@@ -2608,6 +2608,11 @@ impl Effects<'_> {
             .and_then(|g| g.child(b"tdsb"))
             .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);
         set(&mut spec, "enabled", Value::Bool(enabled));
+        // The plug-in's sequence data as AE saved it (flattened when the
+        // plug-in flattens it): BAE gives it back at SEQUENCE_RESETUP.
+        if let Some(sdat) = sspc.child(b"sdat") {
+            set(&mut spec, "state", Value::Bytes(sdat.data.to_vec()));
+        }
         if let Some(g) = group {
             self.params(g, &mut spec, &path, report);
         }
