@@ -463,7 +463,25 @@ const AMBER: Color32 = Color32::from_rgb(0xe8, 0xa5, 0x2a);
 const RED: Color32 = Color32::from_rgb(0xe3, 0x4b, 0x4b);
 
 /// One line for the toolbar and its dot's color.
+///
+/// Linked to a hub too old for branches (`branches_withheld`, spec 5.7,
+/// 7.9), an online, editable link says so after its state, in amber: the
+/// branches never reach that hub. Offline, failed and read-only links keep
+/// their own line, as do edits too large to send and changes still on
+/// their way (the toolbar's own lines).
 pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+    let (text, color) = connection_line(status, hub);
+    if status.branches_withheld
+        && matches!(status.state, ConnectionState::Online { .. })
+        && status.access != Access::Read
+    {
+        return (tr(BRANCHES_NOT_SYNCED).replace("{status}", &text), AMBER);
+    }
+    (text, color)
+}
+
+/// [`status_line`] before what the hub does with branches.
+fn connection_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
     let (unresponsive, offline) = if hub {
         (
             tr("The hub is not responding"),
@@ -493,6 +511,55 @@ pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
         ),
         ConnectionState::Failed { failure, .. } => (failure_text(*failure, hub).to_owned(), RED),
     }
+}
+
+/// The toolbar's line on a hub too old for branches (`{status}`: the
+/// connection's own line).
+pub const BRANCHES_NOT_SYNCED: &str = "{status} · branches not synced";
+
+/// The status popup on a hub too old for branches.
+pub const OLD_HUB_BRANCHES: &str = "This hub is too old to sync branches: changes on branches stay on this computer. To keep them, save the project on this computer or upgrade the hub.";
+
+/// Asked before a new branch on a hub too old for branches.
+pub const OLD_HUB_NEW_BRANCH: &str = "This hub is too old to sync branches: changes on the new branch will stay on this computer. Create the branch anyway?";
+
+/// Set on a New Branch invocation once [`OLD_HUB_NEW_BRANCH`] was answered.
+const OLD_HUB_ANSWERED: &str = "old_hub_answered";
+
+/// Before File ▸ Branches ▸ New Branch... while linked to a hub too old for
+/// branches (`SyncSession::withholds_branches`, also before the first
+/// branch, when `branches_withheld` cannot say so yet): the question whose
+/// Continue runs `inv` again, answered. `None`: go ahead.
+pub fn before_new_branch(
+    doc: &crate::document::Document,
+    inv: &Invocation,
+) -> Option<crate::ui::PendingAlert> {
+    use bae_ui::dialog::{Alert, AlertButton, AlertKind};
+    if inv.id != bae_ui_collab::ids::CREATE_BRANCH
+        || inv.params.get(OLD_HUB_ANSWERED).is_some()
+        || !doc
+            .sharing()
+            .and_then(|s| s.connection())
+            .is_some_and(|c| c.session().withholds_branches())
+    {
+        return None;
+    }
+    let mut again = inv.clone();
+    if !again.params.is_object() {
+        again.params = serde_json::json!({});
+    }
+    again.params[OLD_HUB_ANSWERED] = serde_json::Value::Bool(true);
+    Some(crate::ui::PendingAlert {
+        alert: Alert::new(
+            AlertKind::Warning,
+            tr(OLD_HUB_NEW_BRANCH),
+            vec![
+                AlertButton::new(tr("Continue")).default(),
+                AlertButton::new(tr("Cancel")).cancel(),
+            ],
+        ),
+        then: vec![Some(again), None],
+    })
 }
 
 /// Why the connection stopped trying, for the user.
@@ -605,6 +672,9 @@ impl ToolbarBadge for Badge {
                     "Edits to some layers are not written to the shared folder: open it with a newer BAE.",
                 ));
             }
+            if view.status.as_ref().is_some_and(|s| s.branches_withheld) {
+                ui.label(tr(OLD_HUB_BRANCHES));
+            }
             if let Some(details) = details(&view) {
                 egui::CollapsingHeader::new(tr("Details"))
                     .id_salt("collab-details")
@@ -696,6 +766,15 @@ pub const ZH: &[(&str, &str)] = &[
         "Waiting for changes from the hub…",
         "正在等待 Hub 发送修改…",
     ),
+    (BRANCHES_NOT_SYNCED, "{status} · 分支不同步"),
+    (
+        OLD_HUB_BRANCHES,
+        "这个 Hub 版本太旧，分支不经它同步：分支上的修改只在本机。要保留这些修改，请把项目保存在本机，或升级 Hub。",
+    ),
+    (
+        OLD_HUB_NEW_BRANCH,
+        "这个 Hub 版本太旧，分支不经它同步：新分支上的修改只会在本机。仍要新建分支吗？",
+    ),
     (
         "Some edits are only on this computer. Save a local copy before closing.",
         "部分修改仅保存在本机。关闭前请另存一份本地副本。",
@@ -782,3 +861,227 @@ pub const ZH: &[(&str, &str)] = &[
         "“{file}”未共享。部分更改没有同步到“{place}”，它们已保存在“{file}”中。",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use bae_sync::{ClientId, DocKey, HubLimits, HubTransport, Message, Transport};
+
+    use super::*;
+    use crate::document::{Document, Outcome};
+
+    fn status(state: ConnectionState, access: Access) -> ConnectionStatus {
+        ConnectionStatus {
+            state,
+            access,
+            unsynced: false,
+            branches_withheld: true,
+            peers: 0,
+            generation: 0,
+        }
+    }
+
+    fn online() -> ConnectionState {
+        ConnectionState::Online {
+            since: Instant::now(),
+        }
+    }
+
+    /// On a hub too old for branches, an online, editable link says so
+    /// after its own line, in amber; offline, failed and read-only links
+    /// keep their own line.
+    #[test]
+    fn the_toolbar_says_when_branches_do_not_reach_the_hub() {
+        let mut s = status(online(), Access::Write);
+        assert_eq!(
+            status_line(&s, true),
+            ("Shared · branches not synced".to_owned(), AMBER)
+        );
+        s.peers = 2;
+        assert_eq!(
+            status_line(&s, true).0,
+            "Shared · 2 online · branches not synced"
+        );
+        s.unsynced = true;
+        assert_eq!(status_line(&s, true).0, "Syncing… · branches not synced");
+        let read_only = status(online(), Access::Read);
+        assert_eq!(
+            status_line(&read_only, true),
+            ("Shared (read-only)".to_owned(), AMBER)
+        );
+        let offline = status(
+            ConnectionState::Offline {
+                retry_in: Duration::from_secs(3),
+                error: "gone".into(),
+            },
+            Access::Write,
+        );
+        assert_eq!(
+            status_line(&offline, true),
+            ("The hub cannot be reached, retrying in 3 s".to_owned(), RED)
+        );
+        let mut current = status(online(), Access::Write);
+        current.branches_withheld = false;
+        assert_eq!(status_line(&current, true), ("Shared".to_owned(), GREEN));
+    }
+
+    #[test]
+    fn the_old_hub_texts_have_chinese() {
+        crate::i18n::register_tables();
+        for s in [BRANCHES_NOT_SYNCED, OLD_HUB_BRANCHES, OLD_HUB_NEW_BRANCH] {
+            assert!(bae_ui::i18n::has_translation(s), "{s}");
+        }
+    }
+
+    /// A hub that speaks protocol 1 (a v0.1.x hub): it says hello with that
+    /// protocol, takes what it is sent and records the documents it got
+    /// data of. It stops when the returned sender is dropped.
+    fn old_hub() -> (String, Arc<Mutex<Vec<DocKey>>>, mpsc::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let (stop, stopped) = mpsc::channel::<()>();
+        let docs = got.clone();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut link = HubTransport::accept_granting(
+                stream,
+                None,
+                HubLimits::default(),
+                bae_sync::Access::Write,
+            )
+            .unwrap();
+            let mut said = false;
+            while matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                match link.recv() {
+                    Ok(Some(Message::Hello { .. })) if !said => {
+                        said = true;
+                        link.send(Message::Hello {
+                            protocol: 1,
+                            client: ClientId::new("old-hub").unwrap(),
+                            versions: Vec::new(),
+                            seq: 1,
+                            ack: None,
+                        })
+                        .unwrap();
+                    }
+                    Ok(Some(msg)) => docs.lock().unwrap().extend(msg.doc().cloned()),
+                    Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+                    Err(_) => return,
+                }
+            }
+        });
+        (addr, got, stop)
+    }
+
+    fn link_status(doc: &Document) -> ConnectionStatus {
+        doc.sharing()
+            .and_then(|s| s.connection())
+            .map(bae_sync::Connection::status)
+            .expect("linked")
+    }
+
+    fn pump_until(doc: &mut Document, what: &str, done: impl Fn(&Document) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !done(doc) {
+            assert!(Instant::now() < deadline, "never got there: {what}");
+            doc.pump_sync();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn create(doc: &mut Document, path: &str) {
+        let inv = Invocation::with_params(
+            "prim.create",
+            serde_json::json!({ "path": path, "prim_type": "Comp" }),
+        );
+        assert!(matches!(doc.run(&inv), Outcome::Changed), "{path}");
+    }
+
+    fn new_branch(name: &str) -> Invocation {
+        Invocation::with_params(
+            bae_ui_collab::ids::CREATE_BRANCH,
+            serde_json::json!({ "name": name, "note": "" }),
+        )
+    }
+
+    /// Joined to a hub that speaks protocol 1, New Branch asks first, even
+    /// before the first branch (the status cannot say so yet), and goes on
+    /// once answered. Then the toolbar says the branches do not reach the
+    /// hub (also once the branch is edited and stays unsynced), the popup
+    /// explains, and the hub never gets a branch document.
+    #[test]
+    fn an_old_hub_is_told_and_asks_before_a_new_branch() {
+        let (addr, got, _stop) = old_hub();
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.share_hub(
+            &addr,
+            "film",
+            None,
+            ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        pump_until(&mut doc, "online and synced", |d| {
+            let s = link_status(d);
+            matches!(s.state, ConnectionState::Online { .. }) && !s.unsynced
+        });
+        let s = link_status(&doc);
+        assert!(!s.branches_withheld, "no branch yet");
+        assert_eq!(status_line(&s, true).0, "Shared");
+
+        let inv = new_branch("Client");
+        let question = before_new_branch(&doc, &inv).expect("asked first");
+        assert_eq!(question.alert.message, OLD_HUB_NEW_BRANCH);
+        assert!(question.then[1].is_none(), "Cancel does nothing");
+        let again = question.then[0].clone().expect("Continue goes on");
+        assert!(before_new_branch(&doc, &again).is_none(), "asked once");
+        run_version(&mut doc, &again).unwrap();
+        pump_until(&mut doc, "the branch withheld", |d| {
+            link_status(d).branches_withheld
+        });
+        let s = link_status(&doc);
+        assert_eq!(status_line(&s, true).0, "Shared · branches not synced");
+
+        // Edited, the branch stays unsynced: its edits are only here.
+        create(&mut doc, "/OnTheBranch");
+        pump_until(&mut doc, "the edit counted", |d| link_status(d).unsynced);
+        assert_eq!(
+            status_line(&link_status(&doc), true).0,
+            "Syncing… · branches not synced"
+        );
+        assert!(
+            !got.lock().unwrap().iter().any(DocKey::is_branch),
+            "a branch reached the old hub"
+        );
+        doc.stop_sharing();
+    }
+
+    /// A current hub gets branches: New Branch asks nothing.
+    #[test]
+    fn a_current_hub_asks_nothing_before_a_new_branch() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.anonymous = bae_hub::Anonymous::Write;
+        let hub = bae_hub::start(config).unwrap();
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.share_hub(
+            &hub.local_addr().to_string(),
+            "film",
+            None,
+            ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        pump_until(&mut doc, "online", |d| {
+            matches!(link_status(d).state, ConnectionState::Online { .. })
+        });
+        assert!(before_new_branch(&doc, &new_branch("Client")).is_none());
+        doc.stop_sharing();
+        hub.shutdown();
+    }
+}
