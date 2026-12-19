@@ -91,13 +91,14 @@
   - `type`：类型（可选）
   - `refs`：引用列表的 JSON（可选）
   - `attrs`：可合并 map，属性名 → 可合并 map：`value`（Value 的 JSON）、`expr`（表达式 JSON）、`keys`（可合并 map，flicks 十进制字符串 → 关键帧 JSON）
+- map `meta`：工程层自己的元数据（不属于任何 Prim，不参与合成），键 → 字符串。读写用 `Sublayer::meta(key)` / `meta_with_prefix(prefix)` 和 Op `set_meta`。现在只有 Agent 提案层用它记指纹（见第 5 节“提案的指纹”）。没有这个 map 的旧版本读到它时直接忽略：Loro 只解出读取方要的根容器，旧版本照常读写 `prims`，保存时原样保留 `meta`。Hub 把每个文档当普通 Loro 文档转发，同样原样保留（有测试）。
 - 每个字段各自"后写者胜"，所以两个人改同一 Prim 的不同属性、同一属性的不同关键帧，都能干净合并。用"可合并容器"（`ensure_mergeable_map`），两端同时创建同一个属性时不会互相覆盖。
 - 两端并发创建同名的兄弟 Prim 时两者都保留，后出现的那个路径变成 `<名字>_<peer>_<counter>`，各端结果确定且一致。
 - 读取不经过 Loro：每层在内存里维护一份按路径索引的镜像；本地 Op 增量更新镜像，导入远端更新时重建镜像，并对比前后差异生成事件。
 
 ## 5. Op、事务与撤销
 
-Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_prim`（恢复整棵子树）、`move_prim`（移动 / 改名 / 重排）、`set_prim_type`、`set_specifier`（def ↔ over）、`set_value`、`set_keyframe`、`remove_keyframe`、`set_expression`、`set_attr`（整条意见替换或清除）、`set_references`。
+Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_prim`（恢复整棵子树）、`move_prim`（移动 / 改名 / 重排）、`set_prim_type`、`set_specifier`（def ↔ over）、`set_value`、`set_keyframe`、`remove_keyframe`、`set_expression`、`set_attr`（整条意见替换或清除）、`set_references`、`set_meta`（工程层元数据的一项，`value` 为空就删除；不报 `Change`）。
 
 - 每个 Op 在应用前完成全部校验，失败时这一层不会被改动；应用后返回逆 Op。
 - `Stage::transact(author, label, |tx| ...)`：一个撤销单元。闭包失败时，已经应用的 Op 按逆序撤回，不发事件，也不进撤销栈。提交时给每个被修改的 Loro 文档写一条提交信息 `{"author", "label"}`（供历史和审计）。
@@ -123,6 +124,27 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
   - 清除自己的意见（`attr.clear`，`set_attr` 不带 spec）。
 - **只读：** 只读成员的命令在写之前就被拒绝（写入保护），走不到这一步。写入保护不允许写提案层时，按“被盖住”处理。
 - **拒绝提案：** `proposal.reject` 删掉提案定义（`def`）的 Prim 时，用户在自己的层里留下的、已经没有 Prim 的 `over`（接手时补的）也一起删掉（其他 Agent 的提案层除外）。
+
+### 提案的指纹（接受时不盖掉提议之后的修改）
+
+接手只管在 BAE 里看着提案改的情况。同事在旧版本里改的、同步过来的、或者提案不在画面上时改的值，会在提议之后进到弱层里，被提案盖着。接受提案时不能用 Agent 的值把它们盖掉。所以：
+
+- **记录：** 往提案层（`agent/…`）写属性时（`Transaction::apply`，任何作者），如果提案层对这个属性还没有意见，就记下它这时盖住的意见的指纹。“盖住的意见”是：比提案层弱、且不是提案层的那些层里最强的那条意见（`proposal_meta::covered`），也就是不看任何 Agent 提案时人看到的值。什么都没盖住（比如 Agent 自己新建的层）就不记。撤销这一步时，指纹一起撤掉。
+- **存放：** 提案层自己的元数据（第 4 节的 `meta`），键 `cover <属性> <路径>`，值是指纹：盖住的意见（`AttrSpec`）的 JSON 做 FNV-1a 64 位哈希，写成 16 位小写十六进制。属性名里没有空格，所以键按前两个空格切开。
+- **接受（`proposal.accept`）：** 对范围内提案的每个属性，比较现在盖住的意见和指纹：
+  - 一样：照旧把提案的意见移到目标层；
+  - 不一样（提议之后有人改过）：保留现在的值，提案的意见挪出层叠，存成 `kept <属性> <路径>` → `{"into": 目标层, "spec": 提案的意见}`。事件里带一条 `EditNote::Kept { path, attr, proposal }`，输出的 `kept` 列出这些属性；
+  - 没有指纹：这个属性现在有谁的值，就按“改过”处理，否则照常接受。没有指纹有两种情况：提案什么都没盖住，或者是记录指纹之前的旧提案。
+  
+  接受完成后，范围内的指纹全部删掉。
+- **逐项选择：** 提案列表把 `kept` 项显示为“提议后被改过”，每项有两个按钮：
+  - “用提议的值”：`proposal.use_proposed { sublayer, path, attr }`，把存下的意见写进当时的目标层，删掉这一项；
+  - “保留现在的值”：`proposal.reject` 带 `path` 和 `attr`，只删掉这一项。
+  
+  两个都可以撤销。
+- **拒绝（`proposal.reject`）：** 范围内的指纹和 `kept` 项一起删掉。用户接手一个属性时，提案里这个属性的指纹也删掉。
+- **看不到：** 元数据不参与合成，所以 `prim_get`、提案列表里的 Prim 和属性、`export-json`、AE 导出和互通都看不到指纹；同步历史也不把它算作修改。
+- **兼容：** 这是文件格式上的新增（每个工程层多一个根容器 `meta`），不改已有的数据，不升项目版本号。旧版本 BAE 能打开、修改、保存带指纹的项目，保存后指纹还在：用 v0.1.0 的 `bae export-json` 和 `bae mcp` 实测过，之后新版本照常比较。Hub 原样转发。
 
 ## 6. 命令
 
@@ -157,7 +179,12 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 `Stage::subscribe` 的回调在修改所在线程同步执行，要保持轻量。事件是保守的：弱层被强层遮住的修改也会报告。
 
-`StageEvent::notes`：本地事务要告诉作者的事（不是修改本身）：`taken_over`（用户接手了 Agent 提案里的一个属性）、`hidden`（用户的修改被不是提案的更强层盖住）。见第 5 节“用户接手”。序列化时为空就不写，旧的读取方忽略它。
+`StageEvent::notes`：本地事务要告诉作者的事（不是修改本身）：
+- `taken_over`：用户接手了 Agent 提案里的一个属性；
+- `hidden`：用户的修改被不是提案的更强层盖住；
+- `kept`：接受提案时保留了提议之后被改过的值。
+
+见第 5 节“用户接手”和“提案的指纹”。序列化时为空就不写，旧的读取方忽略它。
 
 ## 8. 给 09 协同的接口
 

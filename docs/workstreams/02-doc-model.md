@@ -45,6 +45,7 @@
 
 ## 进度
 
+- [x] 提案的指纹（2026-12-19）：工程层多一个元数据 map `meta`（Op `set_meta`）。往提案层第一次写某个属性时，记下它盖住的意见的指纹。`proposal.accept` 发现提议之后被改过的属性时，保留现在的值，把提案的值存到一边，在列表里列出。新增 `proposal.use_proposed`，用来改用提议的值。旧版本 BAE（v0.1.0 实测）和 Hub 读写带指纹的项目都不出错，指纹也保留（规格第 4、5 节）。
 - [x] 用户接手 Agent 提案里的属性（2026-12-19）：人在界面或脚本里改一个被 `agent/…` 提案层决定的属性时，同一步把提案的意见移到编辑目标、清掉提案层里的这一项，再应用修改（`Transaction::apply`，规格第 5 节）。被别的更强层盖住时不清，事件里给 `EditNote::Hidden`。`StageEvent` 新增 `notes`（`EditNote`）。`proposal.reject` 删掉提案做的 Prim 时，一并删掉用户层里留下的 `over`。接受提案时用户后来的修改仍可能被覆盖的兜底（指纹）另做。
 - [x] 公共类型与 trait（PR A）：`Time`/`FrameRate`/`TimeRange`、`PrimPath`、`Value`、`AttrSpec`/`Keyframe`/`Expression`、`PrimType`/`PrimSpec`/`PrimTree`/`Reference`、`SublayerId`/`AuthorId`、`Op`/`Edit`、`StageEvent`、`Command`/`DynCommand`/`CommandRegistry`。
 - [x] Sublayer 用 Loro 存储（movable tree + 可合并 map），内存镜像；快照与增量导入导出。
