@@ -5,12 +5,15 @@ use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
+mod ae_params;
 mod check;
+mod effects;
 mod property;
 mod streams;
 mod text;
 
 pub use check::{NotWritable, Unwritable, unwritable};
+pub use effects::{EffectDefs, missing_ae_params};
 type Result<T> = std::result::Result<T, Error>;
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
@@ -250,15 +253,18 @@ struct Index<'a> {
     trees: HashMap<String, &'a PrimTree>,
     folders: HashMap<String, Vec<String>>,
     next: u32,
+    /// The app's effect definitions.
+    defs: &'a dyn EffectDefs,
 }
 impl<'a> Index<'a> {
-    fn new(doc: &'a Interchange) -> Result<Self> {
+    fn new(doc: &'a Interchange, defs: &'a dyn EffectDefs) -> Result<Self> {
         let mut index = Index {
             peers: HashMap::new(),
             ids: HashMap::new(),
             trees: HashMap::new(),
             folders: HashMap::new(),
             next: 1,
+            defs,
         };
         let mut paths = Vec::new();
         let mut used = std::collections::HashSet::new();
@@ -746,6 +752,7 @@ impl<'a> Index<'a> {
                     f64::from(fx_size.1),
                 ],
                 &layer_id,
+                self.defs,
             )?;
         }
         if kind == "shape" && changed("contents") {
@@ -1348,22 +1355,29 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
 }
 
 /// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
+/// `defs`: the app's effect definitions (AE takes each parameter's kind
+/// from the plug-in, BAE its default and range from these).
 ///
 /// What it cannot carry yet is found first, all of it, before anything is
 /// encoded ([`unwritable`]): the error lists each with where it is.
-pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
-    let problems = unwritable(doc);
+pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
+    let problems = unwritable(doc, defs);
     if !problems.is_empty() {
         return Err(Error::NotWritable(problems));
     }
-    encode_index(doc, Index::new(doc)?)
+    encode_index(doc, Index::new(doc, defs)?)
 }
 
 /// Unchanged effect streams, assets and text runs can contain opaque data.
 /// Do not require them to be re-encodable just to change another field.
-pub fn encode_edits(original: &[u8], before: &Interchange, after: &Interchange) -> Result<Vec<u8>> {
-    let mut old = Index::new(before)?;
-    let mut new = Index::new(after)?;
+pub fn encode_edits(
+    original: &[u8],
+    before: &Interchange,
+    after: &Interchange,
+    defs: &dyn EffectDefs,
+) -> Result<Vec<u8>> {
+    let mut old = Index::new(before, defs)?;
+    let mut new = Index::new(after, defs)?;
     for (path, tree) in &new.trees {
         old.peers.insert(new.ids[path], tree);
     }

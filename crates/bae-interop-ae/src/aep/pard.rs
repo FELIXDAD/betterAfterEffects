@@ -92,6 +92,14 @@ pub(super) fn definition(match_name: &str, sspc: &Chunk<'_>) -> Option<EffectDef
 /// The pseudo effects' definitions a project carries, once each (`EfdG`: per
 /// effect an `EfDf` with its matchName, `tdmn`, and its definition, `sspc`).
 pub(super) fn project_definitions(root: &[Chunk<'_>]) -> HashMap<String, EffectDef> {
+    let mut out = all_definitions(root);
+    out.retain(|mn, _| is_pseudo(mn));
+    out
+}
+
+/// Every effect's definition a project carries (`EfdG`), AE's own effects
+/// too.
+pub(super) fn all_definitions(root: &[Chunk<'_>]) -> HashMap<String, EffectDef> {
     fn find<'c, 'a>(chunks: &'c [Chunk<'a>]) -> Option<&'c Chunk<'a>> {
         chunks
             .iter()
@@ -106,7 +114,6 @@ pub(super) fn project_definitions(root: &[Chunk<'_>]) -> HashMap<String, EffectD
         let Some(mn) = def
             .child(b"tdmn")
             .map(|m| Fields(m.data).cstr(0, m.data.len()))
-            .filter(|mn| is_pseudo(mn))
         else {
             continue;
         };
@@ -124,7 +131,7 @@ pub(super) fn text(data: &[u8]) -> String {
 }
 
 /// Parameter `mn` (`<effect>-NNNN`; 0, the effect's own layer, is none).
-fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectParamDef> {
+pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectParamDef> {
     let id: u32 = mn.rsplit_once('-')?.1.parse().ok().filter(|id| *id > 0)?;
     let f = Fields(pard);
     let ui = f.u32(4).unwrap_or(0);

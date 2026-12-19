@@ -79,6 +79,9 @@ fn utf8(b: &[u8]) -> String {
     String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
 }
 
+/// An effect parameter's `tdb4` bytes 8–11, 59, 60 and valid range bits.
+type EffectLook = ([u8; 6], Option<(u64, u64)>);
+
 /// One property stream, as the fields compared.
 #[derive(Clone, Debug, PartialEq)]
 struct Stream {
@@ -99,6 +102,9 @@ struct Stream {
     /// A text path's mask, by its place among the layer's masks (AE's ids
     /// are its own; BAE numbers the masks in order).
     text_path: Option<usize>,
+    /// An effect parameter: `tdb4` bytes 8–11, 59 and 60 (they differ by
+    /// the parameter's kind) and its valid range (`tdum`, `tduM`).
+    effect: Option<EffectLook>,
 }
 
 fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
@@ -155,6 +161,7 @@ fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
             let id = words(c.data)[0];
             masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
         }),
+        effect: None,
     }
 }
 
@@ -205,7 +212,19 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
         if !segment.is_empty() {
             match &kind {
                 b"tdbs" => {
-                    out.insert(here.clone(), stream(n, n, masks));
+                    let mut s = stream(n, n, masks);
+                    if here.contains("ADBE Effect Parade/") {
+                        let tdb4 = child(n, b"tdb4").map_or(&[0; 124][..], |c| c.data);
+                        let range = child(n, b"tdum").zip(child(n, b"tduM")).map(|(lo, hi)| {
+                            let f = |c: &Node<'_>| u64::from_be_bytes(c.data.try_into().unwrap());
+                            (f(lo), f(hi))
+                        });
+                        let mut look = [0; 6];
+                        look[..4].copy_from_slice(&tdb4[8..12]);
+                        look[4..].copy_from_slice(&tdb4[59..61]);
+                        s.effect = Some((look, range));
+                    }
+                    out.insert(here.clone(), s);
                 }
                 b"om-s" | b"otst" | b"mrst" | b"btds" | b"GCst" => {
                     if let Some(t) = list(n, b"tdbs") {
@@ -246,7 +265,41 @@ fn written_by_bae(name: &str, ae: &[u8]) -> Vec<u8> {
     let doc = bae_interop_ae::read_project_bytes(&file, ae).unwrap();
     let mut stage = Stage::new();
     bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
-    aep::encode(&export::export(&stage, &Default::default())).unwrap()
+    let defs = aep::effect_definitions(ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    aep::encode(&export::export(&stage, &Default::default()), &lookup).unwrap()
+}
+
+/// Each effect's parameters as listed in a project (`parT`, in the project's
+/// definitions, `EfdG`, or an instance): matchName, kind and a popup's item
+/// count, by the effect's matchName (the first full list found).
+fn param_lists(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<(String, u8, u16)>>) {
+    let mut effect = None;
+    for n in nodes {
+        if &n.id == b"tdmn" {
+            effect = Some(utf8(n.data));
+        } else if n.kind == Some(*b"sspc")
+            && let (Some(mn), Some(part)) = (&effect, list(n, b"parT"))
+        {
+            let mut params = vec![];
+            for c in &part.children {
+                if &c.id == b"tdmn" {
+                    params.push((utf8(c.data), 0, 0));
+                } else if &c.id == b"pard"
+                    && let Some(last) = params.last_mut()
+                {
+                    last.1 = c.data[15];
+                    if last.1 == 7 {
+                        last.2 = u16::from_be_bytes([c.data[60], c.data[61]]);
+                    }
+                }
+            }
+            if !params.is_empty() {
+                out.entry(mn.clone()).or_insert(params);
+            }
+        }
+        param_lists(&n.children, out);
+    }
 }
 
 fn top(b: &[u8]) -> Vec<Node<'_>> {
@@ -572,10 +625,11 @@ fn gradients_and_vector_footage_are_laid_out_as_ae() {
 }
 
 /// Effects with custom data (hue_saturation), layer and mask parameters
-/// (audio_spectrum).
+/// (audio_spectrum), AE's own effects of every category, with each kind of
+/// parameter (t24).
 #[test]
 fn effect_parameters_are_laid_out_as_ae() {
-    for name in ["hue_saturation", "audio_spectrum"] {
+    for name in ["hue_saturation", "audio_spectrum", "t24"] {
         compare(name);
     }
 }
@@ -616,5 +670,23 @@ fn comp_settings_are_laid_out_as_ae() {
         let o = &ours[comp];
         assert_eq!((&o.0, &o.2), (resolution, drop_frame), "{comp}");
         assert!((o.1 - start).abs() < 1e-9, "{comp}: {} {start}", o.1);
+    }
+}
+
+/// Each effect lists AE's parameters, in AE's order and with AE's kinds
+/// (popups with as many items): t24's 33 effects from every category of
+/// the Effect menu, Hue/Saturation and Audio Spectrum.
+#[test]
+fn effect_parameters_are_listed_as_in_ae() {
+    for name in ["t24", "hue_saturation", "audio_spectrum"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
+        param_lists(&top(&ae_bytes), &mut theirs);
+        param_lists(&top(&bae_bytes), &mut ours);
+        assert!(!ours.is_empty(), "{name}");
+        for (effect, params) in &ours {
+            assert_eq!(Some(params), theirs.get(effect), "{name}: {effect}");
+        }
     }
 }
