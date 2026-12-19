@@ -50,6 +50,12 @@ const STORE_POLL: Duration = Duration::from_secs(60);
 const STORE_TICK: Duration = Duration::from_millis(250);
 /// Wait this long before reopening a project directory that failed.
 const STORE_RETRY: Duration = Duration::from_secs(5);
+/// How long a shutdown waits for the clients to answer that the hub is going
+/// away (`Relay::start_closing`), reading what they sent until they do.
+/// Clients answer within a round trip; one that does not (a dead link) is
+/// dropped after this, as before. Projects shut down side by side, so this
+/// bounds the whole shutdown, well within a container's stop timeout.
+const CLIENTS_CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 /// Identifies a project on the hub; also its directory name. 1-64 ASCII letters,
 /// digits, `_` and `-`.
@@ -249,7 +255,18 @@ impl Project {
     /// closed and everything queued for the project directory is handed to
     /// it; what it did not save is logged.
     pub fn shutdown(&self) {
+        self.begin_shutdown();
+        self.wait_stopped();
+    }
+
+    /// Ask the relay to stop; it finishes on its own thread (see
+    /// [`shutdown`](Self::shutdown)).
+    pub fn begin_shutdown(&self) {
         let _ = self.events.send(Event::Shutdown);
+    }
+
+    /// Wait for the relay thread to end.
+    pub fn wait_stopped(&self) {
         let thread = self.thread.lock().expect("thread lock").take();
         if let Some(t) = thread {
             let _ = t.join();
@@ -909,6 +926,32 @@ impl RelayThread {
                 break;
             }
         }
+        // Clients still connected (a shutdown; an idle unload has none): tell
+        // each that the hub is going away, and go on reading, importing and
+        // writing what it sent until it answers (spec 3.1). A client that sent
+        // its last edits and closed at the same moment would otherwise take
+        // the hub's closing frame for the answer to its own and report the
+        // edits as delivered, while nothing read them.
+        let closing: Vec<PeerHandle> = (peers.keys().copied())
+            .filter(|h| relay.start_closing(*h))
+            .collect();
+        let deadline = Instant::now() + CLIENTS_CLOSE_WAIT;
+        while peers.keys().any(|h| closing.contains(h)) && Instant::now() < deadline {
+            let out = relay.pump();
+            self.log_skipped(out.errors, &peers);
+            for (handle, e) in out.disconnected {
+                if Some(handle) == store {
+                    self.store_failed(&e, &mut store, &mut retry_store_at);
+                } else if let Some(info) = peers.remove(&handle) {
+                    tracing::info!(project = %self.id, peer = ?handle, addr = %info.addr, reason = %e, "client disconnected");
+                }
+            }
+            std::thread::sleep(self.ticks.active);
+        }
+        let silent = peers.keys().filter(|h| closing.contains(h)).count();
+        if silent > 0 {
+            tracing::info!(project = %self.id, clients = silent, "clients did not answer the hub going away in time");
+        }
         // Unload and shutdown both end here. A final pump, then force out what
         // the store's interval held back (with clients still connected, the
         // last edits would otherwise never reach the disk), then wait until
@@ -1431,6 +1474,18 @@ mod tests {
         /// Joins with `root` and `anim/a` as in `base`; both ends of the
         /// link take at most `max` bytes per message.
         fn join(project: &Project, name: &str, base: &[u8], max: usize) -> TestClient {
+            Self::join_with(project, name, base, max, |link| Box::new(link))
+        }
+
+        /// Like [`join`](Self::join), with the hub's end of the link made by
+        /// `hub_end` from the plain one.
+        fn join_with(
+            project: &Project,
+            name: &str,
+            base: &[u8],
+            max: usize,
+            hub_end: impl FnOnce(Limited) -> Box<dyn Transport + Send>,
+        ) -> TestClient {
             let (ours, theirs) = bae_sync::MemoryTransport::pair();
             let info = PeerInfo {
                 token: Arc::from(name),
@@ -1440,7 +1495,7 @@ mod tests {
                 max_incoming: Some(max),
             };
             project
-                .connect(Box::new(Limited(theirs, max)), info)
+                .connect(hub_end(Limited(theirs, max)), info)
                 .unwrap();
             let mut docs = bae_sync::MemDocs::new();
             for doc in ["root", "anim/a"] {
@@ -1489,6 +1544,93 @@ mod tests {
             self.docs
                 .version(&doc)
                 .is_some_and(|v| v.includes_vv(&want))
+        }
+    }
+
+    /// The hub's end of a client link. Once `hold` is set, what the client
+    /// sends stays unread (it reaches the hub after the hub's last ordinary
+    /// read) until the hub starts closing (`Transport::start_closing`);
+    /// then it is delivered, followed by the client's answer (`Closed`),
+    /// unless the client is `silent` (a dead link). Nothing is sent to the
+    /// client once closing.
+    struct LateEdits {
+        link: Limited,
+        hold: Arc<AtomicBool>,
+        silent: bool,
+        closing: bool,
+    }
+
+    impl Transport for LateEdits {
+        fn send(&mut self, msg: bae_sync::Message) -> Result<(), SyncError> {
+            if self.closing {
+                return Ok(());
+            }
+            self.link.send(msg)
+        }
+
+        fn recv(&mut self) -> Result<Option<bae_sync::Message>, SyncError> {
+            if self.hold.load(Ordering::Acquire) && !self.closing {
+                return Ok(None);
+            }
+            match self.link.recv()? {
+                Some(m) => Ok(Some(m)),
+                None if self.closing && !self.silent => Err(SyncError::Closed),
+                None => Ok(None),
+            }
+        }
+
+        fn max_message_size(&self) -> Option<usize> {
+            self.link.max_message_size()
+        }
+
+        fn start_closing(&mut self) -> bool {
+            self.closing = true;
+            true
+        }
+    }
+
+    /// A hub shutting down with clients connected tells each it is going
+    /// away (`Relay::start_closing`) and reads what it sent until it
+    /// answers, then writes it: an edit that reaches the hub only after its
+    /// last ordinary read is in the project directory. The hub used to pump
+    /// once more and drop the connection with that edit unread, and a
+    /// client closing at the same moment saw its close succeed (spec 3.1).
+    /// A client that never answers holds the shutdown up for at most
+    /// `CLIENTS_CLOSE_WAIT`, and what it delivered is written all the same.
+    #[test]
+    fn a_shutdown_reads_what_clients_sent_until_they_answer() {
+        for silent in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("film");
+            fs::create_dir_all(&dir).unwrap();
+            let config = HubConfig::new(tmp.path());
+            let (project, _log) = open_captured(dir.clone(), &config, None);
+            let base = base();
+            let max = HubLimits::default().max_incoming;
+            let hold = Arc::new(AtomicBool::new(false));
+            let held = hold.clone();
+            let mut clients = vec![TestClient::join_with(
+                &project,
+                "late",
+                &base,
+                max,
+                move |link| {
+                    Box::new(LateEdits {
+                        link,
+                        hold: held,
+                        silent,
+                        closing: false,
+                    })
+                },
+            )];
+            let log = dir.join("updates").join("root").join("hub.log");
+            pump_until(&mut clients, "the base saved", |_| log.exists());
+            hold.store(true, Ordering::Release);
+            clients[0].note("root", "last", 100, 1);
+            clients[0].pump();
+            assert!(!saved_all_of(&dir, &clients[0], "root"), "not read yet");
+            project.shutdown();
+            assert!(saved_all_of(&dir, &clients[0], "root"), "silent: {silent}");
         }
     }
 

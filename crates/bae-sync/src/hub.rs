@@ -207,6 +207,9 @@ pub struct HubTransport {
     heard: Instant,
     /// The idle timeout was reported: the link is dead, `recv` says `Closed`.
     silent: bool,
+    /// [`Transport::start_closing`]: our closing frame is queued or sent;
+    /// sends are dropped, `recv` delivers until the peer's closing frame.
+    closing: bool,
 }
 
 impl std::fmt::Debug for HubTransport {
@@ -524,6 +527,7 @@ impl HubTransport {
             read,
             heard: Instant::now(),
             silent: false,
+            closing: false,
         };
         transport.set_limits(limits);
         Ok(transport)
@@ -653,6 +657,11 @@ impl Transport for HubTransport {
     /// fails with [`SyncError::MessageTooLarge`] before anything is encoded
     /// or queued, and the link stays usable.
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+        if self.closing {
+            // Going away (`start_closing`): the peer gets everything again
+            // from wherever it connects next.
+            return Ok(());
+        }
         if let Some(over) = &self.over {
             return Err(SyncError::Hub(over.clone()));
         }
@@ -779,6 +788,29 @@ impl Transport for HubTransport {
     fn max_message_size(&self) -> Option<usize> {
         let own = self.limits.max_message;
         Some(self.peer_max_incoming.map_or(own, |peer| own.min(peer)))
+    }
+
+    /// Queues our closing frame (sent at once as far as the socket takes it,
+    /// the rest on the next `recv`s), drops later sends, and goes on reading:
+    /// tungstenite still delivers what the peer sent before it saw our
+    /// frame, and `recv` says [`SyncError::Closed`] once the peer's closing
+    /// frame arrives (its answer, or its own close crossing ours). Everything
+    /// the peer sent before it is read by then: a WebSocket delivers in
+    /// order. False, and nothing done, for a link that already failed.
+    fn start_closing(&mut self) -> bool {
+        if self.closing {
+            return true;
+        }
+        if self.failed.is_some() || self.over.is_some() || self.silent {
+            return false;
+        }
+        match self.ws.close(None) {
+            Ok(()) => {}
+            Err(e) if would_block(&e) => {}
+            Err(_) => return false,
+        }
+        self.closing = true;
+        true
     }
 }
 
