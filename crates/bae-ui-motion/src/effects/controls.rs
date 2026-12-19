@@ -1087,28 +1087,21 @@ fn param_row(
             });
             // A stronger sublayer decides the value: a marker at the end of
             // the name column.
-            let by = crate::origin::decided_above(stage, effect, &attr);
-            let name_width = if by.is_some() {
-                r.width() - 12.0
-            } else {
-                r.width()
-            };
-            widgets::clipped_text(
-                ui.painter(),
-                pos2(r.left(), r.center().y),
+            crate::origin::name_with_marker(
+                ui,
+                r,
                 if unnamed { "" } else { &label },
-                theme::body(),
                 if greyed { GREYED_TEXT } else { color::TEXT },
-                name_width,
+                stage,
+                effect,
+                &attr,
             );
-            if let Some(by) = by {
-                crate::origin::marker(
-                    ui,
-                    pos2(r.right() - 5.0, r.center().y),
-                    ui.id().with(("origin", effect.as_str(), &attr)),
-                    &by,
-                );
-            }
+        } else if let Some(by) = crate::origin::decided_above(stage, effect, &attr) {
+            // A checkbox's name is beside its box: the marker stays at the
+            // end of the (empty) name column, in line with the others.
+            let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
+            let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+            crate::origin::marker_at_end(ui, r, effect, &attr, &by);
         }
         let vx = left + value_x(ui);
         goto(ui, vx);
