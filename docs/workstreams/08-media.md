@@ -159,6 +159,8 @@ Windows 5090，DXVA，release，3840×2160、30 fps、210 帧、GOP 60。每轮�
 - **体积**：`bae-media` 合计 +2,819,536 字节（2.69 MiB，约 2.82 MB），离任务书的 3 MB 预算不远了。后面的格式（HEIC、PSD 合成图）优先用系统框架（macOS ImageIO / Windows WIC），不再加纯 Rust 解码器。
 - 待用户决定：序列缺帧时是报错（现在的做法，合成里显示占位）还是沿用前一帧。
 
+- 2026-12-20，Windows ProRes 解码与 YUV 转换共用颜色矩阵规则（#1174）。帧头未指定矩阵时，宽不超过 720 且高不超过 576 的视频用 BT.601，更大的画面用 BT.709。实测 96×64 的 ProRes 4444 红色样本恢复为 RGBA (254, 0, 0, 255)，显式指定 BT.601、BT.709 和未标记的 1280×720 对照均符合预期。
+
 ## 请求（其他工作流在这里留言）
 
 - 21（总协调转达）：从 `.baez` 打开工程时，素材通过 `AssetLocator::locate` 定位，`MediaLibrary` 要能处理 Packaged 条目。——已完成：见上面的 `MediaLocation` / `MediaLibrary::resolve`。
