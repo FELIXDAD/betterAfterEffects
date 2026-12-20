@@ -453,3 +453,72 @@ fn the_app_tells_the_selection_and_evaluated_values() {
     );
     assert!(plain.call("selection_get", json!({})).is_error);
 }
+
+#[test]
+fn attribute_evaluate_reports_only_the_requested_expression_error() {
+    let server = BaeMcpServer::new(
+        Workspace::new(Project::new()).shared(),
+        McpOptions {
+            permission: Permission::AnyLayer,
+            autosave: false,
+            ..McpOptions::default()
+        },
+    );
+    let call = |tool: &str, params| -> Json {
+        let r = server.call(tool, params);
+        assert!(!r.is_error, "{}", text(&r));
+        serde_json::from_str(&text(&r)).unwrap()
+    };
+    let title = "/c/layers/title";
+    let other = "/c/layers/other";
+    let doc = bae_model::TextDocument::new("Original", "Arial", 24.0);
+    call(
+        "command_batch",
+        json!({"label":"expressions", "commands":[
+            {"command":"prim.create","params":{"path":"/c","prim_type":"Comp"}},
+            {"command":"prim.create","params":{"path":"/c/layers","prim_type":"Folder"}},
+            {"command":"prim.create","params":{"path":title,"prim_type":"Layer"}},
+            {"command":"prim.create","params":{"path":other,"prim_type":"Layer"}},
+            {"command":"attr.set","params":{"path":other,"attr":"name","value":{"type":"string","value":"other"}}},
+            {"command":"attr.set","params":{"path":title,"attr":"kind","value":{"type":"enum","value":"text"}}},
+            {"command":"attr.set","params":{"path":title,"attr":"text:source","value":{"type":"text_document","value":doc}}},
+            {"command":"attr.set_expression","params":{"path":title,"attr":"text:source","source":"thisComp.layer('Missing').name"}},
+            {"command":"attr.set_expression","params":{"path":other,"attr":"transform:rotation","source":"unknownVariable"}},
+            {"command":"attr.set_expression","params":{"path":title,"attr":"transform:rotation","source":"var x = thisComp.layer('other').transform.rotation;\ntime == 0 ? thisComp.layer('Missing').index : x + 7"}}
+        ]}),
+    );
+    let single = call(
+        "attribute_evaluate",
+        json!({"prim":title,"attr":"text:source","frame":0}),
+    );
+    let multi = call(
+        "attribute_evaluate",
+        json!({"prim":title,"attr":"transform:rotation","frames":[0,1,0]}),
+    );
+    let entry = &single["values"][0];
+    assert_eq!(entry["value"]["value"]["text"], "Original");
+    let error = &entry["expression_error"];
+    assert_eq!(error["prim"], title, "{single} {multi}");
+    assert_eq!(error["attr"], "text:source");
+    assert!(
+        error["message"].as_str().unwrap().contains("Missing"),
+        "{single}"
+    );
+    let samples = &multi["values"];
+    assert_eq!(samples[0], samples[2]);
+    assert_eq!(samples[0]["value"]["value"], 0.0);
+    let error = &samples[0]["expression_error"];
+    assert_eq!(error["prim"], title, "{multi}");
+    assert_eq!(error["attr"], "transform:rotation");
+    assert_eq!(error["line"], 2, "{multi}");
+    assert!(
+        error["message"].as_str().unwrap().contains("Missing"),
+        "{multi}"
+    );
+    assert_eq!(
+        samples[1],
+        json!({"frame":1,"value":{"type":"float","value":7.0}})
+    );
+    let raw = call("prim_get", json!({"path":title})).to_string();
+    assert!(raw.contains("Missing") && !raw.contains("expression_error"));
+}

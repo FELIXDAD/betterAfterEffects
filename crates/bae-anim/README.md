@@ -9,6 +9,7 @@
 | `evaluate_comp(&Stage, comp: &PrimPath, time: Time) -> Result<EvaluatedComp, EvalError>` | 求值一个合成（`time` 是合成时间）。04 渲染只读它的结果。 |
 | `evaluate_attribute(&Stage, prim: &PrimPath, attr: &str, time: Time) -> Result<Value, EvalError>` | 求值任意 Prim 的一个属性（界面、Agent 查询）。`time` 是所在合成的时间，图层及其下面的 Prim 会先换成图层时间。没有意见时用 schema 默认值。 |
 | `Evaluator` | 同上两个函数，但缓存编译好的合成（关键帧解码、空间路径弧长表、父级和遮罩解析）。每个线程/渲染任务持有一个，收到 `StageEvent` 时调用 `invalidate(&event)`。 |
+| `Evaluator::evaluate_attribute_with_error` | 同一次求值返回属性值和该属性的可选 `AttrError`（含消息和可选行号）。表达式出错时保留回退值，不附带依赖属性的错误。 |
 | `Curve` | 单独的关键帧插值（编译一次，多次取样）。 |
 | `time::LayerTiming`、`time::MotionBlur` | 合成时间 ↔ 图层时间；运动模糊采样时间。 |
 | `edit::update_auto_values` 等 | 关键帧变化后重算 AE 自己维护的值（时间/空间自动贝塞尔、漂移关键帧的时间），给编辑关键帧的命令（12、Agent）用。规则见下。 |

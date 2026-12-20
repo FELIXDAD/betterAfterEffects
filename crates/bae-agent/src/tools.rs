@@ -357,7 +357,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             ATTRIBUTE_EVALUATE,
             "Evaluate Attribute",
-            "The final value of an attribute at comp frames, as rendered: keyframes interpolated, expressions run, layer time (start, stretch, time remapping) applied. Use it to check animation numerically; prim_get shows what is authored.",
+            "The final value of an attribute at comp frames, as rendered: keyframes interpolated, expressions run, layer time (start, stretch, time remapping) applied. On expression failure the values entry keeps the fallback value and includes expression_error (prim, attr, message, optional line). Use it to check animation numerically; prim_get shows what is authored.",
             true,
             schema_of::<AttributeEvaluateParams>(),
         ),

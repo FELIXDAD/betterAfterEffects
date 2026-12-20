@@ -1161,10 +1161,19 @@ fn attribute_evaluate(
         let values = frames
             .iter()
             .map(|&frame| {
-                let value = evaluator
-                    .evaluate_attribute(&stage, &p.prim, &p.attr, rate.frame_to_time(frame))
+                let (value, error) = evaluator
+                    .evaluate_attribute_with_error(
+                        &stage,
+                        &p.prim,
+                        &p.attr,
+                        rate.frame_to_time(frame),
+                    )
                     .map_err(|e| AgentError::Invalid(format!("frame {frame}: {e}")))?;
-                Ok(json!({ "frame": frame, "value": value }))
+                let mut sample = json!({ "frame": frame, "value": value });
+                if let Some(error) = error {
+                    sample["expression_error"] = json!(error);
+                }
+                Ok(sample)
             })
             .collect::<Result<Vec<Json>, AgentError>>()?;
         Ok(Reply::Json(json!({

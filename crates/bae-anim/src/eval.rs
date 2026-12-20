@@ -3055,6 +3055,19 @@ impl Evaluator {
             .map(|(v, _)| v)
     }
 
+    /// Like [`Self::evaluate_attribute`], retaining the requested property's
+    /// expression error alongside its fallback value from the same evaluation.
+    pub fn evaluate_attribute_with_error(
+        &mut self,
+        stage: &Stage,
+        prim: &PrimPath,
+        attr: &str,
+        time: Time,
+    ) -> Result<(Value, Option<crate::AttrError>), EvalError> {
+        let (value, result) = self.attribute(stage, prim, attr, time, false)?;
+        Ok((value, Self::attribute_error(result, prim, attr)))
+    }
+
     /// [`Evaluator::evaluate_attribute`] and what the value was read from: the
     /// attribute itself at `time` and, for an expression, every value it read
     /// (properties of this and other layers at the comp times read, layer
@@ -3069,7 +3082,13 @@ impl Evaluator {
         attr: &str,
         time: Time,
     ) -> Result<(Value, Vec<crate::ExprRead>), EvalError> {
-        self.attribute(stage, prim, attr, time, true)
+        let (value, result) = self.attribute(stage, prim, attr, time, true)?;
+        let mut reads = result.map(|r| r.reads).unwrap_or_default();
+        let own = crate::ExprRead::attr(prim.clone(), attr, Some(time));
+        if let Err(i) = reads.binary_search(&own) {
+            reads.insert(i, own);
+        }
+        Ok((value, reads))
     }
 
     fn attribute(
@@ -3079,8 +3098,7 @@ impl Evaluator {
         attr: &str,
         time: Time,
         trace: bool,
-    ) -> Result<(Value, Vec<crate::ExprRead>), EvalError> {
-        let own = || crate::ExprRead::attr(prim.clone(), attr, Some(time));
+    ) -> Result<(Value, Option<expr::ScopeResult>), EvalError> {
         let view = stage
             .prim(prim)
             .ok_or_else(|| EvalError::NoSuchPrim(prim.clone()))?;
@@ -3105,16 +3123,9 @@ impl Evaluator {
             attr: attr.to_owned(),
         })?;
         if let (Prop::Expr(_), Some((layer, comp))) = (&prop, enclosing_layer(stage, prim)) {
-            let (v, mut reads) = self.evaluate_expression_attribute(
-                stage, &comp, &layer, prim, attr, time, &prop, trace,
+            return Ok(
+                self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, trace)
             );
-            if trace {
-                let own = own();
-                if let Err(i) = reads.binary_search(&own) {
-                    reads.insert(i, own);
-                }
-            }
-            return Ok((v, reads));
         }
         let cx = Cx {
             comp: 0,
@@ -3123,8 +3134,7 @@ impl Evaluator {
             lt: local,
             js: None,
         };
-        let reads = if trace { vec![own()] } else { Vec::new() };
-        Ok((prop.sample(&cx), reads))
+        Ok((prop.sample(&cx), None))
     }
 
     /// The error `attr`'s enabled expression on `prim` gives at comp time
@@ -3145,34 +3155,23 @@ impl Evaluator {
         let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?;
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
+        Self::attribute_error(result, prim, attr).map(|e| e.message)
+    }
+
+    fn attribute_error(
+        result: Option<expr::ScopeResult>,
+        prim: &PrimPath,
+        attr: &str,
+    ) -> Option<crate::AttrError> {
         result?
             .errors
             .into_iter()
             .map(|(_, e)| e)
             .find(|e| e.prim == *prim && e.attr == attr)
-            .map(|e| e.message)
     }
 
     /// `evaluate_attribute` for an attribute with an expression: runs it in the scope of
     /// its comp, like `evaluate_comp` would.
-    #[allow(clippy::too_many_arguments)]
-    fn evaluate_expression_attribute(
-        &mut self,
-        stage: &Stage,
-        comp: &PrimPath,
-        layer: &PrimPath,
-        prim: &PrimPath,
-        attr: &str,
-        time: Time,
-        fallback: &Prop,
-        trace: bool,
-    ) -> (Value, Vec<crate::ExprRead>) {
-        let (v, result) =
-            self.run_expression_attribute(stage, comp, layer, prim, attr, time, fallback, trace);
-        (v, result.map(|r| r.reads).unwrap_or_default())
-    }
-
-    /// [`Self::evaluate_expression_attribute`] with what the scope reported.
     #[allow(clippy::too_many_arguments)]
     fn run_expression_attribute(
         &mut self,
