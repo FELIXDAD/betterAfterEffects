@@ -1202,8 +1202,12 @@ impl GpuPreview {
             .presence
             .returned(std::time::Instant::now(), input, focused)
         {
-            self.effects_prepared
-                .user_returned(bae_render::effect::readiness_generation());
+            let readiness = bae_render::effect::readiness_generation();
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "the user came back (effects let go of what they had ready {readiness} times)"
+            );
+            self.effects_prepared.user_returned(readiness);
         }
         let effects = resources.get::<PreviewEffects>();
         let key = (
@@ -1217,7 +1221,13 @@ impl GpuPreview {
         let Some(effects) = effects else {
             return;
         };
-        for effect in comp_effects(stage, comp) {
+        let names = comp_effects(stage, comp);
+        tracing::debug!(
+            target: "bae_ui_motion::viewer",
+            "the effects of {comp} get ready ({} kinds)",
+            names.len()
+        );
+        for effect in names {
             if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
                 e.prepare();
             }
@@ -1665,6 +1675,15 @@ impl Presence {
         };
         let back =
             (input && away(self.last_input)) || (focused && !self.focused) || away(self.last_frame);
+        if focused != self.focused || back {
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "presence: focused {} -> {focused}, input {input}, since input {:?}, since frame {:?}, back {back}",
+                self.focused,
+                self.last_input.map(|t| now.saturating_duration_since(t)),
+                self.last_frame.map(|t| now.saturating_duration_since(t)),
+            );
+        }
         if input {
             self.last_input = Some(now);
         }
