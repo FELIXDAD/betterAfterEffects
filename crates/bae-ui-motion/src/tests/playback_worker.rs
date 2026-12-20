@@ -184,10 +184,100 @@ fn view_changes_and_edits_keep_the_restored_project() {
     assert_eq!(worker.projects_restored(), 1);
 }
 
-/// Effects that read other frames show an edit there too: the render
-/// thread evaluates those times itself (Echo's earlier frame here, the frames
-/// AE plug-ins render ahead), and must not answer with the project from
-/// before the edit.
+#[test]
+fn prepared_frames_follow_time_and_drop_old_expressions_on_edit() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let run = |h: &mut super::Harness, id: &str, params: serde_json::Value| h.run(id, params);
+    let comp = run(
+        &mut h,
+        "comp.create",
+        serde_json::json!({"width": 64, "height": 64, "fps": 30}),
+    );
+    let comp = bae_model::PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
+    let solid = run(
+        &mut h,
+        "layer.create",
+        serde_json::json!({"comp": comp, "kind": "solid", "color": [1.0, 1.0, 1.0, 1.0]}),
+    );
+    let solid = solid["path"].clone();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let rate = FrameRate::FPS_30;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
+
+    let pixel = |worker: &mut PlaybackPreview, h: &super::Harness, frame| {
+        let at = rate.frame_to_time(frame);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let current = worker
+                .poll(
+                    &h.stage,
+                    &h.resources,
+                    &comp,
+                    at,
+                    rate,
+                    range,
+                    false,
+                    0,
+                    [1, 1],
+                    false,
+                    &h.ctx,
+                )
+                .is_some_and(|(_, actual, errors)| actual == at && errors.is_empty());
+            if current && let Some(frame) = worker.shown_texture() {
+                let image = bae_gpu::transfer::read_texture(&gpu, &frame.texture).unwrap();
+                let bpp = (image.bytes_per_row / image.width) as usize;
+                let at = (image.height / 2 * image.bytes_per_row) as usize
+                    + (image.width / 2) as usize * bpp;
+                return image.data[at + 3];
+            }
+            assert!(Instant::now() < deadline, "no frame");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    // The second and third frames can already be in flight at the edit.
+    let opacity = |h: &mut super::Harness, source: &str| {
+        run(
+            h,
+            "attr.set_expression",
+            serde_json::json!({"path":solid,"attr":"transform:opacity","source":source}),
+        );
+    };
+    opacity(&mut h, "25 + time * 750");
+    assert!(pixel(&mut worker, &h, 0).abs_diff(64) <= 1);
+    opacity(&mut h, "100 - time * 750");
+    for (i, expected) in [255, 191, 128, 64].into_iter().enumerate() {
+        let actual = pixel(&mut worker, &h, i as i64);
+        assert!(
+            actual.abs_diff(expected) <= 1,
+            "frame {i}: {actual} != {expected}"
+        );
+    }
+    // Moving back by a frame should prepare earlier times, not frames
+    // beyond the position we just left.
+    pixel(&mut worker, &h, 15);
+    pixel(&mut worker, &h, 14);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !worker.saved_in_ram(rate.frame_to_time(12)) {
+        assert!(
+            Instant::now() < deadline,
+            "reverse lookahead never reached frame 12"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(worker.projects_restored(), 1);
+}
+
+/// Echo's earlier frame and the parameters prepared for plug-ins must
+/// use the edited project, even when evaluated on a different thread.
 #[test]
 fn other_frames_follow_an_edit() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {

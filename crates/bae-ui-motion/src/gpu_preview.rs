@@ -58,15 +58,19 @@ pub(crate) struct ChannelFrame {
     pub layers: std::collections::HashMap<bae_model::PrimPath, Arc<bae_gpu::channels::ChannelInfo>>,
 }
 impl ChannelFrame {
+    fn picks_channels(layer: &bae_render::RenderLayer) -> bool {
+        layer.effects.iter().any(|e| {
+            matches!(
+                e.effect.as_str(),
+                "Cryptomatte" | "EXtractoR" | "IDentifier"
+            )
+        })
+    }
     fn from_comp(renderer: &Renderer, rc: &bae_render::RenderComp) -> Option<Arc<Self>> {
         let mut layers = std::collections::HashMap::new();
         for layer in &rc.layers {
-            if layer.effects.iter().any(|e| {
-                matches!(
-                    e.effect.as_str(),
-                    "Cryptomatte" | "EXtractoR" | "IDentifier"
-                )
-            }) && let bae_render::LayerContent::Footage(f) = &layer.content
+            if Self::picks_channels(layer)
+                && let bae_render::LayerContent::Footage(f) = &layer.content
                 && let Some(info) = renderer.footage_channels(f)
             {
                 layers.insert(layer.path.clone(), info);
@@ -81,6 +85,12 @@ impl ChannelFrame {
         })
     }
 }
+
+pub(super) struct PlaybackGraph {
+    frame: bae_render::PreparedFrame,
+    temporal: bool,
+}
+
 pub(super) struct RenderEngine {
     pub(super) channels: Option<Arc<ChannelFrame>>,
     pub(super) renderer: Renderer,
@@ -130,6 +140,40 @@ impl RenderEngine {
         }
     }
 
+    /// Prepare on the graph thread. Channel pickers read the
+    /// submitting renderer's decoder tables. A non-square sampling grid also
+    /// needs the viewer's separate display pass.
+    pub(super) fn plan(
+        &mut self,
+        stage: &Stage,
+        rc: &Arc<bae_render::RenderComp>,
+        resolution: [u32; 2],
+        stride: i64,
+    ) -> Result<Option<PlaybackGraph>, bae_render::RenderError> {
+        let (request, grid) = Self::request(stage, rc, resolution, None);
+        if grid.is_some() || rc.layers.iter().any(ChannelFrame::picks_channels) {
+            return Ok(None);
+        }
+        let step = rc.frame_rate.frame_duration().flicks() * stride;
+        let ahead: [Time; 8] =
+            std::array::from_fn(|k| Time::from_flicks(rc.time.flicks() + step * (k as i64 + 1)));
+        let mut frames = SampledFrames {
+            sampled: false,
+            inner: bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut self.anim,
+            },
+            ahead: &ahead,
+        };
+        let frame = self
+            .renderer
+            .prepare_frame(rc.clone(), request, &mut frames)?;
+        Ok(Some(PlaybackGraph {
+            frame,
+            temporal: frames.sampled,
+        }))
+    }
+
     /// Draws the layers `samples` asks for (`sampleImage`) and starts reading
     /// them back without waiting ([`Renderer::poll_samples`] stores them).
     /// Samples are read at full resolution, whatever the preview's.
@@ -166,6 +210,7 @@ impl RenderEngine {
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
         shown: Option<u64>,
+        prepared: Option<PlaybackGraph>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
         let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
@@ -191,7 +236,11 @@ impl RenderEngine {
             },
             ahead: &self.ahead,
         };
-        let (frame, target) = if display == bae_render::Display::default() && sampled.is_none() {
+        let (frame, target) = if let Some(prepared) = prepared {
+            frames.sampled = prepared.temporal;
+            self.renderer
+                .render_prepared_output(prepared.frame, reuse)?
+        } else if display == bae_render::Display::default() && sampled.is_none() {
             // The frame and its 8-bit conversion in one GPU submission.
             self.renderer.render_frame_output_over(
                 rc,
@@ -834,6 +883,7 @@ impl GpuPreview {
                 self.roi,
                 self.target.take(),
                 shown,
+                None,
             ) {
                 Ok(rendered) => rendered,
                 Err(e) => {

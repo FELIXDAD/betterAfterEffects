@@ -440,6 +440,26 @@ impl std::fmt::Debug for Renderer {
 /// Colour bars by item, with or without the name.
 type Placeholders = rustc_hash::FxHashMap<PlaceholderRef, Arc<dyn LayerSource>>;
 
+/// The CPU-built graph and its exact input for ordered playback submission.
+/// It has no encoder, transient targets or pending writes to the GPU.
+pub struct PreparedFrame {
+    comp: Arc<RenderComp>,
+    request: RenderRequest,
+    plan: Built,
+}
+
+struct Built {
+    graph: RenderGraph,
+    warnings: Vec<String>,
+    failures: Vec<crate::footage::FootageFailure>,
+    build: Duration,
+}
+
+enum Plan<'a> {
+    Build(Option<&'a mut dyn graph::CompFrames>),
+    Built(Box<Built>),
+}
+
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
     placeholders: &'a mut Placeholders,
@@ -778,7 +798,9 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<RenderedFrame, RenderError> {
-        Ok(self.render(comp, request, frames, None, None)?.0)
+        Ok(self
+            .render(comp, request, Plan::Build(frames), None, None)?
+            .0)
     }
 
     /// [`Renderer::render_frame_with`] followed by [`Renderer::output_texture`]
@@ -809,7 +831,8 @@ impl Renderer {
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
         let output = self.display_output(output_params(alpha, false), None, available);
-        let (frame, target) = self.render(comp, request, frames, Some(output), shown)?;
+        let (frame, target) =
+            self.render(comp, request, Plan::Build(frames), Some(output), shown)?;
         Ok((frame, target.expect("display output requested")))
     }
 
@@ -907,11 +930,77 @@ impl Renderer {
         }
     }
 
+    fn build_graph(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn graph::CompFrames>,
+    ) -> Result<Built, RenderError> {
+        let started = Instant::now();
+        // Failures of this frame's footage only.
+        let _ = crate::footage::take_footage_failures();
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
+        let mut warnings = resolver.warnings;
+        warnings.extend(graph.warnings.iter().cloned());
+        let build = started.elapsed();
+
+        // Footage diagnostics belong to the thread that opened the source.
+        let failures = crate::footage::take_footage_failures();
+        Ok(Built {
+            graph,
+            warnings,
+            failures,
+            build,
+        })
+    }
+
+    /// Plan a preview on a worker with its own evaluator and source tables.
+    pub fn prepare_frame(
+        &mut self,
+        comp: Arc<RenderComp>,
+        request: RenderRequest,
+        frames: &mut dyn graph::CompFrames,
+    ) -> Result<PreparedFrame, RenderError> {
+        let plan = self.build_graph(&comp, &request, Some(frames))?;
+        Ok(PreparedFrame {
+            comp,
+            request,
+            plan,
+        })
+    }
+
+    /// Submit a worker's frame on the renderer owning playback's GPU caches.
+    pub fn render_prepared_output(
+        &mut self,
+        frame: PreparedFrame,
+        available: Option<OutputTarget>,
+    ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
+        let output = self.display_output(
+            output_params(OutputAlpha::Premultiplied, false),
+            None,
+            available,
+        );
+        let (frame, target) = self.render(
+            &frame.comp,
+            &frame.request,
+            Plan::Built(Box::new(frame.plan)),
+            Some(output),
+            None,
+        )?;
+        Ok((frame, target.expect("display output requested")))
+    }
+
     fn render(
         &mut self,
         comp: &RenderComp,
         request: &RenderRequest,
-        frames: Option<&mut dyn crate::graph::CompFrames>,
+        plan: Plan<'_>,
         output: Option<DisplayOutput>,
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
@@ -952,19 +1041,16 @@ impl Renderer {
             ));
         }
 
-        let started = Instant::now();
-        // Failures of this frame's footage only.
-        let _ = crate::footage::take_footage_failures();
-        let mut resolver = Resolver {
-            footage: &mut self.footage,
-            placeholders: &mut self.placeholders,
-            providers: &self.providers,
-            warnings: Vec::new(),
+        let Built {
+            graph,
+            mut warnings,
+            failures: mut footage_failures,
+            build,
+        } = match plan {
+            Plan::Build(frames) => self.build_graph(comp, request, frames)?,
+            Plan::Built(graph) => *graph,
         };
-        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
-        let mut warnings = resolver.warnings;
-        warnings.extend(graph.warnings.iter().cloned());
-        let build = started.elapsed();
+        let _ = crate::footage::take_footage_failures();
 
         let format = self.work_format(request);
         // Content keys of the graph's nodes: what the layered cache finds,
@@ -1080,7 +1166,7 @@ impl Renderer {
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
         let effect_failures = crate::effect::take_effect_failures();
-        let footage_failures = crate::footage::take_footage_failures();
+        footage_failures.extend(crate::footage::take_footage_failures());
         if let (Some(read), Some((_, input)), Some((effect, taken))) =
             (executed.histogram.clone(), probe, &mut self.probe)
         {
