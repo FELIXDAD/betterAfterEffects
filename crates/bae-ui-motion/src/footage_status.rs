@@ -74,7 +74,7 @@ impl FootageStatus {
                 let project = resources
                     .get::<bae_ui::files::ProjectFile>()
                     .and_then(|p| p.get());
-                let library = library(resources);
+                let library = crate::media_library::shared(resources);
                 let shared = self.state.clone();
                 let ctx = ctx.clone();
                 let spawned = std::thread::Builder::new()
@@ -95,21 +95,6 @@ impl FootageStatus {
         }
         state.items.clone()
     }
-}
-
-/// Where decoder failures are remembered: the app's library when it has
-/// one, else the one the renderers on the app's GPU share. The window has no
-/// library of its own; without this, footage the viewer showed as colour bars
-/// kept its ordinary icon here (#1175).
-fn library(resources: &Resources) -> Option<Arc<bae_media::MediaLibrary>> {
-    resources
-        .get::<Arc<bae_media::MediaLibrary>>()
-        .cloned()
-        .or_else(|| {
-            resources
-                .get::<Arc<bae_gpu::GpuContext>>()
-                .and_then(bae_render::footage::shared_media_library)
-        })
 }
 
 /// The footage items of `stage` with their files (`None`: a placeholder,
