@@ -104,6 +104,7 @@ impl LayerSource for MotionFrame {
             intermediates: None,
             effect_inputs: &[(self.next.clone(), next)],
             effect_masks: &[],
+            compute: None,
         };
         self.effect.render(
             &mut ctx,

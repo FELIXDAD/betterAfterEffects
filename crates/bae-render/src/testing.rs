@@ -71,6 +71,7 @@ pub fn with_encode_context<R>(
             intermediates: None,
             effect_inputs: &[],
             effect_masks: &[],
+            compute: None,
         };
         f(&mut ctx)
     };

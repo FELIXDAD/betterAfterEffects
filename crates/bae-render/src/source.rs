@@ -212,9 +212,34 @@ pub struct EncodeContext<'a> {
     pub(crate) intermediates: Option<crate::cache::IntermediateImages<'a>>,
     pub(crate) effect_inputs: &'a [(LayerDependency, GpuImage)],
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
+    /// The compute pass open on `encoder` ([`Self::compute_pass`]).
+    pub(crate) compute: Option<wgpu::ComputePass<'static>>,
 }
 
 impl EncodeContext<'_> {
+    /// A compute pass open on the frame's encoder, shared by the dispatches
+    /// that follow one another: each pass costs a command buffer of its own
+    /// on some backends (Metal), more than the dispatches in it. Whatever
+    /// uses `encoder` otherwise (a copy, a render pass, a submission) ends it
+    /// first ([`Self::end_compute_pass`]); dropping the context ends it too.
+    pub fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        let encoder = &mut *self.encoder;
+        self.compute.get_or_insert_with(|| {
+            encoder
+                .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("bae-render.effect"),
+                    timestamp_writes: None,
+                })
+                .forget_lifetime()
+        })
+    }
+
+    /// Ends the open compute pass, so `encoder` can record other work after
+    /// everything dispatched so far.
+    pub fn end_compute_pass(&mut self) {
+        self.compute = None;
+    }
+
     /// Reads a derived GPU surface previously encoded for these inputs.
     pub fn cached_image(&mut self, key: crate::FrameKey) -> Option<GpuImage> {
         self.intermediates.as_mut()?.get(key)
