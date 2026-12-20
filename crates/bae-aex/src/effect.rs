@@ -306,13 +306,29 @@ enum Warmed {
 /// asked for, and whether the thread doing it runs.
 struct WarmUpQueue {
     plugins: Vec<(std::sync::Weak<Plugin>, WarmUp)>,
-    running: bool,
+    /// Threads warming up ([`warm_up_threads`]).
+    running: usize,
 }
 
 static WARM_UP_QUEUE: Mutex<WarmUpQueue> = Mutex::new(WarmUpQueue {
     plugins: Vec::new(),
-    running: false,
+    running: 0,
 });
+
+/// Plug-ins warmed up at once with memory to spare ([`warm_up_threads`]).
+/// Ten Sapphire effects one after another took about 5 s, the user's
+/// first edit after coming back waiting for the rest; a few of them spend
+/// 2 s in their first frame however busy the machine is.
+const WARM_UP_PARALLEL: usize = 3;
+
+/// Threads warming plug-ins up: [`WARM_UP_PARALLEL`] while the system has
+/// twice [`WARM_UP_ROOM`] free (`available`), else one.
+fn warm_up_threads(available: Option<u64>) -> usize {
+    match available {
+        Some(free) if free >= 2 * WARM_UP_ROOM => WARM_UP_PARALLEL,
+        _ => 1,
+    }
+}
 
 /// The system has [`WARM_UP_ROOM`] free for another runner (or does not
 /// tell).
@@ -320,15 +336,17 @@ fn room_for_runner() -> bool {
     bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM)
 }
 
-/// Warms the queued plug-ins' runners up, one after another, while memory
-/// allows; ends when the queue is empty.
+/// Warms the queued plug-ins' runners up, one after another on each of up
+/// to [`warm_up_threads`] threads, while memory allows; a thread ends when
+/// the queue is empty, or when memory got short and others still run.
 fn warm_up_queued() {
     let room = room_for_runner;
     loop {
         let next = {
             let mut queue = WARM_UP_QUEUE.lock();
-            if queue.plugins.is_empty() {
-                queue.running = false;
+            let allowed = warm_up_threads(bae_platform::memory::available_bytes());
+            if queue.plugins.is_empty() || queue.running > allowed {
+                queue.running -= 1;
                 return;
             }
             queue.plugins.remove(0)
@@ -624,8 +642,9 @@ impl Plugin {
     /// Gets the effect's own runner ready in the background: started,
     /// loaded and through `warm` (its first frame, when a GPU plug-in
     /// compiles its pipelines), so the first frame a viewer asks for does
-    /// not wait for that. Plug-ins warm up one after another on one thread
-    /// ([`warm_up_queued`]), each only while the system has
+    /// not wait for that. Plug-ins warm up one after another on one thread,
+    /// on up to three with memory to spare ([`warm_up_threads`],
+    /// [`warm_up_queued`]), each only while the system has
     /// [`WARM_UP_ROOM`] free. Does nothing for a plug-in whose runner is up,
     /// that is queued already, or that is disabled.
     pub(crate) fn prepare(self: &Arc<Self>, warm: impl FnOnce() -> WarmUp) {
@@ -643,19 +662,24 @@ impl Plugin {
         }
         let mut queue = WARM_UP_QUEUE.lock();
         queue.plugins.push((Arc::downgrade(self), warm()));
-        if !queue.running {
+        let threads = warm_up_threads(bae_platform::memory::available_bytes())
+            .min(queue.running + queue.plugins.len());
+        while queue.running < threads {
             match std::thread::Builder::new()
                 .name("bae-aex-warm-up".into())
                 .spawn(warm_up_queued)
             {
-                Ok(_) => queue.running = true,
+                Ok(_) => queue.running += 1,
                 Err(e) => {
                     tracing::debug!("no runner warm-up: {e}");
-                    for (plugin, _) in queue.plugins.drain(..) {
-                        if let Some(plugin) = plugin.upgrade() {
-                            plugin.queued.store(false, Ordering::Release);
+                    if queue.running == 0 {
+                        for (plugin, _) in queue.plugins.drain(..) {
+                            if let Some(plugin) = plugin.upgrade() {
+                                plugin.queued.store(false, Ordering::Release);
+                            }
                         }
                     }
+                    break;
                 }
             }
         }
@@ -2521,6 +2545,18 @@ mod tests {
         assert!(state.crashes.is_empty());
     }
 
+    /// Three plug-ins warm up at once while twice the room a runner needs is
+    /// free, one at a time below that or when the memory is unknown.
+    #[test]
+    fn plugins_warm_up_three_at_once_with_memory_to_spare() {
+        let gib = 1u64 << 30;
+        assert_eq!(warm_up_threads(Some(8 * gib)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM - 1)), 1);
+        assert_eq!(warm_up_threads(Some(gib)), 1);
+        assert_eq!(warm_up_threads(None), 1);
+    }
+
     /// The runner warms up only while memory allows, and not for a
     /// plug-in that is rendering or disabled.
     #[test]
@@ -2569,10 +2605,10 @@ mod tests {
         assert!(plugins.iter().all(|p| !queued(p)));
         assert!(made.load(std::sync::atomic::Ordering::Relaxed) <= 6);
         assert!(made.load(std::sync::atomic::Ordering::Relaxed) >= 3);
-        while WARM_UP_QUEUE.lock().running && Instant::now() < deadline {
+        while WARM_UP_QUEUE.lock().running > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(!WARM_UP_QUEUE.lock().running);
+        assert_eq!(WARM_UP_QUEUE.lock().running, 0);
         assert!(plugins.iter().all(|p| p.state.lock().runner.is_none()));
         // Done: it may be asked again.
         let before = made.load(std::sync::atomic::Ordering::Relaxed);
