@@ -561,6 +561,10 @@ fn describe(doc: &DocKey, why: &NotWritten) -> String {
             size(usize::try_from(*bytes).unwrap_or(usize::MAX))
         ),
         NotWritten::Rewriting => format!("{doc} (its log lacks edits and was not rewritten yet)"),
+        NotWritten::SameFiles => format!(
+            "{doc} (its log would be the same file as the log of another document whose name \
+             differs only in case or Unicode form)"
+        ),
         other => format!("{doc} ({other:?})"),
     }
 }
@@ -2641,6 +2645,86 @@ mod tests {
             "{text}"
         );
         assert!(largest_record(&dir, &["root"]) <= LIMIT);
+    }
+
+    /// Two clients made documents whose names differ only in case
+    /// (`agent/Claude`, `agent/claude`; spec 4.1): where file names ignore
+    /// case they would be one log file of the hub. The first keeps it; the
+    /// second is relayed but not saved, with a warning that says why, and
+    /// the store link does not fail. Nothing is set aside as damaged.
+    #[test]
+    fn a_document_named_like_another_but_for_case_is_relayed_not_saved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("film");
+        fs::create_dir_all(&dir).unwrap();
+        let config = HubConfig::new(tmp.path());
+        let (project, log) = open_captured(dir.clone(), &config, Some(store_dir_config()));
+        let base = base();
+        let max = HubLimits::default().max_incoming;
+        let mut clients = vec![
+            TestClient::join(&project, "alice", &base, max),
+            TestClient::join(&project, "bob", &base, max),
+        ];
+        let (upper, lower) = ("agent/Claude", "agent/claude");
+        let saved = |doc: &str| dir.join("updates").join(doc).join("hub.log");
+        clients[0]
+            .docs
+            .load(DocKey::parse(upper).unwrap(), &base)
+            .unwrap();
+        clients[0].note(upper, "a", 100, 1);
+        pump_until(&mut clients, "the first saved", |_| saved(upper).exists());
+        let first = fs::read(saved(upper)).unwrap();
+        clients[1]
+            .docs
+            .load(DocKey::parse(lower).unwrap(), &base)
+            .unwrap();
+        clients[1].note(lower, "b", 100, 2);
+        pump_until(&mut clients, "the second reported", |_| {
+            project.status().not_saved == [lower]
+        });
+        // More edits to both: the first is saved, the second is not.
+        clients[0].note(upper, "a2", 100, 3);
+        clients[1].note(lower, "b2", 100, 4);
+        pump_until(&mut clients, "the first saved again", |_| {
+            fs::read(saved(upper)).unwrap().len() > first.len()
+        });
+        // The log's header names its document (JSON at the start).
+        let of_upper = |path: &Path| {
+            String::from_utf8_lossy(&fs::read(path).unwrap())
+                .contains(&format!("\"doc\":\"{upper}\""))
+        };
+        assert!(of_upper(&saved(upper)));
+        // Where file names ignore case this is the same file; elsewhere
+        // nothing was written for it.
+        assert!(!saved(lower).exists() || of_upper(&saved(lower)));
+        let names = walkdir(&dir.join("updates"));
+        assert!(!names.iter().any(|n| n.contains("corrupt")), "{names:?}");
+        let text = log.text();
+        assert!(!text.contains("project directory failed"), "{text}");
+        assert!(
+            text.lines().any(|l| l.contains("WARN")
+                && l.contains(lower)
+                && l.contains("differs only in case")),
+            "{text}"
+        );
+        assert!(project.status().store_ok);
+    }
+
+    /// Every file under `dir`, as paths relative to it.
+    fn walkdir(dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_owned()];
+        while let Some(d) = todo.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else {
+                    out.push(p.strip_prefix(dir).unwrap().display().to_string());
+                }
+            }
+        }
+        out
     }
 
     /// The store's last write fails at unload (as on a full or unwritable

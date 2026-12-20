@@ -176,6 +176,9 @@ pub struct Project {
     pub stage: Stage,
     pub manifest: ProjectManifest,
     location: Option<PathBuf>,
+    /// Sublayers the manifest lists that were not loaded: each has the files
+    /// of one listed before it ([`Project::skipped_sublayers`]).
+    skipped: Vec<SublayerId>,
 }
 
 impl Default for Project {
@@ -195,6 +198,7 @@ impl Project {
             stage,
             manifest: ProjectManifest::default(),
             location: None,
+            skipped: Vec::new(),
         }
     }
 
@@ -270,7 +274,14 @@ impl Project {
         assets: &[BaezAsset],
     ) -> Result<(), ProjectError> {
         self.sync_manifest();
-        write_baez(path.as_ref(), &self.manifest, &self.stage, assets, None)
+        write_baez(
+            path.as_ref(),
+            &self.manifest,
+            &self.stage,
+            assets,
+            None,
+            &[],
+        )
     }
 
     fn save_to(&mut self, path: &Path) -> Result<(), ProjectError> {
@@ -278,13 +289,32 @@ impl Project {
         // The package the project is at: what it embeds goes with the save.
         let package = self.location.as_deref().filter(|l| is_baez(l));
         if is_baez(path) {
-            write_baez(path, &self.manifest, &self.stage, &[], package)
+            write_baez(
+                path,
+                &self.manifest,
+                &self.stage,
+                &[],
+                package,
+                &self.skipped,
+            )
         } else {
             if let Some(package) = package {
                 extract_embedded(package, path)?;
             }
-            write_dir(path, &self.manifest, &self.stage)
+            write_dir(path, &self.manifest, &self.stage, &self.skipped)
         }
+    }
+
+    /// Sublayers the opened project lists that were not loaded, because their
+    /// IDs differ from one listed before them only in case or Unicode
+    /// normalization form ([`SublayerId::file_key`]). Earlier versions let a
+    /// stage hold both (`fx/Ä` and `fx/ä`); in a `.bae` folder on macOS or
+    /// Windows they were one file, so both layers showed what was saved last
+    /// and loading it once loses nothing. A save leaves their snapshots where
+    /// they are (in a `.baez` or on Linux they are files of their own) but no
+    /// longer lists them.
+    pub fn skipped_sublayers(&self) -> &[SublayerId] {
+        &self.skipped
     }
 
     fn sync_manifest(&mut self) {
@@ -316,8 +346,14 @@ fn open_inner(
         return Err(ProjectError::NotAProject(path.to_owned()));
     };
     let mut sublayers = Vec::with_capacity(manifest.layer_stack.len());
+    let mut skipped = Vec::new();
+    let mut keys = BTreeSet::new();
     let mirrors = mirror_cache();
     for id in &manifest.layer_stack {
+        if !keys.insert(id.file_key()) {
+            skipped.push(id.clone());
+            continue;
+        }
         let bytes = blobs
             .get(id)
             .ok_or_else(|| ProjectError::MissingSublayer(id.clone()))?;
@@ -338,6 +374,7 @@ fn open_inner(
         stage: Stage::from_sublayers(sublayers)?,
         manifest,
         location: Some(path.to_owned()),
+        skipped,
     };
     if options.load_references && chain.len() < MAX_PROJECT_DEPTH {
         chain.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
@@ -471,7 +508,12 @@ fn read_dir(dir: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
 /// replaced, and snapshots are removed only after it no longer lists them, so
 /// wherever the save stops (crash, kill, power cut), the manifest on disk names
 /// snapshots that are all there (each one the previous or the new version).
-fn write_dir(dir: &Path, manifest: &ProjectManifest, stage: &Stage) -> Result<(), ProjectError> {
+fn write_dir(
+    dir: &Path,
+    manifest: &ProjectManifest,
+    stage: &Stage,
+    skipped: &[SublayerId],
+) -> Result<(), ProjectError> {
     let new_folder = !dir.is_dir();
     let sublayers = dir.join(SUBLAYERS);
     // Folders whose entries change before the manifest does: synced before it
@@ -520,15 +562,23 @@ fn write_dir(dir: &Path, manifest: &ProjectManifest, stage: &Stage) -> Result<()
     // Deleting it would make their project fail to open, so in a shared
     // folder snapshots are never removed.
     if !dir.join(UPDATES).is_dir() {
+        keep.extend(skipped.iter().map(|id| dir.join(sublayer_file(id))));
+        let keep: BTreeSet<String> = keep.iter().map(|p| path_key(p)).collect();
         remove_stale(&sublayers, &keep)?;
     }
     Ok(())
 }
 
-/// Removes the sublayer snapshots under `dir` that are not in `keep`: the
-/// layers removed from the stack. Runs after the new manifest is in place, so
-/// no manifest on disk lists them any more.
-fn remove_stale(dir: &Path, keep: &[PathBuf]) -> Result<(), ProjectError> {
+/// `path` as macOS and Windows compare file names ([`crate::file_key`]): a
+/// listing may spell a file differently from the path it was written as.
+fn path_key(path: &Path) -> String {
+    crate::ids::file_key(&path.to_string_lossy())
+}
+
+/// Removes the sublayer snapshots under `dir` that are not in `keep` (by
+/// [`path_key`]): the layers removed from the stack. Runs after the new
+/// manifest is in place, so no manifest on disk lists them any more.
+fn remove_stale(dir: &Path, keep: &BTreeSet<String>) -> Result<(), ProjectError> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(());
     };
@@ -537,7 +587,7 @@ fn remove_stale(dir: &Path, keep: &[PathBuf]) -> Result<(), ProjectError> {
         if path.is_dir() {
             remove_stale(&path, keep)?;
         } else if path.extension().and_then(|e| e.to_str()) == Some(SUBLAYER_EXT)
-            && !keep.contains(&path)
+            && !keep.contains(&path_key(&path))
         {
             fs::remove_file(&path).map_err(io_err(&path))?;
             fault_point()?;
@@ -781,6 +831,7 @@ fn write_baez(
     stage: &Stage,
     assets: &[BaezAsset],
     package: Option<&Path>,
+    skipped: &[SublayerId],
 ) -> Result<(), ProjectError> {
     for asset in assets {
         if !BAEZ_FILE_DIRS.iter().any(|d| asset.name.starts_with(d))
@@ -797,7 +848,7 @@ fn write_baez(
         None => None,
     };
     let tmp = temp_path(path);
-    let written = write_baez_file(&tmp, manifest, stage, assets, source.as_mut())
+    let written = write_baez_file(&tmp, manifest, stage, assets, source.as_mut(), skipped)
         .and_then(|()| fault_point());
     // Closed before the rename: Windows does not replace a file that is open,
     // and `path` may be the package itself.
@@ -821,6 +872,7 @@ fn write_baez_file(
     stage: &Stage,
     assets: &[BaezAsset],
     source: Option<&mut Package>,
+    skipped: &[SublayerId],
 ) -> Result<(), ProjectError> {
     let file = fs::File::create(tmp).map_err(io_err(tmp))?;
     let mut zip = ZipWriter::new(io::BufWriter::new(file));
@@ -841,7 +893,15 @@ fn write_baez_file(
         for i in 0..source.len() {
             let entry = source.by_index_raw(i)?;
             let name = entry.name_raw();
-            if is_project_data(name) || assets.iter().any(|a| a.name.as_bytes() == name) {
+            // A skipped sublayer's snapshot is an entry of its own here:
+            // kept as it is ([`Project::skipped_sublayers`]), unless it was
+            // the same ID listed twice (written above).
+            let skipped_layer = skipped
+                .iter()
+                .any(|id| stage.sublayer(id).is_none() && sublayer_file(id).as_bytes() == name);
+            if (is_project_data(name) && !skipped_layer)
+                || assets.iter().any(|a| a.name.as_bytes() == name)
+            {
                 continue;
             }
             zip.raw_copy_file(entry)?;

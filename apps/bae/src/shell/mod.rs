@@ -1423,7 +1423,9 @@ impl Shell {
                             text,
                         )))
                 }
-                crate::document::SharingNotice::LeftFolder { .. } => self.set_notice(text),
+                crate::document::SharingNotice::LeftFolder { .. }
+                | crate::document::SharingNotice::SameFiles { .. }
+                | crate::document::SharingNotice::NotLoaded { .. } => self.set_notice(text),
             }
         }
         let resume =

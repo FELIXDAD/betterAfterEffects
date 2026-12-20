@@ -122,6 +122,56 @@ impl SublayerId {
     pub fn root() -> Self {
         SublayerId(Arc::from("root"))
     }
+
+    /// The ID as its files are told apart on macOS, Windows and most SMB
+    /// shares, which ignore case and the Unicode normalization form
+    /// ([`file_key`]). Two IDs with the same key name the same files there
+    /// (`sublayers/<id>.loro`, `updates/<id>/`), so a stage never holds both
+    /// (`docs/spec/sync.md` 4.1). Only for comparing: the ID keeps its own
+    /// spelling.
+    pub fn file_key(&self) -> String {
+        file_key(&self.0)
+    }
+
+    /// Whether `self` and `other` name the same files on macOS and Windows.
+    pub fn same_file_as(&self, other: &SublayerId) -> bool {
+        self == other || self.file_key() == other.file_key()
+    }
+
+    /// The first part of the ID (between `/`) that Windows takes for a
+    /// device ([`is_windows_device_name`]): its files are no regular files
+    /// there.
+    pub fn device_name_part(&self) -> Option<&str> {
+        self.0.split('/').find(|part| is_windows_device_name(part))
+    }
+}
+
+/// `name` as file names are compared where they ignore case and the Unicode
+/// normalization form (macOS, Windows, most SMB shares): decomposed, in lower
+/// case, composed again. `é` written as one character or as `e` and an accent,
+/// `が` and `か` with a voiced mark, `Ä` and `ä` all give the same key.
+pub fn file_key(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfd().flat_map(char::to_lowercase).nfc().collect()
+}
+
+/// Whether Windows takes the file name `name` (with or without an extension)
+/// for a device: `CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9` and `LPT0` to
+/// `LPT9` (also with `¹`, `²`, `³`), in any case.
+pub fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    match stem.as_str() {
+        "con" | "prn" | "aux" | "nul" => true,
+        _ => ["com", "lpt"].iter().any(|port| {
+            stem.strip_prefix(port).is_some_and(|n| {
+                let mut chars = n.chars();
+                chars
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
+                    && chars.next().is_none()
+            })
+        }),
+    }
 }
 
 impl AuthorId {

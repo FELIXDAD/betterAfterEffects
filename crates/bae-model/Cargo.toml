@@ -23,6 +23,7 @@ indexmap.workspace = true
 zip.workspace = true
 # `pure`: no C/assembly build (fingerprints only need to be correct; keeps cross-target checks working).
 blake3 = { workspace = true, features = ["pure"] }
+unicode-normalization.workspace = true
 # Logs the fallback of `durable::sync_file` once (#1188).
 tracing.workspace = true
 
