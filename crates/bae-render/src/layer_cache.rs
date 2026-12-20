@@ -20,6 +20,12 @@
 //! shrink with it under GPU memory pressure, and the least recently used go
 //! first. Nothing is copied back to system memory: a dropped layer is drawn
 //! again when needed (the finished frames keep their RAM preview cache).
+//!
+//! A composite an effect could overwrite instead of copying
+//! ([`crate::EncodeContext::writable_effect_layer`], the backdrop of a layer
+//! style) is kept only when the frame before drew the same one: in playback
+//! it changes every frame and would never be found, while an edit above it
+//! draws it again once and then finds it here.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
@@ -392,6 +398,10 @@ pub(crate) struct LayerLookup<'a> {
     pub keep_output: bool,
     /// Keep only these keys (a batch renderer: what the frame before drew).
     pub only: Option<&'a rustc_hash::FxHashSet<u64>>,
+    /// Composites the frame before left to an effect to overwrite instead of
+    /// keeping them ([`crate::EncodeContext::writable_effect_layer`]): drawn
+    /// the same again, they are kept (and the effect copies them).
+    pub overwritten_before: &'a rustc_hash::FxHashSet<u64>,
 }
 
 impl LayerLookup<'_> {
