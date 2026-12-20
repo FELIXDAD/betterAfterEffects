@@ -154,9 +154,10 @@ fn slot_names(suite: &[u8], slot: usize) -> String {
     }
 }
 
-/// What the SDK says of suite `name` at `version`, for a suite the
-/// runner does not give: nothing when the SDK has that version, else the
-/// versions it has (` (the SDK has 1, 2)`) or that it has no such suite.
+/// What BAE knows of suite `name` at `version` (the SDK structs in
+/// after-effects-sys), for a suite the runner does not give: nothing when
+/// it knows that version, else the versions it knows (` (BAE knows versions
+/// 1, 2)`) or that it knows no such suite.
 pub(crate) fn sdk_versions(name: &[u8], version: i32) -> String {
     let mut versions: Vec<i32> = crate::suite_table::SUITES
         .iter()
@@ -167,10 +168,10 @@ pub(crate) fn sdk_versions(name: &[u8], version: i32) -> String {
     if versions.contains(&version) {
         String::new()
     } else if versions.is_empty() {
-        " (not a suite of the SDK)".into()
+        " (not a suite BAE knows)".into()
     } else {
         let list: Vec<String> = versions.iter().map(i32::to_string).collect();
-        format!(" (the SDK has versions {})", list.join(", "))
+        format!(" (BAE knows versions {})", list.join(", "))
     }
 }
 
@@ -2393,11 +2394,11 @@ mod tests {
         assert_eq!(sdk_versions(ae::kPFWorldSuite, 1), "");
         assert_eq!(
             sdk_versions(ae::kPFWorldSuite, 3),
-            " (the SDK has versions 1, 2)"
+            " (BAE knows versions 1, 2)"
         );
         assert_eq!(
             sdk_versions(b"PF AE Private Effect Suite\0", 3),
-            " (not a suite of the SDK)"
+            " (not a suite BAE knows)"
         );
     }
 

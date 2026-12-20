@@ -294,7 +294,7 @@
   bae-aex-runner: stack: Effect.aex+0x1a2b3 < Effect.aex+0x4410 < bae-aex-runner.exe+0x2f00
   ```
 - [x] 插件要了什么没拿到（2026-12-20，#1061：Swarm Builder、mocha shape 报 515，FMT Metallic Paint 报 517；515 就是 `PF_Err_INVALID_CALLBACK`，即 runner 给没实现的回调的回答）：日志里每种只记一次，带上插件当时在做的命令。三种情况：
-  - 没给的 suite：写出名字和版本，SDK 没有这个版本时写出 SDK 有哪些版本。
+  - 没给的 suite：写出名字和版本。BAE 不认识这个版本时，写出它认识哪些版本（after-effects-sys 里有结构的版本）。
   - 没实现的回调：写出 suite 和序号，以及插件拿到的版本里这个位置的函数名，例如 `callback not provided: AEGP Item Suite #16 (AEGP_GetItemDimensions) during SMART_RENDER`。
   - runner 的函数拒绝了调用：写出代码位置和错误号，例如 `refused a call from the plug-in (aegp/items.rs:120, error 516)`。
 - [x] suite 的版本（同一天，对照 SDK 的结构逐个查过 runner 给出的 suite）：
