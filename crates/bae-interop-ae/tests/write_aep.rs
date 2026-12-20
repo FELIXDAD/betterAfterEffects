@@ -125,6 +125,27 @@ fn example() -> Interchange {
     doc.prims = vec![group("assets", asset), group("comps", comp)];
     doc
 }
+/// Compositions of up to 999 fps are written (AE 26 takes 1–999; the
+/// writer used to stop at AE CS6's 99) and read back at their rate.
+#[test]
+fn fast_comps_are_written_up_to_999_fps() {
+    for fps in [120, 500, 999] {
+        let mut doc = example();
+        let comp = &mut doc.prims[1].children[0];
+        comp.spec.attrs.insert(
+            "frame_rate".into(),
+            AttrSpec::with_value(Value::FrameRate(FrameRate::new(fps, 1))),
+        );
+        let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+        let back = aep::read_aep(&bytes, "fast.aep").unwrap();
+        let attrs = &back.root("comps").unwrap().children[0].spec.attrs;
+        assert_eq!(
+            attrs["frame_rate"].value,
+            Some(Value::FrameRate(FrameRate::new(fps, 1))),
+            "{fps} fps"
+        );
+    }
+}
 #[test]
 fn binary_project_has_no_external_template() {
     let doc = example();

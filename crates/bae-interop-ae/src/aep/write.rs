@@ -397,7 +397,8 @@ impl<'a> Index<'a> {
             Some(Value::FrameRate(r)) => *r,
             _ => FrameRate::FPS_30,
         };
-        if !(1.0..=99.).contains(&rate.as_f64()) {
+        // AE 26 takes compositions of 1–999 fps (AE CS6 stopped at 99).
+        if !(1.0..=999.).contains(&rate.as_f64()) {
             return Err(format_error("invalid frame rate"));
         }
         let factor = (32000 / rate.num).clamp(1, 1024);

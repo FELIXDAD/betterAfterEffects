@@ -12,6 +12,11 @@ use crate::util::{
     child, composed_tree, create, ensure_folder, fail, retarget_refs, set, write_attr,
 };
 
+/// The frame rates a composition can have, as in AE 26: 1 to 999 fps.
+/// New Composition, Composition Settings, `comp.create`,
+/// `comp.set_settings` and so scripts and agents all hold to it.
+pub const FRAME_RATE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=999.0;
+
 /// Edit > Duplicate on project items (comps, footage).
 pub struct DuplicateItems;
 
@@ -108,7 +113,7 @@ pub struct CreateCompParams {
     /// Height in pixels (default 1080).
     #[serde(default = "default_height")]
     pub height: u32,
-    /// Frames per second: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 … (default 30).
+    /// Frames per second, 1–999: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 … (default 30).
     #[serde(default = "default_fps")]
     pub fps: f64,
     /// Duration in flicks (705600000 per second); default 10 seconds.
@@ -157,8 +162,8 @@ impl Command for CreateComp {
         if p.width == 0 || p.height == 0 || p.width > 30_000 || p.height > 30_000 {
             return Err(fail("comp size must be between 1 and 30000 pixels"));
         }
-        if !(p.fps.is_finite() && p.fps > 0.0 && p.fps <= 999.0) {
-            return Err(fail("fps must be between 0 and 999"));
+        if !FRAME_RATE_RANGE.contains(&p.fps) {
+            return Err(fail("fps must be between 1 and 999"));
         }
         let parent = match p.parent {
             Some(parent) => {
@@ -304,7 +309,7 @@ pub struct CompSettingsParams {
     pub anchor: Option<ResizeAnchor>,
     #[serde(default)]
     pub pixel_aspect: Option<f64>,
-    /// Frames per second (29.97 → 30000/1001). Keyframes keep their times.
+    /// Frames per second, 1–999 (29.97 → 30000/1001). Keyframes keep their times.
     #[serde(default)]
     pub fps: Option<f64>,
     /// Drop-frame timecode (29.97 / 59.94 only).
@@ -450,7 +455,7 @@ impl Command for SetCompSettings {
             set(tx, &p.comp, "pixel_aspect", Value::Float(a))?;
         }
         if let Some(fps) = p.fps {
-            if !(fps.is_finite() && (1.0..=999.0).contains(&fps)) {
+            if !FRAME_RATE_RANGE.contains(&fps) {
                 return Err(fail("fps must be between 1 and 999"));
             }
             let rate = FrameRate::from_fps(fps);

@@ -2361,6 +2361,69 @@ fn new_composition_dialog_ok_and_cancel() {
     assert_eq!(comp.parent().as_ref(), Some(&folder));
 }
 
+/// Composition Settings: OK with a frame rate above 240 fps asks once
+/// before using it (previews and renders get much slower); Cancel goes back
+/// to the dialog. 240 itself does not ask, nor a rate the comp already had.
+#[test]
+fn a_frame_rate_above_240_fps_asks_before_it_is_used() {
+    let mut h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    let edit = |h: &Harness, f: &dyn Fn(&mut crate::dialogs::CompSettings)| {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::CompSettings(cs)) = d.open.as_mut() else {
+            panic!("Composition Settings is not open");
+        };
+        f(cs);
+    };
+    let open = |h: &Harness| {
+        matches!(
+            h.dialogs().lock().open,
+            Some(crate::dialogs::Dialog::CompSettings(_))
+        )
+    };
+    h.action(&mut viewer, Invocation::new(crate::actions::ids::NEW_COMP));
+    edit(&h, &|cs| cs.values.fps = 500.0);
+    // OK: the question first, nothing made yet.
+    assert!(h.answer_dialog(egui::Key::Enter).invocations.is_empty());
+    assert!(open(&h));
+    // Cancel: back in the dialog.
+    assert!(h.answer_dialog(egui::Key::Escape).invocations.is_empty());
+    assert!(open(&h));
+    // OK again asks again; Use makes the comp at 500 fps.
+    assert!(h.answer_dialog(egui::Key::Enter).invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1);
+    assert_eq!(r.invocations[0].id, "comp.create");
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let comp = h.session().lock().active_comp.clone().expect("opened");
+    let rate = |h: &Harness| query::comp_info(&h.stage, &comp).unwrap().frame_rate;
+    assert_eq!(rate(&h), bae_model::FrameRate::new(500, 1));
+    // The rate it already has: OK does not ask.
+    let settings = || Invocation::new(crate::actions::ids::COMP_SETTINGS);
+    h.action(&mut viewer, settings());
+    edit(&h, &|cs| cs.name = "Fast".into());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1, "no question for the rate it has");
+    h.apply(r);
+    // Another rate above 240 asks; Use applies it.
+    h.action(&mut viewer, settings());
+    edit(&h, &|cs| cs.values.fps = 300.0);
+    assert!(h.answer_dialog(egui::Key::Enter).invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations[0].id, "comp.set_settings");
+    h.apply(r);
+    assert_eq!(rate(&h), bae_model::FrameRate::new(300, 1));
+    // 240 does not ask.
+    h.action(&mut viewer, settings());
+    edit(&h, &|cs| cs.values.fps = 240.0);
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1, "240 does not ask");
+    h.apply(r);
+    assert_eq!(rate(&h), bae_model::FrameRate::new(240, 1));
+}
+
 #[test]
 fn composition_settings_edit_is_one_undo_step() {
     let mut h = Harness::new();

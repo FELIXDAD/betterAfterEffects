@@ -143,8 +143,7 @@ impl Form {
         let duration = self.duration.parse::<f64>().ok()?;
         let pan = self.pan.parse::<f64>().ok()?;
         let tilt = self.tilt.parse::<f64>().ok()?;
-        if !(fps > 0.0
-            && fps <= 999.0
+        if !(bae_motion::comp::FRAME_RATE_RANGE.contains(&fps)
             && duration.is_finite()
             && duration > 0.0
             && pan.is_finite()
