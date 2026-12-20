@@ -172,6 +172,14 @@ fn octave(q: vec2<f32>, footprint: vec2<f32>, e: Evolution, t: u32) -> vec2<f32>
     }
 }
 
+fn contrast_pivot(t: u32) -> f32 {
+    switch t {
+        case 3u, 4u, 5u, 11u, 13u, 15u, 16u, 20u: { return 0.0; }
+        case 12u, 18u, 19u: { return 1.0; }
+        default: { return 0.5; }
+    }
+}
+
 fn rotate_point(p: vec2<f32>, degrees: f32) -> vec2<f32> {
     let a = radians(-degrees);
     return vec2<f32>(cos(a)*p.x - sin(a)*p.y, sin(a)*p.x + cos(a)*p.y);
@@ -218,7 +226,10 @@ fn render_fractal(c: vec4<f32>, px: BaePixel, e:Evolution, sub_offset_px:vec2f, 
     if combine == COMBINE_SCREEN { v = 1.0 - screen; }
     if combine == COMBINE_MAX { v = peak; }
     v = select(v, 1.0-v, params.invert != 0u);
-    v = (v - 0.5) * params.contrast * 0.01 + 0.5 + params.brightness * 0.01;
+    // Contrast scales about a level that depends on the type (AE 26.2.1,
+    // measured pixel by pixel at 100 and 200 %): 0 for the turbulent ones,
+    // 1 for Smeary, Small Bumps and Strings, 0.5 for the rest. Brightness adds.
+    v = (v - contrast_pivot(t)) * params.contrast * 0.01 + contrast_pivot(t) + params.brightness * 0.01;
     switch params.overflow {
         case 1u: { v = saturate(v); }
         case 2u: { let x = 2.0 * (v - 0.5); v = 0.5 + 0.5 * x / (1.0 + abs(x)); }
