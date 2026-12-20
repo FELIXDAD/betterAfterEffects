@@ -275,7 +275,11 @@ fn args(cmd: clap::Command) -> clap::Command {
         Arg::new("json")
             .long("json")
             .action(ArgAction::SetTrue)
-            .help("Print a machine-readable JSON report (with per-stage timings)"),
+            .help(
+                "Print a machine-readable JSON report (with per-stage timings). The exit \
+                 code is 2 when an effect could not render some frames (they show the layer \
+                 without it; `failed_effects` lists them)",
+            ),
     )
 }
 
@@ -696,6 +700,15 @@ fn run(
                 },
                 "total_ms": ms(s.wall),
                 "warnings": report.warnings,
+                "failed_effects": report
+                    .failed_effects
+                    .iter()
+                    .map(|f| serde_json::json!({
+                        "effect": f.effect,
+                        "message": f.message,
+                        "frames": f.frames,
+                    }))
+                    .collect::<Vec<_>>(),
             }))?
         );
     } else {
@@ -730,7 +743,13 @@ fn run(
             );
         }
     }
-    Ok(ExitCode::SUCCESS)
+    // Frames written without an effect that failed are not a clean render:
+    // a batch tells it from the exit code.
+    if report.failed_effects.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::from(2))
+    }
 }
 
 #[cfg(test)]

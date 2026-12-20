@@ -117,6 +117,8 @@ impl AppModule for ShellModule {
         app.insert_resource(feed);
         // File ▸ Collaborate: the shared project's state in the toolbar.
         app.insert_resource(crate::collab::SharedSync::default());
+        // The names people go by, for notices, summaries and the panels.
+        app.insert_resource(bae_ui::history::AuthorNames::default());
         // The switch that greys what would change a project the user may
         // only read (menus, panel values, viewer tools).
         app.insert_resource(bae_ui::ProjectReadOnly::default());
@@ -505,6 +507,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
     bae_ui::settings::apply(&prefs.current());
     document.set_undo_limit(prefs.current().levels_of_undo());
+    document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     let mut workspace = Workspace::new(&mut app, workbench_state);
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
@@ -567,6 +570,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         lines_menu: None,
         presence_sent: None,
         presence_due: None,
+        editing_told: crate::collab::EditingTold::default(),
+        editing_notice_at: None,
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -659,6 +664,11 @@ struct Shell {
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
     presence_due: Option<Instant>,
+    /// Whom this user was told they are editing the same property as.
+    editing_told: crate::collab::EditingTold,
+    /// When the notice became “… is editing …”: a change right after it
+    /// (the drag that started it ending) does not clear it.
+    editing_notice_at: Option<Instant>,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1095,7 +1105,15 @@ impl Shell {
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
                         taken.record(&notes);
                     }
-                    self.set_notice(crate::ui::edit_notice(self.document.stage(), &notes));
+                    let text = crate::ui::edit_notice(self.document.stage(), &notes);
+                    // The drag that started “… is editing …” ending does not
+                    // clear it.
+                    let editing_notice = self
+                        .editing_notice_at
+                        .is_some_and(|at| at.elapsed() < Duration::from_secs(6));
+                    if !text.is_empty() || !editing_notice {
+                        self.set_notice(text);
+                    }
                     let action = crate::ui::edit_notice_action(
                         self.document.stage(),
                         &notes,
@@ -1431,6 +1449,10 @@ impl Shell {
         let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        // Names that came with the history, before the notices name anyone.
+        if self.publish_names() {
+            self.request_redraw();
+        }
         if pumped.branch_gone {
             self.note_line();
             self.set_notice(
@@ -1441,8 +1463,12 @@ impl Shell {
         }
         // Someone else's edit met one of ours: the newest says so.
         if let Some(edit) = pumped.notices.last() {
-            let mut text =
-                bae_ui_collab::notice_text(self.document.stage(), edit, self.document.author());
+            let mut text = bae_ui_collab::notice_text(
+                self.document.stage(),
+                edit,
+                self.document.author(),
+                &bae_ui::history::AuthorNames::of(self.app.resources()),
+            );
             if pumped.notices.len() > 1 {
                 text.push_str(
                     &tr(" ({n} more)").replace("{n}", &(pumped.notices.len() - 1).to_string()),
@@ -1564,6 +1590,7 @@ impl Shell {
             crate::collab::color_of(&client),
             self.app.resource::<bae_ui_motion::SharedSession>(),
             self.document.edited(EDITING_SHOWN_FOR),
+            self.document.edited(crate::collab::EDITING_NOW),
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
@@ -1571,6 +1598,22 @@ impl Shell {
             line: self.document.line().branch().cloned(),
             ..presence
         };
+        // Starting to change what someone else is changing: say so, once.
+        let others = self
+            .app
+            .resource::<bae_ui::presence::Collaborators>()
+            .map(bae_ui::presence::Collaborators::get)
+            .unwrap_or_default();
+        if let Some(text) = crate::collab::editing_notice(
+            self.document.stage(),
+            &presence.editing_props,
+            &others,
+            &mut self.editing_told,
+        ) {
+            self.set_notice(text);
+            self.editing_notice_at = Some(now);
+            self.request_redraw();
+        }
         match crate::collab::presence_step(
             self.presence_sent.as_ref(),
             &presence,
@@ -1614,6 +1657,25 @@ impl Shell {
                 .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
                 .collect(),
         );
+        drop(versions);
+        self.publish_names();
+    }
+
+    /// The names people go by ([`bae_ui::history::AuthorNames`]): whether
+    /// they changed.
+    fn publish_names(&self) -> bool {
+        let Some(names) = self.app.resource::<bae_ui::history::AuthorNames>() else {
+            return false;
+        };
+        let online = self
+            .app
+            .resource::<bae_ui::presence::Collaborators>()
+            .map(|c| c.get())
+            .unwrap_or_default();
+        names.set(crate::collab::author_names(
+            &self.document.versions().lock().history,
+            &online,
+        ))
     }
 
     /// What the toolbar shows of the shared project.
@@ -1651,6 +1713,8 @@ impl Shell {
             bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        self.document
+            .set_display_name(prefs.str(bae_prefs::keys::COLLABORATOR_NAME));
         apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
@@ -1996,6 +2060,7 @@ impl Shell {
 
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
+        self.editing_notice_at = None;
         if let Some(view) = &mut self.view {
             view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
@@ -2083,6 +2148,8 @@ impl Shell {
             &view.egui_ctx,
             &event,
             &mut f.shift,
+            #[cfg(windows)]
+            f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
         // (AE): its keys reach the main pass too, unless a text field in it
@@ -3378,6 +3445,7 @@ fn feed_event(
     ctx: &egui::Context,
     event: &WindowEvent,
     shift: &mut (bool, Option<std::time::Instant>),
+    #[cfg(windows)] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
         let held = m.state().shift_key();
@@ -3388,6 +3456,25 @@ fn feed_event(
     }
     let before = state.egui_input().events.len();
     let response = state.on_window_event(window, event);
+    #[cfg(windows)]
+    if typing
+        && let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
+        && key.state.is_pressed()
+    {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        let input = state.egui_input_mut();
+        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
+        win_keys::restore_altgr(
+            &mut input.events,
+            before,
+            mods,
+            key.text_with_all_modifiers(),
+        );
+    }
     // Shift+numpad navigation keys (Windows drops Shift around them, #468);
     // the numpad Enter is its own key for shortcuts.
     if let WindowEvent::KeyboardInput { event: key, .. } = event
@@ -3677,8 +3764,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // labelled widgets through accesskit (issue #116).
                 view.egui_state
                     .init_accesskit(event_loop, &view.window, self.proxy.clone());
-                view.window.set_visible(true);
-                view.window.request_redraw();
+                #[cfg(not(windows))]
+                {
+                    view.window.set_visible(true);
+                    view.window.request_redraw();
+                }
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
                     font_changes::watch(hwnd);
@@ -3698,6 +3788,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
                     self.build_menu(false);
+                }
+                // Finish sizing the native menu bar before the first visible frame.
+                #[cfg(windows)]
+                if let Some(view) = &self.view {
+                    view.window.set_visible(true);
+                    view.window.request_redraw();
                 }
                 if let Some(message) = self.startup_error.take() {
                     tracing::error!("{message}");
@@ -3761,12 +3857,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                 .events
                 .push(egui::Event::PointerMoved(pos));
         }
+        #[cfg(windows)]
+        let typing =
+            matches!(event, WindowEvent::KeyboardInput { .. }) && view.egui_ctx.text_edit_focused();
         let (response, _) = feed_event(
             &mut view.egui_state,
             &view.window,
             &view.egui_ctx,
             &event,
             &mut view.shift,
+            #[cfg(windows)]
+            typing,
         );
         tracing::trace!(
             event = egui_winit::short_window_event_description(&event),

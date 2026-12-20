@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use bae_model::{PrimPath, Time};
+use bae_model::{AuthorId, PrimPath, Time};
 use egui::Color32;
 
 /// Another person on the shared project.
@@ -16,6 +16,9 @@ pub struct Collaborator {
     /// Stable while they stay connected (their client ID).
     pub id: String,
     pub name: String,
+    /// Who they are in the project's history (their edits' author), when
+    /// they say ([`crate::history::AuthorNames`]).
+    pub author: Option<AuthorId>,
     pub color: Color32,
     pub selection: Vec<PrimPath>,
     /// Comps open in their viewer and Timeline.
@@ -26,6 +29,9 @@ pub struct Collaborator {
     pub property: Option<(PrimPath, String)>,
     /// The panel in front (panel kind).
     pub panel: Option<String>,
+    /// The properties they are changing right now (prim, attribute): a drag
+    /// or typing in progress, or a change a few seconds ago.
+    pub editing: Vec<(PrimPath, String)>,
     /// The branch they work on when it is not the line edited here: where
     /// they are means nothing here, so nothing of it is set or shown.
     pub elsewhere: Option<String>,
@@ -42,6 +48,16 @@ impl Collaborator {
         self.property
             .as_ref()
             .is_some_and(|(p, a)| p == path && a == attr)
+    }
+
+    /// They are changing attribute `attr` of `path` right now.
+    pub fn changing(&self, path: &PrimPath, attr: &str) -> bool {
+        self.editing.iter().any(|(p, a)| p == path && a == attr)
+    }
+
+    /// They are changing a property of `prim` or of something inside it.
+    pub fn changing_in(&self, prim: &PrimPath) -> bool {
+        self.editing.iter().any(|(p, _)| prim.is_prefix_of(p))
     }
 }
 

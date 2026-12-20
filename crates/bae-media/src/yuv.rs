@@ -12,7 +12,7 @@
 //! curve and primaries, full range and clipped to `0..1`.
 
 use crate::frame::PixelFormat;
-use crate::meta::{ColorInfo, ColorRange, MatrixCoefficients};
+use crate::meta::{ColorInfo, ColorRange};
 
 /// The layout of a 4:2:0 frame in memory, rows tightly packed: `width ×
 /// height` luma samples, then `ceil(width / 2) × ceil(height / 2)` Cb Cr
@@ -72,12 +72,7 @@ impl YuvTransform {
     /// picture (untagged video is BT.601 at SD sizes, BT.709 above, as
     /// decoders assume).
     pub fn new(color: &ColorInfo, bits: u8, width: u32, height: u32) -> Self {
-        let (kr, kb) = match color.matrix {
-            MatrixCoefficients::Bt601 => (0.299, 0.114),
-            MatrixCoefficients::Bt2020Ncl | MatrixCoefficients::Bt2020Cl => (0.2627, 0.0593),
-            MatrixCoefficients::Unspecified if width <= 720 && height <= 576 => (0.299, 0.114),
-            _ => (0.2126, 0.0722),
-        };
+        let (kr, kb) = color.matrix.luma_weights(width, height);
         let kg = 1.0 - kr - kb;
         let rows = [
             [1.0, 0.0, 2.0 * (1.0 - kr)],
@@ -354,6 +349,7 @@ pub(crate) fn to_rgba_half(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MatrixCoefficients;
 
     fn limited(matrix: MatrixCoefficients) -> ColorInfo {
         ColorInfo {

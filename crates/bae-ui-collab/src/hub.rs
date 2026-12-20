@@ -94,7 +94,12 @@ impl HubForm {
         let focus = !self.focused;
         self.focused = true;
         for (label, value, hint, secret) in [
-            (tr("Address:"), &mut self.address, "100.64.0.1:7878", false),
+            (
+                tr("Address:"),
+                &mut self.address,
+                "192.168.1.20:7341",
+                false,
+            ),
             (tr("Project:"), &mut self.project, "film", false),
             (tr("Token:"), &mut self.token, "", true),
         ] {

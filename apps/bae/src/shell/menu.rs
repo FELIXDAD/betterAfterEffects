@@ -865,12 +865,15 @@ impl AppMenu {
             {
                 let (_, menu) = native_themes(self.theme.0);
                 let hwnd = win32.hwnd.get();
+                let before = window.inner_size().height;
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
                 if let Err(error) = unsafe { self.menu.init_for_hwnd_with_theme(hwnd, menu) } {
                     tracing::warn!("native menu unavailable: {error}");
                 } else {
-                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(hwnd as _));
+                    let hwnd = windows::Win32::Foundation::HWND(hwnd as _);
+                    super::win_menu_colors::attach(hwnd);
+                    preserve_client_height(window, hwnd, before);
                 }
             }
         }
@@ -880,6 +883,50 @@ impl AppMenu {
             tracing::debug!("native menu bar not implemented on this platform");
         }
     }
+}
+
+#[cfg(windows)]
+fn preserve_client_height(
+    window: &winit::window::Window,
+    hwnd: windows::Win32::Foundation::HWND,
+    before: u32,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+    };
+    if window.is_maximized() || window.is_minimized() == Some(true) || window.fullscreen().is_some()
+    {
+        return;
+    }
+    // SetMenu consumes part of the restored client area. Measure the actual loss
+    // in physical pixels, including any extra rows when the menu wraps.
+    let outer = window.outer_size();
+    let Some(height) = outer_height_with_menu(outer.height, before, window.inner_size().height)
+    else {
+        return;
+    };
+    // SAFETY: same live HWND and UI thread as the menu attachment above.
+    if let Err(error) = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            outer.width as i32,
+            height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } {
+        tracing::warn!("cannot restore the client height after adding the menu: {error}");
+    }
+}
+
+#[cfg(windows)]
+fn outer_height_with_menu(outer: u32, before: u32, after: u32) -> Option<i32> {
+    if after == 0 || after >= before {
+        return None;
+    }
+    i32::try_from(outer.checked_add(before - after)?).ok()
 }
 
 /// A title as the native menu needs it: muda reads a single `&` as a mnemonic
@@ -1270,6 +1317,23 @@ pub(crate) fn undo_redo_text(base: &str, label: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn menu_attachment_preserves_the_saved_client_height_on_every_launch() {
+        // Repeat the save/restore cycle at different scales and with a wrapped bar.
+        for bar in [20, 30, 60] {
+            let mut saved = 1320;
+            for _ in 0..6 {
+                let outer = saved + 48;
+                let after = saved - bar;
+                let resized = outer_height_with_menu(outer, saved, after).unwrap_or(outer as i32);
+                saved = resized as u32 - 48 - bar;
+                assert_eq!(saved, 1320);
+            }
+        }
+        assert_eq!(outer_height_with_menu(1368, 1320, 1320), None);
+    }
 
     #[cfg(windows)]
     #[test]
