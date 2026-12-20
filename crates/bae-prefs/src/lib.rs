@@ -417,6 +417,10 @@ pub mod keys {
     /// BAE: the name collaborators see on a shared project (empty: the
     /// account name).
     pub const COLLABORATOR_NAME: &str = "project.collaborator_name";
+    /// BAE: draw the others' mouse pointers on a shared project.
+    pub const SHOW_POINTERS: &str = "project.show_collaborator_pointers";
+    /// BAE: let the others on a shared project see this user's pointer.
+    pub const SHARE_POINTER: &str = "project.share_my_pointer";
     /// BAE: Window ▸ Version History's automatic snapshots: on, every how
     /// many minutes, which to keep (`thinned` or `all`).
     pub const AUTO_SNAPSHOTS: &str = "project.auto_snapshots";

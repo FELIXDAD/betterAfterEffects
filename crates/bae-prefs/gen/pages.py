@@ -49,7 +49,9 @@ BAE_GROUPS = {
     "project": (
         'Item::Group("Collaboration", &['
         'Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), '
-        'Item::Info("Leave it empty to use your account name.", "")]), '
+        'Item::Info("Leave it empty to use your account name.", ""), '
+        'Item::P(b("project.show_collaborator_pointers", "Show Collaborators\' Pointers", true)), '
+        'Item::P(b("project.share_my_pointer", "Share My Pointer Position", true))]), '
         # Window > Version History: automatic snapshots (bae-sync spec 5.5).
         'Item::Group("Version History", &['
         'Item::Row(&[Item::P(b("project.auto_snapshots", "Take an Automatic Snapshot Every:", true)), '
@@ -69,6 +71,8 @@ BAE_GROUPS = {
             "Collaboration": "协作",
             "Your Name for Collaborators:": "协作者看到的您的名字:",
             "Leave it empty to use your account name.": "留空则使用您的账户名。",
+            "Show Collaborators' Pointers": "显示协作者的鼠标",
+            "Share My Pointer Position": "共享我的鼠标位置",
         },
     ),
     "memory_cpu": (

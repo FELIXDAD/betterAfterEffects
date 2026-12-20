@@ -420,6 +420,11 @@ pub struct CompositionViewer {
     prefs: prefs::ViewerPrefs,
     /// Comp → screen mapping of the last frame.
     last_view: Option<View>,
+    /// Others' pointers over the comp, gliding to where they were last seen.
+    pointer_trail: bae_ui::pointers::Trail,
+    /// The pointers drawn last frame and where (tests).
+    #[cfg(test)]
+    last_pointers: Vec<(String, Pos2)>,
     /// The picture area of the last frame.
     #[cfg(test)]
     last_area: Option<Rect>,
@@ -2130,6 +2135,20 @@ impl Panel for CompositionViewer {
             }
         }
 
+        let _drawn = pointers(
+            &mut self.pointer_trail,
+            ui,
+            cx,
+            &session,
+            &info.path,
+            &view,
+            area,
+        );
+        #[cfg(test)]
+        {
+            self.last_pointers = _drawn;
+        }
+
         // Selection: bounding boxes, handles, anchor points (AE draws them in the
         // layer's label color).
         let selected = session.lock().selected_layers.clone();
@@ -2846,6 +2865,62 @@ type LastPicture = Option<(
 /// `image` (remembered as the last picture of `comp`), or while there is none
 /// yet, the last picture of `comp`.
 /// AE's red bar while Caps Lock keeps the viewer from refreshing.
+/// A shared project's pointers ([`bae_ui::pointers`]): this user's over
+/// `comp` (comp pixels, for the others; cleared once it leaves this viewer),
+/// and the others' over `comp`, each where its comp pixels show in this
+/// viewer, whatever their own zoom and pan. Returns where they were drawn.
+fn pointers(
+    trail: &mut bae_ui::pointers::Trail,
+    ui: &Ui,
+    cx: &PanelContext<'_>,
+    session: &SharedSession,
+    comp: &PrimPath,
+    view: &View,
+    area: Rect,
+) -> Vec<(String, Pos2)> {
+    let hover = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| area.contains(*p) && ui.rect_contains_pointer(area));
+    {
+        let mut s = session.lock();
+        match hover {
+            Some(p) => {
+                let at = view.to_comp(p);
+                s.my_pointer = Some((cx.panel.clone(), comp.clone(), [at.x, at.y]));
+            }
+            None => {
+                if s.my_pointer
+                    .as_ref()
+                    .is_some_and(|(id, _, _)| id == cx.panel)
+                {
+                    s.my_pointer = None;
+                }
+            }
+        }
+    }
+    let all = bae_ui::pointers::Pointers::of(cx.resources);
+    // Glided in comp pixels, drawn where they show now.
+    let targets: Vec<(Pos2, &bae_ui::pointers::Pointer)> = all
+        .iter()
+        .filter_map(|p| match &p.at {
+            bae_ui::pointers::PointerAt::Viewer { comp: c, pos } if c == comp => {
+                Some((pos2(pos[0] as f32, pos[1] as f32), p))
+            }
+            _ => None,
+        })
+        .collect();
+    let (mut drawn, busy) = trail.update(std::time::Instant::now(), &targets);
+    let painter = ui.painter().with_clip_rect(area);
+    for d in &mut drawn {
+        d.pos = view.to_screen(DVec2::new(f64::from(d.pos.x), f64::from(d.pos.y)));
+        bae_ui::pointers::paint(&painter, d);
+    }
+    if busy {
+        ui.ctx().request_repaint();
+    }
+    drawn.into_iter().map(|d| (d.id, d.pos)).collect()
+}
+
 fn caps_lock_bar(ui: &Ui, cx: &PanelContext<'_>, area: Rect) {
     if !bae_ui::keylocks::caps_lock(cx.resources) {
         return;

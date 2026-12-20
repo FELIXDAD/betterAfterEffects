@@ -385,3 +385,35 @@ fn editing_properties_read_back_and_older_clients_pass_them_on() {
         serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
     assert_eq!(forwarded.editing_props, s.editing_props);
 }
+
+/// A pointer goes out as comp pixels and comes back the same; a state from
+/// before pointers has none; what a newer client adds to a pointer is
+/// ignored, not an error.
+#[test]
+fn pointers_go_out_and_old_and_new_states_read() {
+    let comp: bae_model::PrimPath = "/comps/A".parse().unwrap();
+    let state = PresenceState {
+        name: "Alex".into(),
+        pointer: Some(bae_sync::PointerPos {
+            comp: Some(comp.clone()),
+            at: Some([320.5, 180.25]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["pointer"],
+        serde_json::json!({"comp": "/comps/A", "at": [320.5, 180.25]})
+    );
+    let back: PresenceState = serde_json::from_value(json).unwrap();
+    assert_eq!(back, state);
+    let old: PresenceState = serde_json::from_value(serde_json::json!({"name": "Bob"})).unwrap();
+    assert_eq!(old.pointer, None);
+    let newer: PresenceState = serde_json::from_value(serde_json::json!({
+        "name": "Cleo",
+        "pointer": {"comp": "/comps/A", "at": [1.0, 2.0], "pressure": 0.5}
+    }))
+    .unwrap();
+    assert_eq!(newer.pointer.and_then(|p| p.at), Some([1.0, 2.0]));
+}

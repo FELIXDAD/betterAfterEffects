@@ -286,3 +286,87 @@ fn a_middle_drag_over_a_selected_layer_only_pans() {
     let r = h.drag((320.0, 180.0), (340.0, 180.0), Modifiers::NONE);
     assert!(!r.invocations.is_empty(), "the primary drag moved nothing");
 }
+
+/// Others' pointers ([`bae_ui::pointers`]) show where their comp pixels are
+/// in this viewer, whatever its zoom; this user's pointer over the comp is
+/// kept in comp pixels for them, and forgotten once it leaves the viewer.
+#[test]
+fn pointers_are_drawn_and_recorded_in_comp_pixels() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut h = H::new();
+    let pointers = Pointers::default();
+    h.resources.insert(pointers.clone());
+    pointers.set(
+        "collaborators",
+        vec![Pointer {
+            id: "c-1".into(),
+            name: "Alex".into(),
+            color: egui::Color32::from_rgb(0x40, 0x96, 0xf3),
+            kind: PointerKind::Collaborator,
+            at: PointerAt::Viewer {
+                comp: h.comp.clone(),
+                pos: [100.0, 50.0],
+            },
+            doing: None,
+        }],
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    let drawn = |h: &H| h.viewer.last_pointers.clone();
+    let at = h.screen(100.0, 50.0);
+    assert_eq!(drawn(&h).len(), 1);
+    assert!(
+        drawn(&h)[0].1.distance(at) < 0.5,
+        "{:?} vs {at:?}",
+        drawn(&h)
+    );
+    // Zoomed: still over the same comp pixel.
+    let center = h.screen(320.0, 180.0);
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 3.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![Event::PointerMoved(center), wheel], Modifiers::NONE);
+    for _ in 0..30 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    let at = h.screen(100.0, 50.0);
+    assert!(
+        drawn(&h)[0].1.distance(at) < 0.5,
+        "{:?} vs {at:?}",
+        drawn(&h)
+    );
+    // Another comp: not drawn.
+    pointers.set(
+        "collaborators",
+        vec![Pointer {
+            at: PointerAt::Viewer {
+                comp: PrimPath::new("/other").unwrap(),
+                pos: [100.0, 50.0],
+            },
+            ..pointers.all()[0].clone()
+        }],
+    );
+    for _ in 0..30 {
+        h.frame(Vec::new(), Modifiers::NONE);
+        std::thread::sleep(std::time::Duration::from_millis(12));
+    }
+    assert!(drawn(&h).is_empty(), "{:?}", drawn(&h));
+
+    // This user's pointer: comp pixels while over the viewer.
+    let over = h.screen(200.0, 120.0);
+    h.frame(vec![Event::PointerMoved(over)], Modifiers::NONE);
+    let (comp, mine) = h
+        .session()
+        .lock()
+        .my_pointer()
+        .expect("this user's pointer");
+    assert_eq!(comp, h.comp);
+    assert!(
+        (mine[0] - 200.0).abs() < 0.5 && (mine[1] - 120.0).abs() < 0.5,
+        "{mine:?}"
+    );
+    h.frame(vec![Event::PointerGone], Modifiers::NONE);
+    assert_eq!(h.session().lock().my_pointer(), None);
+}
