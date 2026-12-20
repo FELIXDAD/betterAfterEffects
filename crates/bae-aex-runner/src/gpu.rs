@@ -206,7 +206,7 @@ unsafe extern "C" fn device_count(_: ae::PF_ProgPtr, count: *mut ae::A_u_long) -
             *out = u32::from(device().is_some()) as ae::A_u_long;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -223,7 +223,7 @@ unsafe extern "C" fn device_info(
             *out = d.info();
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -234,7 +234,7 @@ unsafe extern "C" fn exclusive(_: ae::PF_ProgPtr, index: ae::A_u_long) -> ae::PF
     if index == 0 && device().is_some() {
         ae::PF_Err_NONE as ae::PF_Err
     } else {
-        ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+        crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
     }
 }
 
@@ -258,7 +258,7 @@ unsafe extern "C" fn alloc_device(
                 ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err
             }
         },
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -274,7 +274,7 @@ unsafe extern "C" fn free_device(
             d.free(memory);
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -307,7 +307,7 @@ unsafe extern "C" fn alloc_host(
             *out = d.alloc_host(bytes);
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -320,7 +320,7 @@ unsafe extern "C" fn free_host(
     trace!("gpu free_host");
     match device() {
         Some(d) if d.free_host(memory) => ae::PF_Err_NONE as ae::PF_Err,
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -340,10 +340,10 @@ unsafe extern "C" fn create_world(
     trace!("gpu create_world index={index} {width}x{height} format={format} clear={clear}");
     // SAFETY: `world` is the plug-in's out value.
     let (Some(d), Some(out)) = (device(), unsafe { world.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if index != 0 || format as i64 != ae::PF_PixelFormat_GPU_BGRA128 as i64 {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     match new_world(d, width, height, clear != 0) {
         Ok(w) => {
@@ -364,7 +364,7 @@ unsafe extern "C" fn dispose_world(
 ) -> ae::PF_Err {
     trace!("gpu dispose_world {}", crate::trace::world(world));
     if world.is_null() {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     // SAFETY: a box `create_world` made, disposed once.
     let w = unsafe { Box::from_raw(world) };
@@ -387,7 +387,7 @@ unsafe extern "C" fn world_data(
             *out = w.data.cast();
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -404,7 +404,7 @@ unsafe extern "C" fn world_size(
             *out = w.rowbytes as usize * w.height.max(0) as usize;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -421,7 +421,7 @@ unsafe extern "C" fn world_device(
             *out = 0;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 

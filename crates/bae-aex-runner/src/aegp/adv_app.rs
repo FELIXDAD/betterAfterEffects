@@ -23,7 +23,7 @@ unsafe extern "C" fn save_project() -> ae::PF_Err {
     // SAFETY: called while the plug-in runs a command, or outside one.
     match unsafe { running() } {
         Some(call) => unsupported(call, "saving the project"),
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
