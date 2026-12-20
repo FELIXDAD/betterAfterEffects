@@ -1622,6 +1622,14 @@ pub(crate) fn render_job(
     let mut done = 0;
     let mut files = 0;
     let mut warnings: Vec<String> = Vec::new();
+    let gpu = renderer.gpu().clone();
+    if !gpu_runs_work(&gpu) {
+        return Err(gpu_stopped());
+    }
+    // Checked every few seconds while rendering: a render whose frames the
+    // GPU no longer draws stops instead of writing black frames.
+    let mut checked = Instant::now();
+    let gpu_failed = AtomicBool::new(false);
     progress(0, total);
     let per_output = times.len();
     for (path, mut settings) in destinations {
@@ -1655,8 +1663,20 @@ pub(crate) fn render_job(
                     preview,
                 },
                 Some(&job.cancel),
-                &mut |frame| progress(done + frame.index + 1, total),
+                &mut |frame| {
+                    progress(done + frame.index + 1, total);
+                    if checked.elapsed() >= GPU_CHECK_INTERVAL {
+                        checked = Instant::now();
+                        if !gpu_runs_work(&gpu) {
+                            gpu_failed.store(true, Ordering::Relaxed);
+                            job.cancel.store(true, Ordering::Relaxed);
+                        }
+                    }
+                },
             )?;
+            if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
+                return Err(gpu_stopped());
+            }
             if first.is_none() {
                 first = report.frames.first().map(|f| f.file.clone());
             }
@@ -1690,6 +1710,72 @@ pub(crate) fn render_job(
         seconds: started.elapsed().as_secs_f64(),
         warnings,
     })
+}
+
+/// How often a render checks that the GPU still draws ([`gpu_runs_work`]).
+const GPU_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether the GPU still runs the work it is given: one pixel cleared to a
+/// known colour and read back. After a command buffer runs past the GPU's
+/// time limit, macOS ignores every later submission of the process ("Ignored
+/// (for causing prior/excessive GPU errors)") while wgpu reports no loss:
+/// every frame would read back as transparent black.
+fn gpu_runs_work(gpu: &GpuContext) -> bool {
+    use bae_gpu::wgpu;
+    if gpu.is_lost() {
+        return false;
+    }
+    let device = gpu.device();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("render queue GPU check"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("render queue GPU check"),
+    });
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("render queue GPU check"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    }));
+    gpu.queue().submit([encoder.finish()]);
+    bae_gpu::transfer::read_texture(gpu, &texture)
+        .is_ok_and(|image| image.pixel(0, 0) == [255, 0, 255, 255])
+}
+
+/// The render's error when the GPU no longer draws ([`gpu_runs_work`]).
+fn gpu_stopped() -> RenderError {
+    RenderError::Other(
+        tr("The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.")
+            .to_owned(),
+    )
 }
 
 /// The output file to write (AE rules):
@@ -3305,6 +3391,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "帧范围超出了合成（0–{last}）。",
     ),
     ("The composition no longer exists.", "合成已不存在。"),
+    (
+        "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.",
+        "GPU 已停止绘制，渲染出来的帧会是全黑的。请保存项目、重新启动 BAE 后再渲染。",
+    ),
     // A render that failed (#302): writing the output, preparing the project.
     (
         "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
@@ -5176,6 +5266,62 @@ mod tests {
 
     fn gpu() -> Option<Arc<GpuContext>> {
         bae_gpu::testing::shared_context()
+    }
+
+    /// A GPU that no longer draws (lost here; on macOS also one that ignores
+    /// the process's work after a GPU timeout): the render fails and says
+    /// why, instead of writing black frames and reporting Done. The device
+    /// is lost in a child process, as the other tests share this one's.
+    #[test]
+    fn a_render_on_a_gpu_that_no_longer_draws_fails() {
+        const CHILD: &str = "BAE_RENDER_QUEUE_LOST_GPU";
+        let Some(gpu) = gpu() else { return };
+        assert!(gpu_runs_work(&gpu));
+        if std::env::var_os(CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "render_queue::tests::a_render_on_a_gpu_that_no_longer_draws_fails",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        let item = q.item_mut(id).unwrap();
+        item.outputs[0].output = dir.path().join("f_####.png").to_string_lossy().into();
+        (item.start, item.end) = (0, 1);
+        assert!(q.begin());
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        let job = q.take_next(&frames).unwrap();
+        let mut renderer = Renderer::new(gpu.clone());
+        gpu.simulate_device_loss();
+        assert!(!gpu_runs_work(&gpu));
+        let error = render_job(
+            &mut renderer,
+            &mut AnimEvaluator::new(None),
+            &stage,
+            &job,
+            &mut |_, _| {},
+            None,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("GPU stopped drawing"), "{error}");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     /// Export ▸ Play Sound When Render Finishes: the system's alert sound
