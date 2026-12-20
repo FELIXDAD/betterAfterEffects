@@ -646,8 +646,12 @@ fn import_into(
                 photoshop_kind,
             ));
     }
-    let library = cx.resources.get::<Arc<bae_media::MediaLibrary>>();
-    let asks = settle_unlabeled(library.map(|l| &**l), defaults.unlabeled_alpha, &mut probed);
+    // Guess reads the pixels (the window has no library among its
+    // resources: the guess gave up and every file came in straight).
+    let library = (defaults.unlabeled_alpha == UnlabeledAlpha::Guess
+        && !probed.unlabeled.is_empty())
+    .then(|| crate::media_library::for_reading(cx.resources));
+    let asks = settle_unlabeled(library.as_deref(), defaults.unlabeled_alpha, &mut probed);
     let mut params = json!({ "folder_label": crate::prefs::current(cx.resources).int("labels.label_default_folder") });
     if create_comp {
         params["create_comp"] = json!(true);
