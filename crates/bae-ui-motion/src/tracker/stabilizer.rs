@@ -15,9 +15,18 @@ use std::{
     time::Duration,
 };
 
+type Stabilizers = Vec<(PrimPath, Option<PrimPath>, PrimPath)>;
+
+/// Comps whose stabilizer lists are kept.
+const LISTED_COMPS: usize = 16;
+
 #[derive(Default)]
 pub(super) struct State {
     observed: Option<(PrimPath, u64)>,
+    /// Each comp's Warp Stabilizers (layer, layer source, effect) and the
+    /// revision they are known for: listed again only after edits that can
+    /// add, remove or retarget one (not when switching back to the comp).
+    stabilizers: std::collections::HashMap<PrimPath, (u64, Stabilizers)>,
     pending: VecDeque<PrimPath>,
     statuses: BTreeMap<PrimPath, String>,
     running: Option<Run>,
@@ -64,6 +73,28 @@ fn input_changed(
     source.is_some_and(|src| src.is_prefix_of(path))
         || matches!(change,Change::Resynced{path:root} if root.is_prefix_of(layer))
 }
+/// The Warp Stabilizers of `comp`'s layers: (layer, its source, effect).
+fn stabilizers(stage: &Stage, comp: &PrimPath) -> Stabilizers {
+    let mut out = Vec::new();
+    for layer in query::comp_layers(stage, comp) {
+        let source = stage
+            .prim(&layer)
+            .and_then(|l| l.value("source"))
+            .and_then(|v| v.as_prim_ref().cloned());
+        for effect in effects_of(stage, &layer) {
+            if stage
+                .prim(&effect)
+                .and_then(|e| e.value("match_name"))
+                .and_then(Value::as_str)
+                == Some(MATCH_NAME)
+            {
+                out.push((layer.clone(), source.clone(), effect));
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let Some(shared) = cx.resources.get::<Shared>().cloned() else {
         return;
@@ -82,49 +113,62 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         }
         let _ = cx.stage.changes_since(revision);
         let previous = s.observed.replace((comp.path.clone(), revision));
-        for layer in query::comp_layers(cx.stage, &comp.path) {
-            let effects = effects_of(cx.stage, &layer);
-            let source = cx
-                .stage
-                .prim(&layer)
-                .and_then(|l| l.value("source"))
-                .and_then(|v| v.as_prim_ref().cloned());
-            for p in &effects {
-                if cx
-                    .stage
-                    .prim(p)
-                    .and_then(|e| e.value("match_name"))
-                    .and_then(Value::as_str)
-                    != Some(MATCH_NAME)
-                {
-                    continue;
+        // Listing the stabilizers looks at every layer and effect of the
+        // comp: not again after edits that only change values (a nudge, a
+        // drag, undo of one).
+        let relisted = s
+            .stabilizers
+            .get(&comp.path)
+            .and_then(|(r, _)| cx.stage.changes_since(*r))
+            .is_none_or(|mut events| {
+                events.any(|event| {
+                    event.changes.iter().any(|change| match change {
+                        Change::AttrChanged { attr, .. } => {
+                            attr == "source" || attr == "match_name"
+                        }
+                        _ => true,
+                    })
+                })
+            });
+        let stabilizers = if relisted {
+            if s.stabilizers.len() >= LISTED_COMPS {
+                s.stabilizers.clear();
+            }
+            let list = stabilizers(cx.stage, &comp.path);
+            s.stabilizers
+                .insert(comp.path.clone(), (revision, list.clone()));
+            list
+        } else {
+            let (known, list) = s.stabilizers.get_mut(&comp.path).expect("listed");
+            *known = revision;
+            list.clone()
+        };
+        for (layer, source, p) in &stabilizers {
+            let changed = previous
+                .as_ref()
+                .filter(|(c, _)| c == &comp.path)
+                .and_then(|(_, r)| cx.stage.changes_since(*r))
+                .is_some_and(|mut events| {
+                    events.any(|event| {
+                        event
+                            .changes
+                            .iter()
+                            .any(|change| input_changed(change, p, layer, source.as_ref()))
+                    })
+                });
+            if changed {
+                if s.running.as_ref().is_some_and(|r| &r.job.tracker == p) {
+                    s.running.take();
                 }
-                let changed = previous
+                queue(&mut s, p);
+            } else if !s.statuses.contains_key(p)
+                && s.running.as_ref().is_none_or(|r| &r.job.tracker != p)
+                && setting(cx.stage, p, QUALITY)
                     .as_ref()
-                    .filter(|(c, _)| c == &comp.path)
-                    .and_then(|(_, r)| cx.stage.changes_since(*r))
-                    .is_some_and(|mut events| {
-                        events.any(|event| {
-                            event
-                                .changes
-                                .iter()
-                                .any(|change| input_changed(change, p, &layer, source.as_ref()))
-                        })
-                    });
-                if changed {
-                    if s.running.as_ref().is_some_and(|r| &r.job.tracker == p) {
-                        s.running.take();
-                    }
-                    queue(&mut s, p);
-                } else if !s.statuses.contains_key(p)
-                    && s.running.as_ref().is_none_or(|r| &r.job.tracker != p)
-                    && setting(cx.stage, p, QUALITY)
-                        .as_ref()
-                        .and_then(Value::as_f64)
-                        != Some(quality(cx.stage, p) as f64)
-                {
-                    queue(&mut s, p);
-                }
+                    .and_then(Value::as_f64)
+                    != Some(quality(cx.stage, p) as f64)
+            {
+                queue(&mut s, p);
             }
         }
     }
