@@ -737,6 +737,43 @@ fn layer_size(
     input.map(|d| (f64::from(d) / scale).round() as i32)
 }
 
+/// Where AE's layer pixels start in BAE's, at render scale `scale`: AE puts
+/// (0, 0) at the layer's corner, the top-left of its content before effects
+/// (`in_data` width × height from there, a SmartFX checkout's rects, the
+/// worlds' origins); BAE at the layer's own origin, which for text and
+/// vector layers is not the corner (a text layer's anchor).
+pub fn layer_corner(layer: &LayerInfo, scale: f64) -> [i32; 2] {
+    let [x, y] = [layer.bounds[0], layer.bounds[1]];
+    if !(x.is_finite() && y.is_finite()) {
+        return [0, 0];
+    }
+    [(x * scale).floor() as i32, (y * scale).floor() as i32]
+}
+
+/// `value` moved by `by` pixels when it is a point (in the plug-in's
+/// pixels at the render scale).
+pub fn moved_point(value: &mut ParamValue, by: [f64; 2]) {
+    if let ParamValue::Point(p) = value {
+        p[0] += by[0];
+        p[1] += by[1];
+    }
+}
+
+/// `layer`'s transform to the world for the plug-in's pixels: from the
+/// layer's corner rather than its origin (full-resolution pixels).
+pub fn corner_to_world(layer: &mut LayerInfo) {
+    let [x, y] = [layer.bounds[0], layer.bounds[1]];
+    if let Some(m) = layer.to_world.as_mut()
+        && x.is_finite()
+        && y.is_finite()
+    {
+        // Row vectors (A_Matrix4): the translation row takes the corner.
+        for row in 0..4 {
+            m[3][row] += m[0][row] * x + m[1][row] * y;
+        }
+    }
+}
+
 /// When a frame is: its time, render scale (AE's downsample factor) and
 /// where the effect's layer is in its comp.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -934,7 +971,11 @@ impl FrameCall {
             Some(c) => {
                 let (_, curve) = self.curves().iter().find(|(p, _)| *p == k.param)?;
                 let v = curve.sample(bae_model::Time::from_seconds(t));
-                ParamValue::of(&descriptor(index as u32, def).kind, &v, c.s)?
+                let mut v = ParamValue::of(&descriptor(index as u32, def).kind, &v, c.s)?;
+                // From the layer's corner, as the frame's own values.
+                let [x, y] = layer_corner(&self.when.layer, self.when.scale);
+                moved_point(&mut v, [-f64::from(x), -f64::from(y)]);
+                v
             }
             None => known_key(&k.keys, t, eps)?.value.clone(),
         };
