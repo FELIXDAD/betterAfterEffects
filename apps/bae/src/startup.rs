@@ -111,8 +111,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
 
     // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH) and the AE
     // plug-ins installed for After Effects (in the background); problems are
-    // logged.
-    if !global.safe_mode {
+    // logged. Not for subcommands that do not use them (`gpu-info`): a plugin
+    // that hangs when read must not hold them up.
+    if !global.safe_mode && cli::loads_plugins(&invocation, &registry) {
         bae_plugin::load_installed(&app);
         bae_aex::load_installed(&mut app, is_subcommand);
     }

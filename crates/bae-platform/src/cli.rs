@@ -52,6 +52,7 @@ pub struct CliSubcommand {
     args: Option<ArgsFn>,
     run: Option<RunFn>,
     hidden: bool,
+    plugins: bool,
 }
 
 impl CliSubcommand {
@@ -63,7 +64,21 @@ impl CliSubcommand {
             args: None,
             run: None,
             hidden: false,
+            plugins: false,
         }
+    }
+
+    /// The installed plugins (BAE's and After Effects') are loaded before
+    /// it runs: for commands that open or render projects. Others start
+    /// without scanning them.
+    pub fn uses_plugins(mut self) -> Self {
+        self.plugins = true;
+        self
+    }
+
+    /// Whether the installed plugins are loaded for it ([`Self::uses_plugins`]).
+    pub fn needs_plugins(&self) -> bool {
+        self.plugins
     }
 
     /// Sets the argument definitions.
@@ -152,9 +167,11 @@ pub fn reserved_subcommands() -> Vec<CliSubcommand> {
             )
         }),
         CliSubcommand::new("render", "Render a composition without a window")
-            .with_args(passthrough_args),
+            .with_args(passthrough_args)
+            .uses_plugins(),
         CliSubcommand::new("mcp", "Run the MCP server for agents (stdio)")
-            .with_args(passthrough_args),
+            .with_args(passthrough_args)
+            .uses_plugins(),
         CliSubcommand::new("export-json", "Export a project sublayer as readable JSON")
             .with_args(passthrough_args),
         CliSubcommand::new("pack", "Pack a project and its assets into a .baez file")
@@ -364,6 +381,18 @@ pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> 
 }
 
 /// Parses `args` (including the program name) against the registered subcommands.
+/// Whether `invocation` loads the installed plugins: the window and headless
+/// runs do; a subcommand only if it uses them ([`CliSubcommand::uses_plugins`]),
+/// so `bae gpu-info` never waits on a plugin.
+pub fn loads_plugins(invocation: &Invocation, registry: &Registry<CliSubcommand>) -> bool {
+    match invocation {
+        Invocation::Subcommand { name, .. } => {
+            registry.get(name).is_some_and(|s| s.needs_plugins())
+        }
+        _ => true,
+    }
+}
+
 pub fn parse<I, T>(args: I, registry: &Registry<CliSubcommand>) -> Result<Invocation, clap::Error>
 where
     I: IntoIterator<Item = T>,
@@ -489,6 +518,23 @@ mod tests {
         assert_eq!(name, "render");
         let code = dispatch(&mut app, &name, &matches, &global);
         assert_eq!(code, ExitCode::from(EXIT_NOT_IMPLEMENTED));
+    }
+
+    /// The window loads the installed plugins; of the subcommands, those that
+    /// open and render projects do, `gpu-info` and `export-json` do not.
+    #[test]
+    fn only_commands_that_use_plugins_load_them() {
+        let mut app = app();
+        let registry = app.registry::<CliSubcommand>();
+        let loads = |app: &mut App, args: &[&str]| {
+            loads_plugins(&parse_args(app, args).unwrap(), &registry)
+        };
+        assert!(loads(&mut app, &[]));
+        assert!(loads(&mut app, &["--headless", "film.bae"]));
+        assert!(loads(&mut app, &["render", "film.bae", "--comp", "main"]));
+        assert!(loads(&mut app, &["mcp"]));
+        assert!(!loads(&mut app, &["gpu-info", "--json"]));
+        assert!(!loads(&mut app, &["export-json", "film.bae"]));
     }
 
     #[test]
