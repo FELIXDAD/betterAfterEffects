@@ -51,7 +51,7 @@ mod transport;
 
 pub use branch::{BranchId, Line};
 pub use client::ClientId;
-pub use commands::{RevertOutput, RevertParams, register_commands};
+pub use commands::{REVERT_COMMAND, RevertOutput, RevertParams, register_commands};
 pub use conflicts::{
     CaughtUp, CaughtUpDetached, ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats,
     ConflictTracker, DetachedMerge, Element, ElementValue, MergeSummary, OfflineEdit, OfflinePrim,

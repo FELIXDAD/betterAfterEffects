@@ -436,7 +436,20 @@ impl Gui {
             id if crate::collab::is_command(id) => {}
             // As `Shell::run_version`.
             id if crate::collab::is_version_command(id) => {
-                let outcome = match crate::collab::run_version(&mut self.doc, &inv) {
+                let ran = crate::collab::run_version(&mut self.doc, &inv);
+                // A rollback is applied once its version is made (as
+                // `Shell::poll_restore`, on the next turn of its loop).
+                let ran = match ran {
+                    Ok(_) if self.doc.restoring() => self.doc.finish_restore().map(|changed| {
+                        if changed {
+                            crate::collab::VersionDone::Changed
+                        } else {
+                            crate::collab::VersionDone::Nothing
+                        }
+                    }),
+                    ran => ran,
+                };
+                let outcome = match ran {
                     Ok(done) => format!("{done:?}"),
                     Err(error) => {
                         self.status.notice = crate::collab::version_error(&error);

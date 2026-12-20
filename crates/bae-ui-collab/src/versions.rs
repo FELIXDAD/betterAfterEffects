@@ -41,6 +41,8 @@ pub mod ids {
     /// Window ▸ Activity Log: one entry taken back alone, one undoable step:
     /// the same params as [`GO_BACK`].
     pub const UNDO_ONE: &str = "activity.undo_one";
+    /// Stop preparing a rollback ([`super::Versions::preparing`]).
+    pub const CANCEL_RESTORE: &str = "version.cancel_restore";
     /// File ▸ Branches ▸ New Branch…: the dialog asking for a name and a
     /// note (`{from}`: the version to branch from, else the line as it is).
     pub const NEW_BRANCH: &str = "branch.new_dialog";
@@ -86,6 +88,11 @@ pub struct Versions {
     pub line: Line,
     /// The merge the merge dialog previews.
     pub merge: Option<MergePreview>,
+    /// A rollback being prepared on another thread (the version as it was
+    /// is being made): what it goes back to, as the panel shows it
+    /// (“Preparing … ”, with Cancel). The panels that start one (Version
+    /// History, the activity log) set it through the document.
+    pub preparing: Option<String>,
 }
 
 /// A merge the dialog asks about and, once the document worked it out on
@@ -127,6 +134,7 @@ impl Default for Versions {
             viewing: None,
             line: Line::Main,
             merge: None,
+            preparing: None,
         }
     }
 }
@@ -146,6 +154,7 @@ impl Versions {
             viewing: None,
             line: Line::Main,
             merge: None,
+            preparing: None,
         };
     }
 

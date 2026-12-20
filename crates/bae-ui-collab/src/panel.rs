@@ -100,13 +100,14 @@ impl Panel for VersionHistory {
         let Some(versions) = cx.resources.get::<SharedVersions>().cloned() else {
             return;
         };
-        let (mut list, viewing, line, branches) = {
+        let (mut list, viewing, line, branches, preparing) = {
             let v = versions.lock();
             (
                 v.history.checkpoints(&v.line),
                 v.viewing.clone(),
                 v.line.clone(),
                 v.history.branches(),
+                v.preparing.clone(),
             )
         };
         list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.0.cmp(&a.id.0)));
@@ -145,7 +146,10 @@ impl Panel for VersionHistory {
             ui.new_child(egui::UiBuilder::new().max_rect(details.shrink2(vec2(8.0, 4.0))));
         self.details_ui(&mut child, &list, viewing.as_ref(), cx);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(footer));
-        self.footer_ui(&mut child, cx, &list, viewing.as_ref());
+        match &preparing {
+            Some(what) => preparing_ui(&mut child, cx, what),
+            None => self.footer_ui(&mut child, cx, &list, viewing.as_ref()),
+        }
         ui.painter().hline(
             full.x_range(),
             details.top(),
@@ -485,6 +489,31 @@ impl VersionHistory {
             cx.invoke(ids::RETURN);
         }
     }
+}
+
+/// The footer while a rollback is being prepared (the version as it was
+/// is being made on another thread): what, and Cancel.
+fn preparing_ui(ui: &mut Ui, cx: &mut PanelContext<'_>, what: &str) {
+    let rect = ui.max_rect();
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top(),
+        egui::Stroke::new(1.0, color::SEPARATOR),
+    );
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 2.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    row.spacing_mut().item_spacing.x = 6.0;
+    row.add(egui::Spinner::new());
+    row.label(tr("Preparing “{name}”...").replace("{name}", what));
+    if dialog::button(&mut row, tr("Cancel"), 0.0).clicked() {
+        cx.invoke(ids::CANCEL_RESTORE);
+    }
+    // The spinner turns while the worker makes it.
+    row.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
 }
 
 /// The line being edited, which the list shows the versions of: a dropdown

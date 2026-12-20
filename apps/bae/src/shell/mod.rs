@@ -413,6 +413,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
+    {
+        // A rollback's version made on another thread: applied on the next
+        // turn of the event loop (`Shell::poll_restore`).
+        let proxy = std::sync::Mutex::new(proxy.clone());
+        document.set_restore_wake(Arc::new(move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        }));
+    }
     // The Version History panel reads the open project's versions.
     app.insert_resource(document.versions().clone());
     apply_version_prefs(&document, &prefs.current());
@@ -1251,6 +1259,26 @@ impl Shell {
         // A switch to another line: the others' marks are of that line.
         self.publish_collaborators();
         self.note_line();
+        self.request_redraw();
+    }
+
+    /// A rollback begun from Version History (or the activity log), applied
+    /// once its version was made on another thread.
+    fn poll_restore(&mut self) {
+        let Some(applied) = self.document.poll_restore() else {
+            return;
+        };
+        match applied {
+            Ok(true) => self.set_notice(String::new()),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!("restore: {error:#}");
+                self.set_notice(crate::collab::version_error(&error));
+            }
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
         self.request_redraw();
     }
 
@@ -4212,6 +4240,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());
         self.document.prepare_versions();
+        self.poll_restore();
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }

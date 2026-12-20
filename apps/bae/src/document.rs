@@ -119,6 +119,11 @@ pub struct Document {
     /// The line and history version [`Document::prepare_versions`] last
     /// made the newest named versions ahead for.
     prepared_versions: Option<(Line, bae_model::loro::VersionVector)>,
+    /// A rollback whose version is being made on another thread
+    /// ([`Document::begin_restore`]).
+    restoring: Option<PendingRestore>,
+    /// Wakes the event loop when a rollback is ready (the shell's).
+    restore_wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Named versions or branches in the project's folder that could not be
     /// read: neither is written until they can ([`stored`]).
     unread: stored::Unread,
@@ -481,6 +486,8 @@ impl Document {
             agent_commands: None,
             versions: SharedVersions::default(),
             prepared_versions: None,
+            restoring: None,
+            restore_wake: None,
             unread: stored::Unread::default(),
             viewing: None,
             aep: None,
@@ -941,52 +948,199 @@ impl Document {
     }
 
     /// Put the project back to a version (`History::revert_to`): one
-    /// undoable step.
+    /// undoable step. Blocks while the version is made on another thread
+    /// (nothing is replayed on this one): the app's UI uses
+    /// [`Document::begin_restore`] instead.
+    #[cfg(test)]
     pub fn restore_version(&mut self, id: &CheckpointId) -> anyhow::Result<bool> {
-        self.ensure_writable()?;
-        self.return_to_current();
-        if let Some(log) = &self.history {
-            log.label_next(tr("Restore Version"));
-        }
-        let event = self.versions.lock().history.revert_to(
-            &mut self.project.stage,
-            &self.author,
-            id,
-            &RevertScope::Project,
-        )?;
-        Ok(!event.is_empty())
+        self.begin_restore(RestoreRequest::Version(id.clone()))?;
+        self.finish_restore()
     }
 
     /// Put one layer back the way it was at a version (`RevertScope::Prim`):
     /// one undoable step (Edit ▸ Undo: Restore Layer “`name`”). `layer` is
     /// its path now, followed to wherever it was then; a layer deleted since
     /// (no prim at `layer` now) comes back from where it was then. Shared,
-    /// the others get it like any edit.
+    /// the others get it like any edit. Blocks like
+    /// [`Document::restore_version`].
+    #[cfg(test)]
     pub fn restore_layer(
         &mut self,
         id: &CheckpointId,
         layer: &bae_model::PrimPath,
         name: &str,
     ) -> anyhow::Result<bool> {
-        self.ensure_writable()?;
-        self.return_to_current();
-        let version = self
-            .versions
-            .lock()
-            .history
-            .checkpoint(id)
-            .map(|c| c.version)
-            .ok_or_else(|| bae_sync::SyncError::UnknownCheckpoint(id.0.clone()))?;
-        if let Some(log) = &self.history {
-            log.label_next(tr("Restore Layer"));
+        self.begin_restore(RestoreRequest::Layer {
+            id: id.clone(),
+            layer: layer.clone(),
+            name: name.to_owned(),
+        })?;
+        self.finish_restore()
+    }
+
+    /// Waits for the rollback begun and applies it (tests, scripts: not
+    /// on the app's UI thread).
+    #[cfg(test)]
+    pub(crate) fn finish_restore(&mut self) -> anyhow::Result<bool> {
+        if let Some(r) = &self.restoring {
+            r.pending.wait(std::time::Duration::from_secs(600));
         }
-        let event = bae_sync::history::revert(
-            &mut self.project.stage,
-            &self.author,
-            &format!("{RESTORE_LAYER_LABEL}“{name}”"),
-            &version,
-            &RevertScope::Prim(layer.clone()),
-        )?;
+        self.poll_restore().unwrap_or(Ok(false))
+    }
+
+    /// Wakes the event loop when a rollback begun is ready
+    /// ([`Document::poll_restore`] applies it then).
+    pub fn set_restore_wake(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.restore_wake = Some(wake);
+    }
+
+    /// Starts a rollback without replaying the project's history on this
+    /// thread (#1248): the version it goes back to is made on another
+    /// thread (`bae_sync::history::prepare_revert`), the Version History
+    /// panel shows “Preparing …” with Cancel meanwhile, and
+    /// [`Document::poll_restore`] applies it once it is ready, to the
+    /// project as it is then (edits made meanwhile stay, as with any
+    /// rollback). A rollback still being prepared is cancelled. The
+    /// activity log's “back to before this step” is a
+    /// [`RestoreRequest::Revert`].
+    pub fn begin_restore(&mut self, request: RestoreRequest) -> anyhow::Result<()> {
+        self.ensure_writable()?;
+        self.cancel_restore();
+        let (to, shown) = match &request {
+            RestoreRequest::Version(id) | RestoreRequest::Layer { id, .. } => {
+                self.return_to_current();
+                let versions = self.versions.lock();
+                let cp = versions
+                    .history
+                    .checkpoint(id)
+                    .ok_or_else(|| bae_sync::SyncError::UnknownCheckpoint(id.0.clone()))?;
+                let shown = match &request {
+                    RestoreRequest::Layer { name, .. } => name.clone(),
+                    _ => bae_ui_collab::shown_name(&cp),
+                };
+                (cp.version, shown)
+            }
+            RestoreRequest::TakeBack {
+                sublayer,
+                first,
+                what,
+                only,
+            } => {
+                self.return_to_current();
+                let mut log = bae_sync::activity::Activity::new();
+                log.update(&self.project.stage);
+                let entry = log
+                    .find(sublayer, *first)
+                    .context("that edit is no longer in the activity")?;
+                let to =
+                    bae_sync::activity::rollback_version(&self.project.stage, &log, &entry, *only)?;
+                (to, what.clone())
+            }
+        };
+        let pending = bae_sync::history::prepare_revert(&self.project.stage, &to);
+        if let Some(wake) = self.restore_wake.clone() {
+            pending.on_ready(move || wake());
+        }
+        self.versions.lock().preparing = Some(shown);
+        self.restoring = Some(PendingRestore { request, pending });
+        Ok(())
+    }
+
+    /// A rollback is being prepared ([`Document::begin_restore`]).
+    #[cfg(test)]
+    pub fn restoring(&self) -> bool {
+        self.restoring.is_some()
+    }
+
+    /// Stops preparing the rollback begun (Cancel in the panel).
+    pub fn cancel_restore(&mut self) {
+        if self.restoring.take().is_some() {
+            self.versions.lock().preparing = None;
+        }
+    }
+
+    /// The rollback begun, applied once its version is made: `None` while it
+    /// is not (or none was begun); else whether the project changed. Call
+    /// it every turn of the event loop; it compares and applies on this
+    /// thread, and replays nothing.
+    pub fn poll_restore(&mut self) -> Option<anyhow::Result<bool>> {
+        if !self.restoring.as_ref()?.pending.is_ready() {
+            return None;
+        }
+        let PendingRestore { request, pending } = self.restoring.take()?;
+        self.versions.lock().preparing = None;
+        let applied = self.apply_restore(&request, pending.version());
+        // Held until applied: it holds what was made.
+        drop(pending);
+        Some(applied)
+    }
+
+    fn apply_restore(
+        &mut self,
+        request: &RestoreRequest,
+        to: &bae_sync::ProjectVersion,
+    ) -> anyhow::Result<bool> {
+        self.ensure_writable()?;
+        let event = match request {
+            RestoreRequest::Version(id) => {
+                if let Some(log) = &self.history {
+                    log.label_next(tr("Restore Version"));
+                }
+                self.versions.lock().history.revert_to(
+                    &mut self.project.stage,
+                    &self.author,
+                    id,
+                    &RevertScope::Project,
+                )?
+            }
+            RestoreRequest::Layer { layer, name, .. } => {
+                if let Some(log) = &self.history {
+                    log.label_next(tr("Restore Layer"));
+                }
+                bae_sync::history::revert(
+                    &mut self.project.stage,
+                    &self.author,
+                    &format!("{RESTORE_LAYER_LABEL}“{name}”"),
+                    to,
+                    &RevertScope::Prim(layer.clone()),
+                )?
+            }
+            RestoreRequest::TakeBack {
+                sublayer,
+                first,
+                what,
+                only,
+            } => {
+                use bae_sync::activity;
+                if let Some(history) = &self.history {
+                    history.label_next(tr(if *only {
+                        "Undo One Edit"
+                    } else {
+                        "Go Back to Before an Edit"
+                    }));
+                }
+                if *only {
+                    let mut log = activity::Activity::new();
+                    log.update(&self.project.stage);
+                    let entry = log
+                        .find(sublayer, *first)
+                        .context("that edit is no longer in the activity")?;
+                    let label = format!("{}{what}", activity::UNDO_ONE_LABEL);
+                    activity::undo_one(&mut self.project.stage, &self.author, &label, &entry)?
+                } else {
+                    // The version made (`activity::go_back` would work it out
+                    // again from the activity as it is now).
+                    let label = format!("{}{what}", activity::GO_BACK_LABEL);
+                    bae_sync::history::revert(
+                        &mut self.project.stage,
+                        &self.author,
+                        &label,
+                        to,
+                        &RevertScope::Project,
+                    )?
+                }
+            }
+        };
         Ok(!event.is_empty())
     }
 
@@ -996,6 +1150,7 @@ impl Document {
     /// back (`undo_one`). One undoable step (Edit ▸ Undo: Go Back to Before
     /// “`what`”), listed in the activity; shared, the others get it like any
     /// edit.
+    #[cfg(test)]
     pub fn take_back(
         &mut self,
         sublayer: &bae_model::SublayerId,
@@ -1003,30 +1158,13 @@ impl Document {
         what: &str,
         only: bool,
     ) -> anyhow::Result<bool> {
-        use bae_sync::activity;
-        self.ensure_writable()?;
-        self.return_to_current();
-        let mut log = activity::Activity::new();
-        log.update(&self.project.stage);
-        let entry = log
-            .find(sublayer, first)
-            .context("that edit is no longer in the activity")?;
-        if let Some(history) = &self.history {
-            history.label_next(tr(if only {
-                "Undo One Edit"
-            } else {
-                "Go Back to Before an Edit"
-            }));
-        }
-        let stage = &mut self.project.stage;
-        let event = if only {
-            let label = format!("{}{what}", activity::UNDO_ONE_LABEL);
-            activity::undo_one(stage, &self.author, &label, &entry)?
-        } else {
-            let label = format!("{}{what}", activity::GO_BACK_LABEL);
-            activity::go_back(stage, &self.author, &label, &log, &entry)?
-        };
-        Ok(!event.is_empty())
+        self.begin_restore(RestoreRequest::TakeBack {
+            sublayer: sublayer.clone(),
+            first,
+            what: what.to_owned(),
+            only,
+        })?;
+        self.finish_restore()
     }
 
     // ---- branches ----
@@ -2909,6 +3047,35 @@ pub const MERGE_LABEL: &str = "merge ";
 /// localized like [`MERGE_LABEL`]).
 pub const RESTORE_LAYER_LABEL: &str = "restore layer ";
 
+/// What a rollback goes back to ([`Document::begin_restore`]).
+pub enum RestoreRequest {
+    /// Restore Version: the whole project as it was at a named version or
+    /// automatic snapshot.
+    Version(CheckpointId),
+    /// Restore Layer: one layer (`layer`: its path now; `name` for the
+    /// panel and Edit ▸ Undo) as it was at a version.
+    Layer {
+        id: CheckpointId,
+        layer: bae_model::PrimPath,
+        name: String,
+    },
+    /// Window ▸ Activity Log: the project back the way it was before an
+    /// entry (`only`: that entry alone taken back), the entry whose first
+    /// edit is the op `first` of `sublayer`; `what` it did (labels).
+    TakeBack {
+        sublayer: bae_model::SublayerId,
+        first: bae_model::loro::ID,
+        what: String,
+        only: bool,
+    },
+}
+
+/// A rollback begun, waiting for its version.
+struct PendingRestore {
+    request: RestoreRequest,
+    pending: bae_sync::history::PreparedRevert,
+}
+
 /// Named versions [`Document::prepare_versions`] makes ahead (the newest):
 /// each holds the whole project as it was.
 const PREPARED_VERSIONS: usize = 3;
@@ -3203,6 +3370,95 @@ mod tests {
 
     fn name_of(doc: &Document, path: &str) -> String {
         bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// Every rollback the app's UI asks for (one layer, a whole version,
+    /// the activity log's step) has its version made on another thread:
+    /// nothing is replayed on this thread (the UI's), edits made while it
+    /// is prepared stay, and Cancel leaves the project alone (#1248).
+    #[test]
+    fn restores_replay_nothing_on_the_ui_thread() {
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        create(&mut doc, "/Comp2");
+        doc.create_version("Cut 1", "").unwrap();
+        let (one, two) = (name_of(&doc, "/Comp1"), name_of(&doc, "/Comp2"));
+        rename(&mut doc, "/Comp1", "One v2");
+        doc.create_version("Cut 2", "").unwrap();
+        rename(&mut doc, "/Comp2", "Two v2");
+        rename(&mut doc, "/Comp1", "One v3");
+        let named = doc.versions().lock().history.named_checkpoints(&Line::Main);
+        let (cut1, cut2) = (named[0].clone(), named[1].clone());
+        let replays = bae_sync::history::replays_on_this_thread;
+        let before = replays();
+        let applied = |doc: &mut Document| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            loop {
+                if let Some(applied) = doc.poll_restore() {
+                    return applied.unwrap();
+                }
+                assert!(std::time::Instant::now() < deadline, "never ready");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+
+        // One layer, to the older version; edited elsewhere meanwhile.
+        doc.begin_restore(RestoreRequest::Layer {
+            id: cut1.id.clone(),
+            layer: "/Comp1".parse().unwrap(),
+            name: "One v3".into(),
+        })
+        .unwrap();
+        assert_eq!(doc.versions().lock().preparing.as_deref(), Some("One v3"));
+        rename(&mut doc, "/Comp2", "Two v3");
+        assert!(applied(&mut doc));
+        assert_eq!(name_of(&doc, "/Comp1"), one);
+        assert_eq!(name_of(&doc, "/Comp2"), "Two v3");
+        assert!(doc.versions().lock().preparing.is_none());
+
+        // The whole project, to the newer version.
+        doc.begin_restore(RestoreRequest::Version(cut2.id.clone()))
+            .unwrap();
+        assert!(applied(&mut doc));
+        assert_eq!(name_of(&doc, "/Comp1"), "One v2");
+        assert_eq!(name_of(&doc, "/Comp2"), two);
+        assert_eq!(doc.undo_state().0.as_deref(), Some("Restore “Cut 2”"));
+
+        // Window ▸ Activity Log: back to before the newest entry (that
+        // restore).
+        let newest = {
+            let mut log = bae_sync::activity::Activity::new();
+            log.update(doc.stage());
+            log.entries().remove(0)
+        };
+        doc.begin_restore(RestoreRequest::TakeBack {
+            sublayer: newest.sublayer.clone(),
+            first: newest.first.0,
+            what: "the restore".into(),
+            only: false,
+        })
+        .unwrap();
+        assert_eq!(
+            doc.versions().lock().preparing.as_deref(),
+            Some("the restore")
+        );
+        assert!(applied(&mut doc));
+        assert_eq!(name_of(&doc, "/Comp1"), one);
+        assert_eq!(name_of(&doc, "/Comp2"), "Two v3");
+        assert_eq!(
+            doc.undo_state().0.as_deref(),
+            Some("Go Back to Before the restore")
+        );
+        assert_eq!(replays(), before, "replayed on the UI thread");
+
+        // Cancel: nothing changes.
+        rename(&mut doc, "/Comp1", "One v4");
+        doc.begin_restore(RestoreRequest::Version(cut1.id.clone()))
+            .unwrap();
+        doc.cancel_restore();
+        assert!(doc.poll_restore().is_none());
+        assert!(doc.versions().lock().preparing.is_none());
+        assert_eq!(name_of(&doc, "/Comp1"), "One v4");
     }
 
     /// One prim (what the Version History panel offers for a layer) back to

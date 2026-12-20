@@ -111,6 +111,36 @@ pub fn go_back(
     revert(stage, author, label, &to, &RevertScope::Project)
 }
 
+/// The version [`go_back`] (`only`: [`undo_one`]) of `entry` goes back to,
+/// for `crate::history::prepare_revert` to make on another thread first:
+/// the project before the entry, or the entry's sublayer as its author saw
+/// it right before it. `activity` has read `stage`.
+pub fn rollback_version(
+    stage: &Stage,
+    activity: &Activity,
+    entry: &Entry,
+    only: bool,
+) -> Result<ProjectVersion, SyncError> {
+    if !only {
+        return Ok(activity.before(stage, entry));
+    }
+    let live = stage
+        .sublayer(&entry.sublayer)
+        .ok_or_else(|| ModelError::UnknownSublayer(entry.sublayer.clone()))?;
+    let seen = seen_before(live.doc(), entry)?;
+    Ok(ProjectVersion {
+        sublayers: [(entry.sublayer.clone(), seen)].into(),
+    })
+}
+
+/// What `entry`'s author saw right before it, in its sublayer.
+fn seen_before(doc: &LoroDoc, entry: &Entry) -> Result<VersionVector, SyncError> {
+    let first = doc
+        .get_change(entry.first.0)
+        .ok_or_else(|| SyncError::VersionNotAvailable(entry.sublayer.clone()))?;
+    Ok(doc.frontiers_to_vv(&first.deps).unwrap_or_default())
+}
+
 /// Whether [`undo_one`] takes `entry` back alone: properties of one prim
 /// changed, prims made or prims deleted. A move or other edits of a prim
 /// only go back with everything after them ([`go_back`]).
@@ -212,11 +242,7 @@ fn undo_ops(stage: &Stage, entry: &Entry) -> Result<Vec<Op>, SyncError> {
         .sublayer(&entry.sublayer)
         .ok_or_else(|| ModelError::UnknownSublayer(entry.sublayer.clone()))?;
     let doc = live.doc();
-    let first = doc
-        .get_change(entry.first.0)
-        .ok_or_else(|| SyncError::VersionNotAvailable(entry.sublayer.clone()))?;
-    // What its author saw right before it.
-    let seen = doc.frontiers_to_vv(&first.deps).unwrap_or_default();
+    let seen = seen_before(doc, entry)?;
     let past = layer_at(live, &seen)?;
     let past = past.get();
     let mut ops = Vec::new();
