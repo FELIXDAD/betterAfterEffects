@@ -20,6 +20,7 @@
 // Some helpers are only used by suites that still run on macOS alone.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
+mod a11y_focus;
 mod ae_import;
 mod appearance_colors;
 mod appearance_preferences;
