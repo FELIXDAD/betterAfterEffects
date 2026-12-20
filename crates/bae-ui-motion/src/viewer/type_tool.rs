@@ -1005,12 +1005,17 @@ pub(super) fn frame(
         super::layer_label_color(cx.stage, l)
     });
     e.paint_field(ui, painter, view, cursor, label);
-    if e.refocus && !escape && !commit_key && !out.has_focus() {
+    // A press in the viewer that keeps editing holds the keyboard until it is
+    // released, also when the text never lost it (a Cmd-click, a click beside
+    // the text). Held longer, the keyboard came back here from the next field
+    // it went to (an accessibility press on the font size, #1180).
+    let refocus = e.refocus;
+    if !ui.input(|i| i.pointer.any_down()) {
+        e.refocus = false;
+    }
+    if refocus && !escape && !commit_key && !out.has_focus() {
         // Clicked elsewhere in the viewer: keep typing.
         out.request_focus();
-        if !ui.input(|i| i.pointer.any_down()) {
-            e.refocus = false;
-        }
     } else if escape {
         session.lock().text_selection = None;
         // Esc cancels (AE): new text is not created, edits are dropped (#573).
