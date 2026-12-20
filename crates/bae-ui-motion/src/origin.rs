@@ -48,42 +48,90 @@ pub fn marker(ui: &mut Ui, at: Pos2, id: Id, layer: &SublayerId) -> Response {
         .labeled(egui::WidgetType::Image, &tip)
 }
 
-/// A property's name clipped to `rect` (a name column), with the marker at
-/// the column's right end when a sublayer above the edit target decides the
-/// property (Effect Controls, Properties).
+/// A property's name clipped to `rect` (a name column), with its marks at
+/// the column's right end: the source marker when a sublayer above the edit
+/// target decides the property, and to its left an editing mark per person
+/// changing it right now (Effect Controls, Properties).
 pub(crate) fn name_with_marker(
     ui: &mut Ui,
     rect: Rect,
     text: &str,
     text_color: Color32,
-    stage: &Stage,
+    cx: &bae_ui::PanelContext<'_>,
     path: &PrimPath,
     attr: &str,
 ) {
-    let by = decided_above(stage, path, attr);
-    let width = if by.is_some() {
-        (rect.width() - 12.0).max(0.0)
-    } else {
-        rect.width()
-    };
+    let marks = Marks::of(cx, path, attr);
     bae_ui::widgets::clipped_text(
         ui.painter(),
         pos2(rect.left(), rect.center().y),
         text,
         bae_ui::theme::body(),
         text_color,
-        width,
+        (rect.width() - marks.width()).max(0.0),
     );
-    if let Some(by) = by {
-        marker_at_end(ui, rect, path, attr, &by);
-    }
+    marks.paint_at_end(ui, rect, path, attr);
 }
 
-/// The marker at the right end of a name column `rect`, for a name drawn
-/// elsewhere (a checkbox's, beside its box).
-pub(crate) fn marker_at_end(ui: &mut Ui, rect: Rect, path: &PrimPath, attr: &str, by: &SublayerId) {
-    let id = ui.id().with(("origin", path.as_str(), attr));
-    marker(ui, pos2(rect.right() - 5.0, rect.center().y), id, by);
+/// What marks a property's name gets: whose sublayer decides it (above the
+/// edit target) and who else is changing it now.
+pub(crate) struct Marks {
+    pub by: Option<SublayerId>,
+    pub editors: Vec<bae_ui::presence::Collaborator>,
+}
+
+impl Marks {
+    pub(crate) fn of(cx: &bae_ui::PanelContext<'_>, path: &PrimPath, attr: &str) -> Self {
+        Marks {
+            by: decided_above(cx.stage, path, attr),
+            editors: crate::presence::changing(cx.resources, path, attr),
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by.is_none() && self.editors.is_empty()
+    }
+
+    /// The width they take at the end of a name column.
+    pub(crate) fn width(&self) -> f32 {
+        let n = usize::from(self.by.is_some()) + self.editors.len();
+        n as f32 * crate::presence::EDITING_MARK_STEP
+    }
+
+    /// At the right end of a name column `rect`: the source marker last,
+    /// the editing marks before it.
+    pub(crate) fn paint_at_end(&self, ui: &mut Ui, rect: Rect, path: &PrimPath, attr: &str) {
+        let id = ui.id().with(("origin", path.as_str(), attr));
+        let mut at = pos2(rect.right() - 5.0, rect.center().y);
+        if let Some(by) = &self.by {
+            marker(ui, at, id, by);
+            at.x -= crate::presence::EDITING_MARK_STEP;
+        }
+        crate::presence::editing_marks(
+            ui,
+            at,
+            -crate::presence::EDITING_MARK_STEP,
+            id,
+            &self.editors,
+        );
+    }
+
+    /// After a name ending at `x`: the source marker first, the editing
+    /// marks after it (the Timeline), none past `limit`.
+    pub(crate) fn paint_after(&self, ui: &mut Ui, x: f32, cy: f32, limit: f32, id: Id) {
+        let mut at = pos2(x.min(limit), cy);
+        if let Some(by) = &self.by {
+            marker(ui, at, id, by);
+            at.x = (at.x + crate::presence::EDITING_MARK_STEP).min(limit);
+        }
+        crate::presence::editing_marks(
+            ui,
+            at,
+            crate::presence::EDITING_MARK_STEP,
+            id,
+            &self.editors,
+        );
+    }
 }
 
 #[cfg(test)]

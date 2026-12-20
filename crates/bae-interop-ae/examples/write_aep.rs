@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     open_project_into(&input, &mut project.stage, &|_| None)?;
     let start = Instant::now();
     let doc = export::export(&project.stage, &export::ExportOptions::default());
-    let bytes = aep::encode(&doc)?;
+    let bytes = aep::encode(&doc, &|_: &str| None)?;
     use std::io::Write;
     let mut file = fs::File::create_new(&output)?;
     file.write_all(&bytes)?;

@@ -29,6 +29,10 @@ const ZH: &[(&str, &str)] = &[
         "“{property}”和另外 {count} 项被其他层覆盖，你的修改暂时看不到",
     ),
     (
+        "{name} is editing {layer} ▸ {property}",
+        "{name} 正在编辑 {layer} ▸ {property}",
+    ),
+    (
         "Kept the current “{property}”: it changed after {agent} proposed it",
         "保留了现在的“{property}”：{agent} 提议之后它被改过",
     ),
@@ -401,6 +405,10 @@ const ZH: &[(&str, &str)] = &[
         "“{what}”, which an AE project has no place for",
         "“{what}”（AE 项目里没有对应的设置）",
     ),
+    (
+        "the effect “{effect}”, which BAE does not know yet",
+        "BAE 还不认识的效果“{effect}”",
+    ),
     ("{places} and {n} more", "{places}，另有 {n} 处"),
     ("{n} more places", "还有 {n} 处"),
 ];
@@ -624,6 +632,7 @@ mod tests {
             "“{property}” is overridden by “{layer}”: your change is hidden for now",
             "Kept the current “{property}”: it changed after {agent} proposed it",
             "Kept the current “{property}” and {count} more: they changed after {agent} proposed them",
+            "{name} is editing {layer} ▸ {property}",
         ] {
             assert!(ZH.iter().any(|(k, _)| *k == key), "{key}");
         }

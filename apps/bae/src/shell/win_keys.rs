@@ -84,9 +84,50 @@ pub fn hook() -> impl FnMut(*const c_void) -> bool {
     }
 }
 
+/// egui-winit suppresses text with Ctrl held and maps Ctrl+C/X/V to clipboard
+/// events. Use the characters Windows actually sent, including Ctrl's effect.
+#[cfg(windows)]
+pub fn restore_altgr(
+    events: &mut Vec<egui::Event>,
+    before: usize,
+    mods: egui::Modifiers,
+    text: Option<&str>,
+) {
+    use egui::Event;
+    if mods.ctrl
+        && mods.alt
+        && let Some(text) = text
+        && !text.is_empty()
+        && !text.chars().any(char::is_control)
+    {
+        if matches!(
+            events.get(before),
+            Some(Event::Copy | Event::Cut | Event::Paste(_))
+        ) {
+            events.truncate(before);
+        }
+        events.push(Event::Text(text.into()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn altgr_keeps_printable_text_and_leaves_control_keys_alone() {
+        use egui::{Event, Modifiers};
+        let mods = Modifiers::CTRL | Modifiers::ALT | Modifiers::COMMAND;
+        let mut events = vec![Event::Copy];
+        restore_altgr(&mut events, 1, mods, None);
+        restore_altgr(&mut events, 1, mods, Some("\u{13}"));
+        restore_altgr(&mut events, 1, Modifiers::ALT, Some("s"));
+        assert_eq!(events, [Event::Copy]);
+        events.push(Event::Cut);
+        restore_altgr(&mut events, 1, mods, Some("ź"));
+        assert_eq!(events, [Event::Copy, Event::Text("ź".into())]);
+    }
 
     #[test]
     fn alt_wheel_releases_to_the_editor_and_the_next_bare_alt_opens_the_menu() {
