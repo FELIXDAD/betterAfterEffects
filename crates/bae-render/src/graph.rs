@@ -1001,7 +1001,7 @@ pub fn build_layer_image(
 ) -> Result<Option<RenderGraph>, RenderError> {
     let scale = f64::from(request.resolution.factor());
     let mut builder = Builder::new(comp, request, sources, effects, frames);
-    let Some(layer) = builder.layer_input(comp, dep, scale, 0)? else {
+    let Some(layer) = builder.layer_input(comp, dep, None, scale, 0)? else {
         return Ok(None);
     };
     let node = &builder.nodes[layer.index()];
@@ -3678,7 +3678,7 @@ impl Builder<'_, '_> {
             ..params
         };
         for dep in effect.layer_dependencies(&with_scene) {
-            if let Some(node) = self.layer_input(comp, &dep, scale, depth)? {
+            if let Some(node) = self.layer_input(comp, &dep, Some(&layer.path), scale, depth)? {
                 dep.hash(&mut h);
                 self.nodes[node.index()].key.hash(&mut h);
                 layers.push((dep, node));
@@ -3827,10 +3827,13 @@ impl Builder<'_, '_> {
 
     /// The image `dep` asks for: the layer at that comp time (another frame
     /// through [`CompFrames`]), at the requested stage, in its layer space.
+    /// `by`: the layer whose effect reads it, which may see a pre-comp layer
+    /// with its own Essential Properties ([`RenderLayer::read_precomps`]).
     fn layer_input(
         &mut self,
         comp: &RenderComp,
         dep: &LayerDependency,
+        by: Option<&PrimPath>,
         scale: f64,
         depth: usize,
     ) -> Result<Option<NodeId>, RenderError> {
@@ -3853,9 +3856,22 @@ impl Builder<'_, '_> {
             other = found;
             &other
         };
-        let Some(layer) = at.layers.iter().find(|l| l.path == dep.layer) else {
+        let Some(mut layer) = at.layers.iter().find(|l| l.path == dep.layer) else {
             return Ok(None);
         };
+        let read;
+        if let LayerContent::Comp(_) = &layer.content
+            && let Some(nested) = by
+                .and_then(|by| at.layers.iter().find(|l| l.path == *by))
+                .and_then(|by| by.read_precomps.iter().find(|(l, _)| *l == dep.layer))
+                .map(|(_, nested)| nested.clone())
+        {
+            read = RenderLayer {
+                content: LayerContent::Comp(nested),
+                ..layer.clone()
+            };
+            layer = &read;
+        }
         if matches!(dep.stage, LayerStage::BeforeEffect { .. }) && !layer.active {
             return Ok(None);
         }

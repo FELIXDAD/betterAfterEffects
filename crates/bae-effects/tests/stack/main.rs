@@ -241,6 +241,7 @@ fn levels_then_exposure(fx: &mut Fx, layer: &PrimPath) -> (PrimPath, PrimPath) {
 
 mod blur_sharpen;
 mod distort;
+mod essential;
 mod generate;
 mod noise_grain;
 mod perspective;

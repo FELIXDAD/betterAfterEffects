@@ -257,6 +257,9 @@ impl RenderComp {
                 }),
                 _ => {}
             }
+            for (_, nested) in &layer.read_precomps {
+                nested.collect_dependencies(out);
+            }
         }
     }
 }
@@ -374,6 +377,10 @@ pub struct RenderLayer {
     /// footage is drawn at the layer's composition transform instead of at
     /// its own size and then transformed. Shape and text layers always are.
     pub continuous: bool,
+    /// Pre-comp layers of the same comp that this layer's effects read
+    /// otherwise than they show themselves: the read layer's comp with this
+    /// layer's Essential Properties over its own ([`bae_anim::ReadPrecomp`]).
+    pub read_precomps: Vec<(PrimPath, Arc<RenderComp>)>,
 }
 
 impl RenderLayer {
@@ -531,6 +538,7 @@ impl RenderLayer {
             motion_samples: Arc::new([]),
             material: Material::default(),
             continuous: false,
+            read_precomps: Vec::new(),
         }
     }
 
@@ -559,6 +567,10 @@ impl RenderLayer {
         for (effect, mask) in &self.effect_masks {
             effect.hash(h);
             mask.hash_into(h);
+        }
+        for (layer, nested) in &self.read_precomps {
+            layer.hash(h);
+            nested.hash_content(h, effects);
         }
     }
 

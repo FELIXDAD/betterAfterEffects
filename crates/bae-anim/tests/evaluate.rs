@@ -316,7 +316,7 @@ fn motion_sample_preserves_layer_transforms_without_expanding_children() {
     let mut eval = Evaluator::new();
     let path = p("/comps/main");
     let at = secs(1.0);
-    let local = eval.evaluate_local(&stage, &path, at, None).unwrap();
+    let local = eval.evaluate_local(&stage, &path, at, &[]).unwrap();
     let full = eval.evaluate_comp(&stage, &path, at).unwrap();
     assert_eq!(local.layers[0].world_matrix, full.layers[0].world_matrix);
     assert!(
@@ -723,7 +723,7 @@ fn essential_properties_change_one_instance_only() {
             &s,
             &p("/comps/inner"),
             secs(0.0),
-            Some((&p("/comps/main/layers/a"), secs(0.0))),
+            &[(&p("/comps/main/layers/a"), secs(0.0))],
         )
         .unwrap();
     assert!((sample.layers[0].opacity - 0.3).abs() < 1e-9);

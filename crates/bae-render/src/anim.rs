@@ -320,18 +320,19 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default(), None)
+        self.convert_nested(stage, ec, depth, NestedSwitches::default(), &[])
     }
 
-    /// `instance`: the pre-comp layer showing `ec` and its layer time (its
-    /// Essential Properties apply to the motion-blur samples too).
+    /// `instance`: the pre-comp layers whose Essential Properties override
+    /// `ec`'s values, with their layer times (they apply to the motion-blur
+    /// samples too; [`bae_anim::Evaluator::evaluate_local`]).
     fn convert_nested(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         depth: usize,
         inherited: NestedSwitches,
-        instance: Option<(&PrimPath, Time)>,
+        instance: &[(&PrimPath, Time)],
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -432,7 +433,7 @@ impl AnimEvaluator {
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
-        instance: Option<(&PrimPath, Time)>,
+        instance: &[(&PrimPath, Time)],
     ) -> Result<
         (
             Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
@@ -612,6 +613,24 @@ impl AnimEvaluator {
             .and_then(|mode| l.track_matte_layer.map(|layer| TrackMatte { layer, mode }));
         if out.active {
             out.content = self.content(stage, ec, l, depth, inherited)?;
+            for read in &l.read_precomps {
+                let Some(r) = ec.layers.iter().find(|r| r.path == read.layer) else {
+                    continue;
+                };
+                let switches = if self.propagate_switches {
+                    inherited.through(ec, r)
+                } else {
+                    NestedSwitches::default()
+                };
+                let rc = self.convert_nested(
+                    stage,
+                    &read.nested,
+                    depth + 1,
+                    switches,
+                    &[(&r.path, r.layer_time), (&l.path, l.layer_time)],
+                )?;
+                out.read_precomps.push((read.layer.clone(), Arc::new(rc)));
+            }
             // A mask a text layer uses as its path does not mask (AE).
             let text_path = l.text_path.as_ref().map(|t| &t.mask);
             // Nor does one an effect is limited to (Compositing Options >
@@ -917,7 +936,7 @@ impl AnimEvaluator {
                         nested,
                         depth + 1,
                         switches,
-                        Some((&l.path, l.layer_time)),
+                        &[(&l.path, l.layer_time)],
                     )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
