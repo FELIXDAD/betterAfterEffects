@@ -1841,6 +1841,20 @@ fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
         "attr.set",
         json!({"path": title, "attr": "three_d", "value": Value::Bool(true)}),
     );
+    // Layer ▸ Layer Styles: Drop Shadow (at 40% opacity) and Stroke.
+    for style in ["dropShadow", "frameFX"] {
+        run(
+            &mut h,
+            "layer.styles",
+            json!({"layers": [picture], "operation": "add", "style": style}),
+        );
+    }
+    let styles = picture.child(bae_model::layer_styles::PRIM).unwrap();
+    run(
+        &mut h,
+        "attr.set",
+        json!({"path": styles, "attr": "param:0103", "value": Value::Float(40.0)}),
+    );
 
     let aep = dir.path().join("冒烟.aep");
     save_as(&mut h, aep.clone());
@@ -1880,6 +1894,17 @@ fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
     assert_eq!(keys, 2);
     let effects = bae_motion::effect::effects_of(s, &layer("logo.png"));
     assert_eq!(effects.len(), 1, "{effects:?}");
+    // The shadow's opacity, as AE's property (read back as AE keeps it).
+    let opacity = bae_interop_ae::names::encode_names(&[
+        "ADBE Layer Styles",
+        "dropShadow/enabled",
+        "dropShadow/opacity",
+    ]);
+    let opacity = s
+        .prim(&layer("logo.png"))
+        .and_then(|v| bae_motion::query::static_value(&v, &opacity))
+        .and_then(|v| v.as_f64());
+    assert_eq!(opacity, Some(40.0));
     let three_d = s
         .prim(&layer("标题"))
         .and_then(|v| bae_motion::query::static_value(&v, "three_d"))

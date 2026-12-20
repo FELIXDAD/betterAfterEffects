@@ -2013,3 +2013,250 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
         doc.report.unsupported
     );
 }
+
+/// A `layer_styles` prim (BAE's layer styles) with `params` (`param:<id>`).
+fn bae_styles(params: &[(u32, Value)]) -> bae_model::PrimTree {
+    use bae_model::layer_styles as styles;
+    let mut spec = bae_model::PrimSpec {
+        prim_type: Some(bae_model::PrimType::EFFECT),
+        ..Default::default()
+    };
+    let mut set = |k: String, v: Value| {
+        spec.attrs.insert(k, bae_model::AttrSpec::with_value(v));
+    };
+    set("match_name".into(), Value::String(styles::RENDER_ID.into()));
+    set("name".into(), Value::String("Layer Styles".into()));
+    for (id, v) in params {
+        set(bae_model::effect::param_attr(*id), v.clone());
+    }
+    bae_model::PrimTree {
+        name: styles::PRIM.into(),
+        spec,
+        children: vec![],
+    }
+}
+
+/// BAE's layer styles a new `.aep` cannot carry are listed with their
+/// layer, never left out: a gradient that shows and is not the default (a
+/// Gradient Overlay's, an Outer Glow's set to Gradient; not one set to a
+/// single color), Blend If ranges from a PSD in use, a parameter BAE's
+/// styles do not have. So are a Pattern Overlay read from AE, footage that is one
+/// layer of a PSD file, and a prim under a layer the writer does not know.
+#[test]
+fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
+    use bae_interop_ae::aep::Unwritable;
+    let mut r = Run::new();
+    import_aep(&mut r, "t2");
+    let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("t2"));
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
+    let gradient = Value::FloatList(vec![0., 1., 0., 0., 1., 1., 0., 0., 1., 1.]);
+    fn layers(trees: &mut [bae_model::PrimTree], out: &mut Vec<*mut bae_model::PrimTree>) {
+        for t in trees {
+            if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+                out.push(t);
+            }
+            layers(&mut t.children, out);
+        }
+    }
+    let mut all = vec![];
+    layers(&mut doc.prims, &mut all);
+    // SAFETY: distinct prims of `doc`, used one at a time.
+    let mut layer = |i: usize| unsafe { &mut *all[i] };
+    let names: Vec<String> = (0..7)
+        .map(|i| {
+            let l = layer(i);
+            l.spec.attrs["name"]
+                .value
+                .as_ref()
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    // Gradient Overlay and an Outer Glow in Gradient: listed.
+    layer(0).children.push(bae_styles(&[
+        (800, Value::Bool(true)),
+        (803, gradient.clone()),
+        (300, Value::Bool(true)),
+        (304, Value::Int(2)),
+        (306, gradient.clone()),
+    ]));
+    // An Outer Glow in a single color: its gradient does not show.
+    layer(1).children.push(bae_styles(&[
+        (300, Value::Bool(true)),
+        (306, gradient.clone()),
+    ]));
+    layer(2).children.push(bae_styles(&[
+        (100, Value::Bool(true)),
+        (9, Value::FloatList(vec![0.1; 32])),
+    ]));
+    layer(3).children.push(bae_styles(&[
+        (100, Value::Bool(true)),
+        (150, Value::Float(1.)),
+    ]));
+    // Blend If not in use (Use Source's Blend Ranges off): not listed.
+    layer(6).children.push(bae_styles(&[
+        (100, Value::Bool(true)),
+        (8, Value::Bool(false)),
+        (9, Value::FloatList(vec![0.1; 32])),
+    ]));
+    let pattern = bae_interop_ae::names::encode_names(&[
+        "ADBE Layer Styles",
+        "patternFill/enabled",
+        "patternFill/opacity",
+    ]);
+    layer(4)
+        .spec
+        .attrs
+        .insert(pattern, bae_model::AttrSpec::with_value(Value::Float(50.)));
+    layer(5).children.push(bae_model::PrimTree {
+        name: "mystery".into(),
+        spec: bae_model::PrimSpec {
+            prim_type: Some(bae_model::PrimType::EFFECT),
+            ..Default::default()
+        },
+        children: vec![],
+    });
+    fn footage(trees: &mut [bae_model::PrimTree]) -> Option<&mut bae_model::PrimTree> {
+        trees.iter_mut().find_map(|t| {
+            if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Asset")
+                && t.spec.attrs.contains_key("file:original")
+            {
+                Some(t)
+            } else {
+                footage(&mut t.children)
+            }
+        })
+    }
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let found = |what: &Unwritable, layer: usize| {
+        listed
+            .iter()
+            .any(|n| &n.what == what && n.place.ends_with(&format!(" › {}", names[layer])))
+    };
+    for (what, at) in [
+        (Unwritable::StyleGradient("Gradient Overlay".into()), 0),
+        (Unwritable::StyleGradient("Outer Glow".into()), 0),
+        (Unwritable::BlendIf, 2),
+        (Unwritable::StyleParameter("Drop Shadow".into()), 3),
+        (Unwritable::PatternOverlay, 4),
+        (Unwritable::LayerStyles, 4),
+        (Unwritable::LayerContent("mystery".into()), 5),
+    ] {
+        assert!(found(&what, at), "{what:?} at {at:?}: {listed:#?}");
+    }
+    assert_eq!(listed.len(), 7, "{listed:#?}");
+    assert!(matches!(
+        bae_interop_ae::aep::encode(&doc, &defs),
+        Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
+    ));
+    // t3's movie, as if it were one layer of a PSD file.
+    let mut r = Run::new();
+    import_aep(&mut r, "t3");
+    let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("t3"));
+    let asset = footage(&mut doc.prims).expect("footage with a file");
+    asset.spec.attrs.insert(
+        bae_model::psd::LayerImage::KEY.into(),
+        bae_model::AttrSpec::with_value(Value::Int(2)),
+    );
+    let asset_name = asset.spec.attrs["name"]
+        .value
+        .as_ref()
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    assert_eq!(
+        listed,
+        [bae_interop_ae::aep::NotWritable {
+            place: asset_name,
+            what: Unwritable::PsdLayer
+        }]
+    );
+}
+
+/// A layer showing its footage's layer styles (a PSD layer's) gets a copy
+/// of them as its own in the exported project, so a new `.aep` has them;
+/// one whose own styles were removed (`layer_styles:use_source` off) does
+/// not.
+#[test]
+fn layers_showing_their_footages_styles_export_them() {
+    use bae_model::layer_styles as styles;
+    let mut r = Run::new();
+    import_aep(&mut r, "t2");
+    let layer = r
+        .stage
+        .traverse()
+        .into_iter()
+        .find(|p| {
+            r.stage.prim(p).is_some_and(|v| {
+                v.is_a(&bae_model::PrimType::LAYER)
+                    && v.value("source").and_then(Value::as_prim_ref).is_some()
+            })
+        })
+        .expect("a layer with a source");
+    let source = r
+        .stage
+        .prim(&layer)
+        .unwrap()
+        .value("source")
+        .unwrap()
+        .as_prim_ref()
+        .unwrap()
+        .clone();
+    let styles_tree = bae_styles(&[(100, Value::Bool(true)), (103, Value::Float(40.))]);
+    let edit = |r: &mut Run, op: bae_model::Op| {
+        let author = r.author.clone();
+        r.stage
+            .transact(&author, "test", |tx| tx.apply(op))
+            .unwrap();
+    };
+    edit(
+        &mut r,
+        bae_model::Op::RestorePrim {
+            path: source.child(styles::PRIM).unwrap(),
+            tree: styles_tree.clone(),
+            index: None,
+        },
+    );
+    let exported = |r: &Run| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        fn find(trees: &[bae_model::PrimTree], name: &str) -> Option<bae_model::PrimTree> {
+            trees.iter().find_map(|t| {
+                if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer")
+                    && t.spec.attrs.get("name").and_then(|a| a.value.as_ref())
+                        == Some(&Value::String(name.into()))
+                {
+                    Some(t.clone())
+                } else {
+                    find(&t.children, name)
+                }
+            })
+        }
+        let name = r.value(layer.as_str(), "name").unwrap();
+        let t = find(&doc.prims, name.as_str().unwrap()).expect("the layer");
+        t.children.into_iter().find(|c| c.name == styles::PRIM)
+    };
+    let copy = exported(&r).expect("the source's styles");
+    // Exported as AE's numbers (BAE's switches are booleans).
+    let number = |t: &bae_model::PrimTree, k: &str| {
+        let v = t.spec.attrs[k].value.as_ref().unwrap();
+        v.as_f64().or_else(|| v.as_bool().map(f64::from))
+    };
+    for k in ["param:0100", "param:0103"] {
+        assert_eq!(number(&copy, k), number(&styles_tree, k), "{k}");
+    }
+    edit(
+        &mut r,
+        bae_model::Op::SetValue {
+            path: layer.clone(),
+            attr: styles::USE_SOURCE.into(),
+            value: Some(Value::Bool(false)),
+        },
+    );
+    assert!(exported(&r).is_none());
+}

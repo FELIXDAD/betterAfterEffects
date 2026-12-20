@@ -63,6 +63,10 @@ def diff(original, written):
             for k in ("name", "matchName", "inPoint", "outPoint", "startTime", "enabled"):
                 if not same(layer[k], theirs[k]):
                     out.append(f"{at}: {k} {layer[k]!r} != {theirs[k]!r}")
+            # Which layer styles are added and on (readbacks from before
+            # this was read have none on either side).
+            if layer.get("layerStyles") != theirs.get("layerStyles"):
+                out.append(f"{at}: layer styles {layer.get('layerStyles')} != {theirs.get('layerStyles')}")
             props = {p["path"]: p for p in theirs["properties"] if informative(p)}
             for p in filter(informative, layer["properties"]):
                 q = props.pop(p["path"], None)

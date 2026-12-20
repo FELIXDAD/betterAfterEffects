@@ -952,3 +952,352 @@ fn assert_same_effect_data(name: &str, theirs: &CustomBlocks, ours: &CustomBlock
         assert_eq!(tk, ok, "{name}: {mn} keys");
     }
 }
+
+/// Each layer's Layer Styles group (`tdgp` body), in the file's order.
+fn style_groups<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a [u8]>) {
+    for n in nodes {
+        if n.kind == Some(*b"Layr") {
+            let root = list(n, b"tdgp").expect("the layer's properties");
+            let at = root
+                .children
+                .iter()
+                .position(|c| &c.id == b"tdmn" && utf8(c.data) == "ADBE Layer Styles");
+            if let Some(at) = at {
+                out.push(root.children[at + 1].data);
+            }
+        } else {
+            style_groups(&n.children, out);
+        }
+    }
+}
+
+/// `body` (a group's) with the influence of its one-dimensional keys' eases
+/// cleared: AE keeps none on a linear key, BAE reads it as 16.67% and
+/// writes that back (every property's keys, not only layer styles').
+fn without_eases(body: &[u8]) -> Vec<u8> {
+    fn clear(nodes: &[Node<'_>], base: usize, out: &mut [u8]) {
+        for n in nodes {
+            if n.kind == Some(*b"list")
+                && let (Some(head), Some(data)) = (child(n, b"lhd3"), child(n, b"ldat"))
+                && words(head.data)[4] == 48
+            {
+                let at = data.data.as_ptr() as usize - base;
+                for r in out[at..at + data.data.len()].chunks_mut(48) {
+                    r[24..32].fill(0);
+                    r[40..48].fill(0);
+                }
+            }
+            clear(&n.children, base, out);
+        }
+    }
+    let mut out = body.to_vec();
+    clear(&parse(&body[4..]), body.as_ptr() as usize, &mut out);
+    out
+}
+
+/// BAE's own layer styles (the `layer_styles` prim) for t27's layers, as
+/// build_t27.jsx made them: which styles each layer has and whether they
+/// are on (and the whole group), and the values AE kept (as read from t27:
+/// AE's properties, turned into BAE's style parameters here).
+fn t27_with_bae_styles() -> bae_interop_ae::Interchange {
+    use bae_model::effect::param_attr;
+    use bae_model::layer_styles::{self as styles, Control, GROUPS};
+    use bae_model::{AttrSpec, PrimTree, PrimType, Value};
+    let ae = fixture("t27");
+    let file = Path::new("/nonexistent/t27.aep");
+    let doc = bae_interop_ae::read_project_bytes(file, &ae).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+    let mut doc = export::export(&stage, &Default::default());
+    // Layer → its styles (off: added but turned off) and whether the
+    // group is on.
+    let all = &[
+        "dropShadow",
+        "innerShadow",
+        "outerGlow",
+        "innerGlow",
+        "bevelEmboss",
+        "chromeFX",
+        "solidFill",
+        "gradientFill",
+        "frameFX",
+    ][..];
+    let layers: &[(&str, &[&str], &[&str], bool)] = &[
+        ("defaults", all, &[], true),
+        ("drop shadow", &["dropShadow"], &[], true),
+        ("stroke keyed", &["frameFX"], &[], true),
+        ("drop shadow off", &["solidFill"], &["dropShadow"], true),
+        ("styles off", &["dropShadow"], &[], false),
+        ("blending", &["solidFill"], &[], true),
+        ("gradients", &["outerGlow", "gradientFill"], &[], true),
+        (
+            "bevel satin glow",
+            &["innerShadow", "innerGlow", "bevelEmboss", "chromeFX"],
+            &[],
+            true,
+        ),
+        ("every property", all, &[], true),
+    ];
+    fn typed(kind: Control, v: &Value) -> Value {
+        match (kind, v) {
+            (Control::Switch(_), v) => Value::Bool(v.as_f64().unwrap() != 0.),
+            (Control::Menu(..), v) => Value::Int(v.as_f64().unwrap().round() as i64),
+            (Control::Point, Value::Vec3(p)) => Value::Vec2([p[0], p[1]]),
+            (_, v) => v.clone(),
+        }
+    }
+    fn each(trees: &mut [PrimTree], f: &mut dyn FnMut(&mut PrimTree)) {
+        for t in trees {
+            f(t);
+            each(&mut t.children, f);
+        }
+    }
+    let mut done = 0;
+    each(&mut doc.prims, &mut |t| {
+        if t.spec.prim_type.as_ref().map(|p| p.as_str()) != Some("Layer") {
+            return;
+        }
+        let name = t
+            .spec
+            .attrs
+            .get("name")
+            .and_then(|a| a.value.as_ref())
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned();
+        let &(_, on, off, enabled) = layers
+            .iter()
+            .find(|l| l.0 == name)
+            .unwrap_or_else(|| panic!("layer {name}"));
+        let mut attrs = BTreeMap::new();
+        let mut set = |id: u32, a: AttrSpec| {
+            attrs.insert(param_attr(id), a);
+        };
+        set(GROUPS[0].enabled, AttrSpec::with_value(Value::Bool(true)));
+        for f in GROUPS[0].fields {
+            set(f.id, AttrSpec::with_value(f.initial()));
+        }
+        for (list, state) in [(on, true), (off, false)] {
+            for token in list {
+                let g = styles::group(token).unwrap();
+                set(g.enabled, AttrSpec::with_value(Value::Bool(state)));
+                for f in g.fields {
+                    set(f.id, AttrSpec::with_value(f.initial()));
+                }
+            }
+        }
+        // AE's values, kept by the reader as AE's properties.
+        let raw: Vec<String> = t
+            .spec
+            .attrs
+            .keys()
+            .filter(|k| k.starts_with("ae:ADBE_Layer_Styles:"))
+            .cloned()
+            .collect();
+        for k in raw {
+            let a = t.spec.attrs.remove(&k).unwrap();
+            let path = bae_interop_ae::names::decode(&k).unwrap();
+            let mn = &path.last().unwrap().match_name;
+            let f = GROUPS
+                .iter()
+                .flat_map(|g| g.fields)
+                .find(|f| f.match_name == mn)
+                .unwrap_or_else(|| panic!("{mn}"));
+            let mut a = a.clone();
+            a.value = a.value.map(|v| typed(f.kind, &v));
+            for key in a.keyframes.values_mut() {
+                key.value = typed(f.kind, &key.value);
+            }
+            set(f.id, a);
+        }
+        attrs.insert(
+            "match_name".into(),
+            AttrSpec::with_value(Value::String(styles::RENDER_ID.into())),
+        );
+        attrs.insert(
+            "name".into(),
+            AttrSpec::with_value(Value::String("Layer Styles".into())),
+        );
+        attrs.insert("enabled".into(), AttrSpec::with_value(Value::Bool(enabled)));
+        t.children.push(PrimTree {
+            name: styles::PRIM.into(),
+            spec: bae_model::PrimSpec {
+                prim_type: Some(PrimType::EFFECT),
+                attrs,
+                ..Default::default()
+            },
+            children: vec![],
+        });
+        done += 1;
+    });
+    assert_eq!(done, layers.len());
+    doc
+}
+
+/// BAE's own layer styles are written as AE writes them, byte for byte:
+/// each of t27's layers (every style at its defaults; values, a key, an
+/// expression; a style turned off; the whole group off; Blending Options;
+/// gradients; every property of every style changed) has the Layer Styles
+/// group AE wrote. And every layer without styles has the hidden group AE
+/// keeps (t2).
+#[test]
+fn layer_styles_are_laid_out_as_ae() {
+    let doc = t27_with_bae_styles();
+    let ae = fixture("t27");
+    let defs = aep::effect_definitions(&ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    assert_eq!(aep::unwritable(&doc, &lookup), []);
+    let bae = aep::encode(&doc, &lookup).unwrap();
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    style_groups(&top(&ae), &mut theirs);
+    style_groups(&top(&bae), &mut ours);
+    assert_eq!(theirs.len(), 9);
+    assert_eq!(theirs.len(), ours.len());
+    for (i, (a, b)) in theirs.iter().zip(&ours).enumerate() {
+        let (a, b) = (without_eases(a), without_eases(b));
+        let at = a.iter().zip(&b).position(|(x, y)| x != y);
+        assert!(
+            a == b,
+            "layer {}: differs at {at:?} ({} / {} bytes)",
+            i + 1,
+            a.len(),
+            b.len()
+        );
+    }
+    let t2 = fixture("t2");
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    style_groups(&top(&t2), &mut theirs);
+    let bae_t2 = written_by_bae("t2", &t2);
+    style_groups(&top(&bae_t2), &mut ours);
+    assert!(!theirs.is_empty());
+    assert_eq!(theirs, ours);
+}
+
+/// The `layer_styles` prim BAE made for one of t27's layers
+/// (`t27_with_bae_styles`).
+fn t27_styles_of(layer: &str) -> bae_model::PrimTree {
+    fn find(trees: &[bae_model::PrimTree], layer: &str) -> Option<bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            let named = t
+                .spec
+                .attrs
+                .get("name")
+                .and_then(|a| a.value.as_ref())
+                .and_then(bae_model::Value::as_str)
+                == Some(layer);
+            if named
+                && t.spec
+                    .prim_type
+                    .as_ref()
+                    .is_some_and(|p| p.as_str() == "Layer")
+            {
+                t.children
+                    .iter()
+                    .find(|c| c.name == bae_model::layer_styles::PRIM)
+                    .cloned()
+            } else {
+                find(&t.children, layer)
+            }
+        })
+    }
+    find(&t27_with_bae_styles().prims, layer).unwrap()
+}
+
+/// Layer styles added in BAE to a layer of a project opened from AE (t2)
+/// go into AE's file where AE keeps them: the layer's Layer Styles group
+/// becomes the one a new file has; nothing else changes.
+#[test]
+fn layer_styles_added_to_a_project_opened_from_ae_are_written_into_it() {
+    let ae = fixture("t2");
+    let file = Path::new("/nonexistent/t2.aep");
+    let doc = bae_interop_ae::read_project_bytes(file, &ae).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+    let before = export::export(&stage, &Default::default());
+    let mut after = before.clone();
+    fn first_layer(trees: &mut [bae_model::PrimTree]) -> Option<&mut bae_model::PrimTree> {
+        trees.iter_mut().find_map(|t| {
+            let solid = t
+                .spec
+                .prim_type
+                .as_ref()
+                .is_some_and(|p| p.as_str() == "Layer")
+                && t.spec
+                    .attrs
+                    .get("kind")
+                    .and_then(|a| a.value.as_ref())
+                    .and_then(bae_model::Value::as_str)
+                    .is_none_or(|k| k == "solid");
+            if solid {
+                Some(t)
+            } else {
+                first_layer(&mut t.children)
+            }
+        })
+    }
+    first_layer(&mut after.prims)
+        .unwrap()
+        .children
+        .push(t27_styles_of("every property"));
+    let defs = aep::effect_definitions(&ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    let edited = aep::encode_edits(&ae, &before, &after, &lookup).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("t2_styles_edited.aep"), &edited).unwrap();
+    }
+    let fresh = aep::encode(&after, &lookup).unwrap();
+    let (mut original, mut patched, mut new) = (vec![], vec![], vec![]);
+    style_groups(&top(&ae), &mut original);
+    style_groups(&top(&edited), &mut patched);
+    style_groups(&top(&fresh), &mut new);
+    assert_eq!(original.len(), patched.len());
+    let changed: Vec<usize> = (0..original.len())
+        .filter(|&i| original[i] != patched[i])
+        .collect();
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    let i = changed[0];
+    let ours = new
+        .iter()
+        .find(|g| **g == patched[i])
+        .expect("the new file's group");
+    assert!(ours.len() > original[i].len());
+}
+
+/// With `BAE_NEW_AEP_OUT`, t27 as BAE writes it from its own layer styles
+/// (`t27_styles.aep`), for After Effects to open and save
+/// (tools/ae/README.md).
+#[test]
+fn new_aep_with_layer_styles_for_after_effects_to_save() {
+    let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") else {
+        return;
+    };
+    let ae = fixture("t27");
+    let defs = aep::effect_definitions(&ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    let bytes = aep::encode(&t27_with_bae_styles(), &lookup).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(Path::new(&out).join("t27_styles.aep"), bytes).unwrap();
+}
+
+/// What After Effects saved of BAE's t27 (`t27_styles.aep` in
+/// `BAE_AE_SAVED_COPIES`, see `new_aep_with_layer_styles_for_after_effects_to_save`)
+/// holds the Layer Styles groups AE wrote for t27 itself, byte for byte
+/// (but the eases of linear keys, `without_eases`). Without the variable it
+/// checks nothing (the copy is AE's file, kept out of the repository).
+#[test]
+fn what_ae_saves_of_bae_layer_styles_is_aes_own() {
+    let Some(dir) = std::env::var_os("BAE_AE_SAVED_COPIES") else {
+        return;
+    };
+    let copy = std::fs::read(Path::new(&dir).join("t27_styles.aep")).unwrap();
+    let ae = fixture("t27");
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    style_groups(&top(&ae), &mut theirs);
+    style_groups(&top(&copy), &mut ours);
+    assert_eq!(theirs.len(), ours.len());
+    for (i, (a, b)) in theirs.iter().zip(&ours).enumerate() {
+        let (a, b) = (without_eases(a), without_eases(b));
+        let at = a.iter().zip(&b).position(|(x, y)| x != y);
+        assert!(a == b, "layer {}: differs at {at:?}", i + 1);
+    }
+}

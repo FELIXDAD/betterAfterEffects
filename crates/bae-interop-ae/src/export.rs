@@ -70,6 +70,17 @@ pub fn export_mapped(
                 ex.types.insert(path.clone(), ty.as_str().to_owned());
             }
             ex.selectors.insert(path.clone(), selector_layout(t));
+            if t.spec
+                .prim_type
+                .as_ref()
+                .is_some_and(|p| p.as_str() == "Asset")
+                && let Some(styles) = t
+                    .children
+                    .iter()
+                    .find(|c| c.name == bae_model::layer_styles::PRIM)
+            {
+                ex.source_styles.insert(path.clone(), styles.clone());
+            }
             index(&t.children, &path, ex);
         }
     }
@@ -193,6 +204,10 @@ struct Exporter {
     /// Comp (BAE path) → its published properties by entry name: target
     /// (BAE path) and attribute.
     essential: HashMap<String, HashMap<String, (String, String)>>,
+    /// Footage (BAE path) → its layer styles, which the layers showing it
+    /// show unless they have their own (a PSD layer's,
+    /// `bae_model::layer_styles::source_styles`).
+    source_styles: HashMap<String, PrimTree>,
 }
 
 /// What a prim's times are relative to.
@@ -724,6 +739,29 @@ impl Exporter {
                     );
                 }
             }
+        }
+        // A layer showing its footage's layer styles (a PSD layer's): a copy
+        // of them, as its own.
+        if prim_type == "Layer"
+            && !tree
+                .children
+                .iter()
+                .any(|c| c.name == bae_model::layer_styles::PRIM)
+            && static_value(tree, bae_model::layer_styles::USE_SOURCE).and_then(Value::as_bool)
+                != Some(false)
+            && let Some(styles) = static_value(tree, "source")
+                .and_then(Value::as_prim_ref)
+                .and_then(|source| self.source_styles.get(source.as_str()))
+                .cloned()
+        {
+            let cpath = format!("{path}/{}", styles.name);
+            let ty = styles
+                .spec
+                .prim_type
+                .as_ref()
+                .map_or("Effect", PrimType::as_str)
+                .to_owned();
+            children.push(self.prim(&styles, &ty, &cpath, &ctx));
         }
         PrimTree {
             name: tree.name.clone(),

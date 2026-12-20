@@ -1,6 +1,6 @@
 use super::*;
 
-fn components(v: &Value) -> Result<Vec<f64>> {
+pub(super) fn components(v: &Value) -> Result<Vec<f64>> {
     match v {
         Value::Color([r, g, b, a]) => Ok(vec![a * 255., r * 255., g * 255., b * 255.]),
         Value::Bool(b) => Ok(vec![f64::from(u8::from(*b))]),
@@ -39,6 +39,19 @@ pub(super) fn is_spatial(mn: &str) -> bool {
             | "ADBE Vector Grad End Pt"
     )
 }
+
+/// Two stream layouts only Layer Styles' Blending Options use (AE 26.2.1,
+/// tests/aep/t27): Global Light's angle and altitude, and its channel and
+/// blending switches. They are not effect parameter kinds (those come from
+/// `pard`, `super::effects`).
+pub(super) const GLOBAL_LIGHT: u8 = 0x80;
+pub(super) const BLEND_SWITCH: u8 = 0x81;
+/// Blending Options' Fill Opacity: a slider laid out apart from the others.
+pub(super) const FILL_OPACITY: u8 = 0x82;
+
+/// An effect parameter's (or a layer style property's) kind, slider range
+/// and its layer's aspect (`Chunks::numeric_as`).
+type Look = (u8, Option<(f64, f64)>, f64);
 
 pub(super) fn interpolation(i: Interpolation) -> u8 {
     match i {
@@ -88,7 +101,38 @@ impl Chunks {
     ) -> Result<()> {
         let spatial = matches!(kind, effects::POINT | effects::POINT_3D);
         let units = if spatial { size } else { [1.; 3] };
-        self.numeric_as(mn, a, timing, units, 1, spatial, Some((kind, range)))
+        let aspect = size[0] / size[1];
+        self.numeric_as(
+            mn,
+            a,
+            timing,
+            units,
+            1,
+            spatial,
+            Some((kind, range, aspect)),
+        )
+    }
+    /// A layer style property laid out as one of AE's `kind` (an effect
+    /// kind, `GLOBAL_LIGHT`, `BLEND_SWITCH` or `FILL_OPACITY`), a slider's
+    /// range in `tdum`/`tduM`; points in pixels, on a layer of `aspect`.
+    pub(super) fn style_value(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        (kind, range): (u8, Option<(f64, f64)>),
+        aspect: f64,
+    ) -> Result<()> {
+        let spatial = kind == effects::POINT;
+        self.numeric_as(
+            mn,
+            a,
+            timing,
+            [1.; 3],
+            1,
+            spatial,
+            Some((kind, range, aspect)),
+        )
     }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
         self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)
@@ -104,7 +148,8 @@ impl Chunks {
     ) -> Result<()> {
         self.numeric_as(mn, a, timing, units, switches, spatial, None)
     }
-    /// `effect`: an effect parameter's kind and valid range.
+    /// `effect`: an effect parameter's kind, valid range and its layer's
+    /// aspect (width / height, kept with a point).
     #[allow(clippy::too_many_arguments)]
     fn numeric_as(
         &mut self,
@@ -114,7 +159,7 @@ impl Chunks {
         units: [f64; 3],
         switches: u32,
         spatial: bool,
-        effect: Option<(u8, Option<(f64, f64)>)>,
+        effect: Option<Look>,
     ) -> Result<()> {
         let Some(v) = a
             .keyframes
@@ -169,8 +214,9 @@ impl Chunks {
         if spatial && !animated {
             info[79] = 1;
         }
-        // An effect parameter, as AE lays out its kind (AE 26.2.1, t24).
-        match effect.map(|(kind, _)| kind) {
+        // An effect parameter (or a layer style property), as AE lays out
+        // its kind (AE 26.2.1, t24 and t27).
+        match effect.map(|(kind, ..)| kind) {
             Some(effects::CHECKBOX | effects::POPUP) => {
                 put(&mut info, 8, [0, 1, 0, 4]);
                 (info[59], info[60]) = (4, 4);
@@ -180,7 +226,19 @@ impl Chunks {
                 (info[59], info[60]) = (4, 6);
             }
             Some(effects::COLOR) => info[7] = 1,
+            Some(GLOBAL_LIGHT) => put(&mut info, 8, [0, 2, 0xff, 0xff]),
+            Some(FILL_OPACITY) => (info[59], info[60]) = (4, 8),
+            Some(BLEND_SWITCH) => {
+                put(&mut info, 8, [0xff, 0xff, 0, 4]);
+                (info[59], info[60]) = (4, 4);
+            }
             _ => {}
+        }
+        // An effect's point (or a layer style's) has a finer tolerance than a
+        // layer's or a shape's, and its layer's aspect (AE 26.2.1, t24, t27).
+        if let Some((effects::POINT | effects::POINT_3D, _, aspect)) = effect {
+            double(&mut info, 16, f64::from_bits(0x3d9b_7cdf_d9d7_bdbc));
+            double(&mut info, 24, aspect);
         }
         prop.leaf(b"tdb4", &info);
         let unit = |i: usize| units[i.min(2)];
@@ -246,10 +304,10 @@ impl Chunks {
             }
             prop.text(&expr.source);
         }
-        if let Some((kind, range)) = effect {
+        if let Some((kind, range, _)) = effect {
             // A slider's valid range; nothing for the other kinds.
             if let (
-                effects::SLIDER | effects::FIX_SLIDER | effects::FLOAT_SLIDER,
+                effects::SLIDER | effects::FIX_SLIDER | effects::FLOAT_SLIDER | FILL_OPACITY,
                 Some((min, max)),
             ) = (kind, range)
             {
