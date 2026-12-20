@@ -7494,6 +7494,71 @@ fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
     assert!(key.due(at(4, 2), false));
 }
 
+/// After an edit the comp's effects are looked at again only when the edit
+/// may change which effects render: a layer moved or an effect's value
+/// changed is not looked at again (a walk over every layer of a big comp
+/// after each nudge); an effect added or switched off is, and what the look
+/// finds is the same as a new look's either way.
+#[test]
+fn edits_that_change_no_effect_do_not_look_at_the_comp_again() {
+    use crate::gpu_preview::{PrepareKey, comp_effects, effects_may_differ};
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let (comp, solid, _) = h.comp_with_layers();
+    let fx = h.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "ADBE Gaussian Blur 2"}),
+    )["effects"][0]
+        .clone();
+    // The stage keeps its change journal once asked (the viewer asks).
+    let _ = h.stage.changes_since(h.stage.revision());
+    let mut key = PrepareKey::default();
+    let at = |h: &Harness| (comp.clone(), h.stage.revision(), Some(1));
+    let mut seen = at(&h);
+    assert!(key.due(seen.clone(), false));
+    let found = comp_effects(&h.stage, &comp);
+    assert_eq!(found, vec!["ADBE Gaussian Blur 2".to_owned()]);
+    for (what, edit, again) in [
+        (
+            "moved",
+            json!({"path": solid, "attr": "transform:position",
+                   "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+            false,
+        ),
+        (
+            "effect value",
+            json!({"path": fx, "attr": "param:0001", "value": Value::Float(12.0)}),
+            false,
+        ),
+        (
+            "effect off",
+            json!({"path": fx, "attr": "enabled", "value": Value::Bool(false)}),
+            true,
+        ),
+    ] {
+        let since = seen.1;
+        h.run("attr.set", edit);
+        let now = at(&h);
+        assert_eq!(effects_may_differ(&h.stage, since), again, "{what}");
+        key.carry_over(&now, |since| !effects_may_differ(&h.stage, since));
+        assert_eq!(key.due(now.clone(), false), again, "{what}");
+        if !again {
+            assert_eq!(comp_effects(&h.stage, &comp), found, "{what}: nothing new");
+        }
+        seen = now;
+    }
+    assert!(comp_effects(&h.stage, &comp).is_empty());
+    let since = seen.1;
+    h.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "ADBE Fill"}),
+    );
+    assert!(effects_may_differ(&h.stage, since), "an effect added");
+}
+
 /// Properties marks the transform properties a sublayer above the edit
 /// target decides, as the Timeline does: Position from an agent's proposal,
 /// Rotation from a colleague's sublayer; the others have no marker.
@@ -7661,7 +7726,7 @@ fn nudges_match_a_fresh_evaluation() {
         .evaluate_comp(&h.stage, &comp, time)
         .unwrap();
     assert_eq!(
-        cached,
+        *cached,
         bae_anim::evaluate_comp(&h.stage, &comp, time).unwrap()
     );
 }

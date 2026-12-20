@@ -217,7 +217,6 @@ enum Drag {
 
 /// The layer order and parent-menu labels only change when the project changes.
 struct TimelineLayers {
-    revision: u64,
     comp: PrimPath,
     paths: Vec<PrimPath>,
     parent_numbers: Vec<usize>,
@@ -461,7 +460,8 @@ pub struct TimelinePanel {
     expr_press: Option<crate::expr::Selection>,
     /// The property whose language menu is open and its field's selection then.
     lang_press: Option<(PrimPath, String, Option<crate::expr::Selection>)>,
-    layers: Option<Arc<TimelineLayers>>,
+    /// With the project version it holds for.
+    layers: Option<(u64, Arc<TimelineLayers>)>,
     rows: Option<RowsCache>,
     /// Graph Editor mode state (shown when the session's `graph_editor` is on).
     graph: GraphEditor,
@@ -675,6 +675,21 @@ fn push_prop(
             depth: depth + 1,
         });
     }
+}
+
+/// Whether the edits since `revision` may change a comp's
+/// [`TimelineLayers`]: anything but changes of other attributes than layers'
+/// names and parents (and a history that no longer reaches back that far).
+fn layer_list_may_differ(stage: &Stage, revision: u64) -> bool {
+    let Some(mut events) = stage.changes_since(revision) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| match change {
+            bae_model::Change::AttrChanged { attr, .. } => attr == "name" || attr == "parent",
+            _ => true,
+        })
+    })
 }
 
 fn bool_attr(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
@@ -894,10 +909,14 @@ impl TimelinePanel {
     }
 
     fn layer_list(&mut self, stage: &Stage, comp: &PrimPath) -> Arc<TimelineLayers> {
-        if let Some(layers) = &self.layers
-            && layers.revision == stage.revision()
+        // Edits that change no layer's name or parent nor the layer list
+        // (a layer moved, a value changed) keep it: no walk over every layer.
+        let _ = stage.changes_since(stage.revision());
+        if let Some((revision, layers)) = &mut self.layers
             && &layers.comp == comp
+            && (*revision == stage.revision() || !layer_list_may_differ(stage, *revision))
         {
+            *revision = stage.revision();
             return layers.clone();
         }
         let paths = query::comp_layers(stage, comp);
@@ -921,13 +940,12 @@ impl TimelinePanel {
             .map(|(i, p)| format!("{}. {}", i + 1, query::display_name_of(stage, p)))
             .collect();
         let layers = Arc::new(TimelineLayers {
-            revision: stage.revision(),
             comp: comp.clone(),
             paths,
             parent_numbers,
             parent_labels,
         });
-        self.layers = Some(layers.clone());
+        self.layers = Some((stage.revision(), layers.clone()));
         layers
     }
 

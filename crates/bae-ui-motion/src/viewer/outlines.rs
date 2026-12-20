@@ -86,21 +86,24 @@ pub(super) fn paint_outlines(
         let Some(q) = render::bounds_quad(l, view, &outer) else {
             continue;
         };
-        let c = color(&l.path);
+        // Looked up for the layers drawn only (most lie inside the comp).
+        let mut c = None;
+        let mut c = || *c.get_or_insert_with(|| color(&l.path));
         let null = l.kind == LayerKind::Null;
         let mut outside = false;
         for i in 0..4 {
             let (a, b) = (q[i], q[(i + 1) % 4]);
             if null {
-                dots.add(&mut mesh, a, b, c);
+                dots.add(&mut mesh, a, b, c());
                 continue;
             }
             for [a, b] in outside_parts(a, b, comp_rect) {
                 outside = true;
-                dots.add(&mut mesh, a, b, c);
+                dots.add(&mut mesh, a, b, c());
             }
         }
         if outside && selected.contains(&l.path) {
+            let c = c();
             let stroke = Stroke::new(1.0, c);
             for m in marks(&q) {
                 for [a, b] in [[m[0], m[1]], [m[1], m[2]]] {
