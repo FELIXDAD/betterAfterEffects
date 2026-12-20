@@ -3764,8 +3764,11 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // labelled widgets through accesskit (issue #116).
                 view.egui_state
                     .init_accesskit(event_loop, &view.window, self.proxy.clone());
-                view.window.set_visible(true);
-                view.window.request_redraw();
+                #[cfg(not(windows))]
+                {
+                    view.window.set_visible(true);
+                    view.window.request_redraw();
+                }
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
                     font_changes::watch(hwnd);
@@ -3785,6 +3788,12 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
                     self.build_menu(false);
+                }
+                // Finish sizing the native menu bar before the first visible frame.
+                #[cfg(windows)]
+                if let Some(view) = &self.view {
+                    view.window.set_visible(true);
+                    view.window.request_redraw();
                 }
                 if let Some(message) = self.startup_error.take() {
                     tracing::error!("{message}");
