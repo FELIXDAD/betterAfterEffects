@@ -1639,6 +1639,7 @@ fn sub_dialog(
                     format,
                     bit_rate: rate,
                     pcm_audio: pcm,
+                    bits,
                     ..
                 } = opts;
                 let h264 = !format.is_quicktime();
@@ -1682,10 +1683,10 @@ fn sub_dialog(
                 ui.vertical(|ui| {
                     ui.set_min_height(PAGE_H);
                     match (h264, *tab) {
-                        (true, 0) => h264_video(ui, rate),
+                        (true, 0) => h264_video(ui, *format, rate, bits),
                         (true, 1) => h264_audio(ui),
                         (true, _) => h264_multiplexer(ui),
-                        (false, 0) => quicktime_video(ui, format),
+                        (false, 0) => quicktime_video(ui, format, rate, bits),
                         (false, _) => quicktime_audio(ui, format, pcm),
                     }
                 });
@@ -1711,21 +1712,29 @@ fn option_row(ui: &mut Ui, label_w: f32, label: &str, add: impl FnOnce(&mut Ui))
     });
 }
 
-fn h264_video(ui: &mut Ui, rate: &mut f64) {
+fn h264_video(ui: &mut Ui, format: ExportFormat, rate: &mut f64, bits: &mut u8) {
     dialog::group_box(ui, GroupTitle::Text(tr("Encoding Settings")), |ui| {
         dialog::enabled_ui(ui, false, |ui| {
-            for (i, (label, value)) in [
-                (tr("Performance:"), tr("Hardware Encoding")),
-                (tr("Profile:"), "Main"),
+            option_row(ui, 140.0, tr("Performance:"), |ui| {
+                dialog::fixed_dropdown(ui, tr("Performance:"), tr("Hardware Encoding"), 230.0);
+            });
+        });
+        ui.add_space(16.0);
+        option_row(ui, 140.0, tr("Profile:"), |ui| {
+            if format == ExportFormat::Hevc {
+                hevc_profile(ui, bits, 230.0);
+            } else {
+                dialog::enabled_ui(ui, false, |ui| {
+                    dialog::fixed_dropdown(ui, tr("Profile:"), "Main", 230.0);
+                });
+            }
+        });
+        dialog::enabled_ui(ui, false, |ui| {
+            for (label, value) in [
                 (tr("Level:"), "4.1"),
                 (tr("HDR Graphics White (Nits):"), "100 (63% HLG, 51% PQ)"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if i > 0 {
-                    ui.add_space(16.0);
-                }
+            ] {
+                ui.add_space(16.0);
                 option_row(ui, 140.0, label, |ui| {
                     dialog::fixed_dropdown(ui, label, value, 230.0);
                 });
@@ -1881,7 +1890,7 @@ fn exr_options(ui: &mut Ui, opts: &mut Opts) {
     });
 }
 
-fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
+fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat, rate: &mut f64, bits: &mut u8) {
     dialog::group_box(ui, GroupTitle::Text(tr("Video Codec")), |ui| {
         option_row(ui, 90.0, tr("Video Codec:"), |ui| {
             let codecs = qt_codecs();
@@ -1900,12 +1909,31 @@ fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
             ui.label("100");
         });
     });
-    ui.add_space(12.0);
-    fixed_group(ui, tr("Bitrate Settings"), |ui| {
-        dialog::line(ui, 24.0, |ui| {
-            dialog::fixed_check(ui, false, tr("Limit data rate to 1,000 kbps"));
+    // H.264 and HEVC: the data rate the encoder aims at (Mbps here, as the
+    // H.264 options); HEVC's Main 10 profile writes 10 bits.
+    if render_queue::has_bit_rate(*format) {
+        ui.add_space(12.0);
+        dialog::group_box(ui, GroupTitle::Text(tr("Bitrate Settings")), |ui| {
+            option_row(ui, 140.0, tr("Target Bitrate [Mbps]:"), |ui| {
+                ui.add(egui::Slider::new(rate, 1.0..=80.0).show_value(false));
+                ui.add_space(8.0);
+                super::fields::number(ui, rate, 0.1..=800.0, 2, "", tr("Target Bitrate [Mbps]:"));
+            });
+            if *format == ExportFormat::QuickTimeHevc {
+                ui.add_space(8.0);
+                option_row(ui, 140.0, tr("Profile:"), |ui| {
+                    hevc_profile(ui, bits, 180.0);
+                });
+            }
         });
-    });
+    } else {
+        ui.add_space(12.0);
+        fixed_group(ui, tr("Bitrate Settings"), |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::fixed_check(ui, false, tr("Limit data rate to 1,000 kbps"));
+            });
+        });
+    }
     ui.add_space(12.0);
     fixed_group(ui, tr("Advanced Settings"), |ui| {
         dialog::line(ui, 24.0, |ui| {
@@ -1916,6 +1944,15 @@ fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
             dialog::fixed_check(ui, false, tr("Frame Reordering"));
         });
     });
+}
+
+/// HEVC's profile: Main (8 bits) or Main 10 (10 bits per channel).
+fn hevc_profile(ui: &mut Ui, bits: &mut u8, width: f32) {
+    let choices = [Choice::Item("Main"), Choice::Item("Main 10")];
+    let mut i = usize::from(*bits > 8);
+    if dialog::dropdown(ui, "hevc-profile", &mut i, &choices, width).changed() {
+        *bits = if i == 1 { 10 } else { 8 };
+    }
 }
 
 /// A titled section whose settings BAE does not have: greyed, its title not

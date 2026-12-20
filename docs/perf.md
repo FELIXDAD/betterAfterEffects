@@ -43,7 +43,7 @@ GPU                 … 第 N−1 帧 … 第 N 帧 …
 
 - 回读：输出转换（预乘 → 直通 / 预乘 / 叠背景色，8 位或浮点）写进复用的目标纹理，再拷进 3 个轮换的暂存缓冲（`READBACK_DEPTH`），异步映射；只在三个都在途时等最老那一帧的那次提交，不等整个 GPU。映射好的缓冲交给编码线程拷出，拷完还回来复用。
 - 编码：08 的序列写出（`ImageSequenceEncoder`）每个逻辑核一个线程（`--threads` 可改），队列每线程 1 帧；线程数再按 512 MiB 帧内存上限截断（4K 浮点帧也不会随核数涨内存），内存不随帧数增长。每个文件先在内存里压缩，再一次写盘。
-- 格式：PNG（默认 `fast` = fdeflate + 自适应滤波；`--compression none|fastest|fast|balanced|high|0-9`）、TIFF（默认不压缩，和 AE 的 TIFF 公平对比；`lzw|deflate`）、EXR（默认 ZIP，`none|rle|zips|zip|piz`；`--bits 16|32`；EXR 一律预乘）；macOS 上还有 H.264 / HEVC / ProRes 422 HQ / ProRes 4444（08 的 AVFoundation 编码器）。`--format` 不给时按 `-o` 的扩展名选。
+- 格式：PNG（默认 `fast` = fdeflate + 自适应滤波；`--compression none|fastest|fast|balanced|high|0-9`）、TIFF（默认不压缩，和 AE 的 TIFF 公平对比；`lzw|deflate`）、EXR（默认 ZIP，`none|rle|zips|zip|piz`；`--bits 16|32`；EXR 一律预乘）；macOS 上还有 H.264 / HEVC / ProRes 422 HQ / ProRes 4444（08 的 AVFoundation 编码器）。H.264 / HEVC（含 mov-h264 / mov-hevc）可用 `--bitrate <Mbps>`（0.1–800）设目标码率，不给时用编码器默认值（VideoToolbox 按内容决定，Media Foundation 16 Mbps）；HEVC 加 `--bits 10` 输出 Main 10（10 位）。`--format` 不给时按 `-o` 的扩展名选。
 - 停止（渲染队列的「停止」、`export_frames` 的取消标志）：不再渲新帧，已经渲出的帧照样写完并保留（和 AE 一致），报告标记为已停止（渲染队列显示「已停止（N/M 帧）」）。AE 会为剩下的帧另建一个队列项，0.0.1 之后再做。
 - 出错（写盘失败、磁盘满、某帧渲染失败）：停下并等编码线程写完，**保留已经写成功的文件**（出错帧之前的帧都会写出，写到一半的文件会删掉），错误里给出出错的文件或帧号（`frame N: …`），进程以非零码退出。
 

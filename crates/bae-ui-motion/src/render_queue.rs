@@ -331,12 +331,14 @@ pub fn default_bits(format: ExportFormat) -> u8 {
 
 /// The depths AE offers for `format` (bits per channel; EXR's Floating
 /// Point is 16 or 32 per its options): Millions of Colors (8), Trillions of
-/// Colors (16), Floating Point (32).
+/// Colors (16), Floating Point (32). HEVC's 10 is its Main 10 profile,
+/// picked in its Format Options (the Depth menu shows Millions of Colors).
 pub fn depths(format: ExportFormat) -> &'static [u8] {
     match format {
         ExportFormat::Png => &[8, 16],
         ExportFormat::Tiff => &[8, 16, 32],
         ExportFormat::Exr => &[16, 32],
+        ExportFormat::Hevc | ExportFormat::QuickTimeHevc => &[8, 10],
         ExportFormat::Wav => &[],
         _ => &[8],
     }
@@ -4383,6 +4385,15 @@ mod tests {
         movie.start_number = Some(5);
         assert_eq!(map(&movie).start_number, None);
         assert_eq!(map(&movie).bits, None);
+        // HEVC: Main (8) or Main 10, with the target bit rate.
+        for format in [ExportFormat::Hevc, ExportFormat::QuickTimeHevc] {
+            let mut hevc = module(format, Channels::Rgb);
+            hevc.bit_rate_mbps = 70.0;
+            assert_eq!(map(&hevc).bits, Some(8));
+            hevc.bits = 10;
+            let hevc = map(&hevc);
+            assert_eq!((hevc.bits, hevc.bit_rate), (Some(10), Some(70_000_000)));
+        }
     }
 
     /// The same queued jobs use the system encoders on both desktops.
