@@ -393,12 +393,24 @@ fn three_d(s: &mut Survey, dof: bool) {
 /// Scene 7, Blending modes: 100 turning shapes cycling through 10 modes;
 /// `styles`: 20 of them with a Drop Shadow and a Stroke layer style.
 fn blending(s: &mut Survey, styles: bool) {
-    blending_with(s, styles, None);
+    blending_with(s, styles, None, Layout::Grid);
+}
+
+/// How the layers of [`blending_with`] are laid out.
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    /// A 10 × 10 grid of the default rectangles (which overlap their
+    /// neighbours).
+    Grid,
+    /// The grid, scaled to 20 % so no two layers overlap.
+    Apart,
+    /// All near the comp's centre, each overlapping the ones before it.
+    Stacked,
 }
 
 /// [`blending`] with every layer in `only` (references: Normal draws with
-/// fixed-function blending, Multiply reads the backdrop).
-fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>) {
+/// fixed-function blending, Multiply reads the backdrop), laid out by `layout`.
+fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>, layout: Layout) {
     let comp = s.comp.clone();
     let modes = [
         "multiply",
@@ -413,8 +425,19 @@ fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>) {
         "lighten",
     ];
     for i in 0..100 {
-        let position = s.cell(i, 100);
+        let position = if layout == Layout::Stacked {
+            let [w, h] = s.size.map(f64::from);
+            [
+                w / 2.0 + (i % 10) as f64 * 6.0,
+                h / 2.0 + (i / 10) as f64 * 4.0,
+            ]
+        } else {
+            s.cell(i, 100)
+        };
         let layer = s.shape(&comp, i, position);
+        if layout == Layout::Apart {
+            s.set(&layer, "transform:scale", Value::Vec3([20.0, 20.0, 100.0]));
+        }
         s.layer_attr(
             std::slice::from_ref(&layer),
             "blend_mode",
@@ -524,12 +547,27 @@ fn groups() -> Vec<(&'static str, String, Build)> {
         (
             "blend",
             "all_normal".into(),
-            Box::new(|s| blending_with(s, false, Some("normal"))),
+            Box::new(|s| blending_with(s, false, Some("normal"), Layout::Grid)),
         ),
         (
             "blend",
             "all_multiply".into(),
-            Box::new(|s| blending_with(s, false, Some("multiply"))),
+            Box::new(|s| blending_with(s, false, Some("multiply"), Layout::Grid)),
+        ),
+        (
+            "blend",
+            "modes_stacked".into(),
+            Box::new(|s| blending_with(s, false, None, Layout::Stacked)),
+        ),
+        (
+            "blend",
+            "modes_apart".into(),
+            Box::new(|s| blending_with(s, false, None, Layout::Apart)),
+        ),
+        (
+            "blend",
+            "normal_apart".into(),
+            Box::new(|s| blending_with(s, false, Some("normal"), Layout::Apart)),
         ),
         (
             "effects",

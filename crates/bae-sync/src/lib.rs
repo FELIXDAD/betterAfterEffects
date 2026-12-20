@@ -61,7 +61,7 @@ pub use connection::{
     ConnectionStatus, FOLDER_SEND_INTERVAL, Failure, Target,
 };
 pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs};
-pub use docs::{DocSet, Imported, MemDocs};
+pub use docs::{DocSet, Imported, MemDocs, arriving_sublayer_index};
 pub use error::SyncError;
 pub use history::{
     AutoSnapshotStats, AutoSnapshots, Branch, Checkpoint, CheckpointId, CheckpointKind, History,

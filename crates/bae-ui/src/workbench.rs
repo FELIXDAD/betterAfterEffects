@@ -97,12 +97,13 @@ pub struct WorkbenchContext<'a> {
 }
 
 /// What the host shows in the toolbar, right-aligned against the workspace
-/// bar (BAE: the shared project's connection status). An app resource,
-/// `Arc<dyn ToolbarBadge>`; the tools stop short of what it draws.
+/// bar (BAE: the shared project's connection status and the faces of the
+/// others on it). An app resource, `Arc<dyn ToolbarBadge>`; the tools stop
+/// short of what it draws.
 pub trait ToolbarBadge: Send + Sync {
     /// Draws into `ui` (the toolbar's height, laid out right to left);
-    /// returns what to run.
-    fn ui(&self, ui: &mut Ui, resources: &Resources) -> Option<Invocation>;
+    /// returns what to run. `stage`: the project, for names.
+    fn ui(&self, ui: &mut Ui, resources: &Resources, stage: &Stage) -> Option<Invocation>;
 }
 
 /// The tools shown in the toolbar of AE-keymap workspaces when no module registers
@@ -774,7 +775,7 @@ impl Workbench {
                     .max_rect(area)
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
-            if let Some(inv) = badge.ui(&mut child, cx.resources) {
+            if let Some(inv) = badge.ui(&mut child, cx.resources, cx.stage) {
                 self.requests.invocations.push(inv);
             }
             if child.min_rect().width() > 0.0 {

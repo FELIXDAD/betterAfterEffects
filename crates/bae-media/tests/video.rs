@@ -208,6 +208,8 @@ enum Shows {
     Levels(i64),
     /// The open-GOP fixtures: gray `24 + 7 i` below the top 40 rows.
     Ramp,
+    /// The color-tagged 10-bit fixtures: gray `24 + 7 i` in the top 16 rows.
+    Stripe,
 }
 
 fn assert_shows(frame: &bae_media::CpuFrame, shows: Shows, index: i64, name: &str) {
@@ -243,12 +245,15 @@ fn assert_shows(frame: &bae_media::CpuFrame, shows: Shows, index: i64, name: &st
                 "{name} frame {index}: bottom"
             );
         }
-        Shows::Ramp => {
-            let gray = (24 + 7 * index) as f32;
+        Shows::Ramp | Shows::Stripe => {
+            let (gray, y) = (
+                (24 + 7 * index) as f32,
+                if let Shows::Ramp = shows { 100 } else { 4 },
+            );
             assert!(
-                (level(4, 100) - gray).abs() < 3.0,
+                (level(4, y) - gray).abs() < 3.0,
                 "{name} frame {index}: {}",
-                level(4, 100)
+                level(4, y)
             );
         }
     }
@@ -273,17 +278,6 @@ fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
     worst.max(f32::MIN_POSITIVE)
 }
 
-/// Seeks decoded without a reader (issue #1079) deliver exactly what a new
-/// reader per seek delivers: frame, pixel format, color, alpha, pixels (10-bit
-/// HEVC within VideoToolbox's own variation, see below), on the CPU and the
-/// GPU path. The movies cover B-frames, an edit list (the
-/// H.264 fixture's video starts after its audio), open GOPs with pictures
-/// presented before their CRA, 10-bit HEVC (also tagged PQ), HEVC with
-/// premultiplied alpha, ProRes 422 and 4444 with alpha,
-/// and a long GOP where forward seeks continue the decoder's run. Every
-/// picture is also checked against what the movie shows, including the open
-/// GOPs' leading pictures (9, 17–19), which a single-frame reader cannot
-/// start at.
 /// The movies both comparisons use, written into `dir`, with what their
 /// pictures show.
 fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> {
@@ -294,6 +288,9 @@ fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> 
         ("hevc10-192x128.mp4", Shows::Levels(0)),
         ("hevc-open-gop.mp4", Shows::Ramp),
         ("hevc10-open-gop.mp4", Shows::Ramp),
+        ("hevc10-bt709-full.mp4", Shows::Stripe),
+        ("hevc10-bt2020-pq.mp4", Shows::Stripe),
+        ("hevc10-bt2020-hlg-full.mp4", Shows::Stripe),
     ]
     .iter()
     .map(|&(name, shows)| (fixtures.join(name), shows))
@@ -361,6 +358,88 @@ fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> 
     movies
 }
 
+/// How long the reference reader of a comparison may take for one request
+/// before the comparison gives up on it. On a very busy machine an
+/// `AVAssetReader` sometimes never returns from `copyNextSampleBuffer`
+/// (#1099). Readers are only the reference here (the direct path under test
+/// uses none), so a stuck one must neither hang nor fail the test. A frame
+/// takes milliseconds; 30 s leaves ample room on a loaded machine.
+const REFERENCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+type ReferenceJob = Box<dyn FnOnce(&mut bae_media::apple::AvSource) + Send>;
+
+/// A source decoding with readers only, on its own thread: the reference of
+/// a comparison. A request it does not answer within [`REFERENCE_TIMEOUT`] is
+/// logged and given up, and so is everything after it (the thread stays
+/// blocked in AVFoundation until the process exits).
+struct Reference {
+    jobs: std::sync::mpsc::Sender<ReferenceJob>,
+    name: String,
+    stuck: bool,
+}
+
+impl Reference {
+    fn open(path: &std::path::Path) -> Self {
+        let mut source = bae_media::apple::AvSource::open(path).unwrap();
+        source.set_direct_seeks(false);
+        let (jobs, received) = std::sync::mpsc::channel::<ReferenceJob>();
+        std::thread::spawn(move || {
+            for job in received {
+                job(&mut source);
+            }
+        });
+        Self {
+            jobs,
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            stuck: false,
+        }
+    }
+
+    /// `decode` run on the reference's source; `None` when the reference did
+    /// not answer `what` (or an earlier request) in time.
+    fn run<T: Send + 'static>(
+        &mut self,
+        what: &str,
+        decode: impl FnOnce(&mut bae_media::apple::AvSource) -> T + Send + 'static,
+    ) -> Option<T> {
+        use std::sync::mpsc::RecvTimeoutError;
+        if self.stuck {
+            return None;
+        }
+        let (reply, answer) = std::sync::mpsc::channel();
+        self.jobs
+            .send(Box::new(move |source| {
+                let _ = reply.send(decode(source));
+            }))
+            .unwrap();
+        match answer.recv_timeout(REFERENCE_TIMEOUT) {
+            Ok(value) => Some(value),
+            Err(RecvTimeoutError::Timeout) => {
+                eprintln!(
+                    "{} {what}: the reference reader did not return within {REFERENCE_TIMEOUT:?} \
+                     (#1099); comparison skipped",
+                    self.name
+                );
+                self.stuck = true;
+                None
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                panic!("{} {what}: the reference reader panicked", self.name)
+            }
+        }
+    }
+}
+
+/// Seeks decoded without a reader (issue #1079) deliver exactly what a new
+/// reader per seek delivers: frame, pixel format, color, alpha, pixels to the
+/// byte, on the CPU and the GPU path. The movies cover B-frames, an edit list
+/// (the H.264 fixture's video starts after its audio), open GOPs with pictures
+/// presented before their CRA, 10-bit HEVC (untagged, BT.709 full range,
+/// BT.2020 PQ and HLG, Display P3 PQ), HEVC with premultiplied alpha, ProRes
+/// 422 and 4444 with alpha, and a long GOP where forward seeks continue the
+/// decoder's run. Every picture is also checked against what the movie shows,
+/// including the open GOPs' leading pictures (9, 17–19), which a single-frame
+/// reader cannot start at.
 #[test]
 fn direct_seeks_match_new_readers() {
     use bae_media::MediaSource as _;
@@ -368,28 +447,17 @@ fn direct_seeks_match_new_readers() {
 
     let dir = tempfile::tempdir().unwrap();
     let movies = comparison_movies(dir.path());
-    let gpu = common::gpu().map(bae_media::MediaGpu::new);
+    let gpu = common::gpu().map(|ctx| std::sync::Arc::new(bae_media::MediaGpu::new(ctx)));
     let reader_misses = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for &(ref path, shows) in &movies {
-            let (gpu, reader_misses) = (gpu.as_ref(), &reader_misses);
+            let (gpu, reader_misses) = (gpu.clone(), &reader_misses);
             scope.spawn(move || {
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
                 let mut direct = AvSource::open(path).unwrap();
-                let mut reader = AvSource::open(path).unwrap();
-                reader.set_direct_seeks(false);
+                let mut reader = Reference::open(path);
                 let video = direct.info().video.clone().unwrap();
                 let count = video.frame_count.unwrap() as i64;
-                // VideoToolbox's conversion of 10-bit HEVC to half floats
-                // returns one of two results under heavy load, on both paths:
-                // two new readers disagreed by up to 0.0044 in every RGB value
-                // (alpha equal) while the direct path matched one of them.
-                // Everything else must be identical to the byte.
-                let tolerance = if video.codec == "hevc" && video.bit_depth > 8 {
-                    0.005
-                } else {
-                    0.0
-                };
                 // Every request a seek: each frame backwards, then forward
                 // jumps of more than a second (in one GOP of the long one).
                 let order = (0..count).rev().chain((0..count).step_by(31));
@@ -397,7 +465,12 @@ fn direct_seeks_match_new_readers() {
                     let request = FrameRequest::new(index);
                     let a = direct.decode_cpu(&request).unwrap();
                     assert_shows(&a, shows, index, &name);
-                    let Ok(b) = reader.decode_cpu(&request) else {
+                    let Some(b) = reader.run(&format!("frame {index}"), move |reader| {
+                        reader.decode_cpu(&FrameRequest::new(index))
+                    }) else {
+                        continue;
+                    };
+                    let Ok(b) = b else {
                         reader_misses
                             .lock()
                             .unwrap()
@@ -412,22 +485,26 @@ fn direct_seeks_match_new_readers() {
                     );
                     let worst = max_difference(&a, &b);
                     assert!(
-                        worst <= tolerance,
+                        worst == 0.0,
                         "{name} frame {index}: pixels differ by {worst}"
                     );
                 }
                 assert!(direct.seeks_decode_directly(), "{name}");
                 if let Some(gpu) = gpu {
                     for index in [count - 1, 0, count / 2] {
-                        let request = FrameRequest::new(index);
-                        let (a, b) = (
-                            direct.decode_gpu(&request, gpu).unwrap(),
-                            reader.decode_gpu(&request, gpu).unwrap(),
-                        );
-                        assert_eq!(a.alpha, b.alpha);
-                        let (a, b) = (gpu.read_back(&a).unwrap(), gpu.read_back(&b).unwrap());
+                        let a = direct.decode_gpu(&FrameRequest::new(index), &gpu).unwrap();
+                        let on_reader = gpu.clone();
+                        let Some(b) = reader.run(&format!("GPU frame {index}"), move |reader| {
+                            let frame = reader.decode_gpu(&FrameRequest::new(index), &on_reader)?;
+                            Ok::<_, MediaError>((frame.alpha, on_reader.read_back(&frame)?))
+                        }) else {
+                            continue;
+                        };
+                        let (alpha, b) = b.unwrap();
+                        assert_eq!(a.alpha, alpha);
+                        let a = gpu.read_back(&a).unwrap();
                         let worst = max_difference(&a, &b);
-                        assert!(worst <= tolerance, "{name} GPU frame {index}: {worst}");
+                        assert!(worst == 0.0, "{name} GPU frame {index}: {worst}");
                     }
                 }
             });
@@ -479,11 +556,6 @@ fn direct_playback_matches_readers() {
                 let probe = AvSource::open(path).unwrap();
                 let video = probe.info().video.clone().unwrap();
                 let count = video.frame_count.unwrap() as i64;
-                let tolerance = if video.codec == "hevc" && video.bit_depth > 8 {
-                    0.005
-                } else {
-                    0.0
-                };
                 let mid = (count / 2 + 3).min(count - 1);
                 let plays: [Vec<i64>; 3] = [
                     (0..count).collect(),
@@ -492,20 +564,24 @@ fn direct_playback_matches_readers() {
                 ];
                 for play in &plays {
                     let mut direct = AvSource::open(path).unwrap();
-                    let mut reader = AvSource::open(path).unwrap();
-                    reader.set_direct_seeks(false);
+                    let mut reader = Reference::open(path);
                     for &index in play {
                         let request = FrameRequest::new(index);
                         let a = direct.decode_cpu(&request).unwrap();
                         assert_shows(&a, shows, index, &name);
-                        let b = reader.decode_cpu(&request).unwrap();
+                        let Some(b) = reader.run(&format!("frame {index}"), move |reader| {
+                            reader.decode_cpu(&FrameRequest::new(index))
+                        }) else {
+                            continue;
+                        };
+                        let b = b.unwrap();
                         assert_eq!(
                             (a.width, a.height, a.format, a.alpha, &a.color),
                             (b.width, b.height, b.format, b.alpha, &b.color),
                             "{name} frame {index}"
                         );
                         let worst = max_difference(&a, &b);
-                        assert!(worst <= tolerance, "{name} frame {index}: {worst}");
+                        assert!(worst == 0.0, "{name} frame {index}: {worst}");
                     }
                     // The H.264 fixture's first frames lie before its edit and
                     // need a reader; everything after plays without one.
@@ -517,6 +593,208 @@ fn direct_playback_matches_readers() {
             });
         }
     });
+}
+
+/// The same frame decoded again and again by new sources (each a new decoder
+/// session, with and without readers) on many threads at once comes out the
+/// same to the byte, on the CPU and the GPU path. VideoToolbox's own
+/// conversion of 10-bit HEVC to half floats returned one of two results under
+/// load (#1082); 10-bit HEVC now converts in BAE's shader.
+#[test]
+fn the_same_frame_decodes_identically_under_load() {
+    use bae_media::MediaSource as _;
+    use bae_media::apple::AvSource;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let movies: Vec<(std::path::PathBuf, i64)> = [
+        ("h264-192x128.mp4", 30),
+        ("hevc-192x128.mp4", 13),
+        ("hevc10-192x128.mp4", 13),
+        ("hevc10-bt709-full.mp4", 5),
+        ("hevc10-bt2020-pq.mp4", 5),
+        ("hevc10-bt2020-hlg-full.mp4", 5),
+    ]
+    .iter()
+    .map(|&(name, index)| (fixtures.join(name), index))
+    .collect();
+    // The frame at `index` (after the one before it on the GPU), CPU and GPU.
+    fn decode(
+        source: &mut AvSource,
+        index: i64,
+        gpu: Option<&bae_media::MediaGpu>,
+    ) -> Vec<(bool, Vec<u8>)> {
+        let request = FrameRequest::new(index);
+        let mut results = vec![(false, source.decode_cpu(&request).unwrap().data)];
+        if let Some(gpu) = gpu {
+            drop(
+                source
+                    .decode_gpu(&FrameRequest::new(index - 1), gpu)
+                    .unwrap(),
+            );
+            let frame = source.decode_gpu(&request, gpu).unwrap();
+            results.push((true, gpu.read_back(&frame).unwrap().data));
+        }
+        results
+    }
+
+    let gpu = common::gpu().map(|ctx| std::sync::Arc::new(bae_media::MediaGpu::new(ctx)));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let first: Mutex<HashMap<(usize, bool), Vec<u8>>> = Mutex::new(HashMap::new());
+    let differing: Mutex<HashMap<String, usize>> = Mutex::new(HashMap::new());
+    let decodes = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let (movies, gpu, first, differing, decodes) =
+                (&movies, &gpu, &first, &differing, &decodes);
+            scope.spawn(move || {
+                while Instant::now() < deadline {
+                    for (m, (path, index)) in movies.iter().enumerate() {
+                        // A new source decoding without a reader and one with
+                        // readers only: the same pixels.
+                        let index = *index;
+                        let mut results =
+                            decode(&mut AvSource::open(path).unwrap(), index, gpu.as_deref());
+                        let on_reader = gpu.clone();
+                        results.extend(
+                            Reference::open(path)
+                                .run(&format!("frame {index}"), move |reader| {
+                                    decode(reader, index, on_reader.as_deref())
+                                })
+                                .unwrap_or_default(),
+                        );
+                        for (on_gpu, data) in results {
+                            decodes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let mut first = first.lock().unwrap();
+                            let reference =
+                                first.entry((m, on_gpu)).or_insert_with(|| data.clone());
+                            if *reference != data {
+                                let name = format!(
+                                    "{}{}",
+                                    path.file_name().unwrap().to_string_lossy(),
+                                    if on_gpu { " (GPU)" } else { "" }
+                                );
+                                *differing.lock().unwrap().entry(name).or_default() += 1;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let differing = differing.into_inner().unwrap();
+    assert!(
+        differing.is_empty(),
+        "{} decodes, differing {differing:?}",
+        decodes.into_inner()
+    );
+}
+
+/// 10-bit HEVC comes from VideoToolbox as its own 4:2:0 and converts in BAE
+/// (the shader on the GPU, the same arithmetic on the CPU). The tags are read
+/// (BT.709 and BT.2020 matrices, PQ and HLG, video and full range), the bars
+/// come out in their colors, and the CPU path gives the GPU path's pixels to
+/// the byte on every frame.
+#[test]
+fn ten_bit_hevc_converts_by_its_tags() {
+    use bae_media::apple::AvSource;
+    use bae_media::{
+        ColorPrimaries as P, ColorRange as R, MatrixCoefficients as M, MediaSource as _,
+        TransferFunction as T,
+    };
+
+    // The bars below the gray stripe (fixtures/generate_hevc10.py).
+    const BARS: [[f32; 3]; 8] = [
+        [1.0, 1.0, 1.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 1.0],
+        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [32.0 / 255.0; 3],
+    ];
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let gpu = common::gpu().map(bae_media::MediaGpu::new);
+    for (name, tags, bars) in [
+        (
+            "hevc10-192x128.mp4",
+            (P::Unspecified, T::Unspecified, M::Unspecified, R::Limited),
+            false,
+        ),
+        (
+            "hevc10-open-gop.mp4",
+            (P::Unspecified, T::Unspecified, M::Unspecified, R::Limited),
+            false,
+        ),
+        (
+            "hevc10-bt709-full.mp4",
+            (P::Bt709, T::Bt709, M::Bt709, R::Full),
+            true,
+        ),
+        (
+            "hevc10-bt2020-pq.mp4",
+            (P::Bt2020, T::Pq, M::Bt2020Ncl, R::Limited),
+            true,
+        ),
+        (
+            "hevc10-bt2020-hlg-full.mp4",
+            (P::Bt2020, T::Hlg, M::Bt2020Ncl, R::Full),
+            true,
+        ),
+    ] {
+        let mut source = AvSource::open(&fixtures.join(name)).unwrap();
+        let video = source.info().video.clone().unwrap();
+        let color = &video.color;
+        assert_eq!(
+            (color.primaries, color.transfer, color.matrix, color.range),
+            tags,
+            "{name}"
+        );
+        for index in 0..video.frame_count.unwrap() as i64 {
+            let request = FrameRequest::new(index);
+            let frame = source.decode_cpu(&request).unwrap();
+            assert_eq!(frame.format, PixelFormat::Rgba16Float, "{name}");
+            // RGB in the movie's primaries and transfer.
+            assert_eq!(
+                (
+                    frame.color.primaries,
+                    frame.color.transfer,
+                    frame.color.matrix,
+                    frame.color.range
+                ),
+                (tags.0, tags.1, M::Identity, R::Full),
+                "{name}"
+            );
+            if bars {
+                assert_shows(&frame, Shows::Stripe, index, name);
+                // The clips are lossless; FFmpeg scales 8-bit full range to
+                // 10 bits by 4 (white 1020 of 1023), 0.3 % low. A wrong
+                // matrix is off by 0.04 or more, a wrong range by more.
+                for (bar, expected) in BARS.iter().enumerate() {
+                    let pixel = frame.pixel_f32(bar as u32 * 12 + 6, 40);
+                    for c in 0..3 {
+                        assert!(
+                            (pixel[c] - expected[c]).abs() < 0.005,
+                            "{name} frame {index} bar {bar}: {pixel:?}"
+                        );
+                    }
+                }
+            }
+            if let Some(gpu) = &gpu {
+                let on_gpu = gpu
+                    .read_back(&source.decode_gpu(&request, gpu).unwrap())
+                    .unwrap();
+                assert!(
+                    on_gpu.data == frame.data,
+                    "{name} frame {index}: CPU and GPU differ by {}",
+                    max_difference(&on_gpu, &frame)
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -41,11 +41,11 @@ struct Draw {
     tgt: vec4<f32>,
     // Blend mode index, flags, matte mode, dissolve seed.
     mode: vec4<u32>,
-    // Input texel -> mask texture uv: u * xy + zw.
+    // Input texel -> mask region texel: u * xy + zw.
     mask_uv: vec4<f32>,
     // Mask value a + b * sample (x, y); z: the blend gamma (0: off).
     mask_val: vec4<f32>,
-    // The mask's region in its atlas page (uv min, max).
+    // The mask's region in its atlas page (origin, size in texels).
     mask_clip: vec4<f32>,
     // Forward homography w row (input texel -> target texel), near-plane weight.
     fwd_w: vec4<f32>,
@@ -59,6 +59,9 @@ struct Draw {
     // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
     // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
     occl: vec4<f32>,
+    // First texel of the mask's window (x, y): mask_uv gives texels of the
+    // whole mask, its region holds the window.
+    mask_win: vec4<f32>,
 }
 
 // One motion-blur placement: target texel -> input texel (rows of the inverse
@@ -344,6 +347,31 @@ struct Shaded {
     shadow: f32,
 }
 
+// Texel `cell` of a mask region (origin, size), 0 in the gutter around it.
+fn mask_texel(cell: vec2<i32>, region: vec4<f32>) -> f32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(region.zw)) {
+        return 0.0;
+    }
+    return textureLoad(t_mask, cell + vec2<i32>(region.xy), 0).x;
+}
+
+// A mask region read bilinearly at region texel `m`, half a texel into its
+// zero gutter and no further. From region texels, not page uv: the same mask
+// reads the same wherever the atlas put it.
+fn mask_sample(m: vec2<f32>, region: vec4<f32>) -> f32 {
+    let p = clamp(m, vec2<f32>(-0.5), region.zw + 0.5) - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let a = vec2<i32>(i);
+    let top = mix(mask_texel(a, region), mask_texel(a + vec2<i32>(1, 0), region), f.x);
+    let bottom = mix(
+        mask_texel(a + vec2<i32>(0, 1), region),
+        mask_texel(a + vec2<i32>(1, 1), region),
+        f.x,
+    );
+    return mix(top, bottom, f.y);
+}
+
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     let p = lighting[o].xyz * u.x + lighting[o + 1u].xyz * u.y + lighting[o + 2u].xyz;
     let header = lighting[o + 3u];
@@ -559,8 +587,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     // Layer masks (AE-CMP-038): the combined mask, or one mask's coverage with
     // its value transform, in layer space.
     if (flags & FLAG_MASK) != 0u {
-        let muv = clamp(u * d.mask_uv.xy + d.mask_uv.zw, d.mask_clip.xy, d.mask_clip.zw);
-        let mv = textureSampleLevel(t_mask, s_linear, muv, 0.0).x;
+        let m = u * d.mask_uv.xy + d.mask_uv.zw;
+        let mv = mask_sample(m - d.mask_win.xy, d.mask_clip);
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn

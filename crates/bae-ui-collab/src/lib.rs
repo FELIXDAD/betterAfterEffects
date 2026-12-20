@@ -262,6 +262,11 @@ pub const ZH: &[(&str, &str)] = &[
         "Restore the project to “{name}”? Edit > Undo takes this back.",
         "将项目恢复为“{name}”？可以用“编辑 > 撤消”撤回。",
     ),
+    (panel::RESTORE_LAYER, "恢复这个图层..."),
+    (
+        "Restore the layer “{layer}” to how it was in “{name}”? Edit > Undo takes this back.",
+        "将图层“{layer}”恢复为“{name}”中的样子？可以用“编辑 > 撤消”撤回。",
+    ),
     (
         "Delete “{name}”? The project stays as it is; this cannot be undone.",
         "删除“{name}”？项目本身不变；此操作无法撤消。",

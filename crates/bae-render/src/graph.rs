@@ -2937,7 +2937,13 @@ impl Builder<'_, '_> {
                 (1.0 / density + 1e-6).floor().max(1.0)
             }
         };
-        let region = roi_px.inflate((2.0 * ps).ceil() as i32);
+        // The masks of a layer the view cuts off are planned for the whole
+        // layer and drawn only where it shows ([`MaskStack::plan`]): the
+        // texels it shows are the ones it would show whole, and they stay the
+        // same (kept from frame to frame) while the cut moves.
+        let margin = (2.0 * ps).ceil() as i32;
+        let region = roi_px.inflate(margin);
+        let full = roi_px.union(&content.round_out()).inflate(margin);
         // Raster layers feather inside their frame only (AE-CMP-041); vector
         // content (shapes, text) is continuously rasterised and has no frame.
         let frame = (!matches!(layer.content, LayerContent::Custom(_))).then_some(content);
@@ -2945,7 +2951,7 @@ impl Builder<'_, '_> {
         "mask".hash(&mut h);
         layer.path.hash(&mut h);
         stack.hash_into(&mut h);
-        region.hash(&mut h);
+        (region, full).hash(&mut h);
         ps.to_bits().hash(&mut h);
         frame.map(|f| rect_bits(&f)).hash(&mut h);
         let key = h.finish();
@@ -2953,11 +2959,12 @@ impl Builder<'_, '_> {
         if let Some(&node) = self.dedup.get(&key) {
             return MaskRef { node, value };
         }
-        let node = stack.plan(&layer.path, region, ps, frame);
+        let node = stack.plan(&layer.path, full, region, ps, frame);
         let pixel_scale = node.pixel_scale;
+        let rect = units(&node.rect.to_rect(), pixel_scale);
         let node = self.push(Node {
             kind: NodeKind::Mask(node),
-            rect: units(&region.to_rect(), pixel_scale),
+            rect,
             pixel_scale,
             key,
             cacheable: true,

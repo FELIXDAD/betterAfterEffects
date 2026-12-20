@@ -29,6 +29,10 @@ pub mod ids {
     pub const RETURN: &str = "version.return";
     /// Put the project back to a version, one undoable step: `{id}`.
     pub const RESTORE: &str = "version.restore";
+    /// Put one layer back the way it was at a version, one undoable step:
+    /// `{id, prim, name}` (`prim`: the layer's path now, or then if it was
+    /// deleted since; `name`: what the layer is called, for Edit ▸ Undo).
+    pub const RESTORE_LAYER: &str = "version.restore_layer";
     /// File ▸ Branches ▸ New Branch…: the dialog asking for a name and a
     /// note (`{from}`: the version to branch from, else the line as it is).
     pub const NEW_BRANCH: &str = "branch.new_dialog";
