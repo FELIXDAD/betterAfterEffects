@@ -273,6 +273,19 @@ fn unset_layer_defaults(tree: &PrimTree) -> Vec<(String, AttrSpec)> {
         .collect()
 }
 
+/// What BAE keeps for its own viewers and panels that has no place in an
+/// AE file: viewer guides (a comp's, a footage item's), the comp's and a
+/// layer's marker lock, the comp's poster frame, a layer's Hide Locked
+/// Masks. Left out without a report, which would stop "Save as AE project".
+fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
+    matches!(
+        (prim_type, attr),
+        ("Comp", "guides" | "markers_locked" | "poster_time")
+            | ("Asset", "guides")
+            | ("Layer", "markers_locked" | "hide_locked_masks")
+    )
+}
+
 fn shared_setting(prim_type: &str, attr: &str) -> bool {
     const PROJECT: &[&str] = &[
         "bit_depth",
@@ -789,6 +802,9 @@ impl Exporter {
         }
         if name == bae_model::AE_ID {
             return Some(("ae:id".to_owned(), spec.clone()));
+        }
+        if kept_out_of_ae(prim_type, name) {
+            return None;
         }
         // A pseudo effect's definition: written as its parameters' `pard`.
         if prim_type == "Effect" && name == "definition" {

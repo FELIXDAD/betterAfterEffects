@@ -23,6 +23,7 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+pub(crate) use aep::AeRefused;
 mod links;
 #[cfg(test)]
 mod package_tests;

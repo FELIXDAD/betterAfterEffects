@@ -399,7 +399,13 @@ impl<'a> Index<'a> {
             return Err(format_error("invalid comp duration"));
         }
         let mut data = [0; 204];
-        word(&mut data, 0, 65537);
+        // The resolution: steps across and down (Full: 1, 1).
+        let [rx, ry] = match value(t, "ae:resolutionFactor") {
+            Some(Value::Vec2(r)) => r.map(|v| v.clamp(1., 99.) as u16),
+            _ => [1, 1],
+        };
+        put(&mut data, 0, rx.to_be_bytes());
+        put(&mut data, 2, ry.to_be_bytes());
         clock.pair(&mut data, 4, rate.den * factor);
         clock.pair(&mut data, 12, 0);
         clock.pair(&mut data, 20, 0);
@@ -431,7 +437,13 @@ impl<'a> Index<'a> {
         put(&mut data, 142, h.to_be_bytes());
         aspect(&mut data, 144, t);
         word(&mut data, 156, (rate.as_f64() * 65536.).round() as u32);
-        word(&mut data, 168, 1);
+        // The start timecode, in seconds (AE: 0/1 for none).
+        let start_timecode = time(t, "display_start_time", 0.);
+        if start_timecode == 0. {
+            word(&mut data, 168, 1);
+        } else {
+            time_pair(&mut data, 164, start_timecode, clock.base)?;
+        }
         word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
         word(&mut data, 176, 360);
         word(&mut data, 180, number(t, "shutter_phase", 0.) as i32 as u32);
@@ -446,7 +458,8 @@ impl<'a> Index<'a> {
         dats.number(b"numS", 0);
         out.list(b"dats", dats);
         out.leaf(b"cdta", &data);
-        out.leaf(b"cdrp", &[0]);
+        // Drop-frame timecode.
+        out.leaf(b"cdrp", &[u8::from(flag(t, "ae:dropFrame", false))]);
         out.leaf(b"comr", &[0]);
         out.list(b"PRin", renderer(string(t, "renderer")));
         for l in children(&t.children, "layers") {

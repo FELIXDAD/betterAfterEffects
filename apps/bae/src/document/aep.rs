@@ -52,8 +52,8 @@ impl Document {
                 prev.bytes.clone()
             }
             _ => {
-                if let Some(item) = model.report.unsupported.first() {
-                    anyhow::bail!("unsupported AE export: {}", item.code);
+                if !model.report.unsupported.is_empty() {
+                    return Err(not_exported(&model).into());
                 }
                 if let Some(prev) = source {
                     let result = aep::encode_edits(&prev.bytes, &prev.model, &model)?;
@@ -75,51 +75,166 @@ impl Document {
         })
     }
 }
-/// What a new `.aep` cannot carry yet, each with where it is, in the UI's
-/// language (other errors as they are).
-fn not_writable(e: bae_interop_ae::Error) -> anyhow::Error {
-    use bae_interop_ae::aep::Unwritable;
-    let bae_interop_ae::Error::NotWritable(items) = e else {
-        return e.into();
-    };
-    let lines: Vec<String> = items
-        .iter()
-        .map(|i| {
-            let what = match &i.what {
-                Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
-                Unwritable::FootageFormat(e) => tr("footage in .{ext} format").replace("{ext}", e),
-                Unwritable::EffectData(e) => tr(
-                    "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
-                )
-                .replace("{effect}", e),
-                Unwritable::PseudoEffect(e) => tr(
-                    "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
-                )
-                .replace("{effect}", e),
-                Unwritable::EffectParameter(e) => {
-                    tr("a parameter of the effect “{effect}”").replace("{effect}", e)
-                }
-                Unwritable::DisabledExpression(p) => {
-                    tr("the disabled expression on {property}").replace("{property}", p)
-                }
-                Unwritable::MaskFeather(m) => {
-                    tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)
-                }
-                Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
-                Unwritable::EssentialGraphics => tr("its Essential Graphics").to_owned(),
-                Unwritable::LayerStyles => tr("its layer styles").to_owned(),
-                Unwritable::LayerContent(g) => {
-                    tr("its content of kind {kind}").replace("{kind}", g)
-                }
-            };
-            format!("{}: {what}", i.place)
-        })
-        .collect();
-    anyhow::anyhow!(
+/// "Save as AE project" refused, with what and where in the UI's language
+/// (the save dialog shows it as it is).
+#[derive(Debug)]
+pub struct AeRefused(pub String);
+
+impl std::fmt::Display for AeRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AeRefused {}
+
+/// What the export found no place for in an AE file (its report), with
+/// where it is; the report's own words go to the log.
+fn not_exported(model: &Interchange) -> AeRefused {
+    let items = &model.report.unsupported;
+    for i in items {
+        tracing::warn!(
+            code = %i.code,
+            path = i.path.as_deref().unwrap_or(""),
+            attr = i.attr.as_deref().unwrap_or(""),
+            match_name = i.match_name.as_deref().unwrap_or(""),
+            "not saved as AE: {}",
+            i.message.as_deref().unwrap_or("")
+        );
+    }
+    let lines = grouped_lines(items.iter().map(|i| {
+        let what = i
+            .attr
+            .as_deref()
+            .or(i.match_name.as_deref())
+            .unwrap_or(&i.code);
+        (
+            place(model, i.path.as_deref().unwrap_or("")),
+            tr("“{what}”, which an AE project has no place for").replace("{what}", what),
+        )
+    }));
+    AeRefused(format!(
         "{}\n{}",
         tr("This project cannot be saved as an AE project yet. Not supported:"),
         lines.join("\n")
-    )
+    ))
+}
+
+/// Where a prim of `model` is, by name: "Comp › Layer › Effect" (a comp or
+/// footage item alone by its name).
+fn place(model: &Interchange, path: &str) -> String {
+    let mut names = Vec::new();
+    let mut level: &[bae_model::PrimTree] = &model.prims;
+    let mut segments = path.trim_start_matches('/').split('/');
+    while let Some(group) = segments.next() {
+        let Some(folder) = level.iter().find(|t| t.name == group) else {
+            break;
+        };
+        let Some(prim) = segments
+            .next()
+            .and_then(|n| folder.children.iter().find(|t| t.name == n))
+        else {
+            break;
+        };
+        names.push(
+            match prim.spec.attrs.get("name").and_then(|a| a.value.as_ref()) {
+                Some(bae_model::Value::String(n)) => n.clone(),
+                _ => prim.name.clone(),
+            },
+        );
+        level = &prim.children;
+    }
+    if names.is_empty() {
+        path.to_owned()
+    } else {
+        names.join(" › ")
+    }
+}
+
+/// What a new `.aep` cannot carry yet, in the UI's language (other errors as
+/// they are): each kind of content once, with where it is.
+fn not_writable(e: bae_interop_ae::Error) -> anyhow::Error {
+    let bae_interop_ae::Error::NotWritable(items) = e else {
+        return e.into();
+    };
+    let lines = grouped_lines(
+        items
+            .iter()
+            .map(|i| (i.place.clone(), unwritable_text(&i.what))),
+    );
+    AeRefused(format!(
+        "{}\n{}",
+        tr("This project cannot be saved as an AE project yet. Not supported:"),
+        lines.join("\n")
+    ))
+    .into()
+}
+
+/// The lines listed at most.
+const REFUSED_LINES: usize = 10;
+/// The places named on a line at most.
+const REFUSED_PLACES: usize = 3;
+
+/// One line per kind of content (in the order first found) with the places
+/// it is in; past [`REFUSED_LINES`], how many places are left.
+fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<String> {
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (place, what) in items {
+        match groups.iter_mut().find(|g| g.0 == what) {
+            Some(g) => g.1.push(place),
+            None => groups.push((what, vec![place])),
+        }
+    }
+    let mut lines = Vec::new();
+    let mut left = 0;
+    for (n, (what, places)) in groups.iter().enumerate() {
+        if n >= REFUSED_LINES {
+            left += places.len();
+            continue;
+        }
+        let named = places[..places.len().min(REFUSED_PLACES)].join(", ");
+        let places = if places.len() > REFUSED_PLACES {
+            tr("{places} and {n} more")
+                .replace("{places}", &named)
+                .replace("{n}", &(places.len() - REFUSED_PLACES).to_string())
+        } else {
+            named
+        };
+        lines.push(format!("{what}: {places}"));
+    }
+    if left > 0 {
+        lines.push(tr("{n} more places").replace("{n}", &left.to_string()));
+    }
+    lines
+}
+
+fn unwritable_text(what: &aep::Unwritable) -> String {
+    use aep::Unwritable;
+    match what {
+        Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
+        Unwritable::FootageFormat(e) => tr("footage in .{ext} format").replace("{ext}", e),
+        Unwritable::EffectData(e) => tr(
+            "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
+        )
+        .replace("{effect}", e),
+        Unwritable::PseudoEffect(e) => {
+            tr("the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)")
+                .replace("{effect}", e)
+        }
+        Unwritable::EffectParameter(e) => {
+            tr("a parameter of the effect “{effect}”").replace("{effect}", e)
+        }
+        Unwritable::DisabledExpression(p) => {
+            tr("the disabled expression on {property}").replace("{property}", p)
+        }
+        Unwritable::MaskFeather(m) => {
+            tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)
+        }
+        Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
+        Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
+        Unwritable::LayerStyles => tr("Layer Styles").to_owned(),
+        Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
+    }
 }
 
 #[cfg(test)]
@@ -128,6 +243,47 @@ mod tests {
     use crate::document::Outcome;
     use bae_ui::Invocation;
     use serde_json::json;
+
+    /// The same content in many places is one line naming three of them; at
+    /// most ten lines, then how many places are left.
+    #[test]
+    fn what_cannot_be_saved_as_ae_is_grouped_and_capped() {
+        use aep::{NotWritable, Unwritable};
+        let at = |place: String, what| NotWritable { place, what };
+        let mut items: Vec<NotWritable> = (1..=5)
+            .map(|i| {
+                at(
+                    format!("Main › L{i}"),
+                    Unwritable::PseudoEffect("Dropdown".into()),
+                )
+            })
+            .collect();
+        items.extend((1..=12).map(|i| at(format!("C{i}"), Unwritable::LayerKind(format!("k{i}")))));
+        items.push(at("C1".into(), Unwritable::LayerKind("k1".into())));
+        let lines = grouped_lines(
+            items
+                .iter()
+                .map(|i| (i.place.clone(), unwritable_text(&i.what))),
+        );
+        assert_eq!(lines.len(), REFUSED_LINES + 1, "{lines:#?}");
+        assert!(
+            lines[0].contains("Main › L1, Main › L2, Main › L3"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            !lines[0].contains("L4") && lines[0].contains('2'),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[1].ends_with(": C1, C1"), "{}", lines[1]);
+        // k10, k11 and k12 are left.
+        assert!(
+            lines[10].contains('3') && !lines[10].contains("C1"),
+            "{}",
+            lines[10]
+        );
+    }
 
     #[test]
     fn new_solid_save_copy_and_format_switch() {

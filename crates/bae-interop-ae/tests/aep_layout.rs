@@ -579,3 +579,42 @@ fn effect_parameters_are_laid_out_as_ae() {
         compare(name);
     }
 }
+
+/// Composition Settings as AE writes them (t25): the resolution (`cdta`
+/// 0–3), the start timecode (164–171, read as seconds) and drop-frame
+/// timecode (`cdrp`), comp by comp.
+#[test]
+fn comp_settings_are_laid_out_as_ae() {
+    fn settings(nodes: &[Node<'_>], out: &mut BTreeMap<String, ([u8; 4], f64, Vec<u8>)>) {
+        for n in nodes {
+            if n.kind == Some(*b"Item")
+                && let (Some(cdta), Some(cdrp), Some(name)) =
+                    (child(n, b"cdta"), child(n, b"cdrp"), child(n, b"Utf8"))
+            {
+                let d = cdta.data;
+                let word =
+                    |at: usize| f64::from(u32::from_be_bytes(d[at..at + 4].try_into().unwrap()));
+                out.insert(
+                    utf8(name.data),
+                    (
+                        d[..4].try_into().unwrap(),
+                        word(164) / word(168),
+                        cdrp.data.to_vec(),
+                    ),
+                );
+            }
+            settings(&n.children, out);
+        }
+    }
+    let ae_bytes = fixture("t25");
+    let bae_bytes = written_by_bae("t25", &ae_bytes);
+    let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
+    settings(&top(&ae_bytes), &mut theirs);
+    settings(&top(&bae_bytes), &mut ours);
+    assert_eq!(theirs.len(), 9);
+    for (comp, (resolution, start, drop_frame)) in &theirs {
+        let o = &ours[comp];
+        assert_eq!((&o.0, &o.2), (resolution, drop_frame), "{comp}");
+        assert!((o.1 - start).abs() < 1e-9, "{comp}: {} {start}", o.1);
+    }
+}

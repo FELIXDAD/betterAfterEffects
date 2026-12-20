@@ -917,7 +917,11 @@ fn with_project_extension(path: PathBuf) -> PathBuf {
 
 fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow::Error) {
     let mut reason = crate::file_error::describe_save(path, error);
-    if is_ae_project(path) {
+    // "Save as AE project" refused: what and where, as it says.
+    let refused = error.downcast_ref::<crate::document::AeRefused>();
+    if let Some(refused) = refused {
+        reason = refused.0.clone();
+    } else if is_ae_project(path) {
         match error.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
             Some(std::io::ErrorKind::AlreadyExists) => reason=tr("The file changed on disk. Save as a different file to keep both versions.").to_owned(),
             None => reason=tr("This edit cannot be saved in an After Effects project. Save as a BAE project to keep it.").to_owned(),

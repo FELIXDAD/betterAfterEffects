@@ -544,6 +544,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 false,
             ),
             rate("frame_rate", 30, 1),
+            boolean("drop_frame", false)
+                .doc("Drop-frame timecode (29.97 and 59.94 fps), AE Composition Settings."),
+            vec2("resolution", [1.0, 1.0]).fixed().doc(
+                "Resolution: every n-th pixel across and down (Full 1, 1; Half 2, 2), AE Composition Settings.",
+            ),
             time("duration", 10 * SECOND),
             color("bg_color", BLACK).fixed(),
             time("work_area_start", 0),
