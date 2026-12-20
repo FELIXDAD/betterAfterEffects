@@ -29,6 +29,10 @@ const ZH: &[(&str, &str)] = &[
         "“{property}”和另外 {count} 项被其他层覆盖，你的修改暂时看不到",
     ),
     (
+        "{name} is editing {layer} ▸ {property}",
+        "{name} 正在编辑 {layer} ▸ {property}",
+    ),
+    (
         "Kept the current “{property}”: it changed after {agent} proposed it",
         "保留了现在的“{property}”：{agent} 提议之后它被改过",
     ),
@@ -373,8 +377,8 @@ const ZH: &[(&str, &str)] = &[
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     ("footage in .{ext} format", ".{ext} 格式的素材"),
     (
-        "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
-        "效果“{effect}”的数据（色阶、曲线、网格变形、Cryptomatte、EXtractoR 或带关键帧的数据）",
+        "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
+        "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
     ),
     (
         "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
@@ -628,6 +632,7 @@ mod tests {
             "“{property}” is overridden by “{layer}”: your change is hidden for now",
             "Kept the current “{property}”: it changed after {agent} proposed it",
             "Kept the current “{property}” and {count} more: they changed after {agent} proposed them",
+            "{name} is editing {layer} ▸ {property}",
         ] {
             assert!(ZH.iter().any(|(k, _)| *k == key), "{key}");
         }

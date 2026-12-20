@@ -314,6 +314,31 @@ fn current_layout(project: &Project) -> bae_sync::Layout {
     }
 }
 
+/// The port `bae-hub` listens on unless told otherwise (its
+/// `config::DEFAULT_PORT`; `deploy/README.md`).
+pub const HUB_PORT: u16 = 7341;
+
+/// A hub's address as typed in the dialog, as `host:port`: without a port
+/// the hub's own ([`HUB_PORT`]; ws:// would mean 80). Spaces, a `ws://` in
+/// front and a `/` after are dropped; a bare IPv6 address gets brackets.
+pub fn hub_address(typed: &str) -> String {
+    let a = typed.trim();
+    let a = a.strip_prefix("ws://").unwrap_or(a).trim_end_matches('/');
+    if let Some(rest) = a.strip_prefix('[') {
+        // [v6] or [v6]:port
+        return match rest.split_once(']') {
+            Some((_, port)) if port.starts_with(':') => a.to_owned(),
+            _ => format!("{a}:{HUB_PORT}"),
+        };
+    }
+    match a.matches(':').count() {
+        0 => format!("{a}:{HUB_PORT}"),
+        1 => a.to_owned(),
+        // A bare IPv6 address (no brackets, so no port).
+        _ => format!("[{a}]:{HUB_PORT}"),
+    }
+}
+
 /// What one [`Document::pump_sync`] brought.
 pub struct SyncPump {
     pub outcome: ConnectionOutcome,
@@ -1734,9 +1759,10 @@ impl Document {
     }
 
     /// Share the project as `project` on the hub at `address` (`host:port`,
-    /// over ws://): the hub gets what it does not have, and everyone on that
-    /// project gets the edits as they happen. In a new project this joins
-    /// it. `token`: the hub's, if it asks for one.
+    /// over ws://; without a port the hub's own, [`HUB_PORT`]): the hub gets
+    /// what it does not have, and everyone on that project gets the edits as
+    /// they happen. In a new project this joins it. `token`: the hub's, if
+    /// it asks for one.
     pub fn share_hub(
         &mut self,
         address: &str,
@@ -1746,6 +1772,7 @@ impl Document {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
         self.stop_sharing();
+        let address = &hub_address(address);
         let target = Target::Hub {
             url: format!("ws://{address}/projects/{project}"),
             token,
@@ -2939,6 +2966,37 @@ mod tests {
         }
     }
 
+    /// A hub's address typed without a port goes to the hub's own port
+    /// (7341, where `bae-hub` listens), not ws://'s 80.
+    #[test]
+    fn a_hub_address_without_a_port_uses_the_hubs() {
+        assert_eq!(HUB_PORT, bae_hub::config::DEFAULT_PORT);
+        for (typed, used) in [
+            ("192.168.1.20", "192.168.1.20:7341"),
+            (" nas.local ", "nas.local:7341"),
+            ("192.168.1.20:8000", "192.168.1.20:8000"),
+            ("ws://nas.local/", "nas.local:7341"),
+            ("[::1]", "[::1]:7341"),
+            ("[::1]:9000", "[::1]:9000"),
+            ("fe80::1", "[fe80::1]:7341"),
+        ] {
+            assert_eq!(hub_address(typed), used, "{typed}");
+        }
+        let mut doc = Document::new(None);
+        doc.share_hub(
+            "127.0.0.1",
+            "film",
+            None,
+            ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        assert!(matches!(
+            &doc.sharing().unwrap().place,
+            SharedPlace::Hub { address, .. } if address == "127.0.0.1:7341"
+        ));
+        doc.stop_sharing();
+    }
+
     /// Two people change the same property at the same time: one is told
     /// their value was replaced, the other that theirs is used.
     #[test]
@@ -3520,6 +3578,58 @@ mod tests {
         assert!(!path.join("branches").join(id.as_str()).exists());
     }
 
+    /// A new project saved straight to a share without `F_FULLFSYNC` (macOS's
+    /// SMB client answers `ENOTSUP`, #1188): the project, its named version
+    /// and a branch are saved through the plain sync and reopen, and so is an
+    /// auto-save copy. A disk error from the sync still fails the save and
+    /// leaves the project unsaved.
+    #[test]
+    fn a_project_saves_straight_to_a_share_without_a_full_sync() {
+        use bae_model::durable::fallbacks;
+        use bae_model::durable::fault::{SyncFault, set_full_sync};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let autosave = dir.path().join("BAE Auto-Save");
+        fs::create_dir_all(&autosave).unwrap();
+        let copy = autosave.join("Film auto-save 1.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.create_version("v1", "").unwrap();
+        let before = fallbacks();
+        set_full_sync(Some(SyncFault::Unsupported));
+        let saved = doc.save_as(&path);
+        let line = doc.create_branch("B", "", None);
+        create(&mut doc, "/OnBranch");
+        let saved_branch = doc.save();
+        let copied = doc.save_copy(&copy);
+        set_full_sync(None);
+        saved.unwrap();
+        let line = line.unwrap();
+        saved_branch.unwrap();
+        copied.unwrap();
+        assert!(fallbacks() > before, "the plain sync was not used");
+        assert!(!doc.is_dirty());
+
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        assert!(has(&reopened, "/Comp1"));
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        assert_eq!(named(&reopened).len(), 1);
+        reopened.switch_line(&line).unwrap();
+        assert!(has(&reopened, "/OnBranch"));
+        let mut auto = Document::new(None);
+        auto.open(&copy).unwrap();
+        assert!(has(&auto, "/Comp1"));
+        assert_eq!(named(&auto).len(), 1);
+
+        create(&mut doc, "/Later");
+        set_full_sync(Some(SyncFault::DiskError));
+        let failed = doc.save();
+        set_full_sync(None);
+        assert!(failed.is_err(), "a disk error did not fail the save");
+        assert!(doc.is_dirty());
+    }
+
     /// Someone on another line shows where they are as that line, not as
     /// prims and times of this one.
     #[test]
@@ -3588,6 +3698,7 @@ mod tests {
             egui::Color32::from_rgb(200, 60, 40),
             None,
             edited,
+            None,
             Some("timeline".to_owned()),
             "motion",
         );
@@ -3617,6 +3728,93 @@ mod tests {
         assert_eq!(c.color, egui::Color32::from_rgb(200, 60, 40));
         assert!(c.edits(&comp, "name"));
         assert_eq!(c.panel.as_deref(), Some("timeline"));
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+    }
+
+    /// What one person on a shared project is changing right now (here a
+    /// layer's Position being dragged) reaches the other: the layer and the
+    /// property; a few seconds after they stop, it is gone.
+    #[test]
+    fn others_see_what_someone_is_changing_until_they_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+        let position = "transform:position";
+        let session = bae_ui_motion::SharedSession::default();
+        session
+            .lock()
+            .note_editing([(layer.clone(), position.to_owned())]);
+        let presence = |session: &bae_ui_motion::SharedSession, alice: &Document| {
+            crate::collab::local_presence(
+                alice.author(),
+                "小林",
+                egui::Color32::from_rgb(200, 60, 40),
+                Some(session),
+                None,
+                None,
+                Some("composition".to_owned()),
+                "motion",
+            )
+        };
+        let state = presence(&session, &alice);
+        assert!(state.editing.contains(&layer));
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
+        let changing = |bob: &Document| {
+            bob.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .into_iter()
+                .next()
+                .map(|peer| {
+                    crate::collab::collaborator(peer, &Line::Main, &bob.versions().lock().history)
+                })
+                .is_some_and(|c| c.changing(&layer, position) && c.changing_in(&layer))
+        };
+        sync_until(&mut alice, &mut bob, |_, b| changing(b));
+
+        // Stopped longer ago than what counts as now: gone for the others.
+        session.lock().note_editing_at(
+            [(layer.clone(), position.to_owned())],
+            std::time::Instant::now() - crate::collab::EDITING_NOW * 2,
+        );
+        let state = presence(&session, &alice);
+        assert!(state.editing_props.is_empty());
+        assert!(!state.editing.contains(&layer));
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            !b.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .is_empty()
+                && !changing(b)
+        });
         for doc in [&mut alice, &mut bob] {
             assert!(stop(doc));
         }

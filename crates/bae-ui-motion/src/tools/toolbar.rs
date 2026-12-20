@@ -76,6 +76,20 @@ struct ViewState {
 pub struct AeToolbar {
     tools: SharedTools,
     view: Mutex<ViewState>,
+    /// What the options bar shows about the selected layers, for the stage
+    /// revision and selection it was worked out for: not looked up again
+    /// every frame (with hundreds of layers selected that took a
+    /// millisecond).
+    selection: Mutex<Option<SelectionFacts>>,
+}
+
+/// [`AeToolbar::selection_facts`].
+#[derive(Clone)]
+struct SelectionFacts {
+    revision: u64,
+    layers: Vec<PrimPath>,
+    paint: SelectedPaint,
+    any_3d: bool,
 }
 
 impl AeToolbar {
@@ -83,11 +97,32 @@ impl AeToolbar {
         AeToolbar {
             tools,
             view: Mutex::new(ViewState::default()),
+            selection: Mutex::new(None),
         }
     }
 
     fn view(&self) -> std::sync::MutexGuard<'_, ViewState> {
         self.view.lock().unwrap()
+    }
+
+    /// The selected layers' paint and whether one is 3D, worked out again
+    /// only when the stage or the selection changed.
+    fn selection_facts(&self, stage: &bae_model::Stage, layers: &[PrimPath]) -> SelectionFacts {
+        let mut cached = self.selection.lock().unwrap();
+        if let Some(facts) = cached
+            .as_ref()
+            .filter(|f| f.revision == stage.revision() && f.layers == layers)
+        {
+            return facts.clone();
+        }
+        let facts = SelectionFacts {
+            revision: stage.revision(),
+            layers: layers.to_vec(),
+            paint: SelectedPaint::of(stage, layers),
+            any_3d: layers.iter().any(|l| common::is_3d(stage, l)),
+        };
+        *cached = Some(facts.clone());
+        facts
     }
 }
 
@@ -317,7 +352,8 @@ impl AeToolbar {
         let selected = session.lock().selected_layers.clone();
         let one_shape_layer = selected.len() == 1
             && query::layer_kind(cx.stage, &selected[0]).as_deref() == Some("shape");
-        let paint = SelectedPaint::of(cx.stage, &selected);
+        let facts = self.selection_facts(cx.stage, &selected);
+        let paint = facts.paint;
         match tool.group() {
             Group::Selection
             | Group::Rotation
@@ -327,7 +363,7 @@ impl AeToolbar {
             | Group::Dolly => {
                 // AE 26 dims the axis modes and hides the 3D gizmo modes
                 // unless a 3D layer is selected.
-                let any_3d = selected.iter().any(|l| common::is_3d(cx.stage, l));
+                let any_3d = facts.any_3d;
                 ui.add_enabled_ui(any_3d, |ui| axis_modes(ui, &mut o));
                 if tool == Tool::Selection && any_3d {
                     divider_line(ui);
@@ -716,7 +752,7 @@ fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) {
 
 /// The Fill and Stroke items of the selected shape layers: while one is
 /// selected, AE's swatches show them and edits change them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct SelectedPaint {
     /// A shape layer is selected.
     any: bool,

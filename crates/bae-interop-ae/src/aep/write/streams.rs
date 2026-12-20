@@ -16,26 +16,144 @@ pub(super) fn mask_id(t: &PrimTree, path: &str) -> Option<u32> {
 }
 
 /// An effect's custom data (`aRbp`) as AE keeps it, from BAE's value:
-/// Hue/Saturation's Channel Range is AE's 45 integers; a plug-in's data is
-/// kept as it was. Levels, Curves, Mesh Warp, Cryptomatte and EXtractoR
+/// Hue/Saturation's Channel Range is AE's 45 integers; Levels' and Curves'
+/// settings are laid out again as AE's (`levels_data`, `curves_data`); a
+/// plug-in's data is kept as it was. Mesh Warp, Cryptomatte and EXtractoR
 /// become BAE's own parameters when read; writing them back is not done.
 pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
-    match (param, v) {
-        ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Ok(n
-            .iter()
-            .flat_map(|x| (x.round() as i32).to_be_bytes())
-            .collect()),
-        (
-            "ADBE MESH WARP-0004"
-            | "ADBE CurvesCustom-0001"
-            | "ADBE Easy Levels2-0002"
-            | "Cryptomatte-0001"
-            | "EXtractoR-0013",
-            _,
-        ) => Err(format_error(format!("effect data {param}"))),
-        (_, Value::Bytes(b)) => Ok(b.clone()),
-        _ => Err(format_error(format!("effect data {param}"))),
+    let data = match (param, v) {
+        ("ADBE HUE SATURATION-0003", Value::FloatList(n)) if n.len() == 45 => Some(
+            n.iter()
+                .flat_map(|x| (x.round() as i32).to_be_bytes())
+                .collect(),
+        ),
+        ("ADBE Easy Levels2-0002", Value::FloatList(n)) => levels_data(n),
+        ("ADBE CurvesCustom-0001", Value::FloatList(n)) => curves_data(n),
+        ("ADBE MESH WARP-0004" | "Cryptomatte-0001" | "EXtractoR-0013", _) => None,
+        (_, Value::Bytes(b)) => Some(b.clone()),
+        _ => None,
+    };
+    data.ok_or_else(|| format_error(format!("effect data {param}")))
+}
+
+/// The data AE writes after a parameter's definition in the effect's
+/// parameter list (`parT`): Levels' and Curves' defaults.
+pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
+    match param {
+        "ADBE Easy Levels2-0002" => levels_data(&[0., 1., 1., 0., 1.].repeat(5)),
+        "ADBE CurvesCustom-0001" => curves_data(&[]),
+        _ => None,
     }
+}
+
+/// Levels' data (`super::super::levels`): AE's header, then per channel
+/// (RGB, red, green, blue, alpha) input black, input white, gamma, output
+/// black and output white as BAE keeps them (25 numbers).
+fn levels_data(n: &[f64]) -> Option<Vec<u8>> {
+    if n.len() != 25 {
+        return None;
+    }
+    let mut out = vec![0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1];
+    out.extend(n.iter().flat_map(|v| (*v as f32).to_be_bytes()));
+    Some(out)
+}
+
+/// Curves' data (`super::super::curve_points`) from BAE's (channel, x, y)
+/// points (0–1; straight channels left out), or from the levels the
+/// pencil drew (channel + 5, level, value): a header (its last byte 1 for
+/// points, 0 for the pencil), each channel's curve as 256 levels (RGB, red,
+/// green, blue, alpha), then each channel's points as 0–255 (up to 16),
+/// their count and the selected one (none).
+fn curves_data(n: &[f64]) -> Option<Vec<u8>> {
+    let triples = n.as_chunks::<3>();
+    if !triples.1.is_empty() {
+        return None;
+    }
+    let pencil = triples.0.iter().any(|t| t[0] >= 5.);
+    let straight = || vec![[0., 0.], [1., 1.]];
+    let mut points: [Vec<[f64; 2]>; 5] = Default::default();
+    let mut tables = [[0u8; 256]; 5];
+    let level = |v: f64| (v.clamp(0., 1.) * 255.).round() as u8;
+    if pencil {
+        for &[ch, x, y] in triples.0 {
+            let ch = (ch as usize).checked_sub(5).filter(|c| *c < 5)?;
+            tables[ch][usize::from(level(x))] = level(y);
+        }
+        points = std::array::from_fn(|_| straight());
+    } else {
+        for &[ch, x, y] in triples.0 {
+            points.get_mut(ch as usize)?.push([x, y]);
+        }
+        for (ch, p) in points.iter_mut().enumerate() {
+            if p.is_empty() {
+                *p = straight();
+            }
+            p.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            p.dedup_by(|a, b| a[0] == b[0]);
+            if !(2..=16).contains(&p.len()) {
+                return None;
+            }
+            for (i, v) in curve(p).into_iter().enumerate() {
+                tables[ch][i] = level(v);
+            }
+        }
+    }
+    let mut out = vec![0, 1, 0, u8::from(!pencil)];
+    for t in &tables {
+        out.extend(t);
+    }
+    for p in &points {
+        let mut record = [0; 72];
+        for (i, [x, y]) in p.iter().enumerate() {
+            let at = 4 * i;
+            put(&mut record, at, u16::from(level(*x)).to_be_bytes());
+            put(&mut record, at + 2, u16::from(level(*y)).to_be_bytes());
+        }
+        word(&mut record, 64, p.len() as u32);
+        word(&mut record, 68, u32::MAX);
+        out.extend(record);
+    }
+    Some(out)
+}
+
+/// A curve through sorted `points` at 256 levels, as AE computes it (and
+/// BAE draws it, `bae_effects`' Curves): a natural cubic spline, flat
+/// outside the points. Matches the levels AE keeps exactly.
+fn curve(points: &[[f64; 2]]) -> [f64; 256] {
+    let n = points.len();
+    let mut second = vec![0.; n];
+    let mut rhs = vec![0.; n];
+    for i in 1..n - 1 {
+        let [x, y] = points[i];
+        let [x0, y0] = points[i - 1];
+        let [x1, y1] = points[i + 1];
+        let t = (x - x0) / (x1 - x0);
+        let den = t * second[i - 1] + 2.;
+        second[i] = (t - 1.) / den;
+        rhs[i] =
+            (6. * ((y1 - y) / (x1 - x) - (y - y0) / (x - x0)) / (x1 - x0) - t * rhs[i - 1]) / den;
+    }
+    for i in (0..n - 1).rev() {
+        second[i] = second[i] * second[i + 1] + rhs[i];
+    }
+    let mut i = 0;
+    std::array::from_fn(|k| {
+        let x = k as f64 / 255.;
+        while i + 1 < n && x >= points[i + 1][0] {
+            i += 1;
+        }
+        let [x0, y0] = points[i];
+        if i + 1 == n || x <= x0 {
+            return y0;
+        }
+        let [x1, y1] = points[i + 1];
+        let dx = x1 - x0;
+        let b = (x - x0) / dx;
+        let a = 1. - b;
+        a * y0
+            + b * y1
+            + ((a * a * a - a) * second[i] + (b * b * b - b) * second[i + 1]) * dx * dx / 6.
+    })
 }
 
 /// Whether the property `key` of `t` has Constrain Proportions off.
@@ -81,15 +199,24 @@ impl Chunks {
     }
 
     /// A custom data parameter: a static stream, then its data (`aRbs`).
+    /// Keyed, the keys go as a path's (`split_keys`, counting down from 1)
+    /// and each key's data after them, in the keys' order.
     pub(super) fn custom(&mut self, mn: &str, a: &AttrSpec, timing: Timing) -> Result<()> {
-        if !a.keyframes.is_empty() {
-            return Err(format_error(format!("keyed effect data {mn}")));
+        let keys = timing.in_layer_order(&a.keyframes);
+        let keyed = !keys.is_empty();
+        let mut data_list = Self::default();
+        if keyed {
+            for (_, k) in &keys {
+                data_list.leaf(b"aRbp", &custom_data(mn, &k.value)?);
+            }
+        } else {
+            let value = a.value.as_ref().unwrap_or(&Value::Bool(false));
+            data_list.leaf(b"aRbp", &custom_data(mn, value)?);
         }
-        let data = custom_data(mn, a.value.as_ref().unwrap_or(&Value::Bool(false)))?;
         let mut prop = Self::group("-_0_/-");
         let mut info = [0; 124];
         put(&mut info, 0, [0xdb, 0x99, 0, 1]);
-        info[5] = 7;
+        info[5] = 6 | u8::from(!keyed);
         info[7] = 1;
         info[9] = 6;
         info[11] = 7;
@@ -100,13 +227,17 @@ impl Chunks {
         }
         info[57] = 1;
         info[59] = 8;
-        info[79] = 1;
+        info[68] = u8::from(keyed);
+        info[79] = u8::from(!keyed);
         prop.leaf(b"tdb4", &info);
-        prop.number(b"cdat", 0);
+        let prop = if keyed {
+            Self::split_keys(prop, timing, &keys, 1.)?
+        } else {
+            prop.number(b"cdat", 0);
+            prop
+        };
         self.match_name(mn);
         self.list(b"tdbs", prop);
-        let mut data_list = Self::default();
-        data_list.leaf(b"aRbp", &data);
         self.list(b"aRbs", data_list);
         Ok(())
     }
@@ -143,11 +274,23 @@ impl Chunks {
     /// laid out as one-dimensional keys 8 bytes further on, as AE writes
     /// them. AE never finishes reading 16-byte path keys (#1087).
     fn path_keys(timing: Timing, keys: &[(Time, &Keyframe)], aspect: f64) -> Result<Self> {
-        Self::split_keys(Self::split_info(timing, true, Some(aspect)), timing, keys)
+        Self::split_keys(
+            Self::split_info(timing, true, Some(aspect)),
+            timing,
+            keys,
+            2.,
+        )
     }
     /// The 64-byte keys of a property whose values are kept apart (paths,
     /// gradient colors), after its `prop` header.
-    fn split_keys(mut prop: Self, timing: Timing, keys: &[(Time, &Keyframe)]) -> Result<Self> {
+    /// `top`: what the first key holds in the value's place (2 for paths and
+    /// gradient colors, 1 for effect data).
+    fn split_keys(
+        mut prop: Self,
+        timing: Timing,
+        keys: &[(Time, &Keyframe)],
+        top: f64,
+    ) -> Result<Self> {
         let n = keys.len();
         let mut data = vec![0; n * 64];
         for (i, ((time, k), r)) in keys.iter().zip(data.as_chunks_mut::<64>().0).enumerate() {
@@ -160,12 +303,12 @@ impl Chunks {
                 | u16::from(k.flags.roving) << 5
                 | u16::from(k.label) << 6;
             put(r, 6, flags.to_be_bytes());
-            // AE counts the keys down from 2 to 0 in the value's place.
+            // AE counts the keys down from `top` to 0 in the value's place.
             double(
                 r,
                 16,
                 if n > 1 {
-                    2. * (n - 1 - i) as f64 / (n - 1) as f64
+                    top * (n - 1 - i) as f64 / (n - 1) as f64
                 } else {
                     0.
                 },
@@ -235,7 +378,7 @@ impl Chunks {
             for (_, k) in &keys {
                 table.text(&gradient_xml(&parse(&k.value)?));
             }
-            Self::split_keys(Self::gradient_info(timing, true), timing, &keys)?
+            Self::split_keys(Self::gradient_info(timing, true), timing, &keys, 2.)?
         };
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
@@ -598,4 +741,96 @@ fn gradient_xml(g: &GradientColors) -> String {
         list("Alpha Stops", "Stops Alpha", &alphas),
         list("Color Stops", "Stops Color", &colors)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_data_reads_back_as_its_numbers() {
+        let n: Vec<f64> = (0..25).map(|i| f64::from(i) / 32.).collect();
+        let data = levels_data(&n).unwrap();
+        assert_eq!(data.len(), 108);
+        let read = super::super::super::levels(&data).unwrap();
+        assert_eq!(read.concat(), n);
+        assert_eq!(levels_data(&n[..20]), None);
+    }
+
+    #[test]
+    fn curves_data_reads_back_as_its_points() {
+        let level = |v: u8| f64::from(v) / 255.;
+        // RGB with four points (given out of order), blue with three; the
+        // other channels straight.
+        let n: Vec<f64> = [
+            (0, 255, 255),
+            (0, 0, 0),
+            (0, 62, 18),
+            (0, 193, 238),
+            (3, 0, 40),
+            (3, 128, 100),
+            (3, 255, 200),
+        ]
+        .iter()
+        .flat_map(|&(ch, x, y)| [f64::from(ch), level(x), level(y)])
+        .collect();
+        let data = curves_data(&n).unwrap();
+        assert_eq!(data.len(), 1644);
+        assert_eq!(data[..4], [0, 1, 0, 1]);
+        let mut sorted = n.as_chunks::<3>().0.to_vec();
+        sorted.sort_by(|a, b| (a[0], a[1]).partial_cmp(&(b[0], b[1])).unwrap());
+        assert_eq!(
+            super::super::super::curve_points(&data),
+            Some(sorted.concat())
+        );
+        // A curve's levels go through its points; a straight one is the
+        // identity.
+        let rgb = &data[4..260];
+        assert_eq!((rgb[0], rgb[62], rgb[193], rgb[255]), (0, 18, 238, 255));
+        let red = &data[260..516];
+        assert!(red.iter().enumerate().all(|(i, &v)| usize::from(v) == i));
+        // No point selected; nothing past each channel's count.
+        let record = &data[4 + 1280..4 + 1280 + 72];
+        assert_eq!(record[64..], [0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff]);
+        assert!(record[16..64].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn curves_drawn_with_the_pencil_read_back_as_drawn() {
+        let n: Vec<f64> = (0..5)
+            .flat_map(|ch| {
+                (0..256).flat_map(move |i| {
+                    let v = (i * (ch + 1)) % 256;
+                    [f64::from(ch + 5), f64::from(i) / 255., f64::from(v) / 255.]
+                })
+            })
+            .collect();
+        let data = curves_data(&n).unwrap();
+        assert_eq!(data[..4], [0, 1, 0, 0]);
+        assert_eq!(super::super::super::curve_points(&data), Some(n));
+    }
+
+    #[test]
+    fn curves_aes_editor_cannot_hold_are_not_written() {
+        let point = |ch: f64, x: f64| [ch, x, x];
+        let many: Vec<f64> = (0..17)
+            .flat_map(|i| point(0., f64::from(i) / 16.))
+            .collect();
+        assert_eq!(curves_data(&many), None);
+        assert_eq!(curves_data(&point(0., 0.5)), None);
+        assert_eq!(curves_data(&[0., 0.5]), None);
+        // A pencil level of a sixth channel.
+        assert_eq!(curves_data(&point(10., 0.5)), None);
+        assert!(custom_data("ADBE MESH WARP-0004", &Value::Bytes(vec![1])).is_err());
+    }
+
+    #[test]
+    fn levels_and_curves_defaults_are_straight() {
+        let levels = custom_default("ADBE Easy Levels2-0002").unwrap();
+        let read = super::super::super::levels(&levels).unwrap();
+        assert!(read.iter().all(|c| *c == [0., 1., 1., 0., 1.]));
+        let curves = custom_default("ADBE CurvesCustom-0001").unwrap();
+        assert_eq!(super::super::super::curve_points(&curves), Some(vec![]));
+        assert_eq!(custom_default("ADBE HUE SATURATION-0003"), None);
+    }
 }

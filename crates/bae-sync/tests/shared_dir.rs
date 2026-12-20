@@ -528,6 +528,40 @@ fn own_log_is_compacted_and_growth_stays_bounded() {
     assert!(total < 8 * threshold, "{total}");
 }
 
+/// A shared folder on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188, #1193): our first edit and the compactions of our log, each of
+/// which writes a fresh log through a synced temporary file, still go out,
+/// and the other member gets every edit.
+#[test]
+fn a_share_without_a_full_sync_compacts_the_log() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let (_tmp, dir) = project_dir();
+    let config = DirConfig {
+        compact_min_bytes: 2 * 1024,
+        ..fast()
+    };
+    let mut a = Client::open(&dir, "alice", config.clone(), 5);
+    let mut b = Client::open(&dir, "bob", config, 6);
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    for _ in 0..200 {
+        a.edit();
+        a.pump();
+        b.pump();
+    }
+    let mut clients = vec![a, b];
+    settle(&mut clients);
+    set_full_sync(None);
+    let (a, b) = (&clients[0], &clients[1]);
+    assert!(a.dir.stats().compactions > 0, "no compaction");
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(
+        a.stage.sublayer(&SublayerId::root()).unwrap().version(),
+        b.stage.sublayer(&SublayerId::root()).unwrap().version()
+    );
+}
+
 #[test]
 fn concurrent_compaction_does_not_lose_data() {
     let (_tmp, dir) = project_dir();

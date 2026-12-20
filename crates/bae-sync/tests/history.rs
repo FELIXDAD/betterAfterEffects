@@ -591,3 +591,42 @@ fn names_are_written_by_their_authors_and_reach_the_others() {
     a.import(&old).unwrap();
     assert_eq!(a.name_of(&alice).as_deref(), Some("林小"));
 }
+
+/// `history.loro` on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188): saved through the plain sync and read back; a disk error from the
+/// sync still fails the save and keeps the file that was there.
+#[test]
+fn history_saves_on_a_share_without_a_full_sync() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let alice = AuthorId::new("user:alice").unwrap();
+    let mut history = History::new();
+    history.set_name(&alice, Some("小林")).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    let saved = history.save(tmp.path());
+    set_full_sync(None);
+    saved.unwrap();
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
+
+    history.set_name(&alice, Some("林")).unwrap();
+    set_full_sync(Some(SyncFault::DiskError));
+    let failed = history.save(tmp.path());
+    set_full_sync(None);
+    assert!(failed.is_err(), "a disk error did not fail the save");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
+}

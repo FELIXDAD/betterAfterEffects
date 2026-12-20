@@ -2593,10 +2593,10 @@ struct Effects<'r> {
 /// Levels keeps every channel's settings in its Histogram data (BAE: 25
 /// numbers, five per channel); the Input, Gamma and Output streams hold
 /// whatever was shown last. BAE's parameters 3–7 show the channel Channel
-/// selects.
+/// selects (keyed, as at the first key).
 fn levels_shown(spec: &mut PrimSpec) {
     let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = value("param:0002") else {
+    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0002") else {
         return;
     };
     let channel = value("param:0001")
@@ -2612,10 +2612,11 @@ fn levels_shown(spec: &mut PrimSpec) {
 /// Range data (big-endian integers: Master's hue, saturation, lightness, then
 /// per range four range points and its three values); the Hue, Saturation and
 /// Lightness streams keep their defaults. BAE's parameters 4–6 show the slot
-/// Channel Control selects, as AE's controls do.
+/// Channel Control selects, as AE's controls do (keyed, as at the first key;
+/// the keys are what renders).
 fn hue_saturation_shown(spec: &mut PrimSpec) {
     let value = |key: &str| spec.attrs.get(key).and_then(|a| a.value.as_ref());
-    let Some(Value::FloatList(numbers)) = value("param:0003") else {
+    let Some(Value::FloatList(numbers)) = data_shown(spec, "param:0003") else {
         return;
     };
     let slot = value("param:0002")
@@ -2626,6 +2627,15 @@ fn hue_saturation_shown(spec: &mut PrimSpec) {
     for (i, v) in words.into_iter().enumerate() {
         set(spec, &format!("param:{:04}", 4 + i), Value::Float(v));
     }
+}
+
+/// The effect data the controls of Levels and Hue/Saturation show: its
+/// value, or keyed, its first key's.
+fn data_shown<'a>(spec: &'a PrimSpec, key: &str) -> Option<&'a Value> {
+    let a = spec.attrs.get(key)?;
+    a.value
+        .as_ref()
+        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
 }
 
 /// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
@@ -2742,17 +2752,33 @@ impl Effects<'_> {
         report: &mut Vec<ReportItem>,
     ) {
         let mut current: Option<String> = None;
-        let mut last: Option<String> = None;
+        let mut last: Option<(String, &Chunk<'_>)> = None;
         for c in &group.children {
             if c.is(b"tdmn") {
                 let mn = Fields(c.data).cstr(0, c.data.len());
                 current = (mn != "ADBE Group End").then_some(mn);
                 continue;
             }
-            // Custom data follows its parameter's `tdbs`.
+            // Custom data follows its parameter's `tdbs`; keyed, one block
+            // per key.
             if c.is_list(b"aRbs") {
-                if let (Some(mn), Some(data)) = (&last, c.child(b"aRbp")) {
-                    self.custom(mn, data.data, spec, path, report);
+                if let Some((mn, tdbs)) = &last {
+                    let blocks: Vec<&[u8]> = c
+                        .children
+                        .iter()
+                        .filter(|d| d.is(b"aRbp"))
+                        .map(|d| d.data)
+                        .collect();
+                    match self.keyed_custom(mn, tdbs, &blocks, path, report) {
+                        Some((key, attr)) => {
+                            spec.attrs.insert(key, attr);
+                        }
+                        None => {
+                            if let Some(data) = blocks.first() {
+                                self.custom(mn, data, spec, path, report);
+                            }
+                        }
+                    }
                 }
                 continue;
             }
@@ -2765,9 +2791,52 @@ impl Effects<'_> {
                 self.params(c, spec, path, report);
             } else if c.is_list(b"tdbs") {
                 self.param(&mn, c, self.types.get(&mn).copied(), spec, path, report);
-                last = Some(mn);
+                last = Some((mn, c));
             }
         }
+    }
+
+    /// Keyed custom data (`tdbs` with keys, a data block per key): Levels'
+    /// and Curves' settings, Hue/Saturation's channel ranges, a plug-in's
+    /// data, as keys of the values `custom` reads; `None` when not keyed.
+    fn keyed_custom(
+        &self,
+        mn: &str,
+        tdbs: &Chunk<'_>,
+        blocks: &[&[u8]],
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) -> Option<(String, AttrSpec)> {
+        raw_prop(tdbs).keys?;
+        if matches!(
+            mn,
+            "ADBE MESH WARP-0004" | "Cryptomatte-0001" | "EXtractoR-0013" | "ADBE Pro Levels2-0002"
+        ) {
+            return None;
+        }
+        let key = param_key(mn)?.1;
+        let decode = |d: &[u8]| -> Option<Value> {
+            match mn {
+                "ADBE Easy Levels2-0002" => {
+                    levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
+                }
+                "ADBE CurvesCustom-0001" => curve_points(d).map(Value::FloatList),
+                "ADBE HUE SATURATION-0003" => (d.len() >= 180).then(|| {
+                    Value::FloatList(
+                        d[..180]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|b| f64::from(i32::from_be_bytes(*b)))
+                            .collect(),
+                    )
+                }),
+                _ => Some(Value::Bytes(d.to_vec())),
+            }
+        };
+        let values: Vec<Option<Value>> = blocks.iter().map(|d| decode(d)).collect();
+        let attr = split_property(tdbs, &values, self.clock, self.layer, path, mn, report)?;
+        Some((key, attr))
     }
 
     /// A parameter's custom data (`aRbp`): Curves' points and Levels'

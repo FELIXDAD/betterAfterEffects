@@ -54,6 +54,7 @@ mod layer_styles;
 mod live_preview;
 mod masks;
 mod media_browser;
+mod media_library;
 pub mod menus;
 pub mod origin;
 mod paint_panels;
@@ -215,6 +216,9 @@ impl AppModule for MotionUiModule {
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
+        }
+        if app.resource::<common::ActionEval>().is_none() {
+            app.insert_resource(common::ActionEval::default());
         }
         let session = app
             .resource::<SharedSession>()

@@ -120,3 +120,42 @@ fn backup_is_exact_and_stale_or_failed_writes_do_not_replace_the_target() {
     fs::remove_file(backup).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+/// An AE project on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188): saved and backed up through the plain sync; a disk error from the
+/// sync still fails the save and leaves the project and no temporary file.
+#[test]
+fn an_aep_saves_on_a_share_without_a_full_sync() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let dir = tempfile_dir("bae-save-aep-share");
+    let path = dir.join("Example.aep");
+    let a = file(&layer(1, 0, "A", &[]));
+    let b = file(&layer(1, 1, "B", &[]));
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    let first = save_aep(&path, &a, None);
+    let second = save_aep(&path, &b, Some(&a));
+    set_full_sync(None);
+    assert!(first.unwrap().is_none());
+    let backup = second.unwrap().unwrap();
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(fs::read(&path).unwrap(), b);
+    assert_eq!(fs::read(&backup).unwrap(), a);
+    fs::remove_file(&backup).unwrap();
+
+    set_full_sync(Some(SyncFault::DiskError));
+    let failed = save_aep(&path, &a, Some(&b));
+    set_full_sync(None);
+    assert!(failed.is_err(), "a disk error did not fail the save");
+    assert_eq!(fs::read(&path).unwrap(), b);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn tempfile_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    dir
+}

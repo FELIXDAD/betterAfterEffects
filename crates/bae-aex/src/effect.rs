@@ -2268,6 +2268,12 @@ impl Effect for AexEffect {
             Ok(image) => Ok(image),
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);
+                // The frame shows the layer without the effect: an export
+                // says so. A frame given up because nobody wanted it any
+                // more is not a failure.
+                if e != RunnerError::Abandoned.to_string() {
+                    bae_render::effect::effect_failed(&self.def.name, &e);
+                }
                 Ok(input.clone())
             }
         }
@@ -2502,6 +2508,58 @@ mod tests {
             busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
                 .len(),
             1
+        );
+    }
+
+    /// A frame the plug-in could not render shows the layer without it and
+    /// says so: an export lists the effect with its frames.
+    #[test]
+    fn a_frame_the_plugin_could_not_render_is_reported() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let def = EffectDef {
+            match_name: "TEST Broken".into(),
+            name: "Broken".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let effect = AexEffect::new(
+            def,
+            unstartable("Broken"),
+            Vec::new(),
+            EffectCaps::default(),
+        );
+        let input = bae_render::testing::upload(
+            &gpu,
+            IRect::new(0, 0, 4, 2),
+            1.0,
+            &[[0.2, 0.4, 0.6, 1.0]; 8],
+        )
+        .unwrap();
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/broken").unwrap(),
+            effect: "TEST Broken".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams::new(&instance);
+        let _ = bae_render::effect::take_effect_failures();
+        let out =
+            bae_render::testing::render_effect(&gpu, &effect, &params, &input, input.rect).unwrap();
+        // The input, unchanged.
+        let pixels = bae_render::testing::read_pixels(&gpu, &out).unwrap();
+        assert!((pixels[0][0] - 0.2).abs() < 1e-3, "{:?}", pixels[0]);
+        let failures = bae_render::effect::take_effect_failures();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(failures[0].effect, "Broken");
+        assert!(
+            failures[0].message.contains("runner"),
+            "{}",
+            failures[0].message
         );
     }
 

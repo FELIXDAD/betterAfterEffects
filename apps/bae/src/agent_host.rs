@@ -238,7 +238,7 @@ fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
     #[cfg(windows)]
     windows_acl::current_user_only(path)?;
     file.write_all(&serde_json::to_vec_pretty(info)?)?;
-    file.sync_all()
+    bae_model::durable::sync_file(&file)
 }
 
 /// Read the endpoint file of a running BAE.
