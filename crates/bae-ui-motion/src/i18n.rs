@@ -133,6 +133,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Set by “{layer}”: what you change here stays hidden under it",
         "由“{layer}”决定：你在这里的修改会被它盖住",
     ),
+    // Someone else changing a property now (`presence::editing_marks`).
+    ("{name} is editing", "{name} 正在编辑"),
 ];
 
 /// Registers the common strings (`MotionUiModule::build`).

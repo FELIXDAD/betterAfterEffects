@@ -1443,6 +1443,9 @@ pub(super) fn frame(
         && let Some(pos) = pointer
     {
         d.update(view.to_comp(pos), shift, snap);
+        // What others on a shared project see this user editing.
+        let props = d.props(stage);
+        session.lock().note_editing(props);
         // AE's Info panel: the moved layer's position and how far it moved.
         if matches!(d.kind, Kind::Move { .. })
             && let Some(e) = d.edits.first()
