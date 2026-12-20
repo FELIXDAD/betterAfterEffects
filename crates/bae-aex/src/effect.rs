@@ -417,11 +417,14 @@ impl Slots {
     /// is).
     fn take(&self, bytes: u64, cap: u64) -> bool {
         use std::sync::atomic::Ordering;
-        self.0
+        let taken = self
+            .0
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n == 0 || n.saturating_add(bytes) <= cap).then_some(n.saturating_add(bytes))
             })
-            .is_ok()
+            .is_ok();
+        self.publish();
+        taken
     }
 
     /// Gives `bytes` back.
@@ -430,6 +433,16 @@ impl Slots {
         let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             Some(n.saturating_sub(bytes))
         });
+        self.publish();
+    }
+
+    /// The app's slots tell the RAM preview what the runners hold of their
+    /// share ([`bae_platform::memory::helpers`]).
+    fn publish(&self) {
+        if std::ptr::eq(self, &AHEAD_SLOTS) {
+            bae_platform::memory::helpers()
+                .set_held(self.0.load(std::sync::atomic::Ordering::Acquire));
+        }
     }
 
     /// Bytes taken.
@@ -448,6 +461,9 @@ fn start_reclaimer() {
     if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
+    // A plug-in's runner is in use: the runners' share of the memory is
+    // set aside from what the RAM preview may grow into.
+    bae_platform::memory::helpers().set_share(ahead_budget());
     let spawned = std::thread::Builder::new()
         .name("bae-aex-reclaim".into())
         .spawn(|| {

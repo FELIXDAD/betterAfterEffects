@@ -1,12 +1,54 @@
 //! Physical memory exposed by the OS, in bytes.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 /// Total usable physical memory of this machine.
 pub fn total_bytes() -> Option<u64> {
     static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *TOTAL.get_or_init(platform::total_bytes)
 }
 
-pub use platform::{available_bytes, resident_bytes};
+pub use platform::{available_bytes, resident_bytes, under_pressure};
+
+/// Memory set aside for BAE's helper processes, the AE plug-ins' runners
+/// rendering frames ahead (bae-aex): their share of the machine, and what
+/// they hold of it now. The RAM preview counts the part of the share they
+/// do not hold yet as taken: a runner starting takes memory the system had
+/// free, but from the share, so what the preview may keep stays the same,
+/// and the preview does not grow into memory the runners may still need.
+#[derive(Debug, Default)]
+pub struct HelperMemory {
+    share: AtomicU64,
+    held: AtomicU64,
+}
+
+impl HelperMemory {
+    /// The helpers' share (0 until a plug-in runner is used).
+    pub fn set_share(&self, bytes: u64) {
+        self.share.store(bytes, Ordering::Relaxed);
+    }
+
+    /// What the helpers hold now (what their charges count).
+    pub fn set_held(&self, bytes: u64) {
+        self.held.store(bytes, Ordering::Relaxed);
+    }
+
+    /// The part of the share the helpers do not hold now.
+    pub fn unused(&self) -> u64 {
+        self.share
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.held.load(Ordering::Relaxed))
+    }
+}
+
+/// The app's [`HelperMemory`].
+pub fn helpers() -> &'static HelperMemory {
+    static HELPERS: HelperMemory = HelperMemory {
+        share: AtomicU64::new(0),
+        held: AtomicU64::new(0),
+    };
+    &HELPERS
+}
 
 #[cfg(windows)]
 mod platform {
@@ -36,6 +78,13 @@ mod platform {
         // SAFETY: status is writable and carries its own size as the API requires.
         (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
             .then(|| status.ullAvailPhys.min(status.ullAvailPageFile))
+    }
+
+    /// Whether the system says memory is short. Windows: not asked; the
+    /// available memory ([`available_bytes`]) already counts what is left
+    /// of the commit limit.
+    pub fn under_pressure() -> bool {
+        false
     }
 
     /// Current resident working set of the BAE process.
@@ -101,6 +150,25 @@ mod platform {
         Some(pages * page)
     }
 
+    /// Whether the system says memory is short: its memory pressure level
+    /// is at warning (2) or critical (4), as Activity Monitor's graph turns
+    /// yellow or red.
+    pub fn under_pressure() -> bool {
+        let mut level: libc::c_int = 0;
+        let mut size = size_of::<libc::c_int>();
+        // SAFETY: the level is an int and both output pointers are valid.
+        let result = unsafe {
+            libc::sysctlbyname(
+                c"kern.memorystatus_vm_pressure_level".as_ptr(),
+                (&raw mut level).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        result == 0 && level >= 2
+    }
+
     /// Current resident working set of the BAE process.
     pub fn resident_bytes() -> Option<u64> {
         let mut info = MaybeUninit::<libc::proc_taskinfo>::uninit();
@@ -147,6 +215,12 @@ mod platform {
     pub fn available_bytes() -> Option<u64> {
         proc_bytes("/proc/meminfo", "MemAvailable:")
     }
+
+    /// Whether the system says memory is short (not asked here: the
+    /// available memory tells).
+    pub fn under_pressure() -> bool {
+        false
+    }
     /// Current resident working set of the BAE process.
     pub fn resident_bytes() -> Option<u64> {
         proc_bytes("/proc/self/status", "VmRSS:")
@@ -163,5 +237,18 @@ mod tests {
             available > 0 && available <= total,
             "{available} of {total}"
         );
+        // Asking does not fail (a normal machine is not short).
+        let _ = super::under_pressure();
+    }
+
+    #[test]
+    fn helpers_leave_the_unheld_part_of_their_share() {
+        let h = super::HelperMemory::default();
+        assert_eq!(h.unused(), 0);
+        h.set_share(2 << 30);
+        h.set_held(512 << 20);
+        assert_eq!(h.unused(), (2 << 30) - (512 << 20));
+        h.set_held(3 << 30);
+        assert_eq!(h.unused(), 0);
     }
 }
