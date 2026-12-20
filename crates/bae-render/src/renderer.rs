@@ -395,6 +395,9 @@ pub struct Renderer {
     /// frames one after another ([`Renderer::set_continuous_preview`]): the
     /// content keys of what the last frame drew.
     drawn_before: Option<rustc_hash::FxHashSet<u64>>,
+    /// Content keys of the composites the last frame let an effect overwrite
+    /// instead of keeping them in the layered cache.
+    overwritten_before: rustc_hash::FxHashSet<u64>,
     /// [`RendererConfig::batch`].
     batch: bool,
     footage: FootageCache,
@@ -552,6 +555,7 @@ impl Renderer {
             probe_pass: Default::default(),
             histogram: Default::default(),
             drawn_before: config.batch.then(Default::default),
+            overwritten_before: Default::default(),
             batch: config.batch,
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
@@ -1055,6 +1059,7 @@ impl Renderer {
                     // The frame cache keeps the frame itself.
                     keep_output: lookup.is_none(),
                     only: self.drawn_before.as_ref(),
+                    overwritten_before: &self.overwritten_before,
                 }),
             &mut self.shadow_maps,
             crate::exec::Timing {
@@ -1082,6 +1087,9 @@ impl Renderer {
             before.clear();
             before.extend(keys.iter().flatten());
         }
+        self.overwritten_before.clear();
+        self.overwritten_before
+            .extend(executed.overwritable.iter().copied());
         let encode = encode_start.elapsed();
         self.pool.end_frame();
         self.shadow_maps.end_frame();

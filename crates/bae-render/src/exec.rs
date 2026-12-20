@@ -212,6 +212,9 @@ pub(crate) struct Executed {
     pub output: Option<crate::OutputTarget>,
     /// The probed effect's input histogram, submitted with the frame (map it).
     pub histogram: Option<wgpu::Buffer>,
+    /// Content keys of the composites the layer cache did not keep because an
+    /// effect could overwrite them ([`crate::layer_cache::LayerLookup`]).
+    pub overwritable: Vec<u64>,
 }
 
 struct PoolAllocator<'a> {
@@ -405,6 +408,14 @@ pub(crate) fn execute(
     batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
+    // Composites an effect may overwrite (`writable_effect_layer`): drawn now
+    // into a texture of their own, read by nothing but one effect (as a layer
+    // it looks at), no cache keeping them. `overwritable` are their content
+    // keys the layer cache would have kept.
+    let candidates = overwrite_candidates(graph);
+    let writable_inputs = crate::testing::writable_inputs_allowed();
+    let mut own = vec![false; graph.nodes.len()];
+    let mut overwritable = Vec::new();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
     let mut ctx = ExecCtx {
         gpu,
@@ -497,6 +508,8 @@ pub(crate) fn execute(
         if cached.is_none() && matches!(node.kind, NodeKind::Effect(_) | NodeKind::Source(_)) {
             ctx.flush_writes();
         }
+        // A composite drawn into a new texture of its own (not one handed on).
+        let mut fresh_composite = false;
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -532,6 +545,7 @@ pub(crate) fn execute(
                         &outputs,
                         atlas.as_ref(),
                     )?;
+                    fresh_composite = true;
                     target
                 }
             },
@@ -549,6 +563,7 @@ pub(crate) fn execute(
                     format,
                     allocator: &mut alloc,
                     effect_inputs: &[],
+                    writable_inputs: &[],
                     intermediates: None,
                     effect_masks: &[],
                     compute: None,
@@ -588,10 +603,15 @@ pub(crate) fn execute(
                 {
                     histogram = Some(pass.encode(device, &mut encoder, &input));
                 }
+                let mut writable = Vec::with_capacity(fx.layers.len());
                 let effect_inputs: Vec<_> = fx
                     .layers
                     .iter()
-                    .filter_map(|(dep, id)| Some((dep.clone(), outputs[id.index()].clone()?)))
+                    .filter_map(|(dep, id)| {
+                        let image = outputs[id.index()].clone()?;
+                        writable.push(own[id.index()]);
+                        Some((dep.clone(), image))
+                    })
                     .collect();
                 let effect_masks: Vec<_> = fx
                     .masks
@@ -636,11 +656,12 @@ pub(crate) fn execute(
                     format,
                     allocator: &mut alloc,
                     effect_inputs: &effect_inputs,
+                    writable_inputs: &writable,
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
                     compute: None,
                 };
-                let image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
+                let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
                     // Pipeline not compiled yet: the layer without this effect
                     // this frame (drawn again when it is ready).
@@ -650,6 +671,11 @@ pub(crate) fn execute(
                     }
                     Err(e) => return Err(e),
                 };
+                // An input it may overwrite can come back changed: what it
+                // holds is not that input's content any more.
+                if writable.contains(&true) {
+                    image.content_key = None;
+                }
                 // Handed back unchanged: the copy it would have had before,
                 // so what reads it samples the same texture as ever.
                 if image.is_part() {
@@ -922,6 +948,12 @@ pub(crate) fn execute(
         {
             image = whole(&mut encoder, pool, device, &image)?;
         }
+        let candidate = writable_inputs
+            && candidates[index]
+            && fresh_composite
+            && !image.is_part()
+            && index != graph.output.index();
+        let mut kept = surface_key.is_some();
         if let Some(key) = surface_key {
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
@@ -933,7 +965,15 @@ pub(crate) fn execute(
             && crate::layer_cache::keeps(&node.kind)
             && (l.keep_output || index != graph.output.index())
             && l.keeps(key)
+            // What the effect reading it may overwrite is not kept unless the
+            // frame before drew the same (an edit above it, not playback):
+            // then it is kept and the effect copies it.
+            && !(candidate && !l.overwritten_before.contains(&key) && {
+                overwritable.push(key);
+                true
+            })
         {
+            kept = true;
             fresh_bytes += image.byte_size();
             fresh.push_back((key, image.clone()));
             // The cache would drop the oldest first anyway.
@@ -957,6 +997,7 @@ pub(crate) fn execute(
             });
             image.content_key = Some(identity.finish());
         }
+        own[index] = candidate && !kept;
         outputs[index] = Some(image);
         // A worker render hands the GPU to the UI between slices.
         if let Some(slicer) = slices.as_deref_mut()
@@ -1042,7 +1083,25 @@ pub(crate) fn execute(
         node_times,
         output,
         histogram,
+        overwritable,
     })
+}
+
+/// Nodes whose only reader in the graph is one effect reading them as a
+/// layer it looks at ([`crate::EncodeContext::writable_effect_layer`]).
+fn overwrite_candidates(graph: &RenderGraph) -> Vec<bool> {
+    let readers = graph.use_counts();
+    let mut layer = vec![false; graph.nodes.len()];
+    for node in &graph.nodes {
+        if let NodeKind::Effect(fx) = &node.kind {
+            for (_, id) in &fx.layers {
+                layer[id.index()] = true;
+            }
+        }
+    }
+    (0..graph.nodes.len())
+        .map(|i| layer[i] && readers[i] == 1 && i != graph.output.index())
+        .collect()
 }
 
 /// Nodes whose image depends on a feedback effect's earlier output: a feedback

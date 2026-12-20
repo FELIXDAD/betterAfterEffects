@@ -212,6 +212,9 @@ pub struct EncodeContext<'a> {
     pub(crate) allocator: &'a mut dyn ImageAllocator,
     pub(crate) intermediates: Option<crate::cache::IntermediateImages<'a>>,
     pub(crate) effect_inputs: &'a [(LayerDependency, GpuImage)],
+    /// Per effect input: the effect may overwrite it
+    /// ([`Self::writable_effect_layer`]); empty when none may be.
+    pub(crate) writable_inputs: &'a [bool],
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
     /// The compute pass open on `encoder` ([`Self::compute_pass`]).
     pub(crate) compute: Option<wgpu::ComputePass<'static>>,
@@ -272,6 +275,7 @@ impl EncodeContext<'_> {
             allocator: self.allocator,
             intermediates: None,
             effect_inputs,
+            writable_inputs: &[],
             effect_masks,
             compute: None,
         }
@@ -304,6 +308,21 @@ impl EncodeContext<'_> {
             .iter()
             .find(|(d, _)| d == dependency)
             .map(|(_, image)| image)
+    }
+
+    /// The image of exactly `dependency` when the effect may overwrite it: the
+    /// frame drew it for this effect alone (no other node reads it, no cache
+    /// keeps it, it is not the frame's output) into a texture of its own. The
+    /// effect may write into its texels and return it as its output, which
+    /// saves a copy of a large image it changes only in part (a layer style
+    /// over the composite below it). `None` otherwise: read it through
+    /// [`Self::effect_layer`] and leave it as it is.
+    pub fn writable_effect_layer(&self, dependency: &LayerDependency) -> Option<&GpuImage> {
+        self.effect_inputs
+            .iter()
+            .zip(self.writable_inputs)
+            .find(|((d, _), writable)| **writable && d == dependency)
+            .map(|((_, image), _)| image)
     }
 
     /// The coverage image (alpha) of `masks` of the effect's layer

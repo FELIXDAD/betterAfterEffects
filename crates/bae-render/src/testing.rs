@@ -28,6 +28,30 @@ use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequ
 /// The working format of tests (the renderer's default).
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
+thread_local! {
+    static WRITABLE_INPUTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Runs `f` with no effect allowed to overwrite an input
+/// ([`EncodeContext::writable_effect_layer`] is always `None` on this
+/// thread): to compare an effect's in-place path with the copy it saves.
+pub fn without_writable_inputs<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WRITABLE_INPUTS.with(|w| w.set(self.0));
+        }
+    }
+    let _restore = Restore(WRITABLE_INPUTS.with(|w| w.replace(false)));
+    f()
+}
+
+/// Whether effects may be given inputs to overwrite (see
+/// [`without_writable_inputs`]).
+pub(crate) fn writable_inputs_allowed() -> bool {
+    WRITABLE_INPUTS.with(std::cell::Cell::get)
+}
+
 struct Allocator {
     pool: TexturePool,
     gpu: Arc<GpuContext>,
@@ -70,6 +94,7 @@ pub fn with_encode_context<R>(
             allocator: &mut alloc,
             intermediates: None,
             effect_inputs: &[],
+            writable_inputs: &[],
             effect_masks: &[],
             compute: None,
         };

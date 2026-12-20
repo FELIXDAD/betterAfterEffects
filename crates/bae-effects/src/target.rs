@@ -56,6 +56,11 @@ pub trait EffectTarget {
     fn effect_layer(&self, _dependency: &LayerDependency) -> Option<&GpuImage> {
         None
     }
+    /// That input when the effect may write into it and return it as its
+    /// output ([`EncodeContext::writable_effect_layer`]).
+    fn writable_effect_layer(&self, _dependency: &LayerDependency) -> Option<&GpuImage> {
+        None
+    }
     /// Layer-space coverage of the requested mask or mask stack.
     fn effect_mask(&self, _select: &MaskSelect) -> Option<&GpuImage> {
         None
@@ -125,6 +130,10 @@ impl EffectTarget for EncodeContext<'_> {
 
     fn effect_layer(&self, dependency: &LayerDependency) -> Option<&GpuImage> {
         EncodeContext::effect_layer(self, dependency)
+    }
+
+    fn writable_effect_layer(&self, dependency: &LayerDependency) -> Option<&GpuImage> {
+        EncodeContext::writable_effect_layer(self, dependency)
     }
 
     fn effect_mask(&self, select: &MaskSelect) -> Option<&GpuImage> {
