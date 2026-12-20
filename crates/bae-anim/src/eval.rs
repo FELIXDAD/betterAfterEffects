@@ -2560,17 +2560,22 @@ impl Evaluator {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), None)
     }
 
-    /// [`Evaluator::evaluate_comp`] as the pre-comp layer `instance` (at its
-    /// layer time) shows it: with that layer's Essential Properties (the
-    /// renderer's motion-blur samples of a nested comp).
-    pub fn evaluate_comp_as(
+    /// Evaluate this composition's layers, cameras, lights and masks at a
+    /// shutter sample. Expressions and instance overrides still apply. The
+    /// renderer samples the child layers' motion in their own compositions,
+    /// so a pre-comp source here carries its mapped time and no nested frame.
+    pub fn evaluate_local(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
         time: Time,
         instance: Option<(&PrimPath, Time)>,
     ) -> Result<EvaluatedComp, EvalError> {
-        self.evaluate_nested(stage, comp, time, &mut Vec::new(), instance)
+        let compiled = match instance {
+            Some((layer, layer_time)) => self.instance(stage, comp, layer, layer_time)?,
+            None => self.compiled(stage, comp)?,
+        };
+        Ok(self.evaluate_compiled(stage, &compiled, time, None))
     }
 
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
@@ -2585,11 +2590,7 @@ impl Evaluator {
         stack: &mut Vec<PrimPath>,
         instance: Option<(&PrimPath, Time)>,
     ) -> Result<EvaluatedComp, EvalError> {
-        let compiled = match instance {
-            Some((layer, layer_time)) => self.instance(stage, comp, layer, layer_time)?,
-            None => self.compiled(stage, comp)?,
-        };
-        let mut out = self.evaluate_compiled(stage, &compiled, time, None);
+        let mut out = self.evaluate_local(stage, comp, time, instance)?;
         self.evaluate_precomps(stage, comp, &mut out, stack);
         Ok(out)
     }

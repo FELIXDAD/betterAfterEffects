@@ -298,6 +298,40 @@ fn solid_source_info() {
 }
 
 #[test]
+fn motion_sample_preserves_layer_transforms_without_expanding_children() {
+    let stage = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        b.layer("/comps/inner", "inside", "null");
+        let layer = b.layer("/comps/main", "pre", "pre_comp");
+        b.set(&layer, "source", Value::PrimRef(p("/comps/inner")))
+            .set(&layer, "stretch", 200.0)
+            .keys(
+                &layer,
+                "transform:rotation",
+                vec![(0.0, Keyframe::linear(0.0)), (1.0, Keyframe::linear(90.0))],
+            );
+    });
+    let mut eval = Evaluator::new();
+    let path = p("/comps/main");
+    let at = secs(1.0);
+    let local = eval.evaluate_local(&stage, &path, at, None).unwrap();
+    let full = eval.evaluate_comp(&stage, &path, at).unwrap();
+    assert_eq!(local.layers[0].world_matrix, full.layers[0].world_matrix);
+    assert!(
+        matches!(&local.layers[0].source, LayerSource::Comp { nested: None, time, .. } if *time == secs(0.5))
+    );
+    assert!(matches!(
+        &full.layers[0].source,
+        LayerSource::Comp {
+            nested: Some(_),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn precomp_cycles_are_cut() {
     let s = stage(|b| {
         let l = b.layer("/comps/main", "self", "pre_comp");
@@ -684,6 +718,15 @@ fn essential_properties_change_one_instance_only() {
         nested.as_ref().unwrap().layers[0].opacity
     };
     let s = build(false);
+    let sample = Evaluator::new()
+        .evaluate_local(
+            &s,
+            &p("/comps/inner"),
+            secs(0.0),
+            Some((&p("/comps/main/layers/a"), secs(0.0))),
+        )
+        .unwrap();
+    assert!((sample.layers[0].opacity - 0.3).abs() < 1e-9);
     assert!((nested_opacity(&s, 0, 0.0) - 0.3).abs() < 1e-9);
     assert!((nested_opacity(&s, 1, 0.0) - 0.8).abs() < 1e-9);
     let s = build(true);
