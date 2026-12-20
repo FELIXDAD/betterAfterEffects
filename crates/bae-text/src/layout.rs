@@ -139,6 +139,76 @@ pub struct GlyphRun {
     pub glyphs: Vec<PositionedGlyph>,
 }
 
+/// A glyph's bounds at a run's size, `[x_min, y_min, x_max, y_max]` (y up).
+type GlyphBox = Option<[f32; 4]>;
+
+/// Glyph bounds by font instance and glyph id.
+type GlyphBoxes = rustc_hash::FxHashMap<InstanceKey, rustc_hash::FxHashMap<u32, GlyphBox>>;
+
+/// A run's font instance: its data, face, pixels per em and variation.
+#[derive(PartialEq, Eq, Hash)]
+struct InstanceKey {
+    blob: u64,
+    index: u32,
+    size: u32,
+    coords: Vec<i16>,
+}
+
+thread_local! {
+    /// Glyph bounds by font instance and glyph ([`TextLayout::bounds`]).
+    /// Working them out draws the glyph's outline: animated text, whose
+    /// layout is new each frame, did that for every glyph each frame.
+    static GLYPH_BOXES: std::cell::RefCell<(usize, GlyphBoxes)> = Default::default();
+}
+
+/// Glyph bounds [`GLYPH_BOXES`] keeps before it starts over.
+const GLYPH_BOXES_LIMIT: usize = 1 << 16;
+
+/// The bounds of each glyph of `run`, in order (`None`: its font does not
+/// parse).
+fn glyph_boxes(run: &GlyphRun) -> Option<Vec<GlyphBox>> {
+    GLYPH_BOXES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let (len, by_instance) = &mut *cache;
+        if *len >= GLYPH_BOXES_LIMIT {
+            by_instance.clear();
+            *len = 0;
+        }
+        let known = by_instance
+            .entry(InstanceKey {
+                blob: run.font.data.id(),
+                index: run.font.index,
+                size: run.font_size.to_bits(),
+                coords: run.normalized_coords.clone(),
+            })
+            .or_default();
+        let missing: Vec<u32> = run
+            .glyphs
+            .iter()
+            .map(|g| g.id)
+            .filter(|id| !known.contains_key(id))
+            .collect();
+        if !missing.is_empty() {
+            let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+            let coords: Vec<NormalizedCoord> = run
+                .normalized_coords
+                .iter()
+                .map(|b| NormalizedCoord::from_bits(*b))
+                .collect();
+            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
+            for id in missing {
+                known.entry(id).or_insert_with(|| {
+                    *len += 1;
+                    metrics
+                        .bounds(GlyphId::new(id))
+                        .map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
+                });
+            }
+        }
+        Some(run.glyphs.iter().map(|g| known[&g.id]).collect())
+    })
+}
+
 /// What a character is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CharKind {
@@ -339,33 +409,26 @@ impl TextLayout {
                 }
                 _ => 0.0,
             };
-            let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index)
-            else {
+            let Some(boxes) = glyph_boxes(run) else {
                 continue;
             };
-            let coords: Vec<NormalizedCoord> = run
-                .normalized_coords
-                .iter()
-                .map(|b| NormalizedCoord::from_bits(*b))
-                .collect();
-            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
             let grow = f64::from(run.embolden);
-            for g in &run.glyphs {
-                let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
+            for (g, b) in run.glyphs.iter().zip(boxes.iter()) {
+                let Some([x_min, y_min, x_max, y_max]) = *b else {
                     continue;
                 };
-                if b.x_min >= b.x_max && b.y_min >= b.y_max {
+                if x_min >= x_max && y_min >= y_max {
                     continue;
                 }
                 let (x, y) = (f64::from(g.x), f64::from(g.y));
                 // Font units are y up; layer space is y down.
-                let top = f64::from(b.y_max);
-                let bottom = f64::from(b.y_min);
+                let top = f64::from(y_max);
+                let bottom = f64::from(y_min);
                 let r = Rect::new(
-                    f64::from(b.x_min) - lean * bottom.abs().max(0.0) - grow,
+                    f64::from(x_min) - lean * bottom.abs().max(0.0) - grow,
                     -top - grow,
-                    f64::from(b.x_max) + lean * top.max(0.0) + grow,
+                    f64::from(x_max) + lean * top.max(0.0) + grow,
                     -bottom + grow,
                 );
                 let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
@@ -1292,6 +1355,90 @@ pub fn box_rect(doc: &TextDocument) -> Option<Rect> {
 
 #[cfg(test)]
 mod tests {
+    /// [`super::TextLayout::bounds`] as it was before glyph bounds were
+    /// kept: every glyph's bounds worked out from its outline.
+    fn bounds_from_outlines(layout: &super::TextLayout, with_stroke: bool) -> Option<super::Rect> {
+        use super::*;
+        let mut out: Option<Rect> = None;
+        for run in &layout.runs {
+            let stroke = match (with_stroke, run.paint.stroke) {
+                (true, Some(s)) => {
+                    let k = match s.join {
+                        LineJoin::Miter => s.miter_limit.max(1.0),
+                        _ => 1.0,
+                    };
+                    s.width.max(0.0) / 2.0 * k
+                }
+                _ => 0.0,
+            };
+            let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index)
+            else {
+                continue;
+            };
+            let coords: Vec<NormalizedCoord> = run
+                .normalized_coords
+                .iter()
+                .map(|b| NormalizedCoord::from_bits(*b))
+                .collect();
+            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
+            let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
+            let grow = f64::from(run.embolden);
+            for g in &run.glyphs {
+                let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
+                    continue;
+                };
+                if b.x_min >= b.x_max && b.y_min >= b.y_max {
+                    continue;
+                }
+                let (x, y) = (f64::from(g.x), f64::from(g.y));
+                let top = f64::from(b.y_max);
+                let bottom = f64::from(b.y_min);
+                let r = Rect::new(
+                    f64::from(b.x_min) - lean * bottom.abs().max(0.0) - grow,
+                    -top - grow,
+                    f64::from(b.x_max) + lean * top.max(0.0) + grow,
+                    -bottom + grow,
+                );
+                let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
+                let r = layout
+                    .styles
+                    .get(g.char_index)
+                    .map_or(r, |s| s.transform.transform_rect_bbox(r));
+                out = Some(out.map_or(r, |o| o.union(r)));
+            }
+        }
+        out
+    }
+
+    /// Bounds from kept glyph bounds are the ones worked out from the
+    /// outlines, the first time (nothing kept yet) and again (all kept), with
+    /// and without the stroke, for Latin, CJK, faux bold and italic text.
+    #[test]
+    fn bounds_from_kept_glyph_bounds_are_the_outlines_bounds() {
+        let mut fonts = crate::FontSystem::new();
+        let mut styled = bae_model::TextDocument::new("Faux 粗斜", "Arial", 64.0);
+        styled.style.faux_bold = true;
+        styled.style.faux_italic = true;
+        styled.style.stroke_width = 3.0;
+        for doc in [
+            bae_model::TextDocument::new("动效预览 Motion 07", "Arial", 56.0),
+            bae_model::TextDocument::new("Line one\rLine two", "ArialMT", 30.0),
+            styled,
+        ] {
+            let layout = super::layout_text(&mut fonts, &doc);
+            for _ in 0..2 {
+                for stroke in [false, true] {
+                    assert_eq!(
+                        layout.bounds(stroke),
+                        bounds_from_outlines(&layout, stroke),
+                        "{:?} stroke {stroke}",
+                        doc.text
+                    );
+                }
+            }
+        }
+    }
+
     use super::*;
 
     fn doc(text: &str) -> TextDocument {

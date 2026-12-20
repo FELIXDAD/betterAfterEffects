@@ -345,3 +345,36 @@ fn font_axis_offsets_reshape_the_selected_characters() {
     let coords: Vec<&Vec<i16>> = bold.runs.iter().map(|r| &r.normalized_coords).collect();
     assert!(coords.windows(2).any(|w| w[0] != w[1]), "{coords:?}");
 }
+
+/// Animated text is shaped once per document (the font system keeps it):
+/// frame after frame, with the animators' values changing, the layout is the
+/// one shaping the document anew gives.
+#[test]
+fn animated_layouts_of_a_kept_shape_are_the_ones_shaped_anew() {
+    let mut fonts = FontSystem::new();
+    let doc = TextDocument::new("动效预览 Motion 07", "Arial", 56.0);
+    let frame = |offset: f64| {
+        let mut group = prim(
+            PrimType::TEXT_ANIMATOR,
+            &[("animator:rotation", 40.0.into())],
+        );
+        group.children = vec![selector("characters", 0.0, 0.3, offset)].into();
+        [group]
+    };
+    for offset in [0.0, 0.125, 0.4, 0.8, 0.125] {
+        let groups = frame(offset);
+        let kept = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
+        // A locale change drops what the font system keeps: shaped anew.
+        let locale = fonts.locale().to_owned();
+        fonts.set_locale(&locale);
+        let anew = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
+        assert_eq!(kept, anew, "offset {offset}");
+        assert_eq!(kept.bounds(true), anew.bounds(true));
+    }
+    // Another document is not the kept one.
+    let other = TextDocument::new("Motion 08", "Arial", 56.0);
+    let groups = frame(0.0);
+    let a = bae_text::animator::layout_animated(&mut fonts, &other, &groups);
+    let b = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
+    assert_ne!(a.chars.len(), b.chars.len());
+}
