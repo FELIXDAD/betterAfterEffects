@@ -117,6 +117,8 @@ impl AppModule for ShellModule {
         app.insert_resource(feed);
         // File ▸ Collaborate: the shared project's state in the toolbar.
         app.insert_resource(crate::collab::SharedSync::default());
+        // Whose pointer is where (others on a shared project, agents).
+        app.insert_resource(bae_ui::pointers::Pointers::default());
         // The names people go by, for notices, summaries and the panels.
         app.insert_resource(bae_ui::history::AuthorNames::default());
         // The switch that greys what would change a project the user may
@@ -281,6 +283,10 @@ fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// A playhead that only moved is sent to the others at most this often.
 const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
+/// How often a pointer that only moved goes out through a hub (25 a second)
+/// and into a shared folder (about 3 a second; the others glide between).
+const POINTER_STEP_HUB: Duration = Duration::from_millis(40);
+const POINTER_STEP_FOLDER: Duration = Duration::from_millis(300);
 /// The property last changed counts as being edited this long.
 const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
@@ -1596,8 +1602,14 @@ impl Shell {
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
+        let share_pointer = self.prefs.current().bool(bae_prefs::keys::SHARE_POINTER);
         let presence = bae_sync::PresenceState {
             line: self.document.line().branch().cloned(),
+            pointer: share_pointer
+                .then(|| {
+                    crate::collab::pointer_of(self.app.resource::<bae_ui_motion::SharedSession>())
+                })
+                .flatten(),
             ..presence
         };
         // Starting to change what someone else is changing: say so, once.
@@ -1616,11 +1628,23 @@ impl Shell {
             self.editing_notice_at = Some(now);
             self.request_redraw();
         }
-        match crate::collab::presence_step(
+        // A hub passes a moving pointer on many times a second; each one
+        // into a shared folder rewrites a file on the NAS.
+        let hub = matches!(
+            self.document.sharing().map(|s| &s.place),
+            Some(crate::document::SharedPlace::Hub { .. })
+        );
+        let pointer_step = if hub {
+            POINTER_STEP_HUB
+        } else {
+            POINTER_STEP_FOLDER
+        };
+        match crate::collab::presence_step_with_pointer(
             self.presence_sent.as_ref(),
             &presence,
             now,
             PRESENCE_TIME_STEP,
+            pointer_step,
         ) {
             crate::collab::PresenceStep::Send => {}
             // Also a playhead back where it was sent: nothing is due any
@@ -1653,6 +1677,17 @@ impl Shell {
             .map(bae_sync::Connection::presence)
             .unwrap_or_default();
         let versions = self.document.versions().lock();
+        if let Some(pointers) = self.app.resource::<bae_ui::pointers::Pointers>() {
+            let show = self.prefs.current().bool(bae_prefs::keys::SHOW_POINTERS);
+            pointers.set(
+                "collaborators",
+                if show {
+                    crate::collab::pointers_of(&peers, &versions.line)
+                } else {
+                    Vec::new()
+                },
+            );
+        }
         collaborators.set(
             peers
                 .into_iter()
@@ -1715,6 +1750,8 @@ impl Shell {
             bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        // Show Collaborators' Pointers may have changed.
+        self.publish_collaborators();
         self.document
             .set_display_name(prefs.str(bae_prefs::keys::COLLABORATOR_NAME));
         apply_version_prefs(&self.document, &prefs);

@@ -3817,6 +3817,112 @@ mod tests {
     /// What one person on a shared project selects, has open and edits
     /// reaches the other as a collaborator; the property the local user
     /// changed last is what they edit.
+    /// One person's pointer over a comp reaches the other's, through a
+    /// shared folder and through a hub, as comp pixels: where it shows in
+    /// their viewer does not depend on either's zoom or pan.
+    #[test]
+    fn a_pointer_reaches_the_others_through_a_folder_and_a_hub() {
+        let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        let session = bae_ui_motion::SharedSession::default();
+        session.lock().my_pointer = Some((
+            bae_ui::PanelId::new("composition"),
+            comp.clone(),
+            [320.5, 180.25],
+        ));
+        let pointer = crate::collab::pointer_of(Some(&session));
+        assert_eq!(pointer.as_ref().and_then(|p| p.at), Some([320.5, 180.25]));
+        let check = |alice: &mut Document, bob: &mut Document| {
+            let state = bae_sync::PresenceState {
+                name: "Alice".into(),
+                color: [200, 60, 40],
+                pointer: pointer.clone(),
+                ..Default::default()
+            };
+            alice
+                .sharing_mut()
+                .unwrap()
+                .connection_mut()
+                .unwrap()
+                .set_presence(state);
+            sync_until(alice, bob, |_, b| {
+                !crate::collab::pointers_of(
+                    &b.sharing().unwrap().connection().unwrap().presence(),
+                    &Line::Main,
+                )
+                .is_empty()
+            });
+            let peers = bob.sharing().unwrap().connection().unwrap().presence();
+            let shown = crate::collab::pointers_of(&peers, &Line::Main);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(shown[0].name, "Alice");
+            assert_eq!(shown[0].color, egui::Color32::from_rgb(200, 60, 40));
+            assert_eq!(
+                shown[0].at,
+                bae_ui::pointers::PointerAt::Viewer {
+                    comp: comp.clone(),
+                    pos: [320.5, 180.25]
+                }
+            );
+            // Another line's comps are not these.
+            let other = Line::Branch(bae_sync::BranchId::parse("b1").unwrap());
+            assert!(crate::collab::pointers_of(&peers, &other).is_empty());
+        };
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+
+        // A shared folder.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake.clone())
+            .unwrap();
+        check(&mut alice, &mut bob);
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+
+        // A hub.
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "team".into(),
+            token: "team-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let token = || Some("team-token-0123456789".to_owned());
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        let mut bob = Document::new(None);
+        bob.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("bob").unwrap(),
+            wake,
+        );
+        check(&mut alice, &mut bob);
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+    }
+
     #[test]
     fn collaborators_see_where_each_other_works() {
         let dir = tempfile::tempdir().unwrap();

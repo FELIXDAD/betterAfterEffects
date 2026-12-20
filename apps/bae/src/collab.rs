@@ -487,20 +487,106 @@ pub enum PresenceStep {
 
 /// Whether to give `state` to the link now: `last` is what it was last
 /// given and when (`None`: nothing, as for a new link), and a playhead
-/// that only moved goes out at most once a `step`.
+/// that only moved goes out at most once a `step` (so does a pointer: the
+/// shell gives it a pace of its own, [`presence_step_with_pointer`]).
+#[cfg(test)]
 pub fn presence_step(
     last: Option<&(PresenceState, std::time::Instant)>,
     state: &PresenceState,
     now: std::time::Instant,
     step: std::time::Duration,
 ) -> PresenceStep {
-    match last {
-        Some((sent, _)) if sent == state => PresenceStep::Keep,
-        Some((sent, at)) if only_time_differs(sent, state) && now < *at + step => {
-            PresenceStep::Hold(*at + step)
-        }
-        _ => PresenceStep::Send,
+    presence_step_with_pointer(last, state, now, step, step)
+}
+
+/// [`presence_step`], a pointer that only moved (with the playhead's time
+/// or not) at most once a `pointer_step`: often through a hub, a few times
+/// a second into a shared folder, whose presence file each one rewrites.
+/// A pointer that appears, leaves or goes over another comp goes out at
+/// once.
+pub fn presence_step_with_pointer(
+    last: Option<&(PresenceState, std::time::Instant)>,
+    state: &PresenceState,
+    now: std::time::Instant,
+    step: std::time::Duration,
+    pointer_step: std::time::Duration,
+) -> PresenceStep {
+    let Some((sent, at)) = last else {
+        return PresenceStep::Send;
+    };
+    if sent == state {
+        return PresenceStep::Keep;
     }
+    let pointer_moved = match (&sent.pointer, &state.pointer) {
+        (Some(a), Some(b)) => a.comp == b.comp && a != b,
+        _ => false,
+    };
+    let mut moved_only = sent.clone();
+    moved_only.pointer.clone_from(&state.pointer);
+    let wait = if pointer_moved && (moved_only == *state || only_time_differs(&moved_only, state)) {
+        pointer_step
+    } else if only_time_differs(sent, state) {
+        step
+    } else {
+        return PresenceStep::Send;
+    };
+    if now < *at + wait {
+        PresenceStep::Hold(*at + wait)
+    } else {
+        PresenceStep::Send
+    }
+}
+
+/// This user's pointer for the others: over a comp in a viewer
+/// ([`bae_ui_motion::Session::my_pointer`]).
+pub fn pointer_of(session: Option<&bae_ui_motion::SharedSession>) -> Option<bae_sync::PointerPos> {
+    let (comp, at) = session?.lock().my_pointer()?;
+    Some(bae_sync::PointerPos {
+        comp: Some(comp),
+        at: Some(at),
+        ..Default::default()
+    })
+}
+
+/// The others' pointers over a comp in their viewer, for this user's
+/// ([`bae_ui::pointers`]); only those on the line `here` (another line's
+/// comps are not these).
+pub fn pointers_of(
+    peers: &[bae_sync::PeerPresence],
+    here: &bae_sync::Line,
+) -> Vec<bae_ui::pointers::Pointer> {
+    peers
+        .iter()
+        .filter_map(|peer| {
+            let s = &peer.state;
+            let theirs = s
+                .line
+                .clone()
+                .map_or(bae_sync::Line::Main, bae_sync::Line::Branch);
+            if theirs != *here {
+                return None;
+            }
+            let p = s.pointer.as_ref()?;
+            let (Some(comp), Some(pos)) = (p.comp.clone(), p.at) else {
+                return None;
+            };
+            let name = if s.name.is_empty() {
+                s.user.as_ref().map_or_else(String::new, |u| {
+                    u.as_str().trim_start_matches("user:").to_owned()
+                })
+            } else {
+                s.name.clone()
+            };
+            Some(bae_ui::pointers::Pointer {
+                id: peer.client.as_str().to_owned(),
+                name,
+                color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
+                kind: bae_ui::pointers::PointerKind::Collaborator,
+                at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
+                doing: p.doing.clone(),
+            })
+        })
+        .collect()
 }
 
 /// The names people go by ([`bae_ui::history::AuthorNames`]): what each
@@ -1283,6 +1369,77 @@ mod tests {
             )
             .0,
             "You"
+        );
+    }
+
+    /// A pointer that only moves goes out at most once a pointer step (often
+    /// through a hub, about three times a second into a shared folder); one
+    /// that appears, leaves or goes over another comp goes out at once.
+    #[test]
+    fn a_moving_pointer_goes_out_at_its_own_pace() {
+        use std::time::Duration;
+        let comp = |c: &str| -> PrimPath { c.parse().unwrap() };
+        let at = |c: &str, x: f64| PresenceState {
+            name: "Alice".into(),
+            pointer: Some(bae_sync::PointerPos {
+                comp: Some(comp(c)),
+                at: Some([x, 10.0]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let t = std::time::Instant::now();
+        let time = Duration::from_millis(250);
+        let folder = Duration::from_millis(300);
+        let sent = (at("/A", 0.0), t);
+        let step = |state: &PresenceState, after: u64| {
+            presence_step_with_pointer(
+                Some(&sent),
+                state,
+                t + Duration::from_millis(after),
+                time,
+                folder,
+            )
+        };
+        assert_eq!(step(&at("/A", 5.0), 10), PresenceStep::Hold(t + folder));
+        assert_eq!(step(&at("/A", 5.0), 300), PresenceStep::Send);
+        // Over another comp, gone, or something else changed: at once.
+        assert_eq!(step(&at("/B", 5.0), 10), PresenceStep::Send);
+        let gone = PresenceState {
+            pointer: None,
+            ..at("/A", 0.0)
+        };
+        assert_eq!(step(&gone, 10), PresenceStep::Send);
+        let renamed = PresenceState {
+            name: "Al".into(),
+            ..at("/A", 5.0)
+        };
+        assert_eq!(step(&renamed, 10), PresenceStep::Send);
+        assert_eq!(step(&at("/A", 0.0), 10), PresenceStep::Keep);
+        // The playhead moving too keeps the pointer's pace.
+        let both = PresenceState {
+            playhead: Some(Playhead {
+                comp: comp("/A"),
+                time: bae_model::Time(1),
+            }),
+            ..at("/A", 5.0)
+        };
+        let sent_with_time = PresenceState {
+            playhead: Some(Playhead {
+                comp: comp("/A"),
+                time: bae_model::Time(0),
+            }),
+            ..at("/A", 0.0)
+        };
+        assert_eq!(
+            presence_step_with_pointer(
+                Some(&(sent_with_time, t)),
+                &both,
+                t + Duration::from_millis(10),
+                time,
+                folder
+            ),
+            PresenceStep::Hold(t + folder)
         );
     }
 

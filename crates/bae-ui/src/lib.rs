@@ -32,6 +32,7 @@ pub mod keymap;
 pub mod menu;
 pub mod native_menu;
 pub mod panel;
+pub mod pointers;
 pub mod presence;
 pub mod presets;
 pub mod read_only;

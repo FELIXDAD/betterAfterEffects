@@ -56,6 +56,11 @@ pub struct PresenceState {
     /// are only makes sense on the same line (`docs/spec/sync.md` §5.7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<BranchId>,
+    /// Where this user's mouse pointer is: over a comp in their viewer
+    /// (`None`: elsewhere, or they keep it to themselves). Clients from
+    /// before this field keep it in `extra`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<PointerPos>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -65,6 +70,32 @@ pub struct PresenceState {
 pub struct PropertyRef {
     pub path: PrimPath,
     pub attr: String,
+}
+
+/// Where a pointer is (`docs/spec/sync.md` §6): over a comp in a viewer
+/// (`comp` and `at`), on a layer's row of a comp's Timeline at a time
+/// (`comp`, `layer`, `time`), or on a control of a panel (`panel`, the
+/// panel kind, and `control`, the control's accessible name). Every field is
+/// optional, so a client reads what it knows of a newer one's and ignores
+/// the rest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointerPos {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<PrimPath>,
+    /// Comp pixels from the comp's top left corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<PrimPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<Time>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// What its owner does there, in a few words ("Change Position").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
 }
 
 /// Playhead position: which comp, what time.
