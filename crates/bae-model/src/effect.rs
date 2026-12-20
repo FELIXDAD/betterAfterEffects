@@ -153,6 +153,14 @@ pub struct ParamFlags {
     /// The default is in AE reference-layer pixels (640 × 360), rather than layer pixels.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reference_point_default: bool,
+    /// How AE stores the parameter (the SDK's `PF_Param_*`: 1 integer
+    /// slider, 2 fixed-point slider, 10 float slider, 9 no data …), for an
+    /// AE plug-in's parameter or one read from an .aep: what an .aep written
+    /// again must say, which [`ParamKind`] alone does not tell (a fixed
+    /// slider is not a float one). `None` for BAE's own effects (AE's
+    /// table of its built-in effects has theirs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ae_type: Option<u8>,
 }
 
 /// Coordinate units of an unauthored effect point. Authored points use layer pixels.
@@ -338,6 +346,23 @@ impl EffectRegistry {
 
 #[cfg(test)]
 mod tests {
+
+    /// An AE parameter type is kept when there is one and left out of the
+    /// JSON when not, so files from before read the same.
+    #[test]
+    fn the_ae_parameter_type_is_kept_when_there_is_one() {
+        let none = ParamFlags::default();
+        assert!(!serde_json::to_string(&none).unwrap().contains("ae_type"));
+        let fixed = ParamFlags {
+            ae_type: Some(2),
+            ..ParamFlags::default()
+        };
+        let json = serde_json::to_string(&fixed).unwrap();
+        assert_eq!(json, r#"{"ae_type":2}"#);
+        assert_eq!(serde_json::from_str::<ParamFlags>(&json).unwrap(), fixed);
+        assert_eq!(serde_json::from_str::<ParamFlags>("{}").unwrap(), none);
+    }
+
     use super::*;
 
     #[test]
