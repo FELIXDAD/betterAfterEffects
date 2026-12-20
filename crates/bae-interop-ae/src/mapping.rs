@@ -129,6 +129,34 @@ const REPEATER: &str = "ADBE Vector Repeater Transform";
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
 const DIRECTION: &[(i64, &str)] = &[(1, "normal"), (3, "reversed")];
 const FILL_RULE: &[(i64, &str)] = &[(1, "non_zero"), (2, "even_odd")];
+/// Blend Mode of shape groups and paints (AE 26.2.1, measured: 2, 8, 14, 22
+/// and 25 are the menu's separators).
+const SHAPE_BLEND: &[(i64, &str)] = &[
+    (1, "normal"),
+    (3, "darken"),
+    (4, "multiply"),
+    (5, "color_burn"),
+    (6, "linear_burn"),
+    (7, "darker_color"),
+    (9, "lighten"),
+    (10, "screen"),
+    (11, "color_dodge"),
+    (12, "add"),
+    (13, "lighter_color"),
+    (15, "overlay"),
+    (16, "soft_light"),
+    (17, "hard_light"),
+    (18, "linear_light"),
+    (19, "vivid_light"),
+    (20, "pin_light"),
+    (21, "hard_mix"),
+    (23, "difference"),
+    (24, "exclusion"),
+    (26, "hue"),
+    (27, "saturation"),
+    (28, "color"),
+    (29, "luminosity"),
+];
 const COMPOSITE: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const LINE_CAP: &[(i64, &str)] = &[(1, "butt"), (2, "round"), (3, "projecting")];
 const LINE_JOIN: &[(i64, &str)] = &[(1, "miter"), (2, "round"), (3, "bevel")];
@@ -619,6 +647,37 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[SHAPE_TRANSFORM, "ADBE Vector Group Opacity"],
         "transform:opacity",
         Same,
+    ),
+    // Blend modes inside the layer.
+    p(
+        "ShapeGroup",
+        &["ADBE Vector Blend Mode"],
+        "blend_mode",
+        Menu(SHAPE_BLEND),
+    ),
+    p(
+        "Fill",
+        &["ADBE Vector Blend Mode"],
+        "blend_mode",
+        Menu(SHAPE_BLEND),
+    ),
+    p(
+        "Stroke",
+        &["ADBE Vector Blend Mode"],
+        "blend_mode",
+        Menu(SHAPE_BLEND),
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Blend Mode"],
+        "blend_mode",
+        Menu(SHAPE_BLEND),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Blend Mode"],
+        "blend_mode",
+        Menu(SHAPE_BLEND),
     ),
     // Paths.
     p("Path", &["ADBE Vector Shape"], "path", Same),
@@ -1618,6 +1677,39 @@ mod tests {
             occurrence: 2,
         }];
         assert!(property("Mask", &repeat).is_none());
+    }
+
+    /// AE's Blend Mode menu of shape groups and paints, with its separators.
+    #[test]
+    fn shape_blend_modes_follow_ae_menu() {
+        let path = [Segment {
+            match_name: "ADBE Vector Blend Mode".into(),
+            occurrence: 1,
+        }];
+        for prim in [
+            "ShapeGroup",
+            "Fill",
+            "Stroke",
+            "GradientFill",
+            "GradientStroke",
+        ] {
+            let m = property(prim, &path).unwrap_or_else(|| panic!("{prim}"));
+            assert_eq!(m.attr, "blend_mode");
+            for (ae, token) in [
+                (1.0, "normal"),
+                (10.0, "screen"),
+                (15.0, "overlay"),
+                (29.0, "luminosity"),
+            ] {
+                assert_eq!(
+                    m.conv.import(&Value::Float(ae)),
+                    Some(Value::Enum(token.into()))
+                );
+            }
+            for separator in [2.0, 8.0, 14.0, 22.0, 25.0] {
+                assert_eq!(m.conv.import(&Value::Float(separator)), None);
+            }
+        }
     }
 
     #[test]

@@ -424,3 +424,35 @@ fn placed_shapes_keep_sharp_edges_and_reuse_whole_pixel_moves() {
     let (subpixel, _) = render(3, 0.75);
     assert_ne!(moved.texture, subpixel.texture);
 }
+
+/// A group's blend mode applies to the groups below it in the layer (AE
+/// 26.2.1, 8 bpc: a blue rectangle over an orange one, sampled where they
+/// overlap).
+#[test]
+fn group_blend_modes_match_ae() {
+    let Some(gpu) = gpu() else { return };
+    let blue = [0.2, 0.6, 0.8, 1.0];
+    let orange = [0.9, 0.4, 0.2, 1.0];
+    for (blend, ae) in [
+        (BlendMode::Normal, [51, 153, 204]),
+        (BlendMode::Screen, [235, 194, 214]),
+        (BlendMode::Overlay, [215, 122, 81]),
+    ] {
+        let mut top = ShapeGroup::new()
+            .with(rect(280.0, 180.0, -70.0, 0.0))
+            .with(fill(blue));
+        top.blend = blend;
+        let below = ShapeGroup::new()
+            .with(rect(280.0, 180.0, 70.0, 0.0))
+            .with(fill(orange));
+        let root = ShapeGroup::new()
+            .with(ShapeItem::Group(top))
+            .with(ShapeItem::Group(below));
+        let (img, r) = render(&gpu, &root, IRect::new(-20, -20, 20, 20), 1.0);
+        let got = at(&img, r, 0, 0);
+        assert!(
+            got[..3].iter().zip(ae).all(|(&g, a)| g.abs_diff(a) <= 2) && got[3] == 255,
+            "{blend:?}: {got:?}, AE {ae:?}"
+        );
+    }
+}

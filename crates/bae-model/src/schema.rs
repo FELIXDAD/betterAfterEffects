@@ -494,7 +494,7 @@ const LAYER: &[AttrDef] = &[
         .doc("Pixels (0–10000) the layer is extruded behind its plane."),
 ];
 
-const SHAPE_TRANSFORM: &[AttrDef] = &[
+const SHAPE_GROUP: &[AttrDef] = &[
     vec2("transform:anchor_point", [0.0, 0.0]),
     vec2("transform:position", [0.0, 0.0]),
     vec2("transform:scale", [100.0, 100.0]),
@@ -503,6 +503,8 @@ const SHAPE_TRANSFORM: &[AttrDef] = &[
     float("transform:skew_axis", 0.0),
     float("transform:rotation", 0.0),
     float("transform:opacity", 100.0),
+    choice("blend_mode", "normal", SHAPE_BLEND)
+        .doc("How the group blends with the items below it in the layer."),
 ];
 
 /// Every built-in schema.
@@ -597,7 +599,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::SHAPE_GROUP,
         doc: "Shape group (contents of a shape layer or of another group).",
-        attrs: SHAPE_TRANSFORM,
+        attrs: SHAPE_GROUP,
     },
     PrimSchema {
         prim_type: PrimType::PATH,
@@ -714,6 +716,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice("line_cap", "butt", &["butt", "round", "projecting"]),
             choice("line_join", "miter", &["miter", "round", "bevel"]),
             float("miter_limit", 4.0),
+            choice("blend_mode", "normal", SHAPE_BLEND),
         ],
     },
     PrimSchema {

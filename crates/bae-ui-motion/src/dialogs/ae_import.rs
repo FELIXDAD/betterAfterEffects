@@ -396,10 +396,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "BAE 不支持这个值；作为 AE 数据保留",
     ),
     (
-        "blend mode inside the shape layer: kept as AE data, drawn as Normal",
-        "形状图层内部的混合模式：作为 AE 数据保留，按“正常”绘制",
-    ),
-    (
         "text animator property BAE does not apply yet: kept as AE data",
         "BAE 暂时不应用的文字动画器属性：作为 AE 数据保留",
     ),
