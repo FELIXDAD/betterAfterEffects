@@ -1161,7 +1161,8 @@ pub fn view_at(
 /// A sublayer at some version: the live one if the version is current.
 pub(crate) enum LayerAt<'a> {
     Live(&'a Sublayer),
-    Past(Sublayer),
+    /// Boxed: a `Sublayer` is large next to the other variants.
+    Past(Box<Sublayer>),
     /// Made ahead of time ([`prepare_past_layers`]).
     Prepared(Arc<Sublayer>),
 }
@@ -1177,7 +1178,7 @@ impl LayerAt<'_> {
 
     pub(crate) fn into_owned(self) -> Result<Sublayer, SyncError> {
         match self {
-            LayerAt::Past(s) => Ok(s),
+            LayerAt::Past(s) => Ok(*s),
             LayerAt::Live(s) => Ok(Sublayer::from_snapshot(
                 s.id().clone(),
                 &s.export_snapshot()?,
@@ -1200,7 +1201,7 @@ pub(crate) fn layer_at<'a>(
         return Ok(LayerAt::Live(live));
     }
     if vv.is_empty() {
-        return Ok(LayerAt::Past(Sublayer::new(live.id().clone())));
+        return Ok(LayerAt::Past(Box::new(Sublayer::new(live.id().clone()))));
     }
     if !now.includes_vv(vv) {
         // A collaborator's version whose ops have not arrived here yet.
@@ -1211,7 +1212,7 @@ pub(crate) fn layer_at<'a>(
     }
     #[cfg(test)]
     REPLAYED.with(|n| n.set(n.get() + 1));
-    Ok(LayerAt::Past(past_layer(live.id(), doc, vv)?))
+    Ok(LayerAt::Past(Box::new(past_layer(live.id(), doc, vv)?)))
 }
 
 /// `doc`, the sublayer `id`, as it was at `vv` (which it includes): its
