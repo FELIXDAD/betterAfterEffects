@@ -302,9 +302,10 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **What it does:** Per path attribute, flips the drawing direction of the generated path; affects Trim Paths, dashes/taper start, Non-Zero winding holes, Offset direction semantics, and Wiggle/Zig Zag phase.
 - **Exact semantics:**
   - Shown in the Timeline as a toggle button on the path attribute row ("Reverse Path Direction On/Off", 反转路径方向（开）/（关）), scripting property `ADBE Vector Shape Direction` (enum).
-  - Values: scripting UNVERIFIED (best understanding: 1 = Default, 2 = Clockwise, 3 = Counter-clockwise, with the toggle switching between 1 and 3); Lottie `d`: 1 = Normal, 3 = Reversed (lottie-web also treats 2 as normal).
+  - Values: 1, 2 and 3; scripting accepts all three on Rectangle, Ellipse, Polystar and Path. Measured (AE 26.2.1, 2026-12-20): 2 draws exactly like 1, also on a free path drawn counter-clockwise (it is not "force clockwise"); 3 reverses. Lottie `d`: 1 = Normal, 3 = Reversed (lottie-web also treats 2 as normal). BAE reads 1 and 2 as `normal` and 3 as `reversed`, and writes `normal` as 1 (a 2 comes back from BAE's `.aep` as 1, drawn the same).
+  - How it was measured: a shape layer at the centre of a 256 × 256 comp, one 120 × 80 path (Rectangle, Ellipse, a four-point Polygon of outer radius 60, a free path drawn clockwise and one drawn counter-clockwise from its top-left corner) with each value, Trim Paths ending at 4 % and 20 % and a 6 px butt stroke; the centroid of the drawn pixels gives where the path starts and which way it runs. Two such paths 60 px apart under one Non-Zero fill show whether the overlap is a hole. `crates/bae-vector/tests/direction.rs` holds the numbers and checks BAE against them; `crates/bae-interop-ae/tests/aep/build_t31.jsx` builds the same layers as a reference project (t31).
   - Parametric shapes: Normal = clockwise on screen, Reversed = counter-clockwise, same start vertex (AE-SHP-010..012).
-  - Bezier Path: Reversed renders the stored path traversed backwards: vertex order reversed and each vertex's in/out tangents swapped. UNVERIFIED: which vertex becomes the start of a reversed closed path; best understanding: vertex 0 stays first, followed by n−1, n−2, …, 1.
+  - Bezier Path: Reversed renders the stored path traversed backwards: vertex order reversed and each vertex's in/out tangents swapped. A reversed closed path starts at vertex 0, followed by n−1, n−2, …, 1 (measured as above).
   - Reversing does not change the stored Path value.
 - **Priority:** P1
 - **Owner:** bae-vector

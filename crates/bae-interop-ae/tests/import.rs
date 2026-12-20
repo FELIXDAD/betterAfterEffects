@@ -2476,6 +2476,59 @@ fn layer_styles_from_the_script_bridge_are_those_of_the_aep() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
+/// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
+/// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
+/// report line, and come back from BAE's own `.aep`.
+#[test]
+fn shape_path_directions_import_and_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t31");
+    let about_direction: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|e| format!("{e:?}").contains("Shape Direction"))
+        .collect();
+    assert!(about_direction.is_empty(), "{about_direction:#?}");
+    let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+    let mut seen = Vec::new();
+    for layer in r.stage.children(&layers) {
+        let Some(Value::String(name)) = r.value(layer.as_str(), "name") else {
+            panic!("{layer} has no name");
+        };
+        // The direction of each path in the layer, top to bottom (AE's
+        // default, 1, is not in the file: the schema's normal).
+        let paths = ["Path", "Rect", "Ellipse", "Star"].map(bae_model::PrimType::new);
+        let mut directions = Vec::new();
+        let mut todo = vec![layer.clone()];
+        while let Some(p) = todo.pop() {
+            let ty = r.stage.prim(&p).and_then(|v| v.prim_type().cloned());
+            if ty.is_some_and(|t| paths.contains(&t)) {
+                directions.push(match r.value(p.as_str(), "direction") {
+                    Some(Value::Enum(d)) => d.to_string(),
+                    None => "normal".to_owned(),
+                    other => panic!("{p}: {other:?}"),
+                });
+            }
+            todo.extend(r.stage.children(&p).into_iter().rev());
+        }
+        seen.push((name, directions));
+    }
+    seen.sort();
+    let mut want = vec![("Overlap".to_owned(), vec!["normal", "reversed"])];
+    for kind in ["Rect", "Ellipse", "Star", "PathCW", "PathCCW"] {
+        for (d, token) in [(1, "normal"), (2, "normal"), (3, "reversed")] {
+            want.push((format!("{kind} {d}"), vec![token]));
+        }
+    }
+    want.sort();
+    let want: Vec<(String, Vec<String>)> = want
+        .into_iter()
+        .map(|(n, d)| (n, d.into_iter().map(str::to_owned).collect()))
+        .collect();
+    assert_eq!(seen, want);
+    assert_fresh_aep_round_trip("t31");
+}
+
 /// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
 /// cropped to the layer, a grouped layer among them) is read as BAE's
 /// layer of the file (by its index, as AE finds it) and comes back from

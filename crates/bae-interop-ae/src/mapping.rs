@@ -127,7 +127,10 @@ const REPEATER: &str = "ADBE Vector Repeater Transform";
 
 // AE popup menus (1-based menu values).
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
-const DIRECTION: &[(i64, &str)] = &[(1, "normal"), (3, "reversed")];
+/// Shape Direction (AE-SHP-014). AE 26.2.1 draws 2 exactly like 1 (a free
+/// path drawn counter-clockwise stays so), so 2 reads as normal; normal is
+/// written as 1, the first entry.
+const DIRECTION: &[(i64, &str)] = &[(1, "normal"), (3, "reversed"), (2, "normal")];
 const FILL_RULE: &[(i64, &str)] = &[(1, "non_zero"), (2, "even_odd")];
 /// Blend Mode of shape groups and paints (AE 26.2.1, measured: 2, 8, 14, 22
 /// and 25 are the menu's separators).
@@ -1710,6 +1713,22 @@ mod tests {
                 assert_eq!(m.conv.import(&Value::Float(separator)), None);
             }
         }
+    }
+
+    /// AE's Shape Direction 2 draws like 1 (AE-SHP-014): it reads as
+    /// normal, and normal is written as 1.
+    #[test]
+    fn shape_direction_two_reads_as_normal() {
+        let menu = Conv::Menu(DIRECTION);
+        for (ae, token) in [(1.0, "normal"), (2.0, "normal"), (3.0, "reversed")] {
+            assert_eq!(
+                menu.import(&Value::Float(ae)),
+                Some(Value::Enum(token.into()))
+            );
+        }
+        let out = |t: &str| menu.export(&Value::Enum(t.into()));
+        assert_eq!(out("normal"), Some(Value::Float(1.0)));
+        assert_eq!(out("reversed"), Some(Value::Float(3.0)));
     }
 
     #[test]

@@ -75,6 +75,13 @@
   - 测试：`crates/bae-interop-ae/tests/aep.rs` 的 `effect_masks_refer_to_the_layer_mask`（导入）。`crates/bae-render/tests/masks.rs` 的 `an_effect_limited_to_a_mask_works_inside_it_and_the_mask_does_not_cut_the_layer`：按 `t30` 搭三个合成，取 AE 画出来的像素逐个比较；羽化的边允许 4 级以内，其余 1 级以内。
 - **还没做**：一个效果引用了多个蒙版时，BAE 只用第一个，其余在导入报告里列为“还不读”。
 
+### 6. 形状路径的方向：2 和 1 画法一样
+
+- **规则**：矩形、椭圆、多边星形和自由路径都有“路径方向”（`ADBE Vector Shape Direction`，时间轴里的“反转路径方向”按钮），文件里存 1、2、3。1 和 2 都按默认方向画，3 反过来画。BAE 把 1、2 读成 `normal`，3 读成 `reversed`。反过来画影响修剪路径从哪里开始、往哪边走，以及非零规则下几条路径叠在一起时哪里挖空。写回 `.aep` 时 `normal` 写成 1，所以原来的 2 会变成 1，AE 里画出来一样。
+- **以前的问题**：导入器只认 1 和 3，2 在“打开项目”报告里记成“value BAE does not support; kept as AE data”，那条路径按默认方向画。2 本来就画得和 1 一样，所以画面没错，只是报告里多出大量这一条。
+- **依据**：实测（2026-12-20，AE 26.2.1，从零搭的 `t31`，`crates/bae-interop-ae/tests/aep/build_t31.jsx`）。每种路径分别设成 1、2、3，加修剪路径和描边，看描边从哪里开始、往哪边走；两条重叠的路径共用一个非零填充，看重叠处是否挖空。2 和 1 处处相同，连逆时针画的自由路径也不会被改成顺时针。做法和数字见 `docs/spec/ae/shapes.md` 的 AE-SHP-014。
+  - 测试：`crates/bae-vector/tests/direction.rs` 用实测数字核对 BAE 的画法；`crates/bae-interop-ae/tests/import.rs` 的 `shape_path_directions_import_and_round_trip` 核对导入、导入报告和写回。AE 打开 BAE 写的 `t31` 能另存，另存出来的文件读回和原工程一致。
+
 ## 还要核对的
 
 - 更老的工程（AE CC 2018 以前）：手上没有样本。AE 26 只能“另存为”上一个大版本，所以要用实测得到的规则构造测试文件。
