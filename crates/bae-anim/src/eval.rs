@@ -3018,6 +3018,32 @@ impl Evaluator {
         Ok((prop.sample(&cx), reads))
     }
 
+    /// The error `attr`'s enabled expression on `prim` gives at comp time
+    /// `time`, as AE words it; `None` when it evaluates, or there is no
+    /// expression. Runs whatever the layer's switches and in and out points
+    /// (AE checks an expression on a hidden layer the same).
+    pub fn expression_error(
+        &mut self,
+        stage: &Stage,
+        prim: &PrimPath,
+        attr: &str,
+        time: Time,
+    ) -> Option<String> {
+        let view = stage.prim(prim)?;
+        let spec = spec_of(&view, attr)?;
+        spec.expression.as_ref().filter(|e| e.enabled)?;
+        let (layer, comp) = enclosing_layer(stage, prim)?;
+        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?;
+        let (_, result) =
+            self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
+        result?
+            .errors
+            .into_iter()
+            .map(|(_, e)| e)
+            .find(|e| e.prim == *prim && e.attr == attr)
+            .map(|e| e.message)
+    }
+
     /// `evaluate_attribute` for an attribute with an expression: runs it in the scope of
     /// its comp, like `evaluate_comp` would.
     #[allow(clippy::too_many_arguments)]
@@ -3032,6 +3058,24 @@ impl Evaluator {
         fallback: &Prop,
         trace: bool,
     ) -> (Value, Vec<crate::ExprRead>) {
+        let (v, result) =
+            self.run_expression_attribute(stage, comp, layer, prim, attr, time, fallback, trace);
+        (v, result.map(|r| r.reads).unwrap_or_default())
+    }
+
+    /// [`Self::evaluate_expression_attribute`] with what the scope reported.
+    #[allow(clippy::too_many_arguments)]
+    fn run_expression_attribute(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        layer: &PrimPath,
+        prim: &PrimPath,
+        attr: &str,
+        time: Time,
+        fallback: &Prop,
+        trace: bool,
+    ) -> (Value, Option<expr::ScopeResult>) {
         let Ok(compiled) = self.compiled(stage, comp) else {
             let v = fallback.sample(&Cx {
                 comp: 0,
@@ -3040,7 +3084,7 @@ impl Evaluator {
                 lt: time,
                 js: None,
             });
-            return (v, Vec::new());
+            return (v, None);
         };
         let index = compiled.layers.iter().position(|l| &l.path == layer);
         let (scope, id) = self.expression_scope(stage, &compiled);
@@ -3063,7 +3107,7 @@ impl Evaluator {
                 })
             })
         });
-        (v, result.map(|r| r.reads).unwrap_or_default())
+        (v, result)
     }
 
     /// Drop compiled comps that `event` may have changed.

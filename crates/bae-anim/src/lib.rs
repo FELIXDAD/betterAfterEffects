@@ -29,6 +29,7 @@ mod eval;
 mod evaluated;
 mod expr;
 mod reads;
+mod rename;
 mod samples;
 pub mod schema;
 pub mod text_select;
@@ -41,6 +42,7 @@ pub use curve::{Curve, CurveKind};
 pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
+pub use rename::{fix_expressions, follow_renames};
 pub use evaluated::{
     AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
     EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,

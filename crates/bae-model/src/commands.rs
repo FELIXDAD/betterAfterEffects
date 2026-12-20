@@ -307,6 +307,37 @@ impl Command for RenamePrim {
     }
 }
 
+/// What a rename made with `attr.set` brings along in the same command:
+/// AE rewrites the expressions that named the old name. The model reads no
+/// expressions, so the app installs it ([`set_rename_follower`]).
+pub trait RenameFollower: Send + Sync {
+    /// `path` was renamed from `old` to `new` in `tx`.
+    fn renamed(
+        &self,
+        tx: &mut Transaction<'_>,
+        path: &PrimPath,
+        old: &str,
+        new: &str,
+    ) -> Result<(), CommandError>;
+}
+
+static RENAME_FOLLOWER: std::sync::RwLock<Option<std::sync::Arc<dyn RenameFollower>>> =
+    std::sync::RwLock::new(None);
+
+/// Installs what follows a rename made with `attr.set` (process-wide).
+pub fn set_rename_follower(follower: std::sync::Arc<dyn RenameFollower>) {
+    *RENAME_FOLLOWER.write().unwrap_or_else(|e| e.into_inner()) = Some(follower);
+}
+
+/// A prim's name as expressions see it: its `name`, else its path name.
+fn shown_name(tx: &Transaction<'_>, path: &PrimPath) -> String {
+    tx.stage()
+        .prim(path)
+        .and_then(|v| v.value("name").and_then(Value::as_str).map(str::to_owned))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| path.name().to_owned())
+}
+
 pub struct SetAttr;
 
 #[derive(Deserialize, JsonSchema)]
@@ -329,12 +360,25 @@ impl Command for SetAttr {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         require_prim(tx, &p.path)?;
         check_attr(tx, &p.path, &p.attr, Some(&p.value), false)?;
+        let rename = match (&p.value, p.attr == "name") {
+            (Value::String(new), true) => Some((shown_name(tx, &p.path), new.clone())),
+            _ => None,
+        };
         tx.ensure_spec(&p.path)?;
         tx.apply(Op::SetValue {
-            path: p.path,
+            path: p.path.clone(),
             attr: p.attr,
             value: Some(p.value),
         })?;
+        let follower = RENAME_FOLLOWER
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let (Some((old, new)), Some(follower)) = (rename, follower)
+            && old != new
+        {
+            follower.renamed(tx, &p.path, &old, &new)?;
+        }
         Ok(())
     }
 }
