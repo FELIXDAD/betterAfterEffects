@@ -276,6 +276,13 @@ struct Demand {
 struct DisplayCache {
     frames: FrameCache<Arc<Slot>>,
     ram: FrameCache<Arc<RamFrame>>,
+    /// The budget `ram` counts against with the other viewers' RAM frames:
+    /// the app's ([`bae_media::memory::preview_ram`]), set by every viewer
+    /// from the same preferences. Tests run side by side, each with
+    /// preferences of its own: there every viewer has a budget of its own,
+    /// or one reserving all the memory for other programs (a disk cache
+    /// test) left every other test's RAM cache no room while it ran.
+    ram_budget: &'static bae_media::memory::SharedBudget,
     /// Requested frames that could be displayed but could not be cached in RAM.
     uncached: Vec<Time>,
     scene: Option<SceneKey>,
@@ -291,10 +298,16 @@ struct DisplayCache {
 
 impl Default for DisplayCache {
     fn default() -> Self {
+        #[cfg(not(test))]
+        let ram_budget = bae_media::memory::preview_ram();
+        #[cfg(test)]
+        let ram_budget: &'static bae_media::memory::SharedBudget =
+            Box::leak(Box::new(bae_media::memory::SharedBudget::new(0)));
         Self {
             // Counts against the budget every viewer's frames share.
             frames: FrameCache::shared(64 << 20),
-            ram: FrameCache::shared_in(0, bae_media::memory::preview_ram()),
+            ram: FrameCache::shared_in(0, ram_budget),
+            ram_budget,
             uncached: Vec::new(),
             scene: None,
             revision: 1,
@@ -322,7 +335,7 @@ impl DisplayCache {
         #[cfg(not(test))]
         let shared_ram = true;
         if shared_ram {
-            bae_media::memory::preview_ram().set_budget(ram_budget);
+            self.ram_budget.set_budget(ram_budget);
         }
         let old_budget = self.ram.stats().budget;
         if old_budget != ram_budget {
