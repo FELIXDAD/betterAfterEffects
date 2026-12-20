@@ -164,25 +164,70 @@ pub struct DirConfig {
 /// When the app was last busy (input, playback), shared with its shared
 /// folder links ([`DirConfig::activity`]). Clones share it.
 #[derive(Clone, Debug, Default)]
-pub struct Activity(Arc<Mutex<Option<Instant>>>);
+pub struct Activity(Arc<Mutex<ActivityState>>);
+
+#[derive(Debug, Default)]
+struct ActivityState {
+    /// When the app was last busy.
+    busy_at: Option<Instant>,
+    /// The time to go by instead of the system clock's: tests set it and
+    /// move it on, so waits are decided by the order of their steps, not by
+    /// how fast the machine runs them.
+    #[cfg(test)]
+    clock: Option<Instant>,
+}
+
+impl ActivityState {
+    fn now(&self) -> Instant {
+        #[cfg(test)]
+        if let Some(t) = self.clock {
+            return t;
+        }
+        Instant::now()
+    }
+}
 
 impl Activity {
     pub fn new() -> Self {
         Self::default()
     }
 
+    fn state(&self) -> std::sync::MutexGuard<'_, ActivityState> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The app is busy now.
     pub fn touch(&self) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        let mut state = self.state();
+        state.busy_at = Some(state.now());
     }
 
     /// How long the app has been quiet at `now`: for ever if it never was
     /// busy.
     pub fn quiet_for(&self, now: Instant) -> Duration {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.state()
+            .busy_at
             .map_or(Duration::MAX, |t| now.saturating_duration_since(t))
+    }
+
+    /// The time the waits for quiet go by ([`DirConfig::activity`]): the
+    /// system clock's.
+    fn now(&self) -> Instant {
+        self.state().now()
+    }
+
+    /// Stop the clock at `t` ([`Activity::now`]); [`Activity::advance`]
+    /// moves it on.
+    #[cfg(test)]
+    fn set_clock(&self, t: Instant) {
+        self.state().clock = Some(t);
+    }
+
+    #[cfg(test)]
+    fn advance(&self, by: Duration) {
+        let mut state = self.state();
+        let now = state.now();
+        state.clock = Some(now + by);
     }
 }
 
@@ -1706,9 +1751,11 @@ impl DirTransport {
     /// the log it rewrites) is over [`DirConfig::defer_exports_over`] and
     /// the app is busy, once it is quiet ([`release_deferred`](Self::release_deferred)).
     fn ask_for_snapshot(&mut self, doc: &DocKey, size: u64) {
-        if self.config.activity.is_some() && size > self.config.defer_exports_over {
+        if let Some(activity) = &self.config.activity
+            && size > self.config.defer_exports_over
+        {
             if !self.deferred.contains_key(doc) {
-                self.deferred.insert(doc.clone(), Instant::now());
+                self.deferred.insert(doc.clone(), activity.now());
                 self.stats.exports_deferred += 1;
             }
             return;
@@ -1722,15 +1769,17 @@ impl DirTransport {
     /// once the app was quiet long enough, or each one `max_export_delay`
     /// after it was wanted. Checked on every `recv`.
     fn release_deferred(&mut self) {
-        if self.deferred.is_empty() {
-            return;
-        }
-        let now = Instant::now();
-        let quiet = self
+        // Only a transport with an activity defers.
+        let Some(activity) = self
             .config
             .activity
             .as_ref()
-            .map_or(Duration::MAX, |a| a.quiet_for(now));
+            .filter(|_| !self.deferred.is_empty())
+        else {
+            return;
+        };
+        let now = activity.now();
+        let quiet = activity.quiet_for(now);
         let due: Vec<DocKey> = self
             .deferred
             .iter()
@@ -4259,6 +4308,15 @@ mod tests {
         assert_eq!(a.last_error(), None);
     }
 
+    /// An activity whose clock stands still until the test moves it on
+    /// ([`Activity::advance`]): whether 200 ms of quiet passed does not
+    /// depend on how fast the machine writes the files in between.
+    fn quiet_clock() -> Activity {
+        let activity = Activity::new();
+        activity.set_clock(Instant::now());
+        activity
+    }
+
     /// A config that compacts at once, with `activity`: a log over
     /// `over` bytes waits for 200 ms of quiet, or `max` at the latest.
     fn deferring(activity: &Activity, over: u64, max: Duration) -> DirConfig {
@@ -4282,7 +4340,7 @@ mod tests {
     fn a_large_compaction_waits_until_the_app_is_quiet() {
         let tmp = tempfile::tempdir().unwrap();
         let b = blobs();
-        let activity = Activity::new();
+        let activity = quiet_clock();
         let mut t = transport(
             tmp.path(),
             "a",
@@ -4295,12 +4353,15 @@ mod tests {
         assert_eq!(requests(&mut t), 0, "busy: not asked yet");
         assert_eq!(t.stats().exports_deferred, 1);
         for _ in 0..6 {
+            activity.advance(Duration::from_millis(50));
             activity.touch();
-            std::thread::sleep(Duration::from_millis(50));
             assert_eq!(requests(&mut t), 0, "still busy");
         }
-        std::thread::sleep(Duration::from_millis(250));
+        activity.advance(Duration::from_millis(199));
+        assert_eq!(requests(&mut t), 0, "not quiet long enough");
+        activity.advance(Duration::from_millis(1));
         assert_eq!(requests(&mut t), 1, "asked once quiet");
+        activity.advance(Duration::from_secs(10));
         assert_eq!(requests(&mut t), 0, "once");
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(t.stats().compactions, 1);
@@ -4313,23 +4374,24 @@ mod tests {
     fn a_deferred_compaction_waits_no_longer_than_the_delay() {
         let tmp = tempfile::tempdir().unwrap();
         let b = blobs();
-        let activity = Activity::new();
+        let activity = quiet_clock();
         let max = Duration::from_millis(300);
         let mut t = transport(tmp.path(), "a", deferring(&activity, 0, max));
         drain(&mut t);
         activity.touch();
-        let wanted = Instant::now();
         t.send(updates(&b.v1, &b.snap1)).unwrap();
         t.send(updates(&b.v1, &b.snap1)).unwrap();
-        let asked = loop {
+        // Busy every 20 ms: asked when the 15th step reaches 300 ms.
+        for step in 1..=15 {
+            activity.advance(Duration::from_millis(20));
             activity.touch();
-            if requests(&mut t) == 1 {
-                break wanted.elapsed();
-            }
-            assert!(wanted.elapsed() < Duration::from_secs(10), "never asked");
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        assert!(asked >= max, "{asked:?}");
+            assert_eq!(
+                requests(&mut t),
+                usize::from(step == 15),
+                "at {} ms",
+                step * 20
+            );
+        }
     }
 
     /// Only large logs wait: one under `defer_exports_over` asks at once, as
@@ -4364,7 +4426,7 @@ mod tests {
     fn a_repair_is_asked_for_at_once_while_busy() {
         let tmp = tempfile::tempdir().unwrap();
         let b = blobs();
-        let activity = Activity::new();
+        let activity = quiet_clock();
         let mut t = transport(
             tmp.path(),
             "a",
@@ -4382,7 +4444,7 @@ mod tests {
         assert_eq!(queued_requests(&mut t), 1, "the repair, at once");
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert!(t.not_written().is_empty());
-        std::thread::sleep(Duration::from_millis(250));
+        activity.advance(Duration::from_millis(250));
         assert_eq!(requests(&mut t), 0, "the compaction no longer waits");
     }
 
@@ -4400,7 +4462,7 @@ mod tests {
         )
         .unwrap();
         two_hours_old(&x);
-        let activity = Activity::new();
+        let activity = quiet_clock();
         let config = DirConfig {
             inactive_after: Some(Duration::from_secs(3600)),
             cleanup_interval: Duration::ZERO,
@@ -4416,7 +4478,7 @@ mod tests {
         assert_eq!(t.stats().absorb_requests, 1, "the pass took it on");
         assert_eq!(t.stats().exports_deferred, 1);
         assert_eq!(queued_requests(&mut t), 0, "busy: not asked yet");
-        std::thread::sleep(Duration::from_millis(250));
+        activity.advance(Duration::from_millis(250));
         assert_eq!(requests(&mut t), 1, "asked once quiet");
     }
 
