@@ -230,8 +230,21 @@ fn args(cmd: clap::Command) -> clap::Command {
         Arg::new("bits")
             .long("bits")
             .value_name("BPC")
-            .value_parser(["8", "16", "32"])
-            .help("Output bits per channel: png / tiff 8 (default) or 16; exr 16 (half) or 32"),
+            .value_parser(["8", "10", "16", "32"])
+            .help(
+                "Output bits per channel: png / tiff 8 (default) or 16; exr 16 (half) or 32; \
+                 hevc / mov-hevc 8 (default) or 10 (Main 10)",
+            ),
+    )
+    .arg(
+        Arg::new("bitrate")
+            .long("bitrate")
+            .value_name("MBPS")
+            .value_parser(parse_bitrate)
+            .help(
+                "Movies (h264, hevc, mov-h264, mov-hevc): target bit rate in Mbps, 0.1–800 \
+                 (default: the encoder's)",
+            ),
     )
     .arg(
         Arg::new("threads")
@@ -436,6 +449,14 @@ fn parse_resolution(s: &str) -> anyhow::Result<Resolution> {
     })
 }
 
+/// `--bitrate`: Mbps (0.1–800) in bits per second.
+fn parse_bitrate(s: &str) -> Result<u64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(mbps) if (0.1..=800.0).contains(&mbps) => Ok((mbps * 1e6).round() as u64),
+        _ => Err(format!("`{s}`: a bit rate in Mbps from 0.1 to 800")),
+    }
+}
+
 fn parse_roi(s: &str) -> anyhow::Result<IRect> {
     let v: Vec<i32> = s
         .split(',')
@@ -581,6 +602,7 @@ fn run(
         bits: m
             .get_one::<String>("bits")
             .map(|b| b.parse().expect("checked by clap")),
+        bit_rate: m.get_one::<u64>("bitrate").copied(),
         threads: m.get_one::<u32>("threads").map(|n| *n as usize),
         alpha: match m.get_one::<String>("alpha").map(String::as_str) {
             Some("premultiplied") => ExportAlpha::Premultiplied,
@@ -590,6 +612,17 @@ fn run(
         ..ExportSettings::new(format, &out_pattern)
     };
     // Reject bad output options before any GPU work.
+    anyhow::ensure!(
+        settings.bit_rate.is_none()
+            || matches!(
+                format,
+                ExportFormat::H264
+                    | ExportFormat::Hevc
+                    | ExportFormat::QuickTimeH264
+                    | ExportFormat::QuickTimeHevc
+            ),
+        "--bitrate applies to h264, hevc, mov-h264 and mov-hevc"
+    );
     settings.validate(rate, &request)?;
 
     let gpu = gpu()?;
@@ -679,6 +712,8 @@ fn run(
                 "output": {
                     "format": format.name(),
                     "compression": compression,
+                    "bits": settings.bits,
+                    "bit_rate": settings.bit_rate,
                     "pattern": out_pattern.to_string_lossy(),
                     "files": s.files,
                     "bytes": s.bytes,
@@ -824,6 +859,16 @@ mod tests {
             lookup_error(&stage, "{list} {name}", &chinese()),
             "找不到合成“{list} {name}”。项目中的合成：“v”（/comps/v）、“片头 ✨”（/comps/Opening）"
         );
+    }
+
+    #[test]
+    fn bitrate_is_mbps() {
+        assert_eq!(parse_bitrate("70"), Ok(70_000_000));
+        assert_eq!(parse_bitrate(" 12.5 "), Ok(12_500_000));
+        assert_eq!(parse_bitrate("0.1"), Ok(100_000));
+        for bad in ["0", "801", "-5", "70M", ""] {
+            assert!(parse_bitrate(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

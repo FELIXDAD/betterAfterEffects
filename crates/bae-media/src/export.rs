@@ -370,7 +370,9 @@ impl EncodeSettings {
             VideoCodec::Animation => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
-            VideoCodec::H264 | VideoCodec::ProRes(_) => true,
+            // The H.264 encoders write 8 bits whatever is asked.
+            VideoCodec::H264 => self.bit_depth == 8,
+            VideoCodec::ProRes(_) => true,
         };
         if !depth_ok {
             return bad(format!("{} bit {:?}", self.bit_depth, self.codec));
@@ -1484,6 +1486,14 @@ mod tests {
             ..ok.clone()
         };
         assert!(odd.validate().is_err());
+        // 10 bits: HEVC Main 10 only.
+        let deep = |codec| EncodeSettings {
+            codec,
+            bit_depth: 10,
+            ..ok.clone()
+        };
+        assert!(deep(VideoCodec::Hevc).validate().is_ok());
+        assert!(deep(VideoCodec::H264).validate().is_err());
         let prores = EncodeSettings::new(
             "a.mov",
             VideoCodec::ProRes(ProResProfile::P4444),
