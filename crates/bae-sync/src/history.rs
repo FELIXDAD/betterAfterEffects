@@ -48,6 +48,9 @@ const MERGES: &str = "merges";
 /// Root map: the stack and path mappings someone sharing the project last
 /// published ([`History::layout`]).
 const LAYOUT: &str = "layout";
+/// Root map: author ID → the name they go by, each written by its author
+/// ([`History::names`]).
+const NAMES: &str = "names";
 const K_PATH_MAPPINGS: &str = "path_mappings";
 const K_FROM: &str = "from";
 const K_FROM_CHECKPOINT: &str = "from_checkpoint";
@@ -298,7 +301,7 @@ impl History {
             use std::io::Write;
             let mut f = fs::File::create(&tmp)?;
             f.write_all(&bytes)?;
-            f.sync_all()?;
+            bae_model::durable::sync_file(&f)?;
             drop(f);
             fs::rename(&tmp, &path)
         };
@@ -346,6 +349,54 @@ impl History {
         map.insert(K_AUTHOR, author.as_str())?;
         map.insert(K_AT, now_ms())?;
         self.commit(author, "layout.set");
+        Ok(true)
+    }
+
+    /// The names people go by (their preferences' name for collaborators),
+    /// by author: each wrote their own ([`set_name`](Self::set_name)) while
+    /// sharing the project, so others see it also once they are gone (the
+    /// version history, an offline merge). Empty for a history only older
+    /// builds wrote, which do not know the map.
+    pub fn names(&self) -> BTreeMap<AuthorId, String> {
+        let LoroValue::Map(m) = self.doc.get_map(NAMES).get_deep_value() else {
+            return BTreeMap::new();
+        };
+        m.iter()
+            .filter_map(|(author, name)| match name {
+                LoroValue::String(name) if !name.is_empty() => {
+                    Some((AuthorId::new(author).ok()?, name.to_string()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The name `author` goes by ([`names`](Self::names)).
+    pub fn name_of(&self, author: &AuthorId) -> Option<String> {
+        match self.doc.get_map(NAMES).get(author.as_str())? {
+            ValueOrContainer::Value(LoroValue::String(name)) if !name.is_empty() => {
+                Some(name.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Record the name `author` goes by (trimmed; `None` or empty: none,
+    /// they show by their account name), only theirs, and only if it
+    /// differs from what is recorded: last writer wins. Like a version, not
+    /// a command: not undone by Edit ▸ Undo. Returns whether it changed
+    /// anything. Older builds keep the map as it is and never read it.
+    pub fn set_name(&mut self, author: &AuthorId, name: Option<&str>) -> Result<bool, SyncError> {
+        let name = name.map(str::trim).filter(|n| !n.is_empty());
+        if self.name_of(author).as_deref() == name {
+            return Ok(false);
+        }
+        let map = self.doc.get_map(NAMES);
+        match name {
+            Some(name) => map.insert(author.as_str(), name)?,
+            None => map.delete(author.as_str())?,
+        }
+        self.commit(author, "name.set");
         Ok(true)
     }
 

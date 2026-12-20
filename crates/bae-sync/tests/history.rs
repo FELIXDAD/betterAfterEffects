@@ -543,3 +543,90 @@ fn a_published_layout_is_read_back_everywhere() {
         .unwrap();
     assert_eq!(other.layout(), Some(layout));
 }
+
+/// The names people go by: each writes their own, only when it changes; a
+/// copy synced from another gets them; last writer wins per author; an
+/// empty name removes the entry; a history from before the map reads none.
+#[test]
+fn names_are_written_by_their_authors_and_reach_the_others() {
+    let alice = bae_model::AuthorId::new("user:alice").unwrap();
+    let bob = bae_model::AuthorId::new("user:bob").unwrap();
+    let mut a = bae_sync::History::new();
+    // A history from before the map (older builds never write it).
+    let old = a.export_snapshot().unwrap();
+    assert!(
+        bae_sync::History::from_snapshot(&old)
+            .unwrap()
+            .names()
+            .is_empty()
+    );
+
+    assert!(a.set_name(&alice, Some(" 小林 ")).unwrap());
+    assert!(
+        !a.set_name(&alice, Some("小林")).unwrap(),
+        "the same name again"
+    );
+    assert_eq!(a.name_of(&alice).as_deref(), Some("小林"));
+
+    let mut b = bae_sync::History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("小林"));
+    assert!(b.set_name(&bob, Some("Alex")).unwrap());
+    a.import(&b.export_updates(&a.version()).unwrap()).unwrap();
+    let names = a.names();
+    assert_eq!(names.get(&alice).map(String::as_str), Some("小林"));
+    assert_eq!(names.get(&bob).map(String::as_str), Some("Alex"));
+
+    // Renamed: the newer one wins on both copies.
+    assert!(a.set_name(&alice, Some("林小")).unwrap());
+    b.import(&a.export_updates(&b.version()).unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("林小"));
+
+    // Cleared: back to the account name.
+    assert!(b.set_name(&bob, Some("  ")).unwrap());
+    assert_eq!(b.name_of(&bob), None);
+    assert!(!b.names().contains_key(&bob));
+    assert!(!b.set_name(&bob, None).unwrap());
+
+    // The old snapshot still imports into a history with names.
+    a.import(&old).unwrap();
+    assert_eq!(a.name_of(&alice).as_deref(), Some("林小"));
+}
+
+/// `history.loro` on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188): saved through the plain sync and read back; a disk error from the
+/// sync still fails the save and keeps the file that was there.
+#[test]
+fn history_saves_on_a_share_without_a_full_sync() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let alice = AuthorId::new("user:alice").unwrap();
+    let mut history = History::new();
+    history.set_name(&alice, Some("小林")).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    let saved = history.save(tmp.path());
+    set_full_sync(None);
+    saved.unwrap();
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
+
+    history.set_name(&alice, Some("林")).unwrap();
+    set_full_sync(Some(SyncFault::DiskError));
+    let failed = history.save(tmp.path());
+    set_full_sync(None);
+    assert!(failed.is_err(), "a disk error did not fail the save");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
+}

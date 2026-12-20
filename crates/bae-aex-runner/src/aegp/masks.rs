@@ -81,7 +81,7 @@ unsafe fn outline<'a>(outline: ae::AEGP_MaskOutlineValH) -> Option<&'a mut MaskP
 fn no_project_change() -> ae::A_Err {
     // SAFETY: called in a command or an idle hook.
     match unsafe { running() } {
-        Some(_) => ae::A_Err_GENERIC as ae::A_Err,
+        Some(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
         None => bad(),
     }
 }

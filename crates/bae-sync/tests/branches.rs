@@ -1406,3 +1406,44 @@ fn a_relays_folder_drops_a_deleted_branch() {
     rounds(6, &mut a, &mut b, &mut relay);
     assert!(!log.exists(), "the hub's log of the deleted branch stays");
 }
+
+/// Branches on a share without `F_FULLFSYNC` (macOS's SMB client, #1188):
+/// saved through the plain sync and loaded back; a disk error from the sync
+/// still fails the save.
+#[test]
+fn branches_save_on_a_share_without_a_full_sync() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let dir = tempfile::tempdir().unwrap();
+    let mut proj = Project::new(base(), "alice");
+    let a = proj.branch("A");
+    proj.edit(set(&layer("title"), "opacity", 20.0));
+    proj.switch(&Line::Main);
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    let saved = proj
+        .lines
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage);
+    set_full_sync(None);
+    saved.unwrap();
+    assert!(fallbacks() > before, "the plain sync was not used");
+    proj.history.save(dir.path()).unwrap();
+    let history = History::load(dir.path()).unwrap();
+    let mut main = fork(
+        &proj.stage,
+        &ProjectVersion::current(&proj.stage),
+        proj.stage.layer_stack(),
+    )
+    .unwrap();
+    let mut lines = Lines::load(dir.path(), &history, &mut main).unwrap();
+    let mut line = Line::Main;
+    lines.switch(&mut main, &mut line, &a, &history).unwrap();
+    assert_eq!(value(&main, &layer("title"), "opacity"), f(20.0));
+
+    set_full_sync(Some(SyncFault::DiskError));
+    let failed = proj
+        .lines
+        .save(dir.path(), &proj.history, &proj.line, &proj.stage);
+    set_full_sync(None);
+    assert!(failed.is_err(), "a disk error did not fail the save");
+}

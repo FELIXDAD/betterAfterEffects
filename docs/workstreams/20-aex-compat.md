@@ -284,8 +284,24 @@
 - [x] 界面里的交互速度（2026-12-19，用户：预览播放和拖参数慢，S_WarpChroma、S_Glow；数字见 `docs/perf.md` 第 7 节）：默认设置下播放和拖参数 BAE 不比 AE 慢。修了两处：查看器播放线程的求值器改参数后不作废，插件提前渲染的帧全被丢掉还占 GPU（4K 完整分辨率播放 7.7 → 13.9–17.7 fps，AE 11.8）；输入分辨率和画面不同时插件只画出一部分（按输入的分辨率换算要画的区域）。
 - [x] 交互的默认值（2026-12-19，数字见 `docs/perf.md` 第 7 节）：快速预览默认自适应分辨率（查看器保存用户选的模式）；预览内存缓存默认可占物理内存四分之一（系统至少留 2 GiB，用户设过保留内存的不变），4K 三秒循环第二遍起 30 fps（原来 16–17 fps）；打开项目时按顺序后台预热当前合成里 AE 插件自己的 runner（可用内存少于 2 GiB 不启动）。4K 完整分辨率拖动的“按下到第一帧”主要是拖动阈值（BAE 6 像素，AE 至少 7 像素），上一轮“AE 330 ms”是控件出现的时间，已更正。
 - [x] 慢帧不再 10 秒就被停掉（2026-12-19）：先等 10 秒，之后只要 runner 还在用 CPU 就等（30 秒里低于 1 % 才算卡死，最多 10 分钟，拿不到 CPU 时间时 2 分钟）；预览的帧过了 10 秒没人要了（参数、时间、合成变了或播放停了）就停掉 runner 放弃，不算崩溃，导出照旧等；合成里有 AE 插件时，查看器原本在界面线程上直接渲染的帧（通道、曝光、感兴趣区域、渲染时间列、其他 3D 视图）也交给后台线程，界面不等插件。
+- [x] runner 的数量和内存（2026-12-19，数字见 `docs/perf.md` 第 7 节）：提前渲染的 runner 共用一份内存预算（物理内存八分之一，每个按帧的 8 倍、至少 64 MiB 计，可用内存少于 2 GiB 不再启动，借不到就在自己的 runner 里渲染、不等）；提前渲染的 runner 空闲 30 秒（包括占着没被取走的帧的）、效果自己的 runner 30 分钟不用（内存不够时 5 分钟）就停掉，用户回来时在后台再预热。十个蓝宝石效果的合成停下后 runner 从 32 个降到 11 个，播放 15.0 → 18.6 fps；停 10 分钟回来第一下 643 ms（5 分钟回收时 5935 ms）。
+- [x] 插件渲染失败不再“报告成功”（2026-12-20，#1179）：插件某一帧失败（插件报错、runner 崩溃或被禁用）时，这一帧仍显示没有这个效果的图层，但会记下效果和原因；导出把它们按效果和原因汇总成带帧号的警告（`ExportReport::failed_effects`），`bae render` 的 JSON 报告列出 `failed_effects`，退出码是 2。没人要了而放弃的预览帧不算。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
+- [x] 插件崩溃时说出在哪里（2026-12-20，#1061：L3tt3rM4pp3r2、Pixel Sorter 4 在 Windows 上访问冲突，故障点不明）：runner 崩溃时在错误输出（BAE 的日志）里记一行，写明 Windows 异常或信号、读写的地址、出错的模块和偏移，以及插件当时在做什么（`GLOBAL_SETUP`、`SMART_RENDER`、载入、空闲钩子）。再记一行栈，是模块加偏移，最多 16 帧：Windows x64 按模块的展开表，macOS 按帧指针。之后照原样结束，BAE 看到的退出不变。BAE 这边的错误也写明 runner 怎么结束的，例如 `the plug-in crashed (access violation, 0xC0000005)`、`(SIGSEGV)`。偏移可以对照插件或 runner 的符号找到函数（macOS 用 `atos -l`）。
+  ```text
+  bae-aex-runner: crashed during SMART_RENDER: access violation (0xC0000005) reading 0x10 at Effect.aex+0x1a2b3
+  bae-aex-runner: stack: Effect.aex+0x1a2b3 < Effect.aex+0x4410 < bae-aex-runner.exe+0x2f00
+  ```
+- [x] 插件要了什么没拿到（2026-12-20，#1061：Swarm Builder、mocha shape 报 515，FMT Metallic Paint 报 517；515 就是 `PF_Err_INVALID_CALLBACK`，即 runner 给没实现的回调的回答）：日志里每种只记一次，带上插件当时在做的命令。三种情况：
+  - 没给的 suite：写出名字和版本。BAE 不认识这个版本时，写出它认识哪些版本（after-effects-sys 里有结构的版本）。
+  - 没实现的回调：写出 suite 和序号，以及插件拿到的版本里这个位置的函数名，例如 `callback not provided: AEGP Item Suite #16 (AEGP_GetItemDimensions) during SMART_RENDER`。
+  - runner 的函数拒绝了调用：写出代码位置和错误号，例如 `refused a call from the plug-in (aegp/items.rs:120, error 516)`。
+- [x] suite 的版本（同一天，对照 SDK 的结构逐个查过 runner 给出的 suite）：
+  - PF World Suite v1 的 `new_world` 参数和 v2 不同，以前给的是 v2 的表，v1 的插件会把世界指针当成像素格式读，现在 v1 有自己的表。
+  - AEGP Effect Suite 的 `AEGP_DisposeEffect` 在 v1、v2 是第 8 位，v3 起是第 7 位，以前所有版本都按 v1 摆。v3 到 v5 的插件释放效果时拿到 515，调 `AEGP_ApplyEffect` 时跑到释放函数。
+  - Effect、Utility、PF AE App 三个 suite 改为按 SDK 每个版本的函数名摆位置，Utility v1、v2、v4 和 App v5、v6（版本号 7 和 1）以前都没有，App 补了 `PF_AppGetLanguage`（`en_US`）。
+  - 新给的 suite：PF Color、Color16、ColorFloat（RGB 与 HLS、YIQ 互转，亮度、色相、明度、饱和度），`in_data->utils->colorCB` 以前是未实现的回调，现在也给出同样的函数；PF PointParamSuite、AngleParamSuite（点和角度参数的浮点值）；PF Cache On Load Suite（无事可做）；PF AE Adv Item Suite（时间移动、强制重渲染都不需要做，效果是否启用答“是”）。8 位的换算按 SDK 文档；16 位按 0–32768，浮点按 0–1，这两种文档没写，是推断。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

@@ -1502,6 +1502,27 @@ impl Panel for CompositionViewer {
             .playback
             .clone()
             .filter(|pb| pb.comp == info.path);
+        if let Some(g) = self.gpu.as_mut() {
+            // The comp's AE plug-ins start and warm up their runners in the
+            // background, from the moment it is shown: the first frames
+            // need not wait for them. Not while editing or playing (each
+            // update would walk the comp on this thread): once that ends.
+            let busy = editing || interacting || session.lock().is_playing();
+            let (input, focused) = ui.input(|i| {
+                let input = i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerMoved(_)
+                            | egui::Event::PointerButton { .. }
+                            | egui::Event::MouseWheel { .. }
+                            | egui::Event::Key { .. }
+                            | egui::Event::Text(_)
+                    )
+                });
+                (input, i.focused)
+            });
+            g.prepare_effects(cx.resources, cx.stage, &info.path, busy, input, focused);
+        }
         let mut completed = None;
         if let Some(gpu) = self.gpu.as_mut() {
             if let Some((generation, item)) = &session.lock().solid_reload {
@@ -1836,12 +1857,6 @@ impl Panel for CompositionViewer {
         let probing = histogram_now.is_some() && histogram_now != histogram_stamp;
         if let Some(g) = self.gpu.as_mut() {
             g.set_histogram_probe(histogram_wanted.clone());
-            // The comp's AE plug-ins start and warm up their runners in the
-            // background, from the moment it is shown: the first frames
-            // need not wait for them. Not while editing or playing (each
-            // update would walk the comp on this thread): once that ends.
-            let busy = editing || interacting || session.lock().is_playing();
-            g.prepare_effects(cx.resources, cx.stage, &info.path, busy);
         }
         let direct = editing
             || view_camera.is_some()
@@ -2001,6 +2016,9 @@ impl Panel for CompositionViewer {
             }
         }
         let mut vector = std::borrow::Cow::Borrowed(&comp);
+        // Whether `vector` has layers to draw on the CPU (no copy of the
+        // comp is made when it has none: every frame, a big comp's worth).
+        let mut draw_vector = true;
         if let Some(img) = image {
             paint_image(&clip, &view, img, cx.resources, false);
             // Until 05's text source is registered, text layers are drawn here.
@@ -2014,13 +2032,18 @@ impl Panel for CompositionViewer {
                         .iter()
                         .any(|p| p.item().id() == bae_render::anim::TEXT_PROVIDER)
                 });
-            let mut text_only = comp.clone();
-            for l in &mut text_only.layers {
-                if has_text || l.kind != LayerKind::Text {
-                    l.visible = false;
+            if has_text {
+                // Text renders on the GPU too: nothing is drawn over the image.
+                draw_vector = false;
+            } else {
+                let mut text_only = comp.clone();
+                for l in &mut text_only.layers {
+                    if l.kind != LayerKind::Text {
+                        l.visible = false;
+                    }
                 }
+                vector = std::borrow::Cow::Owned(text_only);
             }
-            vector = std::borrow::Cow::Owned(text_only);
         }
         if wireframe {
             // Wireframe: the layers' outlines only.
@@ -2033,10 +2056,7 @@ impl Panel for CompositionViewer {
                     ));
                 }
             }
-            vector = std::borrow::Cow::Owned(EvaluatedComp {
-                layers: Vec::new(),
-                ..comp.clone()
-            });
+            draw_vector = false;
         }
         // Something is still warming up (an effect pipeline, the text
         // renderer): the last complete frame stays (none yet: nothing, not the
@@ -2050,15 +2070,17 @@ impl Panel for CompositionViewer {
         if !(preparing && !self.on_gpu) {
             let mut shapes = Vec::new();
             let to_screen = |p: DVec2| view.to_screen(p);
-            render::paint_comp(
-                &vector,
-                &clip,
-                &to_screen,
-                Affine::new(DMat4::IDENTITY),
-                1.0,
-                f64::from(view.scale),
-                &mut shapes,
-            );
+            if draw_vector {
+                render::paint_comp(
+                    &vector,
+                    &clip,
+                    &to_screen,
+                    Affine::new(DMat4::IDENTITY),
+                    1.0,
+                    f64::from(view.scale),
+                    &mut shapes,
+                );
+            }
             clip.extend(shapes);
             if self.gpu.is_none() && playback.is_some() {
                 session.lock().drew_preview(time);

@@ -21,6 +21,67 @@ use egui::{ViewportBuilder, ViewportId, ViewportInfo};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
+#[cfg(windows)]
+mod tool_window {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongW, STYLESTRUCT, SetWindowLongW, WM_NCDESTROY, WM_STYLECHANGING,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    const ID: usize = 1;
+
+    fn tool_style(style: u32) -> u32 {
+        (style | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0
+    }
+
+    pub(super) fn install(window: &winit::window::Window) -> anyhow::Result<()> {
+        let hwnd = super::super::dialogs::hwnd(window)
+            .ok_or_else(|| anyhow::anyhow!("missing floating window handle"))?;
+        let client = window.inner_size();
+        // SAFETY: we own this hidden HWND and call on its window thread.
+        unsafe {
+            SetWindowSubclass(hwnd, Some(window_proc), ID, 0).ok()?;
+            let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, tool_style(style as u32) as i32);
+        }
+        // The narrower caption changes the non-client height.
+        let _ = window.request_inner_size(client);
+        Ok(())
+    }
+
+    // winit replaces the extended style when e.g. visibility changes.
+    unsafe extern "system" fn window_proc(
+        hwnd: HWND,
+        message: u32,
+        w: WPARAM,
+        l: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        // SAFETY: Windows supplies a writable STYLESTRUCT for this synchronous
+        // message. No pointer or application state survives the callback.
+        unsafe {
+            if message == WM_STYLECHANGING && w.0 as i32 == GWL_EXSTYLE.0 {
+                let style = &mut *(l.0 as *mut STYLESTRUCT);
+                style.styleNew = tool_style(style.styleNew);
+            } else if message == WM_NCDESTROY {
+                let _ = RemoveWindowSubclass(hwnd, Some(window_proc), ID);
+            }
+            DefSubclassProc(hwnd, message, w, l)
+        }
+    }
+
+    #[test]
+    fn tool_windows_keep_other_extended_styles() {
+        use windows::Win32::UI::WindowsAndMessaging::WS_EX_WINDOWEDGE;
+        let style = tool_style(WS_EX_WINDOWEDGE.0 | WS_EX_APPWINDOW.0);
+        assert_eq!(style, WS_EX_WINDOWEDGE.0 | WS_EX_TOOLWINDOW.0);
+        assert_eq!(tool_style(style), style);
+    }
+}
+
 /// Floating panels are OS windows, as in AE; `BAE_NATIVE_FLOATING=0` draws
 /// them inside the main window instead (`=1` turns them on where they are
 /// not yet the default). On by default on macOS, where they were checked;
@@ -102,6 +163,14 @@ impl Floats {
                 builder,
                 mut viewport_ui_cb,
             } = viewport;
+            // The panel tab already shows the title. Keep it on the accessible
+            // window node without repeating it in the Windows tool caption.
+            #[cfg(windows)]
+            let (builder, accessible_name) = {
+                let mut builder = builder;
+                let name = builder.title.replace(String::new());
+                (builder, name)
+            };
             let input = match weak.upgrade() {
                 Some(floats) => floats.borrow_mut().input(ctx, ids.this, &builder),
                 None => egui::RawInput {
@@ -114,6 +183,13 @@ impl Floats {
             // window took it opens, as on the main window (#866).
             let mut dropped = None;
             let output = ctx.run_ui(input, |ui| {
+                #[cfg(windows)]
+                if let Some(name) = &accessible_name {
+                    ui.ctx()
+                        .accesskit_node_builder(egui::accesskit_root_id(), |node| {
+                            node.set_label(name.as_str());
+                        });
+                }
                 viewport_ui_cb(ui);
                 dropped = bae_ui_motion::import::untaken_project_drop(ui.ctx());
             });
@@ -200,7 +276,7 @@ impl Floats {
             return;
         };
         f.info.events.clear();
-        let (commands, _recreate) = f.builder.patch(builder);
+        let commands = window_commands(&mut f.builder, builder, &f.info);
         let mut actions = Vec::new();
         egui_winit::process_viewport_commands(ctx, &mut f.info, commands, &f.window, &mut actions);
         self.drawn.push(Drawn {
@@ -354,6 +430,26 @@ impl Floats {
     }
 }
 
+fn window_commands(
+    previous: &mut ViewportBuilder,
+    requested: ViewportBuilder,
+    _info: &ViewportInfo,
+) -> Vec<egui::ViewportCommand> {
+    let (commands, _recreate) = previous.patch(requested);
+    // The dock saves the observed client size and outer position in this
+    // pass. The next builder echoes both, even during a native frame drag.
+    #[cfg(windows)]
+    {
+        if let Some(inner) = _info.inner_rect {
+            previous.inner_size = Some(inner.size());
+        }
+        if let Some(outer) = _info.outer_rect {
+            previous.position = Some(outer.min);
+        }
+    }
+    commands
+}
+
 fn make_window(
     ctx: &egui::Context,
     event_loop: &ActiveEventLoop,
@@ -371,7 +467,10 @@ fn make_window(
     let attributes = {
         use winit::platform::windows::WindowAttributesExtWindows as _;
         let (title, _) = super::menu::native_themes(bae_ui::theme::appearance());
-        let attributes = attributes.with_theme(Some(title)).with_skip_taskbar(true);
+        let attributes = attributes
+            .with_theme(Some(title))
+            .with_enabled_buttons(winit::window::WindowButtons::CLOSE)
+            .with_skip_taskbar(true);
         // Owned by the main window: above it, minimized and hidden with it.
         match super::dialogs::hwnd(new.owner) {
             Some(hwnd) => attributes.with_owner_window(hwnd.0 as isize),
@@ -386,6 +485,8 @@ fn make_window(
             .context("cannot create the window")?,
     );
     egui_winit::apply_viewport_builder_to_window(ctx, &window, builder);
+    #[cfg(windows)]
+    tool_window::install(&window)?;
     if cfg!(target_os = "macos") && new.active {
         window.set_window_level(winit::window::WindowLevel::AlwaysOnTop);
     }
@@ -512,5 +613,62 @@ impl Floats {
         if let Some(f) = self.translucent.and_then(|id| self.windows.get(&id)) {
             set_alpha(&f.window, bae_ui::dock::DRAGGED_WINDOW_OPACITY);
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use egui::{Pos2, Rect, Vec2, ViewportCommand, vec2};
+
+    #[test]
+    fn moving_the_tool_caption_does_not_send_the_last_position_back() {
+        let mut saved = Pos2::new(1156.0, 73.0);
+        let mut previous = ViewportBuilder::default().with_position(saved);
+        let end = Pos2::new(1703.0, 163.0);
+        for actual in [Pos2::new(1190.0, 78.0), end, end] {
+            let info = ViewportInfo {
+                outer_rect: Some(Rect::from_min_size(actual, vec2(440.0, 338.0))),
+                ..Default::default()
+            };
+            let builder = ViewportBuilder::default().with_position(saved);
+            assert!(window_commands(&mut previous, builder, &info).is_empty());
+            saved = actual;
+        }
+        let builder = ViewportBuilder::default().with_position(Pos2::ZERO);
+        assert!(matches!(
+            window_commands(&mut previous, builder, &ViewportInfo::default()).as_slice(),
+            [ViewportCommand::OuterPosition(p)] if *p == Pos2::ZERO
+        ));
+    }
+
+    #[test]
+    fn resizing_does_not_replay_the_previous_frame_but_panel_growth_still_works() {
+        let initial = vec2(323.0, 247.0) / 1.5;
+        let final_size = vec2(639.0, 451.0) / 1.5;
+        let mut previous = ViewportBuilder::default().with_inner_size(initial);
+        let mut resize = |requested: Vec2, observed: Vec2| {
+            let info = ViewportInfo {
+                inner_rect: Some(Rect::from_min_size(Pos2::ZERO, observed)),
+                ..Default::default()
+            };
+            let builder = ViewportBuilder::default().with_inner_size(requested);
+            window_commands(&mut previous, builder, &info)
+                .into_iter()
+                .find_map(|cmd| match cmd {
+                    ViewportCommand::InnerSize(size) => Some(size),
+                    _ => None,
+                })
+        };
+        // The dock builds with the last observation, then reads this frame's size.
+        let mut saved = initial;
+        for actual in [vec2(300.0, 220.0), final_size, final_size, final_size] {
+            assert_eq!(resize(saved, actual), None);
+            saved = actual;
+        }
+        let grown = saved + vec2(100.0, 50.0);
+        assert_eq!(resize(grown, saved), Some(grown));
+        assert_eq!(resize(saved, grown), None);
+        assert_eq!(resize(grown, grown), None);
     }
 }

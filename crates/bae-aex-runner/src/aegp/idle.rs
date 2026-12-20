@@ -56,7 +56,7 @@ pub(super) fn run(source: &str) -> Result<String, ae::A_Err> {
         Some(Ok(out)) => Ok(out),
         Some(Err(e)) => {
             eprintln!("bae-aex-runner: a script BAE ran for the plug-in failed: {e}");
-            Err(ae::A_Err_GENERIC as ae::A_Err)
+            Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err))
         }
         None => Err(bad()),
     }
@@ -167,11 +167,11 @@ pub(super) fn layer_handle(comp: Option<u32>, layer: &str) -> Result<ae::AEGP_La
     }
     let facts: Vec<Json> = serde_json::from_str(&text).map_err(|e| {
         eprintln!("bae-aex-runner: BAE described a layer as {text:?}: {e}");
-        ae::A_Err_GENERIC as ae::A_Err
+        crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
     })?;
     let fresh = read(&facts).ok_or_else(|| {
         eprintln!("bae-aex-runner: BAE described a layer as {text:?}");
-        ae::A_Err_GENERIC as ae::A_Err
+        crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
     })?;
     let mut layers = LAYERS.lock().unwrap_or_else(|e| e.into_inner());
     let at = layers
@@ -278,7 +278,7 @@ pub(super) fn layer_expr(l: &IdleLayer) -> String {
 /// refuses changes while it renders. What the body returns.
 pub(super) fn change_layer(layer: ae::AEGP_LayerH, body: &str) -> Result<String, ae::A_Err> {
     if rendering() {
-        return Err(ae::A_Err_GENERIC as ae::A_Err);
+        return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
     }
     let l = self::layer(layer).ok_or_else(bad)?;
     let out = ask_layer(l, body)?;
@@ -302,7 +302,7 @@ pub(super) fn ask_layer(l: &IdleLayer, body: &str) -> Result<String, ae::A_Err> 
 /// `id` in idle time: what it returns. AE refuses changes while it renders.
 pub(super) fn on_comp(id: u32, body: &str) -> Result<String, ae::A_Err> {
     if rendering() {
-        return Err(ae::A_Err_GENERIC as ae::A_Err);
+        return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
     }
     let source = format!(
         "(function () {{ var c = {}; if (!(c instanceof CompItem)) throw new Error('not a comp'); {body} }})()",
@@ -332,7 +332,7 @@ pub(super) fn comp_handle(id: Result<String, ae::A_Err>) -> Result<ae::AEGP_Item
     let id: u32 = id?
         .trim()
         .parse()
-        .map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+        .map_err(|_| crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err))?;
     Ok(item_handle(id))
 }
 
@@ -373,8 +373,8 @@ pub(super) fn source_of(l: &IdleLayer) -> Result<Option<bae_aex_host::ipc::Sourc
          s.pixelAspect, !!s.hasVideo, !!s.hasAudio]);"
     );
     let text = ask_layer(l, &body)?;
-    let facts: Option<Vec<Json>> =
-        serde_json::from_str(&text).map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+    let facts: Option<Vec<Json>> = serde_json::from_str(&text)
+        .map_err(|_| crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err))?;
     let Some(f) = facts else {
         return Ok(None);
     };

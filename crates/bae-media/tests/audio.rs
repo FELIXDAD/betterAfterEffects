@@ -258,3 +258,38 @@ fn flac_and_aiff_are_lossless() {
         assert_samples_close(&tail.samples, &reference[18_000..], 1e-6);
     }
 }
+
+/// Decoding a whole file in order, as building its waveform does (the
+/// benchmark behind the symphonia `opt-level` choice, `docs/perf.md`). Run in
+/// release with a long file:
+///
+/// `BAE_BENCH_AUDIO=<file.m4a> cargo test --release -p bae-media --test audio decode_throughput -- --ignored --nocapture`
+#[test]
+#[ignore = "benchmark: needs a long audio file (BAE_BENCH_AUDIO)"]
+fn decode_throughput() {
+    let Some(path) = std::env::var_os("BAE_BENCH_AUDIO") else {
+        return;
+    };
+    let path = Path::new(&path);
+    let rounds: usize = std::env::var("BAE_BENCH_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
+    let mut times = Vec::new();
+    let mut seconds = 0.0;
+    for _ in 0..rounds {
+        let mut file = FileAudio::open(path).unwrap();
+        let info = file.info().clone();
+        let start = std::time::Instant::now();
+        let waveform = Waveform::from_source(&mut file, 256).unwrap();
+        times.push(start.elapsed().as_secs_f64());
+        seconds = (waveform.buckets() as f64 * 256.0) / f64::from(info.sample_rate);
+    }
+    times.sort_by(f64::total_cmp);
+    let median = times[times.len() / 2];
+    println!(
+        "{}: {seconds:.0} s of audio decoded in {median:.2} s (median of {rounds}, {:.0}× real time; all: {times:.2?})",
+        path.display(),
+        seconds / median
+    );
+}

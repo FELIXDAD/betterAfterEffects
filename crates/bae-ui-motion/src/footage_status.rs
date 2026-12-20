@@ -43,7 +43,8 @@ const RECHECK: Duration = Duration::from_secs(4);
 #[derive(Default)]
 struct State {
     items: Items,
-    /// The stage revision and time of the last check started.
+    /// The stage revision and time of the last check started (the revision
+    /// moves on without a check after edits that leave footage alone).
     started: Option<(u64, Instant)>,
     running: bool,
 }
@@ -59,9 +60,22 @@ impl FootageStatus {
     /// project changed or a few seconds passed.
     pub(crate) fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
         let mut state = self.state.lock().unwrap();
+        // Keeps the stage's change journal on: `footage_changed` reads it.
+        let _ = stage.changes_since(stage.revision());
         let due = match state.started {
             None => true,
-            Some((revision, at)) => revision != stage.revision() || at.elapsed() >= RECHECK,
+            Some((revision, at)) => {
+                at.elapsed() >= RECHECK
+                    || (revision != stage.revision() && {
+                        let footage = footage_changed(stage, revision);
+                        if !footage {
+                            // A layer moved, a value changed: no footage
+                            // listing and file check on the UI thread.
+                            state.started = Some((stage.revision(), at));
+                        }
+                        footage
+                    })
+            }
         };
         if due && !state.running {
             let files = footage_files(stage);
@@ -74,7 +88,7 @@ impl FootageStatus {
                 let project = resources
                     .get::<bae_ui::files::ProjectFile>()
                     .and_then(|p| p.get());
-                let library = resources.get::<Arc<bae_media::MediaLibrary>>().cloned();
+                let library = crate::media_library::shared(resources);
                 let shared = self.state.clone();
                 let ctx = ctx.clone();
                 let spawned = std::thread::Builder::new()
@@ -95,6 +109,24 @@ impl FootageStatus {
         }
         state.items.clone()
     }
+}
+
+/// Whether the edits since `revision` may have changed which footage items
+/// there are or where their files are: anything but attribute changes of
+/// prims that are not footage items (and a history that no longer reaches
+/// back that far).
+pub(crate) fn footage_changed(stage: &Stage, revision: u64) -> bool {
+    let Some(mut events) = stage.changes_since(revision) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| match change {
+            bae_model::Change::AttrChanged { path, .. } => stage
+                .prim(path)
+                .is_none_or(|prim| prim.is_a(&bae_model::PrimType::ASSET)),
+            _ => true,
+        })
+    })
 }
 
 /// The footage items of `stage` with their files (`None`: a placeholder,
@@ -261,5 +293,66 @@ mod tests {
         // Relinked or reloaded: tried again.
         library.invalidate(&bad);
         assert_eq!(library.open_error(&bad), None);
+    }
+
+    /// The window gives the panels no media library of its own: footage the
+    /// viewer's renderer could not read (a movie cut short) is found in the
+    /// library the renderers share, and the Project panel and the Timeline
+    /// mark it as they mark a missing file (#1175).
+    #[test]
+    fn footage_the_renderers_could_not_read_is_marked() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.png");
+        bae_render::fixture::write_label_png(&path, 8, 8, 0.0).unwrap();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let mut stage = Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                serde_json::json!({"files": [{"path": path}]}),
+            )
+            .unwrap()
+            .output;
+        let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+        // Cut short after import, as a copy that stopped half way.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(8)
+            .unwrap();
+        // The viewer's renderer tries it, as when it draws the comp.
+        let renderer = bae_render::Renderer::new(gpu.clone());
+        let file = AssetFile::from_prim(&stage.prim(&item).unwrap()).unwrap();
+        let opened = bae_render::AssetFiles::new(None).locator().locate(&file);
+        let opened = opened.path().unwrap().to_owned();
+        let error = renderer
+            .media_library()
+            .info(&opened, &bae_media::OpenOptions::default())
+            .unwrap_err();
+        let mut resources = Resources::new();
+        resources.insert(gpu);
+        let status = FootageStatus::default();
+        let ctx = egui::Context::default();
+        let started = Instant::now();
+        let found = loop {
+            let items = status.items(&stage, &resources, &ctx);
+            if !items.is_empty() || started.elapsed() > Duration::from_secs(10) {
+                break items;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(
+            found.get(&item),
+            Some(&Unavailable::Unreadable(error.to_string()))
+        );
+        drop(renderer);
     }
 }

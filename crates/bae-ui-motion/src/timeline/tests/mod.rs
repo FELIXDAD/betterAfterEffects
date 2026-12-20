@@ -150,6 +150,41 @@ impl H {
         requests
     }
 
+    /// One frame of the timeline with the accessibility tree on: its
+    /// nodes' labels.
+    fn labels(&mut self, tl: &mut TimelinePanel) -> Vec<String> {
+        self.ctx.enable_accesskit();
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("timeline");
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.width, 800.0))),
+            time: Some(self.time),
+            ..Default::default()
+        };
+        self.time += 1.0 / 60.0;
+        let mut out = self.ctx.run_ui(raw, |ui| {
+            let mut cx = PanelContext::new(
+                &id,
+                "timeline",
+                &self.stage,
+                &self.author,
+                &self.resources,
+                &mut requests,
+            );
+            tl.ui(ui, &mut cx);
+        });
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .map(|u| {
+                u.nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn apply(&mut self, r: &PanelRequests) {
         for inv in &r.invocations {
             let params = if inv.params.is_null() {

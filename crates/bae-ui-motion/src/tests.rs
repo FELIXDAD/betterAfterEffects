@@ -7425,7 +7425,48 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
     ));
 }
 
-/// The comp shown is looked at once per comp, project version and effect
+/// The user is back after 5 minutes without input, when the window is
+/// focused again, or at the first frame after 5 minutes without any; then
+/// the comp is looked at again only if runners were stopped meanwhile.
+#[test]
+fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
+    use crate::gpu_preview::{AWAY, PrepareKey, Presence};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut p = Presence::default();
+    // The window is focused at the start.
+    assert!(p.returned(t0, false, true));
+    assert!(!p.returned(t0, true, true));
+    assert!(!p.returned(t0 + Duration::from_secs(60), true, true));
+    // Away for 5 minutes: the first input is a return, the next not.
+    let back = t0 + Duration::from_secs(60) + AWAY;
+    assert!(p.returned(back, true, true));
+    assert!(!p.returned(back + Duration::from_secs(1), true, true));
+    // Another window, then this one again.
+    assert!(!p.returned(back + Duration::from_secs(2), false, false));
+    assert!(p.returned(back + Duration::from_secs(3), false, true));
+    // Idle behind other windows, no frame drawn for 5 minutes (not even
+    // when the focus went): the next frame is a return.
+    let later = back + Duration::from_secs(3) + AWAY;
+    assert!(p.returned(later, false, true));
+    assert!(!p.returned(later + Duration::from_secs(1), false, true));
+
+    let mut key = PrepareKey::default();
+    let comp = PrimPath::new("/comps/Main").unwrap();
+    let at = (comp.clone(), 1, Some(1));
+    assert!(key.due(at.clone(), false));
+    // Back, but nothing was stopped: not again.
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(!key.due(at.clone(), false));
+    // Runners stopped while away: back means again, once.
+    bae_render::effect::readiness_lost();
+    assert!(!key.due(at.clone(), false));
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(key.due(at.clone(), false));
+    assert!(!key.due(at, false));
+}
+
+/// Each comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.
 #[test]
@@ -7445,7 +7486,12 @@ fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
     assert!(key.due(at(3, 2), false));
     // Another comp.
     let other = (PrimPath::new("/comps/Other").unwrap(), 3, Some(2));
-    assert!(key.due(other, false));
+    assert!(key.due(other.clone(), false));
+    // Back to the first comp, unchanged, and back again: not looked at again.
+    assert!(!key.due(at(3, 2), false));
+    assert!(!key.due(other, false));
+    // The first comp changed since: once more.
+    assert!(key.due(at(4, 2), false));
 }
 
 /// Properties marks the transform properties a sublayer above the edit
@@ -7481,4 +7527,169 @@ fn properties_mark_values_decided_above_the_edit_target() {
     let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
     assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
     assert_eq!(count(&crate::origin::tip(&anim)), 1, "{labels:?}");
+}
+
+/// Properties: someone else changing Position right now gets an editing
+/// mark, beside the source marker of the agent's proposal that decides it.
+#[test]
+fn properties_mark_a_value_someone_else_is_changing() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    h.stage.create_sublayer(agent.clone(), 0).unwrap();
+    h.stage.set_edit_target(&agent).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    h.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "小林".into(),
+        color: egui::Color32::from_rgb(200, 60, 40),
+        editing: vec![(solid.clone(), "transform:position".to_owned())],
+        ..Default::default()
+    }]);
+    h.resources.insert(others);
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut props = crate::PropertiesPanel::default();
+    h.labels("properties", &mut props);
+    let labels = h.labels("properties", &mut props);
+    let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
+    assert_eq!(
+        count(&crate::presence::editing_tip("小林")),
+        1,
+        "{labels:?}"
+    );
+    assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
+}
+
+/// Arrow-key nudges evaluate the comp with the shared cache
+/// ([`crate::common::ActionEval`]) instead of compiling it each time: nudge
+/// after nudge, the edits are the ones a fresh evaluation gives, for a layer
+/// with an expression, a parented layer, a 3D layer, a time-remapped pre-comp
+/// layer and all of them at once.
+#[test]
+fn nudges_match_a_fresh_evaluation() {
+    use crate::viewer::transform::{Kind, TransformDrag};
+    use bae_anim::glam::DVec2;
+
+    let mut h = Harness::new();
+    let path = |v: serde_json::Value| PrimPath::new(v["path"].as_str().unwrap()).unwrap();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let inner = path(h.run("comp.create", json!({"width": 320, "height": 180})));
+    h.run(
+        "layer.create",
+        json!({"comp": inner, "kind": "solid", "color": [0.0, 1.0, 0.0, 1.0]}),
+    );
+    let pre = path(h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "pre_comp", "source": inner}),
+    ));
+    h.run(
+        "layer.time_remap",
+        json!({"layers": [pre], "enabled": true}),
+    );
+    let parent = path(h.run("layer.create", json!({"comp": comp, "kind": "null"})));
+    h.run(
+        "attr.set",
+        json!({"path": parent, "attr": "transform:rotation", "value": Value::Float(30.0)}),
+    );
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [shape], "parent": parent}),
+    );
+    h.run(
+        "attr.set_expression",
+        json!({"path": solid, "attr": "transform:position",
+               "source": "value + [time * 10, 5]"}),
+    );
+    let three = path(h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "color": [0.0, 0.0, 1.0, 1.0]}),
+    ));
+    h.run(
+        "attr.set",
+        json!({"path": three, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+    h.session().lock().open_comp(&comp);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, Time::from_seconds(1.0));
+    let time = h.session().lock().time(&comp);
+    let all = vec![solid.clone(), shape.clone(), three.clone(), pre.clone()];
+    for layers in [vec![solid], vec![shape], vec![three], vec![pre], all] {
+        h.session().lock().selected_layers = layers.clone();
+        for (dx, dy) in [(1.0, 0.0), (0.0, -10.0), (3.0, 3.0)] {
+            // What the nudge committed before the cache: a fresh evaluation.
+            let fresh = bae_anim::evaluate_comp(&h.stage, &comp, time).unwrap();
+            let mut drag =
+                TransformDrag::new(&h.stage, &fresh, &layers, Kind::Move { start: DVec2::ZERO });
+            drag.update(DVec2::new(dx, dy), false, None);
+            let expected = drag.commit(&h.stage, time);
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("timeline");
+            let mut cx = PanelContext::new(
+                &id,
+                "Timeline",
+                &h.stage,
+                &h.author,
+                &h.resources,
+                &mut requests,
+            );
+            assert!(crate::viewer::nudge_layers(
+                &mut cx,
+                &h.session(),
+                dx,
+                dy,
+                1.0
+            ));
+            assert_eq!(requests.invocations.len(), 1);
+            assert_eq!(requests.invocations[0].id, "attr.set_many");
+            assert_eq!(
+                requests.invocations[0].params["edits"],
+                json!(expected),
+                "{layers:?} nudged by {dx}, {dy}"
+            );
+            h.apply(requests);
+        }
+    }
+    let cached = crate::common::action_eval(&h.resources)
+        .evaluate_comp(&h.stage, &comp, time)
+        .unwrap();
+    assert_eq!(
+        cached,
+        bae_anim::evaluate_comp(&h.stage, &comp, time).unwrap()
+    );
+}
+
+/// The Project panel's footage check runs again after edits that can add,
+/// remove or change footage items, not after a layer's value changes (a
+/// nudge, a drag, undo of one).
+#[test]
+fn footage_is_rechecked_after_footage_edits_only() {
+    use crate::footage_status::footage_changed;
+
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    // The stage keeps its change journal once asked (the check asks every
+    // frame).
+    let before = h.stage.revision();
+    let _ = h.stage.changes_since(before);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    assert!(!footage_changed(&h.stage, before));
+    let before = h.stage.revision();
+    // Prims created (a footage item, or anything else): checked again.
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "color": [0.0, 1.0, 0.0, 1.0]}),
+    );
+    assert!(footage_changed(&h.stage, before));
 }

@@ -8,8 +8,12 @@
 //! their faces in the toolbar ([`faces`]): a circle in their color with the
 //! first letter of their name, the same place on hover, the same jump on a
 //! click.
+//! A property someone else is changing right now gets a small square in
+//! their color after its name (Timeline property and layer rows, Effect
+//! Controls, Properties; [`editing_marks`]), and the shell tells this user
+//! once when they start changing it too.
 //! Nothing is locked: two people may change the same property, the document
-//! merges (CRDT).
+//! merges (CRDT); the marks and the notice only say so.
 
 use std::sync::Arc;
 
@@ -28,6 +32,63 @@ pub(crate) fn others(resources: &bae_app::Resources) -> Arc<[Collaborator]> {
         .get::<Collaborators>()
         .map(Collaborators::get)
         .unwrap_or_default()
+}
+
+/// Others changing `attr` of `path` right now
+/// ([`Collaborator::changing`]).
+pub(crate) fn changing(
+    resources: &bae_app::Resources,
+    path: &PrimPath,
+    attr: &str,
+) -> Vec<Collaborator> {
+    others(resources)
+        .iter()
+        .filter(|c| c.elsewhere.is_none() && c.changing(path, attr))
+        .cloned()
+        .collect()
+}
+
+/// Others changing a property of `prim` or inside it (a layer's row).
+pub(crate) fn changing_in(resources: &bae_app::Resources, prim: &PrimPath) -> Vec<Collaborator> {
+    others(resources)
+        .iter()
+        .filter(|c| c.elsewhere.is_none() && c.changing_in(prim))
+        .cloned()
+        .collect()
+}
+
+/// What an editing mark says when hovered (and to screen readers).
+pub fn editing_tip(name: &str) -> String {
+    tr("{name} is editing").replace("{name}", name)
+}
+
+/// Width one editing mark takes in a row.
+pub(crate) const EDITING_MARK_STEP: f32 = 12.0;
+
+/// Paints an editing mark per person in `who`: a small square in their
+/// color (the source marker is a dot), the first centered at `first`, each
+/// next `step` further (negative: to the left). Hovered, it names them.
+pub(crate) fn editing_marks(ui: &Ui, first: Pos2, step: f32, id: egui::Id, who: &[Collaborator]) {
+    use bae_ui::a11y::Accessible as _;
+    for (i, c) in who.iter().enumerate() {
+        let at = first + vec2(step * i as f32, 0.0);
+        let square = Rect::from_center_size(at, vec2(7.0, 7.0));
+        ui.painter().rect_filled(square, 1.0, c.color);
+        ui.painter().rect_stroke(
+            square,
+            1.0,
+            Stroke::new(1.0, Color32::from_black_alpha(140)),
+            egui::StrokeKind::Outside,
+        );
+        let tip = editing_tip(&c.name);
+        ui.interact(
+            Rect::from_center_size(at, vec2(10.0, 14.0)),
+            id.with(("editing", i)),
+            Sense::hover(),
+        )
+        .on_hover_text(tip.clone())
+        .labeled(egui::WidgetType::Image, &tip);
+    }
 }
 
 /// Text on a collaborator's color: dark on light colors, white on dark ones.

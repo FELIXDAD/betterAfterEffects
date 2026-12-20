@@ -144,7 +144,7 @@ unsafe fn answer<T>(
             *out = v;
             ok()
         }
-        None => ae::A_Err_GENERIC as ae::A_Err,
+        None => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
     }
 }
 
@@ -204,8 +204,8 @@ fn names(layer: ae::AEGP_LayerH) -> Result<(String, String), ae::A_Err> {
         idle::TO_JSON
     );
     let text = idle::ask_layer(l, &body)?;
-    let [name, source]: [String; 2] =
-        serde_json::from_str(&text).map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+    let [name, source]: [String; 2] = serde_json::from_str(&text)
+        .map_err(|_| crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err))?;
     Ok((name, source))
 }
 
@@ -306,7 +306,7 @@ unsafe extern "C" fn set_layer_flag(
         Some(p) => change(layer, &format!("l.{p} = {};", on != 0)),
         None => {
             eprintln!("bae-aex-runner: BAE does not give layer flag {flag} yet");
-            ae::A_Err_GENERIC as ae::A_Err
+            crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
     }
 }
@@ -480,7 +480,7 @@ unsafe extern "C" fn delete(layer: ae::AEGP_LayerH) -> ae::A_Err {
 unsafe extern "C" fn duplicate(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the plug-in's out value.
     unsafe { give(related(layer, "copying a layer", "l.duplicate()"), out) }
@@ -556,7 +556,7 @@ unsafe extern "C" fn add_layer(
 ) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     let (Some(item), Some(comp)) = (item_id(item), comp_id(comp)) else {
         return bad();
@@ -806,7 +806,7 @@ unsafe extern "C" fn transfer_mode(
     match mode {
         // SAFETY: the plug-in's out value.
         Some(m) => unsafe { put(out, m) },
-        None => ae::A_Err_GENERIC as ae::A_Err,
+        None => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
     }
 }
 

@@ -980,6 +980,62 @@ pub fn frame_wanted() -> Option<FrameWanted> {
     FRAME_WANTED.with(|w| w.borrow().clone())
 }
 
+/// Counts the times an effect let go of what [`Effect::prepare`] got ready
+/// (an AE plug-in's runner stopped after it went unused): a viewer the
+/// user comes back to prepares its comp's effects again when it changed.
+static READINESS_LOST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An effect let go of what [`Effect::prepare`] got ready.
+pub fn readiness_lost() {
+    READINESS_LOST.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+/// How many times effects let go of what [`Effect::prepare`] got ready.
+pub fn readiness_generation() -> u64 {
+    READINESS_LOST.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// An effect that could not render a frame and handed its input on
+/// instead (an AE plug-in that failed or crashed): the frame shows the
+/// layer without it ([`effect_failed`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EffectFailure {
+    /// The effect's name.
+    pub effect: String,
+    /// What went wrong.
+    pub message: String,
+}
+
+/// More failures than this in one frame are dropped (the same effect
+/// failing again adds nothing).
+const MAX_FAILURES: usize = 64;
+
+thread_local! {
+    static FAILURES: std::cell::RefCell<Vec<EffectFailure>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Effect `effect` could not render the frame this thread renders and
+/// handed its input on (`message`: why): the renderer reports it with the
+/// frame ([`crate::RenderedFrame::effect_failures`]), so an export says
+/// which frames miss the effect instead of passing them as rendered.
+pub fn effect_failed(effect: &str, message: &str) {
+    FAILURES.with(|f| {
+        let mut f = f.borrow_mut();
+        let failure = EffectFailure {
+            effect: effect.to_owned(),
+            message: message.to_owned(),
+        };
+        if f.len() < MAX_FAILURES && !f.contains(&failure) {
+            f.push(failure);
+        }
+    });
+}
+
+/// The failures [`effect_failed`] noted on this thread since the last call.
+pub fn take_effect_failures() -> Vec<EffectFailure> {
+    FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
+}
+
 /// The id of effect `match_name` in the app registries
 /// (`Registry<bae_model::EffectDef>`, `Registry<dyn Effect>`): registry ids
 /// have no whitespace, AE matchNames do (`ADBE Gaussian Blur 2`), so
@@ -1094,6 +1150,19 @@ impl fmt::Debug for EffectLibrary {
 
 #[cfg(test)]
 mod tests {
+
+    /// Failures noted while a frame renders come back once, each once.
+    #[test]
+    fn effect_failures_are_taken_once_each() {
+        let _ = take_effect_failures();
+        effect_failed("Swarm", "SMART_RENDER failed (515)");
+        effect_failed("Swarm", "SMART_RENDER failed (515)");
+        effect_failed("Paint", "SMART_PRE_RENDER failed (517)");
+        let failures = take_effect_failures();
+        assert_eq!(failures.len(), 2);
+        assert_eq!(failures[0].effect, "Swarm");
+        assert!(take_effect_failures().is_empty());
+    }
 
     /// While a frame renders, its thread tells whether it is still wanted;
     /// before and after, it tells nothing (an export's frames).

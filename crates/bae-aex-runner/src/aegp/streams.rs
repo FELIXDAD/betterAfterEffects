@@ -181,7 +181,8 @@ fn idle_value(
         pre_expression != 0
     );
     let text = on_property(layer, which, &body)?;
-    let v: Vec<f64> = serde_json::from_str(&text).map_err(|_| ae::A_Err_GENERIC as ae::A_Err)?;
+    let v: Vec<f64> = serde_json::from_str(&text)
+        .map_err(|_| crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err))?;
     let mut value = [0.0; 4];
     for (to, from) in value.iter_mut().zip(v) {
         *to = from;
@@ -420,7 +421,7 @@ fn not_given(what: &str) -> ae::A_Err {
         Some(call) => crate::host::unsupported(call, what),
         None => {
             eprintln!("bae-aex-runner: BAE does not give {what} in idle time yet");
-            ae::A_Err_GENERIC as ae::A_Err
+            crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
     }
 }
@@ -430,7 +431,7 @@ fn not_given(what: &str) -> ae::A_Err {
 fn no_change() -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     match unsafe { running() } {
-        Some(_) => ae::A_Err_GENERIC as ae::A_Err,
+        Some(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
         None => bad(),
     }
 }
@@ -1080,7 +1081,7 @@ unsafe extern "C" fn get_expression(
             let body = format!("{} return j(p.expression);", super::idle::TO_JSON);
             match on_property(layer, which, &body).map(|t| serde_json::from_str::<String>(&t)) {
                 Ok(Ok(text)) => text,
-                Ok(Err(_)) => return ae::A_Err_GENERIC as ae::A_Err,
+                Ok(Err(_)) => return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
                 Err(e) => return e,
             }
         }
