@@ -200,7 +200,7 @@ impl Floats {
             return;
         };
         f.info.events.clear();
-        let (commands, _recreate) = f.builder.patch(builder);
+        let commands = window_commands(&mut f.builder, builder, &f.info);
         let mut actions = Vec::new();
         egui_winit::process_viewport_commands(ctx, &mut f.info, commands, &f.window, &mut actions);
         self.drawn.push(Drawn {
@@ -352,6 +352,22 @@ impl Floats {
     pub fn clear(&mut self) -> Vec<(ViewportId, Arc<Window>)> {
         self.windows.drain().map(|(id, f)| (id, f.window)).collect()
     }
+}
+
+fn window_commands(
+    previous: &mut ViewportBuilder,
+    requested: ViewportBuilder,
+    _info: &ViewportInfo,
+) -> Vec<egui::ViewportCommand> {
+    let (commands, _recreate) = previous.patch(requested);
+    // The dock saves the observed client size during this pass and sends
+    // it back in the next builder. Compare against that observation, not
+    // an older request, or every resize can ask Windows to undo the drag.
+    #[cfg(windows)]
+    if let Some(inner) = _info.inner_rect {
+        previous.inner_size = Some(inner.size());
+    }
+    commands
 }
 
 fn make_window(
@@ -512,5 +528,41 @@ impl Floats {
         if let Some(f) = self.translucent.and_then(|id| self.windows.get(&id)) {
             set_alpha(&f.window, bae_ui::dock::DRAGGED_WINDOW_OPACITY);
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use egui::{Pos2, Rect, Vec2, ViewportCommand, vec2};
+
+    #[test]
+    fn resizing_does_not_replay_the_previous_frame_but_panel_growth_still_works() {
+        let initial = vec2(323.0, 247.0) / 1.5;
+        let final_size = vec2(639.0, 451.0) / 1.5;
+        let mut previous = ViewportBuilder::default().with_inner_size(initial);
+        let mut resize = |requested: Vec2, observed: Vec2| {
+            let info = ViewportInfo {
+                inner_rect: Some(Rect::from_min_size(Pos2::ZERO, observed)),
+                ..Default::default()
+            };
+            let builder = ViewportBuilder::default().with_inner_size(requested);
+            window_commands(&mut previous, builder, &info)
+                .into_iter()
+                .find_map(|cmd| match cmd {
+                    ViewportCommand::InnerSize(size) => Some(size),
+                    _ => None,
+                })
+        };
+        // The dock builds with the last observation, then reads this frame's size.
+        let mut saved = initial;
+        for actual in [vec2(300.0, 220.0), final_size, final_size, final_size] {
+            assert_eq!(resize(saved, actual), None);
+            saved = actual;
+        }
+        let grown = saved + vec2(100.0, 50.0);
+        assert_eq!(resize(grown, saved), Some(grown));
+        assert_eq!(resize(saved, grown), None);
+        assert_eq!(resize(grown, grown), None);
     }
 }

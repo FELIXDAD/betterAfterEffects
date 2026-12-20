@@ -675,6 +675,10 @@ pub struct Session {
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
     pub scrub: Option<Scrub>,
+    /// The properties this user dragged, typed into or changed, and when
+    /// (newest last): what a shared project's others see them editing
+    /// ([`Session::editing_props`]).
+    editing_now: Vec<(PrimPath, String, Instant)>,
     /// The layer whose Timeline row (or one of its property rows) the pointer
     /// is on: AE marks its corners in the viewer.
     pub timeline_hover: Option<PrimPath>,
@@ -1052,6 +1056,38 @@ impl Session {
             Some((path, rev, spans)) if path == comp && *rev == revision => spans,
             _ => &[],
         }
+    }
+
+    /// This user is changing these properties now (a value or layer drag, a
+    /// value being typed, a change just made).
+    pub fn note_editing(&mut self, props: impl IntoIterator<Item = (PrimPath, String)>) {
+        self.note_editing_at(props, Instant::now());
+    }
+
+    /// [`Session::note_editing`] as of `at` (tests: someone who stopped).
+    pub fn note_editing_at(
+        &mut self,
+        props: impl IntoIterator<Item = (PrimPath, String)>,
+        at: Instant,
+    ) {
+        for (path, attr) in props {
+            self.editing_now
+                .retain(|(p, a, _)| !(*p == path && *a == attr));
+            self.editing_now.push((path, attr, at));
+        }
+        // Only the last minute matters (what others see is a few seconds).
+        self.editing_now
+            .retain(|(.., at)| at.elapsed() < std::time::Duration::from_secs(60));
+    }
+
+    /// The properties this user changed or is changing within `within`
+    /// ([`Session::note_editing`]), oldest first.
+    pub fn editing_props(&self, within: std::time::Duration) -> Vec<(PrimPath, String)> {
+        self.editing_now
+            .iter()
+            .filter(|(.., at)| at.elapsed() <= within)
+            .map(|(p, a, _)| (p.clone(), a.clone()))
+            .collect()
     }
 
     /// What panels evaluate in place of the stage while something is dragged:

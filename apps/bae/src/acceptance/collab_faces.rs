@@ -22,12 +22,14 @@ fn person(
     Collaborator {
         id: id.to_owned(),
         name: name.to_owned(),
+        author: None,
         color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
         selection: selection.to_vec(),
         open: vec![comp.clone()],
         playhead: Some((comp.clone(), time)),
         property: None,
         panel: None,
+        editing: Vec::new(),
         elsewhere: None,
     }
 }

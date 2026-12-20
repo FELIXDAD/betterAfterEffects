@@ -1092,16 +1092,19 @@ fn param_row(
                 r,
                 if unnamed { "" } else { &label },
                 if greyed { GREYED_TEXT } else { color::TEXT },
-                stage,
+                cx,
                 effect,
                 &attr,
             );
-        } else if let Some(by) = crate::origin::decided_above(stage, effect, &attr) {
-            // A checkbox's name is beside its box: the marker stays at the
-            // end of the (empty) name column, in line with the others.
-            let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
-            let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
-            crate::origin::marker_at_end(ui, r, effect, &attr, &by);
+        } else {
+            // A checkbox's name is beside its box: its marks stay at the end
+            // of the (empty) name column, in line with the others.
+            let marks = crate::origin::Marks::of(cx, effect, &attr);
+            if !marks.is_empty() {
+                let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
+                let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+                marks.paint_at_end(ui, r, effect, &attr);
+            }
         }
         let vx = left + value_x(ui);
         goto(ui, vx);

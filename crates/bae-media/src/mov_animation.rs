@@ -949,7 +949,7 @@ impl MediaSource for AnimationSource {
             let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
             let mut data = vec![0; width * height * 8];
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-            let decoded = crate::prores::decode(&sample, &mut data, 1, threads);
+            let decoded = crate::prores::decode(&sample, &mut data, threads);
             self.sample = sample;
             decoded.map_err(|e| MediaError::decode(&self.info.path, e))?;
             return Ok(CpuFrame {

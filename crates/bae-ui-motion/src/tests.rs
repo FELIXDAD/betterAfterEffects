@@ -7425,6 +7425,47 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
     ));
 }
 
+/// The user is back after 5 minutes without input, when the window is
+/// focused again, or at the first frame after 5 minutes without any; then
+/// the comp is looked at again only if runners were stopped meanwhile.
+#[test]
+fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
+    use crate::gpu_preview::{AWAY, PrepareKey, Presence};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut p = Presence::default();
+    // The window is focused at the start.
+    assert!(p.returned(t0, false, true));
+    assert!(!p.returned(t0, true, true));
+    assert!(!p.returned(t0 + Duration::from_secs(60), true, true));
+    // Away for 5 minutes: the first input is a return, the next not.
+    let back = t0 + Duration::from_secs(60) + AWAY;
+    assert!(p.returned(back, true, true));
+    assert!(!p.returned(back + Duration::from_secs(1), true, true));
+    // Another window, then this one again.
+    assert!(!p.returned(back + Duration::from_secs(2), false, false));
+    assert!(p.returned(back + Duration::from_secs(3), false, true));
+    // Idle behind other windows, no frame drawn for 5 minutes (not even
+    // when the focus went): the next frame is a return.
+    let later = back + Duration::from_secs(3) + AWAY;
+    assert!(p.returned(later, false, true));
+    assert!(!p.returned(later + Duration::from_secs(1), false, true));
+
+    let mut key = PrepareKey::default();
+    let comp = PrimPath::new("/comps/Main").unwrap();
+    let at = (comp.clone(), 1, Some(1));
+    assert!(key.due(at.clone(), false));
+    // Back, but nothing was stopped: not again.
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(!key.due(at.clone(), false));
+    // Runners stopped while away: back means again, once.
+    bae_render::effect::readiness_lost();
+    assert!(!key.due(at.clone(), false));
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(key.due(at.clone(), false));
+    assert!(!key.due(at, false));
+}
+
 /// The comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.
@@ -7481,4 +7522,43 @@ fn properties_mark_values_decided_above_the_edit_target() {
     let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
     assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
     assert_eq!(count(&crate::origin::tip(&anim)), 1, "{labels:?}");
+}
+
+/// Properties: someone else changing Position right now gets an editing
+/// mark, beside the source marker of the agent's proposal that decides it.
+#[test]
+fn properties_mark_a_value_someone_else_is_changing() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    h.stage.create_sublayer(agent.clone(), 0).unwrap();
+    h.stage.set_edit_target(&agent).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    h.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "小林".into(),
+        color: egui::Color32::from_rgb(200, 60, 40),
+        editing: vec![(solid.clone(), "transform:position".to_owned())],
+        ..Default::default()
+    }]);
+    h.resources.insert(others);
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut props = crate::PropertiesPanel::default();
+    h.labels("properties", &mut props);
+    let labels = h.labels("properties", &mut props);
+    let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
+    assert_eq!(
+        count(&crate::presence::editing_tip("小林")),
+        1,
+        "{labels:?}"
+    );
+    assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
 }

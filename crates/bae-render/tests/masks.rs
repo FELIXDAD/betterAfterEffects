@@ -1141,3 +1141,74 @@ fn a_layer_cut_off_by_the_view_shows_the_mask_it_shows_whole() {
         }
     }
 }
+
+/// A pass-through effect; `submits`: it first submits the frame's encoder (as
+/// effects do to read their work back mid-frame).
+struct PassThrough {
+    def: EffectDef,
+    submits: bool,
+}
+
+impl Effect for PassThrough {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if self.submits {
+            let fresh = ctx
+                .gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+            let done = std::mem::replace(ctx.encoder, fresh);
+            ctx.gpu.queue().submit([done.finish()]);
+        }
+        Ok(input.clone())
+    }
+}
+
+/// Masked layers with an effect: the masked layer-space composites are
+/// recorded before the effects run. An effect submitting the frame's encoder
+/// mid-frame sees them drawn exactly as one that does not (their records are
+/// uploaded before any effect runs).
+#[test]
+fn an_effect_submitting_mid_frame_sees_what_was_drawn_before_it() {
+    let Some(gpu) = gpu() else { return };
+    let frame = |submits: bool| {
+        let mut r = uncached(&gpu);
+        r.effects_mut().register(Arc::new(PassThrough {
+            def: EffectDef {
+                match_name: "test.pass".into(),
+                name: "Pass".into(),
+                category: String::new(),
+                plugin: None,
+                params: Vec::new(),
+                thread_safe: true,
+                gpu: true,
+            },
+            submits,
+        }));
+        let mut comp = masked_layers([0.0, 0.0]);
+        for (i, l) in comp.layers.iter_mut().enumerate() {
+            l.effects.push(RenderEffect {
+                path: p(&format!("/comps/main/layers/l{i}/effects/fx")),
+                effect: "test.pass".into(),
+                enabled: true,
+                params: Vec::new(),
+            });
+        }
+        texels(&mut r, &comp).0
+    };
+    let quiet = frame(false);
+    assert!(quiet.iter().any(|p| p[3] != 0), "something drawn");
+    assert!(
+        frame(true) == quiet,
+        "an effect submitting mid-frame lost what was drawn before it"
+    );
+}

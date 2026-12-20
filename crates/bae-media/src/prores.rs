@@ -5,6 +5,7 @@
 //! macOS keeps VideoToolbox. The slices of a picture decode in parallel,
 //! each straight to full-range RGBA, 16 bit.
 
+use crate::MatrixCoefficients;
 use std::sync::Mutex;
 
 /// What a frame header says (RDD 36 §5.1.1).
@@ -21,7 +22,7 @@ pub(crate) struct Header {
     /// H.273 code points (0: unspecified).
     pub primaries: u8,
     pub transfer: u8,
-    pub matrix: u8,
+    matrix: MatrixCoefficients,
     luma_weights: [u8; 64],
     chroma_weights: [u8; 64],
     /// Where the first picture starts in the frame.
@@ -68,7 +69,10 @@ pub(crate) fn header(frame: &[u8]) -> Result<Header, Bad> {
         alpha: byte(h + 17)? & 15,
         primaries: byte(h + 14)?,
         transfer: byte(h + 15)?,
-        matrix: byte(h + 16)?,
+        matrix: match byte(h + 16)? {
+            0 => MatrixCoefficients::Unspecified,
+            code => MatrixCoefficients::from_cicp(code),
+        },
         luma_weights,
         chroma_weights,
         pictures: h + size,
@@ -77,24 +81,15 @@ pub(crate) fn header(frame: &[u8]) -> Result<Header, Bad> {
 
 /// Decodes `frame` into `out`: `width * height` RGBA pixels, 16-bit samples
 /// in native byte order, colour converted with the frame's matrix from video
-/// range to full range, alpha 65535 without an alpha channel. `matrix` is
-/// used when the frame does not say.
-pub(crate) fn decode(
-    frame: &[u8],
-    out: &mut [u8],
-    matrix: u8,
-    threads: usize,
-) -> Result<Header, Bad> {
+/// range to full range, alpha 65535 without an alpha channel.
+pub(crate) fn decode(frame: &[u8], out: &mut [u8], threads: usize) -> Result<Header, Bad> {
     let header = header(frame)?;
     let (w, h) = (header.width, header.height);
     if out.len() != w * h * 8 {
         return Err("ProRes output buffer of the wrong size");
     }
-    let colors = Colors::new(if header.matrix == 0 || header.matrix == 2 {
-        matrix
-    } else {
-        header.matrix
-    });
+    let (kr, kb) = header.matrix.luma_weights(w as u32, h as u32);
+    let colors = Colors { kr, kb };
     if header.interlace == 0 {
         decode_picture(frame, header.pictures, &header, h, &colors, out, threads)?;
         return Ok(header);
@@ -340,15 +335,6 @@ struct Colors {
 }
 
 impl Colors {
-    fn new(matrix: u8) -> Self {
-        let (kr, kb) = match matrix {
-            6 => (0.299, 0.114),
-            9 => (0.2627, 0.0593),
-            _ => (0.2126, 0.0722),
-        };
-        Colors { kr, kb }
-    }
-
     fn rgb(&self, y: f32, cb: f32, cr: f32) -> [u16; 3] {
         // Code value fraction (v + 256) / 512; black 16/256, white 235/256,
         // chroma 128/256 ± 112/256 (§7.5.1).
@@ -656,6 +642,32 @@ fn idct(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untagged_sd_red_uses_bt601_but_an_explicit_matrix_wins() {
+        // One red frame from ffmpeg: color=red:s=16x16, prores_ks profile 4,
+        // -quant_mat default -pix_fmt yuva444p10le -f rawvideo.
+        let mut frame = [
+            0, 0, 0, 60, 105, 99, 112, 102, 0, 20, 0, 1, 76, 97, 118, 99, 0, 16, 0, 16, 192, 0, 2,
+            2, 2, 2, 0, 0, 64, 0, 0, 0, 32, 0, 1, 48, 0, 22, 64, 4, 0, 3, 0, 3, 0, 3, 12, 62, 48,
+            9, 254, 48, 7, 32, 140, 128, 0, 0, 127, 128,
+        ];
+        for (matrix, expected) in [
+            (2, [254, 0, 0, 255]),
+            (0, [254, 0, 0, 255]),
+            (1, [255, 24, 0, 255]),
+            (6, [254, 0, 0, 255]),
+        ] {
+            frame[24] = matrix;
+            let mut rgba = [0; 16 * 16 * 8];
+            decode(&frame, &mut rgba, 1).unwrap();
+            let pixel = [0, 2, 4, 6].map(|i| {
+                let value = u16::from_ne_bytes([rgba[i], rgba[i + 1]]);
+                ((u32::from(value) + 128) / 257) as u8
+            });
+            assert_eq!(pixel, expected, "matrix {matrix}");
+        }
+    }
 
     /// Annex A in short: random coefficient blocks against a reference IDCT in
     /// f64; the peak error stays under 0.15.
