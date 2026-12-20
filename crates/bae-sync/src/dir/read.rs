@@ -396,7 +396,7 @@ impl Reader {
     /// rewritten (a new generation: a compaction or takeover, whose
     /// snapshot holds everything the old one had).
     fn read_log(&mut self, doc: DocKey, path: &Path, pass: &mut Pass) -> Result<(), SyncError> {
-        let mut f = match File::open(path) {
+        let mut f = match super::open_log_to_read(path) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 pass.unsettled = true;
