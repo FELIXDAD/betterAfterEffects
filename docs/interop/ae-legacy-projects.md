@@ -48,7 +48,7 @@
 - **依据**：
   - 文档：AE 用户手册（CS6 / CC）写明“图层 › 蒙版 › 羽化衰减”默认是平滑（Smooth (default)），也可以选线性（[Adobe After Effects User Manual，第 407 页](https://www.manualsdir.com/manuals/753844/adobe-after-effects.html?page=407)）。
   - 实测（2026-12-20，AE 26.2.1）：那个 2021 年工程里 26 个蒙版都是平滑。BAE 导入后，每个蒙版的模式、反转、衰减都和 AE 一致。
-- **还没做**：BAE 渲染蒙版时还不区分衰减方式，读进来的线性衰减按平滑画。
+- **以前的问题**：导入器把衰减和蒙版的运动模糊记成 AE 数据（`ae:maskFeatherFalloff`、`ae:maskMotionBlur`），没有交给渲染用的 `feather_falloff`、`motion_blur`。所以 AE 里设成线性的蒙版在 BAE 里按平滑画，蒙版自己的运动模糊开关也不生效。现在这两项在导入、导出时都和渲染用的属性对应（`crates/bae-interop-ae/src/mapping.rs` 的 `SETTINGS`）。.aep 和 AE 脚本导出的文件都一样。
 
 ### 4. 其他已经核对一致的
 
