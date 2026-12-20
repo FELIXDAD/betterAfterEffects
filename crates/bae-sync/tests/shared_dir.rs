@@ -1675,13 +1675,17 @@ struct Pending {
     view: usize,
     rel: PathBuf,
     bytes: Vec<u8>,
+    /// Keep the file's modification time as it was (the data after zeros).
+    keep_time: bool,
 }
 
 /// Every client works on its own copy ("view") of the project directory. This
 /// thread copies each client's logs into the other views after a random delay
 /// (per file in order, like one SMB client's cache) and sometimes shows a
 /// truncated prefix first, as a reader can see a file whose append has not fully
-/// arrived. Overwrites are not atomic either.
+/// arrived, or the whole length with zeros where the new bytes go, the data
+/// coming later with the same length and modification time (macOS's SMB
+/// client, #1242, #1251). Overwrites are not atomic either.
 fn replicate(
     views: Vec<(PathBuf, String)>,
     delay: (Duration, Duration),
@@ -1690,6 +1694,8 @@ fn replicate(
     use std::collections::HashMap;
     let mut rng = Rng::new(4242);
     let mut seen: HashMap<(usize, PathBuf), Vec<u8>> = HashMap::new();
+    // What each view has of each file (for the zeros).
+    let mut shown: HashMap<(usize, PathBuf), usize> = HashMap::new();
     let mut last_at: HashMap<(usize, PathBuf), Instant> = HashMap::new();
     let mut queue: Vec<Pending> = Vec::new();
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1711,20 +1717,38 @@ fn replicate(
                     let key = (j, rel.clone());
                     let at = (now + wait).max(*last_at.get(&key).unwrap_or(&now));
                     last_at.insert(key, at);
-                    if rng.chance(30) && bytes.len() > 1 {
+                    let had = shown.get(&(j, rel.clone())).copied().unwrap_or(0);
+                    let mut keep_time = false;
+                    if rng.chance(20) && had > 0 && had < bytes.len() {
+                        let mut zeros = bytes.clone();
+                        zeros[had..].fill(0);
+                        queue.push(Pending {
+                            at,
+                            view: j,
+                            rel: rel.clone(),
+                            bytes: zeros,
+                            keep_time: false,
+                        });
+                        keep_time = true;
+                    } else if rng.chance(30) && bytes.len() > 1 {
                         let cut = 1 + rng.below(bytes.len() - 1);
                         queue.push(Pending {
                             at,
                             view: j,
                             rel: rel.clone(),
                             bytes: bytes[..cut].to_vec(),
+                            keep_time: false,
                         });
                     }
+                    shown.insert((j, rel.clone()), bytes.len());
+                    // Zeros stay a few polls before the data shows.
+                    let after = if keep_time { 100 } else { 1 };
                     queue.push(Pending {
-                        at: at + Duration::from_millis(1),
+                        at: at + Duration::from_millis(after),
                         view: j,
                         rel: rel.clone(),
                         bytes: bytes.clone(),
+                        keep_time,
                     });
                 }
             }
@@ -1734,7 +1758,15 @@ fn replicate(
             let p = queue.remove(0);
             let target = views[p.view].0.join(&p.rel);
             fs::create_dir_all(target.parent().unwrap()).unwrap();
+            let before = p
+                .keep_time
+                .then(|| fs::metadata(&target).and_then(|m| m.modified()).ok())
+                .flatten();
             fs::write(&target, &p.bytes).unwrap();
+            if let Some(t) = before {
+                let f = fs::OpenOptions::new().write(true).open(&target).unwrap();
+                f.set_modified(t).unwrap();
+            }
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -1770,8 +1802,11 @@ fn smb_latency(delay: (Duration, Duration), edit_for: Duration, seed: u64) {
         .iter()
         .enumerate()
         .map(|(i, (view, id))| {
+            // No full re-read every so many polls: a tail read as zeros is
+            // read again because the read stopped there, not by chance.
             let config = DirConfig {
                 poll_interval: Duration::from_millis(50),
+                full_check_every: 0,
                 ..fast()
             };
             let dir = DirTransport::open(view, ClientId::new(id).unwrap(), config).unwrap();
