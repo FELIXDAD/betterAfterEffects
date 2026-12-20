@@ -94,6 +94,20 @@ pub enum SyncError {
         /// The top-most ancestor (path at that version) that is gone now.
         revert: bae_model::PrimPath,
     },
+    /// [`crate::activity::undo_one`]: the entry moved a prim or edited
+    /// several, which only go back with everything after them
+    /// ([`crate::activity::go_back`]).
+    #[error("this edit can only be taken back with everything after it")]
+    CannotUndoOne,
+    /// [`crate::activity::undo_one`]: the prim whose properties the entry
+    /// changed has been deleted since. Nothing was changed.
+    #[error("what this edit changed has been deleted since")]
+    UndoTargetGone,
+    /// [`crate::activity::undo_one`]: a prim the entry deleted was in a prim
+    /// that has been deleted since: there is nowhere to put it back. Nothing
+    /// was changed.
+    #[error("what this edit deleted was in something that has been deleted since")]
+    UndoParentGone,
     /// [`crate::read_logs`]: a shared folder's log of a document being read
     /// is of a newer format than this build reads (a newer BAE wrote it), so
     /// the edits in it cannot be read. `path` is the first such log.

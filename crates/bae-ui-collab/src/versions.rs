@@ -33,6 +33,14 @@ pub mod ids {
     /// `{id, prim, name}` (`prim`: the layer's path now, or then if it was
     /// deleted since; `name`: what the layer is called, for Edit ▸ Undo).
     pub const RESTORE_LAYER: &str = "version.restore_layer";
+    /// Window ▸ Activity Log: the project back the way it was before an
+    /// entry, one undoable step: `{sublayer, peer, counter, what}` (the
+    /// entry's first edit, the op `counter` of Loro peer `peer`, a decimal
+    /// string; `what`: what it did, for its label).
+    pub const GO_BACK: &str = "activity.go_back";
+    /// Window ▸ Activity Log: one entry taken back alone, one undoable step:
+    /// the same params as [`GO_BACK`].
+    pub const UNDO_ONE: &str = "activity.undo_one";
     /// File ▸ Branches ▸ New Branch…: the dialog asking for a name and a
     /// note (`{from}`: the version to branch from, else the line as it is).
     pub const NEW_BRANCH: &str = "branch.new_dialog";

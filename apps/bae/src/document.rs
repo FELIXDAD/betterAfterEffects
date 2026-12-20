@@ -990,6 +990,45 @@ impl Document {
         Ok(!event.is_empty())
     }
 
+    /// Window ▸ Activity Log: the project back the way it was before the
+    /// entry whose first edit is op `first` of `sublayer`
+    /// (`bae_sync::activity::go_back`), or, `only`, that entry alone taken
+    /// back (`undo_one`). One undoable step (Edit ▸ Undo: Go Back to Before
+    /// “`what`”), listed in the activity; shared, the others get it like any
+    /// edit.
+    pub fn take_back(
+        &mut self,
+        sublayer: &bae_model::SublayerId,
+        first: bae_model::loro::ID,
+        what: &str,
+        only: bool,
+    ) -> anyhow::Result<bool> {
+        use bae_sync::activity;
+        self.ensure_writable()?;
+        self.return_to_current();
+        let mut log = activity::Activity::new();
+        log.update(&self.project.stage);
+        let entry = log
+            .find(sublayer, first)
+            .context("that edit is no longer in the activity")?;
+        if let Some(history) = &self.history {
+            history.label_next(tr(if only {
+                "Undo One Edit"
+            } else {
+                "Go Back to Before an Edit"
+            }));
+        }
+        let stage = &mut self.project.stage;
+        let event = if only {
+            let label = format!("{}{what}", activity::UNDO_ONE_LABEL);
+            activity::undo_one(stage, &self.author, &label, &entry)?
+        } else {
+            let label = format!("{}{what}", activity::GO_BACK_LABEL);
+            activity::go_back(stage, &self.author, &label, &log, &entry)?
+        };
+        Ok(!event.is_empty())
+    }
+
     // ---- branches ----
 
     /// A branch of the line being edited as it is now, or of the line a
@@ -2847,6 +2886,12 @@ fn shown_label(label: &str) -> String {
     if let Some(name) = label.strip_prefix(RESTORE_LAYER_LABEL) {
         return tr("Restore Layer “{name}”").replace("{name}", name.trim_matches(['“', '”']));
     }
+    if let Some(what) = label.strip_prefix(bae_sync::activity::GO_BACK_LABEL) {
+        return tr("Go Back to Before {what}").replace("{what}", what);
+    }
+    if let Some(what) = label.strip_prefix(bae_sync::activity::UNDO_ONE_LABEL) {
+        return tr("Revert {what}").replace("{what}", what);
+    }
     match label.strip_prefix("revert to ") {
         Some(rest) if rest.starts_with("automatic snapshot ") => {
             tr("Restore Automatic Snapshot").to_owned()
@@ -3208,6 +3253,172 @@ mod tests {
             name_of(b, "/Comp1") == "One v2"
         });
         assert_ne!(two, "Two v2");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
+    }
+
+    /// Alice and Bob sharing a folder, both online, with `/Comp1` and
+    /// `/Comp2`.
+    fn shared_pair(dir: &std::path::Path) -> (Document, Document) {
+        let path = dir.join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        alice.author = AuthorId::new("user:alice").unwrap();
+        create(&mut alice, "/Comp1");
+        create(&mut alice, "/Comp2");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.author = AuthorId::new("user:bob").unwrap();
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        sync_until(&mut alice, &mut bob, |a, b| {
+            a.sharing().unwrap().connection().unwrap().is_online()
+                && b.sharing().unwrap().connection().unwrap().is_online()
+        });
+        (alice, bob)
+    }
+
+    /// The newest entry of `doc`'s activity by `author` that changed
+    /// `attr` (by any author: `None`).
+    fn entry_by(doc: &Document, author: &str, attr: &str) -> bae_sync::activity::Entry {
+        let mut activity = bae_sync::activity::Activity::new();
+        activity.update(doc.stage());
+        activity
+            .entries()
+            .into_iter()
+            .find(|e| {
+                e.author.as_ref().map(AuthorId::as_str) == Some(author)
+                    && match &e.what {
+                        bae_sync::activity::What::Changed { attr: a, .. } => a == attr,
+                        bae_sync::activity::What::Deleted { .. } => attr.is_empty(),
+                        _ => false,
+                    }
+            })
+            .unwrap_or_else(|| panic!("no entry by {author} of {attr:?}"))
+    }
+
+    /// Window ▸ Activity Log, Go Back to Before This: Alice goes back to
+    /// before Bob's rename. His rename and her later one are taken back,
+    /// her first stays; Bob gets it, and what he does meanwhile (Comp2)
+    /// stays at both. It is one step, listed in the activity; undo brings
+    /// the renames back everywhere.
+    #[test]
+    fn going_back_from_the_activity_reaches_everyone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut alice, mut bob) = shared_pair(dir.path());
+        rename(&mut alice, "/Comp1", "Alice 1");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "Alice 1"
+        });
+        rename(&mut bob, "/Comp1", "Bob 1");
+        sync_until(&mut alice, &mut bob, |a, _| name_of(a, "/Comp1") == "Bob 1");
+        rename(&mut alice, "/Comp1", "Alice 2");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "Alice 2"
+        });
+
+        let bobs = entry_by(&alice, "user:bob", "name");
+        assert!(
+            alice
+                .take_back(&bobs.sublayer, bobs.first.0, "“Bob 1”", false)
+                .unwrap()
+        );
+        assert_eq!(name_of(&alice, "/Comp1"), "Alice 1");
+        assert_eq!(
+            alice.undo_state().0.as_deref(),
+            Some("Go Back to Before “Bob 1”")
+        );
+        // Bob is editing meanwhile; it is not lost.
+        rename(&mut bob, "/Comp2", "Bob's two");
+        sync_until(&mut alice, &mut bob, |a, b| {
+            name_of(b, "/Comp1") == "Alice 1" && name_of(a, "/Comp2") == "Bob's two"
+        });
+        assert_eq!(name_of(&bob, "/Comp2"), "Bob's two");
+        let mut activity = bae_sync::activity::Activity::new();
+        activity.update(bob.stage());
+        let newest = activity.entries();
+        assert!(
+            newest
+                .iter()
+                .any(|e| e.author.as_ref() == Some(alice.author())
+                    && bae_sync::activity::is_going_back(e.label.as_deref()))
+        );
+
+        assert!(matches!(
+            alice.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert_eq!(name_of(&alice, "/Comp1"), "Alice 2");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "Alice 2"
+        });
+        assert_eq!(name_of(&bob, "/Comp2"), "Bob's two");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
+    }
+
+    /// Window ▸ Activity Log, Undo Only This: Bob takes back Alice's first
+    /// rename of Comp1 alone; Comp2's rename stays, and undo brings Comp1's
+    /// name back, at both. Alice takes back Bob's deletion of Comp2: it
+    /// comes back, at both.
+    #[test]
+    fn one_edit_taken_back_alone_reaches_everyone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut alice, mut bob) = shared_pair(dir.path());
+        let one = name_of(&alice, "/Comp1");
+        rename(&mut alice, "/Comp1", "Alice 1");
+        rename(&mut alice, "/Comp2", "Alice 2");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp2") == "Alice 2"
+        });
+
+        let first = entry_by(&bob, "user:alice", "name");
+        // The newest is Comp2's rename; take back Comp1's.
+        let mut activity = bae_sync::activity::Activity::new();
+        activity.update(bob.stage());
+        let comp1 = activity
+            .entries()
+            .into_iter()
+            .filter(|e| e.author.as_ref() == Some(alice.author()))
+            .nth(1)
+            .unwrap();
+        assert_ne!(comp1.first, first.first);
+        assert!(
+            bob.take_back(&comp1.sublayer, comp1.first.0, "“Alice 1”", true)
+                .unwrap()
+        );
+        assert_eq!(name_of(&bob, "/Comp1"), one);
+        assert_eq!(name_of(&bob, "/Comp2"), "Alice 2");
+        assert_eq!(bob.undo_state().0.as_deref(), Some("Revert “Alice 1”"));
+        sync_until(&mut alice, &mut bob, |a, _| name_of(a, "/Comp1") == one);
+        assert_eq!(name_of(&alice, "/Comp2"), "Alice 2");
+        assert!(matches!(
+            bob.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert_eq!(name_of(&bob, "/Comp1"), "Alice 1");
+        sync_until(&mut alice, &mut bob, |a, _| {
+            name_of(a, "/Comp1") == "Alice 1"
+        });
+
+        let delete =
+            Invocation::with_params("prim.delete", serde_json::json!({ "path": "/Comp2" }));
+        assert!(matches!(bob.run(&delete), Outcome::Changed));
+        sync_until(&mut alice, &mut bob, |a, _| !has(a, "/Comp2"));
+        let deleted = entry_by(&alice, "user:bob", "");
+        assert!(
+            alice
+                .take_back(&deleted.sublayer, deleted.first.0, "“Comp2”", true)
+                .unwrap()
+        );
+        assert_eq!(name_of(&alice, "/Comp2"), "Alice 2");
+        sync_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+        assert_eq!(name_of(&bob, "/Comp2"), "Alice 2");
         for doc in [&mut alice, &mut bob] {
             stop(doc);
         }

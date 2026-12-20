@@ -234,6 +234,10 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             panel("version_history", "Version History", 5),
         ),
         (
+            "shell.window.activity_log",
+            panel("activity_log", "Activity Log", 6),
+        ),
+        (
             "shell.file.save_version",
             MenuItemSpec::new(
                 &["File"],
@@ -1633,14 +1637,15 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 6..],
+            window[window.len() - 7..],
             [
                 "---",
                 "History",
                 "Agent Activity",
                 "Proposals",
                 "Collaborators",
-                "Version History"
+                "Version History",
+                "Activity Log"
             ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {

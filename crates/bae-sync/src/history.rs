@@ -1883,7 +1883,7 @@ fn top_missing(live: &Sublayer, path: &PrimPath) -> PrimPath {
 /// with its own collision suffix. That is the name a mirror rebuild shows it
 /// under, and it ties the new node to the old one (`crate::identity`, rule (a)).
 /// The result is added to `taken`.
-fn restore_name(name: &str, id: TreeID, taken: &mut FxHashSet<String>) -> String {
+pub(crate) fn restore_name(name: &str, id: TreeID, taken: &mut FxHashSet<String>) -> String {
     let mut out = name.to_owned();
     if taken.contains(&out) {
         // Only a literal name can already be the suffixed one.

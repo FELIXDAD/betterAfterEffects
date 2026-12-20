@@ -140,6 +140,8 @@ pub fn is_version_command(id: &str) -> bool {
             | ids::RETURN
             | ids::RESTORE
             | ids::RESTORE_LAYER
+            | ids::GO_BACK
+            | ids::UNDO_ONE
             | ids::CREATE_BRANCH
             | ids::SWITCH
             | ids::RENAME_BRANCH
@@ -203,6 +205,22 @@ pub fn run_version(
         ids::RESTORE_LAYER => {
             let layer: bae_model::PrimPath = text("prim").parse()?;
             if doc.restore_layer(&id, &layer, text("name"))? {
+                VersionDone::Changed
+            } else {
+                VersionDone::Nothing
+            }
+        }
+        ids::GO_BACK | ids::UNDO_ONE => {
+            let sublayer = bae_model::SublayerId::new(text("sublayer"))?;
+            let peer: u64 = text("peer").parse()?;
+            let counter = inv
+                .params
+                .get("counter")
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|c| i32::try_from(c).ok())
+                .ok_or_else(|| anyhow::anyhow!("no counter"))?;
+            let first = bae_model::loro::ID::new(peer, counter);
+            if doc.take_back(&sublayer, first, text("what"), inv.id == ids::UNDO_ONE)? {
                 VersionDone::Changed
             } else {
                 VersionDone::Nothing
@@ -335,7 +353,19 @@ impl MergeJob {
 
 /// A failed version change, for the notice.
 pub fn version_error(error: &anyhow::Error) -> String {
-    tr("The version could not be changed: {reason}").replace("{reason}", &format!("{error:#}"))
+    use bae_sync::SyncError;
+    let undo = |reason: &str| {
+        tr("The edit could not be taken back: {reason}").replace("{reason}", tr(reason))
+    };
+    match error.downcast_ref::<SyncError>() {
+        Some(SyncError::CannotUndoOne) => undo("it can only go back with everything after it."),
+        Some(SyncError::UndoTargetGone) => undo("what it changed has been deleted since."),
+        Some(SyncError::UndoParentGone) => {
+            undo("what it deleted was in something that has been deleted since.")
+        }
+        _ => tr("The version could not be changed: {reason}")
+            .replace("{reason}", &format!("{error:#}")),
+    }
 }
 
 /// This installation's color for the others: one of the label colors,
@@ -1492,6 +1522,28 @@ pub const ZH: &[(&str, &str)] = &[
     ("Restore Automatic Snapshot", "恢复自动快照"),
     ("Restore Layer", "恢复图层"),
     ("Restore Layer “{name}”", "恢复图层“{name}”"),
+    // Window ▸ Activity Log.
+    ("Activity Log", "活动记录"),
+    ("Go Back to Before {what}", "回到{what}之前"),
+    ("Revert {what}", "还原{what}"),
+    ("Go Back to Before an Edit", "回到某条修改之前"),
+    ("Undo One Edit", "撤回一条修改"),
+    (
+        "The edit could not be taken back: {reason}",
+        "无法撤回这条修改：{reason}",
+    ),
+    (
+        "it can only go back with everything after it.",
+        "它只能和之后的修改一起回退。",
+    ),
+    (
+        "what it changed has been deleted since.",
+        "它改的东西之后已被删除。",
+    ),
+    (
+        "what it deleted was in something that has been deleted since.",
+        "它删除的内容原来所在的位置之后已被删除。",
+    ),
     ("Merge “{name}”", "合并“{name}”"),
     ("Before merging “{name}”", "合并“{name}”之前"),
     ("Branch “{name}”", "分支“{name}”"),

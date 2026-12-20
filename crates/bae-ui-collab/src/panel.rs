@@ -705,6 +705,30 @@ pub(crate) enum Ask {
     DeleteBranch(Branch),
     Merge(crate::merge::MergeForm),
     Hub(crate::hub::HubForm),
+    /// Window ▸ Activity Log: the project back to before an entry.
+    GoBack(crate::activity::TakeBack),
+    /// Window ▸ Activity Log: one entry taken back alone.
+    UndoOne(crate::activity::TakeBack),
+}
+
+/// The question before going back from the Activity Log: Cancel, or
+/// `button` sending `invocation`.
+fn take_back(
+    ctx: &egui::Context,
+    id: egui::Id,
+    t: &crate::activity::TakeBack,
+    (button, invocation): (&str, &'static str),
+) -> Option<Option<(&'static str, serde_json::Value)>> {
+    let alert = Alert::new(
+        AlertKind::Warning,
+        t.question.clone(),
+        vec![
+            AlertButton::new(tr("Cancel")).cancel(),
+            AlertButton::new(button).default(),
+        ],
+    );
+    let answer = dialog::alert(ctx, id, &alert)?;
+    Some((answer == 1).then(|| (invocation, t.params())))
 }
 
 /// Opens a dialog of this crate (one at a time).
@@ -749,9 +773,11 @@ impl OpenDialog {
                 c.note.clone(),
             ),
             Ask::Rename(c) => (c.name.clone(), c.note.clone()),
-            Ask::Restore(_) | Ask::RestoreLayer(..) | Ask::Delete(_) => {
-                (String::new(), String::new())
-            }
+            Ask::Restore(_)
+            | Ask::RestoreLayer(..)
+            | Ask::Delete(_)
+            | Ask::GoBack(_)
+            | Ask::UndoOne(_) => (String::new(), String::new()),
         };
         OpenDialog {
             what,
@@ -821,6 +847,8 @@ impl OpenDialog {
                     )
                 }))
             }
+            Ask::GoBack(t) => take_back(ctx, id, t, (tr("Go Back to Before"), ids::GO_BACK)),
+            Ask::UndoOne(t) => take_back(ctx, id, t, (tr("Undo This Edit"), ids::UNDO_ONE)),
             Ask::Delete(c) => {
                 let alert = Alert::new(
                     AlertKind::Warning,

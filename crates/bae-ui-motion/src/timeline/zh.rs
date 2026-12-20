@@ -496,6 +496,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Go to Next Keyframe", "转到下一关键帧"),
     ("Reveal Animated Properties", "显示动画属性"),
+    ("Show in Timeline", "在时间轴中显示"),
     (
         "Add Animated Properties to Revealed Properties",
         "同时显示动画属性",

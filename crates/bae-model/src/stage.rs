@@ -514,7 +514,7 @@ impl Stage {
                         let _ = layer.apply(&edit.op);
                     }
                 }
-                self.commit_layers(&touched, author, &format!("rollback: {label}"));
+                self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
                 Err(e)
             }
         }
@@ -566,7 +566,7 @@ impl Stage {
         group: Option<(UndoGroup, bool)>,
         notes: Vec<EditNote>,
     ) -> StageEvent {
-        self.commit_layers(&touched, author, label);
+        self.commit_layers(&touched, author, label, &changes);
         if !inverse.is_empty() {
             let mut entry = UndoEntry {
                 label: label.to_owned(),
@@ -608,11 +608,36 @@ impl Stage {
         })
     }
 
-    fn commit_layers(&self, touched: &[SublayerId], author: &AuthorId, label: &str) {
+    /// Commit the step's edits in each sublayer it touched. Loro merges a
+    /// person's consecutive commits with the same message into one change;
+    /// `at` (a hash of what `changes` touched) keeps that to steps on the
+    /// same properties (the steps of a drag), so other steps stay commits of
+    /// their own in the history (Window ▸ Activity Log lists each).
+    fn commit_layers(
+        &self,
+        touched: &[SublayerId],
+        author: &AuthorId,
+        label: &str,
+        changes: &[Change],
+    ) {
         if touched.is_empty() {
             return;
         }
-        let message = serde_json::json!({ "author": author, "label": label }).to_string();
+        let at = {
+            use std::hash::{Hash, Hasher};
+            let mut h = rustc_hash::FxHasher::default();
+            for c in changes {
+                match c {
+                    Change::AttrChanged { path, attr, .. } => {
+                        (0u8, path, attr.as_str()).hash(&mut h)
+                    }
+                    Change::PrimMoved { from, to } => (1u8, from, to.as_str()).hash(&mut h),
+                    other => (2u8, other.path(), "").hash(&mut h),
+                }
+            }
+            format!("{:x}", h.finish())
+        };
+        let message = serde_json::json!({ "author": author, "label": label, "at": at }).to_string();
         for id in touched {
             if let Some(layer) = self.sublayers.get(id) {
                 layer.commit(&message);
