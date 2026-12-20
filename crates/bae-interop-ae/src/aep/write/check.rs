@@ -22,9 +22,9 @@ pub enum Unwritable {
     LayerKind(String),
     /// Footage in a format this writer does not know (its extension).
     FootageFormat(String),
-    /// An effect whose own data BAE keeps in its own form (Levels' channels,
-    /// Curves' points, Mesh Warp's grid, Cryptomatte's and EXtractoR's
-    /// settings), or keyed data.
+    /// An effect whose own data BAE keeps in its own form and does not lay
+    /// out as AE's yet (Mesh Warp's grid, Cryptomatte's and EXtractoR's
+    /// settings), or data out of AE's range (more than 16 curve points).
     EffectData(String),
     /// An effect defined in the project itself (a pseudo effect, such as a
     /// Dropdown Menu Control).
@@ -205,10 +205,12 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                         .or_else(|| a.keyframes.values().next().map(|k| &k.value));
                     match v {
                         Some(Value::FloatList(_) | Value::Bytes(_)) => {
-                            if !a.keyframes.is_empty()
-                                || v.is_some_and(|v| {
-                                    super::streams::custom_data(&param, v).is_err()
-                                })
+                            // Each key's data, or the static value's.
+                            let values =
+                                a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
+                            if values
+                                .into_iter()
+                                .any(|v| super::streams::custom_data(&param, v).is_err())
                             {
                                 push(&here, Unwritable::EffectData(label.to_owned()));
                             }
