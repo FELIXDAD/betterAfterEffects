@@ -883,6 +883,7 @@ dependencies = [
  "bae-gpu",
  "bae-interop-psd",
  "bae-model",
+ "bae-platform",
  "bytemuck",
  "cpal",
  "exr",
