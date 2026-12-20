@@ -113,7 +113,7 @@ impl Effect for Warp {
 
 const HEADER: usize = 368;
 const GRID_BYTES: usize = 32 * 32 * 8;
-const COMMON: &str = include_str!("common.wgsl");
+const COMMON: &str = bae_gpu::wgsl!("common.wgsl");
 impl TargetEffect for Warp {
     fn encode(
         &self,
@@ -235,10 +235,10 @@ impl TargetEffect for Warp {
 }
 
 const GROUPS: [(&str, &str); 4] = [
-    ("bae.effects/warp-grid", include_str!("mesh.wgsl")),
-    ("bae.effects/warp-surface", include_str!("surface.wgsl")),
-    ("bae.effects/warp-cc", include_str!("cc.wgsl")),
-    ("bae.effects/warp-upscale", include_str!("upscale.wgsl")),
+    ("bae.effects/warp-grid", bae_gpu::wgsl!("mesh.wgsl")),
+    ("bae.effects/warp-surface", bae_gpu::wgsl!("surface.wgsl")),
+    ("bae.effects/warp-cc", bae_gpu::wgsl!("cc.wgsl")),
+    ("bae.effects/warp-upscale", bae_gpu::wgsl!("upscale.wgsl")),
 ];
 fn pipeline(
     rt: &gpu::Runtime,
@@ -249,12 +249,12 @@ fn pipeline(
     let (label, body) = GROUPS[group];
     let source = SOURCES[group].get_or_init(|| {
         let blend = if group == 1 {
-            include_str!("../../../shaders/generated_blend.wgsl")
+            bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl")
                 .replace("bae_unpremultiply", "fx_unpremult")
         } else {
             String::new()
         };
-        [COMMON, &blend, body, include_str!("dispatch.wgsl")]
+        [COMMON, &blend, body, bae_gpu::wgsl!("dispatch.wgsl")]
             .concat()
             .replace(
                 "GRID_FIELD",

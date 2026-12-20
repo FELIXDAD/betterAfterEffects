@@ -26,8 +26,73 @@ use crate::params::{ParamDescriptor, ParamValue};
 
 /// How long loading (global and parameter setup) may take.
 pub const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a frame may take.
+/// How long idle hooks may take; how long a frame is always waited for
+/// ([`Patience::FRAME`]).
 pub const RENDER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The CPU time a runner process has used so far, where the platform tells
+/// (`bae_platform::process::cpu_time`): whether it still works on a frame.
+pub type CpuTime = fn(&Child) -> Option<Duration>;
+
+/// How long a frame's reply is waited for. A slow frame is not cut short
+/// while the plug-in works on it; a runner that waits for something that
+/// will not come is stopped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patience {
+    /// Always waited for.
+    pub min: Duration,
+    /// Past `min`, the runner is stopped once its process used less than
+    /// `idle_cpu` of a CPU for this long (its own idle threads aside).
+    pub stall: Duration,
+    /// The share of a CPU below which the process counts as not working.
+    pub idle_cpu: f64,
+    /// Stopped after this long however it works (a plug-in in an endless
+    /// loop; AE would wait for the user to press Esc).
+    pub limit: Duration,
+    /// Stopped after this long when its CPU time cannot be told.
+    pub unwatched: Duration,
+    /// How often the process is looked at.
+    pub every: Duration,
+}
+
+impl Patience {
+    /// A frame: 10 s, then as long as the runner keeps at least 1 % of a
+    /// CPU busy in every 30 s (a GPU plug-in waiting on the GPU still does),
+    /// at most 10 minutes; 2 minutes where its CPU time cannot be told.
+    pub const FRAME: Patience = Patience {
+        min: RENDER_TIMEOUT,
+        stall: Duration::from_secs(30),
+        idle_cpu: 0.01,
+        limit: Duration::from_secs(10 * 60),
+        unwatched: Duration::from_secs(2 * 60),
+        every: Duration::from_secs(1),
+    };
+
+    /// Why to stop waiting, `elapsed` after the request with the process
+    /// not working for `quiet` (`None`: its CPU time is unknown).
+    pub fn give_up(&self, elapsed: Duration, quiet: Option<Duration>) -> Option<String> {
+        if elapsed < self.min {
+            return None;
+        }
+        if elapsed >= self.limit {
+            return Some(format!(
+                "the plug-in was still not done after {} s and was stopped",
+                self.limit.as_secs()
+            ));
+        }
+        match quiet {
+            Some(q) if q >= self.stall => Some(format!(
+                "the plug-in stopped working on the frame (no CPU use for {} s) and was stopped",
+                q.as_secs()
+            )),
+            None if elapsed >= self.unwatched => Some(format!(
+                "the plug-in did not answer within {} s and was stopped",
+                self.unwatched.as_secs()
+            )),
+            _ => None,
+        }
+    }
+}
 
 /// Bits per channel of the frames an effect renders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -798,6 +863,10 @@ pub enum RunnerError {
     /// The plug-in walked layers' properties BAE did not send
     /// ([`Reply::NeedsLayerTrees`]).
     NeedsLayerTrees,
+    /// The frame was no longer wanted past [`Patience::min`]
+    /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
+    /// fault.
+    Abandoned,
 }
 
 impl std::fmt::Display for RunnerError {
@@ -808,6 +877,10 @@ impl std::fmt::Display for RunnerError {
             RunnerError::NeedsLayerTrees => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::Abandoned => write!(
+                f,
+                "the frame was no longer wanted; the plug-in working on it was stopped"
+            ),
         }
     }
 }
@@ -826,6 +899,12 @@ pub struct Runner {
     /// The runner mapped the current `shm`.
     mapped: bool,
     alive: bool,
+    /// Tells whether it works on a frame ([`Runner::watch_cpu`]).
+    cpu: Option<CpuTime>,
+    patience: Patience,
+    /// Tells whether the frame it renders is still wanted
+    /// ([`Runner::set_wanted`]).
+    wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Runner {
@@ -874,7 +953,29 @@ impl Runner {
             shm_id: 0,
             mapped: false,
             alive: true,
+            cpu: None,
+            patience: Patience::FRAME,
+            wanted: None,
         })
+    }
+
+    /// A frame past [`Patience::min`] that `wanted` says nobody wants any
+    /// more (a preview moved on) is given up: the runner is stopped
+    /// ([`RunnerError::Abandoned`]). `None`: every frame is waited for (an
+    /// export).
+    pub fn set_wanted(&mut self, wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>) {
+        self.wanted = wanted;
+    }
+
+    /// Frames are waited for as long as `cpu` shows the runner working
+    /// ([`Patience`]); without it, for [`Patience::unwatched`].
+    pub fn watch_cpu(&mut self, cpu: CpuTime) {
+        self.cpu = Some(cpu);
+    }
+
+    /// Waits for frames with `patience` instead of [`Patience::FRAME`].
+    pub fn set_patience(&mut self, patience: Patience) {
+        self.patience = patience;
     }
 
     /// Whether the runner is still serving (it is stopped after a crash or
@@ -891,6 +992,13 @@ impl Runner {
     }
 
     fn exchange(&mut self, request: &Request, timeout: Duration) -> Result<Reply, RunnerError> {
+        self.send(request)?;
+        self.receive(timeout)
+    }
+
+    /// Writes `request` to the runner (with the frame memory, the first
+    /// time a render uses it).
+    fn send(&mut self, request: &Request) -> Result<(), RunnerError> {
         if !self.alive {
             return Err(RunnerError::Crashed(
                 "the plug-in runner has stopped".into(),
@@ -906,28 +1014,77 @@ impl Runner {
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
-        self.receive(timeout)
+        Ok(())
     }
 
     /// The runner's next message.
     fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
-        let reply = match self.replies.recv_timeout(timeout) {
-            Ok(Ok(bytes)) => serde_json::from_slice::<Reply>(&bytes)
+        match self.replies.recv_timeout(timeout) {
+            Ok(message) => self.reply(message),
+            Err(RecvTimeoutError::Disconnected) => Err(self.stop("the plug-in crashed".into())),
+            Err(RecvTimeoutError::Timeout) => Err(self.stop(format!(
+                "the plug-in did not answer within {} s and was stopped",
+                timeout.as_secs()
+            ))),
+        }
+    }
+
+    /// The runner's reply to a frame, waited for with [`Patience`]: as long
+    /// as the runner works on it.
+    fn receive_frame(&mut self) -> Result<Reply, RunnerError> {
+        let p = self.patience;
+        let asked = std::time::Instant::now();
+        let mut last = (asked, self.cpu.and_then(|f| f(&self.child)));
+        let mut working = asked;
+        loop {
+            match self.replies.recv_timeout(p.every) {
+                Ok(message) => return self.reply(message),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(self.stop("the plug-in crashed".into()));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = std::time::Instant::now();
+            let cpu = self.cpu.and_then(|f| f(&self.child));
+            let quiet = match (last.1, cpu) {
+                (Some(before), Some(after)) => {
+                    let used = after.saturating_sub(before).as_secs_f64();
+                    if used >= p.idle_cpu * (now - last.0).as_secs_f64() {
+                        working = now;
+                    }
+                    Some(now - working)
+                }
+                _ => None,
+            };
+            last = (now, cpu);
+            if let Some(why) = p.give_up(now - asked, quiet) {
+                return Err(self.stop(why));
+            }
+            if now - asked >= p.min && self.wanted.as_ref().is_some_and(|w| !w()) {
+                self.stop("the frame was no longer wanted".into());
+                return Err(RunnerError::Abandoned);
+            }
+        }
+    }
+
+    /// A message read from the runner as its reply.
+    fn reply(&mut self, message: io::Result<Vec<u8>>) -> Result<Reply, RunnerError> {
+        let reply = match message {
+            Ok(bytes) => serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
-            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
-                return Err(self.stop("the plug-in crashed".into()));
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                return Err(self.stop(format!(
-                    "the plug-in did not answer within {} s and was stopped",
-                    timeout.as_secs()
-                )));
-            }
+            Err(_) => return Err(self.stop("the plug-in crashed".into())),
         };
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
             r => Ok(r),
         }
+    }
+
+    /// Sends a frame's request ([`Self::exchange`]) and waits for its reply
+    /// with [`Patience`].
+    fn exchange_frame(&mut self, request: &Request) -> Result<Reply, RunnerError> {
+        self.send(request)?;
+        self.receive_frame()
     }
 
     /// Every effect of a plug-in file.
@@ -974,7 +1131,7 @@ impl Runner {
             comp: comp.to_vec(),
             context: context.clone(),
         };
-        match self.exchange(&request, RENDER_TIMEOUT)? {
+        match self.exchange_frame(&request)? {
             Reply::Bounds(p) => Ok(p),
             Reply::NeedsLayerTrees => Err(RunnerError::NeedsLayerTrees),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
@@ -1037,7 +1194,7 @@ impl Runner {
             comp: comp.to_vec(),
             context: context.clone(),
         };
-        match self.exchange(&request, RENDER_TIMEOUT)? {
+        match self.exchange_frame(&request)? {
             Reply::Rendered => {
                 self.mapped = true;
                 Ok(())
@@ -1138,9 +1295,157 @@ impl Drop for Runner {
     }
 }
 
+#[cfg(test)]
+mod patience_tests {
+    use super::*;
+
+    /// A frame is always waited for 10 s; then as long as the runner works
+    /// on it, up to 10 minutes; a runner that stopped working for 30 s is
+    /// stopped; without its CPU time, after 2 minutes.
+    #[test]
+    fn a_frame_is_waited_for_while_the_runner_works_on_it() {
+        let p = Patience::FRAME;
+        let s = Duration::from_secs;
+        // The old limit: a frame still being worked on is not cut short.
+        assert_eq!(p.give_up(s(5), Some(s(5))), None);
+        assert_eq!(p.give_up(s(11), Some(s(0))), None);
+        assert_eq!(p.give_up(s(300), Some(s(1))), None);
+        // Not working for 30 s.
+        assert!(p.give_up(s(31), Some(s(29))).is_none());
+        let why = p.give_up(s(45), Some(s(30))).unwrap();
+        assert!(why.contains("stopped working"), "{why}");
+        // Stuck, but never before 10 s.
+        assert_eq!(p.give_up(s(9), Some(s(60))), None);
+        // An endless loop: 10 minutes.
+        assert!(
+            p.give_up(s(600), Some(s(0)))
+                .unwrap()
+                .contains("still not done")
+        );
+        // Not watched: 2 minutes.
+        assert_eq!(p.give_up(s(119), None), None);
+        assert!(p.give_up(s(120), None).unwrap().contains("did not answer"));
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A runner that is a Bash script with `body`.
+    fn script(name: &str, body: &str) -> Runner {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("bae-aex-host-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Runner::start(&path).unwrap()
+    }
+
+    /// [`Patience::FRAME`] in tenths of seconds.
+    fn quick() -> Patience {
+        let ms = Duration::from_millis;
+        Patience {
+            min: ms(300),
+            stall: ms(600),
+            idle_cpu: 0.01,
+            limit: ms(5000),
+            unwatched: ms(1500),
+            every: ms(100),
+        }
+    }
+
+    fn watched(mut runner: Runner) -> Runner {
+        runner.watch_cpu(bae_platform::process::cpu_time);
+        runner.set_patience(quick());
+        runner
+    }
+
+    /// A slow frame the runner keeps working on gets its answer, past the
+    /// time a stuck one is stopped after.
+    #[test]
+    fn a_slow_frame_is_not_cut_short() {
+        let mut slow = watched(script(
+            "slow",
+            "while [ $SECONDS -lt 2 ]; do :; done\nprintf '\\012\\000\\000\\000\"Rendered\"'\nexec sleep 30",
+        ));
+        let asked = std::time::Instant::now();
+        let reply = slow.receive_frame();
+        assert!(matches!(reply, Ok(Reply::Rendered)), "{reply:?}");
+        assert!(asked.elapsed() >= Duration::from_millis(1000));
+        assert!(slow.alive());
+    }
+
+    /// A preview's frame nobody wants any more is given up once `min` has
+    /// passed, never before, however the runner works on it; the runner is
+    /// stopped. One still wanted is waited for.
+    #[test]
+    fn a_frame_nobody_wants_is_given_up_after_the_first_seconds() {
+        let mut busy = watched(script("unwanted", "while :; do :; done"));
+        let wanted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let w = wanted.clone();
+        busy.set_wanted(Some(std::sync::Arc::new(move || {
+            w.load(std::sync::atomic::Ordering::Relaxed)
+        })));
+        let asked = std::time::Instant::now();
+        let flip = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+        });
+        let e = busy.receive_frame().unwrap_err();
+        flip.join().unwrap();
+        let took = asked.elapsed();
+        assert!(matches!(e, RunnerError::Abandoned), "{e:?}");
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_millis(1500),
+            "{took:?}"
+        );
+        assert!(!busy.alive());
+    }
+
+    /// A runner that waits (no CPU use) is stopped once `stall` passed; one
+    /// in an endless loop at `limit`; one whose CPU time is not watched at
+    /// `unwatched`.
+    #[test]
+    fn a_stuck_runner_is_stopped() {
+        let mut idle = watched(script("idle", "exec sleep 30"));
+        let asked = std::time::Instant::now();
+        let e = idle.receive_frame().unwrap_err();
+        let took = asked.elapsed();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m.contains("stopped working")),
+            "{e:?}"
+        );
+        assert!(
+            took >= Duration::from_millis(600) && took < Duration::from_millis(3000),
+            "{took:?}"
+        );
+        assert!(!idle.alive());
+
+        let mut busy = watched(script("busy", "while :; do :; done"));
+        let asked = std::time::Instant::now();
+        let e = busy.receive_frame().unwrap_err();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m.contains("still not done")),
+            "{e:?}"
+        );
+        assert!(asked.elapsed() >= Duration::from_millis(4500));
+
+        let mut blind = script("blind", "exec sleep 30");
+        blind.set_patience(quick());
+        let asked = std::time::Instant::now();
+        let e = blind.receive_frame().unwrap_err();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m.contains("did not answer")),
+            "{e:?}"
+        );
+        let took = asked.elapsed();
+        assert!(
+            took >= Duration::from_millis(1500) && took < Duration::from_millis(3000),
+            "{took:?}"
+        );
+    }
 
     /// A runner that exits at once is a crash: the call fails, the runner is
     /// stopped and later calls fail without waiting.

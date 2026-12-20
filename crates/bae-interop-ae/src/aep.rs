@@ -36,7 +36,9 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
-pub use write::{NotWritable, Unwritable, encode, encode_edits, unwritable};
+pub use write::{
+    EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
+};
 mod ffx;
 mod pard;
 mod update;
@@ -604,6 +606,22 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
 
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
 /// names the project (the folder it is imported into).
+/// The definitions of every effect an AE project uses, as AE wrote them into
+/// it (`EfdG`): what AE's own effects are, for tests and tools without the
+/// app's registry (`encode` takes such a lookup).
+pub fn effect_definitions(bytes: &[u8]) -> Result<HashMap<String, bae_model::EffectDef>, Error> {
+    if !is_aep(bytes) {
+        return Err(format_error(
+            "not an After Effects project (no RIFX/Egg! header)",
+        ));
+    }
+    let len = u32::from_be_bytes(bytes[4..8].try_into().expect("4 bytes")) as usize;
+    let body = bytes
+        .get(12..(8 + len).min(bytes.len()))
+        .ok_or_else(|| format_error("truncated"))?;
+    Ok(pard::all_definitions(&parse_chunks(body, 0)?))
+}
+
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
@@ -847,6 +865,25 @@ impl<'a> Reader<'a> {
         set(s, "preserve_frame_rate", Value::Bool(cd.bit(139, 5)));
         set(s, "preserve_resolution", Value::Bool(cd.bit(139, 7)));
         set(s, "ae:hideShyLayers", Value::Bool(cd.bit(139, 0)));
+        // Resolution (steps across and down), start timecode (seconds),
+        // drop-frame timecode (`cdrp`).
+        if let (Some(x), Some(y)) = (cd.u16(0), cd.u16(2))
+            && x > 0
+            && y > 0
+        {
+            set(
+                s,
+                "ae:resolutionFactor",
+                Value::Vec2([f64::from(x), f64::from(y)]),
+            );
+        }
+        if let Some(start) = cd.ratio(164, 168) {
+            set(s, "display_start_time", time(start));
+        }
+        let drop_frame = chunk
+            .child(b"cdrp")
+            .is_some_and(|c| c.data.first() == Some(&1));
+        set(s, "ae:dropFrame", Value::Bool(drop_frame));
         if let Some(a) = cd.u32(172) {
             set(s, "shutter_angle", Value::Float(f64::from(a)));
         }

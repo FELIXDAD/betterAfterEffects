@@ -18,11 +18,11 @@ use std::sync::Arc;
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-coating",
     source: &[
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../shaders/layer_sampling.wgsl"),
-        include_str!("../../shaders/generated_blend.wgsl"),
-        include_str!("blend.wgsl"),
-        include_str!("native.wgsl"),
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
+        bae_gpu::wgsl!("blend.wgsl"),
+        bae_gpu::wgsl!("native.wgsl"),
     ],
 };
 

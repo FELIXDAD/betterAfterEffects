@@ -12,8 +12,8 @@ use bae_gpu::wgpu;
 static COMPOSE: Shader = Shader {
     label: "bae.effects.legacy_lightning_blend",
     source: &[
-        include_str!("../effects/sampled.wgsl"),
-        include_str!("../shaders/generated_blend.wgsl"),
+        bae_gpu::wgsl!("../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
         "
 fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn evaluate(p: vec2f) -> vec4f {

@@ -23,6 +23,7 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+pub(crate) use aep::AeRefused;
 mod links;
 #[cfg(test)]
 mod package_tests;
@@ -82,6 +83,10 @@ const BAEZ: &str = bae_model::project::BAEZ_EXTENSION;
 /// The open project (an untitled one until a file is opened or saved).
 pub struct Document {
     project: Project,
+    /// When the user last did something (input, playback): a shared
+    /// folder's link waits for a quiet moment before it asks for a large
+    /// snapshot that can wait (#1110, `bae_sync::Activity`).
+    activity: bae_sync::Activity,
     /// Where the project's asset files are: its base directory and, for a `.baez`,
     /// the embedded files (`bae-package`).
     assets: AssetLocator,
@@ -173,6 +178,25 @@ impl SharedPlace {
     }
 }
 
+/// The project's layout (its stack and path mappings, `History::layout`)
+/// while it is shared: someone who joins through a hub has no
+/// `project.json` and takes the published one, once; everyone on a hub
+/// publishes a change of their own (spec 2.5). What arrives from others is never taken
+/// as one's own change: each machine keeps its own stack (a sublayer a
+/// collaborator made goes where `bae_sync::arriving_sublayer_index` puts
+/// it).
+#[derive(Default)]
+struct LayoutSync {
+    /// Joined through a hub into a new project: take the published layout.
+    adopt: bool,
+    /// The published order taken ([`LayoutSync::adopt`]): later arrivals go
+    /// where it puts them.
+    followed: Option<Vec<SublayerId>>,
+    /// The layout as last published or taken here; ours changed when it
+    /// differs.
+    baseline: Option<bae_sync::Layout>,
+}
+
 /// A shared project's link to its folder or hub.
 pub struct Sharing {
     pub place: SharedPlace,
@@ -216,6 +240,8 @@ pub struct Sharing {
     /// remote lacks some of ours. Kept while working offline: edits made
     /// then differ from it.
     clean: Option<ProjectState>,
+    /// The project's layout in the history (spec 2.5, `History::layout`).
+    layout: LayoutSync,
 }
 
 impl Sharing {
@@ -235,8 +261,12 @@ fn connect(
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
+    activity: &bae_sync::Activity,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    // A large compaction or takeover snapshot (exported on this, the UI,
+    // thread) waits for a quiet moment (#1110).
+    config.folder.activity = Some(activity.clone());
     // share() creates updates/ before connecting. A remount must not silently
     // turn an offline folder into a new local project.
     config.folder.rejoin = true;
@@ -268,6 +298,14 @@ fn has_all_of(
                     .is_some_and(|theirs| theirs.includes_vv(&ours))
         })
     })
+}
+
+/// The project's layout as it is here (`bae_sync::Layout`).
+fn current_layout(project: &Project) -> bae_sync::Layout {
+    bae_sync::Layout {
+        layer_stack: project.stage.layer_stack().to_vec(),
+        path_mappings: project.manifest.path_mappings.clone(),
+    }
 }
 
 /// What one [`Document::pump_sync`] brought.
@@ -330,6 +368,7 @@ impl Document {
     pub fn new(history: Option<Arc<HistoryLog>>) -> Self {
         let project = Project::new();
         let mut doc = Document {
+            activity: bae_sync::Activity::new(),
             saved: vec![(Line::Main, SavePoint::of(&project.stage))],
             project,
             lines: Lines::new(),
@@ -1704,6 +1743,25 @@ impl Document {
         self.start_sharing(place, target, client, wake);
     }
 
+    /// Join the hub's project `project` at `address` from a new project
+    /// (File ▸ Collaborate ▸ Join Hub Project…): [`Document::share_hub`],
+    /// and the project takes the stack and path mappings someone sharing it
+    /// published, once they arrive (`bae_sync::Layout`, spec 2.5): a hub has
+    /// no `project.json`.
+    pub fn join_hub(
+        &mut self,
+        address: &str,
+        project: &str,
+        token: Option<String>,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.share_hub(address, project, token, client, wake);
+        if let Some(sharing) = self.sharing.as_mut() {
+            sharing.layout.adopt = true;
+        }
+    }
+
     fn start_sharing(
         &mut self,
         place: SharedPlace,
@@ -1711,7 +1769,13 @@ impl Document {
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
-        let connection = connect(&target, client.clone(), wake.clone(), &self.author);
+        let connection = connect(
+            &target,
+            client.clone(),
+            wake.clone(),
+            &self.author,
+            &self.activity,
+        );
         // Not shared at the moment (`share` stops sharing first): a project
         // as it was opened or saved has nothing of ours the others lack, as
         // far as is known before the remote says what it has.
@@ -1732,8 +1796,15 @@ impl Document {
             paused: false,
             access: Access::Unknown,
             clean,
+            layout: LayoutSync::default(),
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
+    }
+
+    /// The user is busy now (input, playback): a shared folder's large
+    /// snapshots that can wait, wait (`bae_sync::Activity`, #1110).
+    pub fn note_activity(&self) {
+        self.activity.touch();
     }
 
     /// The shared folder's link, while the project is shared.
@@ -1770,6 +1841,7 @@ impl Document {
     /// Back from working offline: the link reconnects.
     pub fn work_online(&mut self) {
         let author = self.author.clone();
+        let activity = self.activity.clone();
         if let Some(sharing) = self.sharing.as_mut()
             && sharing.connection.is_none()
         {
@@ -1779,6 +1851,7 @@ impl Document {
                 sharing.client.clone(),
                 sharing.wake.clone(),
                 &author,
+                &activity,
             ));
         }
     }
@@ -2026,6 +2099,9 @@ impl Document {
     /// marks the project offline; once back online and caught up, the merge
     /// of what happened meanwhile comes out to be summarized.
     pub fn pump_sync(&mut self) -> Option<SyncPump> {
+        // Our layout before the pump, so it goes out with it and counts as
+        // ours until the remote has it.
+        self.publish_layout();
         // Nothing of ours unconfirmed before the pump: what it imports
         // keeps it so (its changes are the others').
         let was_clean = self.sharing.as_ref()?.connection.is_some() && !self.unconfirmed_edits();
@@ -2130,21 +2206,33 @@ impl Document {
             notices.extend(sharing.conflicts.check(&self.project.stage));
         }
         // A collaborator's new sublayer: at the weakest end of the stack, an
-        // agent's proposal layer at the strongest (spec 2.5, #1125).
+        // agent's proposal layer at the strongest (spec 2.5, #1125); where
+        // the layout taken puts it, after joining through a hub.
+        let followed = self
+            .sharing
+            .as_ref()
+            .and_then(|s| s.layout.followed.clone());
+        let mut arrived = false;
         for doc in &outcome.unknown_docs {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
             {
-                let at = bae_sync::arriving_sublayer_index(&self.project.stage, id);
-                if let Err(error) = self
+                let stage = &self.project.stage;
+                let at = match &followed {
+                    Some(order) => bae_sync::arriving_sublayer_index_in(stage, id, order),
+                    None => bae_sync::arriving_sublayer_index(stage, id),
+                };
+                match self
                     .project
                     .stage
                     .insert_sublayer(bae_model::Sublayer::new(id.clone()), at)
                 {
-                    tracing::warn!("collaborator's sublayer {id}: {error}");
+                    Ok(_) => arrived = true,
+                    Err(error) => tracing::warn!("collaborator's sublayer {id}: {error}"),
                 }
             }
         }
+        self.follow_shared_layout(arrived);
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
             tracing::warn!("back to the main line: {error:#}");
         }
@@ -2174,6 +2262,80 @@ impl Document {
         };
         if let Some(sharing) = self.sharing.as_mut() {
             sharing.clean = point;
+        }
+    }
+
+    /// After a pump ([`LayoutSync`]): if we joined through a hub, take the
+    /// published layout once it is here; sublayers that arrived from others
+    /// (`arrived`) are not ours to publish. Writes nothing to the history.
+    fn follow_shared_layout(&mut self, arrived: bool) {
+        let Some(sharing) = self.sharing.as_mut() else {
+            return;
+        };
+        let versions = self.versions.lock();
+        if versions.line != Line::Main {
+            return;
+        }
+        let layout = &mut sharing.layout;
+        if layout.adopt && layout.followed.is_none() {
+            // Nothing published yet (or not here yet): wait; publish
+            // nothing of ours meanwhile (`baseline` follows what we have).
+            let Some(published) = versions.history.layout() else {
+                layout.baseline = Some(current_layout(&self.project));
+                return;
+            };
+            if let Err(error) =
+                bae_sync::follow_layout(&mut self.project.stage, &published.layer_stack)
+            {
+                tracing::warn!("the shared layout: {error}");
+            }
+            if self.project.manifest.path_mappings.is_empty() {
+                self.project.manifest.path_mappings = published.path_mappings.clone();
+            }
+            layout.followed = Some(published.layer_stack);
+            layout.baseline = Some(current_layout(&self.project));
+            return;
+        }
+        if arrived && let Some(baseline) = &mut layout.baseline {
+            baseline.layer_stack = self.project.stage.layer_stack().to_vec();
+        }
+    }
+
+    /// Before a pump ([`LayoutSync`]): publish our layout if it changed by
+    /// our own hand since we last published or took one. Not on a link that
+    /// may not write (or an older hub, which says nothing: writable, spec
+    /// 7.5), offline, before a hub's published layout was taken after
+    /// joining, nor on a branch (a branch's stack is its own).
+    ///
+    /// Only on a hub link: someone joining a shared folder opens its
+    /// `project.json` and needs no published layout. A folder link would
+    /// also leave the published layout unconfirmed (an edit of ours,
+    /// [`Sharing::clean`]) until the folder next answers a `Hello`, after a
+    /// reconnect, and the project would show as unsaved until then; a hub
+    /// answers every few seconds.
+    fn publish_layout(&mut self) {
+        let Some(sharing) = self.sharing.as_mut() else {
+            return;
+        };
+        let layout = &mut sharing.layout;
+        if !matches!(sharing.place, SharedPlace::Hub { .. })
+            || !sharing.online
+            || sharing.access == Access::Read
+            || (layout.adopt && layout.followed.is_none())
+        {
+            return;
+        }
+        let mut versions = self.versions.lock();
+        if versions.line != Line::Main {
+            return;
+        }
+        let now = current_layout(&self.project);
+        if layout.baseline.as_ref() == Some(&now) {
+            return;
+        }
+        match versions.history.set_layout(&self.author, &now) {
+            Ok(_) => layout.baseline = Some(now),
+            Err(error) => tracing::warn!("publishing the layout: {error}"),
         }
     }
 
@@ -3335,6 +3497,131 @@ mod tests {
         // The link took everything: nothing is left unsaved.
         assert!(!alice.is_dirty());
         assert!(links_closed(&mut alice));
+    }
+
+    /// Someone who joins through a hub has no `project.json`: the project
+    /// takes the stack and path mappings the sharer published (spec 2.5),
+    /// so the comp composes as it does for the sharer (three sublayers, one
+    /// a proposal, reordered). Once joined, each machine keeps its own stack:
+    /// the sharer's later change of order reaches the next one to join, not
+    /// Bob. It used to stack the sublayers in the order they arrived (and
+    /// had no path mappings), so the comp could look different.
+    #[test]
+    fn joining_through_a_hub_takes_the_sharers_stack_and_path_mappings() {
+        use bae_model::{AuthorId, Op, PathMapping, PrimPath, Specifier, SublayerId, Value};
+
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "team".into(),
+            token: "team-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let token = || Some("team-token-0123456789".to_owned());
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let id = |s: &str| SublayerId::new(s).unwrap();
+        let comp: PrimPath = "/Comp1".parse().unwrap();
+        let note = |v: &str| Op::SetValue {
+            path: comp.clone(),
+            attr: "note".into(),
+            value: Some(Value::String(v.into())),
+        };
+
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        let who = AuthorId::new("user:alice").unwrap();
+        let stage = &mut alice.project.stage;
+        stage
+            .transact(&who, "root", |tx| tx.apply(note("root")))
+            .unwrap();
+        for (layer, at) in [("notes", usize::MAX), ("agent/claude", 0)] {
+            stage.create_sublayer(id(layer), at).unwrap();
+            stage.set_edit_target(&id(layer)).unwrap();
+            stage
+                .transact(&who, layer, |tx| {
+                    tx.apply(Op::CreatePrim {
+                        path: comp.clone(),
+                        specifier: Specifier::Over,
+                        prim_type: None,
+                        index: None,
+                    })?;
+                    tx.apply(note(layer))
+                })
+                .unwrap();
+        }
+        stage.set_edit_target(&SublayerId::root()).unwrap();
+        stage.move_sublayer(&id("notes"), 0).unwrap();
+        let shared = vec![id("notes"), id("agent/claude"), SublayerId::root()];
+        assert_eq!(alice.stage().layer_stack(), shared);
+        alice.project.manifest.path_mappings = vec![PathMapping {
+            from: "Z:/".into(),
+            to: "/Volumes/NAS/".into(),
+        }];
+        alice.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        let noted = |doc: &Document| -> Option<Value> {
+            doc.stage().prim(&comp)?.attr("note")?.value.clone()
+        };
+        let all_here = |doc: &Document| {
+            ["root", "notes", "agent/claude"].iter().all(|layer| {
+                doc.stage()
+                    .sublayer(&id(layer))
+                    .and_then(|l| l.attr(&comp, "note"))
+                    .is_some()
+            })
+        };
+
+        let mut bob = Document::new(None);
+        bob.join_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("bob").unwrap(),
+            wake.clone(),
+        );
+        sync_until(&mut alice, &mut bob, |_, b| {
+            all_here(b) && b.stage().layer_stack() == shared
+        });
+        assert_eq!(noted(&bob), Some(Value::String("notes".into())));
+        assert_eq!(noted(&bob), noted(&alice));
+        assert_eq!(
+            bob.project.manifest.path_mappings,
+            alice.project.manifest.path_mappings
+        );
+
+        // Alice puts root on top: Dave, joining now, gets that order; Bob
+        // keeps his.
+        alice
+            .project
+            .stage
+            .move_sublayer(&SublayerId::root(), 0)
+            .unwrap();
+        let moved = alice.stage().layer_stack().to_vec();
+        let mut dave = Document::new(None);
+        dave.join_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("dave").unwrap(),
+            wake,
+        );
+        sync_until(&mut alice, &mut dave, |_, d| {
+            all_here(d) && d.stage().layer_stack() == moved
+        });
+        assert_eq!(noted(&dave), Some(Value::String("root".into())));
+        for _ in 0..20 {
+            bob.pump_sync();
+        }
+        assert_eq!(bob.stage().layer_stack(), shared, "Bob keeps his stack");
     }
 
     /// An agent's proposal layer (`agent/…`) made on one machine shows on the

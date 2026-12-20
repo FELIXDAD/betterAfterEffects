@@ -188,6 +188,25 @@ fn show_window<R>(
     close_button: bool,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    let mut add = Some(add_contents);
+    let mut out = None;
+    let keep = show_window_dyn(ctx, id, title, inset, close_button, &mut |ui| {
+        out = add.take().map(|add| add(ui));
+    });
+    out.filter(|_| keep)
+}
+
+/// [`show_window`]'s body, compiled once for every dialog (not once per
+/// contents closure). Whether the contents' result counts: not when the title
+/// bar closed the window or the window was not shown.
+fn show_window_dyn(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    inset: egui::Margin,
+    close_button: bool,
+    add_contents: &mut dyn FnMut(&mut Ui),
+) -> bool {
     // Newly opened (not shown in the previous pass): center it again and put
     // it on top.
     let pass = ctx.cumulative_pass_nr();
@@ -227,18 +246,14 @@ fn show_window<R>(
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let top = ui.cursor().min;
         ui.add_space(TITLE_BAR_H);
-        let inner = egui::Frame::new()
-            .inner_margin(inset)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                add_contents(ui)
-            })
-            .inner;
+        egui::Frame::new().inner_margin(inset).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            add_contents(ui);
+        });
         let bar = Rect::from_min_size(top, vec2(ui.min_rect().width(), TITLE_BAR_H));
         let (moved, close) = title_bar(ui, id, bar, title, close_button);
         center += moved;
         closed = close;
-        inner
     });
     ctx.data_mut(|d| d.insert_temp(center_id, center));
     let layer = egui::LayerId::new(Order::Foreground, id);
@@ -250,10 +265,7 @@ fn show_window<R>(
     // right above it. Popups the dialog opens stay above both.
     ctx.set_sublayer(blocker_layer(id), layer);
     ctx.data_mut(|d| d.insert_temp(id.with("closed"), closed));
-    if closed {
-        return None;
-    }
-    shown.and_then(|r| r.inner)
+    !closed && shown.is_some()
 }
 
 /// Paints the title bar in `bar` (the window's top) and lets it drag the
@@ -575,9 +587,26 @@ pub fn keys(ctx: &egui::Context, ok_enabled: bool) -> Outcome {
     Outcome::None
 }
 
+/// Runs `body` with `add` behind a `&mut dyn FnMut`, so the layout code is
+/// compiled once for every dialog instead of once per contents closure, and
+/// returns `add`'s result (`body` runs it exactly once).
+fn with_contents<R>(
+    add: impl FnOnce(&mut Ui) -> R,
+    body: impl FnOnce(&mut dyn FnMut(&mut Ui)),
+) -> R {
+    let mut add = Some(add);
+    let mut out = None;
+    body(&mut |ui| out = add.take().map(|add| add(ui)));
+    out.expect("dialog contents run once")
+}
+
 /// A label column of fixed width followed by the row's controls, the layout
 /// of AE's settings dialogs ("Width: [1920] px").
 pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| row_dyn(ui, label_width, label, add))
+}
+
+fn row_dyn(ui: &mut Ui, label_width: f32, label: &str, add: &mut dyn FnMut(&mut Ui)) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(label_width, 18.0), Sense::hover());
         ui.painter().text(
@@ -587,25 +616,27 @@ pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut 
             theme::body(),
             color::TEXT,
         );
-        add(ui)
-    })
-    .inner
+        add(ui);
+    });
 }
 
 /// One row `height` pt high of controls placed left to right with no gaps
 /// between them: AE lays its dialogs out at fixed positions, so place each
 /// control with [`at_x`] (and labels with [`label_to`]).
 pub fn line<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| line_dyn(ui, height, add))
+}
+
+fn line_dyn(ui: &mut Ui, height: f32, add: &mut dyn FnMut(&mut Ui)) {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), height),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.set_min_height(height);
-            add(ui)
+            add(ui);
         },
-    )
-    .inner
+    );
 }
 
 /// Moves a [`line`]'s cursor to `x` pt from the line's left edge (no-op when
@@ -648,13 +679,16 @@ pub fn fixed_check(ui: &mut Ui, on: bool, label: &str) -> egui::Response {
 /// `Ui::add_enabled_ui`, a scope inside one already greyed is not faded a
 /// second time (AE greys a box's nested controls once).
 pub fn enabled_ui<R>(ui: &mut Ui, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| enabled_ui_dyn(ui, enabled, add))
+}
+
+fn enabled_ui_dyn(ui: &mut Ui, enabled: bool, add: &mut dyn FnMut(&mut Ui)) {
     ui.scope(|ui| {
         if !enabled && ui.is_enabled() {
             ui.disable();
         }
-        add(ui)
-    })
-    .inner
+        add(ui);
+    });
 }
 
 /// A group box titled with text (AE: "Advanced: Motion Blur", "Color Space"):
@@ -688,6 +722,10 @@ pub enum GroupTitle<'a> {
 /// width, its title set into the top edge, the controls 10 pt inside.
 /// Returns `add`'s result.
 pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| group_box_dyn(ui, title, add))
+}
+
+fn group_box_dyn(ui: &mut Ui, title: GroupTitle<'_>, add: &mut dyn FnMut(&mut Ui)) {
     let outer = ui.available_rect_before_wrap();
     let left = outer.left();
     let right = left + ui.available_width();
@@ -754,7 +792,7 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
     if !on && content_ui.is_enabled() {
         content_ui.disable();
     }
-    let inner = add(&mut content_ui);
+    add(&mut content_ui);
     let bottom = (content_ui.min_rect().bottom() + 9.0).max(line_y + 19.0);
     let frame = Rect::from_min_max(pos2(left, line_y), pos2(right, bottom));
     ui.painter()
@@ -763,7 +801,6 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
         Rect::from_min_max(outer.min, pos2(right, bottom)),
         Sense::hover(),
     );
-    inner
 }
 
 /// The rounded border of `frame` with its top edge open between `gap`'s x.

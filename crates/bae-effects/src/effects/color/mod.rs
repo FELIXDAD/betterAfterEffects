@@ -56,11 +56,11 @@ fn kernel(
     rt.kernel(&key, || {
         let (source, bytes, inputs) = match entry {
             "auto_histogram" | "auto_mapping" | "auto_midtones" | "auto_snap" | "auto_apply" => (
-                concat!(
-                    include_str!("../../shaders/channel_math.wgsl"),
-                    include_str!("../../shaders/image_grid.wgsl"),
-                    include_str!("auto.wgsl")
-                ),
+                vec![
+                    super::image_grid::CHANNEL_MATH,
+                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("auto.wgsl"),
+                ],
                 80,
                 if matches!(entry, "auto_histogram" | "auto_mapping") {
                     1
@@ -69,24 +69,42 @@ fn kernel(
                 },
             ),
             "colorama" => (
-                concat!(
-                    include_str!("../../shaders/channel_math.wgsl"),
-                    include_str!("../../shaders/image_grid.wgsl"),
-                    include_str!("colorama.wgsl")
-                ),
+                vec![
+                    super::image_grid::CHANNEL_MATH,
+                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("colorama.wgsl"),
+                ],
                 colorama::BYTES,
                 3,
             ),
-            "apply_curves" => (include_str!("curves.wgsl"), curves::UNIFORM_BYTES, 1),
-            "levels" => (include_str!("levels.wgsl"), levels::UNIFORM_BYTES, 1),
+            "apply_curves" => (
+                vec![bae_gpu::wgsl!("curves.wgsl")],
+                curves::UNIFORM_BYTES,
+                1,
+            ),
+            "levels" => (
+                vec![bae_gpu::wgsl!("levels.wgsl")],
+                levels::UNIFORM_BYTES,
+                1,
+            ),
             "hue_saturation" => (
-                include_str!("hue_saturation.wgsl"),
+                vec![bae_gpu::wgsl!("hue_saturation.wgsl")],
                 hue_saturation::UNIFORM_BYTES,
                 1,
             ),
-            "histogram" | "percentiles" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 1),
-            "shadow_highlight" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 4),
-            "scene_compare" | "mix_temporal_stats" => (include_str!("temporal_stats.wgsl"), 16, 3),
+            "histogram" | "percentiles" => (
+                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                shadow::UNIFORM_BYTES,
+                1,
+            ),
+            "shadow_highlight" => (
+                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                shadow::UNIFORM_BYTES,
+                4,
+            ),
+            "scene_compare" | "mix_temporal_stats" => {
+                (vec![bae_gpu::wgsl!("temporal_stats.wgsl")], 16, 3)
+            }
             _ => unreachable!(),
         };
         let mut bindings = vec![
@@ -96,7 +114,9 @@ fn kernel(
         bindings.extend((0..inputs).map(|i| (i + 2, Binding::Texture)));
         Ok(KernelSource {
             label: entry,
-            wgsl: source.replace("WORKING_FORMAT", crate::blur::format_name(format)?),
+            wgsl: source
+                .concat()
+                .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
             entry,
             bindings,
             workgroup: [8, 8, 1],

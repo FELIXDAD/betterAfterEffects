@@ -7,11 +7,15 @@
 # A leader on another machine needs `on = "<paired server name>"` (as `orca host list`
 # prints it on the machine the merge train runs on).
 
-default = "74c2aed9"
+default = "0c733f19"
 # Told when dev CI goes red and the queue pauses.
-pause_notify = ["74c2aed9"]
+pause_notify = ["0c733f19"]
 
-# Sole leader since 2026-12-19; runs on the same Mac as the merge train.
+# Sole leader since 2026-12-20; runs on the same Mac as the merge train.
+[leaders.0c733f19]
+address = "orca_session_id:0c733f19-3d1d-404e-b341-803ba78a4af2"
+
+# Leader 2026-12-19 .. 2026-12-20; stood down.
 [leaders.74c2aed9]
 address = "orca_session_id:74c2aed9-c186-4544-a53b-2d7332b0eedb"
 

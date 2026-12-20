@@ -221,3 +221,30 @@ fn a_branch_deleted_through_the_hub_leaves_it() {
     assert!(!hub_log.exists(), "the restarted hub wrote it again");
     drop(hub);
 }
+
+/// A project whose layout someone published (spec 2.5, `History::layout`)
+/// joined by a client that does not read it (an older BAE: a plain session
+/// here): it syncs as before, without errors, and carries the layout along
+/// in the history it saves.
+#[test]
+fn a_client_that_does_not_know_the_layout_joins_as_before() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = start(config(data.path()));
+    let base = base_snapshots();
+    let mut a = App::join(hub.local_addr(), "alice", &base);
+    let layout = bae_sync::Layout {
+        layer_stack: a.stage.layer_stack().to_vec(),
+        path_mappings: vec![bae_model::PathMapping {
+            from: "Z:/".into(),
+            to: "/Volumes/NAS/".into(),
+        }],
+    };
+    a.history.set_layout(&a.who, &layout).unwrap();
+    let mut b = App::join(hub.local_addr(), "bob", &base);
+    wait(
+        "bob has the project and its history",
+        &mut [&mut a, &mut b],
+        |apps| apps[1].history.layout().is_some() && !apps[0].conn.status().unsynced,
+    );
+    assert_eq!(b.history.layout(), Some(layout));
+}

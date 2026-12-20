@@ -6,9 +6,26 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const BRIDGE: &str = include_str!("bridge.js");
-const CEP: &str = include_str!("cep.js");
-const NODE: &str = include_str!("node.js");
+/// The page scripts (bridge.js, cep.js, node.js), kept deflated in the
+/// executable (`build.rs`) and inflated when the first panel opens.
+fn scripts() -> &'static [String; 3] {
+    static TEXT: std::sync::OnceLock<[String; 3]> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        [
+            include_bytes!(concat!(env!("OUT_DIR"), "/bridge.js.deflate")).as_slice(),
+            include_bytes!(concat!(env!("OUT_DIR"), "/cep.js.deflate")).as_slice(),
+            include_bytes!(concat!(env!("OUT_DIR"), "/node.js.deflate")).as_slice(),
+        ]
+        .map(|deflated| {
+            use std::io::Read as _;
+            let mut text = String::new();
+            flate2::read::DeflateDecoder::new(deflated)
+                .read_to_string(&mut text)
+                .expect("build.rs deflates UTF-8 scripts");
+            text
+        })
+    })
+}
 
 /// What the page knows from the start (synchronous CSInterface calls).
 #[derive(Clone, Debug)]
@@ -77,8 +94,9 @@ pub fn bootstrap(page: &PageConstants) -> String {
         "cwd": page.cwd,
     })
     .to_string();
-    let node = if page.node { NODE } else { "" };
-    format!("{BRIDGE}\n{CEP}\n{node}").replace("BAE_CONSTANTS", &constants)
+    let [bridge, cep, node] = scripts();
+    let node = if page.node { node.as_str() } else { "" };
+    format!("{bridge}\n{cep}\n{node}").replace("BAE_CONSTANTS", &constants)
 }
 
 /// A CSXS event (`CSEvent`), between panels and from the host.

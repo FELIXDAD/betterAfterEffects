@@ -12,23 +12,33 @@ use serde_json::Value as Json;
 
 use crate::host::{self, RunState};
 
-/// The AE object model (host code, shared with the native engine).
-pub(crate) const HOST_JS: &str = concat!(
-    include_str!("prelude.js"),
-    "\n",
-    include_str!("scriptui.js"),
-    "\n",
-    include_str!("project_services.js")
-);
+/// The AE object model (host code, shared with the native engine):
+/// prelude.js, scriptui.js and project_services.js, kept deflated in the
+/// executable (`build.rs`) and inflated the first time a script runs.
+pub(crate) fn host_js() -> &'static str {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    TEXT.get_or_init(|| inflate(include_bytes!(concat!(env!("OUT_DIR"), "/host.js.deflate"))))
+}
 
-/// Before [`HOST_JS`] in the host module: `__lib.indexed` (the native
+/// A script `build.rs` deflated into `$OUT_DIR`, inflated (once per caller's
+/// `OnceLock`).
+fn inflate(deflated: &[u8]) -> String {
+    use std::io::Read as _;
+    let mut text = String::new();
+    flate2::read::DeflateDecoder::new(deflated)
+        .read_to_string(&mut text)
+        .expect("build.rs deflates UTF-8 scripts");
+    text
+}
+
+/// Before [`host_js`] in the host module: `__lib.indexed` (the native
 /// engine's 1-based collections) as a Proxy.
 const PRELUDE_HEAD: &str = concat!(
     "var __lib = { indexed: function (base, at) { return new Proxy(base, { get: function (t, k) {",
     " return typeof k === 'string' && /^[0-9]+$/.test(k) ? at(Number(k)) : t[k]; } }); } };\n",
 );
 
-/// After [`HOST_JS`] in the host module: the exports plugins import from "bae".
+/// After [`host_js`] in the host module: the exports plugins import from "bae".
 const PRELUDE_EXPORTS: &str = concat!(
     "\nexport const {\n",
     "  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
@@ -38,9 +48,9 @@ const PRELUDE_EXPORTS: &str = concat!(
 );
 
 /// The host code as a QuickJS module, put together when it is compiled
-/// (once per process) so the executable holds [`HOST_JS`] only once.
+/// (once per process) so the executable holds [`host_js`] only once.
 fn prelude() -> String {
-    [PRELUDE_HEAD, HOST_JS, PRELUDE_EXPORTS].concat()
+    [PRELUDE_HEAD, host_js(), PRELUDE_EXPORTS].concat()
 }
 
 /// File name of the user's script in QuickJS stack traces (to find the line).

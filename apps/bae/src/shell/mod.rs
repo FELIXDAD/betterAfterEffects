@@ -28,7 +28,7 @@ mod font_changes;
 mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
-mod menu;
+pub(crate) mod menu;
 mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
@@ -1148,7 +1148,7 @@ impl Shell {
             (&outcome, inv.params.get("join_hub"))
         {
             let text = |key: &str| hub[key].as_str().unwrap_or("").to_owned();
-            self.start_hub(&text("address"), &text("project"));
+            self.start_hub(&text("address"), &text("project"), true);
         }
         if self.smoke.is_none()
             && inv.id != ids::SAVE_A_COPY
@@ -1305,7 +1305,7 @@ impl Shell {
             }
             bae_ui_collab::ids::SHARE_HUB => {
                 let text = |key: &str| inv.params[key].as_str().unwrap_or("").to_owned();
-                self.start_hub(&text("address"), &text("project"));
+                self.start_hub(&text("address"), &text("project"), false);
             }
             // A new project first (after the unsaved-changes question),
             // which joins the hub's once it is open (`run_file_command`).
@@ -1343,16 +1343,23 @@ impl Shell {
         (client, wake)
     }
 
-    /// Share the open project as `project` on the hub at `address` (in a
-    /// new project: join it), with the token the dialog left.
-    fn start_hub(&mut self, address: &str, project: &str) {
+    /// Share the open project as `project` on the hub at `address`, or
+    /// (`join`: in the new project of Join Hub Project…) join it, taking the
+    /// stack the hub's project was published with; with the token the
+    /// dialog left.
+    fn start_hub(&mut self, address: &str, project: &str, join: bool) {
         let (client, wake) = self.link_parts();
         let token = self
             .app
             .resource::<Arc<bae_ui_collab::HubLogin>>()
             .and_then(|l| l.take_token());
-        self.document
-            .share_hub(address, project, token, client, wake);
+        if join {
+            self.document
+                .join_hub(address, project, token, client, wake);
+        } else {
+            self.document
+                .share_hub(address, project, token, client, wake);
+        }
         self.forget_presence();
         self.publish_collaborators();
         self.publish_sync();
@@ -3713,6 +3720,17 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // The user is at work: a shared folder's large compaction waits
+        // (#1110).
+        if matches!(
+            event,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::CursorMoved { .. }
+        ) {
+            self.document.note_activity();
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -3839,10 +3857,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .as_ref()
                     .and_then(|m| m.contributed_invocation(id))
                     .unwrap_or_else(|| menu::invocation(id));
-                if !self
-                    .workspace
-                    .accepts_native_menu(self.app.resources(), &inv)
-                {
+                // Cut, Copy, Paste, Select All, Undo and Redo edit a focused
+                // text field also in a modal dialog; every other command waits
+                // for the dialog.
+                let text_focused = self
+                    .view
+                    .as_ref()
+                    .is_some_and(|v| v.egui_ctx.text_edit_focused())
+                    || self.floats.borrow_mut().focused().is_some_and(|f| f.typing);
+                if !menu::native_menu_runs(&inv.id, text_focused, || {
+                    self.workspace
+                        .accepts_native_menu(self.app.resources(), &inv)
+                }) {
                     return;
                 }
                 // A CEP page with the keyboard gets them (macOS: the menu
@@ -3868,26 +3894,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && let Some(view) = self.view.as_mut()
                     && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
-                    let key = |key: egui::Key, shift: bool| egui::Event::Key {
-                        key,
-                        physical_key: Some(key),
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
-                            shift,
-                            ..egui::Modifiers::COMMAND
-                        },
-                    };
-                    let event = match inv.id.as_str() {
-                        ids::UNDO => key(egui::Key::Z, false),
-                        ids::REDO => key(egui::Key::Z, true),
-                        "edit.cut" => egui::Event::Cut,
-                        "edit.copy" => egui::Event::Copy,
-                        "edit.paste" => {
-                            egui::Event::Paste(view.egui_state.clipboard_text().unwrap_or_default())
-                        }
-                        _ => key(egui::Key::A, false),
-                    };
+                    let event = menu::text_edit_event(&inv.id, || {
+                        view.egui_state.clipboard_text().unwrap_or_default()
+                    });
                     // The text field's window: a floating one with the
                     // keyboard, else the main window.
                     match typing_float {
@@ -3978,6 +3987,14 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.redrawn = false;
+        // Playing counts as busy too (#1110).
+        if self
+            .app
+            .resource::<bae_ui_motion::SharedSession>()
+            .is_some_and(|s| s.lock().is_playing())
+        {
+            self.document.note_activity();
+        }
         // macOS: floating panel windows float above the main window while
         // the app is in front.
         if let Some(view) = self.view.as_ref().filter(|v| v.native) {

@@ -1,0 +1,905 @@
+//! A layer's effects as AE keeps them: per effect its parameter list
+//! (`parT`: `tdmn` + `pard` per parameter, in Effect Controls order) and
+//! the streams of the parameters that are set (`tdgp`).
+//!
+//! AE checks each parameter's kind against the plug-in's own: one written
+//! as another kind (a popup as a float slider, say) comes back at its
+//! default. The kinds of AE's built-in effects are measured
+//! ([`super::ae_params`]); BAE's definitions give their names, ranges and
+//! defaults. Like AE, only the parameters that are set get a stream (and
+//! the group and button rows, always); AE takes the others' defaults.
+
+use super::ae_params::{AE_PARAMS, KINDS};
+use super::streams::mask_id;
+use super::*;
+use bae_model::EffectDef;
+use bae_model::effect::{EffectParamDef, ParamKind, PointDefaultSpace, param_id};
+
+// `PF_Param_*`.
+pub(super) const LAYER: u8 = 0;
+pub(super) const SLIDER: u8 = 1;
+pub(super) const FIX_SLIDER: u8 = 2;
+pub(super) const ANGLE: u8 = 3;
+pub(super) const CHECKBOX: u8 = 4;
+pub(super) const COLOR: u8 = 5;
+pub(super) const POINT: u8 = 6;
+pub(super) const POPUP: u8 = 7;
+pub(super) const NO_DATA: u8 = 9;
+pub(super) const FLOAT_SLIDER: u8 = 10;
+pub(super) const ARBITRARY: u8 = 11;
+pub(super) const PATH: u8 = 12;
+pub(super) const GROUP_START: u8 = 13;
+pub(super) const GROUP_END: u8 = 14;
+pub(super) const BUTTON: u8 = 15;
+pub(super) const POINT_3D: u8 = 18;
+
+/// What "Save as AE project" knows about effects: the app's definitions
+/// (built-in effects and plug-ins), and the names AE shows for an effect
+/// that is not renamed (in each of AE's languages; its definition's name
+/// counts too). Any `Fn(&str) -> Option<EffectDef>` is one, without other
+/// names.
+pub trait EffectDefs {
+    fn def(&self, match_name: &str) -> Option<EffectDef>;
+    fn default_names(&self, _match_name: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+impl<F: Fn(&str) -> Option<EffectDef>> EffectDefs for F {
+    fn def(&self, match_name: &str) -> Option<EffectDef> {
+        self(match_name)
+    }
+}
+
+/// AE's own parameters of its built-in effect `mn` (id, kind), in Effect
+/// Controls order; `None` for effects AE does not ship.
+pub(super) fn ae_params(mn: &str) -> Option<Vec<(u32, u8)>> {
+    let mut rest = AE_PARAMS;
+    while let Some(end) = rest.iter().position(|&b| b == 0) {
+        let n = usize::from(*rest.get(end + 1)?);
+        let params = rest.get(end + 2..end + 2 + 2 * n)?;
+        if &rest[..end] == mn.as_bytes() {
+            return Some(
+                params
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&p| {
+                        let p = u16::from_be_bytes(p);
+                        (u32::from(p & 0xfff), KINDS[usize::from(p >> 12)])
+                    })
+                    .collect(),
+            );
+        }
+        rest = &rest[end + 2 + 2 * n..];
+    }
+    None
+}
+
+/// The kind AE gives a parameter of definition `p`, for effects AE does
+/// not ship (plug-ins, pseudo effects); none for what AE has no parameter
+/// for.
+fn kind_of(p: &EffectParamDef) -> Option<u8> {
+    Some(match &p.kind {
+        ParamKind::Slider { integer: true, .. } => SLIDER,
+        ParamKind::Slider { display, .. } if display == "fraction" => FIX_SLIDER,
+        ParamKind::Slider { .. } => FLOAT_SLIDER,
+        ParamKind::Angle => ANGLE,
+        ParamKind::Checkbox => CHECKBOX,
+        ParamKind::Color => COLOR,
+        ParamKind::Point => POINT,
+        ParamKind::Point3d => POINT_3D,
+        ParamKind::Popup { .. } => POPUP,
+        ParamKind::Layer => LAYER,
+        ParamKind::Path => PATH,
+        ParamKind::CurvePoints | ParamKind::ArbitraryData => ARBITRARY,
+        ParamKind::GroupStart => GROUP_START,
+        ParamKind::GroupEnd => GROUP_END,
+        ParamKind::Button => BUTTON,
+        ParamKind::Text | ParamKind::Display => return None,
+    })
+}
+
+/// The kind of a value when nothing defines the effect (a plug-in that is
+/// not installed): what the value looks like.
+fn kind_of_value(mn: &str, a: &AttrSpec) -> Option<u8> {
+    let v = a
+        .value
+        .as_ref()
+        .or_else(|| a.keyframes.values().next().map(|k| &k.value))?;
+    Some(match v {
+        Value::Bool(_) => CHECKBOX,
+        _ if mn == "ADBE Checkbox Control" => CHECKBOX,
+        _ if mn == "ADBE Angle Control" => ANGLE,
+        Value::Color(_) => COLOR,
+        Value::Vec2(_) => POINT,
+        Value::Vec3(_) => POINT_3D,
+        Value::Float(_) | Value::Int(_) => FLOAT_SLIDER,
+        Value::PrimRef(p) if p.as_str().contains("/masks/") => PATH,
+        Value::PrimRef(_) => LAYER,
+        Value::FloatList(_) | Value::Bytes(_) => ARBITRARY,
+        _ => return None,
+    })
+}
+
+/// One parameter to write: its id, AE's kind, BAE's definition and the
+/// value BAE holds.
+pub(super) struct Param<'a> {
+    pub(super) id: u32,
+    pub(super) kind: u8,
+    pub(super) def: Option<&'a EffectParamDef>,
+    pub(super) attr: Option<&'a AttrSpec>,
+}
+
+/// Why an effect cannot be written.
+#[derive(Debug, PartialEq)]
+pub(super) enum Problem {
+    /// One of AE's own effects BAE has no definition of.
+    NoDefinition,
+    /// A parameter AE has that the definition lacks, a value of a kind AE
+    /// has no parameter for, or a value set on a parameter only BAE has.
+    Parameter(u32),
+}
+
+/// The parameters of `effect` (matchName `mn`, definition `def`) to write,
+/// in AE's order. AE's built-in effects take their parameters and kinds
+/// from AE's table; BAE's own parameters (the layer menus' "Input Stage",
+/// Lumetri's internals) are not written, and must be at their defaults.
+pub(super) fn plan<'a>(
+    effect: &'a PrimTree,
+    mn: &str,
+    def: Option<&'a EffectDef>,
+) -> std::result::Result<Vec<Param<'a>>, Problem> {
+    let mut held: BTreeMap<u32, &AttrSpec> = effect
+        .spec
+        .attrs
+        .iter()
+        .filter_map(|(k, a)| Some((param_id(k)?, a)))
+        .collect();
+    let mut out = Vec::new();
+    if let Some(ae) = ae_params(mn) {
+        let def = def.ok_or(Problem::NoDefinition)?;
+        for (id, kind) in ae {
+            let p = def.param(id);
+            let valued = matches!(
+                kind,
+                SLIDER
+                    | FIX_SLIDER
+                    | FLOAT_SLIDER
+                    | ANGLE
+                    | CHECKBOX
+                    | COLOR
+                    | POINT
+                    | POINT_3D
+                    | POPUP
+            );
+            if valued && !p.is_some_and(|p| fits(kind, &p.kind)) {
+                return Err(Problem::Parameter(id));
+            }
+            out.push(Param {
+                id,
+                kind,
+                def: p,
+                attr: held.remove(&id),
+            });
+        }
+    } else if let Some(def) = def {
+        for p in &def.params {
+            if let Some(kind) = kind_of(p) {
+                out.push(Param {
+                    id: p.id,
+                    kind,
+                    def: Some(p),
+                    attr: held.remove(&p.id),
+                });
+            }
+        }
+    } else {
+        for (id, a) in std::mem::take(&mut held) {
+            let kind = kind_of_value(mn, a).ok_or(Problem::Parameter(id))?;
+            out.push(Param {
+                id,
+                kind,
+                def: None,
+                attr: Some(a),
+            });
+        }
+    }
+    for (id, a) in held {
+        if !at_default(a, def.and_then(|d| d.param(id)), [0.; 2]) {
+            return Err(Problem::Parameter(id));
+        }
+    }
+    Ok(out)
+}
+
+/// Hue/Saturation's Hue, Saturation and Lightness: AE keeps them at their
+/// defaults and the values in the Channel Range data; BAE's show the slot
+/// Channel Control selects (`super::super::hue_saturation_shown`).
+fn shown(mn: &str, id: u32) -> bool {
+    mn == "ADBE HUE SATURATION" && (4..=6).contains(&id)
+}
+
+/// A value at its definition's default, unkeyed and without expression
+/// (AE writes no stream for it, and counts one it finds as set). A point
+/// is in layer pixels (`size`: the layer's), as BAE sets a new effect's.
+fn at_default(a: &AttrSpec, p: Option<&EffectParamDef>, size: [f64; 2]) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    a.keyframes.is_empty()
+        && a.expression.is_none()
+        && match (a.value.as_ref(), p.and_then(|p| p.default.as_ref())) {
+            (None, _) => true,
+            (Some(v), Some(d)) => {
+                same(v, d) || {
+                    let [x, y, z] = point_default(p, size);
+                    match v {
+                        Value::Vec2([vx, vy]) => near(*vx, x * size[0]) && near(*vy, y * size[1]),
+                        Value::Vec3([vx, vy, vz]) => {
+                            near(*vx, x * size[0]) && near(*vy, y * size[1]) && near(*vz, z)
+                        }
+                        _ => false,
+                    }
+                }
+            }
+            (Some(_), None) => false,
+        }
+}
+
+/// Whether BAE's kind `p` can stand for AE's `kind`: popups, colors and
+/// points need their own; any number does for the rest.
+fn fits(kind: u8, p: &ParamKind) -> bool {
+    match kind {
+        POPUP => matches!(p, ParamKind::Popup { .. }),
+        COLOR => matches!(p, ParamKind::Color),
+        POINT => matches!(p, ParamKind::Point),
+        POINT_3D => matches!(p, ParamKind::Point3d),
+        _ => matches!(
+            p,
+            ParamKind::Slider { .. }
+                | ParamKind::Angle
+                | ParamKind::Checkbox
+                | ParamKind::Popup { .. }
+        ),
+    }
+}
+
+/// The parameters of AE's own effect `match_name` that `def` (BAE's
+/// definition) lacks or defines as a kind that cannot carry AE's: with
+/// any, the effect is not written. None for effects AE does not ship.
+pub fn missing_ae_params(match_name: &str, def: &EffectDef) -> Vec<u32> {
+    let effect = PrimTree {
+        name: String::new(),
+        spec: Default::default(),
+        children: Vec::new(),
+    };
+    let mut def = def.clone();
+    let mut missing = Vec::new();
+    while let Err(Problem::Parameter(id)) = plan(&effect, match_name, Some(&def)) {
+        missing.push(id);
+        def.params.push(EffectParamDef {
+            id,
+            name: String::new(),
+            match_name: None,
+            kind: match ae_params(match_name)
+                .and_then(|ps| ps.into_iter().find(|p| p.0 == id))
+                .map(|p| p.1)
+            {
+                Some(POPUP) => ParamKind::Popup { options: vec![] },
+                Some(COLOR) => ParamKind::Color,
+                Some(POINT) => ParamKind::Point,
+                Some(POINT_3D) => ParamKind::Point3d,
+                _ => ParamKind::Angle,
+            },
+            default: None,
+            flags: Default::default(),
+        });
+        def.params.retain(|p| p.id != id || p.name.is_empty());
+    }
+    missing
+}
+
+/// Equal values, numbers of either type alike.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// A slider's ranges, decimals and unit flags (`PF_ValueDisplayFlag_*`).
+fn slider(p: Option<&EffectParamDef>) -> Option<([f64; 4], u16, u16)> {
+    match &p?.kind {
+        ParamKind::Slider {
+            valid_min,
+            valid_max,
+            slider_min,
+            slider_max,
+            precision,
+            display,
+            ..
+        } => Some((
+            [*valid_min, *valid_max, *slider_min, *slider_max],
+            u16::from(*precision),
+            match display.as_str() {
+                "percent" | "fraction" => 1,
+                "pixels" => 2,
+                _ => 0,
+            },
+        )),
+        _ => None,
+    }
+}
+
+/// The definition's default as a number (popups and checkboxes too).
+fn default_number(p: Option<&EffectParamDef>) -> f64 {
+    match p.and_then(|p| p.default.as_ref()) {
+        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+        Some(v) => v.as_f64().unwrap_or(0.),
+        None => 0.,
+    }
+}
+
+/// A point parameter's default as a fraction of the layer (`size`).
+fn point_default(p: Option<&EffectParamDef>, size: [f64; 2]) -> [f64; 3] {
+    let Some(p) = p else {
+        return [0.; 3];
+    };
+    let (xy, z) = match &p.default {
+        Some(Value::Vec2(v)) => (*v, 0.),
+        Some(Value::Vec3(v)) => ([v[0], v[1]], v[2]),
+        _ => return [0.; 3],
+    };
+    let [x, y] = match p.flags.point_default_space() {
+        PointDefaultSpace::LayerFraction => xy,
+        PointDefaultSpace::AeReference => [xy[0] / 640., xy[1] / 360.],
+        PointDefaultSpace::Pixels => [xy[0] / size[0].max(1.), xy[1] / size[1].max(1.)],
+    };
+    [x, y, z]
+}
+
+/// 16.16 fixed point.
+fn fix(v: f64) -> u32 {
+    (v * 65536.).round() as i32 as u32
+}
+
+/// A parameter's definition as AE writes it (`pard`, the SDK's
+/// `PF_ParamDef`; read back by `super::super::pard`), and the string after
+/// it (`pdnm`: a popup's items, a checkbox's caption). `size`: the layer's,
+/// for point defaults.
+fn pard(kind: u8, p: Option<&EffectParamDef>, size: [f64; 2]) -> ([u8; 148], Option<String>) {
+    let mut d = [0; 148];
+    d[15] = kind;
+    if let Some(p) = p {
+        fixed(&mut d[16..48], &p.name);
+        let f = p.flags;
+        // `PF_PUI_*`, `PF_ParamFlag_*`.
+        word(
+            &mut d,
+            4,
+            u32::from(f.hidden) << 9 | u32::from(f.disabled) << 5,
+        );
+        word(
+            &mut d,
+            48,
+            u32::from(f.cannot_time_vary) << 1
+                | u32::from(f.collapsed) << 5
+                | u32::from(f.supervise) << 6,
+        );
+    }
+    let dflt = default_number(p);
+    let mut text = None;
+    match kind {
+        SLIDER => {
+            let ([lo, hi, slo, shi], _, _) = slider(p).unwrap_or(([0.; 4], 0, 0));
+            word(&mut d, 56, dflt as i32 as u32);
+            for (at, v) in [(124, lo), (128, hi), (132, slo), (136, shi), (140, dflt)] {
+                word(&mut d, at, v as i32 as u32);
+            }
+        }
+        FIX_SLIDER => {
+            let ([lo, hi, slo, shi], decimals, unit) = slider(p).unwrap_or(([0.; 4], 0, 0));
+            word(&mut d, 56, fix(dflt));
+            for (at, v) in [(124, lo), (128, hi), (132, slo), (136, shi), (140, dflt)] {
+                word(&mut d, at, fix(v));
+            }
+            put(&mut d, 144, decimals.to_be_bytes());
+            put(&mut d, 146, unit.to_be_bytes());
+        }
+        FLOAT_SLIDER => {
+            let ([lo, hi, slo, shi], decimals, unit) = slider(p).unwrap_or(([0.; 4], 0, 0));
+            double(&mut d, 56, dflt);
+            for (at, v) in [(104, lo), (108, hi), (112, slo), (116, shi), (120, dflt)] {
+                put(&mut d, at, (v as f32).to_be_bytes());
+            }
+            put(&mut d, 124, decimals.to_be_bytes());
+            put(&mut d, 126, unit.to_be_bytes());
+        }
+        ANGLE => {
+            word(&mut d, 56, fix(dflt));
+            word(&mut d, 60, fix(dflt));
+        }
+        CHECKBOX => {
+            word(&mut d, 56, dflt as u32);
+            d[60] = dflt as u8;
+            text = Some(String::new());
+        }
+        COLOR => {
+            if let Some(Value::Color([r, g, b, a])) = p.and_then(|p| p.default.as_ref()) {
+                let c = |v: f64| (v.clamp(0., 1.) * 255.).round() as u8;
+                put(&mut d, 56, [c(*a), c(*r), c(*g), c(*b)]);
+                put(&mut d, 60, [c(*a), c(*r), c(*g), c(*b)]);
+            }
+        }
+        POINT => {
+            let [x, y, _] = point_default(p, size);
+            word(&mut d, 56, fix(x));
+            word(&mut d, 60, fix(y));
+            word(&mut d, 68, fix(x * 100.));
+            word(&mut d, 72, fix(y * 100.));
+        }
+        POINT_3D => {
+            let v = point_default(p, size);
+            for (i, c) in v.into_iter().enumerate() {
+                double(&mut d, 56 + 8 * i, c);
+                double(&mut d, 80 + 8 * i, c * 100.);
+            }
+        }
+        POPUP => {
+            let options = match p.map(|p| &p.kind) {
+                Some(ParamKind::Popup { options }) => options.as_slice(),
+                _ => &[],
+            };
+            let n = options.len() as u16;
+            let chosen = (dflt as u16).clamp(1, n.max(1));
+            word(&mut d, 56, u32::from(chosen));
+            put(&mut d, 60, n.to_be_bytes());
+            put(&mut d, 62, chosen.to_be_bytes());
+            text = Some(options.join("|"));
+        }
+        LAYER => word(&mut d, 128, u32::MAX),
+        GROUP_END => d[7] = 8,
+        // A button's caption follows it; without it AE reports the
+        // project's data as missing.
+        BUTTON => {
+            d[16..48].fill(0);
+            d[58] = 100;
+            text = Some(p.map(|p| p.name.clone()).unwrap_or_default());
+        }
+        _ => {}
+    }
+    (d, text)
+}
+
+/// `a` with its values as AE's kind keeps them: checkboxes and popups as
+/// numbers; an expression alone gets the default as its value.
+fn as_kind(a: &AttrSpec, kind: u8, p: Option<&EffectParamDef>) -> AttrSpec {
+    let mut a = a.clone();
+    let number = |v: &mut Value| {
+        if matches!(
+            kind,
+            SLIDER | FIX_SLIDER | FLOAT_SLIDER | ANGLE | CHECKBOX | POPUP
+        ) {
+            match v {
+                Value::Bool(b) => *v = Value::Float(f64::from(u8::from(*b))),
+                Value::Int(n) => *v = Value::Float(*n as f64),
+                _ => {}
+            }
+        }
+    };
+    if a.value.is_none() && a.keyframes.is_empty() {
+        a.value = p.and_then(|p| p.default.clone());
+    }
+    if let Some(v) = a.value.as_mut() {
+        number(v);
+    }
+    for k in a.keyframes.values_mut() {
+        number(&mut k.value);
+    }
+    a
+}
+
+impl Chunks {
+    /// A parameter row without a value (group start and end, a button,
+    /// AE's own controls): AE writes it whatever is set.
+    fn row(&mut self, mn: &str, timing: Timing) {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 1;
+        info[9] = 1;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[59] = 8;
+        info[60] = 9;
+        info[72] = 0x80;
+        prop.leaf(b"tdb4", &info);
+        prop.leaf(b"cdat", &[0; 40]);
+        self.match_name(mn);
+        self.list(b"tdbs", prop);
+    }
+
+    /// The layer's effects; `size`: what point parameters are a fraction
+    /// of (the source's size, or the comp's for text and shape layers);
+    /// `layer_id`: a layer's id by its path (for layer parameters).
+    pub(super) fn effects(
+        &mut self,
+        t: &PrimTree,
+        timing: Timing,
+        layer: u32,
+        size: [f64; 3],
+        layer_id: &dyn Fn(&str) -> Option<u32>,
+        defs: &dyn EffectDefs,
+    ) -> Result<()> {
+        let effects = children(&t.children, "effects");
+        if effects.is_empty() {
+            return Ok(());
+        }
+        let mut parade = Self::group("-_0_/-");
+        for effect in effects {
+            let mn = string(effect, "match_name")
+                .ok_or_else(|| format_error("missing effect match name"))?;
+            // A pseudo effect's own definition (kept from its project), or
+            // the app's.
+            let def: Option<EffectDef> = string(effect, bae_model::effect::DEFINITION_ATTR)
+                .and_then(|j| serde_json::from_str(j).ok())
+                .or_else(|| defs.def(mn));
+            let params = plan(effect, mn, def.as_ref())
+                .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
+            // Not renamed: AE shows the effect's name in its own language
+            // (and expressions name it so); AE keeps the name it showed in
+            // `fnam`.
+            let name = name(effect);
+            let renamed = def.as_ref().is_none_or(|d| d.name != name)
+                && !defs.default_names(mn).iter().any(|n| n == name);
+            let mut stream = Self::default();
+            let mut display = Self::default();
+            display.text(match (&def, renamed) {
+                (_, false) => name,
+                (Some(d), true) => &d.name,
+                (None, true) => mn,
+            });
+            stream.leaf(b"fnam", &display.0);
+            let mut table = Self::default();
+            let mut props = Self::group(if renamed { name } else { "-_0_/-" });
+            if !flag(effect, "enabled", true) {
+                props.0[11] = 0;
+            }
+            table.number(b"parn", params.len() as u32 + 2);
+            let source = format!("{mn}-0000");
+            table.match_name(&source);
+            let mut input = [0; 148];
+            input[51] = 2;
+            word(&mut input, 128, u32::MAX);
+            table.leaf(b"pard", &input);
+            let mut src = Self::group("");
+            src.0[11] = 3;
+            let mut info = [0; 124];
+            put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+            info[5] = 1;
+            info[9] = 1;
+            word(&mut info, 12, timing.base);
+            double(&mut info, 16, 0.0001);
+            for at in [24, 32, 40, 48] {
+                double(&mut info, at, 1.);
+            }
+            src.leaf(b"tdb4", &info);
+            src.leaf(b"cdat", &[0; 40]);
+            src.number(b"tdpi", layer);
+            src.number(b"tdps", 0);
+            props.match_name(&source);
+            props.list(b"tdbs", src);
+            for p in &params {
+                let param = format!("{mn}-{:04}", p.id);
+                if param.len() >= 40 {
+                    return Err(format_error("effect match name too long"));
+                }
+                table.match_name(&param);
+                let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
+                table.leaf(b"pard", &definition);
+                if let Some(text) = text {
+                    let mut s = Self::default();
+                    s.text(&text);
+                    table.leaf(b"pdnm", &s.0);
+                }
+                let value = p.attr.and_then(|a| {
+                    a.value
+                        .as_ref()
+                        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
+                });
+                match p.kind {
+                    NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
+                    LAYER | PATH if p.attr.is_some() => {
+                        let (tag, id) = match (p.kind, value) {
+                            (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
+                            (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
+                            (LAYER, _) => (b"tdpi", None),
+                            _ => (b"tdli", None),
+                        };
+                        props.reference(&param, timing, tag, id.unwrap_or(0));
+                    }
+                    ARBITRARY => {
+                        if let Some(a) = p.attr {
+                            props.custom(&param, a, timing)?;
+                        }
+                    }
+                    LAYER | PATH => {}
+                    kind => {
+                        // Like AE: no stream for a value at its default,
+                        // nor for one shown from the effect's data.
+                        if let Some(a) = p.attr.filter(|a| {
+                            !at_default(a, p.def, [size[0], size[1]]) && !shown(mn, p.id)
+                        }) {
+                            let a = as_kind(a, kind, p.def);
+                            let range = slider(p.def).map(|(r, _, _)| (r[0], r[1]));
+                            props.effect_value(&param, &a, timing, kind, range, size)?;
+                        }
+                    }
+                }
+            }
+            let builtin = "ADBE Effect Built In Params";
+            table.match_name(builtin);
+            let mut end = [0; 148];
+            end[15] = NO_DATA;
+            table.leaf(b"pard", &end);
+            // Compositing Options: Effect Opacity, the GPU switch.
+            let mut compositing = Self::group("Compositing Options");
+            compositing.attributes(effect, timing, &[builtin])?;
+            props.subgroup(builtin, compositing);
+            stream.list(b"parT", table);
+            stream.list(b"tdgp", props.end());
+            stream.leaf(b"pgui", &[0; 16]);
+            parade.match_name(mn);
+            parade.list(b"sspc", stream);
+        }
+        self.subgroup("ADBE Effect Parade", parade);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::effect::ParamFlags;
+
+    fn param(id: u32, name: &str, kind: ParamKind, default: Value) -> EffectParamDef {
+        EffectParamDef {
+            id,
+            name: name.into(),
+            match_name: None,
+            kind,
+            default: Some(default),
+            flags: ParamFlags::default(),
+        }
+    }
+    fn slider(lo: f64, hi: f64, integer: bool, display: &str) -> ParamKind {
+        ParamKind::Slider {
+            valid_min: lo,
+            valid_max: hi,
+            slider_min: lo / 2.,
+            slider_max: hi / 2.,
+            precision: if integer { 0 } else { 1 },
+            integer,
+            display: display.into(),
+        }
+    }
+
+    /// What the writer puts in `pard` reads back (`super::super::pard`) as
+    /// the definition it came from.
+    #[test]
+    fn pard_reads_back_as_its_definition() {
+        let cases = [
+            (
+                SLIDER,
+                param(
+                    1,
+                    "Iterations",
+                    slider(2., 50., true, "none"),
+                    Value::Int(3),
+                ),
+            ),
+            (
+                FIX_SLIDER,
+                param(
+                    2,
+                    "Opacity",
+                    slider(0., 1., false, "fraction"),
+                    Value::Float(0.5),
+                ),
+            ),
+            (
+                FLOAT_SLIDER,
+                param(
+                    3,
+                    "Blurriness",
+                    slider(0., 3000., false, "pixels"),
+                    Value::Float(25.),
+                ),
+            ),
+            (
+                ANGLE,
+                param(4, "Angle", ParamKind::Angle, Value::Float(90.)),
+            ),
+            (
+                CHECKBOX,
+                param(5, "Invert", ParamKind::Checkbox, Value::Bool(true)),
+            ),
+            (
+                COLOR,
+                param(
+                    6,
+                    "Color",
+                    ParamKind::Color,
+                    Value::Color([1., 0., 0.2, 1.]),
+                ),
+            ),
+            (
+                POPUP,
+                param(
+                    7,
+                    "Dimensions",
+                    ParamKind::Popup {
+                        options: vec!["Both".into(), "Horizontal".into(), "Vertical".into()],
+                    },
+                    Value::Int(2),
+                ),
+            ),
+        ];
+        for (kind, def) in cases {
+            let (bytes, text) = pard(kind, Some(&def), [640., 360.]);
+            let mn = format!("X-{:04}", def.id);
+            let back = super::super::super::pard::param(&mn, &bytes, text.as_deref()).unwrap();
+            assert_eq!((back.id, &back.kind), (def.id, &def.kind), "{kind}");
+            let near = match (&back.default, &def.default) {
+                (Some(Value::Color(a)), Some(Value::Color(b))) => {
+                    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+                }
+                (Some(a), Some(b)) => same(a, b),
+                _ => false,
+            };
+            assert!(near, "{kind}: {:?} {:?}", back.default, def.default);
+        }
+        // Points: AE keeps the default as a percentage of the layer.
+        let mut center = param(8, "Center", ParamKind::Point, Value::Vec2([320., 90.]));
+        center.flags.reference_point_default = true;
+        let (bytes, _) = pard(POINT, Some(&center), [1280., 720.]);
+        let back = super::super::super::pard::param("X-0008", &bytes, None).unwrap();
+        assert_eq!(back.default, Some(Value::Vec2([0.5, 0.25])));
+        // A button: its caption after it, none in the name.
+        let (bytes, text) = pard(
+            BUTTON,
+            Some(&param(
+                9,
+                "Swap Colors",
+                ParamKind::Button,
+                Value::Bool(false),
+            )),
+            [1.; 2],
+        );
+        assert_eq!((bytes[16], text.as_deref()), (0, Some("Swap Colors")));
+    }
+
+    /// AE's parameters in AE's order; BAE's own parameters are left out when
+    /// at their defaults and make the effect unwritable when set.
+    #[test]
+    fn effects_are_planned_from_ae_kinds_and_bae_definitions() {
+        let def = EffectDef {
+            match_name: "ADBE Box Blur2".into(),
+            name: "Fast Box Blur".into(),
+            category: String::new(),
+            plugin: None,
+            params: vec![
+                param(
+                    1,
+                    "Blur Radius",
+                    slider(0., 3000., false, "none"),
+                    Value::Float(0.),
+                ),
+                param(
+                    2,
+                    "Iterations",
+                    slider(1., 50., true, "none"),
+                    Value::Int(3),
+                ),
+                param(
+                    3,
+                    "Blur Dimensions",
+                    ParamKind::Popup {
+                        options: vec!["a".into(), "b".into(), "c".into()],
+                    },
+                    Value::Int(1),
+                ),
+                param(
+                    4,
+                    "Repeat Edge Pixels",
+                    ParamKind::Checkbox,
+                    Value::Bool(false),
+                ),
+                param(
+                    65537,
+                    "Input Stage",
+                    ParamKind::Popup {
+                        options: vec!["x".into()],
+                    },
+                    Value::Int(1),
+                ),
+            ],
+            thread_safe: true,
+            gpu: false,
+        };
+        let mut effect = PrimTree {
+            name: "Fast_Box_Blur".into(),
+            spec: Default::default(),
+            children: vec![],
+        };
+        let set = |e: &mut PrimTree, k: &str, v: Value| {
+            e.spec.attrs.insert(k.into(), AttrSpec::with_value(v));
+        };
+        set(&mut effect, "param:0003", Value::Int(2));
+        set(&mut effect, "param:65537", Value::Int(1));
+        let plan = plan(&effect, "ADBE Box Blur2", Some(&def)).unwrap();
+        let kinds: Vec<_> = plan
+            .iter()
+            .map(|p| (p.id, p.kind, p.attr.is_some()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, FIX_SLIDER, false),
+                (2, SLIDER, false),
+                (3, POPUP, true),
+                (4, CHECKBOX, false)
+            ]
+        );
+        set(&mut effect, "param:65537", Value::Int(3));
+        assert_eq!(plan_err(&effect, &def), Some(Problem::Parameter(65537)));
+        assert_eq!(
+            super::plan(&effect, "ADBE Box Blur2", None).err(),
+            Some(Problem::NoDefinition)
+        );
+        let mut short = def.clone();
+        short.params.remove(1);
+        effect.spec.attrs.remove("param:65537");
+        assert_eq!(plan_err(&effect, &short), Some(Problem::Parameter(2)));
+    }
+
+    fn plan_err(effect: &PrimTree, def: &EffectDef) -> Option<Problem> {
+        super::plan(effect, &def.match_name, Some(def)).err()
+    }
+
+    #[test]
+    fn ae_params_are_found_by_match_name() {
+        let fill = ae_params("ADBE Fill").unwrap();
+        assert_eq!(
+            fill,
+            [
+                (1, PATH),
+                (7, CHECKBOX),
+                (2, COLOR),
+                (6, CHECKBOX),
+                (3, FIX_SLIDER),
+                (4, FIX_SLIDER),
+                (5, FIX_SLIDER)
+            ]
+        );
+        let blur = ae_params("ADBE Box Blur2").unwrap();
+        assert_eq!(
+            blur,
+            [(1, FIX_SLIDER), (2, SLIDER), (3, POPUP), (4, CHECKBOX)]
+        );
+        assert!(ae_params("ADBE Fil").is_none());
+        assert!(ae_params("Pseudo/abc").is_none());
+        // Every entry reads to the end of the table.
+        let mut rest = AE_PARAMS;
+        let mut n = 0;
+        while let Some(end) = rest.iter().position(|&b| b == 0) {
+            let name = std::str::from_utf8(&rest[..end]).unwrap();
+            assert!(ae_params(name).is_some(), "{name}");
+            rest = &rest[end + 2 + 2 * usize::from(rest[end + 1])..];
+            n += 1;
+        }
+        assert_eq!(n, 293);
+    }
+}

@@ -27,5 +27,9 @@ test-signing = []
 [dev-dependencies]
 tempfile.workspace = true
 
+[build-dependencies]
+# build.rs deflates the embedded scripts (inflated once at run time).
+flate2.workspace = true
+
 [lints]
 workspace = true

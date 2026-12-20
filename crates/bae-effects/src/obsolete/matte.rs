@@ -312,7 +312,7 @@ fn map_luma(p: Params<'_>) -> Translation<'_> {
 static REPLACE_ALPHA: Shader = Shader {
     label: "bae.effects.legacy_key_edges",
     source: &[
-        include_str!("../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../effects/sampled.wgsl"),
         "fn evaluate(p:vec2f)->vec4f {return output(src(p).rgb,aux_a(p).a);}",
     ],
 };

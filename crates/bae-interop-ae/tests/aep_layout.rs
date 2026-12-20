@@ -79,6 +79,9 @@ fn utf8(b: &[u8]) -> String {
     String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
 }
 
+/// An effect parameter's `tdb4` bytes 8–11, 59, 60 and valid range bits.
+type EffectLook = ([u8; 6], Option<(u64, u64)>);
+
 /// One property stream, as the fields compared.
 #[derive(Clone, Debug, PartialEq)]
 struct Stream {
@@ -99,6 +102,9 @@ struct Stream {
     /// A text path's mask, by its place among the layer's masks (AE's ids
     /// are its own; BAE numbers the masks in order).
     text_path: Option<usize>,
+    /// An effect parameter: `tdb4` bytes 8–11, 59 and 60 (they differ by
+    /// the parameter's kind) and its valid range (`tdum`, `tduM`).
+    effect: Option<EffectLook>,
 }
 
 fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
@@ -155,6 +161,7 @@ fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
             let id = words(c.data)[0];
             masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
         }),
+        effect: None,
     }
 }
 
@@ -164,6 +171,7 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
     let mut name: Option<String> = None;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut layers = 0;
+    let mut hidden = 0;
     for n in nodes {
         if &n.id == b"tdmn" {
             name = Some(utf8(n.data));
@@ -181,6 +189,11 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
             (b"Layr", None) => {
                 layers += 1;
                 format!("layer {layers}")
+            }
+            // The default camera, side and custom views, the marker layer.
+            (b"DLay" | b"SLay" | b"CLay" | b"SecL", None) => {
+                hidden += 1;
+                format!("hidden {hidden}")
             }
             (b"Item", None) if child(n, b"cdta").is_some() => {
                 format!(
@@ -205,7 +218,19 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
         if !segment.is_empty() {
             match &kind {
                 b"tdbs" => {
-                    out.insert(here.clone(), stream(n, n, masks));
+                    let mut s = stream(n, n, masks);
+                    if here.contains("ADBE Effect Parade/") {
+                        let tdb4 = child(n, b"tdb4").map_or(&[0; 124][..], |c| c.data);
+                        let range = child(n, b"tdum").zip(child(n, b"tduM")).map(|(lo, hi)| {
+                            let f = |c: &Node<'_>| u64::from_be_bytes(c.data.try_into().unwrap());
+                            (f(lo), f(hi))
+                        });
+                        let mut look = [0; 6];
+                        look[..4].copy_from_slice(&tdb4[8..12]);
+                        look[4..].copy_from_slice(&tdb4[59..61]);
+                        s.effect = Some((look, range));
+                    }
+                    out.insert(here.clone(), s);
                 }
                 b"om-s" | b"otst" | b"mrst" | b"btds" | b"GCst" => {
                     if let Some(t) = list(n, b"tdbs") {
@@ -246,7 +271,41 @@ fn written_by_bae(name: &str, ae: &[u8]) -> Vec<u8> {
     let doc = bae_interop_ae::read_project_bytes(&file, ae).unwrap();
     let mut stage = Stage::new();
     bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
-    aep::encode(&export::export(&stage, &Default::default())).unwrap()
+    let defs = aep::effect_definitions(ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    aep::encode(&export::export(&stage, &Default::default()), &lookup).unwrap()
+}
+
+/// Each effect's parameters as listed in a project (`parT`, in the project's
+/// definitions, `EfdG`, or an instance): matchName, kind and a popup's item
+/// count, by the effect's matchName (the first full list found).
+fn param_lists(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<(String, u8, u16)>>) {
+    let mut effect = None;
+    for n in nodes {
+        if &n.id == b"tdmn" {
+            effect = Some(utf8(n.data));
+        } else if n.kind == Some(*b"sspc")
+            && let (Some(mn), Some(part)) = (&effect, list(n, b"parT"))
+        {
+            let mut params = vec![];
+            for c in &part.children {
+                if &c.id == b"tdmn" {
+                    params.push((utf8(c.data), 0, 0));
+                } else if &c.id == b"pard"
+                    && let Some(last) = params.last_mut()
+                {
+                    last.1 = c.data[15];
+                    if last.1 == 7 {
+                        last.2 = u16::from_be_bytes([c.data[60], c.data[61]]);
+                    }
+                }
+            }
+            if !params.is_empty() {
+                out.entry(mn.clone()).or_insert(params);
+            }
+        }
+        param_lists(&n.children, out);
+    }
 }
 
 fn top(b: &[u8]) -> Vec<Node<'_>> {
@@ -572,10 +631,189 @@ fn gradients_and_vector_footage_are_laid_out_as_ae() {
 }
 
 /// Effects with custom data (hue_saturation), layer and mask parameters
-/// (audio_spectrum).
+/// (audio_spectrum), AE's own effects of every category, with each kind of
+/// parameter (t24).
 #[test]
 fn effect_parameters_are_laid_out_as_ae() {
-    for name in ["hue_saturation", "audio_spectrum"] {
+    for name in ["hue_saturation", "audio_spectrum", "t24"] {
         compare(name);
+    }
+}
+
+/// Composition Settings as AE writes them (t25): the resolution (`cdta`
+/// 0–3), the start timecode (164–171, read as seconds) and drop-frame
+/// timecode (`cdrp`), comp by comp.
+#[test]
+fn comp_settings_are_laid_out_as_ae() {
+    fn settings(nodes: &[Node<'_>], out: &mut BTreeMap<String, ([u8; 4], f64, Vec<u8>)>) {
+        for n in nodes {
+            if n.kind == Some(*b"Item")
+                && let (Some(cdta), Some(cdrp), Some(name)) =
+                    (child(n, b"cdta"), child(n, b"cdrp"), child(n, b"Utf8"))
+            {
+                let d = cdta.data;
+                let word =
+                    |at: usize| f64::from(u32::from_be_bytes(d[at..at + 4].try_into().unwrap()));
+                out.insert(
+                    utf8(name.data),
+                    (
+                        d[..4].try_into().unwrap(),
+                        word(164) / word(168),
+                        cdrp.data.to_vec(),
+                    ),
+                );
+            }
+            settings(&n.children, out);
+        }
+    }
+    let ae_bytes = fixture("t25");
+    let bae_bytes = written_by_bae("t25", &ae_bytes);
+    let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
+    settings(&top(&ae_bytes), &mut theirs);
+    settings(&top(&bae_bytes), &mut ours);
+    assert_eq!(theirs.len(), 9);
+    for (comp, (resolution, start, drop_frame)) in &theirs {
+        let o = &ours[comp];
+        assert_eq!((&o.0, &o.2), (resolution, drop_frame), "{comp}");
+        assert!((o.1 - start).abs() < 1e-9, "{comp}: {} {start}", o.1);
+    }
+}
+
+/// Each effect lists AE's parameters, in AE's order and with AE's kinds
+/// (popups with as many items): t24's 33 effects from every category of
+/// the Effect menu, Hue/Saturation and Audio Spectrum.
+#[test]
+fn effect_parameters_are_listed_as_in_ae() {
+    for name in ["t24", "hue_saturation", "audio_spectrum"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
+        param_lists(&top(&ae_bytes), &mut theirs);
+        param_lists(&top(&bae_bytes), &mut ours);
+        assert!(!ours.is_empty(), "{name}");
+        for (effect, params) in &ours {
+            assert_eq!(Some(params), theirs.get(effect), "{name}: {effect}");
+        }
+    }
+}
+
+/// Every footage item, comp and layer (the comps' hidden views and marker
+/// layer too) has a guide list (`Gide`), empty, as AE writes it: without
+/// them AE opens the project but does not save it.
+#[test]
+fn every_item_and_layer_has_a_guide_list_as_in_ae() {
+    fn guide_lists<'a>(nodes: &[Node<'a>], out: &mut Vec<(String, Option<Vec<u8>>)>) {
+        for n in nodes {
+            let kind = n.kind.unwrap_or_default();
+            let item = &kind == b"Item" && child(n, b"sfdt").is_none();
+            let layer = matches!(&kind, b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL");
+            if item || layer {
+                let guides = list(n, b"Gide").map(|g| {
+                    let mut bytes = child(g, b"gdta").unwrap().data.to_vec();
+                    bytes.extend(child(list(g, b"list").unwrap(), b"lhd3").unwrap().data);
+                    bytes
+                });
+                out.push((String::from_utf8_lossy(&kind).into_owned(), guides));
+            }
+            guide_lists(&n.children, out);
+        }
+    }
+    for name in ["t25", "t22", "t23", "t24"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (vec![], vec![]);
+        guide_lists(&top(&ae_bytes), &mut theirs);
+        guide_lists(&top(&bae_bytes), &mut ours);
+        let empty = theirs[0].1.clone().expect("AE writes guide lists");
+        assert!(
+            theirs.iter().all(|(_, g)| g.as_ref() == Some(&empty)),
+            "{name}"
+        );
+        assert!(!ours.is_empty());
+        for (kind, guides) in &ours {
+            assert_eq!(guides.as_ref(), Some(&empty), "{name}: {kind}");
+        }
+    }
+}
+
+/// The comps' hidden layers (the default camera, the six side views 5000
+/// pixels out, the three custom views a default zoom out, the marker
+/// layer) carry the Transform values AE gives them, whatever the comp's
+/// size and pixel aspect (t17's six comps, t22, t25).
+#[test]
+fn hidden_layers_are_placed_as_in_ae() {
+    fn values(nodes: &[Node<'_>], out: &mut Vec<Vec<(String, Vec<u8>)>>) {
+        for n in nodes {
+            if matches!(
+                &n.kind.unwrap_or_default(),
+                b"DLay" | b"SLay" | b"CLay" | b"SecL"
+            ) {
+                let root = list(n, b"tdgp").expect("a property group");
+                let mut name = String::new();
+                let mut transform = None;
+                for c in &root.children {
+                    if &c.id == b"tdmn" {
+                        name = utf8(c.data);
+                    } else if c.kind == Some(*b"tdgp") && name == "ADBE Transform Group" {
+                        transform = Some(c);
+                    }
+                }
+                let mut props = vec![];
+                let mut mn = String::new();
+                for c in &transform.expect("a Transform group").children {
+                    if &c.id == b"tdmn" {
+                        mn = utf8(c.data);
+                    } else if c.kind == Some(*b"tdbs") {
+                        props.push((mn.clone(), child(c, b"cdat").unwrap().data.to_vec()));
+                    } else if c.kind == Some(*b"otst") {
+                        let t = list(c, b"tdbs").unwrap();
+                        props.push((mn.clone(), child(t, b"cdat").unwrap().data.to_vec()));
+                    }
+                }
+                out.push(props);
+                continue;
+            }
+            values(&n.children, out);
+        }
+    }
+    for name in ["t17", "t22", "t25"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (vec![], vec![]);
+        values(&top(&ae_bytes), &mut theirs);
+        values(&top(&bae_bytes), &mut ours);
+        assert_eq!(theirs.len(), ours.len(), "{name}");
+        assert_eq!(theirs.len() % 11, 0, "{name}");
+        // Doubles within 1e-6 (AE keeps the default zoom as 1777.77777773).
+        let doubles = |d: &[u8]| -> Vec<f64> {
+            d.as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| f64::from_be_bytes(*b))
+                .collect()
+        };
+        for (i, (t, o)) in theirs.iter().zip(&ours).enumerate() {
+            let same = t.len() == o.len()
+                && t.iter().zip(o).all(|((mt, dt), (mo, dout))| {
+                    let (vt, vo) = (doubles(dt), doubles(dout));
+                    mt == mo
+                        && vt.len() == vo.len()
+                        && vt
+                            .iter()
+                            .zip(&vo)
+                            .all(|(a, b)| (a - b).abs() <= 1e-6 * a.abs().max(1.))
+                });
+            let show = |p: &[(String, Vec<u8>)]| -> Vec<String> {
+                p.iter()
+                    .map(|(mn, d)| format!("{mn} {:?}", &doubles(d)[..3.min(d.len() / 8)]))
+                    .collect()
+            };
+            assert!(
+                same,
+                "{name}: hidden layer {i}\n{:#?}\n{:#?}",
+                show(t),
+                show(o)
+            );
+        }
     }
 }

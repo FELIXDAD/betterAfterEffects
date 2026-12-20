@@ -1,0 +1,139 @@
+//! Other processes this one started.
+
+use std::process::Child;
+use std::time::Duration;
+
+/// The CPU time `child` has used so far (user and system, all its
+/// threads), where the platform tells: whether a helper process is still
+/// working or waits for something that will not come.
+pub fn cpu_time(child: &Child) -> Option<Duration> {
+    platform::cpu_time(child)
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::mem::MaybeUninit;
+    use std::process::Child;
+    use std::time::Duration;
+
+    // libc points to the mach2 crate for mach_timebase_info, which is the
+    // same call.
+    #[allow(deprecated)]
+    pub(super) fn cpu_time(child: &Child) -> Option<Duration> {
+        let mut info = MaybeUninit::<libc::proc_taskinfo>::uninit();
+        let size = size_of::<libc::proc_taskinfo>() as libc::c_int;
+        // SAFETY: the flavor, buffer type and byte count agree.
+        let result = unsafe {
+            libc::proc_pidinfo(
+                child.id() as libc::c_int,
+                libc::PROC_PIDTASKINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        if result != size {
+            return None;
+        }
+        // SAFETY: proc_pidinfo filled the structure.
+        let info = unsafe { info.assume_init() };
+        let ticks = info.pti_total_user.saturating_add(info.pti_total_system);
+        // The task's times are in Mach absolute time units (nanoseconds on
+        // Intel, not on Apple silicon).
+        let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: base is writable.
+        if unsafe { libc::mach_timebase_info(&mut base) } != 0 || base.denom == 0 {
+            return None;
+        }
+        let nanos = u128::from(ticks) * u128::from(base.numer) / u128::from(base.denom);
+        Some(Duration::from_nanos(nanos.min(u128::from(u64::MAX)) as u64))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod platform {
+    use std::process::Child;
+    use std::time::Duration;
+
+    pub(super) fn cpu_time(child: &Child) -> Option<Duration> {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id())).ok()?;
+        // The command can hold spaces and parentheses: the fields start
+        // after its last ')'. utime and stime are fields 14 and 15.
+        let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+        let ticks: u64 =
+            fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
+        // SAFETY: sysconf has no preconditions.
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        (hz > 0).then(|| Duration::from_secs_f64(ticks as f64 / hz as f64))
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+
+    pub(super) fn cpu_time(child: &Child) -> Option<Duration> {
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: the handle is the child's, open while `child` lives; the
+        // four outputs are writable.
+        let ok = unsafe {
+            GetProcessTimes(
+                child.as_raw_handle(),
+                &mut created,
+                &mut exited,
+                &mut kernel,
+                &mut user,
+            )
+        };
+        let hundreds =
+            |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        (ok != 0).then(|| Duration::from_nanos((hundreds(kernel) + hundreds(user)) * 100))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+mod platform {
+    use std::process::Child;
+    use std::time::Duration;
+
+    pub(super) fn cpu_time(_child: &Child) -> Option<Duration> {
+        None
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A process that works shows its CPU time grow; one that waits does
+    /// not.
+    #[test]
+    fn a_working_child_uses_cpu_time_and_a_waiting_one_does_not() {
+        let mut busy = std::process::Command::new("/bin/sh")
+            .args(["-c", "while :; do :; done"])
+            .spawn()
+            .unwrap();
+        let mut idle = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let (b0, i0) = (cpu_time(&busy).unwrap(), cpu_time(&idle).unwrap());
+        std::thread::sleep(Duration::from_millis(500));
+        let (b1, i1) = (cpu_time(&busy).unwrap(), cpu_time(&idle).unwrap());
+        let _ = busy.kill();
+        let _ = idle.kill();
+        let _ = busy.wait();
+        let _ = idle.wait();
+        assert!(b1 - b0 >= Duration::from_millis(100), "{b0:?} -> {b1:?}");
+        assert!(i1 - i0 < Duration::from_millis(20), "{i0:?} -> {i1:?}");
+    }
+}

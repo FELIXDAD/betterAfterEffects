@@ -74,16 +74,21 @@ impl Chunks {
     ) -> Result<()> {
         self.numeric(mn, a, timing, units, 1, is_spatial(mn))
     }
-    /// An effect's point parameter: spatial, a fraction of `size` (the
-    /// layer's), as AE keeps it.
-    pub(super) fn point(
+    /// An effect parameter of AE's kind `kind` (`super::effects`), laid
+    /// out as AE lays out one of that kind: points as a fraction of `size`,
+    /// a slider's valid `range` in `tdum`/`tduM`.
+    pub(super) fn effect_value(
         &mut self,
         mn: &str,
         a: &AttrSpec,
         timing: Timing,
+        kind: u8,
+        range: Option<(f64, f64)>,
         size: [f64; 3],
     ) -> Result<()> {
-        self.numeric(mn, a, timing, size, 1, true)
+        let spatial = matches!(kind, effects::POINT | effects::POINT_3D);
+        let units = if spatial { size } else { [1.; 3] };
+        self.numeric_as(mn, a, timing, units, 1, spatial, Some((kind, range)))
     }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
         self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)
@@ -96,6 +101,20 @@ impl Chunks {
         units: [f64; 3],
         switches: u32,
         spatial: bool,
+    ) -> Result<()> {
+        self.numeric_as(mn, a, timing, units, switches, spatial, None)
+    }
+    /// `effect`: an effect parameter's kind and valid range.
+    #[allow(clippy::too_many_arguments)]
+    fn numeric_as(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 3],
+        switches: u32,
+        spatial: bool,
+        effect: Option<(u8, Option<(f64, f64)>)>,
     ) -> Result<()> {
         let Some(v) = a
             .keyframes
@@ -149,6 +168,19 @@ impl Chunks {
         // Set on a static point or color.
         if spatial && !animated {
             info[79] = 1;
+        }
+        // An effect parameter, as AE lays out its kind (AE 26.2.1, t24).
+        match effect.map(|(kind, _)| kind) {
+            Some(effects::CHECKBOX | effects::POPUP) => {
+                put(&mut info, 8, [0, 1, 0, 4]);
+                (info[59], info[60]) = (4, 4);
+            }
+            Some(effects::SLIDER) => (info[59], info[60]) = (4, 4),
+            Some(effects::FIX_SLIDER | effects::ANGLE | effects::POINT) => {
+                (info[59], info[60]) = (4, 6);
+            }
+            Some(effects::COLOR) => info[7] = 1,
+            _ => {}
         }
         prop.leaf(b"tdb4", &info);
         let unit = |i: usize| units[i.min(2)];
@@ -214,7 +246,21 @@ impl Chunks {
             }
             prop.text(&expr.source);
         }
-        if !spatial && !mn.contains("Rotate") && !mn.contains("Rotation") && !mn.contains("Angle") {
+        if let Some((kind, range)) = effect {
+            // A slider's valid range; nothing for the other kinds.
+            if let (
+                effects::SLIDER | effects::FIX_SLIDER | effects::FLOAT_SLIDER,
+                Some((min, max)),
+            ) = (kind, range)
+            {
+                prop.leaf(b"tdum", &min.to_be_bytes());
+                prop.leaf(b"tduM", &max.to_be_bytes());
+            }
+        } else if !spatial
+            && !mn.contains("Rotate")
+            && !mn.contains("Rotation")
+            && !mn.contains("Angle")
+        {
             let (min, max) = if mn.ends_with("Size") {
                 (-32000f64, 32000f64)
             } else if mn.ends_with("Opacity") || mn.contains("-000") {

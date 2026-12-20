@@ -65,7 +65,11 @@
             } catch (err) {
                 e.value = null;
             }
-            if (expr !== "") e.expression = expr;
+            if (expr !== "") {
+                e.expression = expr;
+                // An expression that fails (say, an effect it names is gone).
+                if (p.expressionError) e.expressionError = p.expressionError;
+            }
             if (keyed) {
                 e.keys = [];
                 for (var k = 1; k <= p.numKeys; k++) {
@@ -118,6 +122,9 @@
             height: item.height,
             duration: item.duration,
             frameRate: item.frameRate,
+            dropFrame: item.dropFrame,
+            resolutionFactor: item.resolutionFactor,
+            displayStartTime: item.displayStartTime,
             layers: []
         };
         for (var l = 1; l <= item.numLayers; l++) {
@@ -136,6 +143,18 @@
             });
         }
         result.comps.push(comp);
+    }
+    // aep_check --save-copy: the project as AE saves it.
+    if (typeof BAE_AEP_CHECK_SAVE === "string") {
+        var copy = new File(BAE_AEP_CHECK_SAVE);
+        try {
+            // AE answers false, and writes nothing, for a project it cannot
+            // save.
+            app.project.save(copy);
+            result.savedCopy = copy.exists;
+        } catch (e) {
+            result.savedCopy = String(e);
+        }
     }
     app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     return ser(result);

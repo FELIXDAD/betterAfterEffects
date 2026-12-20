@@ -7,7 +7,8 @@ sees in the original project and in the one BAE wrote.
 Footage items and comps are matched by name (BAE may wrap them in a folder,
 so the item count is not compared), layers by index, properties by their
 matchName path.
-Numbers are equal within 0.001. A property read as null with no keys and no
+Numbers are equal within 0.001; an expression's error (one that names an
+effect AE does not find, say) is compared too. A property read as null with no keys and no
 expression (AE marks a text path set and then cleared as modified, with no
 value) counts as absent. Prints each difference; exit code 1 if any.
 """
@@ -49,8 +50,11 @@ def diff(original, written):
         if other is None:
             out.append(f"comp {name}: missing")
             continue
-        for k in ("width", "height", "duration", "frameRate"):
-            if not same(comp[k], other[k]):
+        for k in ("width", "height", "duration", "frameRate", "dropFrame", "resolutionFactor", "displayStartTime"):
+            # Readbacks made before these were read have none of them.
+            if k not in comp:
+                continue
+            if not same(comp[k], other.get(k)):
                 out.append(f"comp {name}: {k} {comp[k]} != {other[k]}")
         if len(comp["layers"]) != len(other["layers"]):
             out.append(f"comp {name}: {len(comp['layers'])} layers != {len(other['layers'])}")
@@ -65,7 +69,7 @@ def diff(original, written):
                 if q is None:
                     out.append(f"{at}: {p['path']} missing (was {json.dumps(p)[:120]})")
                     continue
-                for k in ("value", "expression", "keys"):
+                for k in ("value", "expression", "expressionError", "keys"):
                     if not same(p.get(k), q.get(k)):
                         out.append(f"{at}: {p['path']} {k} {json.dumps(p.get(k))[:120]} != {json.dumps(q.get(k))[:120]}")
             for path, q in props.items():

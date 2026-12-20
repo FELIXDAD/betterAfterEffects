@@ -7364,6 +7364,108 @@ fn the_effects_that_render_in_a_comp_are_found_once() {
     assert_eq!(found(&h, &outer), ["ADBE Brightness & Contrast 2"]);
 }
 
+/// A comp with an effect that may wait on another process (an AE plug-in)
+/// is never rendered on the UI thread; one without, or with it switched
+/// off, is.
+#[test]
+fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
+    struct Waiting(std::sync::Arc<dyn bae_render::Effect>);
+    impl bae_render::Effect for Waiting {
+        fn def(&self) -> &bae_model::EffectDef {
+            self.0.def()
+        }
+        fn may_wait(&self) -> bool {
+            true
+        }
+        fn render(
+            &self,
+            ctx: &mut bae_render::EncodeContext<'_>,
+            params: &bae_render::EffectParams<'_>,
+            input: &bae_render::GpuImage,
+            output_roi: bae_render::IRect,
+        ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+            self.0.render(ctx, params, input, output_roi)
+        }
+    }
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let effects = app.registry::<dyn bae_render::Effect>();
+    let id = bae_render::effect::registry_id("ADBE Fill").into_owned();
+    let fill = effects.get(&id).unwrap();
+    effects
+        .replace(
+            bae_app::Owner::plugin("test"),
+            id.as_str(),
+            std::sync::Arc::new(Waiting(fill)),
+        )
+        .unwrap();
+    let (comp, solid, _) = h.comp_with_layers();
+    let apply = |h: &mut Harness, name: &str| {
+        h.run(
+            "effect.apply",
+            json!({"layers": [solid], "match_name": name}),
+        )["effects"][0]
+            .clone()
+    };
+    apply(&mut h, "ADBE Gaussian Blur 2");
+    assert!(!crate::gpu_preview::comp_may_wait(
+        &h.stage, &comp, &effects
+    ));
+    let fx = apply(&mut h, "ADBE Fill");
+    assert!(crate::gpu_preview::comp_may_wait(&h.stage, &comp, &effects));
+    h.run(
+        "attr.set",
+        json!({"path": fx, "attr": "enabled", "value": {"type": "bool", "value": false}}),
+    );
+    assert!(!crate::gpu_preview::comp_may_wait(
+        &h.stage, &comp, &effects
+    ));
+}
+
+/// The user is back after 5 minutes without input, when the window is
+/// focused again, or at the first frame after 5 minutes without any; then
+/// the comp is looked at again only if runners were stopped meanwhile.
+#[test]
+fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
+    use crate::gpu_preview::{AWAY, PrepareKey, Presence};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut p = Presence::default();
+    // The window is focused at the start.
+    assert!(p.returned(t0, false, true));
+    assert!(!p.returned(t0, true, true));
+    assert!(!p.returned(t0 + Duration::from_secs(60), true, true));
+    // Away for 5 minutes: the first input is a return, the next not.
+    let back = t0 + Duration::from_secs(60) + AWAY;
+    assert!(p.returned(back, true, true));
+    assert!(!p.returned(back + Duration::from_secs(1), true, true));
+    // Another window, then this one again.
+    assert!(!p.returned(back + Duration::from_secs(2), false, false));
+    assert!(p.returned(back + Duration::from_secs(3), false, true));
+    // Idle behind other windows, no frame drawn for 5 minutes (not even
+    // when the focus went): the next frame is a return.
+    let later = back + Duration::from_secs(3) + AWAY;
+    assert!(p.returned(later, false, true));
+    assert!(!p.returned(later + Duration::from_secs(1), false, true));
+
+    let mut key = PrepareKey::default();
+    let comp = PrimPath::new("/comps/Main").unwrap();
+    let at = (comp.clone(), 1, Some(1));
+    assert!(key.due(at.clone(), false));
+    // Back, but nothing was stopped: not again.
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(!key.due(at.clone(), false));
+    // Runners stopped while away: back means again, once.
+    bae_render::effect::readiness_lost();
+    assert!(!key.due(at.clone(), false));
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(key.due(at.clone(), false));
+    assert!(!key.due(at, false));
+}
+
 /// The comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.
