@@ -548,6 +548,74 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
     assert_eq!(img.px(1, 1), [0, 0, 0, 0]);
 }
 
+/// A file changed on disk and reloaded (File ▸ Reload Footage, or the
+/// automatic reload when the app comes back: both raise the item's file
+/// revision) is read again by every renderer on the GPU, though they share
+/// one media library: each drops that library's decoders and frames of the
+/// file when it sees the new revision. The window does not drop them itself.
+#[cfg(feature = "media")]
+#[test]
+fn a_reloaded_file_is_read_again_by_every_renderer() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plate.png");
+    let write = |rgba: [u8; 4]| {
+        bae_render::png_out::write_rgba8(
+            &path,
+            &bae_gpu::transfer::ImageData {
+                width: 2,
+                height: 2,
+                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                bytes_per_row: 8,
+                data: rgba.repeat(4),
+            },
+        )
+        .unwrap();
+    };
+    let comp = |revision: i64| {
+        let mut comp = RenderComp::new(p("/comps/main"), 2, 2);
+        comp.layers.push(RenderLayer::new(
+            p("/comps/main/layers/plate"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/plate"),
+                name: "plate".into(),
+                psd_layer: None,
+                file_revision: revision,
+                file: Some(path.clone()),
+                size: None,
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+                color: Default::default(),
+            }),
+        ));
+        comp
+    };
+    let pixel = |r: &mut Renderer, revision: i64| {
+        let frame = r
+            .render_frame(&comp(revision), &RenderRequest::full())
+            .unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap().data[..4].to_vec()
+    };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    write(red);
+    let mut viewer = Renderer::new(gpu.clone());
+    let mut playback = Renderer::new(gpu);
+    assert!(Arc::ptr_eq(
+        viewer.media_library(),
+        playback.media_library()
+    ));
+    assert_eq!(pixel(&mut viewer, 0), red);
+    write(blue);
+    // Not reloaded: the library still has the old frame.
+    assert_eq!(pixel(&mut playback, 0), red);
+    // Reloaded: both read the new file.
+    assert_eq!(pixel(&mut viewer, 1), blue);
+    assert_eq!(pixel(&mut playback, 1), blue);
+}
+
 /// A movie decodes at half size at Half resolution (each texel two layer
 /// pixels) and lands where it does at Full.
 #[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
