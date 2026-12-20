@@ -1889,17 +1889,46 @@ impl Controller {
         let name = ids.get(&self.layer?)?;
         let layer_path = format!("{comp_path}/layers/{name}");
         let tree = layers.iter().find(|l| l.name == *name)?;
-        let child = |list: &str, i: u32| {
-            tree.children
+        // Item `i` of `parent`'s container `list` (effects, masks,
+        // animators, selectors: in AE's order).
+        fn nth<'t>(parent: &'t PrimTree, list: &str, i: u32) -> Option<&'t PrimTree> {
+            parent
+                .children
                 .iter()
-                .find(|c| c.name == list)
-                .and_then(|c| c.children.get(i as usize))
-                .map(|c| c.name.clone())
-        };
+                .find(|c| c.name == list)?
+                .children
+                .get(i as usize)
+        }
+        let child = |list: &str, i: u32| nth(tree, list, i).map(|c| c.name.clone());
         let mns = |from: usize| -> Vec<&str> {
             self.path[from..].iter().map(|(_, m)| m.as_str()).collect()
         };
+        // The matchNames from `from` on, none of them an indexed group.
+        let plain = |from: usize| {
+            self.path[from..]
+                .iter()
+                .all(|(i, _)| i.is_none())
+                .then(|| names::encode_names(&mns(from)))
+        };
+        let at = |i: usize| self.path.get(i).map(|(_, m)| m.as_str());
         match self.path.first()?.1.as_str() {
+            // A text animator's property, or one of its selector's: on that
+            // animator or selector, named as the reader names them
+            // (`text_animator`).
+            "ADBE Text Properties"
+                if at(1) == Some("ADBE Text Animators") && at(2) == Some("ADBE Text Animator") =>
+            {
+                let animator = nth(tree, "animators", self.path[2].0?)?;
+                let animator_path = format!("{layer_path}/animators/{}", animator.name);
+                if at(3) != Some("ADBE Text Selectors") {
+                    return Some((animator_path, plain(3)?));
+                }
+                let selector = nth(animator, "selectors", self.path.get(4)?.0?)?;
+                Some((
+                    format!("{animator_path}/selectors/{}", selector.name),
+                    plain(5)?,
+                ))
+            }
             "ADBE Effect Parade" => {
                 let fx = child("effects", self.path.get(1)?.0?)?;
                 let (_, key) = param_key(&self.path.get(2)?.1)?;

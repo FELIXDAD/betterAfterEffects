@@ -926,10 +926,13 @@ impl Importer<'_> {
 
     fn remap_refs(&self, a: &mut AttrSpec) {
         let fix = |v: &mut Value| {
-            if let Value::PrimRef(p) | Value::AssetRef(p) = v
-                && let Some(n) = self.remap(p)
-            {
-                *p = n;
+            if let Value::PrimRef(p) | Value::AssetRef(p) = v {
+                if let Some(n) = self.remap(p) {
+                    *p = n;
+                }
+                if let Some(n) = out_of_selectors_group(p) {
+                    *p = n;
+                }
             }
         };
         if let Some(v) = a.value.as_mut() {
@@ -1141,6 +1144,24 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
         }
         _ => None,
     }
+}
+
+/// A reference to a text selector in its animator's `selectors` group (the
+/// interchange groups them as AE does, e.g. an Essential Graphics property
+/// published from a selector): in BAE the selectors are the animator's own
+/// children (`Importer::rewrite_tree`), so the group is left out.
+fn out_of_selectors_group(p: &PrimPath) -> Option<PrimPath> {
+    let segments: Vec<&str> = p.segments().collect();
+    let at = segments
+        .windows(4)
+        .position(|w| w[0] == "animators" && w[2] == "selectors")?;
+    let mut out = PrimPath::root();
+    for (i, s) in segments.iter().enumerate() {
+        if i != at + 2 {
+            out = out.child(s).ok()?;
+        }
+    }
+    Some(out)
 }
 
 pub(crate) fn is_authored(a: &AttrSpec) -> bool {
