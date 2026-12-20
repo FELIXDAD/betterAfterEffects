@@ -192,9 +192,15 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
             ) {
                 push(&here, Unwritable::LayerKind(kind.to_owned()));
             }
+            // AE's styles BAE has taken over as its own are in its styles prim;
+            // what is left as AE's properties is Pattern Overlay's (below), or
+            // from an interchange that does not say which styles are added.
             let styled = |k: &String| {
-                crate::names::decode(k)
-                    .is_some_and(|p| p.first().is_some_and(|s| s.match_name == LAYER_STYLES))
+                crate::names::decode(k).is_some_and(|p| {
+                    p.first().is_some_and(|s| s.match_name == LAYER_STYLES)
+                        && p.get(1)
+                            .is_none_or(|s| s.match_name != "patternFill/enabled")
+                })
             };
             if t.spec.attrs.keys().any(styled) {
                 push(&here, Unwritable::LayerStyles);

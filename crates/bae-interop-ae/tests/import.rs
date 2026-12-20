@@ -2142,12 +2142,11 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         (Unwritable::BlendIf, 2),
         (Unwritable::StyleParameter("Drop Shadow".into()), 3),
         (Unwritable::PatternOverlay, 4),
-        (Unwritable::LayerStyles, 4),
         (Unwritable::LayerContent("mystery".into()), 5),
     ] {
         assert!(found(&what, at), "{what:?} at {at:?}: {listed:#?}");
     }
-    assert_eq!(listed.len(), 7, "{listed:#?}");
+    assert_eq!(listed.len(), 6, "{listed:#?}");
     assert!(matches!(
         bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
@@ -2319,4 +2318,160 @@ fn layer_switches_are_read_and_round_trip_through_a_new_aep() {
     }
     assert_eq!(seen, expected.len());
     assert_fresh_aep_round_trip("t28");
+}
+
+/// build_t27.jsx: AE's layer styles become BAE's own when read (each style
+/// added, on or off, the whole group off, values, a key and an expression)
+/// and come back from BAE's own `.aep`.
+#[test]
+fn layer_styles_round_trip_through_a_new_aep() {
+    assert_fresh_aep_round_trip("t27");
+}
+
+/// A Pattern Overlay (a layer style BAE does not have) stays as AE's
+/// properties on the layer, with a report line, and is listed as what a new
+/// `.aep` cannot carry; the layer's other styles become BAE's.
+#[test]
+fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
+    let ae = fixture_bytes("t27");
+    let mut doc = bae_interop_ae::aep::read_aep(&ae, "t27.aep").unwrap();
+    let pattern = |m: &[&str]| {
+        let mut path = vec!["ADBE Layer Styles", "patternFill/enabled"];
+        path.extend(m);
+        bae_interop_ae::names::encode_names(&path)
+    };
+    fn first_layer(trees: &mut [bae_model::PrimTree]) -> Option<&mut bae_model::PrimTree> {
+        trees.iter_mut().find_map(|t| {
+            if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+                Some(t)
+            } else {
+                first_layer(&mut t.children)
+            }
+        })
+    }
+    let layer = first_layer(&mut doc.prims).unwrap();
+    for (k, v) in [
+        (pattern(&[]), Value::Bool(true)),
+        (pattern(&["patternFill/opacity"]), Value::Float(50.)),
+    ] {
+        layer
+            .spec
+            .attrs
+            .insert(k, bae_model::AttrSpec::with_value(v));
+    }
+    let dir = tempdir();
+    let file = dir.join("t27.aep");
+    let mut stage = Stage::new();
+    let report = bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        report
+            .entries
+            .iter()
+            .any(|e| e.detail.contains("Pattern Overlay")),
+        "{report:#?}"
+    );
+    let path = stage
+        .traverse()
+        .into_iter()
+        .find(|p| {
+            stage.prim(p).is_some_and(|v| {
+                v.is_a(&bae_model::PrimType::LAYER)
+                    && v.value(&pattern(&["patternFill/opacity"])).is_some()
+            })
+        })
+        .expect("the layer keeps the Pattern Overlay");
+    let styles = path.child(bae_model::layer_styles::PRIM).unwrap();
+    assert!(stage.has_prim(&styles), "its other styles are BAE's");
+    let exported = bae_interop_ae::export::export(&stage, &Default::default());
+    let listed = bae_interop_ae::aep::unwritable(&exported, &ae_defs(&ae));
+    assert_eq!(listed.len(), 1, "{listed:#?}");
+    assert_eq!(
+        listed[0].what,
+        bae_interop_ae::aep::Unwritable::PatternOverlay
+    );
+}
+
+/// With `BAE_T27_SCRIPT_EXPORT` (t27 exported by the script bridge,
+/// `bridges/ae/bae-export.jsx`, run in AE), the layer styles BAE takes over
+/// from it are those it takes over from t27's `.aep`: each layer's styles,
+/// whether they and the group are on, their values, keys and expressions.
+/// Without the variable it checks nothing (the export is AE's).
+#[test]
+fn layer_styles_from_the_script_bridge_are_those_of_the_aep() {
+    let Some(json) = std::env::var_os("BAE_T27_SCRIPT_EXPORT") else {
+        return;
+    };
+    fn numbers(v: &Value) -> Vec<f64> {
+        match v {
+            Value::Bool(b) => vec![f64::from(u8::from(*b))],
+            Value::Color(c) => c.to_vec(),
+            Value::Vec2(p) => p.to_vec(),
+            Value::Vec3(p) => p.to_vec(),
+            Value::FloatList(l) => l.clone(),
+            v => v.as_f64().into_iter().collect(),
+        }
+    }
+    use std::collections::BTreeMap;
+    type Styles = BTreeMap<String, BTreeMap<String, (Vec<f64>, Vec<Vec<f64>>, Option<String>)>>;
+    let styles = |r: &Run| -> Styles {
+        let mut out = BTreeMap::new();
+        for p in r.stage.traverse() {
+            let Some(v) = r.stage.prim(&p) else { continue };
+            if !v.is_a(&bae_model::PrimType::LAYER) {
+                continue;
+            }
+            let Some(Value::String(name)) = r.value(p.as_str(), "name") else {
+                continue;
+            };
+            let s = p.child(bae_model::layer_styles::PRIM).unwrap();
+            let Some(sv) = r.stage.prim(&s) else { continue };
+            let mut attrs = BTreeMap::new();
+            for k in sv.attr_names() {
+                if !(k.starts_with("param:") || k == "enabled") {
+                    continue;
+                }
+                let Some(a) = sv.attr(k) else { continue };
+                let value = a.value.as_ref().map(numbers).unwrap_or_default();
+                let keys = a.keyframes.values().map(|k| numbers(&k.value)).collect();
+                let expr = a.expression.as_ref().map(|e| e.source.clone());
+                attrs.insert(k.to_string(), (value, keys, expr));
+            }
+            out.insert(name, attrs);
+        }
+        out
+    };
+    let mut aep = Run::new();
+    import_aep(&mut aep, "t27");
+    let mut script = Run::new();
+    script.import(Path::new(&json));
+    let (theirs, ours) = (styles(&aep), styles(&script));
+    assert_eq!(theirs.len(), 9, "{:?}", theirs.keys());
+    // Blending Options' nine parameters, at least, on every layer.
+    assert!(theirs.values().all(|a| a.len() > 9), "{theirs:?}");
+    assert_eq!(
+        theirs.keys().collect::<Vec<_>>(),
+        ours.keys().collect::<Vec<_>>()
+    );
+    let close = |a: &[f64], b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    };
+    let mut errors = vec![];
+    for (layer, a) in &theirs {
+        let b = &ours[layer];
+        for (k, (v, keys, expr)) in a {
+            match b.get(k) {
+                Some((w, keys2, expr2))
+                    if close(v, w)
+                        && keys.len() == keys2.len()
+                        && keys.iter().zip(keys2).all(|(x, y)| close(x, y))
+                        && expr == expr2 => {}
+                other => errors.push(format!("{layer} {k}: {:?} != {other:?}", (v, keys, expr))),
+            }
+        }
+        for k in b.keys().filter(|k| !a.contains_key(*k)) {
+            errors.push(format!("{layer} {k}: only from the script"));
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

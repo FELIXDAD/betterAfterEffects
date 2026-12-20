@@ -120,8 +120,11 @@ const OPTION_GROUPS: &[&str] = &[
     "ADBE Material Options Group",
     "ADBE Extrsn Options Group",
     "ADBE Plane Options Group",
-    "ADBE Layer Styles",
+    LAYER_STYLES,
 ];
+
+/// A layer's Layer Styles group (`PropContext::layer_styles`).
+pub(crate) const LAYER_STYLES: &str = "ADBE Layer Styles";
 
 /// The report's words for what is not read yet (translated by the UI).
 const NOT_READ_YET: &str =
@@ -1165,6 +1168,7 @@ impl<'a> Reader<'a> {
                         s.attrs.insert(names::encode_names(&[&mn]), a);
                     }
                 }
+                LAYER_STYLES if c.is_list(b"tdgp") => cx.layer_styles(c, s, report),
                 _ if OPTION_GROUPS.contains(&mn.as_str()) && c.is_list(b"tdgp") => {
                     cx.group(c, &[&mn], s, report);
                 }
@@ -1430,6 +1434,43 @@ impl PropContext<'_> {
     ) {
         for (mn, c) in items(group) {
             self.member(&mn, c, prefix, spec, report);
+        }
+    }
+
+    /// A layer's Layer Styles (AE 26.2.1, tests/aep/t27): AE keeps the group
+    /// on every layer, hidden (`tdsb` bit 1) without styles. Shown, it says
+    /// whether the group is on (bit 0) as the value of `ADBE Layer Styles`,
+    /// each style added whether it is on as the value of its group
+    /// (`dropShadow/enabled` …), then their properties as `group` reads
+    /// them. A style not added is left out (AE keeps its group hidden).
+    fn layer_styles(&self, group: &Chunk<'_>, spec: &mut PrimSpec, report: &mut Vec<ReportItem>) {
+        let flags = |g: &Chunk<'_>| {
+            g.child(b"tdsb")
+                .and_then(|sb| Fields(sb.data).u32(0))
+                .unwrap_or(3)
+        };
+        let shown = flags(group);
+        if shown & 2 != 0 {
+            return;
+        }
+        set(
+            spec,
+            &names::encode_names(&[LAYER_STYLES]),
+            Value::Bool(shown & 1 != 0),
+        );
+        for (mn, c) in items(group) {
+            if mn.ends_with("/enabled") && c.is_list(b"tdgp") {
+                let style = flags(c);
+                if style & 2 != 0 {
+                    continue;
+                }
+                set(
+                    spec,
+                    &names::encode_names(&[LAYER_STYLES, &mn]),
+                    Value::Bool(style & 1 != 0),
+                );
+            }
+            self.member(&mn, c, &[LAYER_STYLES], spec, report);
         }
     }
 

@@ -21,6 +21,7 @@
 //! The format: `docs/interop/bae-interchange.md`. No GPU, window or platform
 //! dependencies.
 
+mod ae_styles;
 pub mod aep;
 mod aep_text;
 mod command;
