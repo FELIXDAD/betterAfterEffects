@@ -135,9 +135,10 @@ impl PropertiesPanel {
         }
         let three_d = common::is_3d(stage, &lead);
         let dims = if three_d { 3 } else { 2 };
+        let times = key_times(stage, layers, now);
         for attr in props::transform_attrs(stage, &lead) {
             let label = common::attr_label(None, attr, three_d);
-            let mixed = mixed(stage, layers, attr, now);
+            let mixed = mixed(stage, layers, &times, attr);
             prop_row(
                 ui,
                 cx,
@@ -170,9 +171,10 @@ impl PropertiesPanel {
         prop_section(ui, tr(title), None);
         ui.add_space(6.0);
         let stage = cx.stage;
+        let times = key_times(stage, layers, now);
         for attr in attrs {
             let label = common::attr_label(Some(&PrimType::LAYER), attr, true);
-            let mixed = mixed(stage, layers, attr, now);
+            let mixed = mixed(stage, layers, &times, attr);
             prop_row(
                 ui,
                 cx,
@@ -271,9 +273,10 @@ impl PropertiesPanel {
         now: Time,
     ) {
         let stage = cx.stage;
+        let times = key_times(stage, groups, now);
         for attr in SHAPE_TRANSFORM {
             let label = common::attr_label(Some(&PrimType::SHAPE_GROUP), attr, false);
-            let mixed = mixed(stage, groups, attr, now);
+            let mixed = mixed(stage, groups, &times, attr);
             prop_row(
                 ui,
                 cx,
@@ -311,8 +314,9 @@ impl PropertiesPanel {
             _ => {}
         }
         let stage = cx.stage;
+        let times = key_times(stage, targets, now);
         let mut row = |ui: &mut Ui, cx: &mut PanelContext<'_>, attr: &str, label: &str| {
-            let mixed = mixed(stage, targets, attr, now);
+            let mixed = mixed(stage, targets, &times, attr);
             prop_row(
                 ui,
                 cx,
@@ -598,9 +602,23 @@ fn note(ui: &mut Ui, text: &str, x: f32) {
 
 /// Bits of the components of `attr` that differ across `paths` (bit 0 =
 /// X …; a value that is not a number or vector: bit 0).
-fn mixed(stage: &Stage, paths: &[PrimPath], attr: &str, now: Time) -> u8 {
-    let at = |p: &PrimPath| query::sample_attr(stage, p, attr, query::to_key_time(stage, p, now));
-    let Some(first) = paths.first().and_then(at) else {
+/// The keyframe time of comp time `now` for each of `paths` ([`mixed`]'s
+/// `times`): looked up once per row section, not once per row and path.
+fn key_times(stage: &Stage, paths: &[PrimPath], now: Time) -> Vec<Time> {
+    paths
+        .iter()
+        .map(|p| query::to_key_time(stage, p, now))
+        .collect()
+}
+
+/// Which components of `attr` differ between `paths` (bit per component),
+/// each sampled at its keyframe time in `times` ([`key_times`]).
+fn mixed(stage: &Stage, paths: &[PrimPath], times: &[Time], attr: &str) -> u8 {
+    let mut values = paths
+        .iter()
+        .zip(times)
+        .map(|(p, &t)| query::sample_attr(stage, p, attr, t));
+    let Some(first) = values.next().flatten() else {
         return 0;
     };
     let parts = |v: &Value| -> Option<Vec<f64>> {
@@ -613,7 +631,7 @@ fn mixed(stage: &Stage, paths: &[PrimPath], attr: &str, now: Time) -> u8 {
         })
     };
     let mut bits = 0u8;
-    for v in paths[1..].iter().filter_map(at) {
+    for v in values.flatten() {
         match (parts(&first), parts(&v)) {
             (Some(a), Some(b)) => {
                 for (i, x) in a.iter().enumerate().take(8) {

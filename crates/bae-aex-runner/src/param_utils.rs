@@ -26,7 +26,7 @@ fn ok() -> ae::PF_Err {
 }
 
 fn bad() -> ae::PF_Err {
-    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
 
 /// The frame the command of `effect_ref` renders.
@@ -503,13 +503,60 @@ unsafe extern "C" fn floating_point_color(
             *out = float_color(def);
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
 /// PF ColorParamSuite version 1.
 pub(crate) static COLOR_PARAM_SUITE1: ae::PF_ColorParamSuite1 = ae::PF_ColorParamSuite1 {
     PF_GetFloatingPointColorFromColorDef: Some(floating_point_color),
+};
+
+/// PF_GetFloatingPointValueFromPointDef: the point a point parameter's
+/// definition holds, in the same coordinates as its fixed-point value.
+unsafe extern "C" fn floating_point_point(
+    _: ae::PF_ProgPtr,
+    def: *const ae::PF_ParamDef,
+    out: *mut ae::A_FloatPoint,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's definition and out value.
+    match unsafe { (def.as_ref(), out.as_mut()) } {
+        (Some(def), Some(out)) if def.param_type == ae::PF_Param_POINT => {
+            // SAFETY: a point parameter's definition holds a PF_PointDef.
+            let point = unsafe { def.u.td };
+            out.x = f64::from(point.x_value) / 65536.0;
+            out.y = f64::from(point.y_value) / 65536.0;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
+    }
+}
+
+/// PF PointParamSuite version 1.
+pub(crate) static POINT_PARAM_SUITE1: ae::PF_PointParamSuite1 = ae::PF_PointParamSuite1 {
+    PF_GetFloatingPointValueFromPointDef: Some(floating_point_point),
+};
+
+/// PF_GetFloatingPointValueFromAngleDef: an angle parameter's degrees.
+unsafe extern "C" fn floating_point_angle(
+    _: ae::PF_ProgPtr,
+    def: *const ae::PF_ParamDef,
+    out: *mut ae::A_FpLong,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's definition and out value.
+    match unsafe { (def.as_ref(), out.as_mut()) } {
+        (Some(def), Some(out)) if def.param_type == ae::PF_Param_ANGLE => {
+            // SAFETY: an angle parameter's definition holds a PF_AngleDef.
+            *out = f64::from(unsafe { def.u.ad.value }) / 65536.0;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
+    }
+}
+
+/// PF AngleParamSuite version 1.
+pub(crate) static ANGLE_PARAM_SUITE1: ae::PF_AngleParamSuite1 = ae::PF_AngleParamSuite1 {
+    PF_GetFloatingPointValueFromAngleDef: Some(floating_point_angle),
 };
 
 #[cfg(test)]
@@ -524,6 +571,37 @@ mod tests {
         let mut d: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
         d.param_type = param_type;
         d
+    }
+
+    /// Point and angle parameters' values as floating point; other
+    /// parameters are refused.
+    #[test]
+    fn points_and_angles_are_given_as_floating_point() {
+        let mut point = def(ae::PF_Param_POINT);
+        point.u.td.x_value = 12 * 65536 + 32768;
+        point.u.td.y_value = -3 * 65536;
+        let mut angle = def(ae::PF_Param_ANGLE);
+        angle.u.ad.value = 45 * 65536 + 16384;
+        let get_point = POINT_PARAM_SUITE1
+            .PF_GetFloatingPointValueFromPointDef
+            .unwrap();
+        let get_angle = ANGLE_PARAM_SUITE1
+            .PF_GetFloatingPointValueFromAngleDef
+            .unwrap();
+        let mut p = ae::A_FloatPoint { x: 0.0, y: 0.0 };
+        let mut a = 0.0;
+        let none = std::ptr::null_mut();
+        // SAFETY: valid definitions and out values.
+        unsafe {
+            assert_eq!(get_point(none, &point, &mut p), 0);
+            assert_eq!(get_angle(none, &angle, &mut a), 0);
+            assert_eq!(
+                get_point(none, &angle, &mut p),
+                ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+            );
+        }
+        assert_eq!((p.x, p.y), (12.5, -3.0));
+        assert_eq!(a, 45.25);
     }
 
     /// A frame of an effect with the input layer, a float slider (keyed at
@@ -640,7 +718,7 @@ mod tests {
                     unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
                 (err, out)
             };
-            let bad = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
@@ -698,7 +776,10 @@ mod tests {
         let (_, [r, g, b, a]) = read(&d);
         assert_eq!([r, g, b, a], [1.0, 10.0 / 255.0, 0.0, 1.0]);
         let slider = def(ae::PF_Param_FLOAT_SLIDER as _);
-        assert_eq!(read(&slider).0, ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        assert_eq!(
+            read(&slider).0,
+            crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+        );
     }
 
     #[test]

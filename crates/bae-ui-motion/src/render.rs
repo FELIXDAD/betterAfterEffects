@@ -391,21 +391,21 @@ pub(crate) fn take_estimated_text() -> bool {
 /// follows every edit). While the fonts are busy, an estimate.
 fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
     type Bounds = Option<(DVec2, DVec2)>;
-    // The viewer asks every frame for every layer (hit tests, handles,
-    // snapping): each document is laid out once.
-    static KNOWN: std::sync::Mutex<Vec<(bae_model::TextDocument, Bounds)>> =
-        std::sync::Mutex::new(Vec::new());
     if let Some(rect) = bae_text::layout::box_rect(t) {
         return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
     }
+    // The viewer asks every frame for every layer (hit tests, handles,
+    // snapping): each document is laid out once. Documents are found by
+    // their text first (a few with the same text compare whole), so a comp
+    // with hundreds of text layers neither scans a long list nor lays out
+    // again what fell out of a short one.
+    static KNOWN: std::sync::Mutex<Option<TextCache<Bounds>>> = std::sync::Mutex::new(None);
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(i) = known.iter().position(|(d, _)| d == t) {
-        let hit = known.remove(i);
-        let bounds = hit.1;
-        known.push(hit);
-        return bounds;
+    let known = known.get_or_insert_with(|| TextCache::new(4096));
+    if let Some(bounds) = known.get(t) {
+        return *bounds;
     }
     let vertical = t.line_orientation == bae_model::LineOrientation::Vertical;
     let Some(layout) = crate::ae_panels::character::hit_layout(t) else {
@@ -427,11 +427,46 @@ fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
         Some(r) => Some((DVec2::new(r.x0, r.y0), DVec2::new(r.x1, r.y1))),
         None => (!vertical).then(|| estimated_text_bounds(t)),
     };
-    if known.len() >= 128 {
-        known.remove(0);
-    }
-    known.push((t.clone(), bounds));
+    known.insert(t, bounds);
     bounds
+}
+
+/// Something worked out per text document, found by the document's text
+/// first and then compared whole; emptied when it holds `capacity`.
+pub(crate) struct TextCache<T> {
+    by_text: std::collections::HashMap<String, Vec<(bae_model::TextDocument, T)>>,
+    len: usize,
+    capacity: usize,
+}
+
+impl<T> TextCache<T> {
+    pub(crate) fn new(capacity: usize) -> Self {
+        TextCache {
+            by_text: std::collections::HashMap::new(),
+            len: 0,
+            capacity,
+        }
+    }
+
+    pub(crate) fn get(&self, doc: &bae_model::TextDocument) -> Option<&T> {
+        self.by_text
+            .get(&doc.text)?
+            .iter()
+            .find(|(d, _)| d == doc)
+            .map(|(_, v)| v)
+    }
+
+    pub(crate) fn insert(&mut self, doc: &bae_model::TextDocument, value: T) {
+        if self.len >= self.capacity {
+            self.by_text.clear();
+            self.len = 0;
+        }
+        self.by_text
+            .entry(doc.text.clone())
+            .or_default()
+            .push((doc.clone(), value));
+        self.len += 1;
+    }
 }
 
 /// Horizontal text's bounds without its layout: about 0.55 em a character, a

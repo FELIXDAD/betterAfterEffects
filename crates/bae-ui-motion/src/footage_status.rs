@@ -43,7 +43,8 @@ const RECHECK: Duration = Duration::from_secs(4);
 #[derive(Default)]
 struct State {
     items: Items,
-    /// The stage revision and time of the last check started.
+    /// The stage revision and time of the last check started (the revision
+    /// moves on without a check after edits that leave footage alone).
     started: Option<(u64, Instant)>,
     running: bool,
 }
@@ -59,9 +60,22 @@ impl FootageStatus {
     /// project changed or a few seconds passed.
     pub(crate) fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
         let mut state = self.state.lock().unwrap();
+        // Keeps the stage's change journal on: `footage_changed` reads it.
+        let _ = stage.changes_since(stage.revision());
         let due = match state.started {
             None => true,
-            Some((revision, at)) => revision != stage.revision() || at.elapsed() >= RECHECK,
+            Some((revision, at)) => {
+                at.elapsed() >= RECHECK
+                    || (revision != stage.revision() && {
+                        let footage = footage_changed(stage, revision);
+                        if !footage {
+                            // A layer moved, a value changed: no footage
+                            // listing and file check on the UI thread.
+                            state.started = Some((stage.revision(), at));
+                        }
+                        footage
+                    })
+            }
         };
         if due && !state.running {
             let files = footage_files(stage);
@@ -74,7 +88,7 @@ impl FootageStatus {
                 let project = resources
                     .get::<bae_ui::files::ProjectFile>()
                     .and_then(|p| p.get());
-                let library = library(resources);
+                let library = crate::media_library::shared(resources);
                 let shared = self.state.clone();
                 let ctx = ctx.clone();
                 let spawned = std::thread::Builder::new()
@@ -97,19 +111,22 @@ impl FootageStatus {
     }
 }
 
-/// Where decoder failures are remembered: the app's library when it has
-/// one, else the one the renderers on the app's GPU share. The window has no
-/// library of its own; without this, footage the viewer showed as colour bars
-/// kept its ordinary icon here (#1175).
-fn library(resources: &Resources) -> Option<Arc<bae_media::MediaLibrary>> {
-    resources
-        .get::<Arc<bae_media::MediaLibrary>>()
-        .cloned()
-        .or_else(|| {
-            resources
-                .get::<Arc<bae_gpu::GpuContext>>()
-                .and_then(bae_render::footage::shared_media_library)
+/// Whether the edits since `revision` may have changed which footage items
+/// there are or where their files are: anything but attribute changes of
+/// prims that are not footage items (and a history that no longer reaches
+/// back that far).
+pub(crate) fn footage_changed(stage: &Stage, revision: u64) -> bool {
+    let Some(mut events) = stage.changes_since(revision) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| match change {
+            bae_model::Change::AttrChanged { path, .. } => stage
+                .prim(path)
+                .is_none_or(|prim| prim.is_a(&bae_model::PrimType::ASSET)),
+            _ => true,
         })
+    })
 }
 
 /// The footage items of `stage` with their files (`None`: a placeholder,

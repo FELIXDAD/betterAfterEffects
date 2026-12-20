@@ -105,7 +105,7 @@ unsafe extern "C" fn new_outlines(
         Found::NotText => bad(),
         Found::NotSent => {
             frame.trees_wanted = true;
-            ae::A_Err_GENERIC as ae::A_Err
+            crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
         Found::OtherTime => unsupported(call, "text outlines at another time"),
     }

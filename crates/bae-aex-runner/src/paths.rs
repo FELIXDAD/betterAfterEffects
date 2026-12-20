@@ -18,7 +18,7 @@ fn ok() -> ae::PF_Err {
 }
 
 fn bad() -> ae::PF_Err {
-    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
 
 /// The frame the command of `effect_ref` renders.

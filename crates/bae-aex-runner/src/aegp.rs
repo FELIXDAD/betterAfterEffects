@@ -103,10 +103,13 @@ fn stub_called(suite: usize, slot: usize, args: &Args) -> ae::PF_Err {
     if discovering() {
         return discovered_slot(&name, slot, args);
     }
-    eprintln!(
-        "bae-aex-runner: callback not provided: {} #{slot}",
-        printable(&name)
-    );
+    let suite = printable(&name);
+    crate::gaps::once(crate::gaps::Key::Text(format!("{suite} #{slot}")), || {
+        format!(
+            "callback not provided: {suite} #{slot}{}",
+            slot_names(&name, slot)
+        )
+    });
     ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
 }
 
@@ -115,8 +118,61 @@ pub(crate) fn missing_called(path: &str, args: &Args) -> ae::PF_Err {
     if discovering() {
         return discovered_callback(path, args);
     }
-    eprintln!("bae-aex-runner: callback not provided: {path}");
+    crate::gaps::once(crate::gaps::Key::Text(path.to_owned()), || {
+        format!("callback not provided: {path}")
+    });
     ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+}
+
+/// ` (AEGP_GetItemDimensions)`: the function in `slot` of `suite` in the
+/// versions the plug-in got, or nothing when the slot is past them all.
+fn slot_names(suite: &[u8], slot: usize) -> String {
+    let versions: Vec<i32> = ACQUIRED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(n, _)| n == suite)
+        .map(|(_, v)| *v)
+        .collect();
+    let mut names: Vec<&str> = Vec::new();
+    for v in versions {
+        let function = crate::suite_table::SUITES
+            .iter()
+            .find(|s| s.name == suite && s.version == v)
+            .and_then(|s| s.fns.get(slot))
+            .map(|&f| crate::suite_table::FUNS[usize::from(f)].name);
+        if let Some(f) = function
+            && !names.contains(&f)
+        {
+            names.push(f);
+        }
+    }
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", names.join(" or "))
+    }
+}
+
+/// What BAE knows of suite `name` at `version` (the SDK structs in
+/// after-effects-sys), for a suite the runner does not give: nothing when
+/// it knows that version, else the versions it knows (` (BAE knows versions
+/// 1, 2)`) or that it knows no such suite.
+pub(crate) fn sdk_versions(name: &[u8], version: i32) -> String {
+    let mut versions: Vec<i32> = crate::suite_table::SUITES
+        .iter()
+        .filter(|s| s.name == name)
+        .map(|s| s.version)
+        .collect();
+    versions.sort_unstable();
+    if versions.contains(&version) {
+        String::new()
+    } else if versions.is_empty() {
+        " (not a suite BAE knows)".into()
+    } else {
+        let list: Vec<String> = versions.iter().map(i32::to_string).collect();
+        format!(" (BAE knows versions {})", list.join(", "))
+    }
 }
 
 /// A suite's name without its NUL.
@@ -379,7 +435,7 @@ unsafe extern "C" fn effect_layer(
             *out = std::ptr::from_mut(when).cast();
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -405,7 +461,7 @@ unsafe extern "C" fn layer_in_point(
             *out = when.time(layer_seconds(when, mode, when.layer.in_point));
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -436,7 +492,7 @@ unsafe extern "C" fn layer_duration(
             *out = when.time(span.abs());
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -479,7 +535,7 @@ unsafe extern "C" fn layer_parent_comp(
             };
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -496,7 +552,7 @@ unsafe extern "C" fn working_space_profile(
 ) -> ae::A_Err {
     if script::item_id(comp.cast()).is_some() {
         eprintln!("bae-aex-runner: BAE does not give the working space in idle time yet");
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the comp handle is a `When` from `layer_parent_comp`;
     // `profile` is the plug-in's out handle.
@@ -510,7 +566,7 @@ unsafe extern "C" fn working_space_profile(
             *out = std::ptr::from_ref(gamma).cast_mut().cast();
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -530,7 +586,7 @@ unsafe extern "C" fn profile_gamma(
             *out = *g;
             ae::A_Err_NONE as ae::A_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -542,7 +598,7 @@ unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -
             *out = 0;
             ae::A_Err_NONE as ae::A_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
 }
 
@@ -599,7 +655,7 @@ unsafe extern "C" fn comp_num_layers(comp: ae::AEGP_CompH, count: *mut ae::A_lon
                     *out = n;
                     ok()
                 }
-                Ok(Err(_)) => ae::A_Err_GENERIC as ae::A_Err,
+                Ok(Err(_)) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
                 Err(e) => e,
             }
         }
@@ -812,26 +868,18 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPPersistentDataSuite && v(ae::kAEGPPersistentDataSuiteVersion3) => {
             (&raw const *PERSISTENT_DATA_SUITE3).cast()
         }
-        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion6) => {
-            (&raw const *UTILITY_SUITE6).cast()
-        }
-        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion5) => {
-            (&raw const *UTILITY_SUITE5).cast()
-        }
-        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion3) => {
-            (&raw const *UTILITY_SUITE3).cast()
-        }
+        n if n == ae::kAEGPUtilitySuite => utility_suite(version)?,
         n if n == ae::kAEGPRegisterSuite && v(ae::kAEGPRegisterSuiteVersion5) => {
             (&raw const *REGISTER_SUITE5).cast()
         }
-        n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
+        n if n == ae::kPFAppSuite => app_suite(version)?,
         n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion1) => {
             (&raw const adv_app::ADV_APP_SUITE1).cast()
         }
         n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion2) => {
             (&raw const adv_app::ADV_APP_SUITE2).cast()
         }
-        n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
+        n if n == ae::kAEGPEffectSuite => effect_suite(version)?,
         n if n == ae::kAEGPStreamSuite => streams::suite(version)?,
         n if n == ae::kAEGPMaskSuite => masks::mask_suite(version)?,
         n if n == ae::kAEGPMaskOutlineSuite => masks::outline_suite(version)?,
@@ -896,8 +944,9 @@ fn ok() -> ae::A_Err {
     ae::A_Err_NONE as ae::A_Err
 }
 
+#[track_caller]
 fn bad() -> ae::A_Err {
-    ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err
+    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err)
 }
 
 // ---------------------------------------------------------------- layers
@@ -1279,8 +1328,12 @@ unsafe extern "C" fn effect_param(
     ok()
 }
 
-/// The Effect suite: its slots are the same in AEGP_EffectSuite1 to 5.
-static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+static EFFECT_TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
+
+/// The Effect suite at `version`: each function in its slot of that
+/// version (AEGP_DisposeEffect is in slot 8 of AEGP_EffectSuite1 and 2, in
+/// slot 7 from 3 on).
+fn effect_suite(version: i32) -> Option<*const c_void> {
     type Param = unsafe extern "C" fn(
         ae::AEGP_PluginID,
         ae::AEGP_EffectRefH,
@@ -1296,16 +1349,24 @@ static EFFECT_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         ae::AEGP_EffectIndex,
         *mut ae::AEGP_EffectRefH,
     ) -> ae::A_Err;
-    table(
-        stubs_of(ae::kAEGPEffectSuite),
+    by_name(
+        ae::kAEGPEffectSuite,
+        version,
         &[
-            (0, slot!(layer_num_effects, Count)),
-            (1, slot!(layer_effect_by_index, ByIndex)),
-            (3, slot!(effect_param, Param)),
-            (8, slot!(dispose_effect, Dispose)),
+            ("AEGP_GetLayerNumEffects", slot!(layer_num_effects, Count)),
+            (
+                "AEGP_GetLayerEffectByIndex",
+                slot!(layer_effect_by_index, ByIndex),
+            ),
+            (
+                "AEGP_GetEffectParamUnionByIndex",
+                slot!(effect_param, Param),
+            ),
+            ("AEGP_DisposeEffect", slot!(dispose_effect, Dispose)),
         ],
+        &EFFECT_TABLES,
     )
-});
+}
 
 // ---------------------------------------------------------------- compute cache
 
@@ -2095,61 +2156,35 @@ type Register = unsafe extern "C" fn(
     *mut ae::AEGP_PluginID,
 ) -> ae::A_Err;
 
-/// Slots of AEGP_UtilitySuite6 (version 13).
-static UTILITY_SUITE6: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    table(
-        stubs_of(ae::kAEGPUtilitySuite),
-        &[
-            (0, slot!(report_info, Report)),
-            (4, slot!(start_quiet_errors, StartQuiet)),
-            (5, slot!(end_quiet_errors, EndQuiet)),
-            (7, slot!(start_undo_group, StartUndo)),
-            (
-                8,
-                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
-            ),
-            (9, slot!(register_with_aegp, Register)),
-            (28, slot!(script::execute_script, ExecuteScript)),
-        ],
-    )
-});
+static UTILITY_TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
 
-/// Slots of AEGP_UtilitySuite5 (version 11).
-static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    table(
-        stubs_of(ae::kAEGPUtilitySuite),
+/// The Utility suite at `version`: each function in its slot of that
+/// version (AEGP_UtilitySuite1 to 6 move them).
+fn utility_suite(version: i32) -> Option<*const c_void> {
+    by_name(
+        ae::kAEGPUtilitySuite,
+        version,
         &[
-            (0, slot!(report_info, Report)),
-            (3, slot!(start_quiet_errors, StartQuiet)),
-            (4, slot!(end_quiet_errors, EndQuiet)),
-            (6, slot!(start_undo_group, StartUndo)),
+            ("AEGP_ReportInfo", slot!(report_info, Report)),
             (
-                7,
+                "AEGP_StartQuietErrors",
+                slot!(start_quiet_errors, StartQuiet),
+            ),
+            ("AEGP_EndQuietErrors", slot!(end_quiet_errors, EndQuiet)),
+            ("AEGP_StartUndoGroup", slot!(start_undo_group, StartUndo)),
+            (
+                "AEGP_EndUndoGroup",
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
-            (8, slot!(register_with_aegp, Register)),
-            (27, slot!(script::execute_script, ExecuteScript)),
-        ],
-    )
-});
-
-/// Slots of AEGP_UtilitySuite3 (version 7).
-static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    table(
-        stubs_of(ae::kAEGPUtilitySuite),
-        &[
-            (0, slot!(report_info, Report)),
-            (3, slot!(start_quiet_errors, StartQuiet)),
-            (4, slot!(end_quiet_errors, EndQuiet)),
-            (5, slot!(start_undo_group, StartUndo)),
+            ("AEGP_RegisterWithAEGP", slot!(register_with_aegp, Register)),
             (
-                6,
-                slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
+                "AEGP_ExecuteScript",
+                slot!(script::execute_script, ExecuteScript),
             ),
-            (7, slot!(register_with_aegp, Register)),
         ],
+        &UTILITY_TABLES,
     )
-});
+}
 
 // ---------------------------------------------------------------- register
 
@@ -2220,22 +2255,41 @@ unsafe extern "C" fn is_render_engine(engine: *mut ae::PF_Boolean) -> ae::PF_Err
     }
 }
 
-/// Slots of PFAppSuite4 (the PF AE App Suite's version 6).
-static APP_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+static APP_TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
+
+/// The PF AE App suite at `version` (PFAppSuite4 to 6; their versions are
+/// 6, 7 and 1): each function in its slot of that version.
+fn app_suite(version: i32) -> Option<*const c_void> {
     type Bg = unsafe extern "C" fn(*mut ae::PF_App_Color) -> ae::PF_Err;
     type Color = unsafe extern "C" fn(ae::PF_App_ColorType, *mut ae::PF_App_Color) -> ae::PF_Err;
+    type Language = unsafe extern "C" fn(*mut std::ffi::c_char) -> ae::PF_Err;
     type Personal = unsafe extern "C" fn(*mut ae::PF_AppPersonalTextInfo) -> ae::PF_Err;
     type Engine = unsafe extern "C" fn(*mut ae::PF_Boolean) -> ae::PF_Err;
-    table(
-        stubs_of(ae::kPFAppSuite),
+    by_name(
+        ae::kPFAppSuite,
+        version,
         &[
-            (0, slot!(app_bg_color, Bg)),
-            (1, slot!(app_color, Color)),
-            (2, slot!(personal_info, Personal)),
-            (5, slot!(is_render_engine, Engine)),
+            ("PF_AppGetBgColor", slot!(app_bg_color, Bg)),
+            ("PF_AppGetColor", slot!(app_color, Color)),
+            ("PF_AppGetLanguage", slot!(app_language, Language)),
+            ("PF_GetPersonalInfo", slot!(personal_info, Personal)),
+            ("PF_IsRenderEngine", slot!(is_render_engine, Engine)),
         ],
+        &APP_TABLES,
     )
-});
+}
+
+/// PF_AppGetLanguage: BAE's plug-ins speak English (BAE keeps its own
+/// writing for what a plug-in shows), as AE in English says `en_US`.
+unsafe extern "C" fn app_language(tag: *mut std::ffi::c_char) -> ae::PF_Err {
+    if tag.is_null() {
+        return bad();
+    }
+    let en = b"en_US\0";
+    // SAFETY: the plug-in's buffer of PF_APP_LANG_TAG_SIZE (6) bytes.
+    unsafe { std::ptr::copy_nonoverlapping(en.as_ptr().cast(), tag, en.len()) };
+    ae::PF_Err_NONE as ae::PF_Err
+}
 
 #[cfg(test)]
 mod tests {
@@ -2285,6 +2339,67 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// Every version of the Effect, Utility and App suites has BAE's
+    /// functions in that version's slots: AEGP_DisposeEffect moved from
+    /// slot 8 to 7 in AEGP_EffectSuite3; the App suite's versions are 6, 7
+    /// and 1. A stub in the slot would answer 515.
+    #[test]
+    fn every_version_has_the_functions_in_its_slots() {
+        type Dispose = unsafe extern "C" fn(ae::AEGP_EffectRefH) -> ae::A_Err;
+        type Quiet = unsafe extern "C" fn(*mut ae::AEGP_ErrReportState) -> ae::A_Err;
+        type Engine = unsafe extern "C" fn(*mut ae::PF_Boolean) -> ae::PF_Err;
+        type Language = unsafe extern "C" fn(*mut std::ffi::c_char) -> ae::PF_Err;
+        // SAFETY: each slot holds the named function, called with valid
+        // arguments.
+        unsafe {
+            for v in 1..=5 {
+                let dispose: Dispose =
+                    std::mem::transmute(function(ae::kAEGPEffectSuite, v, "AEGP_DisposeEffect"));
+                assert_eq!(dispose(std::ptr::null_mut()), 0, "AEGP_EffectSuite v{v}");
+            }
+            for v in [3, 5, 7, 10, 11, 13] {
+                let quiet: Quiet = std::mem::transmute(function(
+                    ae::kAEGPUtilitySuite,
+                    v,
+                    "AEGP_StartQuietErrors",
+                ));
+                assert_eq!(quiet(std::ptr::null_mut()), 0, "AEGP Utility Suite v{v}");
+            }
+            for v in [6, 7, 1] {
+                let engine: Engine =
+                    std::mem::transmute(function(ae::kPFAppSuite, v, "PF_IsRenderEngine"));
+                let mut is = 9;
+                assert_eq!(engine(&mut is), 0, "PF AE App Suite v{v}");
+                assert_eq!(is, 0);
+            }
+            for v in [7, 1] {
+                let language: Language =
+                    std::mem::transmute(function(ae::kPFAppSuite, v, "PF_AppGetLanguage"));
+                let mut tag = [0 as std::ffi::c_char; 6];
+                assert_eq!(language(tag.as_mut_ptr()), 0);
+                assert_eq!(std::ffi::CStr::from_ptr(tag.as_ptr()), c"en_US");
+            }
+        }
+    }
+
+    /// A stub's log line names the function in its slot of the versions
+    /// the plug-in got; a missing suite's says which versions the SDK has.
+    #[test]
+    fn gaps_are_named() {
+        assert!(suite(ae::kAEGPLightSuite, ae::kAEGPLightSuiteVersion3 as i32).is_some());
+        assert_eq!(slot_names(ae::kAEGPLightSuite, 2), " (AEGP_GetLightSource)");
+        assert_eq!(slot_names(ae::kAEGPLightSuite, 40), "");
+        assert_eq!(sdk_versions(ae::kPFWorldSuite, 1), "");
+        assert_eq!(
+            sdk_versions(ae::kPFWorldSuite, 3),
+            " (BAE knows versions 1, 2)"
+        );
+        assert_eq!(
+            sdk_versions(b"PF AE Private Effect Suite\0", 3),
+            " (not a suite BAE knows)"
+        );
     }
 
     /// The compute cache: a value is computed once per key, read from the

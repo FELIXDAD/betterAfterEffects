@@ -65,6 +65,18 @@ fn note(name: *mut u8, len: usize) {
     DOING_LEN.store(len, Ordering::Relaxed);
 }
 
+/// What the plug-in is doing now (a command's name, `loading`), if
+/// anything: for the log's other lines.
+pub(crate) fn now() -> Option<&'static str> {
+    let name = DOING.load(Ordering::Relaxed);
+    let len = DOING_LEN.load(Ordering::Relaxed).min(64);
+    if name.is_null() {
+        return None;
+    }
+    // SAFETY: a `&'static str` noted by `doing`.
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(name, len) }).ok()
+}
+
 /// What the plug-in was doing, for the report.
 fn what_it_was_doing(line: &mut Line) {
     let name = DOING.load(Ordering::Relaxed);

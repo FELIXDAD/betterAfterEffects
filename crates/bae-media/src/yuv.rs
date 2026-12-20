@@ -120,7 +120,7 @@ impl YuvTransform {
 /// The two chroma rows for luma row `y` and the weight of the first: chroma
 /// row `j` sits at luma row `2j + 1/4`, so luma row `y` reads at chroma row
 /// `y / 2 − 1/8` (where After Effects reads 4:2:0, measured in #1138).
-#[cfg_attr(not(windows), allow(dead_code))] // Windows readback; tested everywhere
+#[cfg_attr(not(any(windows, target_vendor = "apple")), allow(dead_code))] // tested everywhere
 fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
     let last = rows.saturating_sub(1);
     let j = y / 2;
@@ -132,9 +132,10 @@ fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
 }
 
 /// Converts the top-left `width × height` of a 4:2:0 frame on the CPU:
-/// 8-bit BGRA from 8-bit sources, 16-bit RGBA from deeper ones. `None` when
-/// `data` is shorter than `layout` says or the picture does not fit in it.
-#[cfg_attr(not(windows), allow(dead_code))] // Windows readback; tested everywhere
+/// 8-bit BGRA from 8-bit sources, 16-bit RGBA from deeper ones. Bands of
+/// rows convert on all cores. `None` when `data` is shorter than `layout`
+/// says or the picture does not fit in it.
+#[cfg_attr(not(any(windows, target_vendor = "apple")), allow(dead_code))] // tested everywhere
 pub(crate) fn to_rgb(
     data: &[u8],
     layout: YuvLayout,
@@ -147,7 +148,7 @@ pub(crate) fn to_rgb(
     }
     let deep = layout.bits > 8;
     let shift = 16 - u32::from(layout.bits.clamp(9, 16));
-    let sample = |offset: usize| -> f32 {
+    let sample = move |offset: usize| -> f32 {
         if deep {
             f32::from(u16::from_le_bytes([data[offset], data[offset + 1]]) >> shift)
         } else {
@@ -164,39 +165,60 @@ pub(crate) fn to_rgb(
     } else {
         PixelFormat::Bgra8
     };
-    let mut out =
-        Vec::with_capacity(width as usize * height as usize * format.bytes_per_pixel() as usize);
-    // One row of chroma, blended vertically for the current luma row.
-    let mut blended = vec![[0f32; 2]; cw as usize];
-    for y in 0..height {
-        let (a, b, wa) = chroma_rows(y, ch);
-        for (i, pair) in blended.iter_mut().enumerate() {
-            let at = |row: u32, c: usize| {
-                sample(chroma_start + row as usize * chroma_row + (2 * i + c) * bytes)
-            };
-            *pair = [0, 1].map(|c| at(a, c) * wa + at(b, c) * (1.0 - wa));
-        }
-        let luma = y as usize * luma_row;
-        for x in 0..width {
-            let i = (x / 2) as usize;
-            let [cb, cr] = if x % 2 == 0 {
-                blended[i]
-            } else {
-                let next = blended[(i + 1).min(cw as usize - 1)];
-                [0, 1].map(|c| (blended[i][c] + next[c]) * 0.5)
-            };
-            let rgb = transform.rgb(sample(luma + x as usize * bytes), cb, cr);
-            if deep {
-                for v in rgb {
-                    out.extend_from_slice(&((v * 65535.0).round() as u16).to_ne_bytes());
+    let row_bytes = width as usize * format.bytes_per_pixel() as usize;
+    let mut out = vec![0u8; row_bytes * height as usize];
+    if out.is_empty() {
+        return Some((format, out));
+    }
+    let convert = |first: usize, band: &mut [u8]| {
+        // One row of chroma, blended vertically for the current luma row.
+        let mut blended = vec![[0f32; 2]; cw as usize];
+        for (n, out_row) in band.chunks_exact_mut(row_bytes).enumerate() {
+            let y = (first + n) as u32;
+            let (a, b, wa) = chroma_rows(y, ch);
+            for (i, pair) in blended.iter_mut().enumerate() {
+                let at = |row: u32, c: usize| {
+                    sample(chroma_start + row as usize * chroma_row + (2 * i + c) * bytes)
+                };
+                *pair = [0, 1].map(|c| at(a, c) * wa + at(b, c) * (1.0 - wa));
+            }
+            let luma = y as usize * luma_row;
+            for x in 0..width {
+                let i = (x / 2) as usize;
+                let [cb, cr] = if x.is_multiple_of(2) {
+                    blended[i]
+                } else {
+                    let next = blended[(i + 1).min(cw as usize - 1)];
+                    [0, 1].map(|c| (blended[i][c] + next[c]) * 0.5)
+                };
+                let rgb = transform.rgb(sample(luma + x as usize * bytes), cb, cr);
+                let at = x as usize * format.bytes_per_pixel() as usize;
+                if deep {
+                    for (c, v) in rgb.into_iter().enumerate() {
+                        out_row[at + 2 * c..at + 2 * c + 2]
+                            .copy_from_slice(&((v * 65535.0).round() as u16).to_ne_bytes());
+                    }
+                    out_row[at + 6..at + 8].copy_from_slice(&u16::MAX.to_ne_bytes());
+                } else {
+                    let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
+                    out_row[at..at + 4].copy_from_slice(&[b, g, r, 255]);
                 }
-                out.extend_from_slice(&u16::MAX.to_ne_bytes());
-            } else {
-                let [r, g, b] = rgb.map(|v| (v * 255.0).round() as u8);
-                out.extend_from_slice(&[b, g, r, 255]);
             }
         }
-    }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let rows = (height as usize).div_ceil(threads).max(32);
+    let convert = &convert;
+    std::thread::scope(|scope| {
+        let mut bands = out.chunks_mut(rows * row_bytes).enumerate();
+        let first = bands.next();
+        for (i, band) in bands {
+            scope.spawn(move || convert(i * rows, band));
+        }
+        if let Some((_, band)) = first {
+            convert(0, band);
+        }
+    });
     Some((format, out))
 }
 

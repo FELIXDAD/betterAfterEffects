@@ -1621,32 +1621,42 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
 /// a look at the comp's effects holds for.
 pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
 
-/// The comp, project version and effect table whose effects were last
-/// asked to get ready ([`GpuPreview::prepare_effects`]), and how many times
-/// effects had let go of that then ([`bae_render::effect::readiness_lost`]).
+/// The last comps (each with its project version and effect table) whose
+/// effects were asked to get ready ([`GpuPreview::prepare_effects`]), and how
+/// many times effects had let go of that then
+/// ([`bae_render::effect::readiness_lost`]).
 #[derive(Debug, Default)]
 pub(crate) struct PrepareKey {
-    key: Option<CompKey>,
+    keys: std::collections::VecDeque<CompKey>,
     readiness: u64,
 }
+
+/// Comps a [`PrepareKey`] remembers: switching between a few comps does not
+/// look at each of them again.
+const PREPARED_COMPS: usize = 8;
 
 impl PrepareKey {
     /// Whether to look at the comp of `key` now: never while `busy`, then
     /// once for each comp, project version and effect table.
     pub(crate) fn due(&mut self, key: CompKey, busy: bool) -> bool {
-        if busy || self.key.as_ref() == Some(&key) {
+        if busy || self.keys.contains(&key) {
             return false;
         }
-        self.key = Some(key);
+        // An older version of this comp is not looked at again.
+        self.keys.retain(|(comp, ..)| comp != &key.0);
+        if self.keys.len() == PREPARED_COMPS {
+            self.keys.pop_front();
+        }
+        self.keys.push_back(key);
         self.readiness = bae_render::effect::readiness_generation();
         true
     }
 
-    /// The user came back ([`Presence`]): the comp is looked at again if
+    /// The user came back ([`Presence`]): the comps are looked at again if
     /// effects let go of what they had ready since (`readiness`).
     pub(crate) fn user_returned(&mut self, readiness: u64) {
         if readiness != self.readiness {
-            self.key = None;
+            self.keys.clear();
             self.readiness = readiness;
         }
     }

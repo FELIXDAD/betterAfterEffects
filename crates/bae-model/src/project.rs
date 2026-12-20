@@ -567,6 +567,12 @@ fn temp_path(path: &Path) -> PathBuf {
 /// synced to disk before it is renamed over `path`: a crash or power cut leaves
 /// the old file or the new one, never part of one. The rename itself is durable
 /// only once the folder is synced ([`sync_dir`]; [`write_atomic`] does both).
+///
+/// On an SMB share the server does the replacing rename in one step (Samba
+/// renames on its own disk, a Windows server replaces in place): other
+/// clients see the old file or the new one. A server that refuses it (the
+/// target open without delete sharing on a Windows server) fails the save
+/// and the old file stays; the temporary file is removed.
 fn replace_file(
     path: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
@@ -577,7 +583,7 @@ fn replace_file(
     let tmp = temp_path(path);
     let written = fs::File::create(&tmp).and_then(|mut f| {
         write(&mut f)?;
-        f.sync_all()
+        crate::durable::sync_file(&f)
     });
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
@@ -600,16 +606,17 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
 
 /// Makes the renames, new entries and removals in the folder `dir` durable, as
 /// far as the file system lets it: on Unix a rename reaches the disk only when
-/// its folder is synced (on macOS `sync_all` is `F_FULLFSYNC`, which also
-/// flushes the drive's cache).
+/// its folder is synced ([`crate::durable::sync_file`]: on macOS
+/// `F_FULLFSYNC`, which also flushes the drive's cache, else `fsync`).
 ///
 /// Best effort: a folder that cannot be opened or synced does not fail the save
 /// (SQLite does not check its folder syncs either). The files are already
-/// written and synced when this runs, and what network shares (SMB, NFS) and
-/// FUSE mounts answer to a folder sync is untested: an error there would fail
-/// every save of a project kept on such a share, and stop a folder save before
-/// it replaces the manifest. Without the folder sync, a save promises what it
-/// promises on Windows.
+/// written and synced when this runs. macOS's SMB client answers
+/// `F_FULLFSYNC` with `ENOTSUP` and syncs a folder with `fsync` (#1188); what
+/// other network shares (NFS) and FUSE mounts answer is untested, and an
+/// error there would otherwise fail every save of a project kept on such a
+/// share, and stop a folder save before it replaces the manifest. Without the
+/// folder sync, a save promises what it promises on Windows.
 ///
 /// Windows has no such step and std cannot open a folder for flushing. NTFS
 /// records renames in its metadata journal and replays that journal in order
@@ -621,7 +628,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
 fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     {
-        let synced = fs::File::open(dir).and_then(|d| d.sync_all());
+        let synced = fs::File::open(dir).and_then(|d| crate::durable::sync_file(&d));
         #[cfg(test)]
         let synced = synced.and_then(|()| fault::dir_sync());
         // Ignored on purpose, see above.
@@ -851,7 +858,7 @@ fn write_baez_file(
         .map_err(|e| io_err(tmp)(e.into_error()))?;
     // On disk before the rename makes it the project: after a power cut the
     // package is the old one or the new one, never a truncated one.
-    file.sync_all().map_err(io_err(tmp))
+    crate::durable::sync_file(&file).map_err(io_err(tmp))
 }
 
 /// Extracts the entries of the `.baez` at `package` other than project data
@@ -1248,6 +1255,73 @@ mod tests {
     /// Syncing a folder is best effort: a folder that is not there, a path
     /// that is a file, and a file system that refuses the sync (forced here)
     /// do not fail it, and a folder save still replaces its manifest.
+    /// A share without `F_FULLFSYNC` (macOS's SMB client answers `ENOTSUP`,
+    /// #1188): a new folder, a later save and a package save all go through
+    /// the plain sync and reopen complete. A disk error from the sync still
+    /// fails the save and leaves the project on disk as it was, with no
+    /// temporary file.
+    #[test]
+    fn a_share_without_a_full_sync_saves_and_a_disk_error_still_fails() {
+        use crate::durable::fallbacks;
+        use crate::durable::fault::{SyncFault, set_full_sync};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Film.bae");
+        let package = tmp.path().join("Film.baez");
+        let mut project = old_project();
+        let before = fallbacks();
+        set_full_sync(Some(SyncFault::Unsupported));
+        let first = project.save_as(&dir);
+        edit_to_new(&mut project.stage);
+        let second = project.save();
+        let packed = project.write_baez(&package, &[]);
+        set_full_sync(None);
+        first.unwrap();
+        second.unwrap();
+        packed.unwrap();
+        assert!(fallbacks() > before, "the plain sync was not used");
+        let new = stack(&["fx/deep/z", "anim/new", "c", "a", "root"]);
+        for path in [&dir, &package] {
+            let reopened = Project::open(path).unwrap();
+            assert_eq!(reopened.stage.layer_stack(), new, "{}", path.display());
+            assert_eq!(opacity(&reopened.stage, "a"), Some(Value::Float(20.0)));
+        }
+
+        set(&mut project.stage, "a", 30.0);
+        set_full_sync(Some(SyncFault::DiskError));
+        let failed = project.save();
+        set_full_sync(None);
+        assert!(failed.is_err(), "a disk error did not fail the save");
+        let reopened = Project::open(&dir).unwrap();
+        assert_eq!(opacity(&reopened.stage, "a"), Some(Value::Float(20.0)));
+        set_full_sync(Some(SyncFault::DiskError));
+        let failed = project.write_baez(&package, &[]);
+        set_full_sync(None);
+        assert!(
+            failed.is_err(),
+            "a disk error did not fail the package save"
+        );
+        let reopened = Project::open(&package).unwrap();
+        assert_eq!(opacity(&reopened.stage, "a"), Some(Value::Float(20.0)));
+        let leftovers: Vec<_> = walk(&dir)
+            .into_iter()
+            .filter(|p| p.to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    fn walk(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(walk(&path));
+            } else {
+                out.push(path);
+            }
+        }
+        out
+    }
+
     #[test]
     fn a_folder_that_cannot_be_synced_does_not_fail_the_save() {
         let tmp = tempfile::tempdir().unwrap();

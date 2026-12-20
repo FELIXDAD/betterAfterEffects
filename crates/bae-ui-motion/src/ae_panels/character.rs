@@ -64,15 +64,14 @@ pub fn installed_fonts_changed() {
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
-    // the last few layouts are kept.
-    static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
-        std::sync::Mutex::new(Vec::new());
+    // layouts are kept, found by their text (a comp with hundreds of text
+    // layers would lay each out again every frame with a short list).
+    static RECENT: std::sync::Mutex<Option<crate::render::TextCache<bae_text::TextLayout>>> =
+        std::sync::Mutex::new(None);
     let mut recent = RECENT.lock().unwrap();
-    if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
-        let hit = recent.remove(i);
-        let layout = hit.1.clone();
-        recent.push(hit);
-        return Some(layout);
+    let recent = recent.get_or_insert_with(|| crate::render::TextCache::new(1024));
+    if let Some(layout) = recent.get(doc) {
+        return Some(layout.clone());
     }
     // Another thread may be laying text out or resolving a font for a moment
     // (the fonts are only set once their scan is done): wait that long.
@@ -88,10 +87,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
         }
     };
     let layout = bae_text::layout_text(&mut fonts, doc);
-    if recent.len() >= 16 {
-        recent.remove(0);
-    }
-    recent.push((doc.clone(), layout.clone()));
+    recent.insert(doc, layout.clone());
     Some(layout)
 }
 

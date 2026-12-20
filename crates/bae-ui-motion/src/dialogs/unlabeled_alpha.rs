@@ -123,9 +123,7 @@ impl UnlabeledAlpha {
 
     /// Guess: decodes the file's first frame as stored on a worker thread.
     fn start_guess(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) {
-        let Some(library) = cx.resources.get::<Arc<bae_media::MediaLibrary>>().cloned() else {
-            return;
-        };
+        let library = crate::media_library::for_reading(cx.resources);
         let guess: Guess = Default::default();
         self.guess = Some(guess.clone());
         let (ctx, path) = (ctx.clone(), PathBuf::from(&self.file.path));

@@ -363,7 +363,7 @@ pub fn save_aep(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Resul
     let mut file = File::create_new(&temp)?;
     let result = (|| {
         file.write_all(bytes)?;
-        file.sync_all()?;
+        bae_model::durable::sync_file(&file)?;
         drop(file);
         let mut saved = None;
         match fs::symlink_metadata(path) {
@@ -389,7 +389,7 @@ pub fn save_aep(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Resul
                 let backup = path.with_file_name(name);
                 let mut copy = File::create_new(&backup)?;
                 copy.write_all(&old)?;
-                copy.sync_all()?;
+                bae_model::durable::sync_file(&copy)?;
                 drop(copy);
                 if fs::read(path)? != old {
                     return Err(io::Error::new(

@@ -143,16 +143,14 @@ impl InterpretFootage {
     /// Guess: decodes the first item's first frame as stored (straight, as
     /// the file holds it) on a worker thread and asks its pixels.
     fn start_guess(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) {
-        let (Some(library), Some(file)) = (
-            cx.resources
-                .get::<std::sync::Arc<bae_media::MediaLibrary>>()
-                .cloned(),
-            cx.stage
-                .prim(&self.items[0])
-                .and_then(|p| bae_model::asset::AssetFile::from_prim(&p)),
-        ) else {
+        let Some(file) = cx
+            .stage
+            .prim(&self.items[0])
+            .and_then(|p| bae_model::asset::AssetFile::from_prim(&p))
+        else {
             return;
         };
+        let library = crate::media_library::for_reading(cx.resources);
         let project = cx
             .resources
             .get::<bae_ui::files::ProjectFile>()

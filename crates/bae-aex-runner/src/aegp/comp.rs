@@ -348,7 +348,7 @@ unsafe extern "C" fn drop_frame(comp: ae::AEGP_CompH, on: *mut ae::A_Boolean) ->
 unsafe fn change(comp: ae::AEGP_CompH, set: &str) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     match item_id(comp.cast()).map(|id| idle::on_comp(id, &format!("{set};"))) {
         Some(Ok(_)) => ok(),
@@ -503,7 +503,7 @@ unsafe extern "C" fn set_drop_frame(comp: ae::AEGP_CompH, on: ae::A_Boolean) -> 
 unsafe fn create(comp: ae::AEGP_CompH, make: &str, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     match item_id(comp.cast()) {
         // SAFETY: as the caller accepts.
@@ -722,7 +722,7 @@ unsafe extern "C" fn create_comp<const WIDE: bool>(
 ) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the plug-in's name, ratios, duration and out value.
     unsafe {
@@ -755,7 +755,7 @@ unsafe extern "C" fn duplicate_comp(comp: ae::AEGP_CompH, out: *mut ae::AEGP_Com
     let Some(id) = item_id(comp.cast()) else {
         // SAFETY: called in a command or idle hook.
         return match unsafe { running() } {
-            Some(_) => ae::A_Err_GENERIC as ae::A_Err,
+            Some(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
             None => bad(),
         };
     };
@@ -789,7 +789,7 @@ unsafe extern "C" fn selection(
         .map(|t| t.trim().parse())
         .collect();
     let Ok(ids) = ids else {
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     };
     let mut items = Vec::with_capacity(ids.len());
     for layer in ids {
@@ -1295,7 +1295,10 @@ mod tests {
                 assert!((s(start) - (3.0 - frame_s / 4.0)).abs() < 0.01);
                 assert!((s(span) - frame_s / 2.0).abs() < 0.01);
                 // Changing the comp while rendering is refused.
-                assert_eq!(set_blur_samples(handle, 8), ae::A_Err_GENERIC as ae::A_Err);
+                assert_eq!(
+                    set_blur_samples(handle, 8),
+                    crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
+                );
             }
         });
     }
