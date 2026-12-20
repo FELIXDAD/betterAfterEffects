@@ -18,6 +18,13 @@
 
 远端导入一律走 `Stage::import_updates`：发出 `origin = remote` 的 `StageEvent`，不进任何撤销栈。
 
+**删除和同时的移动**（#1244）：Loro 的可移动树按"后写者胜"合并，移动也算，而且移动不一定是谁有意做的。两个客户端同时在同一处插入的兄弟节点分数索引相同；之后谁往它们中间插入或移动，Loro 都会给后面那几个重新分配位置，每个是一次移动操作。这样的移动如果比别人同时的删除晚，被删的 Prim 就连同下面的一切回来了，两端都看得到，删除的那一方却已经报告成功。所以：
+
+- 我们删掉的 Prim，被导入的、不知道这次删除的移动带回原来的父节点下（重新分配位置，或者调整顺序），`Stage::import_updates` 当场再删一次。这是一个新的删除操作，提交信息和第一次相同（作者、步骤），不进撤销栈，`StageEvent` 里不出现这个 Prim；下一次 pump 像本地修改一样发出去，各端随之一致。对方那边它在收到第二次删除时消失；对方刚改过它的话，收到 `PrimRemoved` 提示（6.4）。
+- 只认这个客户端自己的删除，并且是这次打开工程层以来的（最多记最近 16384 个）。由做删除的客户端执行：它离线期间别人做的移动，等它重新连上、导入时处理。
+- 仍按 Loro 合并的有两种：别人同时把它移到另一个父节点下（移动胜出，离线汇总里是 `RemovalUndone`）；别人看到删除之后又把它带回来（回滚到删除之前）。同时的属性修改本来就随删除一起消失（删除胜出，改的人收到 `PrimRemoved`）。分支合并（5.7）在副本上导入，不做这一步。
+- 验证（`crates/bae-model/tests/sync_support.rs`）：同时插在同一处的两个兄弟，一方删掉其中一个，另一方不知道、往它们中间插入，两端最后都没有它，第二次删除的提交信息和第一次相同（`a_delete_stays_when_someone_inserts_next_to_the_prim_at_once`）；不知道删除的调整顺序同样（`a_reorder_made_without_seeing_a_delete_does_not_undo_it`）；移到别的文件夹的仍然胜出（`a_move_elsewhere_still_wins_over_a_delete_made_at_once`）。
+
 ## 2. 协议
 
 ### 2.1 版本向量的含义
@@ -763,7 +770,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - "我们的"：本 Stage 自己的 Loro peer 在 `since` 之后的操作（本地编辑、撤销、重做，这个客户端上的任何作者，所以 Agent 的修改也算）；其余都是别人的。工程重新打开后 peer 会变，所以 `since` 必须来自同一个 Stage。
   - `kept`：我们改过的元素（断开前就存在的 Prim 上），值保持不变；`others` 是同期也改过它（值不同）的人。
   - `overridden`：被别人的值覆盖（`winner`），或者 Prim 被别人删掉（`prim_removed`，`path` 是它在我们版本里的路径）。
-  - `prims`：我们新建（只列最上层）或删除的 Prim 的结果：`Added`；`AddedButRemoved`（父节点被别人删了）；`Removed`；`RemovedButChanged`（别人同期改过它或它下面的东西，那些修改随之看不到了）；`RemovalUndone`（别人同时的移动按 Loro 的顺序胜出，它回来了）。`by` 是相关的其他作者。我们新建的 Prim 上的属性修改不另外列。
+  - `prims`：我们新建（只列最上层）或删除的 Prim 的结果：`Added`；`AddedButRemoved`（父节点被别人删了）；`Removed`；`RemovedButChanged`（别人同期改过它或它下面的东西，那些修改随之看不到了）；`RemovalUndone`（别人同时把它移到另一个父节点下，移动按 Loro 的顺序胜出，它回来了；原父节点下的重排不会，见第 1 节）。`by` 是相关的其他作者。我们新建的 Prim 上的属性修改不另外列。
   - `merged`：别人改了什么，按 Prim：`history::diff`（5.3）从"合并前我们拥有的版本"（`since` 加上我们在别人的操作到来之前做的操作）到"它加上别人所有的操作"，所以只有别人的修改，包括他们胜过我们的地方。补齐分几次到来、中间我们又改了东西时也一样：那之后我们的操作依赖已经到来的别人的操作，放进"合并前"的版本就会把那批别人的修改一起带进去（在 `merged` 里就看不到了），所以从第一个依赖别人新操作的 change 起（沿我们的操作单调，二分查找）不算进"合并前"；它们仍按离线修改列在 `kept` / `overridden` 里。（别人若在我们补齐的过程中看到并依赖了这些操作，它们会随别人的操作出现在 `merged` 里。）
   - `conflicts()`：没有按我们的意思保留下来的个数（`overridden` 加上冲突类的 `prims`）。
   - **代价**：对每个从 `since` 起有变化的工程层，最多 3 个旧版本的只读快照（被删 Prim 的路径用到时才建：每个都是一次 `ExportMode::SnapshotAt` 导出加导入、建一次镜像），再加 `history::diff` 算 `merged` 用的 2 个。每次重连调用一次，不要每帧调用。应用里 Stage 在界面线程上，大工程重连时会明显卡顿，所以不要在界面线程上算：`caught_up_detached(stage)` 在调用线程上只做检查（返回 `notices`）、去掉离线标记，再用 `Stage::snapshot_reader` 钉住当时的工程（只复制句柄，不导出），返回 `DetachedMerge`；把它交给后台线程调用 `summarize()`，在那里复制工程、算汇总，结果和在原 Stage 上算的一样（`the_summary_can_be_computed_on_another_thread`）。副本的镜像是从头建的：并发新建同名 Prim 的少数情况下，路径可能和本客户端界面上显示的不同（5.3），Prim、节点和变化都一样。`summarize` 出错时离线标记不会回来。
