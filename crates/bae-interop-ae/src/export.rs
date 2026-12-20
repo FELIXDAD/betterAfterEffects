@@ -335,6 +335,11 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "file:relative",
         "file:size",
         "file:mtime",
+        // One layer of a PSD (`bae_model::psd`): the `.aep` writer gives AE
+        // its index; a script can only import the whole file.
+        "psd:layer",
+        "psd:canvas",
+        "psd:layer_name",
     ];
     const COMP: &[&str] = &[
         "name",

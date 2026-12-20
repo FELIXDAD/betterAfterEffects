@@ -13,6 +13,7 @@ publish.workspace = true
 flate2.workspace = true
 effectcraft-psd.workspace = true
 bae-model.workspace = true
+bae-interop-psd.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -2475,3 +2475,45 @@ fn layer_styles_from_the_script_bridge_are_those_of_the_aep() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
+/// cropped to the layer, a grouped layer among them) is read as BAE's
+/// layer of the file (by its index, as AE finds it) and comes back from
+/// BAE's own `.aep`; the whole file stays the whole file.
+#[test]
+fn psd_layers_are_read_and_round_trip_through_a_new_aep() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t29");
+    let mut seen: Vec<(Option<Value>, Option<Value>, Option<Value>)> = report
+        .assets
+        .iter()
+        .map(|a| {
+            let v = |k: &str| r.value(a.as_str(), k);
+            (
+                v(bae_model::psd::LayerImage::KEY),
+                v(bae_model::psd::LayerImage::CANVAS),
+                v("psd:layer_name"),
+            )
+        })
+        .collect();
+    seen.sort_by_key(|s| format!("{s:?}"));
+    let layer = |index: i64, canvas: bool, name: &str| {
+        (
+            Some(Value::Int(!index)),
+            Some(Value::Bool(canvas)),
+            Some(Value::String(name.into())),
+        )
+    };
+    let mut want = vec![
+        (None, None, None),
+        layer(0, false, "red"),
+        layer(0, true, "red"),
+        layer(2, false, "green box"),
+        layer(2, true, "green box"),
+        layer(4, false, "blue bar"),
+        layer(4, true, "blue bar"),
+    ];
+    want.sort_by_key(|s| format!("{s:?}"));
+    assert_eq!(seen, want);
+    assert_fresh_aep_round_trip("t29");
+}
