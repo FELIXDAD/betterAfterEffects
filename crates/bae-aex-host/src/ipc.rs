@@ -6,6 +6,9 @@
 //!   (grown on demand, reused); the input first, the output right after it.
 //! * Crashes and hangs: the runner's end of the channel closing, or no reply
 //!   in time, fails the call and stops the runner.
+//! * Its error output (what the plug-in asked for and did not get, its
+//!   crash report, the plug-in's own messages) goes to BAE's log, line by
+//!   line ([`log_runner_output`]).
 
 use std::io;
 #[cfg(unix)]
@@ -961,6 +964,57 @@ pub fn signal_name(signal: i32) -> Option<&'static str> {
     })
 }
 
+/// Writes a runner's error output to BAE's log, line by line, with its
+/// process id (several run at once): its crash report and what the plug-in
+/// asked for and did not get as warnings, the suites it was given as debug,
+/// the rest (the plug-in's own messages, `BAE_AEX_TRACE` and
+/// `BAE_AEX_TIMING` lines) as info. Without this it went to BAE's own error
+/// output, which is no log file (none at all for the Windows app).
+fn log_runner_output(output: impl io::Read, pid: u32) {
+    use std::io::BufRead;
+    let mut output = io::BufReader::new(output);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match output.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end();
+        if text.is_empty() {
+            continue;
+        }
+        let said = text.strip_prefix("bae-aex-runner: ").unwrap_or(text);
+        match runner_line_level(text) {
+            tracing::Level::WARN => tracing::warn!(target: "bae_aex_runner", pid, "{said}"),
+            tracing::Level::DEBUG => tracing::debug!(target: "bae_aex_runner", pid, "{said}"),
+            _ => tracing::info!(target: "bae_aex_runner", pid, "{said}"),
+        }
+    }
+}
+
+/// The log level of a line of a runner's error output.
+fn runner_line_level(line: &str) -> tracing::Level {
+    let Some(said) = line.strip_prefix("bae-aex-runner: ") else {
+        return tracing::Level::INFO;
+    };
+    let warns = [
+        "crashed",
+        "stack:",
+        "suite not provided",
+        "callback not provided",
+        "refused",
+    ];
+    if warns.iter().any(|w| said.starts_with(w)) {
+        tracing::Level::WARN
+    } else if said.starts_with("suite ") {
+        tracing::Level::DEBUG
+    } else {
+        tracing::Level::INFO
+    }
+}
+
 /// How long a runner whose output ended is given to finish exiting, so the
 /// crash message can say how it ended.
 const CRASH_WAIT: Duration = Duration::from_secs(1);
@@ -989,7 +1043,7 @@ impl Runner {
     /// Starts `program` (the runner executable).
     pub fn start(program: &Path) -> Result<Runner, RunnerError> {
         let mut cmd = Command::new(program);
-        cmd.stdout(Stdio::piped()).stderr(Stdio::inherit());
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         let stdin = {
             use std::os::fd::OwnedFd;
@@ -1010,6 +1064,18 @@ impl Runner {
         #[cfg(windows)]
         let stdin = child.stdin.take().expect("piped stdin");
         let mut stdout = child.stdout.take().expect("piped stdout");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let pid = child.id();
+        // Read until the runner ends, or it would block once the pipe is
+        // full.
+        if let Err(e) = std::thread::Builder::new()
+            .name("bae-aex-runner-log".into())
+            .spawn(move || log_runner_output(stderr, pid))
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(RunnerError::Start(e.to_string()));
+        }
         let (tx, replies) = channel();
         std::thread::Builder::new()
             .name("bae-aex-runner-reader".into())
@@ -1430,6 +1496,40 @@ mod patience_tests {
 mod ending_tests {
     use super::*;
 
+    /// A runner's crash report and what the plug-in did not get are
+    /// warnings in BAE's log; the suites it got, debug; the rest, info.
+    #[test]
+    fn runner_lines_are_logged_by_what_they_say() {
+        use tracing::Level;
+        for (line, level) in [
+            (
+                "bae-aex-runner: crashed during SMART_RENDER: access violation",
+                Level::WARN,
+            ),
+            (
+                "bae-aex-runner: stack: Effect.aex+0x10 < bae-aex-runner.exe+0x20",
+                Level::WARN,
+            ),
+            (
+                "bae-aex-runner: suite not provided: PF Foo Suite v2",
+                Level::WARN,
+            ),
+            (
+                "bae-aex-runner: callback not provided: AEGP Item Suite #16",
+                Level::WARN,
+            ),
+            (
+                "bae-aex-runner: refused a call from the plug-in (host.rs:1, error 516)",
+                Level::WARN,
+            ),
+            ("bae-aex-runner: suite AEGP Layer Suite v11", Level::DEBUG),
+            ("bae-aex-runner: the plug-in reports: hello", Level::INFO),
+            ("a plug-in's own printf", Level::INFO),
+        ] {
+            assert_eq!(runner_line_level(line), level, "{line}");
+        }
+    }
+
     /// A runner an exception or a signal ended says which; one that
     /// exited, its code.
     #[test]
@@ -1460,6 +1560,27 @@ mod ending_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A runner that writes much more than a pipe holds to its error output
+    /// is not held up by it: the output is read as it comes.
+    #[test]
+    fn a_runner_s_error_output_is_read_as_it_comes() {
+        let mut chatty = script(
+            "chatty",
+            "head -c 1 >/dev/null; yes 'bae-aex-runner: suite AEGP Layer Suite v11' | head -n 50000 >&2; exit 3",
+        );
+        let asked = std::time::Instant::now();
+        let e = chatty.describe(Path::new("x.plugin")).unwrap_err();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m == "the plug-in crashed (exit code 3)"),
+            "{e:?}"
+        );
+        assert!(
+            asked.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            asked.elapsed()
+        );
+    }
 
     /// A runner that is killed while it works on a call says how it ended.
     #[test]
