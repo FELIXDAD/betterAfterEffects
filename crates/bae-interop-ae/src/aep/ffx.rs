@@ -204,7 +204,7 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     // definition) with its first instance only.
     let mut types = HashMap::new();
     for (part, _) in &parts {
-        param_types(std::slice::from_ref(*part), &mut types);
+        param_types(std::slice::from_ref(*part), &mut types, &mut HashMap::new());
     }
     for ((path, name), part) in targets.iter().zip(parts) {
         let at: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -539,6 +539,8 @@ fn effect(
     let fx = Effects {
         types,
         defs: &none,
+        // A preset has no masks to pick.
+        path_defaults: &HashMap::new(),
         layer_path: "",
         size: [1.0; 3],
         layer_ref: &|_| None,

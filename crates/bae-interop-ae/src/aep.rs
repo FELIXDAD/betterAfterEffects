@@ -564,6 +564,7 @@ struct Reader<'a> {
     /// Effect parameter types by matchName (AE writes an effect's
     /// definitions once per project, not with every instance).
     param_types: HashMap<String, u8>,
+    path_defaults: PathDefaults,
     /// Each comp's Essential Graphics controllers (by comp item id), read
     /// first: pre-comp layers name their values after them.
     controllers: HashMap<u32, Vec<Controller>>,
@@ -572,8 +573,11 @@ struct Reader<'a> {
     pseudo: HashMap<String, bae_model::EffectDef>,
 }
 
+/// Effect match name to (parameter key, zero-based position in the mask parade).
+type PathDefaults = HashMap<String, Vec<(String, usize)>>;
+
 /// Every effect parameter definition (`parT`: `tdmn` + `pard`) in the file.
-fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>) {
+fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>, defaults: &mut PathDefaults) {
     for c in chunks {
         if c.is_list(b"parT") {
             let mut mn = None;
@@ -583,11 +587,25 @@ fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>) {
                 } else if d.is(b"pard")
                     && let (Some(mn), Some(t)) = (mn.take(), Fields(d.data).u8(15))
                 {
+                    // AE omits streams at their default. For PATH, pard's
+                    // default is a one-based mask position (zero means none),
+                    // unlike an explicit tdli, which is a persistent mask id.
+                    if t == PARAM_PATH
+                        && !out.contains_key(&mn)
+                        && let Some(index) = Fields(d.data).u32(64).and_then(|v| v.checked_sub(1))
+                        && let Some((head, _)) = mn.rsplit_once('-')
+                        && let Some((_, key)) = param_key(&mn)
+                    {
+                        defaults
+                            .entry(head.trim_end_matches('-').to_owned())
+                            .or_default()
+                            .push((key, index as usize));
+                    }
                     out.entry(mn).or_insert(t);
                 }
             }
         } else if !c.children.is_empty() {
-            param_types(&c.children, out);
+            param_types(&c.children, out, defaults);
         }
     }
 }
@@ -672,7 +690,8 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     collect_items(&fold.children, None, &mut items);
     let by_id = items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
     let mut types = HashMap::new();
-    param_types(&root, &mut types);
+    let mut path_defaults = PathDefaults::new();
+    param_types(&root, &mut types, &mut path_defaults);
     let controllers = items
         .iter()
         .filter(|it| it.kind == ItemKind::Comp)
@@ -683,6 +702,7 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         by_id,
         report: Vec::new(),
         param_types: types,
+        path_defaults,
         controllers,
         pseudo: pard::project_definitions(&root),
     };
@@ -1367,6 +1387,7 @@ impl<'a> Reader<'a> {
             let (w, h) = source_size.unwrap_or(comp_size);
             let fx = Effects {
                 types: &self.param_types,
+                path_defaults: &self.path_defaults,
                 defs: &self.pseudo,
                 layer_path,
                 size: [f64::from(w), f64::from(h), f64::from(h)],
@@ -2319,9 +2340,8 @@ fn masks(
                 layer_path,
                 report,
             );
-            if let Some(id) = id {
-                ids.push((id, tree.name.clone()));
-            }
+            // Preserve positions even when a mask has no id (0 is reserved for None).
+            ids.push((id.unwrap_or(0), tree.name.clone()));
             out.push(tree);
         }
     }
@@ -2704,6 +2724,7 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
 /// What a layer's effects are read with.
 struct Effects<'r> {
     types: &'r HashMap<String, u8>,
+    path_defaults: &'r PathDefaults,
     /// Definitions of the pseudo effects, kept on their instances
     /// (`definition`, JSON): BAE knows them from the file only.
     defs: &'r HashMap<String, bae_model::EffectDef>,
@@ -2856,6 +2877,16 @@ impl Effects<'_> {
             .and_then(|g| g.child(b"tdsb"))
             .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);
         set(&mut spec, "enabled", Value::Bool(enabled));
+        if let Some(defaults) = self.path_defaults.get(match_name) {
+            for (key, index) in defaults {
+                if let Some((_, name)) = self.masks.get(*index)
+                    && let Ok(mask) =
+                        bae_model::PrimPath::new(&format!("{}/masks/{name}", self.layer_path))
+                {
+                    set(&mut spec, key, Value::PrimRef(mask));
+                }
+            }
+        }
         if let Some(g) = group {
             self.params(g, &mut spec, &path, report);
         }
@@ -3080,6 +3111,8 @@ impl Effects<'_> {
             Some(PARAM_CUSTOM) => None,
             // A mask by its id (0: none).
             Some(PARAM_PATH) => {
+                // Even None or a dangling reference overrides the default.
+                spec.attrs.remove(&key);
                 let id = tdbs.child(b"tdli").and_then(|t| Fields(t.data).u32(0));
                 match id {
                     None | Some(0) => None,
@@ -3421,7 +3454,7 @@ struct LayerFlags {
 }
 
 /// The layer header (`ldta`) and name.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct LayerInfo {
     id: u32,
     name: String,
@@ -3824,6 +3857,72 @@ fn doubles(data: &[u8], n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stroke_path_defaults_by_order_but_explicit_paths_use_ids() {
+        use pard::build::{cstr, leaf, list, pard};
+        let path = "ADBE Stroke-0001";
+        let table = list(
+            b"parT",
+            &[
+                cstr(b"tdmn", path),
+                pard(PARAM_PATH, "Path", 0, 0, &[(64, &1u32.to_be_bytes())]),
+                cstr(b"tdmn", "ADBE AudWave-0004"),
+                pard(PARAM_PATH, "Path", 0, 0, &[(64, &2u32.to_be_bytes())]),
+            ],
+        );
+        let mut types = HashMap::new();
+        let mut defaults = PathDefaults::new();
+        param_types(&parse_chunks(&table, 0).unwrap(), &mut types, &mut defaults);
+        let masks = [(17, "Z".into()), (1, "A".into())];
+        let read = |count, id: Option<u32>| {
+            let streams = id.map_or_else(Vec::new, |id| {
+                vec![
+                    cstr(b"tdmn", path),
+                    list(b"tdbs", &[leaf(b"tdli", &id.to_be_bytes())]),
+                ]
+            });
+            let bytes = list(b"sspc", &[list(b"tdgp", &streams)]);
+            let fx = Effects {
+                types: &types,
+                path_defaults: &defaults,
+                defs: &HashMap::new(),
+                layer_path: "/L",
+                size: [100.; 3],
+                layer_ref: &|_| None,
+                masks: &masks[..count],
+                clock: &Clock {
+                    base: 24.,
+                    fps: 24.,
+                },
+                layer: &LayerInfo::default(),
+            };
+            let mut report = vec![];
+            let tree = fx.effect(
+                "ADBE Stroke",
+                &parse_chunks(&bytes, 0).unwrap()[0],
+                &[],
+                &mut report,
+            );
+            assert!(!tree.spec.attrs.contains_key("param:0004"));
+            assert_eq!(report.len(), usize::from(id == Some(99)));
+            tree.spec
+                .attrs
+                .get("param:0001")
+                .and_then(|a| a.value.clone())
+        };
+        let mask = |name| {
+            Some(Value::PrimRef(
+                bae_model::PrimPath::new(&format!("/L/masks/{name}")).unwrap(),
+            ))
+        };
+        assert_eq!(read(2, None), mask("Z"));
+        assert_eq!(read(2, Some(1)), mask("A"));
+        assert_eq!(read(2, Some(17)), mask("Z"));
+        assert_eq!(read(2, Some(0)), None);
+        assert_eq!(read(2, Some(99)), None);
+        assert_eq!(read(0, None), None);
+    }
 
     #[test]
     fn parameter_streams_of_any_number_key_like_plugin_ids() {

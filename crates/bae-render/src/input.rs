@@ -348,13 +348,16 @@ pub struct RenderLayer {
     /// below, mixed back by its own pixels' coverage (see `graph`).
     pub adjustment: bool,
     /// Masks, top first (applied to the source before effects, AE-CMP-038).
+    /// The one a text layer runs along and those effects are limited to are
+    /// here with mode None: they do not mask the layer (AE), effects still
+    /// draw along them (Stroke's Path).
     pub masks: Vec<RenderMask>,
     /// Effects in stack order (applied through the effect registry).
     pub effects: Vec<RenderEffect>,
     /// The masks effects are limited to (Compositing Options > Masks), by
     /// effect prim: an effect's result shows inside its mask, the layer as it
-    /// was before the effect outside. These masks are not in [`Self::masks`]
-    /// (AE does not mask the layer with them).
+    /// was before the effect outside. In [`Self::masks`] these masks have
+    /// mode None (AE does not mask the layer with them).
     pub effect_masks: Vec<(PrimPath, RenderMask)>,
     /// Photoshop styles applied in composition space before the matte and blend.
     pub layer_styles: Option<RenderEffect>,

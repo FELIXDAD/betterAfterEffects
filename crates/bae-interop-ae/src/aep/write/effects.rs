@@ -625,7 +625,10 @@ impl Chunks {
                 });
                 match p.kind {
                     NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
-                    LAYER | PATH if p.attr.is_some() => {
+                    // A path with no value is written as none: AE would
+                    // pick the effect's default mask (Stroke's Path: the
+                    // first).
+                    LAYER | PATH if p.attr.is_some() || p.kind == PATH => {
                         let (tag, id) = match (p.kind, value) {
                             (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
                             (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
@@ -821,6 +824,100 @@ mod tests {
             assert_eq!(back.flags.ae_type, Some(kind));
             assert_eq!(kind_of(&back), Some(kind));
         }
+    }
+
+    /// A path parameter without a mask is written as none (mask id 0): with
+    /// nothing written, AE picks the effect's default mask (Stroke's Path:
+    /// the first). One that has a mask is written with that mask's id.
+    #[test]
+    fn a_path_without_a_mask_is_written_as_none() {
+        use crate::aep::{Chunk, Fields, parse_chunks};
+        use bae_model::{PrimPath, PrimSpec};
+        let def = EffectDef {
+            match_name: "X Along Path".into(),
+            name: "Along Path".into(),
+            category: String::new(),
+            plugin: None,
+            params: vec![
+                EffectParamDef {
+                    default: None,
+                    ..param(1, "Path", ParamKind::Path, Value::Bool(false))
+                },
+                EffectParamDef {
+                    default: None,
+                    ..param(2, "Other Path", ParamKind::Path, Value::Bool(false))
+                },
+            ],
+            thread_safe: true,
+            gpu: false,
+        };
+        let tree = |name: &str, spec: PrimSpec, children: Vec<PrimTree>| PrimTree {
+            name: name.into(),
+            spec,
+            children,
+        };
+        let mut effect = PrimSpec::def(bae_model::PrimType::EFFECT);
+        effect.attrs.insert(
+            "match_name".into(),
+            AttrSpec::with_value(Value::String(def.match_name.clone())),
+        );
+        let second = PrimPath::new("/comps/C/layers/L/masks/B").unwrap();
+        effect.attrs.insert(
+            "param:0002".into(),
+            AttrSpec::with_value(Value::PrimRef(second)),
+        );
+        let mask = || PrimSpec::def(bae_model::PrimType::MASK);
+        let layer = tree(
+            "L",
+            PrimSpec::default(),
+            vec![
+                tree(
+                    "masks",
+                    PrimSpec::default(),
+                    vec![tree("A", mask(), vec![]), tree("B", mask(), vec![])],
+                ),
+                tree(
+                    "effects",
+                    PrimSpec::default(),
+                    vec![tree("Along_Path", effect, vec![])],
+                ),
+            ],
+        );
+        let mut out = Chunks(Vec::new());
+        let timing = Timing {
+            base: 24,
+            start: 0.,
+            stretch: 1.,
+        };
+        let defs = |m: &str| (m == def.match_name).then(|| def.clone());
+        out.effects(&layer, timing, 1, [100.; 3], &|_| None, &defs)
+            .unwrap();
+        fn masks(chunks: &[Chunk<'_>], out: &mut Vec<(String, Option<u32>)>) {
+            let mut name = None;
+            for c in chunks {
+                if c.is(b"tdmn") {
+                    name = Some(Fields(c.data).cstr(0, c.data.len()));
+                } else if c.is_list(b"tdbs")
+                    // Not the effect's own layer (`-0000`).
+                    && let Some(n) = name
+                        .take()
+                        .filter(|n| n.starts_with("X Along Path-") && !n.ends_with("-0000"))
+                {
+                    out.push((n, c.child(b"tdli").and_then(|t| Fields(t.data).u32(0))));
+                } else {
+                    masks(&c.children, out);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        masks(&parse_chunks(&out.0, 0).unwrap(), &mut found);
+        assert_eq!(
+            found,
+            [
+                ("X Along Path-0001".to_owned(), Some(0)),
+                ("X Along Path-0002".to_owned(), Some(2))
+            ]
+        );
     }
 
     /// AE's parameters in AE's order; BAE's own parameters are left out when

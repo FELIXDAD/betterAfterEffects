@@ -1419,6 +1419,64 @@ impl Effect for Paint {
     }
 }
 
+/// A mask a text layer runs along and one an effect is limited to do not mask
+/// their layer (AE), but effects still draw along them (Stroke's Path set to
+/// either): they stay in the layer's masks, with mode None. Another mask
+/// keeps its mode.
+#[test]
+fn masks_that_do_not_mask_stay_for_effects_to_draw_along() {
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp("Main", 200, 100, FrameRate::FPS_30, Time::from_seconds(1.0))
+        .unwrap();
+    let text = b.layer(&comp, "Title", "text", None).unwrap();
+    let along = b
+        .mask(&text, "Along", rect_path(-60.0, -30.0, 60.0, 20.0), "add")
+        .unwrap();
+    b.set(&text, "text:path", Value::PrimRef(along)).unwrap();
+    let solid = b
+        .solid_layer(&comp, "Red", [1.0, 0.0, 0.0, 1.0], [200, 100], [0.0, 0.0])
+        .unwrap();
+    let limit = b
+        .mask(&solid, "Limit", rect_path(0.0, 0.0, 100.0, 100.0), "add")
+        .unwrap();
+    b.mask(
+        &solid,
+        "Cut",
+        rect_path(140.0, 40.0, 160.0, 60.0),
+        "subtract",
+    )
+    .unwrap();
+    b.prim(&format!("{}/effects", solid.as_str()), "Folder")
+        .unwrap();
+    let fx = b
+        .prim(&format!("{}/effects/fx", solid.as_str()), "Effect")
+        .unwrap();
+    b.set(&fx, "match_name", Value::String("ADBE Stroke".into()))
+        .unwrap();
+    b.set(&fx, bae_model::effect::MASK_ATTR, Value::PrimRef(limit))
+        .unwrap();
+    let stage = b.into_stage();
+    let rc = AnimEvaluator::new(None)
+        .evaluate(&stage, &comp, Time::ZERO)
+        .unwrap();
+    let modes = |layer: &PrimPath| -> Vec<(String, MaskMode)> {
+        let l = rc.layers.iter().find(|l| l.path == *layer).unwrap();
+        l.masks
+            .iter()
+            .map(|m| (m.path.name().to_owned(), m.mode))
+            .collect()
+    };
+    assert_eq!(modes(&text), [("Along".to_owned(), MaskMode::None)]);
+    assert_eq!(
+        modes(&solid),
+        [
+            ("Limit".to_owned(), MaskMode::None),
+            ("Cut".to_owned(), MaskMode::Subtract)
+        ]
+    );
+}
+
 /// An effect limited to a mask of its layer (Compositing Options > Masks,
 /// `compositing:mask`): its result inside the mask, the layer as it was
 /// before the effect outside, and the mask no longer masks the layer, also
