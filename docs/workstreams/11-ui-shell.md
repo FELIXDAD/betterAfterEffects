@@ -42,6 +42,7 @@
 ## 进度
 
 - 2026-12-22（用户反馈 7）：窗口每一帧最多送一个鼠标按键事件（`bae_ui::clicks::split_passes`），一帧比一次点击还长时，按下和松开不再挤在同一帧里。面板用 `PanelContext::notice` 在状态栏说明“为什么没有变化”，只读项目里点击改不动的控件由 `bae_ui::read_only::refused` 说明。新写的开关和工具：不要判断窗口有没有键盘焦点来决定点击算不算。
+- 2026-12-20：界面皮肤（`docs/VISION.md` 第 11 条，`docs/ui/skins.md`）。首选项 ▸ 外观 ▸ 主题 ▸ 皮肤：Adobe（默认，原样）、BAE、VS Code 深色+ / 浅色+、Codex、Claude Code、One Dark、Dracula、Nord、GitHub 深色风格，选了马上生效；可复制为自定义皮肤、改关键颜色、导入导出一个 TOML 文件。实现沿用“颜色主题”的做法：界面照旧用 AE 令牌画，细分后按皮肤换色（`bae_ui::skin::Look`），不改各处调用；查看器画面、色块和拾色器不受影响。每套皮肤都过 WCAG AA 对比度和图层标签可分的自动测试。
 
 - 2026-12-20：Windows 原生浮动面板使用工具窗口，标题条跟随主窗口主题，只留关闭按钮。窗口的辅助功能名称取自面板，拖动标题条后保留新位置。Windows 默认仍用内嵌浮窗。[改前](../test-reports/windows-floating-tool-window/before.png) · [改后](../test-reports/windows-floating-tool-window/after.png)。
 

@@ -463,11 +463,11 @@ fn make_window(
         egui_winit::create_winit_window_attributes(ctx, builder.clone()).with_visible(false);
     #[cfg(target_os = "macos")]
     let attributes =
-        attributes.with_theme(Some(super::menu::title_theme(bae_ui::theme::appearance())));
+        attributes.with_theme(Some(super::menu::title_theme(bae_ui::theme::is_light())));
     #[cfg(windows)]
     let attributes = {
         use winit::platform::windows::WindowAttributesExtWindows as _;
-        let (title, _) = super::menu::native_themes(bae_ui::theme::appearance());
+        let (title, _) = super::menu::native_themes(bae_ui::theme::is_light());
         let attributes = attributes
             .with_theme(Some(title))
             .with_enabled_buttons(winit::window::WindowButtons::CLOSE)

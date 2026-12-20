@@ -657,13 +657,13 @@ impl TimelinePanel {
                 pos2(x, handle_bottom),
                 pos2(x - 5.0, handle_bottom - 6.0),
             ],
-            color::ACCENT,
+            color::PLAYHEAD,
             Stroke::NONE,
         ));
         p.vline(
             x,
             handle_bottom - 6.0..=ruler.bottom(),
-            Stroke::new(1.0, color::ACCENT),
+            Stroke::new(1.0, color::PLAYHEAD),
         );
 
         // Interaction: work area handles, then the ruler (CTI).
@@ -886,7 +886,12 @@ impl TimelinePanel {
             Align2::LEFT_CENTER,
             format!("{ms}{}", tr("ms")),
             theme::body(),
-            render_time_color(theme::appearance()),
+            // A light skin needs the dark green as much as the Light theme.
+            render_time_color(if theme::is_light() {
+                theme::Appearance::Light
+            } else {
+                theme::appearance()
+            }),
         );
         // Toggle Switches / Modes (AE's button under the switch columns; F4).
         let text = tr("Toggle Switches / Modes");

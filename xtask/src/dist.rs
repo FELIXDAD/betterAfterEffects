@@ -36,7 +36,8 @@ Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
 
 /// Licenses and notices of third-party assets compiled into `bae` (source in the
 /// repository, path inside `ThirdPartyNotices/`): Adobe's open-source Spectrum icons
-/// (Apache-2.0 section 4: ship the license and the copyright notice).
+/// (Apache-2.0 section 4: ship the license and the copyright notice) and the
+/// open-source color themes the UI skins follow (MIT).
 const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
     ("assets/icons/spectrum/LICENSE", "Spectrum-Icons/LICENSE"),
     (
@@ -48,6 +49,8 @@ const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
         "assets/icons/spectrum/README.md",
         "Spectrum-Icons/README.md",
     ),
+    // The color themes the UI skins follow (MIT notices; docs/ui/skins.md).
+    ("assets/skins/NOTICE", "UI-Skins/NOTICE"),
 ];
 
 fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
@@ -924,6 +927,8 @@ mod tests {
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",
                 "ThirdPartyNotices/Spectrum-Icons/NOTICE",
                 "ThirdPartyNotices/Spectrum-Icons/README.md",
+                "ThirdPartyNotices/UI-Skins/",
+                "ThirdPartyNotices/UI-Skins/NOTICE",
                 "bae-aex-runner.exe",
                 "bae.exe",
                 "shaders/",

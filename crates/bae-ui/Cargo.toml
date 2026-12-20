@@ -21,6 +21,8 @@ fontique.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# UI skin files (assets/skins/*.toml, skin.rs); the app links toml through bae-effects.
+toml.workspace = true
 tracing.workspace = true
 
 # The shell demo (`cargo run -p bae-ui --example shell`) runs on eframe. eframe is not a

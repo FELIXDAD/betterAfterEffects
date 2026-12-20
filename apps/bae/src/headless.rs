@@ -113,7 +113,13 @@ fn render_offscreen(
     frames: u32,
     project: Option<&std::path::Path>,
 ) -> anyhow::Result<String> {
-    let [width, height] = SMOKE_SIZE;
+    // `BAE_SMOKE_SCALE=2`: render at 2× (Retina-like screenshots).
+    let scale: u32 = std::env::var("BAE_SMOKE_SCALE")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|s| (1..=3).contains(s))
+        .unwrap_or(1);
+    let [width, height] = SMOKE_SIZE.map(|v| v * scale);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("bae.smoke-test"),
@@ -139,6 +145,14 @@ fn render_offscreen(
     }
     let egui_ctx = egui::Context::default();
     bae_ui::theme::apply(&egui_ctx);
+    // `BAE_SMOKE_SKIN=<id>`: Preferences ▸ Appearance ▸ Skin (screenshots),
+    // in default preferences that are not saved.
+    if let Ok(skin) = std::env::var("BAE_SMOKE_SKIN") {
+        let mut prefs = bae_prefs::Preferences::default();
+        prefs.set(bae_prefs::keys::SKIN, skin);
+        bae_ui::settings::apply(&prefs);
+        app.insert_resource(Arc::new(bae_prefs::PrefsStore::new(prefs)));
+    }
     let mut renderer = UiRenderer::new(gpu, format);
     // Always the default layout: smoke tests never read or write user state.
     let mut workspace = Workspace::new(app, bae_ui::WorkbenchState::default());
@@ -162,8 +176,8 @@ fn render_offscreen(
         bae_ui_motion::demo::open(app.resources(), document.stage());
     }
     let mut status = StatusInfo {
-        size_px: SMOKE_SIZE,
-        pixels_per_point: 1.0,
+        size_px: [width, height],
+        pixels_per_point: scale as f32,
         ..StatusInfo::default()
     };
 
@@ -171,16 +185,21 @@ fn render_offscreen(
     let start = Instant::now();
     for frame in 0..frames {
         let frame_start = Instant::now();
-        let input = egui::RawInput {
+        let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(width as f32, height as f32),
+                egui::vec2(SMOKE_SIZE[0] as f32, SMOKE_SIZE[1] as f32),
             )),
             time: Some(start.elapsed().as_secs_f64()),
             max_texture_side: Some(gpu.limits().max_texture_dimension_2d as usize),
             events: smoke_pointer(&pointer, frame),
             ..Default::default()
         };
+        if scale > 1
+            && let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT)
+        {
+            viewport.native_pixels_per_point = Some(scale as f32);
+        }
         let mut invocations = Vec::new();
         let resources = app.resources();
         let output = egui_ctx.run_ui(input, |ui| {
@@ -299,7 +318,7 @@ fn render_offscreen(
                 pixels_per_point: output.pixels_per_point,
             },
             &view,
-            SMOKE_SIZE,
+            [width, height],
             background,
         );
         gpu.poll();

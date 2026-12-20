@@ -268,3 +268,48 @@ fn grid_and_safe_margins_follow_preferences() {
     assert_eq!(g.grid_color, Color32::from_rgb(255, 0, 0));
     assert_eq!(g.grid_style, "dots");
 }
+
+#[test]
+fn skins_duplicate_export_import_and_delete() {
+    use crate::skin::{self, Skin};
+    let mut prefs = Preferences::default();
+    prefs.set(keys::SKIN, "nord");
+    let mut h = harness("appearance", &prefs);
+    // Color Theme is the Adobe skin's.
+    assert!(h.get_by_label("Light").accesskit_node().is_disabled());
+
+    h.get_by_label("Duplicate as Custom Skin").click();
+    h.run();
+    let draft = h.state().dialog.draft();
+    let id = draft.str(keys::SKIN).to_owned();
+    assert!(id.starts_with(skin::CUSTOM_PREFIX), "{id}");
+    let copy = Skin::from_json(&id, draft.custom_skin(&id).unwrap()).unwrap();
+    let nord = skin::preset("nord").unwrap();
+    assert_eq!((copy.base.as_str(), copy.colors), ("nord", nord.colors));
+    assert_eq!(copy.name, "Nord Style Copy");
+    // The custom skin's key colors are offered.
+    assert!(h.query_all_by_label("Accent Color").next().is_some());
+
+    let (name, file) = h.state().dialog.skin_to_export().unwrap();
+    assert_eq!(name, "Nord Style Copy");
+    assert_eq!(Skin::from_toml("x", &file).unwrap().colors, nord.colors);
+
+    let imported = h.state_mut().dialog.import_skin(&file).unwrap();
+    assert_eq!(imported, "Nord Style Copy");
+    let second = h.state().dialog.draft().str(keys::SKIN).to_owned();
+    assert_ne!(second, id);
+    assert!(h.state_mut().dialog.import_skin("[colors\n").is_err());
+    assert_eq!(h.state().dialog.draft().str(keys::SKIN), second);
+
+    h.run();
+    h.get_by_label("Delete Skin").click();
+    h.run();
+    let draft = h.state().dialog.draft();
+    assert_eq!(
+        draft.str(keys::SKIN),
+        "nord",
+        "back to the preset it came from"
+    );
+    assert!(draft.custom_skin(&second).is_none());
+    assert!(draft.custom_skin(&id).is_some());
+}

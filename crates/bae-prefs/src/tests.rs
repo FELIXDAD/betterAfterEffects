@@ -340,3 +340,28 @@ fn maximum_gpu_memory_usage_is_saved_and_announced() {
     p.set(keys::MAX_GPU_MEMORY_PERCENT, 100);
     assert_eq!(p.int(keys::MAX_GPU_MEMORY_PERCENT), 95);
 }
+
+#[test]
+fn custom_skins_are_kept_with_the_file_and_a_reset() {
+    let mut p = Preferences::default();
+    assert_eq!(p.str(keys::SKIN), "adobe");
+    let skin = serde_json::json!({"name": "Mine", "base": "nord", "colors": {"accent": "#ff0000"}});
+    assert!(p.set_custom_skin("custom-1", skin.clone()));
+    assert!(!p.set_custom_skin("custom-1", skin.clone()), "unchanged");
+    assert!(p.set(keys::SKIN, "custom-1"));
+    let (back, fixed) = Preferences::from_json(&p.to_json());
+    assert!(fixed.is_empty(), "{fixed:?}");
+    assert_eq!(back.custom_skin("custom-1"), Some(&skin));
+    assert_eq!(back.str(keys::SKIN), "custom-1");
+    let reset = back.factory_defaults();
+    assert_eq!(reset.str(keys::SKIN), "adobe");
+    assert_eq!(
+        reset.custom_skins().count(),
+        1,
+        "the user's skins survive a reset"
+    );
+    let mut p = reset;
+    assert!(p.remove_custom_skin("custom-1"));
+    assert!(!p.remove_custom_skin("custom-1"));
+    assert_eq!(p.custom_skins().count(), 0);
+}

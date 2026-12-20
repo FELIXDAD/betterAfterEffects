@@ -478,10 +478,11 @@ fn picker_body(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel)
             let top = Rect::from_min_size(sw.min, vec2(sw.width(), half));
             let bottom = Rect::from_min_size(sw.min + vec2(0.0, half), vec2(sw.width(), half));
             let p = ui.painter();
-            p.rect_filled(top, 0.0, color32(st.color.rgb));
-            p.rect_filled(
+            // Content colors: as they are, whatever the skin.
+            crate::theme::paint_true_color(p, top, color32(st.color.rgb));
+            crate::theme::paint_true_color(
+                p,
                 bottom,
-                0.0,
                 color32([st.original[0], st.original[1], st.original[2]]),
             );
             p.rect_stroke(
@@ -666,12 +667,11 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 5.5;
                 let (sw, _) = ui.allocate_exact_size(vec2(61.0, 67.0), Sense::hover());
-                let shown = if enabled {
-                    color32(st.color.rgb)
+                if enabled {
+                    crate::theme::paint_true_color(ui.painter(), sw, color32(st.color.rgb));
                 } else {
-                    color::FIELD
-                };
-                ui.painter().rect_filled(sw, 0.0, shown);
+                    ui.painter().rect_filled(sw, 0.0, color::FIELD);
+                }
                 ui.painter().rect_stroke(
                     sw,
                     0.0,
@@ -722,7 +722,8 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
 const GRID: usize = 24;
 
 fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
-    let mut mesh = Mesh::default();
+    // Content colors: as they are, whatever the skin.
+    let mut mesh = Mesh::with_texture(crate::theme::true_color_texture(ui.ctx()));
     for j in 0..=GRID {
         for i in 0..=GRID {
             let x = i as f64 / GRID as f64;
@@ -765,7 +766,7 @@ fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
 }
 
 fn paint_slider(ui: &Ui, bar: Rect, c: &PickerColor, channel: Channel) {
-    let mut mesh = Mesh::default();
+    let mut mesh = Mesh::with_texture(crate::theme::true_color_texture(ui.ctx()));
     let steps = if channel == Channel::Hue { 36 } else { 12 };
     for k in 0..=steps {
         let t = k as f64 / steps as f64;
@@ -822,7 +823,8 @@ pub fn color_button(
     let resp = resp.labeled_value(egui::WidgetType::ColorButton, label, &hex);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        p.rect_filled(rect, 1.0, color32([rgba[0], rgba[1], rgba[2]]));
+        // The color as it is, whatever the skin.
+        crate::theme::paint_true_color(p, rect, color32([rgba[0], rgba[1], rgba[2]]));
         let stroke = if resp.hovered() {
             color::TEXT_STRONG
         } else {

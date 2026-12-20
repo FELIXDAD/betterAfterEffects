@@ -758,7 +758,11 @@ pub struct PageInfo {
 impl PageInfo {
     pub fn new(extensions: Arc<Extensions>, host: Arc<HostCalls>) -> Self {
         use bae_ui::theme::color;
-        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
+        // As the skin draws them (CEP panels match the host's colors).
+        let rgb = |c: egui::Color32| {
+            let c = bae_ui::theme::shade(c);
+            [c.r(), c.g(), c.b()]
+        };
         let described = bae_cep::host::Host {
             version: HOST_VERSION.to_owned(),
             locale: locale().to_owned(),

@@ -344,26 +344,21 @@ struct Contributed {
     label: Option<String>,
 }
 
-/// The native window theme for the workbench appearance: the title bar
-/// (macOS also shows it at the top of a full-screen window), and the native
-/// menus and dialogs drawn in the window.
-pub(super) fn title_theme(appearance: bae_ui::theme::Appearance) -> winit::window::Theme {
-    use bae_ui::theme::Appearance;
+/// The native window theme for the workbench (`light`:
+/// `bae_ui::theme::is_light`, a light skin or the Light color theme): the
+/// title bar (macOS also shows it at the top of a full-screen window), and
+/// the native menus and dialogs drawn in the window.
+pub(super) fn title_theme(light: bool) -> winit::window::Theme {
     use winit::window::Theme;
-    match appearance {
-        Appearance::Darkest | Appearance::Dark => Theme::Dark,
-        Appearance::Light => Theme::Light,
-    }
+    if light { Theme::Light } else { Theme::Dark }
 }
 
 /// The native title bar and menu follow the workbench, including live previews.
 #[cfg(windows)]
-pub(super) fn native_themes(
-    appearance: bae_ui::theme::Appearance,
-) -> (winit::window::Theme, muda::MenuTheme) {
+pub(super) fn native_themes(light: bool) -> (winit::window::Theme, muda::MenuTheme) {
     use muda::MenuTheme;
     use winit::window::Theme;
-    let title = title_theme(appearance);
+    let title = title_theme(light);
     let menu = match title {
         Theme::Dark => MenuTheme::Dark,
         Theme::Light => MenuTheme::Light,
@@ -375,10 +370,21 @@ pub(super) fn native_themes(
 /// Appearance dialog's live preview (checked every frame: one AppKit call).
 #[cfg(target_os = "macos")]
 pub(super) fn sync_title_theme(window: &winit::window::Window) {
-    let theme = title_theme(bae_ui::theme::appearance());
+    let theme = title_theme(bae_ui::theme::is_light());
     if window.theme() != Some(theme) {
         window.set_theme(Some(theme));
     }
+}
+
+/// What the native menu's colors depend on: light or dark, Accessibility
+/// Color Contrast, the skin.
+#[cfg(windows)]
+fn native_theme_state() -> (bool, bool, u64) {
+    (
+        bae_ui::theme::is_light(),
+        bae_ui::theme::accessible_contrast(),
+        bae_ui::theme::skin_generation(),
+    )
 }
 
 /// The application menu bar.
@@ -387,7 +393,7 @@ pub struct AppMenu {
     #[cfg(windows)]
     tree: MenuTree,
     #[cfg(windows)]
-    theme: (bae_ui::theme::Appearance, bool),
+    theme: (bool, bool, u64),
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
     contributed: HashMap<String, Contributed>,
@@ -446,10 +452,7 @@ impl AppMenu {
             #[cfg(windows)]
             tree: contributed,
             #[cfg(windows)]
-            theme: (
-                bae_ui::theme::appearance(),
-                bae_ui::theme::accessible_contrast(),
-            ),
+            theme: native_theme_state(),
             undo_state: (None, None),
             contributed: items,
             undo: None,
@@ -825,10 +828,7 @@ impl AppMenu {
     #[cfg(windows)]
     pub fn sync_theme(&mut self, window: &winit::window::Window) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let theme = (
-            bae_ui::theme::appearance(),
-            bae_ui::theme::accessible_contrast(),
-        );
+        let theme = native_theme_state();
         if theme != self.theme
             && let Ok(handle) = window.window_handle()
             && let RawWindowHandle::Win32(win32) = handle.as_raw()
@@ -1330,30 +1330,21 @@ mod tests {
     }
 
     #[test]
-    fn the_title_bar_follows_all_three_workbench_themes() {
-        use bae_ui::theme::Appearance;
+    fn the_title_bar_follows_light_and_dark_workbenches() {
         use winit::window::Theme;
 
-        for appearance in [Appearance::Darkest, Appearance::Dark] {
-            assert_eq!(title_theme(appearance), Theme::Dark);
-        }
-        assert_eq!(title_theme(Appearance::Light), Theme::Light);
+        assert_eq!(title_theme(false), Theme::Dark);
+        assert_eq!(title_theme(true), Theme::Light);
     }
 
     #[cfg(windows)]
     #[test]
-    fn title_and_menu_follow_all_three_workbench_themes() {
-        use bae_ui::theme::Appearance;
+    fn title_and_menu_follow_light_and_dark_workbenches() {
         use muda::MenuTheme;
         use winit::window::Theme;
 
-        for appearance in [Appearance::Darkest, Appearance::Dark] {
-            assert_eq!(native_themes(appearance), (Theme::Dark, MenuTheme::Dark));
-        }
-        assert_eq!(
-            native_themes(Appearance::Light),
-            (Theme::Light, MenuTheme::Light)
-        );
+        assert_eq!(native_themes(false), (Theme::Dark, MenuTheme::Dark));
+        assert_eq!(native_themes(true), (Theme::Light, MenuTheme::Light));
     }
 
     #[cfg(windows)]

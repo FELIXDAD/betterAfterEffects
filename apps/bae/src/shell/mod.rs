@@ -825,11 +825,10 @@ impl Shell {
             .apply(attributes, event_loop)
             .with_visible(false);
         #[cfg(target_os = "macos")]
-        let attributes =
-            attributes.with_theme(Some(menu::title_theme(bae_ui::theme::appearance())));
+        let attributes = attributes.with_theme(Some(menu::title_theme(bae_ui::theme::is_light())));
         #[cfg(windows)]
         let attributes = {
-            let (title, _) = menu::native_themes(bae_ui::theme::appearance());
+            let (title, _) = menu::native_themes(bae_ui::theme::is_light());
             with_exe_icon(attributes.with_theme(Some(title)))
         };
         let window = event_loop
@@ -2123,6 +2122,10 @@ impl Shell {
                 if let Some(dirs) = self.app.resource::<AppDirs>() {
                     reveal(&dirs.config_file(bae_prefs::FILE_NAME));
                 }
+            } else if request == bae_ui::settings::IMPORT_SKIN {
+                self.import_skin();
+            } else if request == bae_ui::settings::EXPORT_SKIN {
+                self.export_skin();
             } else if let Some(key) = request.strip_prefix("choose:") {
                 let picked = if key == "project.project_template" {
                     self.dialogs()
@@ -2153,6 +2156,48 @@ impl Shell {
                     self.request_redraw();
                 }
             }
+        }
+    }
+
+    /// Preferences ▸ Appearance ▸ Skin ▸ Import…: a skin file becomes a
+    /// custom skin (selected in the dialog, kept on OK).
+    fn import_skin(&mut self) {
+        let mut dialog = rfd::FileDialog::new().add_filter(tr("BAE Skin"), &["toml"]);
+        if let Some(view) = &self.view {
+            dialog = dialog.set_parent(&*view.window);
+        }
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        let imported = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|text| self.workspace.import_skin(&text).map_err(|e| e.to_string()));
+        if let Err(error) = imported {
+            let text = tr("Could not import the skin: {error}").replace("{error}", &error);
+            self.workspace
+                .alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
+        }
+        self.request_redraw();
+    }
+
+    /// Preferences ▸ Appearance ▸ Skin ▸ Export…: the selected skin as a file.
+    fn export_skin(&mut self) {
+        let Some((name, text)) = self.workspace.skin_to_export() else {
+            return;
+        };
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter(tr("BAE Skin"), &["toml"])
+            .set_file_name(format!("{name}.toml"));
+        if let Some(view) = &self.view {
+            dialog = dialog.set_parent(&*view.window);
+        }
+        if let Some(path) = dialog.save_file()
+            && let Err(error) = std::fs::write(&path, text)
+        {
+            let text =
+                tr("Could not export the skin: {error}").replace("{error}", &error.to_string());
+            self.workspace
+                .alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
         }
     }
 

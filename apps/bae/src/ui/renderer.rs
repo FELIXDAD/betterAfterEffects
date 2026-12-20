@@ -198,8 +198,10 @@ impl UiRenderer {
         let queue = gpu.queue();
         self.upload_textures(gpu, &mut output.textures_delta);
         let mut paint_jobs = egui_ctx.tessellate(output.shapes, output.pixels_per_point);
-        // Preferences > Appearance > Color Theme.
+        // Preferences > Appearance > Skin and Color Theme, the window behind
+        // the panels included.
         bae_ui::theme::apply_appearance(&mut paint_jobs);
+        let clear = bae_ui::theme::shade(clear);
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels,
             pixels_per_point: output.pixels_per_point,
