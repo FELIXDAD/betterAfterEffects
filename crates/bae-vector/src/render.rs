@@ -45,7 +45,12 @@ pub fn encode(scene: &mut vello::Scene, vs: &VectorScene, transform: Affine, vie
     }
 }
 
-fn encode_item(scene: &mut vello::Scene, item: &DrawItem, transform: Affine, viewport: Rect) {
+pub(crate) fn encode_item(
+    scene: &mut vello::Scene,
+    item: &DrawItem,
+    transform: Affine,
+    viewport: Rect,
+) {
     match item {
         DrawItem::Fill(f) => {
             let style = match f.rule {
@@ -119,7 +124,7 @@ fn to_gradient(g: &Gradient, opacity: f32) -> peniko::Gradient {
     out.with_stops(stops.as_slice())
 }
 
-fn to_blend(b: BlendMode) -> peniko::BlendMode {
+pub(crate) fn to_blend(b: BlendMode) -> peniko::BlendMode {
     use peniko::Mix;
     let mix = match b {
         BlendMode::Normal => Mix::Normal,
@@ -138,6 +143,16 @@ fn to_blend(b: BlendMode) -> peniko::BlendMode {
         BlendMode::Saturation => Mix::Saturation,
         BlendMode::Color => Mix::Color,
         BlendMode::Luminosity => Mix::Luminosity,
+        // Drawn in passes of their own on the GPU ([`crate::passes`]); one
+        // pass (the CPU fallback) draws them Normal.
+        BlendMode::LinearBurn
+        | BlendMode::DarkerColor
+        | BlendMode::Add
+        | BlendMode::LighterColor
+        | BlendMode::LinearLight
+        | BlendMode::VividLight
+        | BlendMode::PinLight
+        | BlendMode::HardMix => Mix::Normal,
     };
     mix.into()
 }
@@ -171,6 +186,12 @@ pub trait VectorDraw {
 
     /// Draws the content with `vello_cpu`; `transform` as for [`VectorDraw::encode`].
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine);
+
+    /// The display list, its transform before `transform` and its clip (in
+    /// its own space), when a mode in it is drawn in passes ([`crate::passes`]).
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        None
+    }
 }
 
 impl VectorDraw for VectorScene {
@@ -180,6 +201,11 @@ impl VectorDraw for VectorScene {
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine) {
         draw_cpu(ctx, self, transform);
+    }
+
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        self.needs_passes()
+            .then_some((self, Affine::IDENTITY, None))
     }
 }
 
@@ -309,6 +335,11 @@ impl VelloRenderer {
     /// gets a "warming up" error instead of waiting; others wait.
     pub fn shared(gpu: &Arc<GpuContext>) -> Result<Arc<Self>, RenderError> {
         Self::get(gpu, None)
+    }
+
+    /// Vello's renderer (`None` on the CPU backend).
+    pub(crate) fn vello(&self) -> Option<&Mutex<vello::Renderer>> {
+        self.renderer.as_ref()
     }
 
     /// Builds the shared renderer ahead of its first use, compiling on a few
@@ -551,6 +582,10 @@ impl VelloRenderer {
         let transform =
             Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
         let (texture, alpha) = match self.backend {
+            VectorBackend::Gpu if let Some((vs, own, clip)) = draw.passes() => (
+                crate::passes::render(self, gpu, vs, transform * own, clip, width, height)?,
+                ImageAlpha::Straight,
+            ),
             VectorBackend::Gpu => {
                 let mut scene = vello::Scene::new();
                 if width > 0 && height > 0 {
@@ -652,6 +687,12 @@ impl VectorDraw for PlacedShape {
             ctx.pop_layer();
         }
     }
+
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        self.scene
+            .needs_passes()
+            .then_some((&*self.scene, self.transform, self.clip))
+    }
 }
 
 impl PlacedShape {
@@ -683,6 +724,10 @@ impl LayerSource for PlacedShape {
     /// A shape layer that moved by less than a texel, turned or scaled is
     /// drawn again: with the frame's other vector rasters, in one pass.
     fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        // Drawn in passes of its own, not in the frame's single Vello pass.
+        if self.scene.needs_passes() {
+            return;
+        }
         let gpu = batches.gpu().clone();
         batches.get::<crate::batch::VectorBatch>().add(
             &gpu,

@@ -35,6 +35,8 @@ pub mod content;
 pub mod operators;
 pub mod ops;
 pub mod paint;
+#[cfg(feature = "render")]
+pub mod passes;
 pub mod path;
 pub mod primitive;
 #[cfg(feature = "render")]
