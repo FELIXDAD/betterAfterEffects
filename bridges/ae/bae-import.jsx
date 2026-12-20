@@ -320,6 +320,11 @@
             this.placeholder(prim, path);
             return;
         }
+        // One layer of a PSD: a script imports a PSD whole, or every layer at once.
+        if (setting(prim, "psd:layer") !== undefined && setting(prim, "psd:layer") !== null) {
+            this.warn("psd_layer", path, "one layer of a PSD (" + (setting(prim, "psd:layer_name") || "") +
+                "): a script cannot import a single layer; the whole file is imported");
+        }
         this.put(item, "name", setting(prim, "name"), path);
         this.itemCommon(item, prim, path);
         this.interpret(item.mainSource, prim, path);

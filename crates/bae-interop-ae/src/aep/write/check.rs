@@ -61,8 +61,9 @@ pub enum Unwritable {
     /// A layer style parameter BAE's styles do not have, or of a type its
     /// field does not take (the style's English name).
     StyleParameter(String),
-    /// A footage item that is one layer of a PSD file (AE would show the
-    /// whole file).
+    /// A footage item that is one layer of a PSD file BAE cannot find in
+    /// it: AE needs the layer's index, and the file cannot be read (or no
+    /// longer has the layer) to find it from Photoshop's id.
     PsdLayer,
     /// Content under a layer of a kind this writer does not know (the
     /// group's name).
@@ -87,7 +88,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::StyleGradient(s) => format!("the gradient of its {s} layer style"),
             Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
             Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
-            Unwritable::PsdLayer => "one layer of a PSD file".to_owned(),
+            Unwritable::PsdLayer => "one layer of a PSD file it cannot find".to_owned(),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
         };
         write!(f, "{}: {what}", self.place)
@@ -170,7 +171,14 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                     .to_ascii_lowercase();
                 if Importer::of(&ext).is_none() {
                     push(name(t), Unwritable::FootageFormat(ext));
-                } else if super::value(t, bae_model::psd::LayerImage::KEY).is_some() {
+                } else if let Some(Value::Int(key)) =
+                    super::value(t, bae_model::psd::LayerImage::KEY)
+                    && let Ok(id) = u32::try_from(*key)
+                    && super::psd_index_of(path, id).is_none()
+                {
+                    // A layer BAE keys by Photoshop's id, which AE cannot
+                    // find without its index (the file cannot be read, or
+                    // the layer is gone).
                     push(name(t), Unwritable::PsdLayer);
                 }
             }

@@ -1295,3 +1295,152 @@ fn layer_switches_are_laid_out_as_ae() {
         assert_eq!(switches(a), switches(b), "layer {}", i + 1);
     }
 }
+
+/// Each PSD footage item's layer fields, in the file's order: its index in
+/// the importer's options (`opti` 14) and the footage's (`sspc` 192),
+/// Photoshop's id (`sspc` 188, `opti` 340 little-endian) and whether it
+/// keeps the canvas's size (`sspc` 199), and the layer's name (after
+/// `sspc`, which AE finds the layer by with the index). The whole file has
+/// index -1.
+type PsdFields = (i32, u32, u32, u32, u8, String);
+fn psd_items(nodes: &[Node<'_>], out: &mut Vec<PsdFields>) {
+    for n in nodes {
+        if n.kind == Some(*b"Pin ")
+            && let (Some(sspc), Some(opti)) = (child(n, b"sspc"), child(n, b"opti"))
+            && opti.data.starts_with(b"8BPS")
+        {
+            let (s, o) = (sspc.data, opti.data);
+            let be = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+            let at = n.children.iter().position(|c| &c.id == b"sspc").unwrap();
+            let name = n
+                .children
+                .get(at + 1)
+                .filter(|c| &c.id == b"Utf8")
+                .map_or(String::new(), |c| utf8(c.data));
+            out.push((
+                be(o, 14) as i32,
+                be(s, 192),
+                be(s, 188),
+                u32::from_le_bytes(o[340..344].try_into().unwrap()),
+                s[199],
+                name,
+            ));
+        }
+        psd_items(&n.children, out);
+    }
+}
+
+/// One layer of a PSD as footage is written where AE keeps it (t29: the
+/// PSD imported with its layers at the canvas's size and at their own, and
+/// whole): the layer's index (a group's records counted), whether it keeps
+/// the canvas's size. Photoshop's id BAE does not know when it has the
+/// index (AE fills it in when it opens the project).
+#[test]
+fn psd_layers_are_laid_out_as_ae() {
+    let ae = fixture("t29");
+    let bae = written_by_bae("t29", &ae);
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    psd_items(&top(&ae), &mut theirs);
+    psd_items(&top(&bae), &mut ours);
+    // The items' order in the file is not the point: sorted.
+    let looks = |v: &[PsdFields]| -> Vec<(i32, u32, u8, String)> {
+        let mut out: Vec<_> = v.iter().map(|f| (f.0, f.1, f.4, f.5.clone())).collect();
+        out.sort();
+        out
+    };
+    let item = |i: i32, canvas: u8, name: &str| (i, i as u32, canvas, name.to_owned());
+    assert_eq!(
+        looks(&theirs),
+        [
+            item(-1, 1, ""),
+            item(0, 0, "red"),
+            item(0, 1, "red"),
+            item(2, 0, "green box"),
+            item(2, 1, "green box"),
+            item(4, 0, "blue bar"),
+            item(4, 1, "blue bar"),
+        ]
+    );
+    assert_eq!(looks(&theirs), looks(&ours));
+}
+
+/// A PSD layer BAE keys by Photoshop's id (as BAE's own PSD import does)
+/// is written with its index, which AE finds it by, looked up in the file;
+/// with its file gone it is listed as what a new `.aep` cannot carry.
+#[test]
+fn psd_layers_keyed_by_id_are_written_with_their_index() {
+    use bae_interop_psd::export::{Depth, Format, Node as PsdNode, Pixels, Raster, write_layered};
+    let layer = |name: &str| PsdNode::Layer {
+        name: name.into(),
+        raster: Raster::empty(),
+        opacity: 1.,
+        blend: "normal".into(),
+        visible: true,
+    };
+    // Top first; Photoshop's ids are 1, 2, 3 from the bottom.
+    let format = Format {
+        depth: Depth::Bits8,
+        linear: false,
+    };
+    let psd = write_layered(
+        2,
+        1,
+        format,
+        &[layer("c"), layer("b"), layer("a")],
+        Pixels::Rgba8(&[0; 8]),
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("bae-psd-layers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("layers.psd");
+    std::fs::write(&path, psd).unwrap();
+    let ae = fixture("t29");
+    let file = Path::new("/nonexistent/t29.aep");
+    let doc = bae_interop_ae::read_project_bytes(file, &ae).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+    let mut doc = export::export(&stage, &Default::default());
+    fn psd_assets(trees: &mut [bae_model::PrimTree], out: &mut Vec<*mut bae_model::PrimTree>) {
+        for t in trees {
+            if t.spec.attrs.contains_key(bae_model::psd::LayerImage::KEY) {
+                out.push(t);
+            }
+            psd_assets(&mut t.children, out);
+        }
+    }
+    let mut assets = vec![];
+    psd_assets(&mut doc.prims, &mut assets);
+    assert_eq!(assets.len(), 6);
+    // SAFETY: one prim of `doc`, used alone.
+    let asset = unsafe { &mut *assets[0] };
+    let set = |a: &mut bae_model::PrimTree, k: &str, v: bae_model::Value| {
+        a.spec
+            .attrs
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
+    };
+    set(
+        asset,
+        "file:original",
+        bae_model::Value::String(path.to_string_lossy().into()),
+    );
+    set(
+        asset,
+        bae_model::psd::LayerImage::KEY,
+        bae_model::Value::Int(2),
+    );
+    let defs = aep::effect_definitions(&ae).unwrap();
+    let lookup = |m: &str| defs.get(m).cloned();
+    assert_eq!(aep::unwritable(&doc, &lookup), []);
+    let bytes = aep::encode(&doc, &lookup).unwrap();
+    let mut items = vec![];
+    psd_items(&top(&bytes), &mut items);
+    // Id 2 is the second layer from the bottom: index 1, named "b" in the
+    // file (not as the asset was).
+    assert!(items.contains(&(1, 1, 2, 2, 1, "b".into())), "{items:?}");
+    // The file gone: AE could not be given the index.
+    std::fs::remove_dir_all(&dir).unwrap();
+    let listed = aep::unwritable(&doc, &lookup);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].what, aep::Unwritable::PsdLayer);
+    assert!(aep::encode(&doc, &lookup).is_err());
+}

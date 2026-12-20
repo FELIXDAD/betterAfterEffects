@@ -430,8 +430,8 @@ const ZH: &[(&str, &str)] = &[
         "图层样式“{style}”的一个参数",
     ),
     (
-        "footage that is one layer of a PSD file",
-        "只取 PSD 文件中一个图层的素材",
+        "one layer of a PSD file that cannot be found in it (the file is missing or the layer is gone)",
+        "找不到的 PSD 图层素材（文件不在了，或者文件里已经没有这个图层）",
     ),
     (
         "“{what}”, which an AE project has no place for",

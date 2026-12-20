@@ -365,6 +365,10 @@ struct Footage {
     fps: Option<f64>,
     /// The file has a sound track (AE stores its sample rate).
     audio: bool,
+    /// One layer of a PSD file: its index among the file's layer records
+    /// (a group's two records count), its name, and whether it keeps the
+    /// canvas's size (else its own, cropped).
+    psd_layer: Option<(u32, String, bool)>,
 }
 
 #[derive(Debug, Clone)]
@@ -437,9 +441,21 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             duration: None,
             fps: None,
             audio: false,
+            psd_layer: None,
         });
     }
     let file = footage_file(pin, &sspc);
+    // A PSD's importer options name the layer (AE 26.2.1, tests/aep/t29):
+    // its index at 14 (-1: the whole file, merged) and name at 344; the
+    // canvas's size or the layer's at `sspc` 199. AE finds the layer by the
+    // index.
+    let psd_layer = opti
+        .as_ref()
+        .filter(|o| o.0.get(..4) == Some(b"8BPS"))
+        .and_then(|o| {
+            let index = u32::try_from(o.i32(14)?).ok()?;
+            Some((index, o.cstr(344, 256), sspc.u8(199) == Some(1)))
+        });
     // Movies: frames / rate, and the rate as 16.16 (stills: 0).
     let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0);
     let fps = sspc
@@ -457,6 +473,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         duration,
         fps,
         audio: sspc.f64(160).is_some_and(|rate| rate > 0.0),
+        psd_layer,
     })
 }
 
@@ -476,12 +493,17 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         }
     }
     // A project saved on Windows has `\` paths (`\\server\share\…` too).
-    f.file
+    let file = f
+        .file
         .as_ref()
         .and_then(|f| f.path.rsplit(['/', '\\']).next())
         .filter(|n| !n.is_empty())
-        .unwrap_or("Footage")
-        .to_owned()
+        .unwrap_or("Footage");
+    // One layer of a PSD: "layer/file.psd", as AE names it.
+    match &f.psd_layer {
+        Some((_, layer, _)) if !layer.is_empty() => format!("{layer}/{file}"),
+        _ => file.to_owned(),
+    }
 }
 
 fn collect_items<'a>(chunks: &'a [Chunk<'a>], parent: Option<u32>, out: &mut Vec<Item<'a>>) {
@@ -773,6 +795,20 @@ impl<'a> Reader<'a> {
                                 "file:original",
                                 Value::String(file.path.clone()),
                             );
+                        }
+                        // BAE's key of a layer by its index (`bae_model::psd`).
+                        if let Some((index, name, canvas)) = &f.psd_layer {
+                            let key = bae_model::psd::LayerImage {
+                                key: bae_model::psd::LayerKey::Index(*index),
+                                canvas: *canvas,
+                                mask: Default::default(),
+                            };
+                            for (k, v) in key.attributes() {
+                                set(&mut t.spec, k, v);
+                            }
+                            if !name.is_empty() {
+                                set(&mut t.spec, "psd:layer_name", Value::String(name.clone()));
+                            }
                         }
                         if let Some((first, pattern)) = sequence {
                             set(

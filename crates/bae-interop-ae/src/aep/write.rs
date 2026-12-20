@@ -1152,6 +1152,9 @@ impl Importer {
                 opt[46] = 4;
             }
             b"TPIC" => opt[10] = 5,
+            // A PSD: the whole file, merged (a layer's index replaces -1,
+            // `psd_layer`); with 0, AE shows only the bottom layer.
+            b"8BPS" => opt[14..18].fill(255),
             b"TEXT" => {
                 // The page's size, twice.
                 put(&mut opt, 24, w.to_be_bytes());
@@ -1241,6 +1244,94 @@ fn word_at(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes(b[at..at + 4].try_into().expect("4 bytes"))
 }
 
+/// One layer of a PSD file as AE keeps it (AE 26.2.1, tests/aep/t29).
+#[derive(Clone)]
+struct PsdLayer {
+    /// The layer's index among the file's layer records, bottom first (a
+    /// group's two records count), as BAE's `LayerKey::Index` and AE's.
+    index: u32,
+    /// Photoshop's id of the layer (`lyid`), when BAE keys it by that.
+    id: Option<u32>,
+    /// Its name: AE finds the layer by the index and the name.
+    name: String,
+    /// The canvas's size; else the layer's own (cropped).
+    canvas: bool,
+}
+
+/// The layer of the PSD at `path` an asset is (`bae_model::psd`), with its
+/// name as the file has it now (else as BAE kept it). One BAE keys by
+/// Photoshop's id is looked up in the file for its index.
+fn psd_layer(t: &PrimTree, path: &str) -> Result<Option<PsdLayer>> {
+    let Some(Value::Int(key)) = value(t, bae_model::psd::LayerImage::KEY) else {
+        return Ok(None);
+    };
+    let canvas = flag(t, bae_model::psd::LayerImage::CANVAS, false);
+    let layers = psd_layers(path);
+    let (index, id) = match u32::try_from(*key) {
+        Ok(id) => {
+            let index = layers
+                .as_ref()
+                .and_then(|l| l.iter().position(|(i, _)| *i == Some(id)))
+                .and_then(|i| u32::try_from(i).ok())
+                .ok_or_else(|| format_error(format!("{}: no layer {id} in {path}", name(t))))?;
+            (index, Some(id))
+        }
+        Err(_) => (
+            u32::try_from(!*key).map_err(|_| format_error("invalid PSD layer"))?,
+            None,
+        ),
+    };
+    let name = layers
+        .and_then(|l| l.get(index as usize).map(|(_, n)| n.clone()))
+        .or_else(|| string(t, "psd:layer_name").map(str::to_owned))
+        .unwrap_or_default();
+    Ok(Some(PsdLayer {
+        index,
+        id,
+        name,
+        canvas,
+    }))
+}
+
+/// The index of the layer with Photoshop's id `id` in the PSD at `path`;
+/// `None` when the file cannot be read or has no such layer.
+pub(super) fn psd_index_of(path: &str, id: u32) -> Option<u32> {
+    let layers = psd_layers(path)?;
+    let i = layers.iter().position(|(l, _)| *l == Some(id))?;
+    u32::try_from(i).ok()
+}
+
+/// A PSD's layer records in order: Photoshop's id and the name.
+type PsdLayers = std::rc::Rc<Vec<(Option<u32>, String)>>;
+
+/// The PSD at `path`'s layer records in order: Photoshop's id and the
+/// name. `None` when the file cannot be read. The last file's are kept
+/// while it is unchanged (a PSD's layers come one after another).
+fn psd_layers(path: &str) -> Option<PsdLayers> {
+    type Seen = (String, u64, Option<std::time::SystemTime>, PsdLayers);
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<Seen>> = const { std::cell::RefCell::new(None) };
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    let (len, modified) = (meta.len(), meta.modified().ok());
+    LAST.with_borrow_mut(|last| {
+        if last
+            .as_ref()
+            .is_none_or(|(p, l, m, _)| p != path || *l != len || *m != modified)
+        {
+            let bytes = std::fs::read(path).ok()?;
+            let file = bae_interop_psd::format::PsdFile::from_bytes(&bytes).ok()?;
+            let layers = file
+                .layers()
+                .iter()
+                .map(|l| (l.layer_id(), l.name()))
+                .collect();
+            *last = Some((path.to_owned(), len, modified, std::rc::Rc::new(layers)));
+        }
+        last.as_ref().map(|(.., l)| l.clone())
+    })
+}
+
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let (w, h) = if !flag(t, "has_video", true) && flag(t, "has_audio", false) {
         (0, 0)
@@ -1251,6 +1342,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let mut s = [0; 222];
     let mut opt;
     let mut alias = None;
+    let mut psd = None;
     if let Some(Value::Color(c)) = value(t, "solid_color") {
         put(&mut s, 22, *b"Soli");
         s[73] = 3;
@@ -1295,14 +1387,6 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             .to_ascii_lowercase();
         let importer = Importer::of(&extension)
             .ok_or_else(|| format_error(format!("footage format .{extension}")))?;
-        // One layer of a PSD file: written as the file, AE would show all of
-        // it (`check::Unwritable::PsdLayer`).
-        if value(t, bae_model::psd::LayerImage::KEY).is_some() {
-            return Err(format_error(format!(
-                "{}: one layer of a PSD file",
-                name(t)
-            )));
-        }
         let sequence = string(t, "kind") == Some("sequence");
         let codec = importer.code;
         put(&mut s, 22, codec);
@@ -1323,6 +1407,17 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         };
         s[115] = u8::from(!present);
         opt = importer.options(w, h, file_name, name(t));
+        // One layer of a PSD: its index in the importer's options (AE finds
+        // the layer by it and fills in the rest: Photoshop's id, the bounds,
+        // the name), and Photoshop's id when BAE has it.
+        if let Some(layer) = psd_layer(t, path)? {
+            put(&mut opt, 14, (layer.index as i32).to_be_bytes());
+            if let Some(id) = layer.id {
+                put(&mut opt, 340, id.to_le_bytes());
+            }
+            fixed(&mut opt[344..600], &layer.name);
+            psd = Some(layer);
+        }
         if importer.generic() {
             s[if sequence { 114 } else { 112 }] = 8;
             s[159] = 8;
@@ -1436,9 +1531,17 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     }
     aspect(&mut s, 136, t);
     s[188..196].fill(255);
+    // One layer of a PSD: Photoshop's id (when known) and the index, and
+    // the canvas's size or the layer's own.
+    if let Some(layer) = &psd {
+        put(&mut s, 188, layer.id.unwrap_or(0).to_be_bytes());
+        put(&mut s, 192, layer.index.to_be_bytes());
+        s[199] = u8::from(layer.canvas);
+    }
     s[212] = 1;
     pin.leaf(b"sspc", &s);
-    pin.text("");
+    // One layer of a PSD: its name, which AE finds it by with the index.
+    pin.text(psd.as_ref().map_or("", |l| l.name.as_str()));
     if let Some((a, names)) = alias {
         pin.list(b"Als2", a);
         pin.0.extend(names.0);
