@@ -68,6 +68,11 @@ pub enum MediaError {
     /// The operation is not supported by this source or platform (yet).
     #[error("not supported: {0}")]
     Unsupported(String),
+    /// The Windows H.264 decoder cannot read 10-bit 4:2:2 video.
+    #[error(
+        "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first."
+    )]
+    UnsupportedH264422TenBit,
     /// The system cannot decode the requested HEVC video.
     #[error(
         "HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed."

@@ -47,6 +47,14 @@ for codec, encoder in [("h264", "libx264"), ("hevc", "libx265"), ("hevc10", "lib
         )
         raw.unlink()
 
+# One frame is enough to test format detection before decoding.
+if args.size == "192x128":
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=size=192x128:rate=25",
+        "-frames:v", "1", "-c:v", "libx264", "-profile:v", "high422",
+        "-pix_fmt", "yuv422p10le", "-threads", "1", str(args.out / "h264-422-10.mp4"),
+    ], check=True)
+
 # An open GOP with pictures 18 and 19 presented before the CRA at 20.
 # The luma ramp identifies the displayed frame, including the last GOP.
 if args.size == "192x128":
