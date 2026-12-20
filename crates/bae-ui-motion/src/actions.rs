@@ -41,6 +41,10 @@ pub mod ids {
     pub const DESELECT_ALL: &str = "motion.deselect_all";
     /// Params `{"what": "animated" | "animation" | "modified" | "<attr>", "add": bool}`.
     pub const REVEAL: &str = "motion.reveal";
+    /// Show a prim: its comp active in the Timeline, its layer selected and
+    /// (params `{"path": "<prim>", "attr": "<attr>"}`, `attr` optional) the
+    /// property revealed (Window ▸ Activity Log).
+    pub const GO_TO: &str = "motion.go_to";
     /// Params `{"attr": "<attr>"}`.
     pub const TOGGLE_KEY: &str = "motion.toggle_key";
     /// Composition > New Composition (Cmd/Ctrl+N): opens Composition Settings.
@@ -861,6 +865,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Convert Audio to Keyframes",
     ),
     (ids::REVEAL, "Reveal Animated Properties"),
+    (ids::GO_TO, "Show in Timeline"),
     (ids::TOGGLE_KEY, "Add or Remove Keyframe at Current Time"),
     (ids::NEW_COMP, "New Composition"),
     (ids::COMP_SETTINGS, "Composition Settings"),
@@ -2814,6 +2819,40 @@ fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shif
     cx.open_panel("render_queue");
 }
 
+/// [`ids::GO_TO`]: the prim's comp active (a comp itself, or the comp it is
+/// in), its layer the only one selected and shown, `attr` revealed under it,
+/// and the Timeline in front. A prim that is not there, or not in a comp,
+/// shows nothing.
+fn go_to(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let stage = cx.stage;
+    let Some(path) = inv
+        .params
+        .get("path")
+        .and_then(|v| v.as_str())
+        .and_then(|p| p.parse::<PrimPath>().ok())
+        .filter(|p| stage.prim(p).is_some())
+    else {
+        return;
+    };
+    let Some(comp) = query::owning_comp(stage, &path) else {
+        return;
+    };
+    let attr = inv.params.get("attr").and_then(|v| v.as_str());
+    {
+        let mut s = session.lock();
+        s.open_comp(&comp);
+        if let Some(layer) = query::owning_layer(stage, &path) {
+            s.hidden_rows.remove(&layer);
+            s.selected_layers = vec![layer.clone()];
+            if let Some(attr) = attr {
+                s.reveal
+                    .insert(layer, Reveal::Props(vec![(path.clone(), attr.to_owned())]));
+            }
+        }
+    }
+    cx.open_panel("timeline");
+}
+
 pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
@@ -2868,6 +2907,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             "composition"
         };
         cx.open_panel(to);
+        return true;
+    }
+    if id == ids::GO_TO {
+        go_to(inv, cx, session);
         return true;
     }
     if id == ids::OPEN_SOURCE {

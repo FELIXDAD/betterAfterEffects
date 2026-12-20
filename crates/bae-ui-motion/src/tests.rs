@@ -7862,3 +7862,40 @@ fn selected_layer_lookups_give_the_list_lookups_layers() {
         assert!(all.iter().all(|p| set.contains(p) == selected.contains(p)));
     }
 }
+
+/// Window ▸ Activity Log shows an entry's prim (`motion.go_to`): its comp
+/// active, its layer the only one selected, the property it changed
+/// revealed, the Timeline in front. A prim that is gone shows nothing.
+#[test]
+fn go_to_shows_a_prims_comp_layer_and_property() {
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let mut tl = TimelinePanel::default();
+    let session = h.session();
+    session.lock().selected_layers = vec![solid.clone()];
+    let requests = h.action(
+        &mut tl,
+        Invocation::with_params(
+            crate::actions::ids::GO_TO,
+            json!({"path": shape, "attr": "transform:rotation"}),
+        ),
+    );
+    {
+        let s = session.lock();
+        assert_eq!(s.active_comp.as_ref(), Some(&comp));
+        assert_eq!(s.selected_layers, std::slice::from_ref(&shape));
+        assert!(matches!(
+            s.reveal.get(&shape),
+            Some(crate::session::Reveal::Props(props))
+                if *props == [(shape.clone(), "transform:rotation".to_owned())]
+        ));
+    }
+    assert_eq!(requests.open, [bae_ui::PanelId::new("timeline")]);
+
+    let gone = h.action(
+        &mut tl,
+        Invocation::with_params(crate::actions::ids::GO_TO, json!({"path": "/Nowhere"})),
+    );
+    assert!(gone.open.is_empty());
+    assert_eq!(session.lock().selected_layers, [shape]);
+}

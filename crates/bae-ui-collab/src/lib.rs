@@ -4,6 +4,7 @@
 //! document keeps it in ([`SharedVersions`]). AE has no such feature, so it
 //! is built from AE's own panel and dialog parts and wording.
 
+mod activity;
 mod conflicts;
 mod hub;
 mod merge;
@@ -51,6 +52,7 @@ impl AppModule for CollabUiModule {
         bae_ui::i18n::register(conflicts::ZH);
         bae_ui::i18n::register(merge::ZH);
         bae_ui::i18n::register(hub::ZH);
+        bae_ui::i18n::register(activity::ZH);
         app.insert_resource(Arc::new(Dialogs::default()));
         app.insert_resource(Arc::new(HubLogin::default()));
         // A registry refuses only an id already taken: these are this
@@ -62,6 +64,11 @@ impl AppModule for CollabUiModule {
             }),
         )
         .expect("the version_history panel is registered once");
+        app.register(
+            "activity_log",
+            PanelKind::new("Activity Log", |_| Box::new(activity::ActivityLog::new())),
+        )
+        .expect("the activity_log panel is registered once");
         app.register_arc::<dyn DialogHost>("bae-ui-collab", Arc::new(Host))
             .expect("bae-ui-collab registers one dialog host");
         app.register_arc::<dyn ActionHandler>("bae-ui-collab", Arc::new(Actions))
