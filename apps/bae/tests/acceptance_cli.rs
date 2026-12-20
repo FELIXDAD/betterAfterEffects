@@ -1785,6 +1785,15 @@ fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
     let dir = tricky(tmp.path());
     let project = dir.join("共享 工程.bae");
     let saved = make_project(&project);
+    // Its runs keep their settings, state, caches, plug-ins and crash
+    // markers apart from the other tests' `bae` processes running meanwhile
+    // (`--headless` starts like the app: it reads and writes them).
+    let home = tmp.path().join("bae home");
+    let bae = || {
+        let mut c = bae();
+        c.env("BAE_HOME", &home);
+        c
+    };
 
     // Someone shares it and adds a composition with a solid; nobody saves.
     let mut builder = bae_app::AppBuilder::new();
@@ -1856,7 +1865,11 @@ fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
         .output_within_limit()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}");
+    assert!(
+        out.status.success(),
+        "--headless: {stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let prims: usize = stage.sublayers().map(|l| l.len()).sum();
     assert!(stdout.contains(&format!("{prims} prim(s)")), "{stdout}");
 
@@ -1893,6 +1906,11 @@ fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
         .arg(&baez)
         .output_within_limit()
         .unwrap();
+    assert!(
+        exported.status.success(),
+        "export-json of the package: {}",
+        String::from_utf8_lossy(&exported.stderr)
+    );
     let packed: Json = serde_json::from_slice(&exported.stdout).unwrap();
     assert_eq!(packed, want, "the package lacks the edits in the logs");
 
