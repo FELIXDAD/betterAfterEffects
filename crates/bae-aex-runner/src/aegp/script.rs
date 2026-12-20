@@ -72,6 +72,7 @@ pub fn idle(active_comp: Option<CompInfo>, stamp: u64, script: &mut Script<'_>) 
     let hooks = HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let refcon = *GLOBAL_REFCON.lock().unwrap_or_else(|e| e.into_inner());
     with_idle(active_comp, stamp, script, || {
+        let _doing = crate::crash::doing("an idle hook");
         for (hook, hook_refcon) in hooks {
             // SAFETY: a hook the plug-in registered, with the refcons it gave.
             let hook: ae::AEGP_IdleHook = unsafe { std::mem::transmute(hook) };

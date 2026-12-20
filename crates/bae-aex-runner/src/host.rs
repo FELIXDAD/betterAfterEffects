@@ -3500,9 +3500,11 @@ impl Module {
         };
         *PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((file.library.clone(), resources));
+        let loading = crate::crash::doing("loading");
         // SAFETY: loading a plug-in runs its initialisers; that is what this
         // process is for.
         let library = unsafe { open_library(&file.library) }?;
+        drop(loading);
         // SAFETY: the PiPL names this symbol as the effect's entry point.
         let entry: EntryPoint =
             *unsafe { library.get::<EntryPoint>(symbol.as_bytes()) }.map_err(load_error)?;
@@ -3786,6 +3788,7 @@ impl Module {
             trace::world(output)
         );
         let outer = RUNNING.swap(in_data.effect_ref.cast(), Ordering::Relaxed);
+        let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
         let code =
@@ -3796,6 +3799,7 @@ impl Module {
                 began.elapsed().as_secs_f64() * 1000.0
             );
         }
+        drop(doing);
         RUNNING.store(outer, Ordering::Relaxed);
         trace!(
             "{name} -> {code} out_flags={:#x} out_flags2={:#x} width={} height={} message={:?}",
