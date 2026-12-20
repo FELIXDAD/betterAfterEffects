@@ -210,7 +210,20 @@ pub(crate) fn set_gradients(enabled: bool) {
 /// Use Gradients on (measured: tab rows #1d1d1d top to bottom), so the
 /// preference only reaches buttons.
 pub(crate) fn bar_fill(painter: &egui::Painter, rect: egui::Rect, base: Color32) {
-    painter.rect_filled(rect, 0.0, base);
+    painter.rect_filled(rect, 0.0, title_gray(base, appearance()));
+}
+
+/// `c` as drawn in appearance `a` on a title bar: AE's macOS title bar
+/// grays are tinted, and Light remaps only plain grays, so there they
+/// become the gray of the same luma and turn light with the rest of the
+/// chrome (they stayed dark over the light workbench).
+pub(crate) fn title_gray(c: Color32, a: Appearance) -> Color32 {
+    if a != Appearance::Light {
+        return c;
+    }
+    let luma = 0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b());
+    let v = luma.round() as u8;
+    Color32::from_rgba_premultiplied(v, v, v, c.a())
 }
 
 static APPEARANCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -633,6 +646,15 @@ pub fn ui_font_definitions() -> FontDefinitions {
 pub fn apply(ctx: &Context) {
     install_fonts(ctx);
     crate::clicks::configure(ctx, None);
+    ctx.options_mut(|o| {
+        // One palette whatever the system's theme: the other appearances are
+        // drawn by mapping its grays (`apply_appearance`).
+        o.theme_preference = egui::ThemePreference::Dark;
+        // The shell sets the native window theme from the workbench
+        // appearance; egui would hand it back to the system's on the first
+        // pass (a dark title bar over Light on a dark-mode Mac).
+        o.sync_window_theme = false;
+    });
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, small()),
@@ -706,4 +728,46 @@ fn accessible_contrast_brightens_text_like_ae() {
         assert_eq!(adjust(Color32::RED, theme), Color32::RED);
     }
     assert_eq!(adjust(color::PANEL, Appearance::Darkest), color::PANEL);
+}
+
+#[cfg(test)]
+#[test]
+fn the_native_window_theme_is_left_to_the_shell() {
+    let ctx = Context::default();
+    apply(&ctx);
+    // egui would hand the window back to the system's theme on the first
+    // pass: a dark title bar over the Light appearance on a dark-mode Mac.
+    let input = egui::RawInput {
+        system_theme: Some(egui::Theme::Light),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(input, |_| {});
+    out.textures_delta.clear();
+    let commands = out
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|v| v.commands.clone())
+        .unwrap_or_default();
+    assert!(
+        !commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::SetTheme(_))),
+        "{commands:?}"
+    );
+    // One palette whatever the system's theme.
+    assert_eq!(ctx.theme(), egui::Theme::Dark);
+}
+
+#[cfg(test)]
+#[test]
+fn the_title_bar_turns_light_with_the_light_appearance() {
+    let bar = |a| adjust(title_gray(color::TITLE_BAR, a), a);
+    // Darkest keeps AE's measured tint.
+    assert_eq!(bar(Appearance::Darkest), color::TITLE_BAR);
+    let light = bar(Appearance::Light);
+    assert!(light.r() > 0xc0, "{light:?}");
+    assert!(
+        light.r() == light.g() && light.g() == light.b(),
+        "{light:?}"
+    );
 }

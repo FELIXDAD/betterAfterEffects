@@ -825,7 +825,8 @@ impl Shell {
             .apply(attributes, event_loop)
             .with_visible(false);
         #[cfg(target_os = "macos")]
-        let attributes = attributes.with_theme(Some(winit::window::Theme::Dark));
+        let attributes =
+            attributes.with_theme(Some(menu::title_theme(bae_ui::theme::appearance())));
         #[cfg(windows)]
         let attributes = {
             let (title, _) = menu::native_themes(bae_ui::theme::appearance());
@@ -3159,6 +3160,13 @@ impl Shell {
         if native_floating {
             self.native_menus
                 .extend(bae_ui::native_menu::take_requests(&view.egui_ctx));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            menu::sync_title_theme(&view.window);
+            for window in self.floats.borrow().windows() {
+                menu::sync_title_theme(window);
+            }
         }
         if let Some(menu) = &mut self.menu {
             #[cfg(windows)]

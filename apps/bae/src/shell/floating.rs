@@ -462,7 +462,8 @@ fn make_window(
     let attributes =
         egui_winit::create_winit_window_attributes(ctx, builder.clone()).with_visible(false);
     #[cfg(target_os = "macos")]
-    let attributes = attributes.with_theme(Some(winit::window::Theme::Dark));
+    let attributes =
+        attributes.with_theme(Some(super::menu::title_theme(bae_ui::theme::appearance())));
     #[cfg(windows)]
     let attributes = {
         use winit::platform::windows::WindowAttributesExtWindows as _;
