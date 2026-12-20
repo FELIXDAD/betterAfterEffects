@@ -28,8 +28,9 @@ impl Unavailable {
                 bae_ui::tr("The file is missing. Colour bars are shown instead.").to_owned()
             }
             Self::Unreadable(why) => format!(
-                "{} {why}",
-                bae_ui::tr("BAE cannot read this file. Colour bars are shown instead.")
+                "{} {}",
+                bae_ui::tr("BAE cannot read this file. Colour bars are shown instead."),
+                bae_ui::tr(why)
             ),
         }
     }

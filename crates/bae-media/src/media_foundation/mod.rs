@@ -161,6 +161,59 @@ fn decode_error(hevc: bool, error: windows::core::Error) -> MediaError {
     }
 }
 
+/// Media Foundation can negotiate NV12 even for AVC it cannot decode.
+/// High 4:2:2 also allows 8-bit samples, so check the SPS before reporting
+/// a 10-bit stream. The reader gives us Annex B, including the start codes.
+fn h264_422_10(native: &IMFMediaType) -> bool {
+    // SAFETY: the native type is live and GetBlob receives its reported size.
+    unsafe {
+        if native
+            .GetUINT32(&MF_MT_MPEG2_PROFILE)
+            .is_ok_and(|p| p != eAVEncH264VProfile_422.0 as u32)
+        {
+            return false;
+        }
+        let Ok(size) = native.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) else {
+            return false;
+        };
+        let mut header = vec![0; size as usize];
+        native
+            .GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut header, None)
+            .is_ok()
+            && h264_422_10_sps(&header)
+    }
+}
+
+fn h264_422_10_sps(header: &[u8]) -> bool {
+    use symphonia::core::io::{BitReaderLtr, ReadBitsLtr};
+
+    let Some(offset) = header
+        .windows(4)
+        .position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)
+    else {
+        return false;
+    };
+    let [profile, _constraints, _level, data @ ..] = &header[offset + 4..] else {
+        return false;
+    };
+    if *profile != eAVEncH264VProfile_422.0 as u8 {
+        return false;
+    }
+
+    // H.264 7.3.2.1.1: SPS id, chroma_format_idc and both bit_depth_minus8
+    // fields are unsigned Exp-Golomb codes. The largest valid value here
+    // is 31, so no emulation prevention byte can occur in this prefix.
+    let mut bits = BitReaderLtr::new(data);
+    let mut ue = || {
+        let zeros = bits.read_unary_zeros_capped(6).ok()?;
+        if zeros > 5 {
+            return None;
+        }
+        Some((1 << zeros) - 1 + bits.read_bits_leq32(zeros).ok()?)
+    };
+    matches!(ue(), Some(0..=31)) && ue() == Some(2) && ue() == Some(2) && ue() == Some(2)
+}
+
 impl Source {
     fn open(path: &Path) -> Result<Self, MediaError> {
         Self::open_with_hardware(path, HARDWARE_DECODE.load(Ordering::Relaxed))
@@ -201,6 +254,9 @@ impl Source {
             let native = reader.GetNativeMediaType(VIDEO, 0)?;
             let subtype = native.GetGUID(&MF_MT_SUBTYPE)?;
             let codec = if subtype == MFVideoFormat_H264 {
+                if h264_422_10(&native) {
+                    return Err(MediaError::UnsupportedH264422TenBit);
+                }
                 "h264"
             } else if subtype == MFVideoFormat_HEVC {
                 "hevc"

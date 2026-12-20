@@ -528,6 +528,46 @@ fn trim_b_frames_and_audio_by_passthrough() {
 }
 
 #[test]
+fn h264_422_10_checks_chroma_and_both_bit_depths() {
+    // High 4:2:2, SPS id 0, chroma format 2, depth minus eight 2 and 2.
+    let mut sps = [0, 0, 0, 1, 0x67, 122, 0, 51, 0xb6, 0xc0];
+    assert!(h264_422_10_sps(&sps));
+    assert!(!h264_422_10_sps(&sps[..9]));
+    sps[9] = 0x00;
+    assert!(!h264_422_10_sps(&sps));
+    sps[8] = 0xbc; // 4:2:2, 8-bit
+    assert!(!h264_422_10_sps(&sps));
+    sps[8] = 0xa6; // 4:2:0, 10-bit
+    sps[9] = 0xc0;
+    assert!(!h264_422_10_sps(&sps));
+}
+
+#[test]
+fn h264_422_10_is_unreadable_before_requesting_a_frame() {
+    if let Err(MediaError::Unsupported(_)) = Platform::new() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = dir.join("h264-422-10.mp4");
+    let library = crate::MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
+    );
+    let options = OpenOptions::default();
+    let error = library.info(&path, &options).unwrap_err();
+    assert!(
+        matches!(error, MediaError::UnsupportedH264422TenBit),
+        "{error}"
+    );
+    assert_eq!(library.open_error(&path), Some(error.to_string()));
+    let direct = MediaFormats::builtin().open(&path, &options).err().unwrap();
+    assert_eq!(direct.to_string(), error.to_string());
+    library
+        .info(&dir.join("h264-192x128.mp4"), &options)
+        .unwrap();
+}
+
+#[test]
 fn unavailable_hevc_has_a_distinct_import_error() {
     let missing = windows::core::Error::from_hresult(MF_E_TOPO_CODEC_NOT_FOUND);
     assert!(matches!(

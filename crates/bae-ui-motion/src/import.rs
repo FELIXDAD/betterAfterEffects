@@ -325,7 +325,8 @@ fn probe_file(
                         ));
                     }
                     if defaults.verify_frames {
-                        out.sequences_to_verify.push((info.path.clone(), name.clone(), sequence));
+                        out.sequences_to_verify
+                            .push((info.path.clone(), name.clone(), sequence));
                     }
                     name
                 }
@@ -338,8 +339,17 @@ fn probe_file(
                 .collect();
             crate::progress_metadata::import_xmp(path, &mut attrs);
             use bae_media::MediaKind;
-            if info.timecode.is_none() && info.video.as_ref().and_then(|v| v.frame_rate).is_some_and(bae_media::time::is_ntsc) {
-                attrs.insert("timecode:drop_frame".into(), bae_model::Value::Bool(defaults.ntsc_drop_frame));
+            if info.timecode.is_none()
+                && info
+                    .video
+                    .as_ref()
+                    .and_then(|v| v.frame_rate)
+                    .is_some_and(bae_media::time::is_ntsc)
+            {
+                attrs.insert(
+                    "timecode:drop_frame".into(),
+                    bae_model::Value::Bool(defaults.ntsc_drop_frame),
+                );
             }
             if info.kind == MediaKind::Still
                 && let Some(d) = defaults.still_duration
@@ -366,11 +376,13 @@ fn probe_file(
                 markers: crate::progress_metadata::file_markers(&info.path),
             });
         }
-        Err(bae_media::MediaError::HevcDecoderUnavailable) => out.failed.push(format!(
-            "{} — {}",
-            file_name(path),
-            tr("HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed.")
-        )),
+        Err(
+            error @ (bae_media::MediaError::HevcDecoderUnavailable
+            | bae_media::MediaError::UnsupportedH264422TenBit),
+        ) => {
+            out.failed
+                .push(format!("{} — {}", file_name(path), tr(&error.to_string())));
+        }
         Err(_) => out.failed.push(file_name(path)),
     }
 }
@@ -1162,6 +1174,23 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn h264_422_10_import_explains_how_to_convert_the_clip() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../bae-media/tests/fixtures/h264-422-10.mp4");
+        let result = probe(&[path], &ImportDefaults::default());
+        let message = bae_media::MediaError::UnsupportedH264422TenBit.to_string();
+        assert!(result.files.is_empty());
+        assert_eq!(
+            result.failed,
+            [format!("h264-422-10.mp4 — {}", tr(&message))]
+        );
+        assert!(crate::render_queue::ZH.iter().any(|(en, zh)| *en == message
+            && zh.contains("H.264 4:2:2 10 位")
+            && zh.contains("ProRes")));
+    }
 
     #[test]
     fn sequence_names_follow_ae() {
