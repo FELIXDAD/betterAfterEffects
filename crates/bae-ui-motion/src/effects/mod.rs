@@ -148,6 +148,21 @@ impl bae_anim::EffectParams for ParamNames {
     fn position(&self, match_name: &str, id: u32) -> Option<usize> {
         param_position(&*self.0.get(&registry_id(match_name))?, id)
     }
+
+    fn defaults(&self, match_name: &str) -> Vec<(u32, bae_model::Value)> {
+        let Some(def) = self.0.get(&registry_id(match_name)) else {
+            return Vec::new();
+        };
+        // A point whose default is a fraction of the layer is not the same
+        // on every layer.
+        def.params
+            .iter()
+            .filter(|p| {
+                p.flags.point_default_space() == bae_model::effect::PointDefaultSpace::Pixels
+            })
+            .filter_map(|p| Some((p.id, p.default.clone()?)))
+            .collect()
+    }
 }
 
 /// The parameters AE lists for `def`, in its order: `effect("X")(n)` is the
