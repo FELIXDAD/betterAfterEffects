@@ -80,7 +80,7 @@ pub use merge::{
     ConflictId, ConflictKind, MergeChoices, MergeConflict, MergeReport, Prefer, PreparedMerge,
     apply_merge, prepare_merge,
 };
-pub use presence::{PeerPresence, Playhead, PointerPos, PresenceState, PropertyRef};
+pub use presence::{AgentPresence, PeerPresence, Playhead, PointerPos, PresenceState, PropertyRef};
 pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};

@@ -548,6 +548,134 @@ pub fn pointer_of(session: Option<&bae_ui_motion::SharedSession>) -> Option<bae_
     })
 }
 
+/// How long an agent's pointer stays on a thing before it moves on to
+/// the next one (calls coming faster are shown at this pace, the latest
+/// wins), and how long it stays after the agent's last call.
+pub const AGENT_POINTER_DWELL: std::time::Duration = std::time::Duration::from_millis(350);
+pub const AGENT_POINTER_IDLE: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// An agent's pointer over what it changed last (`touch`, from
+/// [`crate::document::Document::take_agent_touch`]): over the layer in the
+/// viewer, at the layer's position at `time` (its comp's centre for the comp
+/// itself or what has no position), saying what it does (`label`: the
+/// command's title, "Set Value": "Set Value · Position").
+pub fn agent_pointer(
+    stage: &bae_model::Stage,
+    touch: &crate::document::AgentTouch,
+    time: bae_model::Time,
+    label: Option<&str>,
+) -> Option<bae_ui::pointers::Pointer> {
+    use bae_motion::query;
+    let comp = query::owning_comp(stage, &touch.path)
+        .or_else(|| query::comp_info(stage, &touch.path).map(|_| touch.path.clone()))?;
+    let info = query::comp_info(stage, &comp)?;
+    let centre = [f64::from(info.width) / 2.0, f64::from(info.height) / 2.0];
+    let pos = query::owning_layer(stage, &touch.path)
+        .and_then(|layer| query::sample_attr(stage, &layer, "transform:position", time))
+        .and_then(|v| match v {
+            bae_model::Value::Vec2(p) => Some(p),
+            bae_model::Value::Vec3(p) => Some([p[0], p[1]]),
+            _ => None,
+        })
+        .unwrap_or(centre);
+    let name = touch.agent.as_str().trim_start_matches("agent:").to_owned();
+    let what = touch
+        .attr
+        .as_deref()
+        .map(|attr| bae_ui_motion::attr_display_name(stage, &touch.path, attr))
+        .unwrap_or_else(|| bae_motion::query::display_name_of(stage, &touch.path));
+    let doing = match label.and_then(|l| l.split_once(": ").map(|(_, t)| t).or(Some(l))) {
+        Some(title) if !title.is_empty() => format!("{} · {what}", tr(title)),
+        _ => what,
+    };
+    Some(bae_ui::pointers::Pointer {
+        id: touch.agent.as_str().to_owned(),
+        name,
+        color: agent_color(&touch.agent),
+        kind: bae_ui::pointers::PointerKind::Agent,
+        at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
+        doing: Some(doing),
+    })
+}
+
+/// An agent's color, the same on every computer.
+pub fn agent_color(agent: &AuthorId) -> Color32 {
+    let hash = agent
+        .as_str()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    bae_ui::theme::label_color(1 + (hash % 16) as usize)
+}
+
+/// Agents' pointers on their way ([`bae_ui::pointers`], source `"agents"`):
+/// each stays [`AGENT_POINTER_DWELL`] on a thing before it moves to the
+/// next, so a burst of calls does not make it jump around (the latest wins),
+/// and goes [`AGENT_POINTER_IDLE`] after the agent's last call.
+#[derive(Debug, Default)]
+pub struct AgentPointers {
+    shown: Vec<(bae_ui::pointers::Pointer, std::time::Instant)>,
+    pending: Vec<bae_ui::pointers::Pointer>,
+    last_call: Option<std::time::Instant>,
+}
+
+impl AgentPointers {
+    /// An agent's call put its pointer at `pointer`.
+    pub fn push(&mut self, now: std::time::Instant, pointer: bae_ui::pointers::Pointer) {
+        self.last_call = Some(now);
+        self.pending.retain(|p| p.id != pointer.id);
+        self.pending.push(pointer);
+    }
+
+    /// The pointers to show now (`None`: unchanged), and when to look again.
+    pub fn step(
+        &mut self,
+        now: std::time::Instant,
+    ) -> (
+        Option<Vec<bae_ui::pointers::Pointer>>,
+        Option<std::time::Instant>,
+    ) {
+        let mut changed = false;
+        let mut next = None::<std::time::Instant>;
+        let mut later = |at: std::time::Instant| {
+            next = Some(next.map_or(at, |n: std::time::Instant| n.min(at)));
+        };
+        let pending = std::mem::take(&mut self.pending);
+        for p in pending {
+            let since = self
+                .shown
+                .iter()
+                .find(|(s, _)| s.id == p.id)
+                .map(|(_, at)| *at);
+            match since {
+                Some(at) if now < at + AGENT_POINTER_DWELL => {
+                    later(at + AGENT_POINTER_DWELL);
+                    self.pending.push(p);
+                }
+                _ => {
+                    self.shown.retain(|(s, _)| s.id != p.id);
+                    self.shown.push((p, now));
+                    changed = true;
+                }
+            }
+        }
+        if let Some(last) = self.last_call {
+            if self.pending.is_empty() && now >= last + AGENT_POINTER_IDLE {
+                if !self.shown.is_empty() {
+                    self.shown.clear();
+                    changed = true;
+                }
+                self.last_call = None;
+            } else {
+                later(last + AGENT_POINTER_IDLE);
+            }
+        }
+        let shown = changed.then(|| self.shown.iter().map(|(p, _)| p.clone()).collect());
+        (shown, next)
+    }
+}
+
 /// The others' pointers over a comp in their viewer, for this user's
 /// ([`bae_ui::pointers`]); only those on the line `here` (another line's
 /// comps are not these).
@@ -585,6 +713,51 @@ pub fn pointers_of(
                 at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
                 doing: p.doing.clone(),
             })
+        })
+        .chain(peers.iter().flat_map(|peer| {
+            let theirs = peer
+                .state
+                .line
+                .clone()
+                .map_or(bae_sync::Line::Main, bae_sync::Line::Branch);
+            let here = theirs == *here;
+            peer.state
+                .agents
+                .iter()
+                .filter(move |_| here)
+                .filter_map(move |a| {
+                    let (Some(comp), Some(pos)) = (a.pointer.comp.clone(), a.pointer.at) else {
+                        return None;
+                    };
+                    Some(bae_ui::pointers::Pointer {
+                        id: format!("{}/{}", peer.client.as_str(), a.name),
+                        name: a.name.clone(),
+                        color: Color32::from_rgb(a.color[0], a.color[1], a.color[2]),
+                        kind: bae_ui::pointers::PointerKind::Agent,
+                        at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
+                        doing: a.pointer.doing.clone(),
+                    })
+                })
+        }))
+        .collect()
+}
+
+/// This app's agents' pointers for the others ([`PresenceState::agents`]).
+pub fn agents_of(pointers: &[bae_ui::pointers::Pointer]) -> Vec<bae_sync::AgentPresence> {
+    pointers
+        .iter()
+        .filter_map(|p| match &p.at {
+            bae_ui::pointers::PointerAt::Viewer { comp, pos } => Some(bae_sync::AgentPresence {
+                name: p.name.clone(),
+                color: [p.color.r(), p.color.g(), p.color.b()],
+                pointer: bae_sync::PointerPos {
+                    comp: Some(comp.clone()),
+                    at: Some(*pos),
+                    doing: p.doing.clone(),
+                    ..Default::default()
+                },
+            }),
+            _ => None,
         })
         .collect()
 }
@@ -1441,6 +1614,82 @@ mod tests {
             ),
             PresenceStep::Hold(t + folder)
         );
+    }
+
+    /// An agent's pointer stays a moment on each thing it changes: a burst
+    /// of calls shows at that pace (the latest wins), and the pointer goes a
+    /// few seconds after the last call.
+    #[test]
+    fn agent_pointers_dwell_and_go() {
+        use bae_ui::pointers::{Pointer, PointerAt, PointerKind};
+        let at = |x: f64| Pointer {
+            id: "agent:claude".into(),
+            name: "claude".into(),
+            color: Color32::WHITE,
+            kind: PointerKind::Agent,
+            at: PointerAt::Viewer {
+                comp: "/C".parse().unwrap(),
+                pos: [x, 0.0],
+            },
+            doing: None,
+        };
+        let x = |shown: &[Pointer]| match &shown[0].at {
+            PointerAt::Viewer { pos, .. } => pos[0],
+            other => panic!("{other:?}"),
+        };
+        let t = std::time::Instant::now();
+        let ms = |n: u64| t + std::time::Duration::from_millis(n);
+        let mut q = AgentPointers::default();
+        q.push(t, at(1.0));
+        let (shown, _) = q.step(t);
+        assert_eq!(x(&shown.unwrap()), 1.0);
+        // Three more calls within the dwell: the last one, once it is due.
+        q.push(ms(50), at(2.0));
+        q.push(ms(60), at(3.0));
+        q.push(ms(70), at(4.0));
+        let (shown, next) = q.step(ms(80));
+        assert!(shown.is_none());
+        assert_eq!(next, Some(t + AGENT_POINTER_DWELL));
+        let (shown, _) = q.step(t + AGENT_POINTER_DWELL);
+        assert_eq!(x(&shown.unwrap()), 4.0);
+        // Gone after the agent stops.
+        let (shown, _) = q.step(ms(70) + AGENT_POINTER_IDLE);
+        assert_eq!(shown, Some(Vec::new()));
+        assert_eq!(q.step(ms(70) + AGENT_POINTER_IDLE * 2), (None, None));
+    }
+
+    /// A collaborator's agents show with their pointers, on the same line.
+    #[test]
+    fn a_collaborators_agents_come_with_their_presence() {
+        let comp: PrimPath = "/C".parse().unwrap();
+        let mine = vec![bae_ui::pointers::Pointer {
+            id: "agent:claude".into(),
+            name: "claude".into(),
+            color: Color32::from_rgb(1, 2, 3),
+            kind: bae_ui::pointers::PointerKind::Agent,
+            at: bae_ui::pointers::PointerAt::Viewer {
+                comp: comp.clone(),
+                pos: [5.0, 6.0],
+            },
+            doing: Some("Set Value · Position".into()),
+        }];
+        let peer = PeerPresence {
+            client: ClientId::new("alice").unwrap(),
+            state: PresenceState {
+                name: "Alice".into(),
+                agents: agents_of(&mine),
+                ..Default::default()
+            },
+        };
+        let shown = pointers_of(std::slice::from_ref(&peer), &bae_sync::Line::Main);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].id, "alice/claude");
+        assert_eq!(shown[0].kind, bae_ui::pointers::PointerKind::Agent);
+        assert_eq!(shown[0].at, mine[0].at);
+        assert_eq!(shown[0].doing, mine[0].doing);
+        assert_eq!(shown[0].color, Color32::from_rgb(1, 2, 3));
+        let other = bae_sync::Line::Branch(bae_sync::BranchId::parse("b1").unwrap());
+        assert!(pointers_of(&[peer], &other).is_empty());
     }
 
     /// On a hub too old for branches, an online, editable link says so
