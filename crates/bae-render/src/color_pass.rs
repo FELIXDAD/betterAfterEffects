@@ -17,8 +17,7 @@ use bae_gpu::wgpu::util::DeviceExt;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-use crate::error::RenderError;
-use crate::source::{EncodeContext, GpuImage, ImageAlpha};
+use crate::source::{GpuImage, ImageAlpha};
 
 const PREFIX: &str = "ic";
 
@@ -188,13 +187,17 @@ impl ColorPasses {
     }
 
     /// The pipeline for `key`; on the UI thread one not compiled yet is
-    /// compiled in the background ([`RenderError::WarmingUp`] meanwhile).
+    /// compiled in the background ([`crate::error::RenderError::WarmingUp`]
+    /// meanwhile).
+    // Only footage decoding (`media`) converts within a frame; without it a
+    // dependent built with `default-features = false` warned it unused.
+    #[cfg(any(feature = "media", test))]
     fn pipeline(
         self: &Arc<Self>,
         device: &wgpu::Device,
         snippet: &GpuSnippet,
         key: Key,
-    ) -> Result<Arc<Compiled>, RenderError> {
+    ) -> Result<Arc<Compiled>, crate::error::RenderError> {
         if !crate::is_interactive_thread() {
             return Ok(self.compiled_now(device, snippet, key));
         }
@@ -220,12 +223,13 @@ impl ColorPasses {
     }
 
     /// `image` through `prepared`'s transform, in the working format.
+    #[cfg(any(feature = "media", test))]
     pub(crate) fn convert(
         self: &Arc<Self>,
-        ctx: &mut EncodeContext<'_>,
+        ctx: &mut crate::source::EncodeContext<'_>,
         image: &GpuImage,
         prepared: &Prepared,
-    ) -> Result<GpuImage, RenderError> {
+    ) -> Result<GpuImage, crate::error::RenderError> {
         let premul = image.alpha != ImageAlpha::Straight;
         let key = (prepared.snippet.key, ctx.format, premul);
         let compiled = self.pipeline(ctx.gpu.device(), &prepared.snippet, key)?;
