@@ -478,14 +478,14 @@ fn movie_uses_a_rational_duration_and_fixed_point_rate() {
     );
 }
 
+/// What [`rewrite`] does to a chunk: given its id (for a list, its type)
+/// and body, the new body, or `None` to leave the chunk out.
+type ChunkEdit = dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>;
+
 /// `bytes` (an .aep) with its chunks rewritten by `edit` (a chunk's id,
 /// for a list its type too, and body; `None` leaves the chunk out).
-fn rewrite(bytes: &[u8], edit: &dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
-    fn chunks(
-        mut data: &[u8],
-        out: &mut Vec<u8>,
-        edit: &dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>,
-    ) {
+fn rewrite(bytes: &[u8], edit: &ChunkEdit) -> Vec<u8> {
+    fn chunks(mut data: &[u8], out: &mut Vec<u8>, edit: &ChunkEdit) {
         while data.len() >= 8 {
             let id: [u8; 4] = data[..4].try_into().unwrap();
             let size = u32::from_be_bytes(data[4..8].try_into().unwrap()) as usize;
