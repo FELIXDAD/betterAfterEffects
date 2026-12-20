@@ -120,6 +120,54 @@ impl EvalCache {
     }
 }
 
+/// Paths to look paths up in from a loop over a comp's layers: a set when
+/// there are many (a list lookup per layer, with every layer of a
+/// 1000-layer comp selected, was a million path comparisons a frame).
+pub(crate) enum PathSet<'a> {
+    List(&'a [PrimPath]),
+    Set(std::collections::HashSet<&'a PrimPath>),
+}
+
+impl<'a> PathSet<'a> {
+    pub(crate) fn new(paths: &'a [PrimPath]) -> Self {
+        if paths.len() > 16 {
+            Self::Set(paths.iter().collect())
+        } else {
+            Self::List(paths)
+        }
+    }
+
+    pub(crate) fn contains(&self, path: &PrimPath) -> bool {
+        match self {
+            Self::List(list) => list.contains(path),
+            Self::Set(set) => set.contains(path),
+        }
+    }
+}
+
+/// The layers of `comp` that are in `paths`, in the comp's order.
+pub(crate) fn layers_in<'a>(
+    comp: &'a bae_anim::EvaluatedComp,
+    paths: &'a [PrimPath],
+) -> impl Iterator<Item = &'a bae_anim::EvaluatedLayer> + 'a {
+    let set = PathSet::new(paths);
+    comp.layers.iter().filter(move |l| set.contains(&l.path))
+}
+
+/// The layers of `comp` at `paths`, in the order of `paths` (those it has).
+pub(crate) fn layers_at<'a>(
+    comp: &'a bae_anim::EvaluatedComp,
+    paths: &'a [PrimPath],
+) -> impl Iterator<Item = &'a bae_anim::EvaluatedLayer> + 'a {
+    // The first layer of a path wins, as with `EvaluatedComp::layer`.
+    let index: Option<std::collections::HashMap<&PrimPath, &bae_anim::EvaluatedLayer>> =
+        (paths.len() > 16).then(|| comp.layers.iter().rev().map(|l| (&l.path, l)).collect());
+    paths.iter().filter_map(move |p| match &index {
+        Some(index) => index.get(p).copied(),
+        None => comp.layer(p),
+    })
+}
+
 /// The [`EvalCache`] actions share when they need a comp evaluated (an
 /// arrow-key nudge needs the selected layers' current transforms): compiled
 /// comps survive between calls and an edit recompiles only the layers it

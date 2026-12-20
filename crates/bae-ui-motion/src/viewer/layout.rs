@@ -133,7 +133,7 @@ impl CompositionViewer {
             let clip = painter.with_clip_rect(frame.intersect(rect));
             Self::paint_guides(cx, &painter, &clip, frame, &view, opts);
             let outer = render::Affine::new(bae_anim::glam::DMat4::IDENTITY);
-            for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+            for l in crate::common::layers_in(comp, &selected) {
                 if self.prefs.show_precomp_bounds {
                     super::overlay::precomp_bounds(
                         &painter,

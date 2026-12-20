@@ -42,7 +42,7 @@ pub(super) fn paint(
     selected: &[PrimPath],
     color: impl Fn(&PrimPath) -> Color32,
 ) {
-    for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for l in crate::common::layers_in(comp, selected) {
         if let Some(p) = target(comp, l).and_then(|t| view.project(t, true)) {
             super::paint_anchor_point(painter, p, color(&l.path));
         }
@@ -144,9 +144,7 @@ pub(super) fn hit(
     selected: &[PrimPath],
     pos: Pos2,
 ) -> Option<PrimPath> {
-    comp.layers
-        .iter()
-        .filter(|l| selected.contains(&l.path))
+    crate::common::layers_in(comp, selected)
         .find(|l| {
             target(comp, l)
                 .and_then(|t| view.project(t, true))

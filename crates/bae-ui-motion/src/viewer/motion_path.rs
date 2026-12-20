@@ -103,8 +103,34 @@ pub(crate) struct MotionPathState {
     /// frame would go.
     dots: Vec<(Pos2, KeyRef)>,
     /// Last frame's geometry, for tests.
+    /// The selected layers with keyed Position (not separated), for a
+    /// project version and selection: not every selected layer looked up
+    /// each frame.
+    keyed: Option<(u64, Vec<PrimPath>, Vec<PrimPath>)>,
     #[cfg(test)]
     pub(crate) last: Drawn,
+}
+
+impl MotionPathState {
+    /// Those of `selected` whose Position is keyed (not separated).
+    fn keyed_layers(&mut self, stage: &bae_model::Stage, selected: &[PrimPath]) -> Vec<PrimPath> {
+        if let Some((revision, of, keyed)) = &self.keyed
+            && *revision == stage.revision()
+            && of == selected
+        {
+            return keyed.clone();
+        }
+        let keyed: Vec<PrimPath> = selected
+            .iter()
+            .filter(|l| {
+                query::attr_spec(stage, l, POSITION).is_some_and(|s| !s.keyframes.is_empty())
+                    && !bae_motion::dimensions::is_separated(stage, l)
+            })
+            .cloned()
+            .collect();
+        self.keyed = Some((stage.revision(), selected.to_vec(), keyed.clone()));
+        keyed
+    }
 }
 
 /// What a frame drew (screen positions).
@@ -179,18 +205,18 @@ fn shown_keys(spec: &AttrSpec, mode: PathMode, now: Time, rate: f64) -> Vec<Time
     }
 }
 
-/// The paths of the selected layers (`edit` applied as a drag preview).
+/// The paths of the `keyed` selected layers ([`MotionPathState::keyed_layers`];
+/// `edit` applied as a drag preview).
 fn layer_paths(
     cx: &PanelContext<'_>,
-    session: &SharedSession,
+    keyed: &[PrimPath],
     comp: &EvaluatedComp,
     prefs: &ViewerPrefs,
     edits: &[KeyEdit],
 ) -> Vec<LayerPath> {
     let stage = cx.stage;
-    let selected = session.lock().selected_layers.clone();
     let mut out = Vec::new();
-    for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for l in crate::common::layers_in(comp, keyed) {
         let Some(spec) = query::attr_spec(stage, &l.path, POSITION) else {
             continue;
         };
@@ -461,8 +487,10 @@ pub(crate) fn frame(
     }
     let now = session.lock().time(&info.path);
     let pointer = ui.input(|i| i.pointer.interact_pos());
+    let selected = session.lock().selected_layers.clone();
+    let keyed = state.keyed_layers(cx.stage, &selected);
     // Drag preview: the edit the drag would make now, applied locally.
-    let base = layer_paths(cx, session, comp, prefs, &[]);
+    let base = layer_paths(cx, &keyed, comp, prefs, &[]);
     let preview = match (&state.drag, pointer) {
         (Some(d), Some(p)) => drag_edit(d, &base, view, p),
         _ => Vec::new(),
@@ -470,7 +498,7 @@ pub(crate) fn frame(
     let paths = if preview.is_empty() {
         base
     } else {
-        layer_paths(cx, session, comp, prefs, &preview)
+        layer_paths(cx, &keyed, comp, prefs, &preview)
     };
     let mut drawn = geometry(cx, info, view, &paths, mode, now);
     for (_, d) in &mut drawn {
@@ -639,7 +667,7 @@ pub(crate) fn frame(
     if state.drag.is_some() && ui.input(|i| i.pointer.any_released()) {
         let edits = match (&state.drag, pointer) {
             (Some(d), Some(p)) => {
-                let base = layer_paths(cx, session, comp, prefs, &[]);
+                let base = layer_paths(cx, &keyed, comp, prefs, &[]);
                 drag_edit(d, &base, view, p)
             }
             _ => Vec::new(),

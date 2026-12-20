@@ -407,7 +407,7 @@ impl AeToolbar {
                 if tool == Tool::Selection && !paint.is_empty() {
                     divider_line(ui);
                     selection_paint_controls(ui, cx, &o, &paint);
-                    add_menu(ui, cx, &o);
+                    add_menu(ui, cx, &o, !paint.is_empty());
                     auto_open(ui, cx, &mut o);
                 }
             }
@@ -423,7 +423,7 @@ impl AeToolbar {
                         selection_paint_controls(ui, cx, &o, &paint);
                     }
                 });
-                add_menu(ui, cx, &o);
+                add_menu(ui, cx, &o, !paint.is_empty());
                 if tool.is_pen() {
                     widgets::checkbox(ui, &mut o.roto_bezier, tr("RotoBezier"));
                 } else {
@@ -519,16 +519,7 @@ const ADD_MENU: &[Option<(&str, &str)>] = &[
 /// Timeline, else the selected shape layers.
 fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession) -> Vec<PrimPath> {
     let s = session.lock();
-    let in_shape = |p: &PrimPath| {
-        query::owning_layer(stage, p)
-            .is_some_and(|l| query::layer_kind(stage, &l).as_deref() == Some("shape"))
-    };
-    let rows: Vec<PrimPath> = s
-        .selected_groups
-        .iter()
-        .filter_map(|id| crate::session::group_prim(id))
-        .filter(|p| in_shape(p) && query::layer_kind(stage, p).is_none())
-        .collect();
+    let rows = group_targets(stage, &s);
     if !rows.is_empty() {
         return rows;
     }
@@ -539,11 +530,31 @@ fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession
         .collect()
 }
 
+/// The selected shape groups [`add_targets`] adds to.
+fn group_targets(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<PrimPath> {
+    let in_shape = |p: &PrimPath| {
+        query::owning_layer(stage, p)
+            .is_some_and(|l| query::layer_kind(stage, &l).as_deref() == Some("shape"))
+    };
+    s.selected_groups
+        .iter()
+        .filter_map(|id| crate::session::group_prim(id))
+        .filter(|p| in_shape(p) && query::layer_kind(stage, p).is_none())
+        .collect()
+}
+
 /// The Add link and its menu (AE): one `shape.add_item` per pick.
-pub(crate) fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
+/// `shape_layers`: a shape layer is selected ([`SelectedPaint`], kept per
+/// selection: not every selected layer looked up each frame).
+pub(crate) fn add_menu(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    o: &ToolOptions,
+    shape_layers: bool,
+) {
     let session = common::session(cx.resources);
-    let targets = add_targets(cx.stage, &session);
-    ui.add_enabled_ui(!targets.is_empty(), |ui| {
+    let enabled = shape_layers || !group_targets(cx.stage, &session.lock()).is_empty();
+    ui.add_enabled_ui(enabled, |ui| {
         ui.label(small(tr("Add:")));
         let resp = icons::button(ui, Icon::PlayCircle, 20.0, false)
             .labeled(egui::WidgetType::Button, tr("Add"))
@@ -758,6 +769,12 @@ struct SelectedPaint {
     any: bool,
     fills: Vec<PrimPath>,
     strokes: Vec<PrimPath>,
+    /// The colour all `fills` have, all `strokes` have, and the stroke width
+    /// they all have (`None`: they differ), worked out with the rest: not
+    /// every item looked up each frame.
+    fill_color: Option<[f64; 4]>,
+    stroke_color: Option<[f64; 4]>,
+    stroke_width: Option<f64>,
 }
 
 impl SelectedPaint {
@@ -781,6 +798,26 @@ impl SelectedPaint {
                 _ => stack.extend(prim.children().into_iter().rev()),
             }
         }
+        let color = |items: &[PrimPath]| match Self::common(stage, items, "color") {
+            Some(Value::Color(c)) => Some(c),
+            _ => None,
+        };
+        out.fill_color = color(&out.fills);
+        out.stroke_color = color(&out.strokes);
+        out.stroke_width = match Self::common(stage, &out.strokes, "width") {
+            Some(Value::Float(w)) => Some(w),
+            // The default of a Stroke item without a width opinion.
+            None if !out.strokes.is_empty()
+                && out.strokes.iter().all(|p| {
+                    stage
+                        .prim(p)
+                        .is_some_and(|prim| prim.value("width").is_none())
+                }) =>
+            {
+                Some(2.0)
+            }
+            _ => None,
+        };
         out
     }
 
@@ -808,26 +845,7 @@ fn selection_paint_controls(
     o: &ToolOptions,
     paint: &SelectedPaint,
 ) {
-    let color = |items: &[PrimPath]| match SelectedPaint::common(cx.stage, items, "color") {
-        Some(Value::Color(c)) => Some(c),
-        _ => None,
-    };
-    let fill = color(&paint.fills);
-    let stroke = color(&paint.strokes);
-    let width = match SelectedPaint::common(cx.stage, &paint.strokes, "width") {
-        Some(Value::Float(w)) => Some(w),
-        // The default of a Stroke item without a width opinion.
-        None if !paint.strokes.is_empty()
-            && paint.strokes.iter().all(|p| {
-                cx.stage
-                    .prim(p)
-                    .is_some_and(|prim| prim.value("width").is_none())
-            }) =>
-        {
-            Some(2.0)
-        }
-        _ => None,
-    };
+    let (fill, stroke, width) = (paint.fill_color, paint.stroke_color, paint.stroke_width);
     let mut shown = o.clone();
     let solid = |c: Option<[f64; 4]>, base: &Paint| Paint {
         kind: PaintKind::Solid,

@@ -78,6 +78,7 @@ pub(super) fn paint_outlines(
     let dots = Dots::new(painter);
     let mut mesh = egui::Mesh::with_texture(dots.texture);
     let mut solid = Vec::new();
+    let selected = crate::common::PathSet::new(selected);
     for l in comp
         .layers
         .iter()

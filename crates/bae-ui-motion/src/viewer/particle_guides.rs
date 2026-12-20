@@ -54,10 +54,7 @@ pub(super) fn paint(
         comp,
         paths,
     };
-    for path in selected {
-        let Some(layer) = comp.layer(path) else {
-            continue;
-        };
+    for layer in crate::common::layers_at(comp, selected) {
         if !layer.visible || !layer.switches.effects {
             continue;
         }

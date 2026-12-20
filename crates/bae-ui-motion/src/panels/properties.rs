@@ -37,6 +37,7 @@ mod text;
 pub struct PropertiesPanel {
     eval: EvalCache,
     text: text::TextState,
+    mixed: MixedCache,
 }
 
 impl Panel for PropertiesPanel {
@@ -80,11 +81,11 @@ impl Panel for PropertiesPanel {
         // not fit (a scroll view of its own would hide that from the dock).
         ui.spacing_mut().item_spacing.y = 0.0;
         self.layer_transform(ui, cx, &session, &layers, now);
-        let kinds: Vec<String> = layers
-            .iter()
-            .map(|l| query::layer_kind(cx.stage, l).unwrap_or_default())
-            .collect();
-        let all = |kind: &str| kinds.iter().all(|k| k == kind);
+        let kind = self
+            .mixed
+            .section(cx.stage, &layers, now)
+            .shared_kind(cx.stage);
+        let all = |k: &str| kind.as_deref() == Some(k);
         if all("shape") {
             self.shape_sections(ui, cx, &session, &layers, now);
         } else if all("text") {
@@ -118,11 +119,8 @@ impl PropertiesPanel {
         now: Time,
     ) {
         let stage = cx.stage;
-        let lead = layers
-            .iter()
-            .find(|l| common::is_3d(stage, l))
-            .unwrap_or(&layers[0])
-            .clone();
+        let section = self.mixed.section(stage, layers, now);
+        let lead = section.first_3d(stage).unwrap_or_else(|| layers[0].clone());
         // AE: the first title right under the panel's title, 4 pt higher
         // than a row would put it. Reset is Layer > Transform > Reset.
         if prop_section_sized(
@@ -135,10 +133,9 @@ impl PropertiesPanel {
         }
         let three_d = common::is_3d(stage, &lead);
         let dims = if three_d { 3 } else { 2 };
-        let times = key_times(stage, layers, now);
         for attr in props::transform_attrs(stage, &lead) {
             let label = common::attr_label(None, attr, three_d);
-            let mixed = mixed(stage, layers, &times, attr);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -171,10 +168,10 @@ impl PropertiesPanel {
         prop_section(ui, tr(title), None);
         ui.add_space(6.0);
         let stage = cx.stage;
-        let times = key_times(stage, layers, now);
+        let section = self.mixed.section(stage, layers, now);
         for attr in attrs {
             let label = common::attr_label(Some(&PrimType::LAYER), attr, true);
-            let mixed = mixed(stage, layers, &times, attr);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -273,10 +270,10 @@ impl PropertiesPanel {
         now: Time,
     ) {
         let stage = cx.stage;
-        let times = key_times(stage, groups, now);
+        let section = self.mixed.section(stage, groups, now);
         for attr in SHAPE_TRANSFORM {
             let label = common::attr_label(Some(&PrimType::SHAPE_GROUP), attr, false);
-            let mixed = mixed(stage, groups, &times, attr);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -314,9 +311,9 @@ impl PropertiesPanel {
             _ => {}
         }
         let stage = cx.stage;
-        let times = key_times(stage, targets, now);
+        let section = self.mixed.section(stage, targets, now);
         let mut row = |ui: &mut Ui, cx: &mut PanelContext<'_>, attr: &str, label: &str| {
-            let mixed = mixed(stage, targets, &times, attr);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -602,6 +599,97 @@ fn note(ui: &mut Ui, text: &str, x: f32) {
 
 /// Bits of the components of `attr` that differ across `paths` (bit 0 =
 /// X …; a value that is not a number or vector: bit 0).
+/// What [`mixed`] found, kept for one project version and time: a frame
+/// without an edit or a time change does not look every selected layer up
+/// again (every layer of a 1000-layer comp selected: tens of thousands of
+/// lookups a frame).
+#[derive(Default)]
+struct MixedCache {
+    at: Option<(u64, Time)>,
+    sections: Vec<MixedSection>,
+}
+
+/// Row sections a [`MixedCache`] keeps (the selection can change without
+/// an edit).
+const MIXED_SECTIONS: usize = 8;
+
+/// The paths one row section edits, their keyframe times ([`key_times`]),
+/// their first 3D layer and, per attribute, the components that differ.
+struct MixedSection {
+    paths: Vec<PrimPath>,
+    now: Time,
+    times: Option<Vec<Time>>,
+    first_3d: Option<Option<PrimPath>>,
+    shared_kind: Option<Option<String>>,
+    bits: std::collections::HashMap<String, u8>,
+}
+
+impl MixedCache {
+    /// The section of `paths` at comp time `now`.
+    fn section(&mut self, stage: &Stage, paths: &[PrimPath], now: Time) -> &mut MixedSection {
+        let at = Some((stage.revision(), now));
+        if self.at != at {
+            self.at = at;
+            self.sections.clear();
+        }
+        let i = match self.sections.iter().position(|s| s.paths == paths) {
+            Some(i) => i,
+            None => {
+                if self.sections.len() == MIXED_SECTIONS {
+                    self.sections.remove(0);
+                }
+                self.sections.push(MixedSection {
+                    paths: paths.to_vec(),
+                    now,
+                    times: None,
+                    first_3d: None,
+                    shared_kind: None,
+                    bits: Default::default(),
+                });
+                self.sections.len() - 1
+            }
+        };
+        &mut self.sections[i]
+    }
+}
+
+impl MixedSection {
+    /// [`mixed`] for `attr`.
+    fn bits(&mut self, stage: &Stage, attr: &str) -> u8 {
+        if let Some(&bits) = self.bits.get(attr) {
+            return bits;
+        }
+        let times = self
+            .times
+            .get_or_insert_with(|| key_times(stage, &self.paths, self.now));
+        let bits = mixed(stage, &self.paths, times, attr);
+        self.bits.insert(attr.to_owned(), bits);
+        bits
+    }
+
+    /// The layer kind every one of the paths has, if they agree (a path
+    /// that is not a layer has the kind "").
+    fn shared_kind(&mut self, stage: &Stage) -> Option<String> {
+        self.shared_kind
+            .get_or_insert_with(|| {
+                let mut kinds = self
+                    .paths
+                    .iter()
+                    .map(|l| query::layer_kind(stage, l).unwrap_or_default());
+                let first = kinds.next()?;
+                kinds.all(|k| k == first).then_some(first)
+            })
+            .clone()
+    }
+
+    /// The first of the paths that is a 3D layer.
+    fn first_3d(&mut self, stage: &Stage) -> Option<PrimPath> {
+        self.first_3d
+            .get_or_insert_with(|| self.paths.iter().find(|l| common::is_3d(stage, l)).cloned())
+            .clone()
+    }
+}
+
 /// The keyframe time of comp time `now` for each of `paths` ([`mixed`]'s
 /// `times`): looked up once per row section, not once per row and path.
 fn key_times(stage: &Stage, paths: &[PrimPath], now: Time) -> Vec<Time> {
@@ -1337,3 +1425,116 @@ pub(super) const ZH: &[(&str, &str)] = &[
     ("Show more properties", "显示更多属性"),
     ("Show fewer properties", "显示更少的属性"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{AttrSpec, AuthorId, Keyframe, Op};
+
+    fn set(stage: &mut Stage, path: &PrimPath, attr: &str, spec: AttrSpec) {
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "set", |tx| {
+                tx.apply(Op::SetAttr {
+                    path: path.clone(),
+                    attr: attr.into(),
+                    spec: Some(spec),
+                })
+            })
+            .unwrap();
+    }
+
+    /// What the Properties panel keeps for a selection is what working it
+    /// out again gives: at other times, after edits, with a 3D layer.
+    #[test]
+    fn kept_mixed_values_are_the_ones_worked_out_again() {
+        let mut stage = Stage::new();
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let layers: Vec<PrimPath> = ["a", "b", "c"]
+            .iter()
+            .map(|n| p(&format!("/comps/main/layers/{n}")))
+            .collect();
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+                for (path, ty) in [
+                    ("/comps", PrimType::FOLDER),
+                    ("/comps/main", PrimType::COMP),
+                    ("/comps/main/layers", PrimType::FOLDER),
+                ] {
+                    tx.apply(Op::CreatePrim {
+                        path: p(path),
+                        specifier: Default::default(),
+                        prim_type: Some(ty),
+                        index: None,
+                    })?;
+                }
+                for l in &layers {
+                    tx.apply(Op::CreatePrim {
+                        path: l.clone(),
+                        specifier: Default::default(),
+                        prim_type: Some(PrimType::LAYER),
+                        index: None,
+                    })?;
+                    tx.apply(Op::SetAttr {
+                        path: l.clone(),
+                        attr: "kind".into(),
+                        spec: Some(AttrSpec::with_value(Value::Enum("solid".into()))),
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let at = |x: f64, y: f64| AttrSpec::with_value(Value::Vec3([x, y, 0.0]));
+        set(&mut stage, &layers[0], "transform:position", at(0.0, 0.0));
+        set(&mut stage, &layers[1], "transform:position", at(0.0, 5.0));
+        let mut keyed = AttrSpec::default();
+        keyed
+            .keyframes
+            .insert(Time::ZERO, Keyframe::linear(Value::Vec3([0.0; 3])));
+        keyed.keyframes.insert(
+            Time::from_seconds(1.0),
+            Keyframe::linear(Value::Vec3([10.0, 0.0, 0.0])),
+        );
+        set(&mut stage, &layers[2], "transform:position", keyed);
+
+        let mut cache = MixedCache::default();
+        let mut check = |stage: &Stage, now: Time| -> u8 {
+            for attr in [
+                "transform:position",
+                "transform:rotation",
+                "transform:opacity",
+            ] {
+                let fresh = mixed(stage, &layers, &key_times(stage, &layers, now), attr);
+                // Twice: worked out, then kept.
+                for _ in 0..2 {
+                    let kept = cache.section(stage, &layers, now).bits(stage, attr);
+                    assert_eq!(kept, fresh, "{attr} at {now:?}");
+                }
+            }
+            cache
+                .section(stage, &layers, now)
+                .bits(stage, "transform:position")
+        };
+        assert_eq!(check(&stage, Time::ZERO), 0b10, "y differs");
+        assert_eq!(check(&stage, Time::from_seconds(0.5)), 0b11, "x too");
+        set(&mut stage, &layers[1], "transform:position", at(0.0, 0.0));
+        assert_eq!(check(&stage, Time::ZERO), 0, "the same after the edit");
+        assert_eq!(check(&stage, Time::from_seconds(0.5)), 0b01);
+
+        let now = Time::ZERO;
+        assert_eq!(
+            cache.section(&stage, &layers, now).shared_kind(&stage),
+            Some("solid".to_owned())
+        );
+        assert_eq!(cache.section(&stage, &layers, now).first_3d(&stage), None);
+        set(
+            &mut stage,
+            &layers[2],
+            "three_d",
+            AttrSpec::with_value(Value::Bool(true)),
+        );
+        assert_eq!(
+            cache.section(&stage, &layers, now).first_3d(&stage),
+            Some(layers[2].clone())
+        );
+    }
+}

@@ -65,17 +65,14 @@ impl MatteView {
             MatteMode::Overlay => bae_vision::VIEW_OVERLAY,
             _ => 0,
         };
-        effect
-            .params
-            .insert(key(bae_vision::VIEW), Value::Int(mode));
+        let params = std::sync::Arc::make_mut(&mut effect.params);
+        params.insert(key(bae_vision::VIEW), Value::Int(mode));
         let [r, g, b] = self.color.map(f64::from);
-        effect.params.insert(
+        params.insert(
             key(bae_vision::VIEW_COLOR),
             Value::Color([r, g, b, f64::from(self.opacity / 100.0).clamp(0.0, 1.0)]),
         );
-        effect
-            .params
-            .insert(key(bae_vision::XRAY), Value::Bool(self.xray));
+        params.insert(key(bae_vision::XRAY), Value::Bool(self.xray));
     }
 
     /// A show-channel shortcut's channel (`alpha`, `alpha_boundary`,
@@ -241,8 +238,7 @@ impl Brush {
                     });
                     preview.effects.len() - 1
                 });
-            let value = preview.effects[index]
-                .params
+            let value = std::sync::Arc::make_mut(&mut preview.effects[index].params)
                 .entry(format!(
                     "{:04}",
                     if s.refine {

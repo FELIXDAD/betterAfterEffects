@@ -475,6 +475,9 @@ pub(crate) struct CompiledEffect {
     pub(crate) match_name: String,
     pub(crate) enabled: bool,
     pub(crate) params: Vec<(String, Prop)>,
+    /// The evaluated parameters when none animates: every frame shares them
+    /// (1000 layers' effects used to rebuild every parameter map each frame).
+    pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
     /// Child prims (the Paint effect's strokes).
     pub(crate) children: Vec<CompiledPrim>,
 }
@@ -1228,7 +1231,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 names.push(n);
             }
         }
-        let params = names
+        let params: Vec<(String, Prop)> = names
             .iter()
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
@@ -1236,7 +1239,16 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 Some((id.to_owned(), Prop::from_spec(&spec, Some(et), &ep, name)?))
             })
             .collect();
+        let fixed_params = params
+            .iter()
+            .map(|(id, p)| match p {
+                Prop::Static(v) => Some((id.clone(), v.clone())),
+                _ => None,
+            })
+            .collect::<Option<BTreeMap<_, _>>>()
+            .map(Arc::new);
         Some(CompiledEffect {
+            fixed_params,
             name: ev
                 .value(fx::NAME)
                 .and_then(Value::as_str)
@@ -2280,11 +2292,15 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
 }
 
 fn sample_effect(e: &CompiledEffect, cx: &Cx<'_, '_>) -> EvaluatedEffect {
-    let params: BTreeMap<_, _> = e
-        .params
-        .iter()
-        .map(|(id, p)| (id.clone(), p.sample(cx)))
-        .collect();
+    let params = match &e.fixed_params {
+        Some(fixed) => fixed.clone(),
+        None => Arc::new(
+            e.params
+                .iter()
+                .map(|(id, p)| (id.clone(), p.sample(cx)))
+                .collect(),
+        ),
+    };
     EvaluatedEffect {
         path: e.path.clone(),
         match_name: e.match_name.clone(),

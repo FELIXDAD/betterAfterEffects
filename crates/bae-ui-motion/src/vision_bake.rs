@@ -422,8 +422,7 @@ pub(super) fn start(
                             )
                             .ok_or_else(|| tr(EMPTY_FRAME).to_owned())?;
                             if let Some(i) = freeze {
-                                one.layers[0].effects[i]
-                                    .params
+                                std::sync::Arc::make_mut(&mut one.layers[0].effects[i].params)
                                     .insert(format!("{:04}", bae_vision::BAKE), Value::Bool(true));
                             }
                             one.layers[0].masks = src.masks.clone();

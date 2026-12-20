@@ -460,3 +460,61 @@ fn shared_evaluations_match_plain_ones_after_every_edit() {
     ev.shared.evaluate_comp_shared(&stage, &inner, t).unwrap();
     ev.check(&stage, t, &[], "edited while another comp showed");
 }
+
+/// An effect none of whose parameters animate gives every frame the same
+/// parameter map (no map built per effect and frame); each value is the
+/// parameter's own, as with keyed parameters.
+#[test]
+fn effect_parameters_that_do_not_animate_are_shared_between_frames() {
+    let stage = project();
+    let mut ev = Evaluator::new();
+    let comp = p(MAIN);
+    let blur = format!("{}/effects/blur", layer("blurred"));
+    let mut stage = stage;
+    let event = edit(&mut stage, |b| {
+        b.prim(
+            &format!("{}/effects/glow", layer("blurred")),
+            PrimType::EFFECT,
+        )
+        .set(
+            &format!("{}/effects/glow", layer("blurred")),
+            "match_name",
+            "ADBE Glo2",
+        )
+        .set(
+            &format!("{}/effects/glow", layer("blurred")),
+            "param:0002",
+            40.0,
+        )
+        .set(
+            &format!("{}/effects/glow", layer("blurred")),
+            "param:0003",
+            1.5,
+        );
+    });
+    ev.invalidate(&event);
+    let at = |ev: &mut Evaluator, t: f64| {
+        let out = ev.evaluate_comp(&stage, &comp, secs(t)).unwrap();
+        let l = out
+            .layers
+            .iter()
+            .find(|l| l.path == p(&layer("blurred")))
+            .unwrap();
+        (l.effects[0].clone(), l.effects[1].clone())
+    };
+    let (keyed0, fixed0) = at(&mut ev, 0.5);
+    let (keyed1, fixed1) = at(&mut ev, 1.5);
+    assert!(Arc::ptr_eq(&fixed0.params, &fixed1.params), "shared");
+    assert!(!Arc::ptr_eq(&keyed0.params, &keyed1.params));
+    assert_ne!(keyed0.params, keyed1.params, "keyed: sampled per frame");
+    for (effect, t) in [(&fixed0, 0.5), (&keyed0, 0.5), (&keyed1, 1.5)] {
+        let path = effect.path.clone();
+        assert_eq!(effect.params.len(), if path == p(&blur) { 1 } else { 2 });
+        for (id, v) in effect.params.iter() {
+            let own = ev
+                .evaluate_attribute(&stage, &path, &format!("param:{id}"), secs(t))
+                .unwrap();
+            assert_eq!(format!("{v:?}"), format!("{own:?}"), "{path} {id}");
+        }
+    }
+}

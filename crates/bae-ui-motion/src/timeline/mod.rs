@@ -132,7 +132,9 @@ struct RowsCache {
     /// The selected layers while searching (only they are searched).
     searched: Vec<PrimPath>,
     hidden: HashMap<PrimPath, HashSet<String>>,
-    rows: Vec<Row>,
+    /// Shared with each frame that shows them (thousands of rows with every
+    /// layer's effects revealed were copied each frame).
+    rows: Arc<[Row]>,
 }
 
 #[derive(Clone, Debug)]
@@ -214,6 +216,9 @@ enum Drag {
         layer: PrimPath,
     },
 }
+
+/// [`TimelinePanel::closed_group_keys`] by layer and group.
+type GroupKeys = HashMap<(PrimPath, String), Arc<[Time]>>;
 
 /// The layer order and parent-menu labels only change when the project changes.
 struct TimelineLayers {
@@ -463,6 +468,9 @@ pub struct TimelinePanel {
     /// With the project version it holds for.
     layers: Option<(u64, Arc<TimelineLayers>)>,
     rows: Option<RowsCache>,
+    /// Where the keyframes in each closed group row are
+    /// ([`TimelinePanel::closed_group_keys`]), for one project version.
+    group_keys: (u64, GroupKeys),
     /// Graph Editor mode state (shown when the session's `graph_editor` is on).
     graph: GraphEditor,
     /// This frame shows the Graph Editor.
@@ -592,6 +600,30 @@ fn group_children<'n>(nodes: &'n [Node], id: &str) -> Option<&'n [Node]> {
 }
 
 /// Comp times of the keyframes of every property in `nodes`.
+impl TimelinePanel {
+    /// The comp times of the keyframes inside group `id` of `layer` (AE shows
+    /// them on the group's row while it is closed), kept per project
+    /// version: not the layer's whole property tree built for every such
+    /// row each frame (a row per effect with every layer's effects shown).
+    fn closed_group_keys(&mut self, stage: &Stage, layer: &PrimPath, id: &str) -> Arc<[Time]> {
+        if self.group_keys.0 != stage.revision() {
+            self.group_keys = (stage.revision(), HashMap::new());
+        }
+        self.group_keys
+            .1
+            .entry((layer.clone(), id.to_owned()))
+            .or_insert_with(|| {
+                let tree = props::layer_tree(stage, layer);
+                let mut times = std::collections::BTreeSet::new();
+                if let Some(children) = group_children(&tree, id) {
+                    key_times(stage, children, &mut times);
+                }
+                times.into_iter().collect()
+            })
+            .clone()
+    }
+}
+
 fn key_times(stage: &Stage, nodes: &[Node], out: &mut std::collections::BTreeSet<Time>) {
     for n in nodes {
         match n {
@@ -834,7 +866,7 @@ impl TimelinePanel {
         let mut s = session.lock();
         let mut keys = Vec::new();
         let mut props = Vec::new();
-        for row in self.rows(stage, &layers, &s) {
+        for row in self.rows(stage, &layers, &s).iter() {
             if let RowKind::Prop { path, attr, .. } = &row.kind {
                 props.push((path.clone(), attr.clone()));
                 if let Some(spec) = query::attr_spec(stage, path, attr) {
@@ -882,9 +914,9 @@ impl TimelinePanel {
     ) -> Vec<String> {
         let layers = self.layer_list(stage, comp);
         self.rows(stage, &layers, s)
-            .into_iter()
-            .filter_map(|r| match r.kind {
-                RowKind::Group { id, .. } => Some(id),
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RowKind::Group { id, .. } => Some(id.clone()),
                 _ => None,
             })
             .collect()
@@ -900,9 +932,9 @@ impl TimelinePanel {
     ) -> Vec<(PrimPath, String)> {
         let layers = self.layer_list(stage, comp);
         self.rows(stage, &layers, s)
-            .into_iter()
-            .filter_map(|r| match r.kind {
-                RowKind::Prop { path, attr, .. } => Some((path, attr)),
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RowKind::Prop { path, attr, .. } => Some((path.clone(), attr.clone())),
                 _ => None,
             })
             .collect()
@@ -949,7 +981,7 @@ impl TimelinePanel {
         layers
     }
 
-    fn rows(&mut self, stage: &Stage, layers: &TimelineLayers, s: &Session) -> Vec<Row> {
+    fn rows(&mut self, stage: &Stage, layers: &TimelineLayers, s: &Session) -> Arc<[Row]> {
         let searched = if self.search.trim().is_empty() {
             Vec::new()
         } else {
@@ -975,7 +1007,7 @@ impl TimelinePanel {
                 search: self.search.clone(),
                 searched,
                 hidden: s.hidden_rows.clone(),
-                rows: self.build_rows(stage, layers, s),
+                rows: self.build_rows(stage, layers, s).into(),
             });
         }
         self.rows
@@ -1170,15 +1202,21 @@ impl TimelinePanel {
     fn expression_lines(
         &self,
         stage: &Stage,
-        rows: Vec<Row>,
+        rows: Arc<[Row]>,
         ui: &Ui,
         resources: &bae_app::Resources,
         width: f32,
-    ) -> Vec<Row> {
+    ) -> Arc<[Row]> {
+        if !rows
+            .iter()
+            .any(|r| matches!(r.kind, RowKind::Expression { .. }))
+        {
+            return rows;
+        }
         let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
+        for row in rows.iter() {
             let RowKind::Expression { path, attr, .. } = &row.kind else {
-                out.push(row);
+                out.push(row.clone());
                 continue;
             };
             let stored = query::attr_spec(stage, path, attr).and_then(|s| s.expression.as_ref());
@@ -1214,7 +1252,7 @@ impl TimelinePanel {
                 });
             }
         }
-        out
+        out.into()
     }
 
     fn toggle(&mut self, id: &str) {

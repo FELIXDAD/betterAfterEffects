@@ -326,8 +326,9 @@ pub struct EvaluatedEffect {
     pub path: PrimPath,
     pub match_name: String,
     pub enabled: bool,
-    /// Every `param:NNNN` attribute, evaluated, keyed by its numeric ID (`"0001"`).
-    pub params: BTreeMap<String, Value>,
+    /// Every `param:NNNN` attribute, evaluated, keyed by its numeric ID
+    /// (`"0001"`). Shared between frames when no parameter animates.
+    pub params: Arc<BTreeMap<String, Value>>,
     /// Child prims, generically evaluated (the Paint effect's strokes).
     pub children: Vec<EvaluatedPrim>,
 }
