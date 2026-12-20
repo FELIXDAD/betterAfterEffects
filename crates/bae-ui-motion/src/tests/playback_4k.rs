@@ -194,8 +194,11 @@ pub(super) fn measure(
             scope
         });
         let encode = Instant::now();
+        // `BAE_BENCH_FACTOR`: the viewer's resolution (3: Third, as Auto
+        // gives a 4K comp in a 1080p viewer).
+        let factor: u32 = std::env::var("BAE_BENCH_FACTOR").map_or(1, |v| v.parse().unwrap());
         preview
-            .frame(&h.resources, &h.stage, &comp, [1; 2], None, false)
+            .frame(&h.resources, &h.stage, &comp, [factor; 2], None, false)
             .expect("published preview");
         if frame >= warm_up && preview.preparing {
             incomplete += 1;

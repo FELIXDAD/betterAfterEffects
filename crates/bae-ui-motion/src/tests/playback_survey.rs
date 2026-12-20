@@ -508,8 +508,155 @@ fn common_effects() -> Vec<CommonEffect> {
 type Build = Box<dyn Fn(&mut Survey)>;
 
 /// Every group: (scene, variant, builder).
+/// A logo reveal as a promo film built it (#perf: the viewer following the
+/// playhead): five monospaced character grids (40 × 32) with three text
+/// animators each (opacity, position, fill) whose ranges sweep, a grid of
+/// lines (a repeater), a frame counter (Source Text expression), a trail
+/// (`valueAtTime`), a playhead line (`linear`), a track matte, motion blur,
+/// and small turning shapes: about 45 layers.
+fn promo_logo(s: &mut Survey) {
+    let comp = s.comp.clone();
+    let k = s.k();
+    let [w, h] = s.size.map(f64::from);
+    s.run(
+        "layer.create",
+        json!({"comp": comp, "name": "Background", "kind": "solid", "color": [0.08, 0.09, 0.12, 1.0]}),
+    );
+    // Grid lines: a thin rectangle repeated across the frame.
+    for (i, rotation) in [0.0, 90.0].into_iter().enumerate() {
+        let out = s.run(
+            "layer.create",
+            json!({"comp": comp, "name": format!("Grid {i}"), "kind": "shape", "shape": "rect",
+                "position": [w / 2.0, h / 2.0]}),
+        );
+        let layer = path(&out["path"]);
+        s.set(&layer, "transform:rotation", Value::Float(rotation));
+        let contents = PrimPath::new(&format!("{layer}/{}", bae_motion::query::CONTENTS)).unwrap();
+        let out = s.run(
+            "shape.add_item",
+            json!({"targets": [contents], "item": "repeater"}),
+        );
+        let repeater = path(&out["items"][0]);
+        s.set(&repeater, "repeater:copies", Value::Float(40.0));
+        s.set(&repeater, "repeater:position", Value::Vec2([48.0 * k, 0.0]));
+    }
+    // Five character grids, three animators each.
+    let glyphs: Vec<char> = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#@*+".chars().collect();
+    for g in 0..5 {
+        let lines: Vec<String> = (0..32)
+            .map(|row| {
+                (0..40)
+                    .map(|col| glyphs[(g * 7 + row * 13 + col * 31) % glyphs.len()])
+                    .collect()
+            })
+            .collect();
+        let position = s.cell(g, 5);
+        let out = s.run(
+            "text.create",
+            json!({"comp": comp, "text": lines.join("\r"), "position": position,
+                "font": "Menlo", "font_size": 9.0 * k,
+                "fill_color": [0.6, 0.9, 1.0, 1.0]}),
+        );
+        let layer = path(&out["path"]);
+        for (property, attr, v) in [
+            ("opacity", "animator:opacity", Value::Float(0.0)),
+            (
+                "position",
+                "animator:position",
+                Value::Vec3([0.0, -12.0 * k, 0.0]),
+            ),
+            (
+                "fill_rgb",
+                "animator:fill_color",
+                Value::Color([1.0, 0.5, 0.2, 1.0]),
+            ),
+        ] {
+            let out = s.run(
+                "text.animate",
+                json!({"layers": [layer], "property": property}),
+            );
+            let animator = path(&out["animators"][0]);
+            s.set(&animator, attr, v);
+            let selector =
+                bae_motion::text_animators::selectors_of(&s.h.stage, &animator)[0].clone();
+            s.set(&selector, "end", Value::Float(25.0));
+            s.expression(
+                &selector,
+                "offset",
+                &format!("(time*60 + {}) % 100", g * 17),
+            );
+        }
+        s.layer_attr(&[layer], "motion_blur", Value::Bool(true));
+    }
+    // Expressions: a frame counter, a lead and its trail, a playhead line.
+    let out = s.run(
+        "text.create",
+        json!({"comp": comp, "text": "0000", "position": [w * 0.9, h * 0.08],
+            "font": "Menlo", "font_size": 40.0 * k}),
+    );
+    let counter = path(&out["path"]);
+    s.expression(&counter, "text:source", "timeToFrames(time)");
+    let lead = s.shape(&comp, 9000, [w / 2.0, h / 2.0]);
+    s.run(
+        "layer.set_attr",
+        json!({"layers": [lead], "attr": "name", "value": value(Value::String("Lead".into()))}),
+    );
+    s.expression(&lead, "transform:position", WANDER);
+    for t in 1..=4 {
+        let trail = s.shape(&comp, 9000 + t, [w / 2.0, h / 2.0]);
+        s.expression(
+            &trail,
+            "transform:position",
+            &format!(
+                "thisComp.layer(\"Lead\").transform.position.valueAtTime(time - {})",
+                t as f64 * 0.05
+            ),
+        );
+        s.layer_attr(&[trail], "motion_blur", Value::Bool(true));
+    }
+    let playhead = s.shape(&comp, 9100, [0.0, h / 2.0]);
+    s.expression(
+        &playhead,
+        "transform:position",
+        "[linear(time, 0, 5, 0, thisComp.width), thisComp.height / 2]",
+    );
+    // A track matte: a title revealing a solid through it.
+    let out = s.run(
+        "layer.create",
+        json!({"comp": comp, "name": "Fill", "kind": "solid", "color": [1.0, 0.8, 0.2, 1.0],
+            "index": 0}),
+    );
+    let fill = path(&out["path"]);
+    let out = s.run(
+        "text.create",
+        json!({"comp": comp, "text": "BAE 0.2", "position": [w / 2.0, h * 0.8],
+            "font": "Arial", "font_size": 120.0 * k, "index": 0}),
+    );
+    let title = path(&out["path"]);
+    s.expression(&title, "transform:scale", "[100 + time*10, 100 + time*10]");
+    s.run(
+        "layer.set_track_matte",
+        json!({"layers": [fill], "matte": "alpha", "source": title}),
+    );
+    // Small turning shapes up to about 45 layers.
+    for i in 0..26 {
+        let at = s.cell(i, 26);
+        let shape = s.shape(&comp, i, at);
+        s.set(
+            &shape,
+            "transform:scale",
+            Value::Vec3([15.0 * k, 15.0 * k, 100.0]),
+        );
+        if i % 3 == 0 {
+            s.layer_attr(&[shape], "motion_blur", Value::Bool(true));
+        }
+    }
+    s.set(&comp, "motion_blur", Value::Bool(true));
+}
+
 fn groups() -> Vec<(&'static str, String, Build)> {
     let mut out: Vec<(&'static str, String, Build)> = vec![
+        ("promo", "logo".into(), Box::new(promo_logo)),
         ("text", "stroke".into(), Box::new(|s| text(s, false))),
         ("text", "animator".into(), Box::new(|s| text(s, true))),
         ("images", "mask".into(), Box::new(|s| images(s, false))),
