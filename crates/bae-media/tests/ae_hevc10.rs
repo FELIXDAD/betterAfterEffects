@@ -1,14 +1,17 @@
 //! #1138: frames of 10-bit HEVC (BT.709 and BT.2020 PQ) and 8-bit H.264
 //! decoded by bae-media, compared pixel by pixel with the same frames
 //! rendered by After Effects (16 bpc project, no color management, 16-bit
-//! PNG). The clips and the AE renders stay outside the repository:
+//! PNG): the GPU path (what rendering and export use) and the CPU path
+//! (panels). The clips and the AE renders stay outside the repository:
 //! `tests/ae/hevc10_clips.sh <dir>` makes the clips, `tests/ae/hevc10_render.jsx`
 //! renders frame 1 of each in AE (`aectl run`), then
 //! `BAE_AE_HEVC_DIR=<dir> cargo test -p bae-media --test ae_hevc10 -- --ignored --nocapture`.
 
 #![cfg(target_vendor = "apple")]
 
-use bae_media::{FrameRequest, MediaSource as _};
+mod common;
+
+use bae_media::{CpuFrame, FrameRequest, MediaSource as _};
 
 const CLIPS: [&str; 6] = [
     "natural-hevc10-709",
@@ -81,6 +84,37 @@ impl Stats {
     }
 }
 
+/// `frame` against AE's `ae` (`w` wide): flat areas (AE's 3x3 neighbourhood
+/// varies by less than a 10-bit step) and edges.
+fn compare(frame: &CpuFrame, ae: &[[f32; 3]], w: u32, h: u32) -> (Stats, Stats) {
+    let ae_at = |x: u32, y: u32| ae[(y * w + x) as usize];
+    let (mut flat, mut edge) = (Stats::default(), Stats::default());
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let a = ae_at(x, y);
+            let b = frame.pixel_f32(x, y);
+            let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let mut lo = [f32::MAX; 3];
+            let mut hi = [f32::MIN; 3];
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    let n = ae_at(x + dx - 1, y + dy - 1);
+                    for c in 0..3 {
+                        lo[c] = lo[c].min(n[c]);
+                        hi[c] = hi[c].max(n[c]);
+                    }
+                }
+            }
+            if (0..3).all(|c| hi[c] - lo[c] < 2.0 / 1023.0) {
+                flat.add(x, y, d);
+            } else {
+                edge.add(x, y, d);
+            }
+        }
+    }
+    (flat, edge)
+}
+
 #[test]
 #[ignore = "needs After Effects renders (BAE_AE_HEVC_DIR)"]
 fn decoded_frames_match_after_effects() {
@@ -88,62 +122,26 @@ fn decoded_frames_match_after_effects() {
         return;
     };
     let dir = std::path::Path::new(&dir);
+    let gpu = common::gpu().map(bae_media::MediaGpu::new);
     for name in CLIPS {
         let (w, h, ae) = read_png16(&dir.join("ae").join(format!("{name}_00001.png")));
         let mut source =
             bae_media::apple::AvSource::open(&dir.join(format!("{name}.mp4"))).unwrap();
-        let frame = source.decode_cpu(&FrameRequest::new(1)).unwrap();
-        assert_eq!((frame.width, frame.height), (w, h), "{name}");
-        let ae_at = |x: u32, y: u32| ae[(y * w + x) as usize];
-        let (mut flat, mut edge) = (Stats::default(), Stats::default());
-        for y in 1..h - 1 {
-            for x in 1..w - 1 {
-                let a = ae_at(x, y);
-                let b = frame.pixel_f32(x, y);
-                let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-                // Flat: AE's 3x3 neighbourhood varies by less than a 10-bit step.
-                let mut lo = [f32::MAX; 3];
-                let mut hi = [f32::MIN; 3];
-                for dy in 0..3 {
-                    for dx in 0..3 {
-                        let n = ae_at(x + dx - 1, y + dy - 1);
-                        for c in 0..3 {
-                            lo[c] = lo[c].min(n[c]);
-                            hi[c] = hi[c].max(n[c]);
-                        }
-                    }
-                }
-                let is_flat = (0..3).all(|c| hi[c] - lo[c] < 2.0 / 1023.0);
-                if is_flat {
-                    flat.add(x, y, d)
-                } else {
-                    edge.add(x, y, d)
-                }
-            }
+        let request = FrameRequest::new(1);
+        let mut frames = vec![("CPU", source.decode_cpu(&request).unwrap())];
+        if let Some(gpu) = &gpu {
+            let frame = source.decode_gpu(&request, gpu).unwrap();
+            frames.push(("GPU", gpu.read_back(&frame).unwrap()));
         }
-        println!("{name} ({:?} {:?}):", frame.format, frame.color.transfer);
-        println!("  flat {}", flat.line());
-        println!("  edge {}", edge.line());
-        if name.starts_with("pattern") {
-            // Block centres (row 0 and 1 of the 6x2 grid), the ramp, a line.
-            for (label, x, y) in [
-                ("red", 160, 135),
-                ("green", 480, 135),
-                ("blue", 800, 135),
-                ("white", 1760, 135),
-                ("gray128", 1760 - 320, 405),
-                ("dark16", 1760, 405),
-                ("ramp 25%", 480, 610),
-                ("ramp 75%", 1440, 610),
-                ("line on gray", 100, 900),
-            ] {
-                let a = ae_at(x, y);
-                let b = frame.pixel_f32(x, y);
-                println!(
-                    "    {label:13} AE {:.4} {:.4} {:.4}   BAE {:.4} {:.4} {:.4}",
-                    a[0], a[1], a[2], b[0], b[1], b[2]
-                );
-            }
+        for (path, frame) in &frames {
+            assert_eq!((frame.width, frame.height), (w, h), "{name}");
+            let (flat, edge) = compare(frame, &ae, w, h);
+            println!(
+                "{name} {path} ({:?} {:?}):",
+                frame.format, frame.color.transfer
+            );
+            println!("  flat {}", flat.line());
+            println!("  edge {}", edge.line());
         }
     }
 }

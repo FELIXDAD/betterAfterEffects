@@ -67,6 +67,8 @@ use objc2_core_video::{
     CVTransferFunctionGetIntegerCodePointForString, kCVPixelBufferIOSurfacePropertiesKey,
     kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
     kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
+    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
     kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
 };
@@ -489,12 +491,13 @@ impl AvSource {
             video.alpha = alpha;
             video.matte = matte;
         }
-        // 10-bit HEVC comes as the decoder's own 4:2:0 and converts in BAE's
-        // shader: VideoToolbox's conversion to half floats gave one of two
-        // results under load (#1082). Constant-luminance BT.2020 and alpha
-        // keep VideoToolbox's conversion.
-        let native_yuv = video.codec == "hevc"
-            && video.bit_depth > 8
+        // H.264 and HEVC come as the decoder's own 4:2:0 and convert in
+        // BAE's shader, as After Effects converts them (chroma position,
+        // precision: #1138): VideoToolbox's conversion of 10-bit HEVC to half
+        // floats also gave one of two results under load (#1082), its 8-bit
+        // BGRA differed from AE by up to 0.11 at colour edges. 10-bit H.264,
+        // constant-luminance BT.2020 and alpha keep VideoToolbox's conversion.
+        let native_yuv = (video.codec == "hevc" || (video.codec == "h264" && video.bit_depth <= 8))
             && !video.alpha.has_alpha()
             && matches!(
                 video.color.matrix,
@@ -503,11 +506,18 @@ impl AvSource {
                     | MatrixCoefficients::Bt2020Ncl
                     | MatrixCoefficients::Unspecified
             );
-        let pixel_format = if native_yuv {
-            if video.color.range == ColorRange::Full {
+        let full = video.color.range == ColorRange::Full;
+        let pixel_format = if native_yuv && video.bit_depth > 8 {
+            if full {
                 kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
             } else {
                 kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            }
+        } else if native_yuv {
+            if full {
+                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            } else {
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             }
         } else if video.bit_depth > 8 || video.alpha.has_alpha() {
             kCVPixelFormatType_64RGBAHalf
@@ -1089,13 +1099,16 @@ impl AvSource {
         Ok((texture, format))
     }
 
-    /// Wraps a decoded 10-bit 4:2:0 pixel buffer (`x420` / `xf20`) as its
-    /// luma (`R16Uint`) and Cb Cr (`Rg16Uint`) planes (no copy).
+    /// Wraps a decoded 4:2:0 pixel buffer of `bits` per sample as its luma
+    /// and Cb Cr planes (no copy): `R16Uint` / `Rg16Uint` for 10 bits
+    /// (`x420` / `xf20`), `R8Uint` / `Rg8Uint` for 8 (`420v` / `420f`).
     fn wrap_yuv(
         &mut self,
         gpu: &MediaGpu,
         buffer: &CFRetained<CVPixelBuffer>,
+        bits: u8,
     ) -> Result<(wgpu::Texture, wgpu::Texture), MediaError> {
+        let deep = bits > 8;
         let cache = self.metal(gpu)?;
         let plane = |i| {
             (
@@ -1109,8 +1122,16 @@ impl AvSource {
             &cache,
             buffer,
             0,
-            MTLPixelFormat::R16Uint,
-            wgpu::TextureFormat::R16Uint,
+            if deep {
+                MTLPixelFormat::R16Uint
+            } else {
+                MTLPixelFormat::R8Uint
+            },
+            if deep {
+                wgpu::TextureFormat::R16Uint
+            } else {
+                wgpu::TextureFormat::R8Uint
+            },
             lw,
             lh,
         )?;
@@ -1119,8 +1140,16 @@ impl AvSource {
             &cache,
             buffer,
             1,
-            MTLPixelFormat::RG16Uint,
-            wgpu::TextureFormat::Rg16Uint,
+            if deep {
+                MTLPixelFormat::RG16Uint
+            } else {
+                MTLPixelFormat::RG8Uint
+            },
+            if deep {
+                wgpu::TextureFormat::Rg16Uint
+            } else {
+                wgpu::TextureFormat::Rg8Uint
+            },
             cw,
             ch,
         )?;
@@ -1215,22 +1244,36 @@ fn texture_from_plane(
     Ok(texture)
 }
 
-/// A decoder's own 10-bit 4:2:0 picture ([`AvSource::open`] asks for it for
-/// 10-bit HEVC).
-fn is_native_yuv(buffer: &CVPixelBuffer) -> bool {
+/// The bits per sample of a decoder's own 4:2:0 picture ([`AvSource::open`]
+/// asks for it for H.264 and HEVC): 10 for `x420` / `xf20`, 8 for `420v` /
+/// `420f`; `None` for RGB.
+fn native_yuv_bits(buffer: &CVPixelBuffer) -> Option<u8> {
     let format = CVPixelBufferGetPixelFormatType(buffer);
-    format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+    if format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
         || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+    {
+        Some(10)
+    } else if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+    {
+        Some(8)
+    } else {
+        None
+    }
 }
 
-/// The two planes of a 10-bit 4:2:0 pixel buffer packed P010-style (luma
-/// rows, then Cb Cr rows, two bytes a sample), and their layout.
-fn packed_yuv(buffer: &CVPixelBuffer) -> Result<(crate::yuv::YuvLayout, Vec<u8>), MediaError> {
+/// The two planes of a 4:2:0 pixel buffer of `bits` per sample packed
+/// NV12 / P010-style (luma rows, then Cb Cr rows), and their layout.
+fn packed_yuv(
+    buffer: &CVPixelBuffer,
+    bits: u8,
+) -> Result<(crate::yuv::YuvLayout, Vec<u8>), MediaError> {
     let layout = crate::yuv::YuvLayout {
         width: CVPixelBufferGetWidthOfPlane(buffer, 0) as u32,
         height: CVPixelBufferGetHeightOfPlane(buffer, 0) as u32,
-        bits: 10,
+        bits,
     };
+    let bytes = layout.sample_bytes();
     let (cw, ch) = layout.chroma_size();
     if (
         CVPixelBufferGetWidthOfPlane(buffer, 1),
@@ -1250,8 +1293,8 @@ fn packed_yuv(buffer: &CVPixelBuffer) -> Result<(crate::yuv::YuvLayout, Vec<u8>)
             )));
         }
         for (plane, rows, row) in [
-            (0, layout.height, layout.width as usize * 2),
-            (1, ch, cw as usize * 4),
+            (0, layout.height, layout.width as usize * bytes),
+            (1, ch, cw as usize * 2 * bytes),
         ] {
             let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane).cast::<u8>();
             let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
@@ -1321,20 +1364,28 @@ impl MediaSource for AvSource {
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let buffer = self.pixel_buffer(request.index)?;
         let video = self.info.video.as_ref().expect("movies have a picture");
-        if is_native_yuv(&buffer) {
-            // The GPU conversion's arithmetic on the CPU (same pixels).
-            let (layout, packed) = packed_yuv(&buffer)?;
+        if let Some(bits) = native_yuv_bits(&buffer) {
+            let (layout, packed) = packed_yuv(&buffer, bits)?;
             let (width, height) = (
                 video.width.min(layout.width),
                 video.height.min(layout.height),
             );
-            let transform = crate::yuv::YuvTransform::new(&video.color, 10, width, height);
-            let data = crate::yuv::to_rgba_half(&packed, layout, width, height, &transform)
-                .ok_or_else(|| platform_error("short 4:2:0 picture"))?;
+            let transform = crate::yuv::YuvTransform::new(&video.color, bits, width, height);
+            let short = || platform_error("short 4:2:0 picture");
+            let (format, data) = if bits > 8 {
+                // The GPU conversion's arithmetic on the CPU (same pixels).
+                let data = crate::yuv::to_rgba_half(&packed, layout, width, height, &transform)
+                    .ok_or_else(short)?;
+                (PixelFormat::Rgba16Float, data)
+            } else {
+                // 8-bit BGRA, as VideoToolbox gave before (half the memory of
+                // half floats), converted the same way as on the GPU.
+                crate::yuv::to_rgb(&packed, layout, width, height, &transform).ok_or_else(short)?
+            };
             return Ok(CpuFrame {
                 width,
                 height,
-                format: PixelFormat::Rgba16Float,
+                format,
                 data,
                 alpha: video.alpha,
                 color: rgb_color(&video.color),
@@ -1436,8 +1487,8 @@ impl MediaSource for AvSource {
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
         let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
-        if is_native_yuv(&buffer) {
-            let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, &buffer))?;
+        if let Some(bits) = native_yuv_bits(&buffer) {
+            let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, &buffer, bits))?;
             let video = self.info.video.as_ref().expect("movies have a picture");
             let (luma_view, chroma_view) = (
                 luma.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -1447,8 +1498,12 @@ impl MediaSource for AvSource {
                 &YuvTextures {
                     luma: &luma_view,
                     chroma: &chroma_view,
-                    format: wgpu::TextureFormat::R16Uint,
-                    bits: 10,
+                    format: if bits > 8 {
+                        wgpu::TextureFormat::R16Uint
+                    } else {
+                        wgpu::TextureFormat::R8Uint
+                    },
+                    bits,
                     width: video.width.min(luma.width()),
                     height: video.height.min(luma.height()),
                     color: video.color.clone(),
