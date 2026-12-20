@@ -1380,8 +1380,13 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
     let mut back = Run::new();
     let again = back.import(file);
     assert_eq!(report.comps.len(), again.comps.len(), "{again:#?}");
-    // BAE's file keeps the first import's folder.
-    let inner = format!("{}{}", again.folder, report.folder);
+    // BAE's file keeps the first import's folder; `r` read from a file BAE
+    // made (a variant of a fixture) has it already.
+    let inner = if again.folder == report.folder {
+        report.folder.to_string()
+    } else {
+        format!("{}{}", again.folder, report.folder)
+    };
     let roots = (report.folder.as_str(), inner.as_str());
     let comp_name = |r: &Run, p: &PrimPath| r.value(p.as_str(), "name");
     let mut errors = vec![];
@@ -1488,6 +1493,11 @@ fn new_aep_files_for_after_effects_to_save() {
             Err(e) => eprintln!("{name}: {e}"),
         }
     }
+    std::fs::write(
+        Path::new(&out).join("t26_keys_bae.aep"),
+        t26_with_keys_apart().1,
+    )
+    .unwrap();
 }
 
 /// What After Effects saved after opening BAE's own `.aep` of each fixture
@@ -1512,9 +1522,17 @@ fn what_ae_saves_of_new_aep_files_reads_back_the_same() {
     names.sort();
     assert!(!names.is_empty(), "no <fixture>_bae.aep in {dir:?}");
     let mut failed = vec![];
+    let ours = tempdir();
     for name in names {
         let mut r = Run::new();
-        let report = import_aep(&mut r, &name);
+        // A variant BAE made (no fixture of AE's): as BAE reads its own file.
+        let report = if name == "t26_keys" {
+            let file = ours.join("t26_keys_bae.aep");
+            std::fs::write(&file, t26_with_keys_apart().1).unwrap();
+            r.import(&file)
+        } else {
+            import_aep(&mut r, &name)
+        };
         let copy = Path::new(&dir).join(format!("{name}_bae.aep"));
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             assert_reads_back_as(&name, &r, &report, &copy, true)
@@ -1523,6 +1541,7 @@ fn what_ae_saves_of_new_aep_files_reads_back_the_same() {
             failed.push(name);
         }
     }
+    std::fs::remove_dir_all(&ours).ok();
     assert!(failed.is_empty(), "differ: {failed:?}");
 }
 
@@ -1591,6 +1610,128 @@ fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
     }
 }
 
+/// Levels' every channel (t11, levels_channels, t26), Curves from AE's own
+/// presets (t11, t26), and Levels and Curves keyed (t26) come back from
+/// BAE's own `.aep`.
+#[test]
+fn levels_and_curves_round_trip_through_a_new_aep() {
+    for name in ["t11", "levels_channels", "t26"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Each effect prim in `trees` whose match name is `mn`.
+fn each_effect(
+    trees: &mut [bae_model::PrimTree],
+    mn: &str,
+    f: &mut dyn FnMut(&mut bae_model::PrimTree),
+) {
+    for t in trees {
+        if t.spec
+            .attrs
+            .get("match_name")
+            .and_then(|a| a.value.as_ref())
+            == Some(&Value::String(mn.to_owned()))
+        {
+            f(t);
+        }
+        each_effect(&mut t.children, mn, f);
+    }
+}
+
+/// t26 with keys AE's scripts cannot set (they cannot write Levels' and
+/// Curves' data): its keyed Levels with each key's channels apart, its
+/// keyed Curves' second key a curve on four channels; as BAE's own `.aep`,
+/// with the document it was written from.
+fn t26_with_keys_apart() -> (bae_interop_ae::Interchange, Vec<u8>) {
+    let mut r = Run::new();
+    import_aep(&mut r, "t26");
+    let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let mut keyed = 0;
+    each_effect(&mut doc.prims, "ADBE Easy Levels2", &mut |t| {
+        let Some(a) = t.spec.attrs.get_mut("param:0002") else {
+            return;
+        };
+        for (i, k) in a.keyframes.values_mut().enumerate() {
+            let i = i as f64;
+            // Per channel (RGB, red, green, blue, alpha): input black and
+            // white, gamma, output black and white; exact as f32.
+            let n: Vec<f64> = (0..5)
+                .flat_map(|ch| {
+                    let ch = f64::from(ch);
+                    [
+                        (ch + i) / 64.,
+                        1. - (ch + 2. * i) / 32.,
+                        1. + (ch - i) / 8.,
+                        i / 16.,
+                        1. - ch / 16.,
+                    ]
+                })
+                .collect();
+            k.value = Value::FloatList(n);
+            keyed += 1;
+        }
+    });
+    each_effect(&mut doc.prims, "ADBE CurvesCustom", &mut |t| {
+        let Some(a) = t.spec.attrs.get_mut("param:0001") else {
+            return;
+        };
+        let Some(k) = a.keyframes.values_mut().nth(1) else {
+            return;
+        };
+        let level = |v: u8| f64::from(v) / 255.;
+        let points: &[(u8, u8, u8)] = &[
+            (0, 0, 0),
+            (0, 64, 30),
+            (0, 255, 255),
+            (1, 0, 20),
+            (1, 255, 235),
+            (2, 0, 0),
+            (2, 100, 140),
+            (2, 180, 200),
+            (2, 255, 255),
+            (4, 0, 0),
+            (4, 128, 200),
+            (4, 255, 255),
+        ];
+        k.value = Value::FloatList(
+            points
+                .iter()
+                .flat_map(|&(ch, x, y)| [f64::from(ch), level(x), level(y)])
+                .collect(),
+        );
+        keyed += 1;
+    });
+    assert_eq!(keyed, 4, "t26's keyed Levels (3 keys) and Curves");
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t26"))).unwrap();
+    (doc, bytes)
+}
+
+/// Keyed Levels and Curves whose keys differ (each channel, each key) come
+/// back from BAE's own `.aep` as they were written.
+#[test]
+fn levels_and_curves_keys_that_differ_round_trip_through_a_new_aep() {
+    let (mut doc, bytes) = t26_with_keys_apart();
+    let mut back = bae_interop_ae::aep::read_aep(&bytes, "t26_keys.aep").unwrap();
+    for (mn, key) in [
+        ("ADBE Easy Levels2", "param:0002"),
+        ("ADBE CurvesCustom", "param:0001"),
+    ] {
+        let keys = |prims: &mut [bae_model::PrimTree]| {
+            let mut out = vec![];
+            each_effect(prims, mn, &mut |t| {
+                if let Some(a) = t.spec.attrs.get(key).filter(|a| !a.keyframes.is_empty()) {
+                    out.push(a.keyframes.clone());
+                }
+            });
+            out
+        };
+        let (written, read) = (keys(&mut doc.prims), keys(&mut back.prims));
+        assert_eq!(written.len(), 1, "{mn}");
+        assert_eq!(written, read, "{mn}");
+    }
+}
+
 /// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
 /// layer and its path (a mask), and t24's 33 effects of AE's (each kind of
 /// parameter, groups, keys, expressions, a renamed and a second instance)
@@ -1646,12 +1787,6 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
             Unwritable::EffectData("Mesh Warp".into())
         )]
     );
-    let levels = not_writable("t11");
-    assert!(levels.contains(&at(
-        "Curves › levels",
-        Unwritable::EffectData("Levels".into())
-    )));
-    assert_eq!(levels.len(), 3, "{levels:?}");
     let essential = not_writable("t13");
     assert!(essential.contains(&at("Template", Unwritable::EssentialGraphics)));
     assert!(essential.contains(&at("Main › instance A", Unwritable::EssentialGraphics)));
