@@ -248,3 +248,34 @@ fn a_client_that_does_not_know_the_layout_joins_as_before() {
     );
     assert_eq!(b.history.layout(), Some(layout));
 }
+
+/// Where a sublayer made while shared goes (`History::placements`, spec
+/// 2.5) is in the history: a client that does not read it (an older BAE)
+/// syncs as before, with no error, and passes it on untouched; so does the
+/// hub.
+#[test]
+fn a_client_that_does_not_know_placements_syncs_as_before() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = start(config(data.path()));
+    let base = base_snapshots();
+    let mut a = App::join(hub.local_addr(), "alice", &base);
+    let made = SublayerId::new("anim/new").unwrap();
+    a.stage.create_sublayer(made.clone(), 0).unwrap();
+    let below = a.stage.layer_stack().get(1).cloned();
+    assert!(
+        a.history
+            .place(&a.who, &made, None, below.as_ref())
+            .unwrap()
+    );
+    let placements = a.history.placements();
+    let mut b = App::join(hub.local_addr(), "bob", &base);
+    wait("bob has the history", &mut [&mut a, &mut b], |apps| {
+        !apps[1].history.placements().is_empty() && !apps[0].conn.status().unsynced
+    });
+    assert_eq!(b.history.placements(), placements);
+    b.history.set_name(&b.who, Some("Bob")).unwrap();
+    wait("alice has bob's name", &mut [&mut a, &mut b], |apps| {
+        apps[0].history.name_of(&apps[1].who).is_some()
+    });
+    assert_eq!(a.history.placements(), placements);
+}

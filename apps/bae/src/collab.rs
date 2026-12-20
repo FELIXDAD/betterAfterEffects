@@ -60,13 +60,26 @@ pub fn was_shared(project: &Path) -> bool {
 /// project without joining its sharing: `bae render`, `bae export-json`,
 /// `bae mcp`, `bae pack`, `bae --headless`. The folder is only read, so
 /// whoever shares it does not notice. Nothing to do for a project that is
-/// not a shared folder. Blocks while the folder is read.
+/// not a shared folder. Blocks while the folder is read. Without `history`
+/// the folder's is read all the same: it says where the sublayers made while
+/// shared go (sync spec 2.5).
 pub fn read_shared(
     path: &Path,
     stage: &mut bae_model::Stage,
     history: Option<&mut bae_sync::History>,
 ) -> Result<(), bae_sync::SyncError> {
     let folder = crate::document::project_path(path);
+    let mut own = None;
+    let history = match history {
+        Some(history) => Some(history),
+        None if was_shared(&folder) => Some(own.insert(
+            bae_sync::History::load(&folder).unwrap_or_else(|error| {
+                tracing::warn!("{}: {error}", folder.display());
+                bae_sync::History::new()
+            }),
+        )),
+        None => None,
+    };
     let read = bae_sync::read_logs(&folder, stage, history, None)?;
     if !read.incomplete.is_empty() {
         tracing::warn!(
