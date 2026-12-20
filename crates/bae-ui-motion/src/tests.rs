@@ -1863,6 +1863,7 @@ fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
         files: 1,
         first: file,
         seconds: 0.1,
+        warnings: Vec::new(),
     };
     let mut panel = crate::RenderQueuePanel::default();
     let r = h.frame("render_queue", &mut panel, Vec::new());
@@ -1933,6 +1934,7 @@ fn render_queue_post_render_import_and_replace_usage() {
             files: 1,
             first: file,
             seconds: 0.1,
+            warnings: Vec::new(),
         };
     };
     let imports = |r: &PanelRequests| {
@@ -7898,4 +7900,65 @@ fn go_to_shows_a_prims_comp_layer_and_property() {
     );
     assert!(gone.open.is_empty());
     assert_eq!(session.lock().selected_layers, [shape]);
+}
+
+/// A render whose frames lack something (footage drawn as colour bars, an
+/// effect left out) is Done with warnings: the status says so and the
+/// reasons show under the item.
+#[test]
+fn a_render_with_failed_footage_is_done_with_warnings() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let id = queue
+        .lock()
+        .add_proxy(&info, &dir.path().join("p.png"), None);
+    let warning = "footage “/Volumes/shoot/A001.mov” (layer /comps/c/layers/clip) could not be \
+                   read on frames 0–2 and colour bars were drawn: CopyDecodedFrame failed";
+    queue.lock().item_mut(id).unwrap().status = crate::render_queue::ItemStatus::Done {
+        files: 3,
+        first: dir.path().join("p_0000.png"),
+        seconds: 0.1,
+        warnings: vec![warning.to_owned()],
+    };
+    let mut panel = crate::RenderQueuePanel::default();
+    h.ctx.enable_accesskit();
+    let mut requests = PanelRequests::default();
+    let pid = PanelId::new("render_queue");
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+        ..Default::default()
+    };
+    let mut out = h.ctx.run_ui(raw, |ui| {
+        let mut cx = PanelContext::new(
+            &pid,
+            "render_queue",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        panel.ui(ui, &mut cx);
+    });
+    out.textures_delta.clear();
+    // Labels hold their text as the node's value.
+    let texts: Vec<String> = out
+        .platform_output
+        .accesskit_update
+        .map(|u| {
+            u.nodes
+                .iter()
+                .flat_map(|(_, n)| n.label().into_iter().chain(n.value()))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        texts.iter().any(|l| l == "Done (with Warnings)"),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|l| l == warning), "{texts:?}");
 }

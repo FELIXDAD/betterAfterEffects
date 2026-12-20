@@ -225,6 +225,7 @@ fn check_default_workspace_at(screen: &str, size: [f32; 2], ppp: f32) -> Vec<Str
                 files: 30,
                 first: tmp.clone(),
                 seconds: 1.4,
+                warnings: Vec::new(),
             },
         ),
         (

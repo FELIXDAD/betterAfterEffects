@@ -4079,6 +4079,8 @@ impl Builder<'_, '_> {
         layer: &RenderLayer,
         time: Time,
     ) -> Result<Option<Content>, RenderError> {
+        // Colour bars for an unreadable file name this layer.
+        let _layer = crate::footage::drawing_layer(&layer.path);
         let has_effects = self.skip_effects_of.as_ref() != Some(&layer.path)
             && layer.effects.iter().any(|e| {
                 e.enabled

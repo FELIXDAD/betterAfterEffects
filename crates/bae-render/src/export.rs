@@ -2085,6 +2085,10 @@ pub struct ExportReport {
     /// (an AE plug-in that failed or crashed): those frames show the layer
     /// without the effect. Each is also among the warnings.
     pub failed_effects: Vec<FailedEffect>,
+    /// Footage that could not be read in some frames and was drawn as colour
+    /// bars (a missing file, a codec the system lacks, a frame the decoder
+    /// failed on). Each is also among the warnings.
+    pub failed_footage: Vec<FailedFootage>,
     /// Stopped through the cancel flag: `frames` are the ones rendered before
     /// (all written), the rest of the range was not rendered.
     pub stopped: bool,
@@ -2106,32 +2110,69 @@ impl FailedEffect {
     /// The warning that says so: `effect “Swarm” could not render frames
     /// 0–2, 15 and was left out of them: SMART_RENDER failed (515)`.
     pub fn warning(&self) -> String {
-        let mut spans: Vec<(i64, i64)> = Vec::new();
-        for &f in &self.frames {
-            match spans.last_mut() {
-                Some((_, end)) if *end + 1 == f => *end = f,
-                _ => spans.push((f, f)),
-            }
+        format!(
+            "effect “{}” could not render {} and was left out of them: {}",
+            self.effect,
+            frames_text(&self.frames),
+            self.message
+        )
+    }
+}
+
+/// `frame 3`, `frames 0–2, 15`: runs of frames as spans.
+fn frames_text(frames: &[i64]) -> String {
+    let mut spans: Vec<(i64, i64)> = Vec::new();
+    for &f in frames {
+        match spans.last_mut() {
+            Some((_, end)) if *end + 1 == f => *end = f,
+            _ => spans.push((f, f)),
         }
-        let frames = spans
-            .iter()
-            .map(|&(a, b)| {
-                if a == b {
-                    a.to_string()
-                } else {
-                    format!("{a}–{b}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let noun = if self.frames.len() == 1 {
-            "frame"
+    }
+    let list = spans
+        .iter()
+        .map(|&(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a}–{b}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let noun = if frames.len() == 1 { "frame" } else { "frames" };
+    format!("{noun} {list}")
+}
+
+/// Footage drawn as colour bars in some frames of an export
+/// ([`ExportReport`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FailedFootage {
+    /// The file (or the footage item's name when it has no file).
+    pub file: String,
+    /// The layers it was drawn for.
+    pub layers: Vec<PrimPath>,
+    /// What went wrong (the decoder's reason).
+    pub message: String,
+    /// The frames (frame numbers, or positions in the export) that show
+    /// the bars.
+    pub frames: Vec<i64>,
+}
+
+impl FailedFootage {
+    /// The warning that says so: `footage “clip.mov” (layer /comps/A/layers/B)
+    /// could not be read on frames 0–2, 15 and colour bars were drawn: …`.
+    pub fn warning(&self) -> String {
+        let layers = if self.layers.is_empty() {
+            String::new()
         } else {
-            "frames"
+            let names: Vec<&str> = self.layers.iter().map(PrimPath::as_str).collect();
+            format!(" (layer {})", names.join(", "))
         };
         format!(
-            "effect “{}” could not render {noun} {frames} and was left out of them: {}",
-            self.effect, self.message
+            "footage “{}”{layers} could not be read on {} and colour bars were drawn: {}",
+            self.file,
+            frames_text(&self.frames),
+            self.message
         )
     }
 }
@@ -2341,6 +2382,11 @@ fn export_continuous(
     let mut warnings: Vec<String> = Vec::new();
     let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
         std::collections::BTreeMap::new();
+    // By file and reason: the layers and the frames.
+    let mut footage_failures: std::collections::BTreeMap<
+        (String, String),
+        (Vec<PrimPath>, Vec<i64>),
+    > = std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
     let samples = Arc::new(bae_anim::ImageSamples::new());
@@ -2398,6 +2444,20 @@ fn export_continuous(
                     .entry(f.clone())
                     .or_default()
                     .push(frame.unwrap_or(index as i64));
+            }
+            let number = frame.unwrap_or(index as i64);
+            for f in &rendered.footage_failures {
+                let (layers, frames) = footage_failures
+                    .entry((f.file.clone(), f.message.clone()))
+                    .or_default();
+                if let Some(layer) = &f.layer
+                    && !layers.contains(layer)
+                {
+                    layers.push(layer.clone());
+                }
+                if frames.last() != Some(&number) {
+                    frames.push(number);
+                }
             }
             let render = t1.elapsed();
             run.stats.eval += eval;
@@ -2498,11 +2558,25 @@ fn export_continuous(
         })
         .collect();
     warnings.extend(failed_effects.iter().map(FailedEffect::warning));
+    let failed_footage: Vec<FailedFootage> = footage_failures
+        .into_iter()
+        .map(|((file, message), (layers, frames))| FailedFootage {
+            file,
+            layers,
+            message,
+            frames,
+        })
+        .collect();
+    // The per-frame sentences of the bars say it again: the summary replaces
+    // them.
+    warnings.retain(|w| !w.contains("colour bars are drawn"));
+    warnings.extend(failed_footage.iter().map(FailedFootage::warning));
     Ok(ExportReport {
         frames: run.frames,
         stats,
         warnings,
         failed_effects,
+        failed_footage,
         stopped,
     })
 }

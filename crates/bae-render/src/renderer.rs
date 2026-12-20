@@ -99,6 +99,9 @@ pub struct RenderedFrame {
     /// Effects that could not render this frame and were left out of it
     /// ([`crate::effect::effect_failed`]).
     pub effect_failures: Vec<crate::effect::EffectFailure>,
+    /// Footage drawn as colour bars in this frame: its file could not be
+    /// read ([`crate::footage::footage_failed`]).
+    pub footage_failures: Vec<crate::footage::FootageFailure>,
     /// Something was still warming up and is missing (a vector or text layer,
     /// an effect): the frame is not cached and should be drawn again when the
     /// warm-up reports progress (`bae_gpu::warm_up::request_redraw`).
@@ -495,6 +498,7 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
+            crate::footage::footage_failed(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
         match self.footage.get(file, footage) {
@@ -505,6 +509,7 @@ impl SourceResolver for Resolver<'_> {
                     "{message}; colour bars are drawn for {}",
                     footage.name
                 ));
+                crate::footage::footage_failed(&file.display().to_string(), &message);
                 self.placeholder(footage).map(Some)
             }
         }
@@ -937,6 +942,7 @@ impl Renderer {
                     stats: FrameStats::default(),
                     warnings: Vec::new(),
                     effect_failures: Vec::new(),
+                    footage_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
@@ -947,6 +953,8 @@ impl Renderer {
         }
 
         let started = Instant::now();
+        // Failures of this frame's footage only.
+        let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
             footage: &mut self.footage,
             placeholders: &mut self.placeholders,
@@ -1009,6 +1017,7 @@ impl Renderer {
                     },
                     warnings,
                     effect_failures: Vec::new(),
+                    footage_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
@@ -1071,6 +1080,7 @@ impl Renderer {
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
         let effect_failures = crate::effect::take_effect_failures();
+        let footage_failures = crate::footage::take_footage_failures();
         if let (Some(read), Some((_, input)), Some((effect, taken))) =
             (executed.histogram.clone(), probe, &mut self.probe)
         {
@@ -1140,6 +1150,7 @@ impl Renderer {
                 },
                 warnings,
                 effect_failures,
+                footage_failures,
                 incomplete,
                 layer_times: layer_times(&graph, &executed.node_times),
                 layer_gpu_times: self.gpu_times.clone(),

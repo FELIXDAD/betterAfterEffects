@@ -463,6 +463,10 @@ pub enum ItemStatus {
         first: PathBuf,
         /// Wall time.
         seconds: f64,
+        /// What some frames lack: effects left out of them, footage drawn
+        /// as colour bars because it could not be read (shown under the
+        /// item, "Done (with Warnings)").
+        warnings: Vec<String>,
     },
     /// Failed with this message.
     Failed(String),
@@ -1615,6 +1619,7 @@ pub(crate) fn render_job(
     let mut first = None;
     let mut done = 0;
     let mut files = 0;
+    let mut warnings: Vec<String> = Vec::new();
     progress(0, total);
     let per_output = times.len();
     for (path, mut settings) in destinations {
@@ -1655,6 +1660,23 @@ pub(crate) fn render_job(
             }
             done += report.frames.len();
             files += report.stats.files;
+            // Frames that lack an effect or show colour bars for footage
+            // that could not be read: not a clean render.
+            for w in report
+                .failed_effects
+                .iter()
+                .map(bae_render::FailedEffect::warning)
+                .chain(
+                    report
+                        .failed_footage
+                        .iter()
+                        .map(bae_render::FailedFootage::warning),
+                )
+            {
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
             if report.stopped {
                 return Ok(ItemStatus::Stopped { done, total, first });
             }
@@ -1664,6 +1686,7 @@ pub(crate) fn render_job(
         files,
         first: first.unwrap_or_default(),
         seconds: started.elapsed().as_secs_f64(),
+        warnings,
     })
 }
 
@@ -2679,6 +2702,9 @@ fn item_ui(
                 ItemStatus::Rendering { done, total } => {
                     format!("{} {done}/{total}", tr("Rendering"))
                 }
+                ItemStatus::Done { warnings, .. } if !warnings.is_empty() => {
+                    tr("Done (with Warnings)").to_owned()
+                }
                 ItemStatus::Done { .. } => tr("Done").to_owned(),
                 ItemStatus::Failed(_) => tr("Failed").to_owned(),
                 ItemStatus::Stopped { done, total, .. } => tr("Stopped ({done}/{total} frames)")
@@ -2752,6 +2778,11 @@ fn item_ui(
     });
     if let ItemStatus::Failed(message) = &item.status {
         ui.colored_label(ui.visuals().error_fg_color, message);
+    }
+    if let ItemStatus::Done { warnings, .. } = &item.status {
+        for w in warnings {
+            ui.colored_label(ui.visuals().warn_fg_color, w);
+        }
     }
     if view.collapsed {
         return;
@@ -3220,6 +3251,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Rendering", "正在渲染"),
     ("Queued", "已加入队列"),
     ("Done", "完成"),
+    ("Done (with Warnings)", "完成（有警告）"),
     ("Failed", "失败"),
     (
         "Stopped ({done}/{total} frames)",
