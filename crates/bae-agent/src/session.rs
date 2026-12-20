@@ -162,7 +162,13 @@ impl AgentSession {
         if stage.sublayer(&target).is_some() {
             return Ok(target);
         }
-        let proposal = self.identity.proposal_layer().clone();
+        let mut proposal = self.identity.proposal_layer().clone();
+        // Its layer as an earlier version spelled it (`agent/Claude`), or as
+        // another machine's agent of that name did: the same files, so the
+        // same layer (`docs/spec/sync.md` 4.1).
+        if let Some(existing) = stage.sublayer_sharing_files(&proposal) {
+            proposal = existing.clone();
+        }
         if stage.sublayer(&proposal).is_none() {
             let params = serde_json::json!({ "id": proposal, "index": 0 });
             if ws.registry.get("sublayer.create").is_some() {
@@ -437,6 +443,36 @@ mod tests {
 
     fn session(p: Permission) -> AgentSession {
         AgentSession::new(AgentIdentity::new("claude").unwrap(), p)
+    }
+
+    /// A project an earlier version had agent `Claude` write: its layer is
+    /// `agent/Claude`. The agent now proposes in `agent/claude`, which would
+    /// be the same files (and creating it is refused): it goes on writing
+    /// the layer it has, with its own-layer permission.
+    #[test]
+    fn an_agent_writes_its_layer_as_an_earlier_version_spelled_it() {
+        let mut ws = workspace();
+        let old = SublayerId::new("agent/Claude").unwrap();
+        ws.project.stage.create_sublayer(old.clone(), 0).unwrap();
+        let mut s = AgentSession::new(AgentIdentity::new("Claude").unwrap(), Permission::OwnLayer);
+        let out = s
+            .execute(
+                &mut ws.view(),
+                None,
+                &[step(
+                    "attr.set",
+                    json!({ "path": "/comp/title", "attr": "transform:opacity", "value": {"type": "float", "value": 50.0} }),
+                )],
+            )
+            .unwrap();
+        assert_eq!(out.event.sublayers, vec![old.clone()]);
+        let stage = &ws.project.stage;
+        assert_eq!(stage.layer_stack()[0], old);
+        assert!(
+            stage
+                .sublayer(&SublayerId::new("agent/claude").unwrap())
+                .is_none()
+        );
     }
 
     #[test]

@@ -82,6 +82,14 @@ pub fn read_shared(
             read.skipped
         );
     }
+    for (layer, existing) in &read.not_added {
+        tracing::warn!(
+            "{}: sublayer {layer} left out: its name differs from {existing}'s only in case or \
+             Unicode form, so the two would share their files (spec sync 4.1); its edits are not \
+             in what is read",
+            folder.display()
+        );
+    }
     Ok(())
 }
 
@@ -1005,6 +1013,15 @@ pub const LEFT_FOLDER: &str =
 /// [`LEFT_FOLDER`], when some edits did not reach the folder.
 pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is not shared. Some of your changes did not reach “{place}”; they are saved in “{file}”.";
 
+/// A collaborator's sublayer was not added (`{layer}`): its name differs from
+/// one the project has (`{existing}`) only in case or in how a character is
+/// encoded, which macOS and Windows store as one file.
+pub const SAME_FILES_LAYER: &str = "A collaborator’s sublayer “{layer}” is not shown: its name differs from “{existing}” only in letter case or character encoding, which macOS and Windows store as the same file.";
+
+/// Sublayers of an opened project that were not loaded (`{layers}`): each
+/// has the files of one listed before it.
+pub const NOT_LOADED_LAYERS: &str = "Sublayers {layers} were not opened: an earlier version saved them under names that differ from another sublayer’s only in letter case or character encoding, so they share its file.";
+
 /// What the shell tells about `notice` (`file`: the open project's name).
 pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> String {
     use crate::document::SharingNotice;
@@ -1017,6 +1034,13 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
         })
         .replace("{file}", file)
         .replace("{place}", place),
+        SharingNotice::SameFiles { layer, existing } => tr(SAME_FILES_LAYER)
+            .replace("{layer}", layer.as_str())
+            .replace("{existing}", existing.as_str()),
+        SharingNotice::NotLoaded { layers } => {
+            let names: Vec<String> = layers.iter().map(|l| format!("“{l}”")).collect();
+            tr(NOT_LOADED_LAYERS).replace("{layers}", &names.join(", "))
+        }
     }
 }
 
@@ -1130,6 +1154,14 @@ pub const ZH: &[(&str, &str)] = &[
         "部分更改没有同步到共享项目，已作为未保存的更改保留在本机：请保存项目，或用“另存为”保存到别处。",
     ),
     (CLOSE_FAILED, "部分更改可能没有同步到共享项目“{place}”。"),
+    (
+        NOT_LOADED_LAYERS,
+        "工程层 {layers} 没有打开：旧版本存它们时用的名字和另一个工程层只差字母大小写或字符的编码写法，它们和那个工程层共用一个文件。",
+    ),
+    (
+        SAME_FILES_LAYER,
+        "协作者的工程层“{layer}”没有显示：它的名字和“{existing}”只差字母大小写或字符的编码写法，macOS 和 Windows 会把两者存成同一个文件。",
+    ),
     (READ_ONLY, "只读"),
     (HISTORY_TOO_LARGE, "版本历史过大，无法同步"),
     (
@@ -1277,6 +1309,14 @@ mod tests {
         let mut current = status(online(), Access::Write);
         current.branches_withheld = false;
         assert_eq!(status_line(&current, true), ("Shared".to_owned(), GREEN));
+    }
+
+    #[test]
+    fn the_same_file_notices_have_chinese() {
+        crate::i18n::register_tables();
+        for s in [SAME_FILES_LAYER, NOT_LOADED_LAYERS] {
+            assert!(bae_ui::i18n::has_translation(s), "{s}");
+        }
     }
 
     #[test]

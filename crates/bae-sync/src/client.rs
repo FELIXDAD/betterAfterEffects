@@ -10,10 +10,12 @@ use crate::error::SyncError;
 /// Two sessions that run at the same time must use different IDs. The app should
 /// keep one ID per installation (so a client keeps appending to the same log across
 /// launches) and agents should use their own. 1-64 ASCII letters, digits, `_`, `-`,
-/// used as a file name as it is. Not checked yet: IDs that differ only in case
-/// name the same file on case-insensitive file systems (macOS, Windows, most SMB
-/// shares), and Windows device names (`nul`, `con`, ...) are no regular files
-/// there; [`ClientId::random`] has neither problem.
+/// used as a file name as it is, so not a name Windows takes for a device
+/// (`nul`, `con`, `com1`, ...: no regular file there). IDs that differ only in
+/// case name the same files on case-insensitive file systems (macOS, Windows,
+/// most SMB shares): the second session finds the first one's lock taken, as
+/// for the same ID, and the cleanup of departed clients compares IDs
+/// ignoring case (spec 4.7). [`ClientId::random`] has neither problem.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ClientId(Arc<str>);
 
@@ -22,7 +24,8 @@ impl ClientId {
         let ok = !s.is_empty()
             && s.len() <= 64
             && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            && !bae_model::is_windows_device_name(s);
         if ok {
             Ok(ClientId(Arc::from(s)))
         } else {
