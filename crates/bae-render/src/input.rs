@@ -566,6 +566,8 @@ impl RenderLayer {
         self.blend_mode.hash(h);
         self.quality.hash(h);
         self.bicubic.hash(h);
+        // Collapse Transformations / Continuously Rasterize changes how it draws.
+        self.continuous.hash(h);
         self.extrusion.to_bits().hash(h);
         if let Some(b) = &self.bevel {
             (b.style, b.inward).hash(h);

@@ -1398,3 +1398,66 @@ fn half_to_f32(bits: u16) -> f32 {
     };
     if bits & 0x8000 != 0 { -value } else { value }
 }
+
+/// A 2D pre-comp with Collapse Transformations on has no frame: a layer of it
+/// outside its size still shows, also under a track matte (AE 26.2.1: a
+/// 160 × 160 pre-comp with an 80 × 80 solid at x 200..280 inside it).
+#[test]
+fn collapsed_2d_precomps_show_what_lies_outside_them() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut sub = RenderComp::new(p("/comps/sub"), 160, 160);
+    sub.layers.push(RenderLayer {
+        path: p("/comps/sub/layers/dot"),
+        ..solid("dot", [1.0, 0.3, 0.1, 1.0], [80, 80], [200.0, 40.0])
+    });
+    let sub = Arc::new(sub);
+    let comp = |collapse: bool, matte: bool| {
+        let mut comp = RenderComp::new(p("/comps/main"), 640, 360);
+        let mut pre =
+            RenderLayer::new(p("/comps/main/layers/pre"), LayerContent::Comp(sub.clone()));
+        pre.transform = DAffine2::from_translation(DVec2::new(240.0, 100.0));
+        pre.continuous = collapse;
+        if matte {
+            let mut window = solid("window", [1.0, 1.0, 1.0, 1.0], [600, 300], [20.0, 30.0]);
+            window.visible = false;
+            comp.layers.push(window);
+            pre.track_matte = Some(TrackMatte {
+                layer: 0,
+                mode: TrackMatteMode::Luma,
+            });
+        }
+        comp.layers.push(pre);
+        comp.layers
+            .push(solid("bg", [0.06, 0.1, 0.18, 1.0], [640, 360], [0.0, 0.0]));
+        comp
+    };
+    let (bg, dot) = ([15, 26, 46, 255], [255, 77, 26, 255]);
+    for (name, collapse, matte, shown) in [
+        ("Flat", false, false, false),
+        ("Collapsed", true, false, true),
+        ("CollapsedLuma", true, true, true),
+    ] {
+        let img = render(
+            &mut r,
+            &comp(collapse, matte),
+            &RenderRequest::full(),
+            OutputAlpha::Straight,
+        );
+        // AE draws the solid at 440..520 × 140..220.
+        let inside = if shown { dot } else { bg };
+        for (x, y, want) in [
+            (440, 140, inside),
+            (519, 219, inside),
+            (480, 180, inside),
+            (439, 180, bg),
+            (520, 180, bg),
+        ] {
+            assert!(
+                close(img.px(x, y), want, 1),
+                "{name} ({x}, {y}): {:?}, AE {want:?}",
+                img.px(x, y)
+            );
+        }
+    }
+}
