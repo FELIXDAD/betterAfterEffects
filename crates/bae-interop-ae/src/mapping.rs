@@ -1503,6 +1503,9 @@ pub static SETTINGS: &[SettingMap] = &[
         ],
     },
     s("Mask", "ae:rotoBezier", "roto_bezier"),
+    // Layer › Mask › Motion Blur and Feather Falloff (the same tokens).
+    s("Mask", "ae:maskMotionBlur", "motion_blur"),
+    s("Mask", "ae:maskFeatherFalloff", "feather_falloff"),
 ];
 
 /// The BAE attribute of an AE-only setting.
@@ -1576,6 +1579,26 @@ mod tests {
                 m.attr
             );
         }
+    }
+
+    /// A mask's motion blur and feather falloff reach the attributes the
+    /// renderer reads (they stayed AE data, so a linear falloff drew smooth).
+    #[test]
+    fn mask_motion_blur_and_falloff_are_settings() {
+        let falloff = setting("Mask", "ae:maskFeatherFalloff").unwrap();
+        assert_eq!(falloff.attr, "feather_falloff");
+        assert_eq!(
+            falloff.import(&Value::Enum("linear".into())),
+            Some(Value::Enum("linear".into()))
+        );
+        assert_eq!(
+            setting("Mask", "ae:maskMotionBlur").unwrap().attr,
+            "motion_blur"
+        );
+        assert_eq!(
+            setting_of_attr("Mask", "feather_falloff").unwrap().ae,
+            "ae:maskFeatherFalloff"
+        );
     }
 
     #[test]
