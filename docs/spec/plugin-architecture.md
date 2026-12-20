@@ -201,7 +201,15 @@ next frames), at `LayerStage::Source` / `Masks` / `EffectsAndMasks` (AE's layer 
 the image is in that layer's space (no transform, opacity, visibility or track matte).
 `mask_dependencies` returns `MaskSelect::One(mask prim)` / `All` of the effect's own
 layer, delivered as a layer-space coverage image (alpha). `render` reads them with
-`EncodeContext::effect_layer(&dep)` / `effect_mask(&select)`. Other times come from
+`EncodeContext::effect_layer(&dep)` / `effect_mask(&select)`.
+`EncodeContext::writable_effect_layer(&dep)` *(12-20)* returns the image only when the
+effect may overwrite it: the frame drew it into a texture of its own for this effect
+alone (no other node reads it, no cache keeps it, it is not the frame's output). The effect
+may then write into it and return it as its output. Layer styles do this with the composite
+below them: their last pass covers only the style's region instead of copying the whole
+frame. The layered cache keeps such a composite only when the frame before drew the same
+one (an edit above it, not playback); then the effect gets `None` and copies.
+Other times come from
 `graph::CompFrames` (`eval::EvaluatorFrames`, passed by `Renderer::render_frame_with`;
 the preview and export pass one); frames that use them are not frame-cached.
 Recording *(12-20)*: `render` records into the frame's command encoder
