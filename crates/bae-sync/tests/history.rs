@@ -512,3 +512,34 @@ fn agents_revert_through_the_command_registry() {
     );
     assert!(matches!(bad_peer, Err(CommandError::InvalidParams { .. })));
 }
+
+/// The project's layout (spec 2.5): none until someone publishes one; then
+/// the stack and path mappings as published, the same after saving and
+/// loading the history and after a sync; publishing the same again changes
+/// nothing (no new op for every pump).
+#[test]
+fn a_published_layout_is_read_back_everywhere() {
+    use bae_sync::Layout;
+    let mut history = History::new();
+    assert!(history.layout().is_none());
+    let layout = Layout {
+        layer_stack: vec![sl("notes"), sl("agent/claude"), SublayerId::root()],
+        path_mappings: vec![bae_model::PathMapping {
+            from: "Z:/".into(),
+            to: "/Volumes/NAS/".into(),
+        }],
+    };
+    let alice = author("user:alice");
+    assert!(history.set_layout(&alice, &layout).unwrap());
+    let version = history.version();
+    assert!(!history.set_layout(&alice, &layout).unwrap());
+    assert_eq!(history.version(), version, "nothing written again");
+    assert_eq!(history.layout(), Some(layout.clone()));
+    let reloaded = History::from_snapshot(&history.export_snapshot().unwrap()).unwrap();
+    assert_eq!(reloaded.layout(), Some(layout.clone()));
+    let mut other = History::new();
+    other
+        .import(&history.export_updates(&Default::default()).unwrap())
+        .unwrap();
+    assert_eq!(other.layout(), Some(layout));
+}

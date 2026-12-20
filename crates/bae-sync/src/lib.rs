@@ -63,12 +63,14 @@ pub use connection::{
 pub use dir::{
     Activity, DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs,
 };
-pub use docs::{DocSet, Imported, MemDocs, arriving_sublayer_index};
+pub use docs::{
+    DocSet, Imported, MemDocs, arriving_sublayer_index, arriving_sublayer_index_in, follow_layout,
+};
 pub use error::SyncError;
 pub use history::{
     AutoSnapshotStats, AutoSnapshots, Branch, Checkpoint, CheckpointId, CheckpointKind, History,
-    MergeRecord, PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention, RetentionTier,
-    RevertScope, VersionJson, VersionView,
+    Layout, MergeRecord, PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention,
+    RetentionTier, RevertScope, VersionJson, VersionView,
 };
 #[cfg(feature = "hub")]
 pub use hub::{ACCESS_HEADER, HubLimits, HubTransport, MAX_INCOMING_HEADER};
