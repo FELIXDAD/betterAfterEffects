@@ -17,6 +17,25 @@ const DIRECT_RADIUS: f64 = 12.0;
 /// Largest reduction of the gathered copy.
 const MAX_REDUCTION: f64 = 8.0;
 
+/// Bytes of a pass's uniforms (`Params` of dof.wgsl: target, lens and two
+/// images).
+const PARAMS_BYTES: u64 = (4 + 16 + 8 + 8) * 4;
+
+/// Bytes of a pass's slot in the frame's uniform buffer: its uniforms,
+/// aligned for a uniform binding offset.
+pub(crate) fn slot_size(device: &wgpu::Device) -> u64 {
+    let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(1);
+    PARAMS_BYTES.div_ceil(align) * align
+}
+
+/// The frame's uniform buffer for depth-of-field passes: each pass binds its
+/// own slot, filled in `data` (uploaded with the frame's other records).
+pub(crate) struct Uniforms<'a> {
+    pub buffer: &'a wgpu::Buffer,
+    pub slot: u64,
+    pub data: &'a mut Vec<u8>,
+}
+
 /// The passes of `dof.wgsl`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Pass {
@@ -201,7 +220,7 @@ fn lens_params(node: &DepthBlurNode) -> [f32; 16] {
 struct Encoder<'a> {
     pipelines: &'a mut DofPipelines,
     device: &'a wgpu::Device,
-    queue: &'a wgpu::Queue,
+    uniforms: Uniforms<'a>,
     encoder: &'a mut wgpu::CommandEncoder,
     format: wgpu::TextureFormat,
     lens: [f32; 16],
@@ -225,21 +244,22 @@ impl Encoder<'_> {
         params.extend(self.lens);
         params.extend(image_params(src));
         params.extend(image_params(low));
-        let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae-render.dof"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.queue.write_buffer(&uniform, 0, &bytes);
+        // This pass's slot of the frame's uniform buffer.
+        let data = &mut *self.uniforms.data;
+        let offset = (data.len() as u64).div_ceil(self.uniforms.slot) * self.uniforms.slot;
+        data.resize(offset as usize, 0);
+        data.extend(params.iter().flat_map(|v| v.to_le_bytes()));
         let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bae-render.dof"),
             layout: &self.pipelines.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: uniform.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: self.uniforms.buffer,
+                        offset,
+                        size: std::num::NonZeroU64::new(PARAMS_BYTES),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -286,7 +306,7 @@ impl Encoder<'_> {
 pub(crate) fn encode(
     pipelines: &mut Option<DofPipelines>,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    uniforms: Uniforms<'_>,
     encoder: &mut wgpu::CommandEncoder,
     pool: &mut TexturePool,
     format: wgpu::TextureFormat,
@@ -298,7 +318,7 @@ pub(crate) fn encode(
     let mut enc = Encoder {
         pipelines,
         device,
-        queue,
+        uniforms,
         encoder,
         format,
         lens: lens_params(node),

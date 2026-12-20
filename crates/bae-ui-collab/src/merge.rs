@@ -229,7 +229,14 @@ fn report_ui(
                             .color(color::TEXT_STRONG),
                     );
                     for d in changes {
-                        change_row(ui, cx.stage, &layer, d, cx.author);
+                        change_row(
+                            ui,
+                            cx.stage,
+                            &layer,
+                            d,
+                            cx.author,
+                            &bae_ui::history::AuthorNames::of(cx.resources),
+                        );
                     }
                 }
             }

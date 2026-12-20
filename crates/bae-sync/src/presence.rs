@@ -31,10 +31,18 @@ pub struct PresenceState {
     /// Workspace in use, e.g. `motion`, `storyboard`, `edit`, `review`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
-    /// Advisory locks: prims (usually comps) this user says they are working on.
-    /// Others get a hint, nobody is blocked.
+    /// Advisory locks: prims this user says they are working on: the comp,
+    /// and the prims of [`PresenceState::editing_props`]. Others get a hint,
+    /// nobody is blocked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editing: Vec<PrimPath>,
+    /// The properties this user is changing right now (dragging a value or
+    /// a layer, typing a value) or changed a few seconds ago; empty once they
+    /// stop. Others mark them and are told once when they start changing one
+    /// too; nobody is blocked. Clients from before this field keep it in
+    /// `extra`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub editing_props: Vec<PropertyRef>,
     /// Comps open in this user's viewer and Timeline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<PrimPath>,
@@ -81,6 +89,15 @@ impl PeerPresence {
             .editing
             .iter()
             .any(|e| e.is_prefix_of(path) || path.is_prefix_of(e))
+    }
+
+    /// Whether this peer is changing `attr` of `path` right now
+    /// ([`PresenceState::editing_props`]).
+    pub fn is_editing_prop(&self, path: &PrimPath, attr: &str) -> bool {
+        self.state
+            .editing_props
+            .iter()
+            .any(|p| p.path == *path && p.attr == attr)
     }
 }
 

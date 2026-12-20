@@ -50,6 +50,8 @@ type ShadowAtlas = (GpuImage, FxHashMap<NodeId, [u32; 2]>);
 #[derive(Default)]
 pub(crate) struct DrawBuffer {
     buffer: Option<DrawBuffers>,
+    /// The depth-of-field passes' uniforms (one slot per pass), and its bytes.
+    dof: Option<(wgpu::Buffer, u64)>,
 }
 
 struct DrawBuffers {
@@ -119,6 +121,22 @@ impl DrawBuffer {
             group,
             capacity,
         });
+    }
+
+    /// Grows the depth-of-field uniform buffer to at least `bytes`.
+    fn ensure_dof(&mut self, device: &wgpu::Device, bytes: u64) {
+        let needed = bytes.max(1024);
+        if self.dof.as_ref().is_some_and(|(_, c)| *c >= needed) {
+            return;
+        }
+        let capacity = needed.next_power_of_two();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bae-render.dof"),
+            size: capacity,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.dof = Some((buffer, capacity));
     }
 }
 
@@ -339,7 +357,16 @@ pub(crate) fn execute(
         total_samples as u64,
         total_lighting as u64,
     );
+    // At most three depth-of-field passes per node, one uniform slot each.
+    let dof_slot = dof::slot_size(device);
+    let dof_nodes = graph
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::DepthBlur(_)))
+        .count() as u64;
+    draw_buffer.ensure_dof(device, dof_nodes * 3 * dof_slot);
     let buffers = draw_buffer.buffer.as_ref().expect("ensured");
+    let dof_uniforms = &draw_buffer.dof.as_ref().expect("ensured").0;
     let blendable = format != wgpu::TextureFormat::Rgba32Float
         || gpu.features().contains(wgpu::Features::FLOAT32_BLENDABLE);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -385,6 +412,9 @@ pub(crate) fn execute(
         next_draw: 0,
         next_sample: 0,
         next_lighting: 0,
+        pending: Pending::default(),
+        dof_uniforms,
+        dof_slot,
         depth: graph.depth,
         blend_gamma: graph.blend_gamma.unwrap_or(0.0),
         format,
@@ -445,6 +475,12 @@ pub(crate) fn execute(
                         .flatten()
                 })
         });
+        // Effects and sources run code outside the executor that may submit
+        // the frame's encoder (an effect flushing its work to read it back):
+        // what is recorded so far needs its records uploaded first.
+        if cached.is_none() && matches!(node.kind, NodeKind::Effect(_) | NodeKind::Source(_)) {
+            ctx.flush_writes();
+        }
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -828,7 +864,11 @@ pub(crate) fn execute(
                 ctx.passes += dof::encode(
                     &mut dof.lock(),
                     device,
-                    gpu.queue(),
+                    dof::Uniforms {
+                        buffer: ctx.dof_uniforms,
+                        slot: ctx.dof_slot,
+                        data: &mut ctx.pending.dof,
+                    },
                     &mut encoder,
                     pool,
                     format,
@@ -901,6 +941,7 @@ pub(crate) fn execute(
                     label: Some("bae-render.frame"),
                 }),
             );
+            ctx.flush_writes();
             gpu.queue().submit([done.finish()]);
             let waiting = std::time::Instant::now();
             gpu.wait_idle()?;
@@ -933,6 +974,7 @@ pub(crate) fn execute(
         let incomplete = graph.incomplete || incomplete;
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
+    ctx.flush_writes();
     gpu.queue().submit([encoder.finish()]);
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
@@ -1241,6 +1283,13 @@ struct ExecCtx<'a> {
     next_draw: u32,
     next_sample: u32,
     next_lighting: u32,
+    /// Records written since the last submission, uploaded in one write per
+    /// buffer just before it ([`ExecCtx::flush_writes`]).
+    pending: Pending,
+    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]),
+    /// filled in `pending.dof`.
+    dof_uniforms: &'a wgpu::Buffer,
+    dof_slot: u64,
     depth: crate::request::BitDepth,
     /// [`crate::RenderGraph::blend_gamma`], 0 when off: every blend reads the
     /// backdrop.
@@ -1258,6 +1307,18 @@ struct ExecCtx<'a> {
     mesh_depths: rustc_hash::FxHashMap<usize, GpuImage>,
     /// Shadow maps not drawn this frame: their layers test the casters.
     skipped_maps: rustc_hash::FxHashSet<NodeId>,
+}
+
+/// Records waiting for their upload ([`ExecCtx::flush_writes`]).
+#[derive(Default)]
+struct Pending {
+    draws: Vec<DrawData>,
+    samples: Vec<SampleData>,
+    lighting: Vec<[f32; 4]>,
+    /// Depth-of-field uniform slots from the start of the buffer, and how
+    /// many bytes of them are uploaded.
+    dof: Vec<u8>,
+    dof_flushed: usize,
 }
 
 /// A planned draw of one op.
@@ -1306,14 +1367,50 @@ impl ExecCtx<'_> {
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
         let first = self.next_draw;
-        if !draws.is_empty() {
-            let offset = u64::from(first) * std::mem::size_of::<DrawData>() as u64;
-            self.gpu
-                .queue()
-                .write_buffer(self.buffer, offset, bytemuck::cast_slice(draws));
-            self.next_draw += draws.len() as u32;
-        }
+        self.pending.draws.extend_from_slice(draws);
+        self.next_draw += draws.len() as u32;
         first
+    }
+
+    /// Uploads the records written since the last submission: one write per
+    /// buffer instead of one per composite and per depth-of-field pass (each
+    /// write stages its own buffer).
+    fn flush_writes(&mut self) {
+        let queue = self.gpu.queue();
+        let p = &mut self.pending;
+        if !p.draws.is_empty() {
+            let first = u64::from(self.next_draw) - p.draws.len() as u64;
+            let offset = first * std::mem::size_of::<DrawData>() as u64;
+            queue.write_buffer(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            p.draws.clear();
+        }
+        if !p.samples.is_empty() {
+            let first = u64::from(self.next_sample) - p.samples.len() as u64;
+            let offset = first * std::mem::size_of::<SampleData>() as u64;
+            queue.write_buffer(
+                self.samples_buffer,
+                offset,
+                bytemuck::cast_slice(&p.samples),
+            );
+            p.samples.clear();
+        }
+        if !p.lighting.is_empty() {
+            let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
+            queue.write_buffer(
+                self.lighting_buffer,
+                first * 16,
+                bytemuck::cast_slice(&p.lighting),
+            );
+            p.lighting.clear();
+        }
+        if p.dof.len() > p.dof_flushed {
+            queue.write_buffer(
+                self.dof_uniforms,
+                p.dof_flushed as u64,
+                &p.dof[p.dof_flushed..],
+            );
+            p.dof_flushed = p.dof.len();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1513,23 +1610,10 @@ impl ExecCtx<'_> {
         }
         let datas: Vec<DrawData> = planned.iter().map(|p| p.data).collect();
         let first = self.write_draws(&datas);
-        if !samples.is_empty() {
-            let offset = u64::from(self.next_sample) * std::mem::size_of::<SampleData>() as u64;
-            self.gpu.queue().write_buffer(
-                self.samples_buffer,
-                offset,
-                bytemuck::cast_slice(&samples),
-            );
-            self.next_sample += samples.len() as u32;
-        }
-        if !lighting.is_empty() {
-            self.gpu.queue().write_buffer(
-                self.lighting_buffer,
-                u64::from(self.next_lighting) * 16,
-                bytemuck::cast_slice(&lighting),
-            );
-            self.next_lighting += lighting.len() as u32;
-        }
+        self.next_sample += samples.len() as u32;
+        self.pending.samples.extend_from_slice(&samples);
+        self.next_lighting += lighting.len() as u32;
+        self.pending.lighting.extend_from_slice(&lighting);
 
         let format = self.format;
         let mut i = 0;

@@ -546,6 +546,28 @@ cargo test --release -p bae --bin bae ui_frame_times_on_a_heavy_project -- --ign
 - 非 LTO 构建下每帧多 0.05–0.5 ms，p99 的差别比 fat LTO 大。发布用的 fat LTO 构建以上一张表为准。
 - 播放基准（`tests::playback_4k`、普查）在 bae-ui-motion 的测试里，不链接 `apps/bae`，不受这一项影响。
 
+### 音频解码：symphonia 用 `opt-level = "s"` 前后（2026-12-20）
+
+体积清理（#1147）把 symphonia 的几个 crate 改成了 `opt-level = "s"`。这里量整段解码一个 1 小时的 AAC 文件，也就是生成波形时的读法（`Waveform::from_source`，从头读到尾）。
+
+```
+BAE_BENCH_AUDIO=<file.m4a> cargo test --release -p bae-media --test audio decode_throughput -- --ignored --nocapture
+```
+
+文件：48 kHz 立体声 AAC-LC，256 kbit/s，116 MB，粉红噪声加 440 Hz 正弦，FFmpeg 生成。
+
+测法：
+- 非 LTO 的 release（16 个 codegen units），两边只差 symphonia 那 10 个 crate 的优化级别。
+- 交替各 3 轮，每轮解码 3 次，共 9 次。
+- Apple M6（Mac mini），负载 18–35。
+
+| symphonia | 9 次的中位数 | 最快 | 相当于实时的倍数 |
+|---|---:|---:|---:|
+| `opt-level = 3` | 3.33 s | 3.16 s | 约 1080× |
+| `opt-level = "s"` | 3.61 s | 3.36 s | 约 1000× |
+
+`"s"` 慢约 8%（最快的一次慢 6%）。1 小时的音频 3.6 秒解完，播放时只需要实时速度，所以保持 `"s"`。
+
 ## 7. AE 插件效果：与 AE 对比（兼容层）
 
 用户反馈 AE 插件在 BAE 里比在 AE 里慢。下面用同一个合成、同一个效果在两边计时，找出差在哪里。工具在 `tools/aex-perf/`（用法见那里的 README），不含任何插件文件。
