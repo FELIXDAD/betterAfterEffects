@@ -106,7 +106,7 @@ impl Matcher {
     pub fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("motion tracker"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("match.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("match.wgsl").into()),
         });
         let build = |name| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

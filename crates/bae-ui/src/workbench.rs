@@ -97,12 +97,13 @@ pub struct WorkbenchContext<'a> {
 }
 
 /// What the host shows in the toolbar, right-aligned against the workspace
-/// bar (BAE: the shared project's connection status). An app resource,
-/// `Arc<dyn ToolbarBadge>`; the tools stop short of what it draws.
+/// bar (BAE: the shared project's connection status and the faces of the
+/// others on it). An app resource, `Arc<dyn ToolbarBadge>`; the tools stop
+/// short of what it draws.
 pub trait ToolbarBadge: Send + Sync {
     /// Draws into `ui` (the toolbar's height, laid out right to left);
-    /// returns what to run.
-    fn ui(&self, ui: &mut Ui, resources: &Resources) -> Option<Invocation>;
+    /// returns what to run. `stage`: the project, for names.
+    fn ui(&self, ui: &mut Ui, resources: &Resources, stage: &Stage) -> Option<Invocation>;
 }
 
 /// The tools shown in the toolbar of AE-keymap workspaces when no module registers
@@ -172,6 +173,8 @@ pub struct Workbench {
     toolbars_loaded: Vec<String>,
     /// A dialog the host draws (Preferences) is open: shortcuts wait.
     external_modal: bool,
+    /// The host's floating notice has something to click ([`Workbench::set_notice_clickable`]).
+    notice_clickable: bool,
     /// Menu items (`Registry<MenuItemSpec>`): the shortcut editor groups commands by menu.
     menus: Arc<Registry<crate::menu::MenuItemSpec>>,
     /// The state changed in a way the shell should save now (OK in Keyboard Shortcuts).
@@ -359,6 +362,7 @@ impl Workbench {
             toolbars: Arc::new(Registry::new()),
             toolbars_loaded: Vec::new(),
             external_modal: false,
+            notice_clickable: false,
             menus: Arc::new(Registry::new()),
             save_requested: false,
             shortcut_presets_dir: None,
@@ -379,6 +383,12 @@ impl Workbench {
     /// picker, it owns the keyboard and no shortcut reaches the workbench.
     pub fn set_external_modal(&mut self, open: bool) {
         self.external_modal = open;
+    }
+
+    /// The notice the host shows has a link: the floating notice takes
+    /// clicks. Otherwise clicks go through it to the panels underneath.
+    pub fn set_notice_clickable(&mut self, clickable: bool) {
+        self.notice_clickable = clickable;
     }
 
     // ---- queries -----------------------------------------------------------------
@@ -765,7 +775,7 @@ impl Workbench {
                     .max_rect(area)
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
-            if let Some(inv) = badge.ui(&mut child, cx.resources) {
+            if let Some(inv) = badge.ui(&mut child, cx.resources, cx.stage) {
                 self.requests.invocations.push(inv);
             }
             if child.min_rect().width() > 0.0 {
@@ -797,7 +807,7 @@ impl Workbench {
             // lower left above the panels.
             egui::Area::new(egui::Id::new("bae-status-notice"))
                 .order(egui::Order::Foreground)
-                .interactable(false)
+                .interactable(self.notice_clickable)
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
                 .show(ui.ctx(), status);

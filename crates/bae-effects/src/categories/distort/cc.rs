@@ -175,11 +175,11 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 
 static SHADER: Shader = Shader {
     label: "bae.effects.distort.cc",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../effects/surface_lights.wgsl"),
-        include_str!("cc.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("cc.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {

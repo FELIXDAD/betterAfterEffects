@@ -103,19 +103,10 @@ pub(crate) fn parent_menu(
     current: usize,
     own: usize,
 ) -> Option<usize> {
-    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
     // A small floating panel window it does not fit in: a system menu.
     let at = menu_at(ui);
-    let lines = || {
-        let mut lines = Vec::new();
-        for (i, item) in items.iter().enumerate() {
-            if i == 1 {
-                lines.push(Item::Separator);
-            }
-            lines.push(Item::tagged(*item, i != own, i.to_string()).checked(i == current));
-        }
-        lines
-    };
+    let lines = || parent_menu_lines(items, current, own);
     match instead_of_popup(ui, ui.id(), at, lines) {
         Outcome::Draw => {}
         outcome => return widgets::list_choice(ui, outcome),
@@ -142,6 +133,23 @@ pub(crate) fn menu_at(ui: &Ui) -> egui::Pos2 {
     ui.ctx()
         .input(|i| i.pointer.interact_pos())
         .unwrap_or(ui.min_rect().min)
+}
+
+/// [`parent_menu`] as system menu lines (tagged with their index).
+pub(crate) fn parent_menu_lines(
+    items: &[&str],
+    current: usize,
+    own: usize,
+) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut lines = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if i == 1 {
+            lines.push(Item::Separator);
+        }
+        lines.push(Item::tagged(*item, i != own, i.to_string()).checked(i == current));
+    }
+    lines
 }
 
 /// A property name's right-click menu ([`property_menu_entries`]) for `attr` of
@@ -607,81 +615,10 @@ pub(crate) fn key_menu(
     session: &SharedSession,
     clicked: &KeyRef,
 ) {
-    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
-    let stage = cx.stage;
-    let spec = query::attr_spec(stage, &clicked.path, &clicked.attr);
-    let kf = spec.and_then(|s| s.keyframes.get(&clicked.time));
-    // The keyframe's value (greyed, as in AE).
-    let value = kf
-        .and_then(|k| crate::graph::comps(&k.value))
-        .map(|c| {
-            c.iter()
-                .map(|v| crate::graph::fmt_num(*v))
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
-    // Edit Value… (AE-ANI-073): the property's value dialog, for this
-    // keyframe (transform properties; the others' dialog is not built yet).
-    let editable = edit_value_kind(stage, clicked).is_some();
-    let current = kf.map_or(0, |k| usize::from(k.label));
-    // AE: Previous / Following need a single selected keyframe.
-    let single = session.lock().selected_keys.len() <= 1;
-    let related = [
-        ("Select Equal Keyframes", "equal", true),
-        ("Select Previous Keyframes", "previous", single),
-        ("Select Following Keyframes", "following", single),
-    ];
-    let keys = session.lock().selected_keys.clone();
-    let (can_rove, roving) = rove_state(stage, &keys);
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
+    let state = KeyMenu::of(cx.stage, session, clicked);
     // A small floating panel window it does not fit in: a system menu.
-    let lines = || {
-        let mut label = vec![
-            Item::tagged(tr("Select Label Group"), true, "label_group"),
-            Item::Separator,
-        ];
-        for (i, (name, _)) in theme::LABELS.iter().enumerate() {
-            label.push(Item::tagged(tr(name), true, format!("label:{i}")).checked(i == current));
-        }
-        label.push(Item::Separator);
-        label.push(Item::tagged(
-            tr("Edit Label Colors..."),
-            true,
-            "label_colors",
-        ));
-        let mut lines = vec![
-            Item::info(value.clone()),
-            Item::tagged(tr("Edit Value..."), editable, "edit_value"),
-            Item::tagged(tr("Go To Keyframe Time"), true, "go_to"),
-            Item::Separator,
-            Item::Submenu {
-                label: tr("Label").to_owned(),
-                enabled: true,
-                items: label,
-            },
-        ];
-        lines.extend(crate::context_menu::native_catalog(
-            cx,
-            "Edit/Select Keyframe Label Group",
-        ));
-        lines.push(Item::Separator);
-        for (title, tag, enabled) in related {
-            lines.push(Item::tagged(tr(title), enabled, tag));
-        }
-        lines.extend([
-            Item::Separator,
-            Item::tagged(tr("Toggle Hold Keyframe"), true, "hold"),
-            Item::tagged(tr("Keyframe Interpolation..."), true, "interpolation"),
-            Item::tagged(tr("Rove Across Time"), can_rove, "rove").checked(roving),
-            Item::tagged(tr("Keyframe Velocity..."), true, "velocity"),
-            Item::Separator,
-        ]);
-        lines.extend(crate::context_menu::native_catalog(
-            cx,
-            "Animation/Keyframe Assistant",
-        ));
-        lines
-    };
+    let lines = || key_menu_lines(cx, &state);
     match instead_of_popup(ui, ui.id(), menu_at(ui), lines) {
         Outcome::Draw => {}
         Outcome::Waiting => return,
@@ -699,6 +636,14 @@ pub(crate) fn key_menu(
             return;
         }
     }
+    let KeyMenu {
+        value,
+        editable,
+        current,
+        related,
+        can_rove,
+        roving,
+    } = state;
     let mut chosen: Option<String> = None;
     ui.add_enabled(false, egui::Button::new(value));
     if ui
@@ -712,23 +657,7 @@ pub(crate) fn key_menu(
     }
     ui.separator();
     common::submenu(ui, tr("Label"), &mut |ui| {
-        if ui.button(tr("Select Label Group")).clicked() {
-            chosen = Some("label_group".into());
-        }
-        ui.separator();
-        for (i, (name, _)) in theme::LABELS.iter().enumerate() {
-            let mut on = i == current;
-            if widgets::checkbox(ui, &mut on, tr(name)).clicked() {
-                chosen = Some(format!("label:{i}"));
-            }
-        }
-        ui.separator();
-        if ui.button(tr("Edit Label Colors...")).clicked() {
-            chosen = Some("label_colors".into());
-        }
-        if chosen.is_some() {
-            ui.close();
-        }
+        label_menu(ui, current, &mut chosen)
     });
     if let Some(n) = catalog_entry("Edit", "Select Keyframe Label Group") {
         catalog_node(ui, cx, n);
@@ -766,6 +695,133 @@ pub(crate) fn key_menu(
     if let Some(tag) = chosen {
         ui.close();
         run_key_entry(cx, session, clicked, &tag);
+    }
+}
+
+/// What a keyframe's right-click menu ([`key_menu`]) shows for `clicked`.
+#[derive(Clone)]
+pub(crate) struct KeyMenu {
+    /// The keyframe's value (greyed, as in AE).
+    value: String,
+    /// Edit Value… (AE-ANI-073): the property's value dialog, for this
+    /// keyframe (transform properties; the others' dialog is not built yet).
+    editable: bool,
+    /// The keyframe's label.
+    current: usize,
+    /// Select Equal / Previous / Following Keyframes: title, tag, enabled.
+    related: [(&'static str, &'static str, bool); 3],
+    can_rove: bool,
+    roving: bool,
+}
+
+impl KeyMenu {
+    pub(crate) fn of(stage: &Stage, session: &SharedSession, clicked: &KeyRef) -> Self {
+        let spec = query::attr_spec(stage, &clicked.path, &clicked.attr);
+        let kf = spec.and_then(|s| s.keyframes.get(&clicked.time));
+        let value = kf
+            .and_then(|k| crate::graph::comps(&k.value))
+            .map(|c| {
+                c.iter()
+                    .map(|v| crate::graph::fmt_num(*v))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        // AE: Previous / Following need a single selected keyframe.
+        let single = session.lock().selected_keys.len() <= 1;
+        let keys = session.lock().selected_keys.clone();
+        let (can_rove, roving) = rove_state(stage, &keys);
+        KeyMenu {
+            value,
+            editable: edit_value_kind(stage, clicked).is_some(),
+            current: kf.map_or(0, |k| usize::from(k.label)),
+            related: [
+                ("Select Equal Keyframes", "equal", true),
+                ("Select Previous Keyframes", "previous", single),
+                ("Select Following Keyframes", "following", single),
+            ],
+            can_rove,
+            roving,
+        }
+    }
+}
+
+/// [`key_menu`] as system menu lines (tagged for [`run_key_entry`]; the
+/// catalog's lines run their command).
+pub(crate) fn key_menu_lines(cx: &PanelContext<'_>, m: &KeyMenu) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut lines = vec![
+        Item::info(m.value.clone()),
+        Item::tagged(tr("Edit Value..."), m.editable, "edit_value"),
+        Item::tagged(tr("Go To Keyframe Time"), true, "go_to"),
+        Item::Separator,
+        Item::Submenu {
+            label: tr("Label").to_owned(),
+            enabled: true,
+            items: label_lines(m.current),
+        },
+    ];
+    lines.extend(crate::context_menu::native_catalog(
+        cx,
+        "Edit/Select Keyframe Label Group",
+    ));
+    lines.push(Item::Separator);
+    for (title, tag, enabled) in m.related {
+        lines.push(Item::tagged(tr(title), enabled, tag));
+    }
+    lines.extend([
+        Item::Separator,
+        Item::tagged(tr("Toggle Hold Keyframe"), true, "hold"),
+        Item::tagged(tr("Keyframe Interpolation..."), true, "interpolation"),
+        Item::tagged(tr("Rove Across Time"), m.can_rove, "rove").checked(m.roving),
+        Item::tagged(tr("Keyframe Velocity..."), true, "velocity"),
+        Item::Separator,
+    ]);
+    lines.extend(crate::context_menu::native_catalog(
+        cx,
+        "Animation/Keyframe Assistant",
+    ));
+    lines
+}
+
+/// The Label submenu of a keyframe's menu as system menu lines.
+pub(crate) fn label_lines(current: usize) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut label = vec![
+        Item::tagged(tr("Select Label Group"), true, "label_group"),
+        Item::Separator,
+    ];
+    for (i, (name, _)) in theme::LABELS.iter().enumerate() {
+        label.push(Item::tagged(tr(name), true, format!("label:{i}")).checked(i == current));
+    }
+    label.push(Item::Separator);
+    label.push(Item::tagged(
+        tr("Edit Label Colors..."),
+        true,
+        "label_colors",
+    ));
+    label
+}
+
+/// The Label submenu of a keyframe's menu, drawn: the tag of the line
+/// clicked goes to `chosen`.
+pub(crate) fn label_menu(ui: &mut Ui, current: usize, chosen: &mut Option<String>) {
+    if ui.button(tr("Select Label Group")).clicked() {
+        *chosen = Some("label_group".into());
+    }
+    ui.separator();
+    for (i, (name, _)) in theme::LABELS.iter().enumerate() {
+        let mut on = i == current;
+        if widgets::checkbox(ui, &mut on, tr(name)).clicked() {
+            *chosen = Some(format!("label:{i}"));
+        }
+    }
+    ui.separator();
+    if ui.button(tr("Edit Label Colors...")).clicked() {
+        *chosen = Some("label_colors".into());
+    }
+    if chosen.is_some() {
+        ui.close();
     }
 }
 

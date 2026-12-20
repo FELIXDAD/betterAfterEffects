@@ -226,19 +226,109 @@ impl Columns {
     }
 
     pub(super) fn menu(&mut self, ui: &mut Ui) {
-        crate::common::submenu(ui, tr("Columns"), &mut |ui| {
-            for c in Column::ALL {
-                let mut on = self.visible(c);
-                let response = ui.add_enabled(
-                    c != Column::Name,
-                    egui::Checkbox::new(&mut on, tr(c.title())),
-                );
-                if response.changed() {
-                    self.toggle(c);
-                    ui.close();
-                }
+        crate::common::submenu(ui, tr("Columns"), &mut |ui| self.columns_list(ui));
+    }
+
+    /// The Columns submenu's lines, drawn: a checkbox per column.
+    pub(super) fn columns_list(&mut self, ui: &mut Ui) {
+        for c in Column::ALL {
+            let mut on = self.visible(c);
+            let response = ui.add_enabled(
+                c != Column::Name,
+                egui::Checkbox::new(&mut on, tr(c.title())),
+            );
+            if response.changed() {
+                self.toggle(c);
+                ui.close();
             }
-        });
+        }
+    }
+
+    /// The Columns submenu as system menu lines (tagged with the column).
+    pub(super) fn columns_lines(&self) -> Vec<bae_ui::native_menu::Item> {
+        use bae_ui::native_menu::Item;
+        Column::ALL
+            .into_iter()
+            .map(|c| {
+                Item::tagged(tr(c.title()), c != Column::Name, (c as usize).to_string())
+                    .checked(self.visible(c))
+            })
+            .collect()
+    }
+
+    /// The column titles' right-click menu: Hide This (`target`, the column
+    /// right-clicked), Rename This… and the Columns submenu.
+    pub(super) fn header_menu_lines(
+        &self,
+        target: Option<Column>,
+    ) -> Vec<bae_ui::native_menu::Item> {
+        use bae_ui::native_menu::Item;
+        vec![
+            Item::tagged(
+                tr("Hide This"),
+                target.is_some_and(|c| c != Column::Name),
+                "hide",
+            ),
+            Item::tagged(tr("Rename This..."), false, "rename"),
+            Item::Separator,
+            Item::Submenu {
+                label: tr("Columns").to_owned(),
+                enabled: true,
+                items: self.columns_lines(),
+            },
+        ]
+    }
+
+    /// The column titles' right-click menu in an open popup: drawn, or (a
+    /// small floating panel window it does not fit in) a system menu.
+    pub(super) fn header_menu(&mut self, ui: &mut Ui, target: Option<Column>) {
+        use bae_ui::native_menu::{Outcome, instead_of_popup};
+        let at = super::menus::menu_at(ui);
+        let lines = || self.header_menu_lines(target);
+        match instead_of_popup(ui, ui.id(), at, lines) {
+            Outcome::Draw => {}
+            Outcome::Waiting => return,
+            Outcome::Dismissed => {
+                ui.close();
+                return;
+            }
+            Outcome::Chosen(chosen) => {
+                ui.close();
+                match chosen.tag.as_deref() {
+                    Some("hide") => {
+                        if let Some(c) = target {
+                            self.toggle(c);
+                        }
+                    }
+                    Some(i) => {
+                        if let Some(c) = i
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| Column::ALL.into_iter().find(|c| *c as usize == i))
+                        {
+                            self.toggle(c);
+                        }
+                    }
+                    None => {}
+                }
+                return;
+            }
+        }
+        if ui
+            .add_enabled(
+                target.is_some_and(|c| c != Column::Name),
+                egui::Button::new(tr("Hide This")),
+            )
+            .clicked()
+        {
+            if let Some(c) = target {
+                self.toggle(c);
+            }
+            ui.close();
+        }
+        ui.add_enabled(false, egui::Button::new(tr("Rename This...")));
+        ui.separator();
+        self.menu(ui);
     }
 
     pub(super) fn header_controls(&mut self, ui: &Ui, row: Rect, cols: &Cols) {
@@ -271,77 +361,7 @@ impl Columns {
             d.get_temp::<Option<Column>>(header.id.with("target"))
                 .flatten()
         });
-        crate::common::context_menu(&header, &mut |ui| {
-            use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
-            // A small floating panel window it does not fit in: a system menu.
-            let lines = || {
-                let columns = Column::ALL
-                    .into_iter()
-                    .map(|c| {
-                        Item::tagged(tr(c.title()), c != Column::Name, (c as usize).to_string())
-                            .checked(self.visible(c))
-                    })
-                    .collect();
-                vec![
-                    Item::tagged(
-                        tr("Hide This"),
-                        target.is_some_and(|c| c != Column::Name),
-                        "hide",
-                    ),
-                    Item::tagged(tr("Rename This..."), false, "rename"),
-                    Item::Separator,
-                    Item::Submenu {
-                        label: tr("Columns").to_owned(),
-                        enabled: true,
-                        items: columns,
-                    },
-                ]
-            };
-            match instead_of_popup(ui, ui.id(), super::menus::menu_at(ui), lines) {
-                Outcome::Draw => {}
-                Outcome::Waiting => return,
-                Outcome::Dismissed => {
-                    ui.close();
-                    return;
-                }
-                Outcome::Chosen(chosen) => {
-                    ui.close();
-                    match chosen.tag.as_deref() {
-                        Some("hide") => {
-                            if let Some(c) = target {
-                                self.toggle(c);
-                            }
-                        }
-                        Some(i) => {
-                            if let Some(c) = i
-                                .parse::<usize>()
-                                .ok()
-                                .and_then(|i| Column::ALL.into_iter().find(|c| *c as usize == i))
-                            {
-                                self.toggle(c);
-                            }
-                        }
-                        None => {}
-                    }
-                    return;
-                }
-            }
-            if ui
-                .add_enabled(
-                    target.is_some_and(|c| c != Column::Name),
-                    egui::Button::new(tr("Hide This")),
-                )
-                .clicked()
-            {
-                if let Some(c) = target {
-                    self.toggle(c);
-                }
-                ui.close();
-            }
-            ui.add_enabled(false, egui::Button::new(tr("Rename This...")));
-            ui.separator();
-            self.menu(ui);
-        });
+        crate::common::context_menu(&header, &mut |ui| self.header_menu(ui, target));
         for c in Column::ALL.into_iter().filter(|&c| cols.visible(c)) {
             let x = row.left() + cols.right(c);
             // AE 26: a short 3 pt gray bar after each title (Name's switch

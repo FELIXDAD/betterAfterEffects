@@ -1480,6 +1480,10 @@ pub static SETTINGS: &[SettingMap] = &[
     s("Comp", "ae:frameBlending", "frame_blending"),
     s("Comp", "ae:draft3d", "draft_3d"),
     s("Comp", "ae:hideShyLayers", "hide_shy_layers"),
+    // Drop-frame timecode, and the comp's resolution (Full: 1, 1; Half:
+    // 2, 2; custom steps), as Composition Settings sets them.
+    s("Comp", "ae:dropFrame", "drop_frame"),
+    s("Comp", "ae:resolutionFactor", "resolution"),
     s(
         "Comp",
         "ae:motionBlurAdaptiveSampleLimit",

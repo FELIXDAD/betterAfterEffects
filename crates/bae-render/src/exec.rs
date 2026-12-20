@@ -4,8 +4,10 @@
 //!
 //! Composites batch consecutive plain solids into one instanced draw, keep
 //! Normal / Add / Screen on fixed-function blending, and for backdrop-reading
-//! modes (Multiply, Overlay, preserve transparency, clamped Add) end the pass,
-//! copy the layer's destination bounds into a scratch texture and continue.
+//! modes (Multiply, Overlay, preserve transparency, clamped Add) copy the
+//! layer's destination bounds into a scratch texture before its pass. A pass
+//! ends only before such a layer whose bounds overlap something drawn earlier
+//! in it: layers that do not overlap share one pass and one round of copies.
 //!
 //! 3D layers draw with homographies (perspective-correct, clipped at the
 //! camera's near plane) and motion-blurred layers with a list of sample
@@ -29,6 +31,8 @@ use crate::graph::{CompositeNode, LayerOp, Node, NodeId, NodeKind, OpInput, Rend
 use rustc_hash::FxHashMap;
 
 pub(crate) mod adjust;
+#[cfg(test)]
+mod backdrop_tests;
 pub(crate) mod dof;
 pub(crate) mod env;
 mod masks;
@@ -141,11 +145,35 @@ impl GrowBuffer {
     }
 }
 
-/// Per-renderer buffers of mask edges and mask pass records.
+/// Per-renderer buffers of mask edges and mask pass records, and the
+/// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
     edges: GrowBuffer,
     passes: GrowBuffer,
+    /// Kept for the next frame: a raster with the same inputs in the same
+    /// place is not drawn again.
+    kept: Option<masks::Kept>,
+    /// Mask rasters the last frame drew.
+    pub drawn: usize,
+    /// Mask rasters the last frame reused from the frame before.
+    pub reused: usize,
+    /// Bytes the GPU memory budget lacked to keep the last frame's pages
+    /// (the renderer makes room in its frame cache for the next frame).
+    pub short: u64,
+}
+
+impl MaskBuffers {
+    /// Gives the kept pages back to the pool and the GPU memory budget (the
+    /// renders stopped, or memory is short).
+    pub fn release(&mut self) {
+        self.kept = None;
+    }
+
+    /// Bytes of mask pages kept for the next frame.
+    pub fn kept_bytes(&self) -> u64 {
+        self.kept.as_ref().map_or(0, masks::Kept::bytes)
+    }
 }
 
 /// What executing a graph produced.
@@ -1245,6 +1273,27 @@ struct Planned {
     variant: Variant,
 }
 
+/// Whether a composite pass goes on past ops that read the backdrop when
+/// nothing drawn before them in the pass touches their bounds. Off only in
+/// tests, for the one-pass-per-op reference.
+fn batches_backdrops() -> bool {
+    #[cfg(test)]
+    {
+        !SPLIT_BACKDROPS.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        true
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: one pass per op that reads the backdrop (the reference the
+    /// batched passes must match bit for bit).
+    pub(crate) static SPLIT_BACKDROPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl ExecCtx<'_> {
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
         self.blend_kind(c, op) == BlendKind::Replace
@@ -1485,8 +1534,40 @@ impl ExecCtx<'_> {
         let format = self.format;
         let mut i = 0;
         let mut load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let batch = batches_backdrops();
         loop {
-            if i < planned.len() && planned[i].backdrop {
+            // The ops this pass draws: up to the next op reading the backdrop
+            // whose bounds (grown by a texel) overlap an op drawn before it in
+            // the pass. Every op reading the backdrop has its bounds copied to
+            // the scratch texture before the pass: nothing drawn earlier in
+            // the pass touches them, so it reads what it would read in a pass
+            // of its own.
+            let mut seg_end = (i + 1).min(planned.len());
+            if batch {
+                let mut drawn: Vec<IRect> = planned[i..seg_end]
+                    .iter()
+                    .map(|p| p.bounds.inflate(1))
+                    .collect();
+                let mut all = drawn.first().copied().unwrap_or_default();
+                while seg_end < planned.len() {
+                    let p = &planned[seg_end];
+                    let b = p.bounds.inflate(1);
+                    if p.backdrop
+                        && !all.intersect(&b).is_empty()
+                        && drawn.iter().any(|d| !d.intersect(&b).is_empty())
+                    {
+                        break;
+                    }
+                    all = all.union(&b);
+                    drawn.push(b);
+                    seg_end += 1;
+                }
+            } else {
+                while seg_end < planned.len() && !planned[seg_end].backdrop {
+                    seg_end += 1;
+                }
+            }
+            for p in planned[i..seg_end].iter().filter(|p| p.backdrop) {
                 if matches!(load, wgpu::LoadOp::Clear(_)) {
                     // Initialise the target before copying its backdrop.
                     clear(encoder, &target.view);
@@ -1495,7 +1576,7 @@ impl ExecCtx<'_> {
                 }
                 let scratch =
                     scratch.ok_or_else(|| RenderError::Other("missing scratch texture".into()))?;
-                let b = planned[i].bounds;
+                let b = p.bounds;
                 encoder.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &target.texture,
@@ -1544,10 +1625,9 @@ impl ExecCtx<'_> {
             load = wgpu::LoadOp::Load;
             pass.set_bind_group(0, self.draws_group, &[]);
             let mut current = None;
-            let start = i;
             while i < planned.len() {
                 let p = &planned[i];
-                if i > start && p.backdrop {
+                if i >= seg_end {
                     break;
                 }
                 if current != Some((p.kind, p.variant)) {
@@ -1577,7 +1657,7 @@ impl ExecCtx<'_> {
                 };
                 let mut end = i + 1;
                 if batchable && !p.backdrop {
-                    while end < planned.len()
+                    while end < seg_end
                         && same_textures(&planned[end])
                         && !planned[end].backdrop
                         && planned[end].kind == p.kind
@@ -1950,20 +2030,20 @@ fn plan_op(
                 )
             }
         };
-        let [pw, ph] = mask.image.texture_size();
-        let page = [f64::from(pw), f64::from(ph)];
+        // Region texels, wherever the atlas put the region (the shader reads
+        // it bilinearly from them): the same mask reads the same everywhere.
         let mut uv = [0.0f32; 4];
-        let mut clip = [0.0f32; 4];
+        let mut region = [0.0f32; 4];
         for i in 0..2 {
-            uv[i] = (in_scale / (mask.scale[i] * page[i])) as f32;
-            uv[i + 2] = (((in_origin[i] - mask.px_origin[i]) / mask.scale[i] + mask.origin[i])
-                / page[i]) as f32;
-            // Half a texel into the zero gutter around the region, no further.
-            clip[i] = ((mask.origin[i] - 0.5) / page[i]) as f32;
-            clip[i + 2] = ((mask.origin[i] + mask.texels[i] + 0.5) / page[i]) as f32;
+            uv[i] = (in_scale / mask.scale[i]) as f32;
+            // Texels of the whole mask (the same as for the layer shown whole).
+            uv[i + 2] = ((in_origin[i] - mask.px_origin[i]) / mask.scale[i]) as f32;
+            region[i] = mask.origin[i] as f32;
+            region[i + 2] = mask.texels[i] as f32;
         }
         data.mask_uv = uv;
-        data.mask_clip = clip;
+        data.mask_clip = region;
+        data.mask_window = [mask.window[0] as f32, mask.window[1] as f32, 0.0, 0.0];
         data.mask_val = [m.value[0], m.value[1], 0.0, 0.0];
         data.mode[1] |= flags::MASK;
     }

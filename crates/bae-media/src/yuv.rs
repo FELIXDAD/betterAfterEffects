@@ -201,6 +201,130 @@ pub(crate) fn to_rgb(
     Some((format, out))
 }
 
+/// The largest half float not above `value` (`0 ≤ value ≤ 1`).
+fn half_toward_zero(value: f32) -> half::f16 {
+    let nearest = half::f16::from_f32(value);
+    if nearest.to_f32() > value {
+        half::f16::from_bits(nearest.to_bits() - 1)
+    } else {
+        nearest
+    }
+}
+
+/// Converts the top-left `width × height` of a 4:2:0 frame to half-float
+/// R'G'B'A (opaque, rows tightly packed), computed the way the GPU pass
+/// ([`crate::MediaGpu::convert_yuv`] at full size, from `R16Uint` /
+/// `R8Uint` planes) computes it: code values scaled by powers of two, the
+/// same bilinear chroma positions and weights (every blend exact in `f32`,
+/// so their order does not matter), the same transform, clipped, and rounded
+/// toward zero to half floats as the GPU's `rgba16float` stores do (measured
+/// on Apple GPUs: never above the round-to-nearest value). CPU frames of a
+/// source then match its GPU frames to the byte. Bands of rows convert on
+/// all cores. `None` when `data` is shorter than `layout` says or the
+/// picture does not fit in it.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+pub(crate) fn to_rgba_half(
+    data: &[u8],
+    layout: YuvLayout,
+    width: u32,
+    height: u32,
+    transform: &YuvTransform,
+) -> Option<Vec<u8>> {
+    if data.len() < layout.len() || width > layout.width || height > layout.height {
+        return None;
+    }
+    let row_bytes = width as usize * 8;
+    let mut out = vec![0u8; row_bytes * height as usize];
+    if out.is_empty() {
+        return Some(out);
+    }
+    let deep = layout.bits > 8;
+    // A 16-bit texel holds the value in its high bits: texel / 2^(16 − bits).
+    let to_code = if deep {
+        1.0 / f32::from(1u16 << (16 - u32::from(layout.bits.clamp(9, 16))))
+    } else {
+        1.0
+    };
+    // Sample `i` of a plane, as a code value.
+    let sample = move |plane: &[u8], i: usize| -> f32 {
+        let texel = if deep {
+            f32::from(u16::from_le_bytes([plane[2 * i], plane[2 * i + 1]]))
+        } else {
+            f32::from(plane[i])
+        };
+        texel * to_code
+    };
+    let (luma, chroma) = data.split_at(layout.luma_len());
+    let luma_row = layout.width as usize;
+    let chroma_row = 2 * layout.chroma_size().0 as usize;
+    // The picture's last chroma column and row (the shader clamps there).
+    let last = (
+        width.div_ceil(2) as usize - 1,
+        height.div_ceil(2) as usize - 1,
+    );
+    let convert = |first: usize, band: &mut [u8]| {
+        // Cb Cr of each chroma column, blended between two chroma rows.
+        let mut blended = vec![[0f32; 2]; last.0 + 1];
+        for (n, out_row) in band.chunks_exact_mut(row_bytes).enumerate() {
+            let y = first + n;
+            // Chroma row j sits at luma row 2j + 1/2, so luma row y reads at
+            // chroma row y/2 − 1/4.
+            let k = y / 2;
+            let (y0, y1, f_y) = if y.is_multiple_of(2) {
+                (k.saturating_sub(1), k, 0.75)
+            } else {
+                (k, k + 1, 0.25)
+            };
+            let (y0, y1) = (y0.min(last.1) * chroma_row, y1.min(last.1) * chroma_row);
+            for (x, pair) in blended.iter_mut().enumerate() {
+                *pair = [0, 1].map(|c| {
+                    let (a, b) = (
+                        sample(chroma, y0 + 2 * x + c),
+                        sample(chroma, y1 + 2 * x + c),
+                    );
+                    a + (b - a) * f_y
+                });
+            }
+            for (x, pixel) in out_row.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                // Chroma column j sits at luma column 2j.
+                let k = x / 2;
+                let c = if x.is_multiple_of(2) {
+                    blended[k]
+                } else {
+                    let (a, b) = (blended[k], blended[(k + 1).min(last.0)]);
+                    [0, 1].map(|c| a[c] + (b[c] - a[c]) * 0.5)
+                };
+                let v = [
+                    (sample(luma, y * luma_row + x) - transform.y_offset) * transform.y_scale,
+                    (c[0] - transform.c_offset) * transform.c_scale,
+                    (c[1] - transform.c_offset) * transform.c_scale,
+                ];
+                for (channel, row) in pixel.as_chunks_mut::<2>().0.iter_mut().zip(transform.rows) {
+                    // Metal compiles the shader's `dot` into this chain of
+                    // fused multiply-adds; the same order gives its bits.
+                    let dot = row[2].mul_add(v[2], row[1].mul_add(v[1], row[0] * v[0]));
+                    *channel = half_toward_zero(dot.clamp(0.0, 1.0)).to_ne_bytes();
+                }
+                pixel[6..].copy_from_slice(&half::f16::ONE.to_ne_bytes());
+            }
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let rows = (height as usize).div_ceil(threads).max(32);
+    let convert = &convert;
+    std::thread::scope(|scope| {
+        let mut bands = out.chunks_mut(rows * row_bytes).enumerate();
+        let first = bands.next();
+        for (i, band) in bands {
+            scope.spawn(move || convert(i * rows, band));
+        }
+        if let Some((_, band)) = first {
+            convert(0, band);
+        }
+    });
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +424,28 @@ mod tests {
         // Column 0, first row: black, neutral chroma.
         assert_eq!(&rgb8[..4], &[0, 0, 0, 255]);
         assert!(to_rgb(&data8[..10], layout8, 4, 4, &t8).is_none());
+    }
+
+    /// The half-float conversion gives `to_rgb`'s colors (within half-float
+    /// precision), never above the exact value, and rejects short data.
+    #[test]
+    fn half_float_conversion_matches_to_rgb() {
+        let color = limited(MatrixCoefficients::Bt709);
+        let (layout, data) = frame(10);
+        let t = YuvTransform::new(&color, 10, 3, 3);
+        let (_, rgb) = to_rgb(&data, layout, 3, 3, &t).unwrap();
+        let half = to_rgba_half(&data, layout, 3, 3, &t).unwrap();
+        assert_eq!(half.len(), 3 * 3 * 8);
+        for (i, (deep, half)) in rgb.chunks(2).zip(half.chunks(2)).enumerate() {
+            let deep = f32::from(u16::from_ne_bytes([deep[0], deep[1]])) / 65535.0;
+            let half = half::f16::from_ne_bytes([half[0], half[1]]).to_f32();
+            assert!((deep - half).abs() < 0.001, "value {i}: {deep} {half}");
+        }
+        assert_eq!(half_toward_zero(1.0).to_f32(), 1.0);
+        let third = half_toward_zero(1.0 / 3.0).to_f32();
+        assert!(third <= 1.0 / 3.0 && 1.0 / 3.0 - third < 0.0003);
+        assert!(to_rgba_half(&data[..10], layout, 4, 4, &t).is_none());
+        assert_eq!(to_rgba_half(&data, layout, 0, 0, &t), Some(Vec::new()));
     }
 
     #[test]

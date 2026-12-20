@@ -23,6 +23,7 @@
 //! are only the local edits not yet in the folder.
 
 mod aep;
+pub(crate) use aep::AeRefused;
 mod links;
 #[cfg(test)]
 mod package_tests;
@@ -82,6 +83,10 @@ const BAEZ: &str = bae_model::project::BAEZ_EXTENSION;
 /// The open project (an untitled one until a file is opened or saved).
 pub struct Document {
     project: Project,
+    /// When the user last did something (input, playback): a shared
+    /// folder's link waits for a quiet moment before it asks for a large
+    /// snapshot that can wait (#1110, `bae_sync::Activity`).
+    activity: bae_sync::Activity,
     /// Where the project's asset files are: its base directory and, for a `.baez`,
     /// the embedded files (`bae-package`).
     assets: AssetLocator,
@@ -206,6 +211,16 @@ pub struct Sharing {
     /// The last access the folder or hub gave (spec 7.5), kept while working
     /// offline and until a new link knows its own: [`Document::read_only`].
     access: Access,
+    /// The project and its versions when nothing of ours was left to reach
+    /// the folder or hub, as far as is known: when sharing started (a
+    /// project with no unsaved changes), or the last time the remote showed
+    /// it has every edit of ours (not only that the link took them). Until
+    /// the remote's first `Hello` a link counts every document as unsynced,
+    /// it does not know what the remote has; without an edit of ours since
+    /// this point that is no unsaved change (#737 review I). `None`: the
+    /// remote lacks some of ours. Kept while working offline: edits made
+    /// then differ from it.
+    clean: Option<ProjectState>,
 }
 
 impl Sharing {
@@ -225,8 +240,12 @@ fn connect(
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
+    activity: &bae_sync::Activity,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    // A large compaction or takeover snapshot (exported on this, the UI,
+    // thread) waits for a quiet moment (#1110).
+    config.folder.activity = Some(activity.clone());
     // share() creates updates/ before connecting. A remount must not silently
     // turn an offline folder into a new local project.
     config.folder.rejoin = true;
@@ -237,6 +256,27 @@ fn connect(
         ..Default::default()
     });
     Connection::start(target.clone(), config)
+}
+
+/// The remote showed it has every op of `docs` (`remote`:
+/// [`bae_sync::SyncSession::remote_versions`], what it confirmed, not what
+/// the link took). A branch a hub too old for branches never gets is never
+/// confirmed, so it never counts as all there.
+fn has_all_of(
+    remote: Option<&std::collections::BTreeMap<DocKey, VersionVector>>,
+    docs: &dyn bae_sync::DocSet,
+) -> bool {
+    let Some(remote) = remote else {
+        return false;
+    };
+    docs.doc_keys().iter().all(|key| {
+        docs.version(key).is_none_or(|ours| {
+            ours.is_empty()
+                || remote
+                    .get(key)
+                    .is_some_and(|theirs| theirs.includes_vv(&ours))
+        })
+    })
 }
 
 /// What one [`Document::pump_sync`] brought.
@@ -299,6 +339,7 @@ impl Document {
     pub fn new(history: Option<Arc<HistoryLog>>) -> Self {
         let project = Project::new();
         let mut doc = Document {
+            activity: bae_sync::Activity::new(),
             saved: vec![(Line::Main, SavePoint::of(&project.stage))],
             project,
             lines: Lines::new(),
@@ -402,7 +443,10 @@ impl Document {
 
     /// Whether the project or its versions have unsaved changes.
     /// While connected, this tracks local edits waiting to be pumped or
-    /// flagged as unsynced. The link may still be writing accepted edits.
+    /// flagged as unsynced, if there are edits of ours the remote has not
+    /// shown it has ([`Sharing::clean`]): a link that has not heard from
+    /// the remote yet (a slow NAS) does not make a project opened and not
+    /// edited unsaved. The link may still be writing accepted edits.
     /// Otherwise it compares with the last open or save, or with what a
     /// closed link delivered; a link that failed to close since counts.
     pub fn is_dirty(&self) -> bool {
@@ -410,20 +454,39 @@ impl Document {
             Some(Sharing {
                 connection: Some(c),
                 ..
-            }) => {
-                c.status().unsynced
-                    || self
-                        .local_events
-                        .lock()
-                        .unwrap()
-                        .as_ref()
-                        .is_some_and(|events| !events.is_empty())
-            }
+            }) => (c.status().unsynced && self.unconfirmed_edits()) || self.edits_to_pump(),
             _ => self.lost_on_close || self.project_changed() || self.versions.lock().unsaved(),
         }
     }
 
+    /// Local edits since the last [`Document::pump_sync`] (while shared).
+    fn edits_to_pump(&self) -> bool {
+        self.local_events
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|events| !events.is_empty())
+    }
+
+    /// While shared: the project or its versions changed since
+    /// [`Sharing::clean`], or it is `None`. Only our edits change them
+    /// between pumps, and a pump keeps the point up to date with what it
+    /// imports ([`Document::pump_sync`]).
+    fn unconfirmed_edits(&self) -> bool {
+        self.edits_to_pump()
+            || self
+                .sharing
+                .as_ref()
+                .and_then(|s| s.clean.as_ref())
+                .is_none_or(|point| self.changed_since(point))
+    }
+
     fn project_changed(&self) -> bool {
+        self.lines_changed_since(&self.saved)
+    }
+
+    /// Some line is not at its version in `points` (in any order).
+    fn lines_changed_since(&self, points: &[(Line, SavePoint)]) -> bool {
         let line = self.line();
         let lines = self
             .lines
@@ -432,11 +495,16 @@ impl Document {
         std::iter::once((&line, &self.project.stage))
             .chain(lines)
             .any(|(l, stage)| {
-                !self
-                    .saved
+                !points
                     .iter()
                     .any(|(s, at)| s == l && *at == SavePoint::of(stage))
             })
+    }
+
+    /// The project or its versions are not as in `point`. Lines in any
+    /// order: switching lines reorders [`Document::state`].
+    fn changed_since(&self, point: &ProjectState) -> bool {
+        self.lines_changed_since(&point.0) || self.versions.lock().history.version() != point.1
     }
 
     /// Every line is as it is on disk: what links still closing deliver
@@ -761,6 +829,39 @@ impl Document {
         Ok(!event.is_empty())
     }
 
+    /// Put one layer back the way it was at a version (`RevertScope::Prim`):
+    /// one undoable step (Edit ▸ Undo: Restore Layer “`name`”). `layer` is
+    /// its path now, followed to wherever it was then; a layer deleted since
+    /// (no prim at `layer` now) comes back from where it was then. Shared,
+    /// the others get it like any edit.
+    pub fn restore_layer(
+        &mut self,
+        id: &CheckpointId,
+        layer: &bae_model::PrimPath,
+        name: &str,
+    ) -> anyhow::Result<bool> {
+        self.ensure_writable()?;
+        self.return_to_current();
+        let version = self
+            .versions
+            .lock()
+            .history
+            .checkpoint(id)
+            .map(|c| c.version)
+            .ok_or_else(|| bae_sync::SyncError::UnknownCheckpoint(id.0.clone()))?;
+        if let Some(log) = &self.history {
+            log.label_next(tr("Restore Layer"));
+        }
+        let event = bae_sync::history::revert(
+            &mut self.project.stage,
+            &self.author,
+            &format!("{RESTORE_LAYER_LABEL}“{name}”"),
+            &version,
+            &RevertScope::Prim(layer.clone()),
+        )?;
+        Ok(!event.is_empty())
+    }
+
     // ---- branches ----
 
     /// A branch of the line being edited as it is now, or of the line a
@@ -839,6 +940,13 @@ impl Document {
         if !self.saved.iter().any(|(l, _)| l == to) {
             self.saved
                 .push((to.clone(), SavePoint::of(&self.project.stage)));
+        }
+        // The same for what reached the folder or hub (a line not built
+        // until now is not in the point).
+        if let Some(ProjectState(points, _)) = self.sharing.as_mut().and_then(|s| s.clean.as_mut())
+            && !points.iter().any(|(l, _)| l == to)
+        {
+            points.push((to.clone(), SavePoint::of(&self.project.stage)));
         }
         if let Some(log) = &self.history {
             log.clear();
@@ -1613,7 +1721,17 @@ impl Document {
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
-        let connection = connect(&target, client.clone(), wake.clone(), &self.author);
+        let connection = connect(
+            &target,
+            client.clone(),
+            wake.clone(),
+            &self.author,
+            &self.activity,
+        );
+        // Not shared at the moment (`share` stops sharing first): a project
+        // as it was opened or saved has nothing of ours the others lack, as
+        // far as is known before the remote says what it has.
+        let clean = (!self.is_dirty()).then(|| self.state());
         self.sharing = Some(Sharing {
             place,
             target,
@@ -1629,8 +1747,15 @@ impl Document {
             history_too_large: false,
             paused: false,
             access: Access::Unknown,
+            clean,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
+    }
+
+    /// The user is busy now (input, playback): a shared folder's large
+    /// snapshots that can wait, wait (`bae_sync::Activity`, #1110).
+    pub fn note_activity(&self) {
+        self.activity.touch();
     }
 
     /// The shared folder's link, while the project is shared.
@@ -1667,6 +1792,7 @@ impl Document {
     /// Back from working offline: the link reconnects.
     pub fn work_online(&mut self) {
         let author = self.author.clone();
+        let activity = self.activity.clone();
         if let Some(sharing) = self.sharing.as_mut()
             && sharing.connection.is_none()
         {
@@ -1676,6 +1802,7 @@ impl Document {
                 sharing.client.clone(),
                 sharing.wake.clone(),
                 &author,
+                &activity,
             ));
         }
     }
@@ -1713,6 +1840,14 @@ impl Document {
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
         })
+    }
+
+    /// The folder or hub showed it has every edit of ours, or none was made
+    /// since the project was opened as it is there ([`Sharing::clean`]);
+    /// for tests.
+    #[cfg(test)]
+    pub(crate) fn nothing_unconfirmed(&self) -> bool {
+        self.sharing.is_some() && !self.unconfirmed_edits()
     }
 
     /// A reconnect still waits to catch up before the conflict notices
@@ -1785,8 +1920,16 @@ impl Document {
     /// offline): what it still has goes out in the background, kept in
     /// [`Document::closing`] until done. `own`: the result decides whether
     /// the open project has unsaved changes. Returns what the link could
-    /// not take ([`bae_sync::Closing::unsynced`]).
+    /// not take ([`bae_sync::Closing::unsynced`]). A link with nothing of
+    /// ours in it ([`Sharing::clean`]) leaves nothing unsaved and is kept
+    /// only to be waited for: a NAS or hub that does not answer its close
+    /// makes no question, and its failure is not told (#737 review I).
     fn close_link(&mut self, own: bool) -> Option<Vec<DocKey>> {
+        // Every edit of ours reached the folder or hub (or none was made
+        // since the project was opened as it is there): what the link still
+        // counts as unsynced only means it has not heard from the remote
+        // since it connected.
+        let ours = self.unconfirmed_edits();
         let sharing = self.sharing.as_mut()?;
         let connection = sharing.connection.take()?;
         let place = sharing.place.name();
@@ -1799,6 +1942,10 @@ impl Document {
             &mut self.lines,
         ));
         drop(guard);
+        if !ours {
+            self.closing.add_idle(closing, place);
+            return Some(Vec::new());
+        }
         let unsent = closing.unsynced().to_vec();
         self.closing.add(closing, place, own);
         Some(unsent)
@@ -1903,6 +2050,9 @@ impl Document {
     /// marks the project offline; once back online and caught up, the merge
     /// of what happened meanwhile comes out to be summarized.
     pub fn pump_sync(&mut self) -> Option<SyncPump> {
+        // Nothing of ours unconfirmed before the pump: what it imports
+        // keeps it so (its changes are the others').
+        let was_clean = self.sharing.as_ref()?.connection.is_some() && !self.unconfirmed_edits();
         let sharing = self.sharing.as_mut()?;
         let events = self
             .local_events
@@ -1939,6 +2089,7 @@ impl Document {
             sharing.access = connection.access();
         }
         let online = connection.is_online();
+        let confirmed = online && has_all_of(connection.session().remote_versions(), &docs);
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
         let now = Instant::now();
         let behind = hub && !connection.behind(&docs).is_empty();
@@ -2002,26 +2153,52 @@ impl Document {
             }
             notices.extend(sharing.conflicts.check(&self.project.stage));
         }
+        // A collaborator's new sublayer: at the weakest end of the stack, an
+        // agent's proposal layer at the strongest (spec 2.5, #1125).
         for doc in &outcome.unknown_docs {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
-                && let Err(error) = self
+            {
+                let at = bae_sync::arriving_sublayer_index(&self.project.stage, id);
+                if let Err(error) = self
                     .project
                     .stage
-                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), usize::MAX)
-            {
-                tracing::warn!("collaborator's sublayer {id}: {error}");
+                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), at)
+                {
+                    tracing::warn!("collaborator's sublayer {id}: {error}");
+                }
             }
         }
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
             tracing::warn!("back to the main line: {error:#}");
         }
+        self.update_clean_point(was_clean, online, confirmed);
         Some(SyncPump {
             outcome,
             notices,
             merge,
             branch_gone,
         })
+    }
+
+    /// After a pump ([`Sharing::clean`]): the remote showed it has every
+    /// edit of ours (`confirmed`), or nothing of ours was unconfirmed before
+    /// (`was_clean`) and the link has not heard from the remote: the
+    /// project as it is now (what the pump imported is the others'). Clean
+    /// before, and the remote said what it has and lacks some of ours (a
+    /// hub that lost data): unsaved until it has them. Otherwise our edits
+    /// since the point are on their way.
+    fn update_clean_point(&mut self, was_clean: bool, online: bool, confirmed: bool) {
+        let point = if confirmed || (was_clean && !online) {
+            Some(self.state())
+        } else if was_clean {
+            None
+        } else {
+            return;
+        };
+        if let Some(sharing) = self.sharing.as_mut() {
+            sharing.clean = point;
+        }
     }
 
     /// Subscribe the History panel, the conflict tracker's queue and the
@@ -2218,6 +2395,9 @@ fn shown_label(label: &str) -> String {
     if let Some(name) = label.strip_prefix(MERGE_LABEL) {
         return tr("Merge “{name}”").replace("{name}", name.trim_matches(['“', '”']));
     }
+    if let Some(name) = label.strip_prefix(RESTORE_LAYER_LABEL) {
+        return tr("Restore Layer “{name}”").replace("{name}", name.trim_matches(['“', '”']));
+    }
     match label.strip_prefix("revert to ") {
         Some(rest) if rest.starts_with("automatic snapshot ") => {
             tr("Restore Automatic Snapshot").to_owned()
@@ -2230,6 +2410,10 @@ fn shown_label(label: &str) -> String {
 /// Start of a merge's undo label (`merge “<source>”`; the Edit menu shows
 /// it localized).
 pub const MERGE_LABEL: &str = "merge ";
+
+/// Start of a restored layer's undo label (`restore layer “<name>”`;
+/// localized like [`MERGE_LABEL`]).
+pub const RESTORE_LAYER_LABEL: &str = "restore layer ";
 
 /// A pinned copy of a line, built on the thread that calls it.
 pub type LineReader = Box<dyn FnOnce() -> Result<Stage, bae_sync::SyncError> + Send>;
@@ -2521,6 +2705,59 @@ mod tests {
 
     fn name_of(doc: &Document, path: &str) -> String {
         bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// One prim (what the Version History panel offers for a layer) back to
+    /// a version: the other prims keep their changes, it is one undo step,
+    /// and the others get it.
+    #[test]
+    fn one_restored_layer_reaches_everyone_in_one_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        create(&mut alice, "/Comp2");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        let (one, two) = (name_of(&alice, "/Comp1"), name_of(&alice, "/Comp2"));
+        alice.create_version("Cut 1", "").unwrap();
+        rename(&mut alice, "/Comp1", "One v2");
+        rename(&mut alice, "/Comp2", "Two v2");
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            named(b).len() == 1 && name_of(b, "/Comp2") == "Two v2"
+        });
+
+        let cut = named(&alice).remove(0);
+        let comp1: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        assert!(alice.restore_layer(&cut.id, &comp1, "One v2").unwrap());
+        assert_eq!(name_of(&alice, "/Comp1"), one);
+        assert_eq!(name_of(&alice, "/Comp2"), "Two v2");
+        assert_eq!(
+            alice.undo_state().0.as_deref(),
+            Some("Restore Layer “One v2”")
+        );
+        sync_until(&mut alice, &mut bob, |_, b| name_of(b, "/Comp1") == one);
+        assert_eq!(name_of(&bob, "/Comp2"), "Two v2");
+
+        assert!(matches!(
+            alice.run(&Invocation::new(ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert_eq!(name_of(&alice, "/Comp1"), "One v2");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "One v2"
+        });
+        assert_ne!(two, "Two v2");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
     }
 
     /// Two people change the same property at the same time: one is told
@@ -3122,6 +3359,79 @@ mod tests {
         // The link took everything: nothing is left unsaved.
         assert!(!alice.is_dirty());
         assert!(links_closed(&mut alice));
+    }
+
+    /// An agent's proposal layer (`agent/…`) made on one machine shows on the
+    /// others that share the project (#1125): it arrives at the strongest end
+    /// of the stack, where the agent's own machine put it, so its value wins
+    /// over root's there too. It used to arrive at the weakest end, under
+    /// root, like any sublayer a collaborator made: the proposal showed only
+    /// where it was made.
+    #[test]
+    fn a_collaborators_proposal_layer_arrives_on_top() {
+        use bae_model::{AuthorId, Op, PrimPath, Specifier, SublayerId, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        let comp: PrimPath = "/Comp1".parse().unwrap();
+        let note = |v: &str| Op::SetValue {
+            path: comp.clone(),
+            attr: "note".into(),
+            value: Some(Value::String(v.into())),
+        };
+        let who = AuthorId::new("user:alice").unwrap();
+        let stage = &mut alice.project.stage;
+        stage
+            .transact(&who, "root", |tx| tx.apply(note("root")))
+            .unwrap();
+        // Alice's agent proposes another note, in its own layer, on top.
+        let proposal = SublayerId::new("agent/claude").unwrap();
+        stage.create_sublayer(proposal.clone(), 0).unwrap();
+        stage.set_edit_target(&proposal).unwrap();
+        stage
+            .transact(&who, "propose", |tx| {
+                tx.apply(Op::CreatePrim {
+                    path: comp.clone(),
+                    specifier: Specifier::Over,
+                    prim_type: None,
+                    index: None,
+                })?;
+                tx.apply(note("proposal"))
+            })
+            .unwrap();
+        stage.set_edit_target(&SublayerId::root()).unwrap();
+        let noted = |doc: &Document| -> Option<Value> {
+            doc.stage().prim(&comp)?.attr("note")?.value.clone()
+        };
+        assert_eq!(noted(&alice), Some(Value::String("proposal".into())));
+
+        sync_until(&mut alice, &mut bob, |_, b| {
+            b.stage()
+                .sublayer(&proposal)
+                .and_then(|l| l.attr(&comp, "note"))
+                .is_some()
+                && b.stage()
+                    .sublayer(&SublayerId::root())
+                    .and_then(|l| l.attr(&comp, "note"))
+                    .is_some()
+        });
+        assert_eq!(
+            bob.stage().layer_stack(),
+            [proposal.clone(), SublayerId::root()],
+            "the proposal layer on top"
+        );
+        assert_eq!(noted(&bob), Some(Value::String("proposal".into())));
     }
 
     #[test]

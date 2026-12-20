@@ -19,83 +19,9 @@ pub(crate) const MASK_ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R
 /// Mask coverage and combined mask images.
 pub(crate) const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
-/// A WGSL file without comments, indentation and blank lines, as a `&'static str`
-/// built at compile time: the shaders keep their comments in the source but do
-/// not ship them inside the executable (about 6.8 KB).
-macro_rules! wgsl {
-    ($file:literal) => {{
-        const SRC: &[u8] = include_bytes!($file);
-        const LEN: usize = crate::gpu::minified_len(SRC);
-        const OUT: [u8; LEN] = crate::gpu::minify::<LEN>(SRC);
-        const TEXT: &str = match std::str::from_utf8(&OUT) {
-            Ok(text) => text,
-            Err(_) => panic!("WGSL source is not UTF-8"),
-        };
-        TEXT
-    }};
-}
-
-/// Line `start..` of `src`: its content without `//` comment and surrounding
-/// whitespace (`a..b`) and where the next line starts. WGSL has no string
-/// literals, so `//` always starts a comment.
-const fn wgsl_line(src: &[u8], start: usize) -> (usize, usize, usize) {
-    let mut end = start;
-    while end < src.len() && src[end] != b'\n' {
-        end += 1;
-    }
-    let next = if end < src.len() { end + 1 } else { end };
-    let mut cut = start;
-    while cut < end && !(src[cut] == b'/' && cut + 1 < end && src[cut + 1] == b'/') {
-        cut += 1;
-    }
-    let mut a = start;
-    while a < cut && is_blank(src[a]) {
-        a += 1;
-    }
-    let mut b = cut;
-    while b > a && is_blank(src[b - 1]) {
-        b -= 1;
-    }
-    (a, b, next)
-}
-
-const fn is_blank(c: u8) -> bool {
-    c == b' ' || c == b'\t' || c == b'\r'
-}
-
-/// Length of [`minify`]'s output.
-pub(crate) const fn minified_len(src: &[u8]) -> usize {
-    let (mut i, mut n) = (0, 0);
-    while i < src.len() {
-        let (a, b, next) = wgsl_line(src, i);
-        if b > a {
-            n += b - a + 1;
-        }
-        i = next;
-    }
-    n
-}
-
-/// `src` without comments, indentation and blank lines (one line per line).
-pub(crate) const fn minify<const N: usize>(src: &[u8]) -> [u8; N] {
-    let mut out = [0u8; N];
-    let (mut i, mut o) = (0, 0);
-    while i < src.len() {
-        let (a, b, next) = wgsl_line(src, i);
-        if b > a {
-            let mut k = a;
-            while k < b {
-                out[o] = src[k];
-                o += 1;
-                k += 1;
-            }
-            out[o] = b'\n';
-            o += 1;
-        }
-        i = next;
-    }
-    out
-}
+/// WGSL files are embedded without comments, indentation and blank lines
+/// (`bae_gpu::wgsl!`).
+use bae_gpu::wgsl;
 
 /// Shader flags (must match `composite.wgsl`).
 pub(crate) mod flags {
@@ -157,12 +83,12 @@ pub(crate) struct DrawData {
     pub matte: [f32; 4],
     pub target: [f32; 4],
     pub mode: [u32; 4],
-    /// Input texel `u` → mask texture uv: `u · xy + zw`.
+    /// Input texel `u` → mask region texel: `u · xy + zw`.
     pub mask_uv: [f32; 4],
     /// Mask value `a + b · sample` (x, y); z: the blend gamma of Blend Colors
     /// Using 1.0 Gamma (0: blend the stored values).
     pub mask_val: [f32; 4],
-    /// The mask's region in its atlas page (uv min x, y, max x, y).
+    /// The mask's region in its atlas page (origin x, y and size in texels).
     pub mask_clip: [f32; 4],
     /// Forward homography w row (input texel → target texel) and, in `w`, the
     /// near-plane weight below which geometry is clipped.
@@ -176,6 +102,9 @@ pub(crate) struct DrawData {
     /// The plane's camera depth `a·x + b·y + c` at target texel (x, y); w: 1
     /// perspective (it is `1 / depth`), 2 orthographic.
     pub occlusion: [f32; 4],
+    /// The first texel of the mask's window (x, y): `mask_uv` gives texels
+    /// of the whole mask, its region holds the window.
+    pub mask_window: [f32; 4],
 }
 
 /// One motion-blur sample of a draw: target texel → input texel homography,
@@ -1086,11 +1015,15 @@ impl MaskBlend {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct EdgeData {
+    /// Ends in region texels.
     pub p0: [f32; 2],
     pub p1: [f32; 2],
+    /// The region's origin in its page.
+    pub origin: [f32; 2],
+    /// The page size.
+    pub size: [f32; 2],
     pub xmax: f32,
     pub chan: u32,
-    pub size: [f32; 2],
     /// Winding contribution (1; 1/N for variable-width feather contours).
     pub weight: f32,
     pub _pad: f32,
@@ -1100,8 +1033,13 @@ pub(crate) struct EdgeData {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct MaskPassData {
+    /// Target region texel → source region texel: `t · xy + zw`.
     pub map: [f32; 4],
-    pub src: [f32; 4],
+    /// The target region's origin in its page (x, y).
+    pub origin: [f32; 4],
+    /// First texel of the target's window (x, y) and of the source's (z, w):
+    /// regions hold windows of whole rasters, computed in their texels.
+    pub window: [f32; 4],
     pub blur: [f32; 4],
     pub clip: [f32; 4],
     pub value: [f32; 4],
@@ -1348,18 +1286,16 @@ mod tests {
 
     #[test]
     fn draw_record_matches_wgsl_layout() {
-        // 22 vec4s: the WGSL struct stride.
-        assert_eq!(std::mem::size_of::<DrawData>(), 352);
+        // 23 vec4s: the WGSL struct stride.
+        assert_eq!(std::mem::size_of::<DrawData>(), 368);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
-        assert_eq!(std::mem::size_of::<EdgeData>(), 40);
-        assert_eq!(std::mem::size_of::<MaskPassData>(), 112);
+        // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.
+        assert_eq!(std::mem::size_of::<EdgeData>(), 48);
+        assert_eq!(std::mem::size_of::<MaskPassData>(), 128);
     }
 
     #[test]
     fn shaders_ship_without_comments() {
-        const SRC: &[u8] = b"// header\n  let a = 1; // note\n\n\tfn f() {}\n";
-        const LEN: usize = minified_len(SRC);
-        assert_eq!(&minify::<LEN>(SRC), b"let a = 1;\nfn f() {}\n");
         let composite: &str = wgsl!("composite.wgsl");
         assert!(!composite.contains("//") && composite.contains("fn fs_main"));
         assert!(composite.len() < include_str!("composite.wgsl").len() * 3 / 4);

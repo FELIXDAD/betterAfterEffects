@@ -8,27 +8,27 @@ pub(crate) use definitions::entries;
 use std::sync::Arc;
 static CC_KALEIDA: Shader = Shader {
     label: "bae.effects/cc_kaleida",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("cc_kaleida.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("cc_kaleida.wgsl"),
+    ],
 };
 static CC_REPETILE: Shader = Shader {
     label: "bae.effects/cc_repetile",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("cc_repetile.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("cc_repetile.wgsl"),
+    ],
 };
 static CC_GLASS: Shader = Shader {
     label: "bae.effects/cc_glass",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("cc_glass.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("cc_glass.wgsl"),
+    ],
 };
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

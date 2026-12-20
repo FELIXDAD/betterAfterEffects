@@ -1037,6 +1037,14 @@ impl Transaction<'_> {
     /// later.
     pub fn apply(&mut self, op: Op) -> Result<()> {
         let target = self.target.clone();
+        self.apply_edit_to(&target, op)
+    }
+
+    /// [`Transaction::apply`] into `target` instead of the edit target: an
+    /// edit made there, so it takes over what agents' proposals above
+    /// `target` decide (and records fingerprints when `target` is one).
+    pub fn apply_edit_to(&mut self, target: &SublayerId, op: Op) -> Result<()> {
+        let target = target.clone();
         if let Some((path, attr)) = edited_attr(&op)
             && (self.takes_over || target.is_agent_proposal())
             && self.claimed.insert((path.clone(), attr.to_owned()))

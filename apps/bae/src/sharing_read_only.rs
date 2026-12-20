@@ -219,6 +219,8 @@ fn a_read_only_member_cannot_change_versions_or_branches() {
     assert!(bob.rename_version(&cut.id, "Renamed", "").is_err());
     assert!(bob.delete_version(&cut.id).is_err());
     assert!(bob.restore_version(&cut.id).is_err());
+    let comp = "/Comp1".parse().unwrap();
+    assert!(bob.restore_layer(&cut.id, &comp, "Comp1").is_err());
     assert!(bob.create_branch("Mine", "", None).is_err());
     assert!(bob.rename_branch(&branch, "Renamed", "").is_err());
     assert!(bob.delete_branch(&branch).is_err());

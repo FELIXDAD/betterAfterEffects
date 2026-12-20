@@ -118,6 +118,9 @@
             height: item.height,
             duration: item.duration,
             frameRate: item.frameRate,
+            dropFrame: item.dropFrame,
+            resolutionFactor: item.resolutionFactor,
+            displayStartTime: item.displayStartTime,
             layers: []
         };
         for (var l = 1; l <= item.numLayers; l++) {

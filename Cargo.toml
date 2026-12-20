@@ -340,6 +340,14 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.bae-sync]
 opt-level = "s"
+# The Version History panel (UI, like bae-ui). Not bae-interop-ai or bae-interop-psd:
+# measured larger at "s" (+87 KB, +25 KB). (2026-12-19 size cleanup.)
+[profile.release.package.bae-ui-collab]
+opt-level = "s"
+# ExtendScript, the language of AE scripts (.jsx / .jsxbin): only bae-script runs it,
+# one script per user action, like bae-script itself. AE expressions do not go through it.
+[profile.release.package.bae-extendscript]
+opt-level = "s"
 [profile.release.package.rmcp]
 opt-level = "s"
 [profile.release.package.tokio]
@@ -436,6 +444,43 @@ opt-level = "s"
 opt-level = "s"
 # Audio tag parsing when a file is opened (symphonia-metadata); not the decode loop.
 [profile.release.package.regex-lite]
+opt-level = "s"
+# Audio decoding (symphonia): a few kilobytes per video frame of compressed audio,
+# far below real time either way; the audio thread reads ahead of playback.
+[profile.release.package.symphonia]
+opt-level = "s"
+[profile.release.package.symphonia-core]
+opt-level = "s"
+[profile.release.package.symphonia-common]
+opt-level = "s"
+[profile.release.package.symphonia-metadata]
+opt-level = "s"
+[profile.release.package.symphonia-format-isomp4]
+opt-level = "s"
+[profile.release.package.symphonia-format-riff]
+opt-level = "s"
+[profile.release.package.symphonia-codec-aac]
+opt-level = "s"
+[profile.release.package.symphonia-codec-pcm]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-flac]
+opt-level = "s"
+# Window and input events: a handful per frame, the frame time is the renderer's.
+[profile.release.package.winit]
+opt-level = "s"
+# Accessibility tree for screen readers: built only while an assistive technology
+# asks for it (egui-winit's AccessKit adapter), not on the frame path otherwise.
+[profile.release.package.accesskit]
+opt-level = "s"
+[profile.release.package.accesskit_consumer]
+opt-level = "s"
+[profile.release.package.accesskit_winit]
+opt-level = "s"
+[profile.release.package.accesskit_macos]
+opt-level = "s"
+[profile.release.package.accesskit_windows]
 opt-level = "s"
 
 # Benchmarks: release code generation plus line tables for profilers.

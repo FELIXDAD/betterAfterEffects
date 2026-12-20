@@ -144,6 +144,39 @@ impl Harness {
         requests
     }
 
+    /// One frame of `panel` with the accessibility tree on: its nodes'
+    /// labels.
+    fn labels(&self, kind: &str, panel: &mut dyn Panel) -> Vec<String> {
+        self.ctx.enable_accesskit();
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new(kind);
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let mut out = self.ctx.run_ui(raw, |ui| {
+            let mut cx = PanelContext::new(
+                &id,
+                kind,
+                &self.stage,
+                &self.author,
+                &self.resources,
+                &mut requests,
+            );
+            panel.ui(ui, &mut cx);
+        });
+        out.textures_delta.clear();
+        out.platform_output
+            .accesskit_update
+            .map(|u| {
+                u.nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn dialogs(&self) -> crate::SharedDialogs {
         self.resources
             .get::<crate::SharedDialogs>()
@@ -7413,4 +7446,39 @@ fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
     // Another comp.
     let other = (PrimPath::new("/comps/Other").unwrap(), 3, Some(2));
     assert!(key.due(other, false));
+}
+
+/// Properties marks the transform properties a sublayer above the edit
+/// target decides, as the Timeline does: Position from an agent's proposal,
+/// Rotation from a colleague's sublayer; the others have no marker.
+#[test]
+fn properties_mark_values_decided_above_the_edit_target() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    let anim = bae_model::SublayerId::new("anim/shot").unwrap();
+    h.stage.create_sublayer(anim.clone(), 0).unwrap();
+    h.stage.create_sublayer(agent.clone(), 0).unwrap();
+    h.stage.set_edit_target(&agent).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    h.stage.set_edit_target(&anim).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:rotation",
+               "value": {"type": "float", "value": 30.0}}),
+    );
+    h.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut props = crate::PropertiesPanel::default();
+    h.labels("properties", &mut props);
+    let labels = h.labels("properties", &mut props);
+    let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
+    assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
+    assert_eq!(count(&crate::origin::tip(&anim)), 1, "{labels:?}");
 }

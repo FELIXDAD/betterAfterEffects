@@ -1418,3 +1418,331 @@ fn cameras_lights_and_renderers_round_trip_through_a_new_aep() {
         assert_fresh_aep_round_trip(name);
     }
 }
+
+/// t19 (Constrain Proportions off on a layer, a shape group and a
+/// repeater) and t7 (wiggly and expression selectors) come back from BAE's
+/// own `.aep`; neither is reported as missing from AE any more (a report
+/// item stops the app's "Save as AE project").
+#[test]
+fn unlinked_scales_and_selector_kinds_round_trip_through_a_new_aep() {
+    for name in ["t19", "t7"] {
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        assert!(
+            doc.report.unsupported.is_empty(),
+            "{:#?}",
+            doc.report.unsupported
+        );
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// t9's time-remapped layer (keyed) comes back from BAE's own `.aep`, with
+/// its cameras, light and markers.
+#[test]
+fn time_remapping_round_trips_through_a_new_aep() {
+    assert_fresh_aep_round_trip("t9");
+}
+
+/// A reversed layer's keys (t2), Dancing Dissolve (t2) and RotoBezier
+/// masks (t5) come back from BAE's own `.aep`.
+#[test]
+fn reversed_layers_dissolves_and_roto_masks_round_trip_through_a_new_aep() {
+    for name in ["t2", "t5"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Gradient fills and strokes and vector (PDF) footage come back from
+/// BAE's own `.aep` (t10, t16).
+#[test]
+fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
+    for name in ["t10", "t16"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
+/// layer and its path (a mask) come back from BAE's own `.aep`.
+#[test]
+fn effect_parameters_round_trip_through_a_new_aep() {
+    for name in ["hue_saturation", "audio_spectrum"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// Text (t6), markers (t14), a placeholder (t15) and sound files that are
+/// offline (footage_tracks) come back from BAE's own `.aep`.
+#[test]
+fn text_markers_and_offline_footage_round_trip_through_a_new_aep() {
+    for name in ["t6", "t14", "t15", "footage_tracks"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// What a new `.aep` cannot carry yet is found before anything is written,
+/// all of it, each with the comp and layer it is on.
+#[test]
+fn what_cannot_be_written_yet_is_listed_with_its_place() {
+    use bae_interop_ae::aep::{NotWritable, Unwritable};
+    let not_writable = |name: &str| -> Vec<NotWritable> {
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let listed = bae_interop_ae::aep::unwritable(&doc);
+        match bae_interop_ae::aep::encode(&doc) {
+            Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
+            other => panic!("{name}: {other:?}"),
+        }
+        listed
+    };
+    let at = |place: &str, what: Unwritable| NotWritable {
+        place: place.to_owned(),
+        what,
+    };
+    assert_eq!(
+        not_writable("t4"),
+        [at(
+            "Effects › controls",
+            Unwritable::PseudoEffect("Dropdown Menu Control".into())
+        )]
+    );
+    assert_eq!(
+        not_writable("mesh_warp"),
+        [at(
+            "C › chart.png",
+            Unwritable::EffectData("Mesh Warp".into())
+        )]
+    );
+    let levels = not_writable("t11");
+    assert!(levels.contains(&at(
+        "Curves › levels",
+        Unwritable::EffectData("Levels".into())
+    )));
+    assert_eq!(levels.len(), 3, "{levels:?}");
+    let essential = not_writable("t13");
+    assert!(essential.contains(&at("Template", Unwritable::EssentialGraphics)));
+    assert!(essential.contains(&at("Main › instance A", Unwritable::EssentialGraphics)));
+}
+
+/// A layer style (here a Drop Shadow, as the reader keeps one from an AE
+/// file) is listed rather than left out of the new `.aep`; so is content
+/// under a layer the writer does not know.
+#[test]
+fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
+    use bae_interop_ae::aep::Unwritable;
+    let mut r = Run::new();
+    import_aep(&mut r, "t2");
+    let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc), []);
+    fn style(t: &mut bae_model::PrimTree) -> Option<String> {
+        if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+            let key =
+                bae_interop_ae::names::encode_names(&["ADBE Layer Styles", "dropShadow/enabled"]);
+            t.spec
+                .attrs
+                .insert(key, bae_model::AttrSpec::with_value(Value::Float(1.)));
+            return Some(t.name.clone());
+        }
+        t.children.iter_mut().find_map(style)
+    }
+    let layer = doc.prims.iter_mut().find_map(style).unwrap();
+    let listed = bae_interop_ae::aep::unwritable(&doc);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].what, Unwritable::LayerStyles);
+    assert!(
+        listed[0].place.ends_with(&format!(" › {layer}")),
+        "{listed:?}"
+    );
+    assert!(matches!(
+        bae_interop_ae::aep::encode(&doc),
+        Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
+    ));
+
+    fn unknown(t: &mut bae_model::PrimTree) -> bool {
+        if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
+            let tree = |name: &str, children| bae_model::PrimTree {
+                name: name.into(),
+                spec: Default::default(),
+                children,
+            };
+            t.children.push(tree("tracks", vec![tree("a", vec![])]));
+            return true;
+        }
+        t.children.iter_mut().any(unknown)
+    }
+    assert!(doc.prims.iter_mut().any(unknown));
+    let listed = bae_interop_ae::aep::unwritable(&doc);
+    assert_eq!(listed.len(), 2, "{listed:?}");
+    assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
+}
+
+/// Composition Settings from an AE project (t25): drop-frame timecode, the
+/// resolution and the start timecode are read, and come back from BAE's own
+/// `.aep`.
+#[test]
+fn comp_settings_are_read_and_round_trip_through_a_new_aep() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t25");
+    let comp = |name: &str| {
+        let comps = PrimPath::new("/t25_aep").unwrap();
+        r.stage
+            .children(&comps)
+            .into_iter()
+            .find(|c| {
+                r.stage.prim(c).and_then(|v| v.value("name").cloned())
+                    == Some(Value::String(name.into()))
+            })
+            .unwrap_or_else(|| panic!("no comp {name}"))
+    };
+    let value = |name: &str, attr: &str| r.value(comp(name).as_str(), attr);
+    for (name, drop_frame, resolution) in [
+        ("df 29.97", true, [1., 1.]),
+        ("ndf 29.97", false, [1., 1.]),
+        ("df 59.94", true, [2., 2.]),
+        ("half", false, [2., 2.]),
+        ("quarter", false, [4., 4.]),
+        ("custom", false, [3., 5.]),
+    ] {
+        assert_eq!(
+            value(name, "drop_frame"),
+            Some(Value::Bool(drop_frame)),
+            "{name}"
+        );
+        assert_eq!(
+            value(name, "resolution"),
+            Some(Value::Vec2(resolution)),
+            "{name}"
+        );
+    }
+    let start = |name: &str| match value(name, "display_start_time") {
+        Some(Value::Time(t)) => t.as_seconds(),
+        other => panic!("{name}: {other:?}"),
+    };
+    // AE's 29.97 is 2997/100; BAE's 30000/1001 keeps the frame count.
+    assert!((start("one hour df") - 107_892. * 1001. / 30_000.).abs() < 1e-6);
+    assert_eq!(start("ten seconds"), 10.);
+    // AE keeps it as 2167057 / 2^21 seconds.
+    assert!((start("a frame past a second") - 31. / 30.).abs() < 1e-6);
+    assert_fresh_aep_round_trip("t25");
+}
+
+/// What Composition Settings, the viewers and the timeline set on a comp, a
+/// layer or a footage item exports without a report (a report item stops
+/// "Save as AE project"): every comp attribute, every static layer
+/// attribute of each kind, a footage item's guides. Reported still, by
+/// name: content AE has that the writer does not write yet (an environment
+/// layer, a 3D model layer's settings, per-character 3D text).
+#[test]
+fn every_comp_and_layer_setting_exports_without_a_report() {
+    use bae_model::schema::{DefaultValue, LAYER_KINDS, attr_defs};
+    use bae_model::{PrimType, ValueType};
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let me = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, p: serde_json::Value| {
+        reg.execute(&mut stage, &me, id, p.clone())
+            .unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    };
+    let set = |run: &mut dyn FnMut(&str, serde_json::Value), path: &str, attr: &str, v: Value| {
+        run(
+            "attr.set",
+            serde_json::json!({"path": path, "attr": attr, "value": v}),
+        );
+    };
+    for (path, ty) in [
+        ("/comps", "Folder"),
+        ("/comps/C", "Comp"),
+        ("/assets", "Folder"),
+        ("/assets/S", "Asset"),
+        ("/comps/C/layers", "Folder"),
+    ] {
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": ty}),
+        );
+    }
+    let changed = |d: &bae_model::schema::AttrDef| -> Option<Value> {
+        Some(match d.value_type {
+            ValueType::Bool => Value::Bool(!matches!(d.default, DefaultValue::Bool(true))),
+            ValueType::Int => Value::Int(3),
+            ValueType::Float => Value::Float(1.5),
+            ValueType::Time => Value::Time(Time::from_seconds(1.)),
+            ValueType::Color => Value::Color([0.1, 0.2, 0.3, 1.]),
+            ValueType::FloatList => Value::FloatList(vec![0., 100.]),
+            ValueType::Vec2 => Value::Vec2([2., 2.]),
+            ValueType::Enum => Value::Enum((*d.options.last()?).into()),
+            ValueType::String => Value::String("x".into()),
+            ValueType::FrameRate => Value::FrameRate(FrameRate::new(24, 1)),
+            _ => return None,
+        })
+    };
+    for d in attr_defs(&PrimType::COMP) {
+        if let Some(v) = changed(d) {
+            set(&mut run, "/comps/C", d.name, v);
+        }
+    }
+    for (attr, v) in [
+        ("kind", Value::Enum("solid".into())),
+        ("width", Value::Int(100)),
+        ("height", Value::Int(100)),
+        ("solid_color", Value::Color([1., 0., 0., 1.])),
+        ("guides", Value::FloatList(vec![0., 10.])),
+    ] {
+        set(&mut run, "/assets/S", attr, v);
+    }
+    for kind in LAYER_KINDS {
+        let path = format!("/comps/C/layers/{kind}");
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": "Layer"}),
+        );
+        set(&mut run, &path, "kind", Value::Enum((*kind).into()));
+        for d in attr_defs(&PrimType::LAYER) {
+            // Locked last: a locked layer takes no more edits.
+            let skip = [
+                "kind",
+                "source",
+                "parent",
+                "track_matte_layer",
+                "name",
+                "locked",
+            ];
+            if (!d.kinds.is_empty() && !d.kinds.contains(kind))
+                || d.animatable
+                || skip.contains(&d.name)
+            {
+                continue;
+            }
+            if let Some(v) = changed(d).filter(|v| !matches!(v, Value::Time(_) | Value::Color(_))) {
+                set(&mut run, &path, d.name, v);
+            }
+        }
+        set(&mut run, &path, "locked", Value::Bool(true));
+    }
+    let doc = bae_interop_ae::export::export(&stage, &Default::default());
+    let mut reported: Vec<&str> = doc
+        .report
+        .unsupported
+        .iter()
+        .filter_map(|u| u.attr.as_deref())
+        .collect();
+    reported.sort_unstable();
+    reported.dedup();
+    assert_eq!(
+        reported,
+        [
+            "environment_layer",
+            "mesh:bottom_cap",
+            "mesh:caps",
+            "mesh:invert_slice",
+            "mesh:shape",
+            "mesh:slice_caps",
+            "mesh:top_cap",
+            "text:per_char_3d"
+        ],
+        "{:#?}",
+        doc.report.unsupported
+    );
+}

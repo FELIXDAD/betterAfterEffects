@@ -25,6 +25,10 @@ const ZH: &[(&str, &str)] = &[
         "“{property}”被“{layer}”覆盖，你的修改暂时看不到",
     ),
     (
+        "“{property}” and {count} more are overridden by other layers: your changes are hidden for now",
+        "“{property}”和另外 {count} 项被其他层覆盖，你的修改暂时看不到",
+    ),
+    (
         "Kept the current “{property}”: it changed after {agent} proposed it",
         "保留了现在的“{property}”：{agent} 提议之后它被改过",
     ),
@@ -361,6 +365,44 @@ const ZH: &[(&str, &str)] = &[
         "GPU-first motion graphics and compositing.",
         "以 GPU 为基础的动态图形与合成应用。",
     ),
+    // "Save as AE project": what a new .aep cannot carry yet.
+    (
+        "This project cannot be saved as an AE project yet. Not supported:",
+        "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
+    ),
+    ("a layer of kind {kind}", "{kind} 类型的图层"),
+    ("footage in .{ext} format", ".{ext} 格式的素材"),
+    (
+        "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
+        "效果“{effect}”的数据（色阶、曲线、网格变形、Cryptomatte、EXtractoR 或带关键帧的数据）",
+    ),
+    (
+        "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
+        "项目里定义的效果“{effect}”（例如下拉菜单控件）",
+    ),
+    (
+        "a parameter of the effect “{effect}”",
+        "效果“{effect}”的一个参数",
+    ),
+    (
+        "the disabled expression on {property}",
+        "{property} 上已停用的表达式",
+    ),
+    (
+        "the variable-width feather of the mask “{mask}”",
+        "蒙版“{mask}”的可变宽度羽化",
+    ),
+    (
+        "a working gamma other than 2.2 and 2.4",
+        "2.2 和 2.4 以外的工作伽马",
+    ),
+    ("content of kind {kind}", "{kind} 类型的内容"),
+    (
+        "“{what}”, which an AE project has no place for",
+        "“{what}”（AE 项目里没有对应的设置）",
+    ),
+    ("{places} and {n} more", "{places}，另有 {n} 处"),
+    ("{n} more places", "还有 {n} 处"),
 ];
 
 /// Adds the shell strings to the translation table (without changing the
@@ -585,6 +627,55 @@ mod tests {
         ] {
             assert!(ZH.iter().any(|(k, _)| *k == key), "{key}");
         }
+    }
+
+    #[test]
+    fn a_hidden_edit_offers_its_layer_only_when_the_user_may_write() {
+        use bae_model::{EditNote, PrimPath, SublayerId};
+        let mut stage = bae_model::Stage::new();
+        let anim = SublayerId::new("anim/shot").unwrap();
+        stage.create_sublayer(anim.clone(), 0).unwrap();
+        let path = PrimPath::new("/comps/c/layers/a").unwrap();
+        let hidden = EditNote::Hidden {
+            path: path.clone(),
+            attr: "transform:opacity".into(),
+            by: anim.clone(),
+        };
+        let action = crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), true)
+            .expect("an action");
+        assert_eq!(action.label, "Edit in That Layer");
+        assert_eq!(action.invocation.id, "opinion.move_up");
+        let moves = &action.invocation.params["moves"];
+        assert_eq!(moves.as_array().map(Vec::len), Some(1));
+        assert_eq!(moves[0]["from"], "root");
+        assert_eq!(moves[0]["to"], "anim/shot");
+        // Every hidden edit of the step, in one invocation.
+        let other = EditNote::Hidden {
+            path: PrimPath::new("/comps/c/layers/b").unwrap(),
+            attr: "transform:opacity".into(),
+            by: anim.clone(),
+        };
+        let both = crate::ui::edit_notice_action(&stage, &[hidden.clone(), other.clone()], true)
+            .expect("an action");
+        assert_eq!(
+            both.invocation.params["moves"].as_array().map(Vec::len),
+            Some(2)
+        );
+        let text = crate::ui::edit_notice(&stage, &[hidden.clone(), other]);
+        assert!(text.contains("and 1 more"), "{text}");
+        assert!(
+            crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), false).is_none(),
+            "read-only"
+        );
+        let taken = EditNote::TakenOver {
+            path,
+            attr: "transform:position".into(),
+            proposal: SublayerId::new("agent/claude").unwrap(),
+        };
+        assert!(
+            crate::ui::edit_notice_action(&stage, &[taken, hidden], true).is_none(),
+            "the notice is about the take-over"
+        );
     }
 
     #[test]

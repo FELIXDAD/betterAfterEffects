@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 pub(crate) static SHADER: Shader = Shader {
     label: "bae.effects.perspective.3d_glasses",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("glasses.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("glasses.wgsl"),
+    ],
 };
 
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

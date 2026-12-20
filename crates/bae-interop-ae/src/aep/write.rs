@@ -2,12 +2,15 @@
 //! Layouts measured from our own AE 26 projects, not a project template.
 use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error};
 use crate::{Error, Interchange, names};
-use bae_model::{AttrSpec, FrameRate, Interpolation, PrimTree, Value};
-use std::collections::HashMap;
+use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
+use std::collections::{BTreeMap, HashMap};
 
+mod check;
 mod property;
 mod streams;
 mod text;
+
+pub use check::{NotWritable, Unwritable, unwritable};
 type Result<T> = std::result::Result<T, Error>;
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
@@ -223,6 +226,20 @@ impl Timing {
         word(b, at, ticks);
         word(b, at + 4, self.base);
     }
+    /// Whether the layer plays backwards (its layer time runs against comp
+    /// time).
+    fn reversed(self) -> bool {
+        self.stretch < 0.
+    }
+    /// Keys in layer-time order, as AE keeps them: on a reversed layer the
+    /// latest comp time comes first.
+    fn in_layer_order(self, keys: &BTreeMap<Time, Keyframe>) -> Vec<(Time, &Keyframe)> {
+        let mut keys: Vec<_> = keys.iter().map(|(t, k)| (*t, k)).collect();
+        if self.reversed() {
+            keys.reverse();
+        }
+        keys
+    }
 }
 
 struct Index<'a> {
@@ -382,7 +399,13 @@ impl<'a> Index<'a> {
             return Err(format_error("invalid comp duration"));
         }
         let mut data = [0; 204];
-        word(&mut data, 0, 65537);
+        // The resolution: steps across and down (Full: 1, 1).
+        let [rx, ry] = match value(t, "ae:resolutionFactor") {
+            Some(Value::Vec2(r)) => r.map(|v| v.clamp(1., 99.) as u16),
+            _ => [1, 1],
+        };
+        put(&mut data, 0, rx.to_be_bytes());
+        put(&mut data, 2, ry.to_be_bytes());
         clock.pair(&mut data, 4, rate.den * factor);
         clock.pair(&mut data, 12, 0);
         clock.pair(&mut data, 20, 0);
@@ -414,7 +437,13 @@ impl<'a> Index<'a> {
         put(&mut data, 142, h.to_be_bytes());
         aspect(&mut data, 144, t);
         word(&mut data, 156, (rate.as_f64() * 65536.).round() as u32);
-        word(&mut data, 168, 1);
+        // The start timecode, in seconds (AE: 0/1 for none).
+        let start_timecode = time(t, "display_start_time", 0.);
+        if start_timecode == 0. {
+            word(&mut data, 168, 1);
+        } else {
+            time_pair(&mut data, 164, start_timecode, clock.base)?;
+        }
         word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
         word(&mut data, 176, 360);
         word(&mut data, 180, number(t, "shutter_phase", 0.) as i32 as u32);
@@ -429,13 +458,14 @@ impl<'a> Index<'a> {
         dats.number(b"numS", 0);
         out.list(b"dats", dats);
         out.leaf(b"cdta", &data);
-        out.leaf(b"cdrp", &[0]);
+        // Drop-frame timecode.
+        out.leaf(b"cdrp", &[u8::from(flag(t, "ae:dropFrame", false))]);
         out.leaf(b"comr", &[0]);
         out.list(b"PRin", renderer(string(t, "renderer")));
         for l in children(&t.children, "layers") {
             let id = self.ids[&format!("{path}/layers/{}", l.name)];
             let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
-            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom)?);
+            out.layer(b"Layr", self.layer(l, id, clock, duration, zoom, (w, h))?);
         }
         // Even a 2D comp must have exactly 1 default, 6 side and 3 custom
         // cameras, and a separate marker layer. None are user layers.
@@ -501,7 +531,8 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    /// One layer; `zoom`: the comp's default camera zoom.
+    /// One layer; `zoom`: the comp's default camera zoom; `comp_size`: the
+    /// comp's.
     fn layer(
         &self,
         t: &PrimTree,
@@ -509,6 +540,7 @@ impl<'a> Index<'a> {
         clock: Timing,
         duration: f64,
         zoom: f64,
+        comp_size: (u16, u16),
     ) -> Result<Chunks> {
         let mut out = Chunks::default();
         let mut ld = [0; 164];
@@ -536,10 +568,7 @@ impl<'a> Index<'a> {
         if let Some(extra) = t.children.iter().find(|g| {
             !g.children.is_empty()
                 && !peer.is_some_and(|p| p.children.contains(g))
-                && !matches!(
-                    g.name.as_str(),
-                    "masks" | "effects" | "markers" | "contents" | "animators"
-                )
+                && !check::LAYER_GROUPS.contains(&g.name.as_str())
         }) {
             return Err(format_error(format!("unsupported group {}", extra.name)));
         }
@@ -601,9 +630,17 @@ impl<'a> Index<'a> {
             );
             word(&mut ld, 40, source);
             ld[59] = 1;
+            // Dancing Dissolve: Dissolve with a flag of its own.
+            let blend = match string(t, "blend_mode") {
+                Some("dancing_dissolve") => {
+                    ld[103] |= 2;
+                    Some("dissolve")
+                }
+                other => other,
+            };
             ld[99] = BLEND_MODES
                 .iter()
-                .find(|(_, k)| Some(*k) == string(t, "blend_mode"))
+                .find(|(_, k)| Some(*k) == blend)
                 .map_or(2, |x| x.0);
             ld[107] = TRACK_MATTES
                 .iter()
@@ -681,11 +718,35 @@ impl<'a> Index<'a> {
         if changed("markers") {
             root.markers(t, timing)?;
         }
+        // Time Remapping, when on (AE keeps it hidden on every layer).
+        let remap = names::encode_names(&["ADBE Time Remapping"]);
+        if flag(t, "time_remap_enabled", false)
+            && let Some(a) = t.spec.attrs.get(&remap)
+        {
+            root.property("ADBE Time Remapping", a, timing, [1.; 3])?;
+        }
         if changed("masks") {
             root.masks(t, timing, [w.into(), h.into()])?;
         }
         if changed("effects") {
-            root.effects(t, timing, id)?;
+            // Points are a fraction of the source's size (the comp's for
+            // text and shape layers); layers by their id.
+            let fx_size = match reference(t, "source") {
+                Some(p) if kind != "audio" => size(self.trees[p])?,
+                _ => comp_size,
+            };
+            let layer_id = |p: &str| self.ids.get(p).copied();
+            root.effects(
+                t,
+                timing,
+                id,
+                [
+                    f64::from(fx_size.0),
+                    f64::from(fx_size.1),
+                    f64::from(fx_size.1),
+                ],
+                &layer_id,
+            )?;
         }
         if kind == "shape" && changed("contents") {
             root.vectors(t, timing, true)?;
@@ -743,7 +804,11 @@ impl<'a> Index<'a> {
             } else if separate && mn == "ADBE Position" {
                 transform.position(a, timing)?;
             } else {
+                let start = transform.0.len();
                 transform.property(mn, a, timing, units)?;
+                if streams::unlinked(t, &key) {
+                    transform.unlink(start);
+                }
             }
         }
         root.match_name("ADBE Transform Group");
@@ -903,6 +968,8 @@ impl Importer {
             "psd" => own(*b"8BPS", 602, 0x0109, 24, 3),
             "exr" => own(*b"oEXR", 9750, 1, 128, 1),
             "tga" => own(*b"TPIC", 30, 0x2e, 24, 3),
+            // Vector footage (Illustrator files are PDF inside).
+            "pdf" | "ai" => own(*b"TEXT", 596, 8, 32, 0),
             "gif" => generic(*b"IMIO", *b" fig", NONE, *b"UNKN", 32, 0),
             "bmp" => generic(*b"IMIO", *b" PMB", *b"MIB8", *b"UNKN", 32, 0),
             // The codec inside is read from the file.
@@ -971,6 +1038,15 @@ impl Importer {
                 opt[46] = 4;
             }
             b"TPIC" => opt[10] = 5,
+            b"TEXT" => {
+                // The page's size, twice.
+                put(&mut opt, 24, w.to_be_bytes());
+                put(&mut opt, 28, h.to_be_bytes());
+                opt[40..44].fill(255);
+                opt[60] = 1;
+                word(&mut opt, 582, h.into());
+                word(&mut opt, 586, w.into());
+            }
             _ => {}
         }
         opt
@@ -1006,7 +1082,7 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
 /// A file path's folder and file name. Split at `/` and `\` on every
 /// system, so the file is written the same wherever BAE runs (on macOS
 /// `Path` takes `C:\clips\a.mov` for one name).
-fn split_path(path: &str) -> (Option<&str>, &str) {
+pub(super) fn split_path(path: &str) -> (Option<&str>, &str) {
     let Some(at) = path.rfind(['/', '\\']) else {
         return (None, path);
     };
@@ -1021,7 +1097,7 @@ fn split_path(path: &str) -> (Option<&str>, &str) {
 
 /// A file name's extension, as `Path::extension` takes it (none for
 /// `.hidden`).
-fn extension(file_name: &str) -> Option<&str> {
+pub(super) fn extension(file_name: &str) -> Option<&str> {
     file_name
         .rsplit_once('.')
         .filter(|(stem, _)| !stem.is_empty())
@@ -1272,7 +1348,14 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
 }
 
 /// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
+///
+/// What it cannot carry yet is found first, all of it, before anything is
+/// encoded ([`unwritable`]): the error lists each with where it is.
 pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
+    let problems = unwritable(doc);
+    if !problems.is_empty() {
+        return Err(Error::NotWritable(problems));
+    }
     encode_index(doc, Index::new(doc)?)
 }
 

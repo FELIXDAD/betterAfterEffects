@@ -8,29 +8,29 @@ pub(crate) use definitions::entries;
 use std::sync::Arc;
 static CC_SPHERE: Shader = Shader {
     label: "bae.effects/cc_sphere",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("projection.wgsl"),
-        include_str!("cc_sphere.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("projection.wgsl"),
+        bae_gpu::wgsl!("cc_sphere.wgsl"),
+    ],
 };
 static CC_CYLINDER: Shader = Shader {
     label: "bae.effects/cc_cylinder",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("projection.wgsl"),
-        include_str!("cc_cylinder.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("projection.wgsl"),
+        bae_gpu::wgsl!("cc_cylinder.wgsl"),
+    ],
 };
 static CC_SPOTLIGHT: Shader = Shader {
     label: "bae.effects/cc_spotlight",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("cc_spotlight.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("cc_spotlight.wgsl"),
+    ],
 };
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

@@ -33,4 +33,6 @@ Windows x64 和 Apple Silicon macOS 各走一遍，每台约 16 分钟。两个�
 | Windows x64 | | | |
 | macOS arm64 | | | |
 
+协作要两台机器，不在这份冒烟里，单独按[发布前检查清单](checklist-0.2.0.md)的“协作实机验证”做。
+
 遇到阻塞发布的问题，马上报告负责人，附候选运行链接和复现步骤。Windows 一遍和清单里“Windows 实机验证”的各项可以在同一台 Windows 测试机上一起做。

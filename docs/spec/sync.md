@@ -50,7 +50,7 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 ```
 
 - `Hello` 的 `ack` 没有时写 0，否则写 `ack + 1`。旧版本不写 `seq`、`ack`，解码为 `seq = 0`、没有 `ack`。
-- 当前协议版本 `PROTOCOL_VERSION = 1`。以后只以兼容的方式扩展：新字段追加在已有字段之后（旧版本解码时忽略多出来的字节），新消息用新的类型字节（旧版本收到未知类型时跳过，`SyncError::UnknownMessage`）。
+- 当前协议版本 `PROTOCOL_VERSION = 2`（加了分支，见 5.7；0.1.x 是 1）。以后只以兼容的方式扩展：新字段追加在已有字段之后（旧版本解码时忽略多出来的字节），新消息用新的类型字节（旧版本收到未知类型时跳过，`SyncError::UnknownMessage`）。
 - Hub 模式一条消息就是一个 WebSocket 二进制帧；共享目录模式见第 4 节的记录格式。
 
 ### 2.4 会话规则（`SyncSession`）
@@ -94,7 +94,12 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 
 ### 2.5 别人新建的工程层
 
-工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置：
+
+- 一般的工程层加在最弱的一端。
+- Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
+- 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
+- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
 
 ### 2.6 线程
 
@@ -210,6 +215,13 @@ sum     := BLAKE3(payload) 的前 8 字节
 - **更新的格式版本的日志不碰**：文件头完整、校验和对、`format` 是本格式，但 `version` 大于本版本的 `LOG_VERSION`（同一个客户端 ID 先用新版本运行过，现在降级了），不是"读不出来"：有了 4.7 以后，自己的日志可能是别人已删日志里那些操作唯一的容器，改名的话这些操作就从目录里"消失"了。所以这样的日志不读、不改名、不重写、不追加，这个文档什么都不写（会话发来的修改照收不误，只是不写进去；`last_error` 说明原因，`close()` 返回错误：这些修改没写进目录，新版本的客户端会写）。不会为它要修复用的快照，也不接管别人的日志到它上面。这些文档由 `DirTransport::not_written()` 列出（原因 `NewerFormat`；第一次扫描读到自己的日志之后，或者第一次写这个文档时发现），也在 `Transport::notes()`（2.6）里：应用用 `Connection::link_notes()` 显示（7.3），它们的修改算作没同步（状态的 `unsynced`、`Closing::unsynced`）；Hub 加载工程后打一条 warn（工程 ID 和这些文档），`/v1/projects` 的 `not_saved` 也列出它们（10）。Hub 选择警告而不是拒绝打开工程：拒绝的话其他文档也都不能同步了；这些文档的修改照常在客户端之间转发，客户端各自留着，换回新版本的 Hub 后重连时补写进去。以前会话发送前就把这些修改算作送达，`unsynced()` 要等目录的下一个 `Hello` 才重新列出它们，Hub 也只在卸载工程时才打一条 error。运行中自己的日志被换成了新版本的（锁不起作用时同 ID 的新版本客户端写的）：照常当作"被换掉"去修复，但重写前看一眼文件头，是新版本的就不重写，之后同样什么都不写；这次 `send` 也不返回错误（没有读写失败，和一开始就发现时一样；返回错误的话 `ThreadedTransport` 的链路就断了，它的 `close()` 也先返回这个错误，而不是没写的错误），`close()` 返回没写的错误（`an_own_log_of_a_newer_format_is_left_alone`、`a_newer_log_that_appears_underneath_us_is_not_replaced`、`a_newer_log_a_write_finds_is_not_a_failed_write`；第一次写这个文档的增量时才发现的也一样，`a_newer_log_the_first_update_finds_is_not_a_failed_write`）。修复用的快照超过上限、本来就不写时也先看一眼文件头：是新版本的就列为 `NewerFormat`，不是 `TooLarge`（`a_repair_snapshot_over_the_limit_still_finds_a_newer_log`）。
 - 启动时拿到锁之后，删除自己以前留下的临时文件 `updates/**/<client-id>.tmp-*` 和 `presence/<client-id>.tmp-*`：进程在写完临时文件、改名之前被杀（压缩、在线状态心跳、4.7 测服务器时钟的探测文件）就会留下一个；7.5 的写权限探测文件删不掉时也留在这里（`DirTransport::probe_writable` 的文件名和这里删的一致）。正在探测的同 ID 进程（想以这个 ID 加入，拿不到锁）的探测文件被删了也不要紧：它只建、删这个文件。别人的清理（4.7，默认关闭）要等它超过 `inactive_after`（推荐 3 天）才删，而且要有客户端打开了清理，在那之前每次在这个时候崩溃就多一个。文件系统不支持锁时不删（可能有同一个 ID 的会话正在写）。删掉的也算进 `DirStats::stale_files_removed`。
 - **压缩**：日志超过阈值（默认 `max(1 MiB, 上次压缩结果 × 4)`）时，传输层向会话发 `SnapshotRequest`，拿到快照后写一个新文件（新 `generation`，文件头 + 一条 `Snapshot`），再改名覆盖旧日志。快照超过一条记录的上限时不压缩（见下面的"太大的消息"）。每个客户端只压缩自己的日志，所以多个客户端同时压缩不会互相破坏；目录总大小约为"客户端数 × 快照大小"，不随编辑次数增长。请求发出后一直没有快照来（会话出错或断开时请求丢了），日志比请求时长了一倍就再请求一次：丢一次请求不会让这个日志在整个会话里都不再压缩（`a_lost_compaction_request_is_asked_again_once_the_log_doubled`）。"长了一倍"从请求之后第一条写进去的增量算起（没写进去的不算：只有日志已有操作、被丢掉的重发，日志正在重写时照收不写的，写失败的）：会话回答之前先把这个文档还没发的修改作为增量发出（2.4），这条增量可能让日志超过阈值、甚至长一倍，而紧跟着的快照就会压缩它，这时再要一次只会让会话多导出一整份快照（快照超过上限时白白再导出一遍）。为接管要快照（4.7）之后第一条写进去的增量也一样：之后为压缩要快照同样从它算起，接管的回答丢了的话，下一次为压缩要快照要等日志从这条增量长一倍（`the_update_sent_before_a_snapshot_answer_asks_for_no_other`）。
+- **大的压缩和接管等用户空闲**（#1110）：
+  - 为什么：会话在持有 `Stage` 的线程上（应用里是界面线程）导出整份快照。实测 200 MB 的工程层一次约 1 秒，400 MB 约 0.85 秒，导出期间界面不动；另一个线程导出时，编辑也要等导出结束，所以不挪线程（量到的数字和做法见 #1110）。
+  - 规则：给了 `DirConfig::activity`（应用给的 `Activity`，键盘、鼠标、滚轮输入和播放时更新）时，自己的日志（接管时取自己的和离开的那个里大的）超过 `defer_exports_over`（默认 16 MiB）的，压缩和接管的 `SnapshotRequest` 先不发。等应用安静 `quiet_before_export`（默认 2 秒）再发；最晚在第一次想要之后 `max_export_delay`（默认 60 秒）照发。
+  - 不受这条限制的：小的日志照旧立即要。修复用的快照（日志缺修改）不等，立即要，等着的压缩随之作废（修复的快照也压缩了日志）。关闭链路时等着的请求不发：压缩和接管都不是必须的，下一条链路再要；关闭要写完的东西（会话的 `flush`、修复）不受影响。
+  - 没给 `activity`（Hub）时照旧立即要。
+  - 会话里导出、应答、流控、关闭的先后都没有动：推迟的是传输层的请求，不是会话的导出。
+  - 测试：`a_large_compaction_waits_until_the_app_is_quiet`、`a_deferred_compaction_waits_no_longer_than_the_delay`、`a_small_log_or_no_activity_asks_at_once`、`a_repair_is_asked_for_at_once_while_busy`、`a_large_takeover_waits_until_the_app_is_quiet`。`DirStats::exports_deferred` 记推迟过的次数。
 - **压缩不能丢东西**：自己的日志可能是某些操作唯一的存放处（没保存的修改；或者 4.7 里因为它包含别人的日志、那个日志已经被删了）。传输层记着当前日志里所有记录版本的并集 `vmax`（包括启动时读回的上一次会话的记录），只有快照的版本包含 `vmax`、并且日志里没有读不懂的记录（新版本的消息类型，`vmax` 不一定包含它们的操作）时才用它覆盖日志（`own_records_this_build_cannot_read_are_not_compacted_away`）；否则（会话还没导入这些记录，比如刚启动、文档还是已保存的工程）把快照当普通记录追加在后面，什么都不丢，下一次压缩等日志再长到阈值（`DirStats::snapshots_appended`）。会话那边也只在导入本轮数据之后才回答快照请求（2.4），所以正常情况下快照总是包含整个日志。压缩写失败时清掉"已请求快照"标记，日志再长时会重新请求。**含读不懂的记录的自己的日志永远不压缩**：每次压缩都只能追加，追加之后的长度就是新的"上次压缩结果"，所以日志每长到上次的 `compact_ratio` 倍（默认 4 倍）就再追加一整份快照，日志和其中的快照份数一直增长（快照总量不超过日志的一个固定比例，不会失控）。只在降级之后出现：同一个 ClientId 先用新版本写过新的消息类型，现在用旧版本打开；换回新版本、或者换一个 ClientId 就好了。日志本身读不懂（文件头是更新的格式版本）的情况见上面"更新的格式版本的日志不碰"一条：那种日志什么都不写。
 - **太大的消息**：写的一方守一条记录 1 GiB 的上限（4.2）。
   - 增量超过上限：不写。只有自己的日志已经有的操作时，什么都不缺，丢掉就是，不重写（`an_update_over_the_limit_the_log_already_holds_is_not_rewritten`）：会话会把目录回答它的 `Hello` 之前发出的修改合在一起重发，因为目录处理 `Hello` 时就回答了，排在 `Hello` 后面的写还没做，会话却把这个回答当作目录的全部（目录的 `Hello` 不带 `ack`，会话不管 `hello_interval` 是多少都整个替换它眼里的目录，2.4；`hello_interval` 有值的话每次定期 `Hello` 之后都会这样。Hub 存盘和应用的共享目录会话都受影响）。别的情况下会话已经把它算作写进去了，日志从此缺这段增量。重写日志用的快照是这个文档的全部历史，包含这段增量，至少和它一样大，同样放不下，所以不要快照：这个文档立即列为 `TooLarge`（`size` 是这段增量的大小，快照至少这么大），之后的增量照收不写（缺口之后的增量会声称日志没有的操作），`close()` 返回错误，和下面修复用的快照放不下一样；万一来了放得下的快照，照样写，这个状态随之清除（`an_update_over_the_record_limit_makes_the_document_too_large_at_once`）。以前和"写失败之后"一样立即向会话要修复用的快照：会话在持有 `Stage` 的线程上（应用里是界面线程，Hub 是这个工程的 Relay 线程）把这个文档整个导出一遍，1 GiB 时要好几秒，放不下，才列为 `TooLarge`；每条链路上超过 1 GiB 的导出有两次（这段增量一次、快照一次），现在只有增量那一次。为压缩或接管要过快照、回答还没来时也一样：这段增量多半是会话回答之前先发的那条（见上面"压缩"），回答照常处理，放得下就重写日志、清除 `TooLarge`，放不下就仍是 `TooLarge`，大小换成快照的；回答没来（导出失败、会话断开）就一直是 `TooLarge`，也不再要（`an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other`）。为接管要快照的文档自己还没有日志（只有离开的客户端写过它）时也一样，回答放得下就开始日志（`an_update_over_the_limit_before_a_takeover_answer_asks_for_no_other`）。以前这两种情况下先列为 `Rewriting`，回答没来时 60 秒后再要修复用的快照。`DirStats::oversized_updates` 加一，`last_error` 说明原因。日志声称的仍然只是它真有的。已知问题：那种重发里除了已经写下的还有新的修改、合起来超过上限时，这个文档也立即成了 `TooLarge`，其实缺的只是新的修改，单独发来可能放得下。要目录的回答说明它是对会话哪个 `Hello` 的回答（2.4 的 `ack`），而且会话在 `hello_interval` 为 `None` 时也用它（现在这时连 `ack` 都不看），会话才能把之后发的算作在路上，留给之后的 PR。
@@ -232,7 +244,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 ### 4.4 读
 
-- 每隔 `poll_interval`（默认 1 秒）轮询一次；开启 `watch` feature 时文件变化会提前唤醒轮询（SMB 的变更通知不可靠，轮询始终保留）。
+- 每隔 `poll_interval`（默认 1 秒）轮询一次；开启 `watch` feature 时文件变化会提前唤醒轮询（SMB 的变更通知不可靠，轮询始终保留）。监视的是 `updates/`、`sublayers/`、`branches/`、`presence/` 和工程目录本身（不递归）：这几个目录后来才建的（`branches/` 在第一次保存分支时才有），建目录的事件唤醒轮询，那次轮询把它加进来。以前只监视打开链路时已经在的，后来的要等轮询间隔才读（`a_folder_made_later_is_watched_too`）。
 - 每次轮询（以及回答会话的 `Hello` 时的立即重读）先确认 `updates/` 还在、是个目录（只读打开、打开时还没有 `updates/` 时确认工程目录本身；打开时有 `updates/`，或者是 7.4 的重连，就和可写的一样确认 `updates/`）：NAS 共享断开、U 盘拔掉、权限被收回时，`recv`（或 `send` 那次 `Hello`）返回这个 I/O 错误，链路失败，`Connection` 进入 `Offline` 按退避重试（7.4），目录回来后重新连接并补齐。以前缺了的目录按空目录读，链路一直显示在线、已同步，修改其实只在本地（`a_folder_that_goes_away_is_offline_until_it_is_back`）。Linux 上卸载后留下的空挂载点只有工程目录、没有 `updates/`，所以也算不在了（`a_read_only_link_needs_the_updates_it_found`）。轮询之间的写入发现自己的日志不见了时，也先做这个检查：文件夹不在就让这次 `send` 直接失败，不去要修复用的快照（4.3 的写入反正也写不进去）。
 - 两次轮询之间写入不会把消失的文件夹重新建出来（4.3）：这期间的修改让 `send` 失败，链路离线，修改算 `unsynced`，文件夹回来后补上（`an_edit_right_after_the_folder_goes_away_is_not_written_locally`）。
 - 每个日志记住 `(generation, 已读到的位置, 长度, 修改时间)`。长度和修改时间都没变就不打开文件；`generation` 变了就从头读；否则从上次的位置往后读。每 `full_check_every`（默认 30）次轮询无论如何都打开一次（时间戳粒度粗、SMB 属性缓存过期的情况）。
@@ -304,6 +316,8 @@ sum     := BLAKE3(payload) 的前 8 字节
   - 一轮清理分几次轮询做完时每个文档最多一次轮询删掉、每个日志只读一次；一轮最多接管一个文档，下一轮接管下一个，最后离开的日志都删掉；日志分块读和一次读完结果一样。
   - 单元测试：日志摘要（以快照开头的版本、上界、哪些情况算不完整）及其增量读取（追加、半条记录、换 `generation`、变短）、替换规则（第 3、4 条）；压缩只用包含整个日志的快照覆盖；在"打开日志"和"写入"之间日志被删或被截短时，追加后的检查发现并修复；容器在"选中"和"删除"之间被重写成不再包含 L 时不删 L。后两个用只在测试里编译的钩子在那一刻插手。修复请求丢了会再要、压缩请求丢了日志长一倍会再要、第一次扫描漏掉的自己的日志在写之前读回来、本机时钟快了也不删别人刚写的心跳文件（测试里把本机时钟调快）。
 
+- 删掉的分支的日志（5.7，`Transport::forget` 过的文档）：离开的客户端的原样删掉，不接管（不读摘要、不找容器）。删之前照样确认文件在读完之后没变过、主人确实离开了。
+
 ### 4.8 还没做
 
 - 多台机器经 NAS 的实测。之后应用再打开 4.7 的清理（`inactive_after: Some(DirConfig::RECOMMENDED_INACTIVE_AFTER)`），重点看 macOS smbfs 的 `flock`、NFS 的锁是否像预期那样互相冲突。
@@ -318,7 +332,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - `updates/` 下所有人的日志：工程层、`@history`、分支。规则同 4.2、4.4：跳过读不了的文档目录，停在半条或坏的记录前。
   - 基础快照里比打开时新的（读的同时有人保存了），以及不在层叠里的工程层的快照。
   - 合并顺序：先 `@history`（它列出分支），再主线（分支从它 fork），最后分支（`Lines::refresh` 补上历史里有、本地还没有的分支）。
-  - 日志里有、层叠里没有的工程层（别人新建的），加在层叠最弱的一端，和应用加入共享时一样（2.5），`LogsRead::added_sublayers` 列出它们。
+  - 日志里有、层叠里没有的工程层（别人新建的），加在应用加入共享时加的位置（2.5，`arriving_sublayer_index`）：一般加在层叠最弱的一端，Agent 的提案层加在最强的一端，`LogsRead::added_sublayers` 列出它们。以前提案层也加在最弱的一端，命令行渲染出来没有提案（#1125，`a_proposal_layer_only_the_logs_have_is_read_on_top`）。
   - 不传 `history` 就不读分支；不传 `lines` 就不读分支的日志。
 - **什么都不写**：不建目录、不加锁、不写日志和在线状态文件、不清理（4.7）。所以共享的人察觉不到，没有写权限也能读。
   - 没有 `updates/` 的目录（没共享过）、`.baez` 文件和其他不是目录的路径：没有可合并的，直接返回。
@@ -524,7 +538,11 @@ sum     := BLAKE3(payload) 的前 8 字节
 | `checkpoints` | map | 这条线的命名版本和自动快照，结构同 5.1 的 `checkpoints` |
 
 - 合并记录在另一个根 map `merges`（键是 UUID v7）：`{source, target, author, at, before}`，`source`、`target` 是线（空串是主线），`before` 是合并前自动建的命名版本 ID（`History::record_merge`、`merges`）。
-- 同时建分支不冲突（ID 不同）；同时改名后写者胜。删除分支删掉它的元数据（连同它的版本），之后它的文档不再同步，保存时删掉 `branches/<branch-id>/`，共享目录里的日志由 4.7 清理。
+- 同时建分支不冲突（ID 不同）；同时改名后写者胜。删除分支删掉它的元数据（连同它的版本），保存时删掉 `branches/<branch-id>/`。之后它的文档从各处离开：
+  - **删掉的和还没听说的分得开**：历史文档里它的条目有过、现在没了，就是删掉的（`History::is_deleted_branch`：Loro 的 map 里删掉的键仍记得最后的编辑者，存盘、加载、增量导入之后都一样）。还没听说的分支不算：它的文档可能先于条目到，照样保存。分支 ID 不重用，删了就一直是删了（`a_deleted_branch_is_told_from_one_not_heard_of`）。
+  - **会话**：`DocSet::retired` 对这些文档为真（`ProjectDocs` 和 Hub 的 `MemDocs` 都看自己的历史文档）。会话不再提供、不导入、不算没同步。这条链路上出现过的（对方列出、发来过或发过去过的），会话告诉传输层忘掉它（`Transport::forget`，每条链路每个文档一次；不看对方最近的 `Hello`：共享目录在写完之前就回答了会话的 `Hello`，列不出刚发过去的）。
+  - **Hub**：`MemDocs` 每次 pump 之后丢掉这些文档，之后再来也不建（`MemDocs::drop_retired`）；存盘链路忘掉它时，删掉 Hub 自己在工程目录里的日志，重启后不再加载（`services/bae-hub/tests/branches.rs` 的 `a_branch_deleted_through_the_hub_leaves_it`，以及 `a_relays_folder_drops_a_deleted_branch`）。以前 Hub 一直留着它，客户端的 `Hello` 又不列它，Hub 每个 `Hello` 周期（5 秒）都把整个分支文档（带基点之前的全部历史）给每个客户端再发一遍，重启后又从工程目录加载回来（`a_branch_deleted_through_a_hub_leaves_it`：小测试项目里 10 个周期两个客户端收了 6825 字节，现在是 0）。
+  - **共享目录**：每个写过它的客户端发现分支删了，就删掉自己的日志（新格式的不碰，只读打开的不删），也不再读别人的。离开了的客户端的日志由清理（4.7，开了 `inactive_after` 时）原样删掉，不接管：里面的东西不用留。应用默认不开清理，这些日志要等写它们的客户端回来自己删（`a_deleted_branch_leaves_the_shared_folder`）。以前规格说"由 4.7 清理"，其实清理把它们当普通日志接管，向会话要一份它已经没有的快照，一直删不掉。
 - 主线的版本仍在根 `checkpoints`。分支上的版本放在分支自己的 `checkpoints` 里，不放根上：放在根上的话，旧版本会把分支上的版本当作主线的打开（报 `VersionNotAvailable`），它的自动快照清理还会把包含基点的分支快照当作"更新的、包含它的"快照，去稀疏主线的快照。
 - 自动快照（5.5）按线（`AutoSnapshots::line`，应用每条线一个）：只给正在编辑的线做，清理只在同一条线的快照之间比较（分支的版本包含基点，跨线比较会误删主线的快照）。
 - `History` 里按线的方法都带 `line`（`create_checkpoint`、`checkpoints`、`named_checkpoints`、`auto_snapshots`、`checkpoints_where`）；按 ID 的（`checkpoint`、`rename_checkpoint`、`delete_checkpoint`、`view`、`revert_to`、`diff`）在所有线里找，`Checkpoint::line` 说明是哪条线的。

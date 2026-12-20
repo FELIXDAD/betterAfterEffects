@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 pub(super) static GROW_BOUNDS: Shader = Shader {
     label: "bae.effects/grow_bounds",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("grow_bounds.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("grow_bounds.wgsl"),
+    ],
 };
 
 /// AE grows the layer's buffer by Pixels on every side (at the render scale),

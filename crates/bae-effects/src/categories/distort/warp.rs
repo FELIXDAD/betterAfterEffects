@@ -18,10 +18,10 @@ use std::sync::Arc;
 mod definition;
 static SHADER: Shader = Shader {
     label: "bae.effects/warp-stabilizer",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("warp.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("warp.wgsl"),
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel_at(rt, fmt, "border")?;

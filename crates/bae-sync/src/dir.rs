@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use bae_model::loro::{EncodedBlobMode, LoroDoc, VersionVector};
@@ -145,6 +145,45 @@ pub struct DirConfig {
     /// (spec 4.4, 7.4). `false` (the default): the first join, which creates
     /// `updates/` and `presence/` in an existing project directory.
     pub rejoin: bool,
+    /// When the app was last busy ([`Activity`]: input, playback). With it, a
+    /// snapshot to compact our log of a document, or to take a departed
+    /// client's log over (both can wait), is asked of the session only once
+    /// the app was quiet for `quiet_before_export`, or `max_export_delay`
+    /// after it was first wanted, when our log of it (or the departed one)
+    /// is over `defer_exports_over` bytes: the session exports a whole
+    /// snapshot on the thread that owns the stage, the app's UI thread, and
+    /// a large one takes long enough to stall a drag (#1110). A repair's
+    /// snapshot is asked for at once. `None` (the default; the hub): every
+    /// request at once.
+    pub activity: Option<Activity>,
+    pub defer_exports_over: u64,
+    pub quiet_before_export: Duration,
+    pub max_export_delay: Duration,
+}
+
+/// When the app was last busy (input, playback), shared with its shared
+/// folder links ([`DirConfig::activity`]). Clones share it.
+#[derive(Clone, Debug, Default)]
+pub struct Activity(Arc<Mutex<Option<Instant>>>);
+
+impl Activity {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The app is busy now.
+    pub fn touch(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// How long the app has been quiet at `now`: for ever if it never was
+    /// busy.
+    pub fn quiet_for(&self, now: Instant) -> Duration {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map_or(Duration::MAX, |t| now.saturating_duration_since(t))
+    }
 }
 
 impl DirConfig {
@@ -167,6 +206,10 @@ impl Default for DirConfig {
             cleanup_budget: Duration::from_millis(50),
             record_limit: MAX_RECORD,
             rejoin: false,
+            activity: None,
+            defer_exports_over: 16 << 20,
+            quiet_before_export: Duration::from_secs(2),
+            max_export_delay: Duration::from_secs(60),
         }
     }
 }
@@ -301,6 +344,9 @@ pub struct DirStats {
     /// Snapshots asked of our session so our own log takes over a departed
     /// client's log.
     pub absorb_requests: u64,
+    /// Compaction and takeover snapshots that waited for the app to be quiet
+    /// ([`DirConfig::activity`]).
+    pub exports_deferred: u64,
     /// Updates from our session larger than a log record
     /// (`DirConfig::record_limit`) that made the document `too_large`
     /// (spec 4.3); none of them is written. Not
@@ -511,14 +557,25 @@ pub struct DirTransport {
     /// log of yet (one only a departed client wrote to), whose first update
     /// starts our log.
     awaited: BTreeSet<DocKey>,
+    /// Snapshots to compact or take over with, wanted but not asked for
+    /// yet, and since when ([`DirConfig::activity`]).
+    deferred: BTreeMap<DocKey, Instant>,
     /// The last reading of the file server's clock (`server_now`), and when.
     server_clock: Option<(Instant, SystemTime)>,
     /// The documents our session still holds ([`Transport::set_held_docs`],
     /// given before closing); `None`: every document. Only `close` reads
     /// it: what we know of the other documents' logs is kept.
     held: Option<BTreeSet<DocKey>>,
+    /// Documents gone for good ([`Transport::forget`]: deleted branches,
+    /// spec 5.7): our log of them deleted, the others' not read, and those
+    /// of departed clients deleted by the cleanup (§4.7) without a takeover.
+    forgotten: BTreeSet<DocKey>,
     #[cfg(feature = "watch")]
     _watcher: Option<notify::RecommendedWatcher>,
+    /// The folders `_watcher` watches recursively; one made later (the first
+    /// branch's `branches/`) is added on the poll its making wakes.
+    #[cfg(feature = "watch")]
+    watched: BTreeSet<PathBuf>,
 }
 
 impl std::fmt::Debug for DirTransport {
@@ -706,10 +763,14 @@ impl DirTransport {
             summaries: BTreeMap::new(),
             absorbed: BTreeMap::new(),
             awaited: BTreeSet::new(),
+            deferred: BTreeMap::new(),
             server_clock: None,
             held: None,
+            forgotten: BTreeSet::new(),
             #[cfg(feature = "watch")]
             _watcher: None,
+            #[cfg(feature = "watch")]
+            watched: BTreeSet::new(),
         };
         if leftovers {
             t.remove_leftovers();
@@ -902,21 +963,46 @@ impl DirTransport {
         });
         match watcher {
             Ok(mut w) => {
-                for dir in [
-                    self.root.join(UPDATES),
-                    self.root.join(SUBLAYERS),
-                    self.root.join(crate::lines::BRANCHES_DIR),
-                    self.root.join(PRESENCE),
-                ] {
-                    if dir.is_dir()
-                        && let Err(e) = w.watch(&dir, RecursiveMode::Recursive)
-                    {
-                        self.set_error(format!("watch {}: {e}", dir.display()));
-                    }
+                // The project folder itself, for the folders made in it later.
+                if let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive) {
+                    self.set_error(format!("watch {}: {e}", self.root.display()));
                 }
                 self._watcher = Some(w);
+                self.watch_new_dirs();
             }
             Err(e) => self.set_error(format!("file watcher: {e}")),
+        }
+    }
+
+    /// Watch the folders a poll reads that are there now and not watched
+    /// yet. `branches/` is only made with the first branch saved, and
+    /// `sublayers/` may be made after the link opened: they used to go
+    /// unwatched for the rest of the link, read only every poll interval.
+    #[cfg(feature = "watch")]
+    fn watch_new_dirs(&mut self) {
+        use notify::{RecursiveMode, Watcher};
+        let Some(w) = self._watcher.as_mut() else {
+            return;
+        };
+        let mut failed = Vec::new();
+        for dir in [
+            self.root.join(UPDATES),
+            self.root.join(SUBLAYERS),
+            self.root.join(crate::lines::BRANCHES_DIR),
+            self.root.join(PRESENCE),
+        ] {
+            if self.watched.contains(&dir) || !dir.is_dir() {
+                continue;
+            }
+            match w.watch(&dir, RecursiveMode::Recursive) {
+                Ok(()) => {
+                    self.watched.insert(dir);
+                }
+                Err(e) => failed.push(format!("watch {}: {e}", dir.display())),
+            }
+        }
+        for error in failed {
+            self.set_error(error);
         }
     }
 
@@ -941,6 +1027,8 @@ impl DirTransport {
 
     fn poll(&mut self) {
         self.stats.polls += 1;
+        #[cfg(feature = "watch")]
+        self.watch_new_dirs();
         let full = self.config.full_check_every > 0
             && self
                 .stats
@@ -953,6 +1041,9 @@ impl DirTransport {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
             };
+            if self.forgotten.contains(&doc) {
+                continue;
+            }
             if stem == self.client.as_str() && !self.is_read_only() {
                 if !self.own.contains_key(&doc) && !self.newer.contains_key(&doc) {
                     let r = self.adopt_own(&doc, &path);
@@ -982,7 +1073,9 @@ impl DirTransport {
         }
         for (dir_rel, stem, path) in branch_bases {
             let key = format!("{}{dir_rel}/{stem}", DocKey::BRANCH_PREFIX);
-            if let Ok(doc @ DocKey::Branch(_)) = DocKey::parse(&key) {
+            if let Ok(doc @ DocKey::Branch(_)) = DocKey::parse(&key)
+                && !self.forgotten.contains(&doc)
+            {
                 self.read_base(doc, path, full);
             }
         }
@@ -1415,6 +1508,9 @@ impl DirTransport {
             // Nothing is written for it at all.
             return;
         }
+        // The repair's snapshot, asked for at once, does what a deferred
+        // compaction or takeover would.
+        self.deferred.remove(doc);
         // A snapshot that fits came after all, and writing it failed: ask
         // again, as for any failed rewrite.
         if self.too_large.remove(doc).is_some() {
@@ -1473,6 +1569,7 @@ impl DirTransport {
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
         self.awaited.remove(doc);
+        self.deferred.remove(doc);
         self.unsplittable.remove(doc);
         self.too_large.insert(doc.clone(), size as u64);
         self.set_error(format!(
@@ -1558,6 +1655,8 @@ impl DirTransport {
     /// has again, so it is neither `behind` nor `too_large` any more, and it
     /// can be compacted.
     fn settled(&mut self, doc: &DocKey) {
+        // Whatever snapshot was written, it did what a deferred one would.
+        self.deferred.remove(doc);
         let behind = self.behind.remove(doc).is_some();
         let too_large = self.too_large.remove(doc).is_some();
         let unsplittable = self.unsplittable.remove(doc);
@@ -1597,9 +1696,54 @@ impl DirTransport {
                 .is_none_or(|asked_at| own.len > asked_at.saturating_mul(2))
         {
             own.snapshot_requested = Some(own.len);
+            let len = own.len;
+            self.ask_for_snapshot(doc, len);
+        }
+    }
+
+    /// Ask our session for a snapshot of `doc` to compact or take over with
+    /// (the answer is expected right behind: `awaited`), or, if `size` (of
+    /// the log it rewrites) is over [`DirConfig::defer_exports_over`] and
+    /// the app is busy, once it is quiet ([`release_deferred`](Self::release_deferred)).
+    fn ask_for_snapshot(&mut self, doc: &DocKey, size: u64) {
+        if self.config.activity.is_some() && size > self.config.defer_exports_over {
+            if !self.deferred.contains_key(doc) {
+                self.deferred.insert(doc.clone(), Instant::now());
+                self.stats.exports_deferred += 1;
+            }
+            return;
+        }
+        self.awaited.insert(doc.clone());
+        self.inbox
+            .push_back(Message::SnapshotRequest { doc: doc.clone() });
+    }
+
+    /// Ask for the deferred snapshots ([`ask_for_snapshot`](Self::ask_for_snapshot))
+    /// once the app was quiet long enough, or each one `max_export_delay`
+    /// after it was wanted. Checked on every `recv`.
+    fn release_deferred(&mut self) {
+        if self.deferred.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let quiet = self
+            .config
+            .activity
+            .as_ref()
+            .map_or(Duration::MAX, |a| a.quiet_for(now));
+        let due: Vec<DocKey> = self
+            .deferred
+            .iter()
+            .filter(|(_, since)| {
+                quiet >= self.config.quiet_before_export
+                    || now.saturating_duration_since(**since) >= self.config.max_export_delay
+            })
+            .map(|(doc, _)| doc.clone())
+            .collect();
+        for doc in due {
+            self.deferred.remove(&doc);
             self.awaited.insert(doc.clone());
-            self.inbox
-                .push_back(Message::SnapshotRequest { doc: doc.clone() });
+            self.inbox.push_back(Message::SnapshotRequest { doc });
         }
     }
 
@@ -2026,6 +2170,21 @@ impl DirTransport {
         budget: &mut Budget,
     ) -> Option<Vec<String>> {
         let (now, after) = (pass.now, pass.after);
+        // A deleted branch's (forgotten): nothing to take over, the departed
+        // owners' logs go as they are.
+        if self.forgotten.contains(doc) {
+            let mut removed = Vec::new();
+            for (owner, path) in entries.iter().filter(|(owner, _)| pass.gone(owner)) {
+                let Ok(meta) = fs::metadata(path) else {
+                    continue;
+                };
+                let stamp = (meta.len(), meta.modified().ok());
+                if self.delete_departed_log(owner, path, stamp, now, after) {
+                    removed.push(owner.clone());
+                }
+            }
+            return Some(removed);
+        }
         // The departed owners' logs first: unless one of them could go, the
         // others need not be read at all.
         let (departed, others): (Vec<_>, Vec<_>) =
@@ -2062,7 +2221,7 @@ impl DirTransport {
                     .zip(&deleted)
                     .find(|((owner, ..), del)| !**del && owner == self.client.as_str())
                     .map(|((.., summary), _)| summary.clone());
-                self.maybe_absorb(doc, &l.vmax, ours.as_ref(), pass);
+                self.maybe_absorb(doc, &l.vmax, l.stamp.0, ours.as_ref(), pass);
                 continue;
             }
             // The first container that still holds L on disk (rule 3): one that
@@ -2161,6 +2320,7 @@ impl DirTransport {
         &mut self,
         doc: &DocKey,
         vmax: &VersionVector,
+        departed_len: u64,
         ours: Option<&LogSummary>,
         pass: &mut CleanupPass,
     ) {
@@ -2201,9 +2361,8 @@ impl DirTransport {
         pass.absorbed += 1;
         self.absorbed.insert(doc.clone(), folder);
         self.stats.absorb_requests += 1;
-        self.awaited.insert(doc.clone());
-        self.inbox
-            .push_back(Message::SnapshotRequest { doc: doc.clone() });
+        let size = self.own.get(doc).map_or(0, |own| own.len).max(departed_len);
+        self.ask_for_snapshot(doc, size);
     }
 
     /// [`summary`](Self::summary) read to the end of the log, a chunk at a time
@@ -2372,6 +2531,47 @@ impl Transport for DirTransport {
         self.held = Some(docs.clone());
     }
 
+    /// Drop everything kept for `doc`, delete our log of it (not one of a
+    /// newer format, nor anything when opened read-only) and read the
+    /// others' no more: a deleted branch's documents leave the folder as
+    /// each client that wrote them notices, and the cleanup (§4.7) deletes
+    /// those of departed clients without a takeover (spec 5.7).
+    fn forget(&mut self, doc: &DocKey) {
+        if !self.forgotten.insert(doc.clone()) {
+            return;
+        }
+        let newer = self.newer.contains_key(doc);
+        self.own.remove(doc);
+        self.behind.remove(doc);
+        self.too_large.remove(doc);
+        self.unsplittable.remove(doc);
+        self.awaited.remove(doc);
+        self.deferred.remove(doc);
+        self.refused.remove(doc);
+        self.absorbed.remove(doc);
+        self.folder.remove(doc);
+        self.sources.retain(|_, src| src.doc != *doc);
+        self.notes_changed();
+        if self.is_read_only() || newer {
+            return;
+        }
+        let path = self.log_path(doc);
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                // Its folders, once empty (others' logs keep them).
+                let mut dir = path.parent();
+                while let Some(d) = dir.filter(|d| *d != self.root.join(UPDATES)) {
+                    if fs::remove_dir(d).is_err() {
+                        break;
+                    }
+                    dir = d.parent();
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => self.note_cleanup_error(&path, e),
+        }
+    }
+
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         if self.is_read_only() {
             return match &msg {
@@ -2478,6 +2678,7 @@ impl Transport for DirTransport {
                 self.poll();
             }
             self.rerequest_behind();
+            self.release_deferred();
         }
         Ok(self.inbox.pop_front())
     }
@@ -4056,6 +4257,167 @@ mod tests {
             );
         }
         assert_eq!(a.last_error(), None);
+    }
+
+    /// A config that compacts at once, with `activity`: a log over
+    /// `over` bytes waits for 200 ms of quiet, or `max` at the latest.
+    fn deferring(activity: &Activity, over: u64, max: Duration) -> DirConfig {
+        DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            activity: Some(activity.clone()),
+            defer_exports_over: over,
+            quiet_before_export: Duration::from_millis(200),
+            max_export_delay: max,
+            ..quick()
+        }
+    }
+
+    /// #1110: the snapshot to compact a large log with is exported by the
+    /// session on the app's UI thread, which can take a second or more; it
+    /// is not urgent, so while the app is busy (input, playback) it is not
+    /// asked for, and it is once the app was quiet for a while. The compaction
+    /// then happens as before.
+    #[test]
+    fn a_large_compaction_waits_until_the_app_is_quiet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let mut t = transport(
+            tmp.path(),
+            "a",
+            deferring(&activity, 0, Duration::from_secs(60)),
+        );
+        drain(&mut t);
+        activity.touch();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        assert_eq!(requests(&mut t), 0, "busy: not asked yet");
+        assert_eq!(t.stats().exports_deferred, 1);
+        for _ in 0..6 {
+            activity.touch();
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(requests(&mut t), 0, "still busy");
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 1, "asked once quiet");
+        assert_eq!(requests(&mut t), 0, "once");
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        assert_eq!(t.stats().compactions, 1);
+        assert!(t.close().is_ok());
+    }
+
+    /// An app that never stops being busy still gets its log compacted:
+    /// `max_export_delay` after the snapshot was first wanted.
+    #[test]
+    fn a_deferred_compaction_waits_no_longer_than_the_delay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let max = Duration::from_millis(300);
+        let mut t = transport(tmp.path(), "a", deferring(&activity, 0, max));
+        drain(&mut t);
+        activity.touch();
+        let wanted = Instant::now();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let asked = loop {
+            activity.touch();
+            if requests(&mut t) == 1 {
+                break wanted.elapsed();
+            }
+            assert!(wanted.elapsed() < Duration::from_secs(10), "never asked");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(asked >= max, "{asked:?}");
+    }
+
+    /// Only large logs wait: one under `defer_exports_over` asks at once, as
+    /// does every log without an `activity` (the hub's).
+    #[test]
+    fn a_small_log_or_no_activity_asks_at_once() {
+        let b = blobs();
+        let activity = Activity::new();
+        activity.touch();
+        for config in [
+            deferring(&activity, 1 << 30, Duration::from_secs(60)),
+            DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                ..quick()
+            },
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            assert_eq!(requests(&mut t), 1);
+            assert_eq!(t.stats().exports_deferred, 0);
+        }
+    }
+
+    /// A repair cannot wait (our log lacks edits until it is rewritten): its
+    /// snapshot is asked for at once while the app is busy, and replaces a
+    /// compaction that was waiting.
+    #[test]
+    fn a_repair_is_asked_for_at_once_while_busy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let mut t = transport(
+            tmp.path(),
+            "a",
+            deferring(&activity, 0, Duration::from_secs(60)),
+        );
+        drain(&mut t);
+        activity.touch();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        assert_eq!(t.stats().exports_deferred, 1);
+        fs::remove_file(t.log_path(&root())).unwrap();
+        activity.touch();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1, "the repair, at once");
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        assert!(t.not_written().is_empty());
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 0, "the compaction no longer waits");
+    }
+
+    /// Taking a departed client's log over waits too: the pass decides, the
+    /// snapshot is asked for once the app is quiet.
+    #[test]
+    fn a_large_takeover_waits_until_the_app_is_quiet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let x = tmp.path().join(UPDATES).join("root").join("x.log");
+        fs::create_dir_all(x.parent().unwrap()).unwrap();
+        fs::write(
+            &x,
+            [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+        )
+        .unwrap();
+        two_hours_old(&x);
+        let activity = Activity::new();
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_interval: Duration::ZERO,
+            cleanup_budget: Duration::MAX,
+            ..deferring(&activity, 0, Duration::from_secs(60))
+        };
+        let mut t = transport(tmp.path(), "a", config);
+        activity.touch();
+        t.poll();
+        t.inbox.clear();
+        activity.touch();
+        t.poll();
+        assert_eq!(t.stats().absorb_requests, 1, "the pass took it on");
+        assert_eq!(t.stats().exports_deferred, 1);
+        assert_eq!(queued_requests(&mut t), 0, "busy: not asked yet");
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 1, "asked once quiet");
     }
 
     /// Our session answers all snapshot requests of one pump at once, each a
