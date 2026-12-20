@@ -18,7 +18,7 @@
 
 use super::*;
 
-use bae_model::{Stage, Sublayer, SublayerId};
+use bae_model::{Stage, SublayerId};
 
 use crate::branch::Line;
 use crate::history::{HISTORY_FILE, History};
@@ -32,8 +32,10 @@ pub struct LogsRead {
     /// the documents did not have yet.
     pub records: u64,
     /// Sublayers someone made that the stage did not have, added where a
-    /// sharing app adds them (spec 2.5, `arriving_sublayer_index`): at its
-    /// weakest end, an agent's proposal layer at its strongest.
+    /// sharing app adds them (spec 2.5, `add_arriving_sublayers`): where
+    /// their creators recorded putting them in the history; without that
+    /// (made by an older build), at its weakest end, an agent's proposal
+    /// layer at its strongest.
     pub added_sublayers: Vec<SublayerId>,
     /// Documents of which some record claims ops that no file in the folder
     /// holds, and that stayed so on a read with nothing new: a log deleted,
@@ -204,21 +206,44 @@ impl Targets<'_> {
             .into_iter()
             .partition(|r| matches!(r.0.line_sublayer(), Some((Line::Main, _))));
         let mut left = self.import(history, out)?;
+        let mut arrived: Vec<SublayerId> = Vec::new();
         for (doc, ..) in &main {
             if let Some((Line::Main, id)) = doc.line_sublayer()
                 && self.stage.sublayer(id).is_none()
             {
-                if let Some(existing) = self.stage.sublayer_sharing_files(id) {
+                // Not one whose files another's are, here or among those
+                // arriving (the first of them is added).
+                let existing = self
+                    .stage
+                    .sublayer_sharing_files(id)
+                    .or_else(|| arrived.iter().find(|a| *a != id && a.same_file_as(id)));
+                if let Some(existing) = existing {
                     let clash = (id.clone(), existing.clone());
                     if !out.not_added.contains(&clash) {
                         out.not_added.push(clash);
                     }
                     continue;
                 }
-                let at = crate::docs::arriving_sublayer_index(self.stage, id);
-                self.stage.insert_sublayer(Sublayer::new(id.clone()), at)?;
-                out.added_sublayers.push(id.clone());
+                if !arrived.contains(id) {
+                    arrived.push(id.clone());
+                }
             }
+        }
+        let placements = self
+            .history
+            .as_ref()
+            .map(|h| h.placements())
+            .unwrap_or_default();
+        let added = crate::docs::add_arriving_sublayers(
+            self.stage,
+            &arrived,
+            &mut BTreeSet::new(),
+            &placements,
+            None,
+        );
+        out.added_sublayers.extend(added.added);
+        if let Some((_, error)) = added.refused.into_iter().next() {
+            return Err(error);
         }
         left.extend(self.import(main, out)?);
         if let (Some(history), Some(lines)) = (self.history.as_deref(), self.lines.as_deref_mut()) {

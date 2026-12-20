@@ -51,6 +51,9 @@ const LAYOUT: &str = "layout";
 /// Root map: author ID → the name they go by, each written by its author
 /// ([`History::names`]).
 const NAMES: &str = "names";
+/// Root map: sublayer ID → where its creator put it in the stack, for a
+/// sublayer made while the project was shared ([`History::placements`]).
+const PLACEMENTS: &str = "placements";
 const K_PATH_MAPPINGS: &str = "path_mappings";
 const K_FROM: &str = "from";
 const K_FROM_CHECKPOINT: &str = "from_checkpoint";
@@ -397,6 +400,52 @@ impl History {
             None => map.delete(author.as_str())?,
         }
         self.commit(author, "name.set");
+        Ok(true)
+    }
+
+    /// Where the sublayers made while the project was shared went in their
+    /// creators' stacks ([`place`](Self::place), spec 2.5). Empty for a
+    /// history only older builds wrote, which do not know the map.
+    pub fn placements(&self) -> Placements {
+        let LoroValue::Map(m) = self.doc.get_map(PLACEMENTS).get_deep_value() else {
+            return Placements::new();
+        };
+        m.iter()
+            .filter_map(|(id, value)| {
+                let LoroValue::String(json) = value else {
+                    return None;
+                };
+                Some((SublayerId::new(id).ok()?, Placement::parse(json)?))
+            })
+            .collect()
+    }
+
+    /// Record where `id`, a sublayer made here, is in our stack: right under
+    /// `above` (`None`: at the top), right over `below` (`None`: at the
+    /// bottom), numbered after every placement recorded so far. Only once
+    /// per sublayer: returns `false` (and writes nothing) if it has a place
+    /// already. Like a version, not a command: not undone by Edit ▸ Undo.
+    /// Older builds keep the map as it is and never read it.
+    pub fn place(
+        &mut self,
+        author: &AuthorId,
+        id: &SublayerId,
+        above: Option<&SublayerId>,
+        below: Option<&SublayerId>,
+    ) -> Result<bool, SyncError> {
+        let placements = self.placements();
+        if placements.contains_key(id) {
+            return Ok(false);
+        }
+        let placement = Placement {
+            above: above.cloned(),
+            below: below.cloned(),
+            seq: placements.values().map(|p| p.seq).max().unwrap_or(0) + 1,
+        };
+        self.doc
+            .get_map(PLACEMENTS)
+            .insert(id.as_str(), placement.json())?;
+        self.commit(author, "sublayer.place");
         Ok(true)
     }
 
@@ -1746,6 +1795,52 @@ pub struct Layout {
     /// Sublayer IDs, strongest first.
     pub layer_stack: Vec<SublayerId>,
     pub path_mappings: Vec<bae_model::PathMapping>,
+}
+
+/// Where someone put a sublayer they made while the project was shared
+/// ([`History::place`], spec 2.5): the stack order is not synced, so the
+/// others put it by this ([`crate::add_arriving_sublayers`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placement {
+    /// The sublayer right above it in its creator's stack; `None`: it was
+    /// at the top.
+    pub above: Option<SublayerId>,
+    /// The sublayer right below it; `None`: it was at the bottom.
+    pub below: Option<SublayerId>,
+    /// One more than every placement its creator had seen when it was
+    /// recorded (a Lamport clock): a sublayer placed knowing of another
+    /// numbers after it. With the ID, it orders sublayers placed at the same
+    /// spot at the same time.
+    pub seq: u64,
+}
+
+/// [`Placement`]s by sublayer ([`History::placements`]).
+pub type Placements = BTreeMap<SublayerId, Placement>;
+
+impl Placement {
+    /// Stored as a JSON object (one value: a sublayer's place is written
+    /// whole, last writer wins).
+    fn json(&self) -> String {
+        let mut o = serde_json::Map::new();
+        if let Some(above) = &self.above {
+            o.insert("above".into(), above.as_str().into());
+        }
+        if let Some(below) = &self.below {
+            o.insert("below".into(), below.as_str().into());
+        }
+        o.insert("seq".into(), self.seq.into());
+        serde_json::Value::Object(o).to_string()
+    }
+
+    fn parse(json: &str) -> Option<Placement> {
+        let v: serde_json::Value = serde_json::from_str(json).ok()?;
+        let id = |k: &str| v.get(k)?.as_str().and_then(|s| SublayerId::new(s).ok());
+        Some(Placement {
+            above: id("above"),
+            below: id("below"),
+            seq: v.get("seq")?.as_u64()?,
+        })
+    }
 }
 
 // ---- syncing the history document ----

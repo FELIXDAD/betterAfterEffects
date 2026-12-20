@@ -544,6 +544,64 @@ fn a_published_layout_is_read_back_everywhere() {
     assert_eq!(other.layout(), Some(layout));
 }
 
+/// Where the sublayers made while shared were put (spec 2.5): recorded once
+/// per sublayer, numbered after every place known when recorded (also those
+/// that came from others), and the same after saving, loading and syncing.
+/// A history from before the map reads none.
+#[test]
+fn placements_are_recorded_once_and_read_back_everywhere() {
+    use bae_sync::Placement;
+    let alice = author("user:alice");
+    let bob = author("user:bob");
+    let mut a = History::new();
+    let old = a.export_snapshot().unwrap();
+    assert!(
+        History::from_snapshot(&old)
+            .unwrap()
+            .placements()
+            .is_empty()
+    );
+
+    assert!(
+        a.place(&alice, &sl("anim/a"), None, Some(&sl("root")))
+            .unwrap()
+    );
+    let version = a.version();
+    assert!(
+        !a.place(&alice, &sl("anim/a"), Some(&sl("root")), None)
+            .unwrap(),
+        "a place is recorded once"
+    );
+    assert_eq!(a.version(), version, "nothing written again");
+    let mut b = History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert!(
+        b.place(&bob, &sl("anim/b"), Some(&sl("anim/a")), Some(&sl("root")))
+            .unwrap()
+    );
+    let placements = b.placements();
+    assert_eq!(
+        placements[&sl("anim/a")],
+        Placement {
+            above: None,
+            below: Some(sl("root")),
+            seq: 1
+        }
+    );
+    assert_eq!(
+        placements[&sl("anim/b")],
+        Placement {
+            above: Some(sl("anim/a")),
+            below: Some(sl("root")),
+            seq: 2
+        },
+        "numbered after the one it knew of"
+    );
+    a.import(&b.export_updates(&a.version()).unwrap()).unwrap();
+    assert_eq!(a.placements(), placements);
+    let reloaded = History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(reloaded.placements(), placements);
+}
+
 /// The names people go by: each writes their own, only when it changes; a
 /// copy synced from another gets them; last writer wins per author; an
 /// empty name removes the entry; a history from before the map reads none.

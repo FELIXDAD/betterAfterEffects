@@ -94,19 +94,35 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 
 ### 2.5 别人新建的工程层
 
-工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置：
+工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置（`bae_sync::add_arriving_sublayers`，应用每次 pump 之后和 `read_logs`（4.9）都用它）。
 
-- 一般的工程层加在最弱的一端。
-- Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
-- 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
-- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。
+**共享期间新建的工程层：记下位置，别人照着放**（`History::placements`、`History::place`、`Placement`）。
+
+- **记录**：历史文档的根 map `placements`，工程层 ID → 它在创建者层叠里的位置（JSON：`above` 是紧挨在它上面的工程层，没有就是在最上面；`below` 是紧挨在它下面的；`seq` 是编号）。每个工程层只记一次。编号比记录时已知的所有编号都大（Lamport 时钟）。和命名版本一样不进撤销栈。
+- **谁记、什么时候记**：
+  - 应用在每次 pump 之前，把上次以来本机新建的工程层的位置记下来（`Document::record_placements`），和这次 pump 一起发出。“本机新建的”指开始共享或切回主线时层叠里没有、也不是别人那里来的。
+  - 一次记几个时从强到弱记（`bae_sync::places_to_record`），每个都在紧挨着它上面的那个之下。
+  - 只在主线上记（分支的层叠是它自己的，5.7）。要在线、可以写：只读成员新建的工程层不会发出去。离线时新建的，回到在线后按那时的位置记。共享文件夹和 Hub 都记：这条和一次普通修改一样，交给连接以后就不算未保存（`sublayers_made_while_sharing_a_folder_stack_the_same_for_both` 里两边都回到没有未保存修改）。
+- **放**：收到别人的新工程层时，有记录就按记录放（`placed_index`）：
+  - 放在 `above` 的正下方（没有 `above` 时放在最上面），越过那里编号比它大的（ID 一起比）。`above` 不在本地层叠里时，放在 `below` 的正上方，同样越过编号比它大的。两个都不在，按下面的老规则。
+  - 同一次收到几个时，按编号从小到大放，后建的（知道前一个的）放在前一个之后。
+  - 这是可复制增长数组（RGA）的插入规则：几台机器层叠原本相同、收到同样的几个新工程层，无论先后、分几次收到，最后的层叠都一样，也和创建者的一样。创建者记的编号比它知道的都大，所以创建者自己的层叠就是这个结果。
+  - 两人同时在同一处各建一层，编号大的（编号相同时 ID 大的）在上面。
+  - 验证：`a_recorded_place_puts_the_sublayer_where_its_creator_has_it`、`sublayers_made_at_once_end_in_the_same_order_everywhere`。应用层用真实共享文件夹和真实 Hub 各测一次（`sublayers_made_while_sharing_a_folder_stack_the_same_for_both`、`sublayers_made_while_sharing_through_a_hub_stack_the_same_for_both`）：一层建在最上面，一层建在两层中间，再两人同时各建一层，两边的层叠和合成结果都一样。命令行读共享文件夹（4.9）得到的层叠也一样：`collab::read_shared` 没有拿到历史文档时自己读文件夹里的。
+- **工程层先到、位置后到**：历史文档可能比工程层晚到。这时先按老规则放，记下它还没有位置（`Placing::unplaced`），位置到了以后移过去（`a_sublayer_whose_place_comes_later_moves_there`）。旧版 BAE 建的工程层不会有记录，一直按老规则放。
+- **老规则**（没有记录：旧版 BAE 建的，或者共享以前就有的；`bae_sync::arriving_sublayer_index`）：
+  - 一般的工程层加在最弱的一端。
+  - Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。新版 BAE 建的提案层也记位置，按记录放；提案层建在最上面，放下来也在最上面。
+  - 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。以前别的工程层到了对方那里排在最下面，它改的东西可能被原有的内容盖住，两边看到的结果不同。
+- **不做的**：层叠顺序整体同步（`project.json` 进 CRDT）。各台机器的层叠仍是各自的：只有新工程层放在哪里跟着创建者，别人以后调整顺序不跟着变。
+- **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `placements`，照常同步和保存历史文档（Loro 原样保留不认识的根容器），不记也不读，别人的新工程层照老规则放（`services/bae-hub/tests/branches.rs` 的 `a_client_that_does_not_know_placements_syncs_as_before`）。没有 `placements` 的旧历史文档读出空（`placements_are_recorded_once_and_read_back_everywhere`）。
 
 **从 Hub 加入时的层叠顺序和路径映射**（`History::layout`，`Layout`）。
 
 共享文件夹的加入者打开文件夹里的 `project.json`，有共享的人保存时的层叠顺序和路径映射；Hub 上没有 `project.json`，从 Hub 加入的人以前只能按工程层到达的顺序叠，也没有路径映射，多个工程层时合成结果可能和共享的人不同。现在：
 
 - **发布**：历史文档的根 map `layout` 存一份层叠顺序（`stack`，ID 的 JSON 数组，最强在前）和路径映射（`path_mappings`，JSON），写者胜。经 Hub 共享、在主线上的人，自己的层叠或路径映射变了就发布一次（共享文件夹不发布：加入的人打开文件夹里的 `project.json` 就有；文件夹只在回答我们的 `Hello` 时说它有什么，发布的这条要到下次重连才算对方确认，期间项目会显示为有未保存的修改，Hub 每几秒就确认）（`History::set_layout`，和命名版本一样不进撤销栈）：开始共享时一次，之后每次自己调整顺序、新建或删掉工程层、改路径映射时。别人新建的工程层到了本地、被加进层叠，不算自己的变化，不发布。只读成员不发布。
-- **加入**：用 文件 ▸ 协作 ▸ 加入 Hub 项目… 加入的（新建的空项目，`Document::join_hub`），等历史文档里有了 `layout`，就照它排已有的工程层（`bae_sync::follow_layout`），路径映射为空时用它的；之后到的工程层放到它排的位置（`arriving_sublayer_index_in`），它没列的按上面的规则。照它排一次之后，本机的层叠就是本机的：共享的人之后再调整，加入的人不跟着变，下一次加入时才一致。还没有 `layout`（只有旧版 BAE 共享过的项目）时，不照它排，自己也不发布，以免盖掉之后别人发布的。
+- **加入**：用 文件 ▸ 协作 ▸ 加入 Hub 项目… 加入的（新建的空项目，`Document::join_hub`），等历史文档里有了 `layout`，就照它排已有的工程层（`bae_sync::follow_layout`），路径映射为空时用它的；之后到的工程层放到它排的位置（`arriving_sublayer_index_in`），它没列的按上面的规则（有位置记录的按记录）。照它排一次之后，本机的层叠就是本机的：共享的人之后再调整，加入的人不跟着变，下一次加入时才一致。还没有 `layout`（只有旧版 BAE 共享过的项目）时，不照它排，自己也不发布，以免盖掉之后别人发布的。
 - **为什么只在加入时取一次**：层叠是每个客户端自己的（本节开头），自动快照"有没有变化"也按本机自己的层叠判断（5.5）；一直跟着别人的顺序走要改这条原则，没有做。
 - **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `layout`，照常同步和保存历史文档（Loro 原样保留不认识的根容器），自己不发布也不照它排（`a_client_that_does_not_know_the_layout_joins_as_before`）。
 - **验证**：

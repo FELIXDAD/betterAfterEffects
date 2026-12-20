@@ -213,6 +213,23 @@ struct LayoutSync {
     baseline: Option<bae_sync::Layout>,
 }
 
+/// Where sublayers made while the project is shared go (spec 2.5,
+/// `History::placements`): ours get their place in our stack recorded,
+/// others' go where theirs says (`bae_sync::add_arriving_sublayers`), so a
+/// sublayer stacks the same everywhere and composes the same.
+#[derive(Default)]
+struct Placing {
+    /// The main line's sublayers when sharing started or the line was
+    /// switched to it, those made here since whose place is recorded, and
+    /// others' that arrived: one in the stack and not among them was made
+    /// here and needs its place recorded. `None` while a branch is edited
+    /// (its stack is its own).
+    known: Option<std::collections::BTreeSet<SublayerId>>,
+    /// Others' sublayers that came before their place: placed by the usual
+    /// rule until it is here.
+    unplaced: std::collections::BTreeSet<SublayerId>,
+}
+
 /// A shared project's link to its folder or hub.
 pub struct Sharing {
     pub place: SharedPlace,
@@ -261,6 +278,8 @@ pub struct Sharing {
     clean: Option<ProjectState>,
     /// The project's layout in the history (spec 2.5, `History::layout`).
     layout: LayoutSync,
+    /// Where new sublayers go (spec 2.5, `History::placements`).
+    placing: Placing,
     /// Our name as last checked against the history's names while online
     /// ([`Document::publish_name`]); `None` before.
     name_checked: Option<String>,
@@ -1028,9 +1047,11 @@ impl Document {
         if let Some(log) = &self.history {
             log.clear();
         }
+        let known = self.main_stack();
         if let Some(sharing) = &mut self.sharing {
             sharing.conflicts =
                 ConflictTracker::new(&self.project.stage, conflict_config(self.catch_up));
+            sharing.placing.known = known;
         }
         Ok(())
     }
@@ -1847,6 +1868,10 @@ impl Document {
         // as it was opened or saved has nothing of ours the others lack, as
         // far as is known before the remote says what it has.
         let clean = (!self.is_dirty()).then(|| self.state());
+        let placing = Placing {
+            known: self.main_stack(),
+            ..Placing::default()
+        };
         self.sharing = Some(Sharing {
             place,
             target,
@@ -1865,6 +1890,7 @@ impl Document {
             same_files: std::collections::BTreeSet::new(),
             clean,
             layout: LayoutSync::default(),
+            placing,
             name_checked: None,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
@@ -2160,18 +2186,20 @@ impl Document {
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
-    /// once a second). A sublayer a collaborator created joins the stack at
-    /// its bottom (stacks are not shared, spec 2.5).
+    /// once a second). A sublayer a collaborator created joins the stack
+    /// where they have it (stacks are not shared, the place of a new
+    /// sublayer is, spec 2.5).
     ///
     /// Our edits since the last pump go to the conflict tracker first; after
     /// the pump it says which of them someone else's met. Leaving `Online`
     /// marks the project offline; once back online and caught up, the merge
     /// of what happened meanwhile comes out to be summarized.
     pub fn pump_sync(&mut self) -> Option<SyncPump> {
-        // Our layout and name before the pump, so they go out with it and
-        // count as ours until the remote has them.
+        // Our layout, name and new sublayers' places before the pump, so
+        // they go out with it and count as ours until the remote has them.
         self.publish_layout();
         self.publish_name();
+        self.record_placements();
         // Nothing of ours unconfirmed before the pump: what it imports
         // keeps it so (its changes are the others').
         let was_clean = self.sharing.as_ref()?.connection.is_some() && !self.unconfirmed_edits();
@@ -2275,53 +2303,7 @@ impl Document {
             }
             notices.extend(sharing.conflicts.check(&self.project.stage));
         }
-        // A collaborator's new sublayer: at the weakest end of the stack, an
-        // agent's proposal layer at the strongest (spec 2.5, #1125); where
-        // the layout taken puts it, after joining through a hub.
-        let followed = self
-            .sharing
-            .as_ref()
-            .and_then(|s| s.layout.followed.clone());
-        let mut arrived = false;
-        for doc in &outcome.unknown_docs {
-            if let DocKey::Sublayer(id) = doc
-                && self.project.stage.sublayer(id).is_none()
-            {
-                // Named like one we have but for case or Unicode form: the
-                // two would share their files (spec sync 4.1). Not added;
-                // the user is told once.
-                if let Some(existing) = self.project.stage.sublayer_sharing_files(id) {
-                    let existing = existing.clone();
-                    let first = self
-                        .sharing
-                        .as_mut()
-                        .is_some_and(|s| s.same_files.insert(id.clone()));
-                    if first {
-                        tracing::warn!(
-                            "collaborator's sublayer {id} not added: its files would be {existing}'s"
-                        );
-                        self.notices.push(SharingNotice::SameFiles {
-                            layer: id.clone(),
-                            existing,
-                        });
-                    }
-                    continue;
-                }
-                let stage = &self.project.stage;
-                let at = match &followed {
-                    Some(order) => bae_sync::arriving_sublayer_index_in(stage, id, order),
-                    None => bae_sync::arriving_sublayer_index(stage, id),
-                };
-                match self
-                    .project
-                    .stage
-                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), at)
-                {
-                    Ok(_) => arrived = true,
-                    Err(error) => tracing::warn!("collaborator's sublayer {id}: {error}"),
-                }
-            }
-        }
+        let arrived = self.add_arriving_sublayers(&outcome.unknown_docs);
         self.follow_shared_layout(arrived);
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
             tracing::warn!("back to the main line: {error:#}");
@@ -2352,6 +2334,126 @@ impl Document {
         };
         if let Some(sharing) = self.sharing.as_mut() {
             sharing.clean = point;
+        }
+    }
+
+    /// After a pump: a collaborator's new sublayer goes where they recorded
+    /// putting it (spec 2.5, [`Placing`]), where the layout taken puts it
+    /// after joining through a hub; one with no place recorded (an older
+    /// build made it) at the weakest end of the stack, an agent's proposal
+    /// layer at the strongest (#1125). One that came before its place moves
+    /// there once the place is here. One whose files would be another's is
+    /// not added (spec 4.1). Returns whether the stack changed.
+    fn add_arriving_sublayers(&mut self, unknown: &[DocKey]) -> bool {
+        let Some(sharing) = self.sharing.as_mut() else {
+            return false;
+        };
+        let mut arrived: Vec<SublayerId> = Vec::new();
+        for doc in unknown {
+            let DocKey::Sublayer(id) = doc else {
+                continue;
+            };
+            if self.project.stage.sublayer(id).is_some() || arrived.contains(id) {
+                continue;
+            }
+            // Named like one we have (or one arriving with it) but for case
+            // or Unicode form: the two would share their files (spec sync
+            // 4.1). Not added; the user is told once.
+            let existing = self
+                .project
+                .stage
+                .sublayer_sharing_files(id)
+                .or_else(|| arrived.iter().find(|a| a.same_file_as(id)));
+            if let Some(existing) = existing {
+                if sharing.same_files.insert(id.clone()) {
+                    tracing::warn!(
+                        "collaborator's sublayer {id} not added: its files would be {existing}'s"
+                    );
+                    self.notices.push(SharingNotice::SameFiles {
+                        layer: id.clone(),
+                        existing: existing.clone(),
+                    });
+                }
+                continue;
+            }
+            arrived.push(id.clone());
+        }
+        let placing = &mut sharing.placing;
+        if arrived.is_empty() && placing.unplaced.is_empty() {
+            return false;
+        }
+        // On a branch by the usual rule, as before: its stack is its own.
+        let main = self.versions.lock().line == Line::Main;
+        let placements = if main {
+            self.versions.lock().history.placements()
+        } else {
+            bae_sync::Placements::new()
+        };
+        let mut on_branch = std::collections::BTreeSet::new();
+        let out = bae_sync::add_arriving_sublayers(
+            &mut self.project.stage,
+            &arrived,
+            if main {
+                &mut placing.unplaced
+            } else {
+                &mut on_branch
+            },
+            &placements,
+            sharing.layout.followed.as_deref(),
+        );
+        for (id, error) in &out.refused {
+            tracing::warn!("collaborator's sublayer {id}: {error}");
+        }
+        if let Some(known) = &mut placing.known {
+            known.extend(out.added);
+        }
+        out.changed
+    }
+
+    /// The main line's sublayers when it is the one edited ([`Placing`]).
+    fn main_stack(&self) -> Option<std::collections::BTreeSet<SublayerId>> {
+        (self.versions.lock().line == Line::Main)
+            .then(|| self.project.stage.layer_stack().iter().cloned().collect())
+    }
+
+    /// Before a pump ([`Placing`]): record where the sublayers made here
+    /// since the last one are in our stack (`History::place`), so the
+    /// others put them there too. On the main line only (a branch's stack
+    /// is its own), online, on a link that may write (a read-only member's
+    /// sublayers go nowhere, and a record never sent would leave the
+    /// project unsaved, spec 7.5). One made offline is recorded once back
+    /// online, where it is then: numbered after the places that came
+    /// meanwhile, it still stacks the same everywhere.
+    fn record_placements(&mut self) {
+        let Some(sharing) = self.sharing.as_mut() else {
+            return;
+        };
+        let mut versions = self.versions.lock();
+        let placing = &mut sharing.placing;
+        if versions.line != Line::Main {
+            placing.known = None;
+            return;
+        }
+        let stack = self.project.stage.layer_stack();
+        // Not set when sharing started or the line was switched (it was
+        // not the main line then): from now on.
+        let Some(known) = &mut placing.known else {
+            placing.known = Some(stack.iter().cloned().collect());
+            return;
+        };
+        if !sharing.online || sharing.access == Access::Read {
+            return;
+        }
+        for (id, above, below) in bae_sync::places_to_record(stack, |id| !known.contains(id)) {
+            match versions
+                .history
+                .place(&self.author, &id, above.as_ref(), below.as_ref())
+            {
+                Ok(_) => {
+                    known.insert(id);
+                }
+                Err(error) => tracing::warn!("recording where {id} goes: {error}"),
+            }
         }
     }
 
@@ -4219,14 +4321,218 @@ mod tests {
                 if e.path().is_dir() {
                     todo.push(e.path());
                 } else {
-                    files.push(e.file_name().to_string_lossy().into_owned());
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let history = d.file_name().is_some_and(|n| n == "@history");
+                    files.push(if history {
+                        format!("@history/{name}")
+                    } else {
+                        name
+                    });
                 }
             }
         }
         assert!(!files.iter().any(|f| f.contains("corrupt")), "{files:?}");
-        // Each one's log of their sublayer (nothing else was edited).
+        // Each one's log of their sublayer, and of the history: where they
+        // put it (spec 2.5). Nothing else was edited.
         files.sort();
-        assert_eq!(files, ["alice.lock", "alice.log", "bob.lock", "bob.log"]);
+        assert_eq!(
+            files,
+            [
+                "@history/alice.log",
+                "@history/bob.log",
+                "alice.lock",
+                "alice.log",
+                "bob.lock",
+                "bob.log"
+            ]
+        );
+    }
+
+    /// `value` as `layer`'s note on /Comp1 (an `over` there unless it has
+    /// the comp).
+    fn note_in(doc: &mut Document, layer: &str, value: &str) {
+        use bae_model::{AuthorId, Op, PrimPath, Specifier, Value};
+        let comp: PrimPath = "/Comp1".parse().unwrap();
+        let id = SublayerId::new(layer).unwrap();
+        let stage = &mut doc.project.stage;
+        let target = stage.edit_target().clone();
+        stage.set_edit_target(&id).unwrap();
+        let has_comp = stage.sublayer(&id).unwrap().has_spec(&comp);
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "note", |tx| {
+                if !has_comp {
+                    tx.apply(Op::CreatePrim {
+                        path: comp.clone(),
+                        specifier: Specifier::Over,
+                        prim_type: None,
+                        index: None,
+                    })?;
+                }
+                tx.apply(Op::SetValue {
+                    path: comp.clone(),
+                    attr: "note".into(),
+                    value: Some(Value::String(value.into())),
+                })
+            })
+            .unwrap();
+        stage.set_edit_target(&target).unwrap();
+    }
+
+    /// Sublayer `layer` made at `index` of the stack the way the user makes
+    /// one (the `sublayer.create` command), with its name as its note.
+    fn make_layer(doc: &mut Document, layer: &str, index: usize) {
+        let made = doc.run(&Invocation::with_params(
+            "sublayer.create",
+            serde_json::json!({ "id": layer, "index": index }),
+        ));
+        assert!(
+            matches!(made, Outcome::Changed | Outcome::Unchanged),
+            "{layer}"
+        );
+        let id = SublayerId::new(layer).unwrap();
+        assert_eq!(doc.stage().layer_stack().get(index), Some(&id));
+        note_in(doc, layer, layer);
+    }
+
+    fn stack_of(doc: &Document) -> Vec<&str> {
+        doc.stage()
+            .layer_stack()
+            .iter()
+            .map(SublayerId::as_str)
+            .collect()
+    }
+
+    /// The note /Comp1 composes to.
+    fn noted(doc: &Document) -> Option<String> {
+        let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        match doc.stage().prim(&comp)?.attr("note")?.value.clone()? {
+            bae_model::Value::String(note) => Some(note),
+            _ => None,
+        }
+    }
+
+    /// Both have every sublayer of `layers` with its note, stacked alike.
+    fn stacked_alike(a: &Document, b: &Document, layers: &[&str]) -> bool {
+        let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        [a, b].iter().all(|doc| {
+            layers.iter().all(|layer| {
+                doc.stage()
+                    .sublayer(&SublayerId::new(layer).unwrap())
+                    .and_then(|l| l.attr(&comp, "note"))
+                    .is_some()
+            })
+        }) && stack_of(a) == stack_of(b)
+    }
+
+    /// Sublayers made while sharing (spec 2.5): `alice` makes one on top
+    /// and one between two others, then each makes one on top at the same
+    /// time. Each time both end with the same stack, so the comp composes
+    /// the same for both.
+    fn make_sublayers_while_sharing(alice: &mut Document, bob: &mut Document) {
+        assert_eq!(stack_of(bob), ["notes", "root"]);
+        make_layer(alice, "anim/top", 0);
+        make_layer(alice, "anim/mid", 2);
+        assert_eq!(stack_of(alice), ["anim/top", "notes", "anim/mid", "root"]);
+        sync_until(alice, bob, |a, b| {
+            stacked_alike(a, b, &["anim/top", "anim/mid"])
+        });
+        assert_eq!(noted(bob).as_deref(), Some("anim/top"));
+
+        make_layer(alice, "anim/a", 0);
+        make_layer(bob, "anim/b", 0);
+        sync_until(alice, bob, |a, b| {
+            stacked_alike(a, b, &["anim/a", "anim/b"])
+        });
+        assert_eq!(
+            stack_of(bob),
+            ["anim/b", "anim/a", "anim/top", "notes", "anim/mid", "root"]
+        );
+        assert_eq!(noted(alice).as_deref(), Some("anim/b"));
+        assert_eq!(noted(bob), noted(alice));
+    }
+
+    /// Sublayers someone makes while a folder is shared stack the same for
+    /// the others as for them (spec 2.5, `History::placements`): one on
+    /// top, one between two others, and two made at the same time on two
+    /// machines; the command line reading the folder stacks them so too.
+    /// They used to go to the bottom of the others' stacks, under what was
+    /// there, so the comp could look different there.
+    #[test]
+    fn sublayers_made_while_sharing_a_folder_stack_the_same_for_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        note_in(&mut alice, "root", "root");
+        make_layer(&mut alice, "notes", 0);
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        make_sublayers_while_sharing(&mut alice, &mut bob);
+
+        sync_until(&mut alice, &mut bob, |a, b| !a.is_dirty() && !b.is_dirty());
+        let read = Document::load_with_logs(&path).unwrap();
+        let read: Vec<&str> = read
+            .project
+            .stage
+            .layer_stack()
+            .iter()
+            .map(SublayerId::as_str)
+            .collect();
+        assert_eq!(read, stack_of(&alice), "the command line's stack");
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+    }
+
+    /// The same through a hub, for someone who joined it from a new project
+    /// (they take the sharer's stack when joining, #1151; sublayers made
+    /// after that go where their makers have them).
+    #[test]
+    fn sublayers_made_while_sharing_through_a_hub_stack_the_same_for_both() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "team".into(),
+            token: "team-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let token = || Some("team-token-0123456789".to_owned());
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        note_in(&mut alice, "root", "root");
+        make_layer(&mut alice, "notes", 0);
+        alice.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        let mut bob = Document::new(None);
+        bob.join_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("bob").unwrap(),
+            wake,
+        );
+        sync_until(&mut alice, &mut bob, |a, b| {
+            stacked_alike(a, b, &["notes", "root"])
+        });
+
+        make_sublayers_while_sharing(&mut alice, &mut bob);
     }
 
     #[test]
