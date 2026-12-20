@@ -1121,14 +1121,7 @@ fn quiet(path: &[names::Segment]) -> bool {
 /// AE: worth a report line although it is not animated.
 fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'static str> {
     let last = path.last()?.match_name.as_str();
-    let value = a.value.as_ref()?.as_f64();
     match (ty, last) {
-        // Shape blend modes inside the layer (AE's popup: 1 = Normal).
-        (
-            "Fill" | "Stroke" | "GradientFill" | "GradientStroke" | "ShapeGroup",
-            "ADBE Vector Blend Mode",
-        ) => (value? != 1.0)
-            .then_some("blend mode inside the shape layer: kept as AE data, drawn as Normal"),
         ("TextAnimator", m) if !m.starts_with("ADBE 3DText") => {
             let default = match m {
                 "ADBE Text Fill Opacity" | "ADBE Text Stroke Opacity" => 100.0,
