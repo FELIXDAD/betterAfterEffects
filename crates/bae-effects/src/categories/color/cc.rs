@@ -15,11 +15,11 @@ use std::sync::Arc;
 
 static SHADER: Shader = Shader {
     label: "bae.effects.color.cc",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
         include_str!("../../shaders/generated_blend.wgsl"),
-        include_str!("cc.wgsl")
-    ),
+        include_str!("cc.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {

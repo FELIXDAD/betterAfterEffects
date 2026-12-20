@@ -1577,3 +1577,172 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
 }
+
+/// Composition Settings from an AE project (t25): drop-frame timecode, the
+/// resolution and the start timecode are read, and come back from BAE's own
+/// `.aep`.
+#[test]
+fn comp_settings_are_read_and_round_trip_through_a_new_aep() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t25");
+    let comp = |name: &str| {
+        let comps = PrimPath::new("/t25_aep").unwrap();
+        r.stage
+            .children(&comps)
+            .into_iter()
+            .find(|c| {
+                r.stage.prim(c).and_then(|v| v.value("name").cloned())
+                    == Some(Value::String(name.into()))
+            })
+            .unwrap_or_else(|| panic!("no comp {name}"))
+    };
+    let value = |name: &str, attr: &str| r.value(comp(name).as_str(), attr);
+    for (name, drop_frame, resolution) in [
+        ("df 29.97", true, [1., 1.]),
+        ("ndf 29.97", false, [1., 1.]),
+        ("df 59.94", true, [2., 2.]),
+        ("half", false, [2., 2.]),
+        ("quarter", false, [4., 4.]),
+        ("custom", false, [3., 5.]),
+    ] {
+        assert_eq!(
+            value(name, "drop_frame"),
+            Some(Value::Bool(drop_frame)),
+            "{name}"
+        );
+        assert_eq!(
+            value(name, "resolution"),
+            Some(Value::Vec2(resolution)),
+            "{name}"
+        );
+    }
+    let start = |name: &str| match value(name, "display_start_time") {
+        Some(Value::Time(t)) => t.as_seconds(),
+        other => panic!("{name}: {other:?}"),
+    };
+    // AE's 29.97 is 2997/100; BAE's 30000/1001 keeps the frame count.
+    assert!((start("one hour df") - 107_892. * 1001. / 30_000.).abs() < 1e-6);
+    assert_eq!(start("ten seconds"), 10.);
+    // AE keeps it as 2167057 / 2^21 seconds.
+    assert!((start("a frame past a second") - 31. / 30.).abs() < 1e-6);
+    assert_fresh_aep_round_trip("t25");
+}
+
+/// What Composition Settings, the viewers and the timeline set on a comp, a
+/// layer or a footage item exports without a report (a report item stops
+/// "Save as AE project"): every comp attribute, every static layer
+/// attribute of each kind, a footage item's guides. Reported still, by
+/// name: content AE has that the writer does not write yet (an environment
+/// layer, a 3D model layer's settings, per-character 3D text).
+#[test]
+fn every_comp_and_layer_setting_exports_without_a_report() {
+    use bae_model::schema::{DefaultValue, LAYER_KINDS, attr_defs};
+    use bae_model::{PrimType, ValueType};
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let me = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, p: serde_json::Value| {
+        reg.execute(&mut stage, &me, id, p.clone())
+            .unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    };
+    let set = |run: &mut dyn FnMut(&str, serde_json::Value), path: &str, attr: &str, v: Value| {
+        run(
+            "attr.set",
+            serde_json::json!({"path": path, "attr": attr, "value": v}),
+        );
+    };
+    for (path, ty) in [
+        ("/comps", "Folder"),
+        ("/comps/C", "Comp"),
+        ("/assets", "Folder"),
+        ("/assets/S", "Asset"),
+        ("/comps/C/layers", "Folder"),
+    ] {
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": ty}),
+        );
+    }
+    let changed = |d: &bae_model::schema::AttrDef| -> Option<Value> {
+        Some(match d.value_type {
+            ValueType::Bool => Value::Bool(!matches!(d.default, DefaultValue::Bool(true))),
+            ValueType::Int => Value::Int(3),
+            ValueType::Float => Value::Float(1.5),
+            ValueType::Time => Value::Time(Time::from_seconds(1.)),
+            ValueType::Color => Value::Color([0.1, 0.2, 0.3, 1.]),
+            ValueType::FloatList => Value::FloatList(vec![0., 100.]),
+            ValueType::Vec2 => Value::Vec2([2., 2.]),
+            ValueType::Enum => Value::Enum((*d.options.last()?).into()),
+            ValueType::String => Value::String("x".into()),
+            ValueType::FrameRate => Value::FrameRate(FrameRate::new(24, 1)),
+            _ => return None,
+        })
+    };
+    for d in attr_defs(&PrimType::COMP) {
+        if let Some(v) = changed(d) {
+            set(&mut run, "/comps/C", d.name, v);
+        }
+    }
+    for (attr, v) in [
+        ("kind", Value::Enum("solid".into())),
+        ("width", Value::Int(100)),
+        ("height", Value::Int(100)),
+        ("solid_color", Value::Color([1., 0., 0., 1.])),
+        ("guides", Value::FloatList(vec![0., 10.])),
+    ] {
+        set(&mut run, "/assets/S", attr, v);
+    }
+    for kind in LAYER_KINDS {
+        let path = format!("/comps/C/layers/{kind}");
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": "Layer"}),
+        );
+        set(&mut run, &path, "kind", Value::Enum((*kind).into()));
+        for d in attr_defs(&PrimType::LAYER) {
+            // Locked last: a locked layer takes no more edits.
+            let skip = [
+                "kind",
+                "source",
+                "parent",
+                "track_matte_layer",
+                "name",
+                "locked",
+            ];
+            if (!d.kinds.is_empty() && !d.kinds.contains(kind))
+                || d.animatable
+                || skip.contains(&d.name)
+            {
+                continue;
+            }
+            if let Some(v) = changed(d).filter(|v| !matches!(v, Value::Time(_) | Value::Color(_))) {
+                set(&mut run, &path, d.name, v);
+            }
+        }
+        set(&mut run, &path, "locked", Value::Bool(true));
+    }
+    let doc = bae_interop_ae::export::export(&stage, &Default::default());
+    let mut reported: Vec<&str> = doc
+        .report
+        .unsupported
+        .iter()
+        .filter_map(|u| u.attr.as_deref())
+        .collect();
+    reported.sort_unstable();
+    reported.dedup();
+    assert_eq!(
+        reported,
+        [
+            "environment_layer",
+            "mesh:bottom_cap",
+            "mesh:caps",
+            "mesh:invert_slice",
+            "mesh:shape",
+            "mesh:slice_caps",
+            "mesh:top_cap",
+            "text:per_char_3d"
+        ],
+        "{:#?}",
+        doc.report.unsupported
+    );
+}

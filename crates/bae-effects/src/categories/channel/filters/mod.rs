@@ -8,28 +8,28 @@ pub(crate) use definitions::entries;
 use std::sync::Arc;
 static SET_CHANNELS: Shader = Shader {
     label: "bae.effects/set_channels",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
         include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("set_channels.wgsl")
-    ),
+        include_str!("set_channels.wgsl"),
+    ],
 };
 static CHANNEL_COMBINER: Shader = Shader {
     label: "bae.effects/channel_combiner",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
         include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("channel_combiner.wgsl")
-    ),
+        include_str!("channel_combiner.wgsl"),
+    ],
 };
 static BLEND: Shader = Shader {
     label: "bae.effects/channel_blend",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
         include_str!("../../../shaders/layer_sampling.wgsl"),
         include_str!("../../../shaders/generated_blend.wgsl"),
-        include_str!("blend.wgsl")
-    ),
+        include_str!("blend.wgsl"),
+    ],
 };
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

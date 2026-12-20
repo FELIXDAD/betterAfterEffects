@@ -9,37 +9,37 @@ use std::sync::Arc;
 
 const MATCH: Shader = Shader {
     label: "bae.effects.match-grain",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
         include_str!("hash.wgsl"),
         include_str!("../../../../packages/add-grain/shaders/field.wgsl"),
         include_str!("grain.wgsl"),
-        include_str!("match.wgsl")
-    ),
+        include_str!("match.wgsl"),
+    ],
 };
 const REMOVE: Shader = Shader {
     label: "bae.effects.remove-grain",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
         include_str!("grain.wgsl"),
-        include_str!("remove.wgsl")
-    ),
+        include_str!("remove.wgsl"),
+    ],
 };
 /// Remove Grain fills a workgroup tile before the non-local means loop.
 const REMOVE_ENTRY: &str = "remove_main";
 const PROFILE: Shader = Shader {
     label: "bae.effects.grain-patches",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
-        include_str!("profile.wgsl")
-    ),
+        include_str!("profile.wgsl"),
+    ],
 };
 const REDUCE: Shader = Shader {
     label: "bae.effects.grain-profile",
-    source: concat!(
+    source: &[
         include_str!("../../../effects/sampled.wgsl"),
-        include_str!("reduce.wgsl")
-    ),
+        include_str!("reduce.wgsl"),
+    ],
 };
 pub(crate) fn prewarm(
     rt: &crate::gpu::Runtime,

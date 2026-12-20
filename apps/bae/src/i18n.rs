@@ -396,9 +396,13 @@ const ZH: &[(&str, &str)] = &[
         "a working gamma other than 2.2 and 2.4",
         "2.2 和 2.4 以外的工作伽马",
     ),
-    ("its Essential Graphics", "其中的基本图形"),
-    ("its layer styles", "其中的图层样式"),
-    ("its content of kind {kind}", "其中 {kind} 类型的内容"),
+    ("content of kind {kind}", "{kind} 类型的内容"),
+    (
+        "“{what}”, which an AE project has no place for",
+        "“{what}”（AE 项目里没有对应的设置）",
+    ),
+    ("{places} and {n} more", "{places}，另有 {n} 处"),
+    ("{n} more places", "还有 {n} 处"),
 ];
 
 /// Adds the shell strings to the translation table (without changing the
