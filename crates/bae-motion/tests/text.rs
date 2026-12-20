@@ -114,6 +114,75 @@ fn point_and_paragraph_text_in_one_step() {
     assert_eq!(fx.doc(&empty).text, "");
 }
 
+/// `style` takes any of the style's fields: the font and size need not be
+/// repeated there (the promo team's MCP calls sent `font` and `font_size`
+/// beside `style: {"tracking": 40}` and were refused). Left out, they are
+/// the defaults; given beside `style`, they win.
+#[test]
+fn a_style_needs_no_font_or_size() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let layer = p(&fx.run(
+        "text.create",
+        json!({"comp": comp, "text": "Wide", "position": [0.0, 100.0],
+               "font": "Helvetica", "font_size": 48.0, "style": {"tracking": 40.0}}),
+    )["path"]);
+    let d = fx.doc(&layer);
+    assert_eq!(
+        (d.style.font.as_str(), d.style.font_size, d.style.tracking),
+        ("Helvetica", 48.0, 40.0)
+    );
+    let layer = p(&fx.run(
+        "text.create",
+        json!({"comp": comp, "text": "Plain", "position": [0.0, 200.0],
+               "style": {"tracking": 25.0, "fill_color": [1.0, 0.0, 0.0, 1.0]}}),
+    )["path"]);
+    let d = fx.doc(&layer);
+    assert_eq!(d.style.font, bae_motion::text::DEFAULT_FONT);
+    assert_eq!(d.style.font_size, bae_motion::text::DEFAULT_SIZE);
+    assert_eq!(
+        (d.style.tracking, d.style.fill_color),
+        (25.0, [1.0, 0.0, 0.0, 1.0])
+    );
+    // A style that sets them is used when nothing beside it does.
+    let layer = p(&fx.run(
+        "text.create",
+        json!({"comp": comp, "text": "Set", "position": [0.0, 300.0],
+               "style": {"font": "Courier", "font_size": 20.0}}),
+    )["path"]);
+    let d = fx.doc(&layer);
+    assert_eq!(
+        (d.style.font.as_str(), d.style.font_size),
+        ("Courier", 20.0)
+    );
+    // A field of the wrong type is still refused.
+    let err = fx
+        .try_run(
+            "text.create",
+            json!({"comp": comp, "text": "Bad", "position": [0.0, 0.0],
+                   "style": {"tracking": "wide"}}),
+        )
+        .unwrap_err();
+    assert!(err.contains("style"), "{err}");
+    // The tool's schema says so: nothing in `style` is required.
+    let info = fx.reg.infos().find(|i| i.id == "text.create").unwrap();
+    let schema = info.params_schema.to_string();
+    assert!(schema.contains("tracking"), "{schema}");
+    let style = &info.params_schema["properties"]["style"];
+    let resolved = style
+        .get("$ref")
+        .or_else(|| {
+            style["anyOf"]
+                .as_array()
+                .and_then(|a| a.iter().find_map(|s| s.get("$ref")))
+        })
+        .and_then(|r| r.as_str())
+        .and_then(|r| r.rsplit('/').next())
+        .map(|name| &info.params_schema["$defs"][name])
+        .unwrap_or(style);
+    assert!(resolved.get("required").is_none(), "{resolved}");
+}
+
 #[test]
 fn set_text_keeps_the_style_and_keys_animated_text() {
     let mut fx = Fx::new();

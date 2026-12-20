@@ -63,13 +63,53 @@ pub struct CreateTextParams {
     /// Position in the layer stack, 0 = top (default 0).
     #[serde(default)]
     pub index: Option<usize>,
-    /// The Character panel's settings for new text (AE); `font`, `font_size`
-    /// and `fill_color` override them.
+    /// The Character panel's settings for new text (AE): any of the style's
+    /// fields, the others (`font` and `font_size` too) left at the defaults.
+    /// `font`, `font_size` and `fill_color` above override them.
     #[serde(default)]
-    pub style: Option<bae_model::TextStyle>,
+    pub style: Option<NewTextStyle>,
     /// The Paragraph panel's settings for new text; `justification` overrides.
     #[serde(default)]
     pub paragraph: Option<bae_model::ParagraphStyle>,
+}
+
+/// [`CreateTextParams::style`]: some of [`bae_model::TextStyle`]'s fields,
+/// set over the new text's default style (Arial 72 px, white), so `font` and
+/// `font_size` may be left out like the rest.
+pub struct NewTextStyle(serde_json::Map<String, serde_json::Value>);
+
+impl<'de> Deserialize<'de> for NewTextStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde_json::Map::deserialize(d).map(NewTextStyle)
+    }
+}
+
+impl JsonSchema for NewTextStyle {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "NewTextStyle".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // The style's own fields, none of them required.
+        let mut schema = bae_model::TextStyle::json_schema(generator);
+        schema.remove("required");
+        schema
+    }
+}
+
+impl NewTextStyle {
+    /// `base` with these fields set.
+    fn over(self, base: &bae_model::TextStyle) -> Result<bae_model::TextStyle, CommandError> {
+        let invalid = |e: serde_json::Error| CommandError::InvalidParams {
+            command: CreateText::ID.to_owned(),
+            message: format!("style: {e}"),
+        };
+        let mut value = serde_json::to_value(base).map_err(invalid)?;
+        if let serde_json::Value::Object(fields) = &mut value {
+            fields.extend(self.0);
+        }
+        serde_json::from_value(value).map_err(invalid)
+    }
 }
 
 impl Command for CreateText {
@@ -80,9 +120,16 @@ impl Command for CreateText {
     const DESCRIPTION: &'static str = "Create a point or paragraph text layer with its text, like typing with the Type tool in the Composition panel: point text starts its first baseline at `position`; paragraph text fills a box whose top-left corner is `position`.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
+        let style = match p.style {
+            Some(style) => {
+                let base = TextDocument::new(String::new(), DEFAULT_FONT, DEFAULT_SIZE).style;
+                Some(style.over(&base)?)
+            }
+            None => None,
+        };
         let size = p
             .font_size
-            .or(p.style.as_ref().map(|s| s.font_size))
+            .or(style.as_ref().map(|s| s.font_size))
             .unwrap_or(DEFAULT_SIZE);
         if size.is_nan() || size <= 0.0 {
             return Err(fail("font_size must be positive"));
@@ -121,7 +168,7 @@ impl Command for CreateText {
             },
         )?;
         let mut doc = TextDocument::new(p.text, DEFAULT_FONT, size);
-        if let Some(style) = p.style {
+        if let Some(style) = style {
             doc.style = style;
             doc.style.font_size = size;
         }
