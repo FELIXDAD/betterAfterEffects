@@ -105,8 +105,8 @@ pub use module::{OpenProject, ProjectOpener, RenderModule, ZH};
 pub use motion::{CompMotionBlur, LayerSample};
 pub use pool::PoolStats;
 pub use renderer::{
-    Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, RenderedFrame, Renderer,
-    RendererConfig,
+    Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, PreparedFrame, RenderedFrame,
+    Renderer, RendererConfig,
 };
 pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{

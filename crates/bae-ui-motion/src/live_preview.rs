@@ -257,6 +257,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                 job.roi,
                 target.take(),
                 None,
+                None,
             )
         });
         let Ok((out, source, _)) = rendered else {

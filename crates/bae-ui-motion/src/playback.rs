@@ -1,10 +1,9 @@
 //! The composition viewer's producer and consumer share only the current
 //! request and finished display textures. Rendering never holds the mailbox.
 //!
-//! The producer is a two-stage pipeline: one thread evaluates and converts
-//! frame N+1 while another encodes and submits frame N, so playback runs at
-//! the slower stage instead of their sum. The UI thread only shows frames the
-//! GPU has finished.
+//! Three ordered stages share the same bounded queue. The evaluator can
+//! prepare frame N+2 while a second thread builds the graph for N+1 and
+//! the render thread encodes N. The UI presents completed frames.
 
 use crate::disk_frames::DiskFrames;
 use crate::gpu_preview::{PreviewEffects, PreviewImage, PreviewSources, RenderEngine};
@@ -268,6 +267,7 @@ struct Demand {
     idle_allowance: usize,
     range: TimeRange,
     looping: bool,
+    reverse: bool,
     skip: u32,
     rate: FrameRate,
     repaint: egui::Context,
@@ -496,7 +496,7 @@ struct Mailbox {
 }
 
 enum Work {
-    Render(Arc<Scene>, Time),
+    Render(Arc<Scene>, Time, i64),
     CheckMore,
     Wait,
 }
@@ -524,7 +524,11 @@ impl Mailbox {
             .enumerate()
             .find(|&(i, &t)| needed(t, i < d.display_times))
         {
-            return Work::Render(d.scene.clone(), time);
+            return Work::Render(
+                d.scene.clone(),
+                time,
+                (i64::from(d.skip) + 1) * if d.reverse { -1 } else { 1 },
+            );
         }
         let Some(plan) = d.idle else {
             return Work::Wait;
@@ -555,7 +559,7 @@ impl Mailbox {
             let time = d.rate.frame_to_time(frame);
             if needed(time, false) {
                 d.idle_allowance -= 1;
-                return Work::Render(d.scene.clone(), time);
+                return Work::Render(d.scene.clone(), time, 1);
             }
         }
         Work::CheckMore
@@ -991,6 +995,7 @@ impl PlaybackPreview {
                 idle_allowance: 0,
                 range,
                 looping,
+                reverse: false,
                 skip,
                 rate,
                 repaint: repaint.clone(),
@@ -999,15 +1004,25 @@ impl PlaybackPreview {
         let before = self.shown.clone();
         let d = state.demand.as_mut().unwrap();
         d.present_on_submit = present_on_submit;
-        let backwards = d.times.first().is_some_and(|old| time < *old);
-        if backwards {
+        // A loop crossing is already in the requested order. Only infer
+        // reverse playback from an actual step, never from a distant seek.
+        let stride = i64::from(skip) + 1;
+        let previous = d.times.first().copied();
+        let predicted = d.times[..d.display_times].contains(&time);
+        let settings_changed =
+            d.range != range || d.skip != skip || d.looping != looping || d.rate != rate;
+        let reverse = !settings_changed
+            && if predicted {
+                d.reverse
+            } else {
+                previous.is_some_and(|p| rate.time_to_frame(p) - rate.time_to_frame(time) == stride)
+            };
+        let backwards = previous.is_some_and(|old| time < old);
+        if backwards || reverse && previous != Some(time) {
             self.shown = None;
         }
-        let discontinuity = (backwards && !(looping && d.times[..d.display_times].contains(&time)))
-            || d.range != range
-            || d.skip != skip
-            || d.looping != looping
-            || d.rate != rate;
+        let discontinuity = settings_changed || d.reverse != reverse || (backwards && !predicted);
+        d.reverse = reverse;
         if discontinuity || d.times.first() != Some(&time) {
             d.range = range;
             d.looping = looping;
@@ -1017,18 +1032,22 @@ impl PlaybackPreview {
             let mut frame = rate.time_to_frame(time);
             for _ in 0..DEPTH {
                 let mut t = rate.frame_to_time(frame);
-                if t >= range.end {
+                if t >= range.end || (reverse && t < range.start) {
                     if !looping {
                         break;
                     }
-                    frame = rate.time_to_frame(range.start);
+                    frame = if reverse {
+                        rate.time_to_frame(range.end) - 1
+                    } else {
+                        rate.time_to_frame(range.start)
+                    };
                     t = rate.frame_to_time(frame);
                 }
                 if d.times.contains(&t) {
                     break;
                 }
                 d.times.push(t);
-                frame += i64::from(skip) + 1;
+                frame += if reverse { -stride } else { stride };
             }
             d.display_times = d.times.len();
             let times = d.times.clone();
@@ -1064,6 +1083,7 @@ impl PlaybackPreview {
             .iter()
             .filter(|s| {
                 range.contains(s.time)
+                    && (!reverse || s.time == time)
                     && s.time <= time
                     && self.shown.as_ref().is_none_or(|shown| s.time >= shown.time)
                     && s.image().is_some()
@@ -1173,7 +1193,8 @@ struct Job {
     scene: Arc<Scene>,
     stage: Arc<Stage>,
     time: Time,
-    rc: bae_render::RenderComp,
+    rc: Arc<bae_render::RenderComp>,
+    stride: i64,
     errors: Vec<AttrError>,
     /// The project has expressions beyond time arithmetic (or linked
     /// projects): cached frames cannot be invalidated selectively.
@@ -1329,7 +1350,7 @@ impl Evaluate {
         Ok((comp, rc))
     }
 
-    fn frame(&mut self, epoch: u64, time: Time) -> Result<Job, String> {
+    fn frame(&mut self, epoch: u64, time: Time, stride: i64) -> Result<Job, String> {
         let (mut comp, mut rc) = self.evaluate(time)?;
         // sampleImage: not an interactive thread, so it waits for the sampled
         // pixels (as export does) and evaluates again.
@@ -1352,12 +1373,13 @@ impl Evaluate {
             (comp, rc) = self.evaluate(time)?;
         }
         Ok(Job {
+            stride,
             disk_revision: self.disk_revision,
             epoch,
             scene: self.scene.clone(),
             stage: self.stage.clone(),
             time,
-            rc,
+            rc: Arc::new(rc),
             errors: comp.errors,
             dynamic: self.dynamic,
         })
@@ -1380,15 +1402,93 @@ fn sync_engine(engine: &mut RenderEngine, scene: &Scene) {
     }
 }
 
-/// Evaluates frame N+1 while the render thread encodes and submits frame N:
-/// playback runs at the slower of the two stages, not their sum.
+struct Planned {
+    job: Job,
+    graph: Option<crate::gpu_preview::PlaybackGraph>,
+    disk_key: Option<u64>,
+}
+
+/// Graph construction can evaluate other times (for example Echo). Keep
+/// that evaluator on this thread, separate from the playhead evaluator.
+/// Only the render thread owns the GPU frame caches and submits frames.
+fn build_frames(
+    gpu: Arc<GpuContext>,
+    shared: Arc<Shared>,
+    jobs: std::sync::mpsc::Receiver<Job>,
+    planned: std::sync::mpsc::SyncSender<Planned>,
+    disk: Option<Arc<DiskFrames>>,
+) {
+    let mut current: Option<(Arc<Scene>, RenderEngine)> = None;
+    for job in jobs {
+        {
+            let state = shared.state.lock().unwrap();
+            if state.shutdown {
+                return;
+            }
+            if state.epoch != job.epoch {
+                continue;
+            }
+        }
+        if current
+            .as_ref()
+            .is_some_and(|(s, _)| !Arc::ptr_eq(s, &job.scene))
+        {
+            current = None;
+        }
+        let (_, engine) = current.get_or_insert_with(|| {
+            let mut engine = RenderEngine::new(gpu.clone(), 0);
+            sync_engine(&mut engine, &job.scene);
+            (job.scene.clone(), engine)
+        });
+        // The disk cache keeps 8-bit frames only.
+        let disk_key = disk
+            .as_ref()
+            .filter(|d| d.enabled() && !job.scene.key.scope_source && !job.scene.key.float)
+            .and_then(|d| disk_key(&job, engine, d.binary_stamp()));
+        let from_disk = disk
+            .as_ref()
+            .zip(disk_key)
+            .is_some_and(|(d, k)| d.worth_reading(k));
+        let graph = if from_disk {
+            None
+        } else {
+            match engine.plan(&job.stage, &job.rc, job.scene.key.resolution, job.stride) {
+                Ok(graph) => graph,
+                Err(e) => {
+                    failed(&shared, job.epoch, job.time, &e.to_string());
+                    continue;
+                }
+            }
+        };
+        if planned
+            .send(Planned {
+                job,
+                graph,
+                disk_key,
+            })
+            .is_err()
+        {
+            return;
+        }
+    }
+}
+
 fn worker(
     gpu: Arc<GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
     shared: Arc<Shared>,
     disk: Option<Arc<DiskFrames>>,
 ) {
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Job>(1);
+    let (tx, jobs) = std::sync::mpsc::sync_channel::<Job>(0);
+    let (planned, rx) = std::sync::mpsc::sync_channel::<Planned>(0);
+    {
+        let (gpu, shared) = (gpu.clone(), shared.clone());
+        let disk = disk.clone();
+        std::thread::Builder::new()
+            .name("bae-playback-graph".into())
+            .spawn(move || build_frames(gpu, shared, jobs, planned, disk))
+            .expect("spawn playback graph thread");
+    }
     let spares: Arc<Mutex<Spares>> = Arc::default();
     {
         let (registry, spares) = (registry.clone(), spares.clone());
@@ -1400,17 +1500,17 @@ fn worker(
     }
     let mut current: Option<Evaluate> = None;
     loop {
-        let (epoch, scene, time, cached) = {
+        let (epoch, scene, time, stride, cached) = {
             let mut state = shared.state.lock().unwrap();
             loop {
                 if state.shutdown || gpu.is_lost() {
                     return;
                 }
                 match state.next_frame() {
-                    Work::Render(scene, time) => {
+                    Work::Render(scene, time, stride) => {
                         state.queued.push(time);
                         let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
-                        break (state.epoch, scene, time, cached);
+                        break (state.epoch, scene, time, stride, cached);
                     }
                     Work::CheckMore => {
                         drop(state);
@@ -1470,7 +1570,7 @@ fn worker(
                     started.elapsed().as_secs_f64() * 1e3
                 );
             }
-            current.as_mut().unwrap().frame(epoch, time)
+            current.as_mut().unwrap().frame(epoch, time, stride)
         })();
         tracing::debug!(
             "playback: {:.3} s evaluated in {:.0} ms",
@@ -1578,7 +1678,7 @@ fn render_worker(
     gpu: Arc<GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
     shared: Arc<Shared>,
-    rx: std::sync::mpsc::Receiver<Job>,
+    rx: std::sync::mpsc::Receiver<Planned>,
     disk: Option<Arc<DiskFrames>>,
     spares: Arc<Mutex<Spares>>,
 ) {
@@ -1614,7 +1714,11 @@ fn render_worker(
     drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
     loop {
-        let job = match rx.try_recv() {
+        let Planned {
+            job,
+            graph,
+            disk_key,
+        } = match rx.try_recv() {
             Ok(job) => job,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
@@ -1709,11 +1813,6 @@ fn render_worker(
                 }
             }
         }
-        // The disk cache keeps 8-bit frames only.
-        let disk_key = disk
-            .as_ref()
-            .filter(|d| d.enabled() && !job.scene.key.scope_source && !job.scene.key.float)
-            .and_then(|d| disk_key(&job, &engine, d.binary_stamp()));
         let (epoch, time) = (job.epoch, job.time);
         // What the frame depends on (selective invalidation), unless it reads
         // other times, nested comps or motion-blur samples.
@@ -1785,10 +1884,11 @@ fn render_worker(
         // late its completion was noticed.
         let clock = bae_gpu::timer::FrameClock::start(&gpu);
         let spare = spares.lock().unwrap().take();
-        // Playback and idle caching go forward frame by frame.
+        // Tell temporal effects which frames will be requested next.
+        let stride = job.stride;
         let step = job.rc.frame_rate.frame_duration();
         engine.ahead = (1..=8)
-            .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k))
+            .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k * stride))
             .collect();
         // The parameters, the time or the comp changed, or playback
         // stopped (a new epoch): this frame is no longer wanted, and an AE
@@ -1806,6 +1906,7 @@ fn render_worker(
                 None,
                 spare,
                 None,
+                graph,
             )
         })
         .map_err(|e| e.to_string())
