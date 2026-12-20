@@ -95,18 +95,19 @@ impl Engine {
     fn new(device: &wgpu::Device) -> Result<Self, RenderError> {
         use wgpu::ShaderStages as Stage;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let source = concat!(
-            include_str!("shared.wgsl"),
-            include_str!("motion.wgsl"),
-            include_str!("sprites.wgsl"),
-            include_str!("foam.wgsl"),
-            include_str!("tiles.wgsl"),
-            include_str!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
-            include_str!("playground.wgsl"),
-            include_str!("surfaces.wgsl"),
-            include_str!("classic.wgsl"),
-            include_str!("draw.wgsl")
-        );
+        let source = [
+            bae_gpu::wgsl!("shared.wgsl"),
+            bae_gpu::wgsl!("motion.wgsl"),
+            bae_gpu::wgsl!("sprites.wgsl"),
+            bae_gpu::wgsl!("foam.wgsl"),
+            bae_gpu::wgsl!("tiles.wgsl"),
+            bae_gpu::wgsl!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
+            bae_gpu::wgsl!("playground.wgsl"),
+            bae_gpu::wgsl!("surfaces.wgsl"),
+            bae_gpu::wgsl!("classic.wgsl"),
+            bae_gpu::wgsl!("draw.wgsl"),
+        ]
+        .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(LABEL),
             source: wgpu::ShaderSource::Wgsl(source.into()),

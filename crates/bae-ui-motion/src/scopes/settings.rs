@@ -175,7 +175,7 @@ pub(super) fn shader_source() -> String {
         selector.push_str("default: { return c; } } }");
         source.push_str(&selector);
     }
-    source.push_str(include_str!("scopes.wgsl"));
+    source.push_str(bae_gpu::wgsl!("scopes.wgsl"));
     source
 }
 

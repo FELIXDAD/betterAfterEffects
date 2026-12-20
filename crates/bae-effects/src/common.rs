@@ -8,7 +8,7 @@ use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::EffectTarget;
 
-const SOURCE: &str = include_str!("shaders/common.wgsl");
+const SOURCE: &str = bae_gpu::wgsl!("shaders/common.wgsl");
 
 /// `input` as a premultiplied image: returned as is when it already is one,
 /// converted on the GPU when it is straight or opaque (read where it sits in

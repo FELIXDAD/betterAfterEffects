@@ -43,5 +43,9 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Di
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
 wgpu-hal.workspace = true
 
+[dev-dependencies]
+# wgsl_text test: the minified WGSL parses to the same module (the naga wgpu links).
+naga.workspace = true
+
 [lints]
 workspace = true

@@ -9,27 +9,27 @@ use std::sync::Arc;
 static CC_SPHERE: Shader = Shader {
     label: "bae.effects/cc_sphere",
     source: &[
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("projection.wgsl"),
-        include_str!("cc_sphere.wgsl"),
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("projection.wgsl"),
+        bae_gpu::wgsl!("cc_sphere.wgsl"),
     ],
 };
 static CC_CYLINDER: Shader = Shader {
     label: "bae.effects/cc_cylinder",
     source: &[
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("projection.wgsl"),
-        include_str!("cc_cylinder.wgsl"),
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("projection.wgsl"),
+        bae_gpu::wgsl!("cc_cylinder.wgsl"),
     ],
 };
 static CC_SPOTLIGHT: Shader = Shader {
     label: "bae.effects/cc_spotlight",
     source: &[
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("cc_spotlight.wgsl"),
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("cc_spotlight.wgsl"),
     ],
 };
 

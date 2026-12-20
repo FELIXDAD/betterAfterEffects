@@ -19,7 +19,7 @@ use std::{collections::VecDeque, sync::Arc};
 static COMPOSE: Shader = Shader {
     label: "bae.effects.text.overlay",
     source: &[
-        include_str!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         "
 fn evaluate(p:vec2f)->vec4f {
     let base=fx_sample(input_tex,u.images[0],p,false);

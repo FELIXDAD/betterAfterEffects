@@ -11,7 +11,7 @@ impl Features {
     pub fn new(d: &wgpu::Device) -> Self {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Camera track points"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("features.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("features.wgsl").into()),
         });
         let pipeline = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("Camera feature tracking"),
