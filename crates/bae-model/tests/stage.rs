@@ -886,6 +886,77 @@ fn a_reverted_undo_group_leaves_nothing_to_redo() {
     );
 }
 
+/// A step that adds a layer in an agent's proposal (with the `over` specs
+/// it makes there for the comp above) and turns back to root at the end
+/// leaves the AE ids of what was there alone, even two comps that carry
+/// one id after a merge (the reader tells them apart): only what the step
+/// made is numbered (#1249).
+#[test]
+fn adding_in_a_proposal_leaves_existing_ae_ids_alone() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/second", "prim_type": "Comp"}),
+    );
+    let stored =
+        |stage: &Stage, path: &str| stage.prim(&p(path)).and_then(|v| v.value("ae_id").cloned());
+    // Two comps with one id, as comps made on two machines at once merge.
+    stage
+        .transact(&author("user:a"), "merged", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/second"),
+                attr: "ae_id".into(),
+                value: Some(Value::Int(1)),
+            })
+        })
+        .unwrap();
+    stage.create_sublayer(sl("agent/x"), 0).unwrap();
+    let before: Vec<_> = ["/comps/main", "/comps/main/layers/title", "/comps/second"]
+        .iter()
+        .map(|path| stored(&stage, path))
+        .collect();
+    let create = reg.get("prim.create").unwrap().clone();
+    let event = stage
+        .transact(
+            &author("agent:x"),
+            "add",
+            |tx| -> Result<(), CommandError> {
+                tx.set_edit_target(&sl("agent/x"))?;
+                create.run_json(
+                    tx,
+                    json!({"path": "/comps/main/layers/new", "prim_type": "Layer"}),
+                )?;
+                tx.set_edit_target(&SublayerId::root())?;
+                Ok(())
+            },
+        )
+        .unwrap()
+        .1;
+    let after: Vec<_> = ["/comps/main", "/comps/main/layers/title", "/comps/second"]
+        .iter()
+        .map(|path| stored(&stage, path))
+        .collect();
+    assert_eq!(after, before);
+    assert!(
+        !event.sublayers.contains(&SublayerId::root()),
+        "root written: {event:?}"
+    );
+    // The new layer has an id of its own, in the proposal, after every id
+    // scripts see.
+    let Some(Value::Int(new)) = stored(&stage, "/comps/main/layers/new") else {
+        panic!("no id")
+    };
+    let ids = stage.ae_ids();
+    assert!(
+        ids.values().filter(|id| **id == new).count() == 1,
+        "{ids:?}"
+    );
+}
+
 /// AE's layer ids (`ae_id`): new layers count up from 1, a deleted layer
 /// brought back by undo keeps its id, and a new layer after that takes the
 /// next one.
