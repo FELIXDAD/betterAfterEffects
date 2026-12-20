@@ -668,6 +668,7 @@ name = "bae-anim"
 version = "0.1.0"
 dependencies = [
  "bae-model",
+ "flate2",
  "glam",
  "rquickjs",
  "rustc-hash 2.1.3",
@@ -1066,6 +1067,7 @@ dependencies = [
  "bae-interop-ae",
  "bae-model",
  "bae-motion",
+ "flate2",
  "rquickjs",
  "schemars",
  "serde",
