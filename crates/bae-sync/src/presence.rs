@@ -77,9 +77,11 @@ pub struct PropertyRef {
 }
 
 /// Where a pointer is (`docs/spec/sync.md` §6): over a comp in a viewer
-/// (`comp` and `at`), on a layer's row of a comp's Timeline at a time
-/// (`comp`, `layer`, `time`), or on a control of a panel (`panel`, the
-/// panel kind, and `control`, the control's accessible name). Every field is
+/// (`comp` and `at`), on a row of a comp's Timeline at a time (`comp`,
+/// `layer`, `time`, and `prim` and `attr` for a property's row), on a
+/// property's row wherever it shows (`prim`, `attr`), or on a control of a
+/// panel (`panel`, the panel kind, and `control`, the control's accessible
+/// name). Every field is
 /// optional, so a client reads what it knows of a newer one's and ignores
 /// the rest.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -91,6 +93,12 @@ pub struct PointerPos {
     pub at: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<PrimPath>,
+    /// A property's row (a prim and its attribute): in the Timeline with
+    /// `comp` and `time`, or in Properties or Effect Controls alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prim: Option<PrimPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attr: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<Time>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

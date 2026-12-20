@@ -357,11 +357,9 @@ fn pointers_are_drawn_and_recorded_in_comp_pixels() {
     // This user's pointer: comp pixels while over the viewer.
     let over = h.screen(200.0, 120.0);
     h.frame(vec![Event::PointerMoved(over)], Modifiers::NONE);
-    let (comp, mine) = h
-        .session()
-        .lock()
-        .my_pointer()
-        .expect("this user's pointer");
+    let Some(PointerAt::Viewer { comp, pos: mine }) = h.session().lock().my_pointer() else {
+        panic!("this user's pointer is not over the viewer");
+    };
     assert_eq!(comp, h.comp);
     assert!(
         (mine[0] - 200.0).abs() < 0.5 && (mine[1] - 120.0).abs() < 0.5,

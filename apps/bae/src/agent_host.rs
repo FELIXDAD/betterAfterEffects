@@ -425,13 +425,24 @@ mod tests {
         assert_eq!(touch.agent.as_str(), "agent:claude-code");
         assert_eq!(touch.path.as_str(), layer);
         assert_eq!(touch.attr.as_deref(), Some("transform:position"));
-        let pointer = crate::collab::agent_pointer(
+        let pointers = crate::collab::agent_pointer(
             doc.stage(),
             &touch,
             bae_model::Time::ZERO,
             Some("claude-code: Set Value"),
-        )
-        .expect("a pointer");
+        );
+        assert_eq!(pointers.len(), 2, "{pointers:?}");
+        // And on the property's row (the Timeline, Properties, Effect
+        // Controls).
+        assert_eq!(
+            pointers[1].at,
+            bae_ui::pointers::PointerAt::Property {
+                path: layer.parse().unwrap(),
+                attr: "transform:position".into()
+            }
+        );
+        assert_ne!(pointers[0].id, pointers[1].id);
+        let pointer = pointers[0].clone();
         assert_eq!(pointer.name, "claude-code");
         assert_eq!(pointer.kind, bae_ui::pointers::PointerKind::Agent);
         assert_eq!(

@@ -360,3 +360,95 @@ fn marquees_select_layers_from_the_empty_outline_and_keys_in_the_graph() {
     h.apply(&r);
     assert!(keys_sel(&h).is_empty());
 }
+
+/// Pointers on the rows ([`bae_ui::pointers`]): someone's in their Timeline
+/// on a layer's row at a time, an agent's on the property it changes (at
+/// the current time); this user's over a row goes out as that row and the
+/// time under it.
+#[test]
+fn pointers_show_on_rows_at_their_time() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut h = H::new();
+    h.keys(ROT, &[(1.0, float(0.0)), (6.0, float(90.0))]);
+    let pointers = Pointers::default();
+    h.resources.insert(pointers.clone());
+    let layer = h.layer.clone();
+    let comp = h.comp.clone();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, Time::from_seconds(2.0));
+    let pointer = |id: &str, at: PointerAt| Pointer {
+        id: id.into(),
+        name: id.into(),
+        color: egui::Color32::from_rgb(0x40, 0x96, 0xf3),
+        kind: PointerKind::Collaborator,
+        at,
+        doing: None,
+    };
+    pointers.set(
+        "test",
+        vec![
+            pointer(
+                "alex",
+                PointerAt::Timeline {
+                    comp: comp.clone(),
+                    layer: Some(layer.clone()),
+                    prop: None,
+                    time: Time::from_seconds(4.0),
+                },
+            ),
+            pointer(
+                "agent",
+                PointerAt::Property {
+                    path: layer.clone(),
+                    attr: ROT.into(),
+                },
+            ),
+        ],
+    );
+    let mut tl = h.bars();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let drawn = |tl: &TimelinePanel, id: &str| {
+        tl.last_pointers
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, p)| *p)
+            .unwrap_or_else(|| panic!("{id} not drawn: {:?}", tl.last_pointers))
+    };
+    let bar = bar_rect(&tl, &layer);
+    let alex = drawn(&tl, "alex");
+    assert!((alex.x - x_of(&tl, 4.0)).abs() < 0.5, "{alex:?}");
+    // On the row the bar is in (the bar sits inside it).
+    assert!(
+        bar.top() < alex.y && alex.y < bar.bottom(),
+        "{alex:?} vs {bar:?}"
+    );
+    let rot_row = bar_key(&tl, &h.key(ROT, 1.0)).y;
+    let agent = drawn(&tl, "agent");
+    assert!((agent.x - x_of(&tl, 2.0)).abs() < 0.5, "{agent:?}");
+    assert!(
+        (agent.y - rot_row).abs() < 0.5,
+        "{agent:?} vs row at {rot_row}"
+    );
+
+    // This user's pointer on the layer's row at 5 s.
+    let over = pos2(x_of(&tl, 5.0), bar.center().y);
+    h.frame(&mut tl, vec![Event::PointerMoved(over)], Modifiers::NONE);
+    let Some(PointerAt::Timeline {
+        comp: c,
+        layer: Some(l),
+        prop: None,
+        time,
+    }) = h.session().lock().my_pointer()
+    else {
+        panic!("{:?}", h.session().lock().my_pointer());
+    };
+    assert_eq!((c, l), (comp.clone(), layer.clone()));
+    assert!((time.as_seconds() - 5.0).abs() < 0.05, "{time:?}");
+    // On the rotation row: that property.
+    let over = pos2(x_of(&tl, 5.0), rot_row);
+    h.frame(&mut tl, vec![Event::PointerMoved(over)], Modifiers::NONE);
+    assert!(matches!(
+        h.session().lock().my_pointer(),
+        Some(PointerAt::Timeline { prop: Some((p, a)), .. }) if p == layer && a == ROT
+    ));
+}

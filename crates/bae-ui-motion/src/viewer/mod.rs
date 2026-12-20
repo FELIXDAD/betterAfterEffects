@@ -2886,13 +2886,16 @@ fn pointers(
         match hover {
             Some(p) => {
                 let at = view.to_comp(p);
-                s.my_pointer = Some((cx.panel.clone(), comp.clone(), [at.x, at.y]));
+                s.my_pointer = Some((
+                    cx.panel.clone(),
+                    bae_ui::pointers::PointerAt::Viewer {
+                        comp: comp.clone(),
+                        pos: [at.x, at.y],
+                    },
+                ));
             }
             None => {
-                if s.my_pointer
-                    .as_ref()
-                    .is_some_and(|(id, _, _)| id == cx.panel)
-                {
+                if s.my_pointer.as_ref().is_some_and(|(id, _)| id == cx.panel) {
                     s.my_pointer = None;
                 }
             }

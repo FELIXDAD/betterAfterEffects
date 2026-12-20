@@ -514,10 +514,9 @@ pub struct Session {
     /// [`crate::presence::follow`] last put the view on; the user's own move
     /// away from it stops following.
     pub(crate) follow_view: Option<(PrimPath, Time)>,
-    /// This user's mouse pointer over a comp in a viewer (which viewer, the
-    /// comp, comp pixels), for the others on a shared project
-    /// ([`Session::my_pointer`]).
-    pub my_pointer: Option<(bae_ui::PanelId, PrimPath, [f64; 2])>,
+    /// This user's mouse pointer (in which panel, where), for the others on
+    /// a shared project ([`Session::my_pointer`]).
+    pub my_pointer: Option<(bae_ui::PanelId, bae_ui::pointers::PointerAt)>,
     pub(crate) channel_frame: Option<Arc<crate::gpu_preview::ChannelFrame>>,
     /// Last UI frame in which a visible timeline requested per-layer CPU timings.
     pub(crate) timing_column_frame: Option<u64>,
@@ -1228,12 +1227,10 @@ impl Session {
     }
 
     /// Make `comp` the active comp (opening a timeline tab for it).
-    /// Where this user's mouse pointer is over a comp in a viewer: the
-    /// comp and comp pixels from its top left corner.
-    pub fn my_pointer(&self) -> Option<(PrimPath, [f64; 2])> {
-        self.my_pointer
-            .as_ref()
-            .map(|(_, comp, at)| (comp.clone(), *at))
+    /// Where this user's mouse pointer is: over a comp in a viewer, on a
+    /// Timeline row at a time, on a property's row.
+    pub fn my_pointer(&self) -> Option<bae_ui::pointers::PointerAt> {
+        self.my_pointer.as_ref().map(|(_, at)| at.clone())
     }
 
     pub fn open_comp(&mut self, comp: &PrimPath) {

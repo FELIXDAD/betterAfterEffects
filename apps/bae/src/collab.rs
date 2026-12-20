@@ -540,12 +540,83 @@ pub fn presence_step_with_pointer(
 /// This user's pointer for the others: over a comp in a viewer
 /// ([`bae_ui_motion::Session::my_pointer`]).
 pub fn pointer_of(session: Option<&bae_ui_motion::SharedSession>) -> Option<bae_sync::PointerPos> {
-    let (comp, at) = session?.lock().my_pointer()?;
-    Some(bae_sync::PointerPos {
-        comp: Some(comp),
-        at: Some(at),
+    let at = session?.lock().my_pointer()?;
+    Some(wire_of(&at, None))
+}
+
+/// A pointer's place as presence carries it.
+pub fn wire_of(at: &bae_ui::pointers::PointerAt, doing: Option<String>) -> bae_sync::PointerPos {
+    use bae_ui::pointers::PointerAt;
+    let mut w = bae_sync::PointerPos {
+        doing,
         ..Default::default()
+    };
+    match at {
+        PointerAt::Viewer { comp, pos } => {
+            w.comp = Some(comp.clone());
+            w.at = Some(*pos);
+        }
+        PointerAt::Timeline {
+            comp,
+            layer,
+            prop,
+            time,
+        } => {
+            w.comp = Some(comp.clone());
+            w.layer.clone_from(layer);
+            w.time = Some(*time);
+            if let Some((prim, attr)) = prop {
+                w.prim = Some(prim.clone());
+                w.attr = Some(attr.clone());
+            }
+        }
+        PointerAt::Property { path, attr } => {
+            w.prim = Some(path.clone());
+            w.attr = Some(attr.clone());
+        }
+        PointerAt::Control { panel, control } => {
+            w.panel = Some(panel.clone());
+            w.control = Some(control.clone());
+        }
+    }
+    w
+}
+
+/// Where a pointer presence carries is (`None`: nothing this version knows).
+pub fn place_of(w: &bae_sync::PointerPos) -> Option<bae_ui::pointers::PointerAt> {
+    use bae_ui::pointers::PointerAt;
+    let prop = w.prim.clone().zip(w.attr.clone());
+    Some(match (&w.comp, w.at, w.time) {
+        (Some(comp), Some(pos), _) => PointerAt::Viewer {
+            comp: comp.clone(),
+            pos,
+        },
+        (Some(comp), None, Some(time)) => PointerAt::Timeline {
+            comp: comp.clone(),
+            layer: w.layer.clone(),
+            prop,
+            time,
+        },
+        _ => match (prop, &w.panel, &w.control) {
+            (Some((path, attr)), _, _) => PointerAt::Property { path, attr },
+            (None, Some(panel), Some(control)) => PointerAt::Control {
+                panel: panel.clone(),
+                control: control.clone(),
+            },
+            _ => return None,
+        },
     })
+}
+
+/// A short tag for the kind of place (an id suffix: one agent has a pointer
+/// in the viewer and one on a row at once).
+fn kind_tag(at: &bae_ui::pointers::PointerAt) -> &'static str {
+    match at {
+        bae_ui::pointers::PointerAt::Viewer { .. } => "viewer",
+        bae_ui::pointers::PointerAt::Timeline { .. } => "timeline",
+        bae_ui::pointers::PointerAt::Property { .. } => "row",
+        bae_ui::pointers::PointerAt::Control { .. } => "control",
+    }
 }
 
 /// How long an agent's pointer stays on a thing before it moves on to
@@ -560,6 +631,45 @@ pub const AGENT_POINTER_IDLE: std::time::Duration = std::time::Duration::from_se
 /// itself or what has no position), saying what it does (`label`: the
 /// command's title, "Set Value": "Set Value · Position").
 pub fn agent_pointer(
+    stage: &bae_model::Stage,
+    touch: &crate::document::AgentTouch,
+    time: bae_model::Time,
+    label: Option<&str>,
+) -> Vec<bae_ui::pointers::Pointer> {
+    agent_pointer_viewer(stage, touch, time, label)
+        .into_iter()
+        .flat_map(|viewer| {
+            // And on the row: the property it changed (the Timeline,
+            // Properties, Effect Controls), else the layer's row at `time`.
+            let at = match &touch.attr {
+                Some(attr) => Some(bae_ui::pointers::PointerAt::Property {
+                    path: touch.path.clone(),
+                    attr: attr.clone(),
+                }),
+                None => match &viewer.at {
+                    bae_ui::pointers::PointerAt::Viewer { comp, .. } => {
+                        Some(bae_ui::pointers::PointerAt::Timeline {
+                            comp: comp.clone(),
+                            layer: bae_motion::query::owning_layer(stage, &touch.path),
+                            prop: None,
+                            time,
+                        })
+                    }
+                    _ => None,
+                },
+            };
+            let row = at.map(|at| bae_ui::pointers::Pointer {
+                id: format!("{}#row", viewer.id),
+                at,
+                ..viewer.clone()
+            });
+            std::iter::once(viewer).chain(row)
+        })
+        .collect()
+}
+
+/// [`agent_pointer`] in the viewer.
+fn agent_pointer_viewer(
     stage: &bae_model::Stage,
     touch: &crate::document::AgentTouch,
     time: bae_model::Time,
@@ -695,9 +805,7 @@ pub fn pointers_of(
                 return None;
             }
             let p = s.pointer.as_ref()?;
-            let (Some(comp), Some(pos)) = (p.comp.clone(), p.at) else {
-                return None;
-            };
+            let at = place_of(p)?;
             let name = if s.name.is_empty() {
                 s.user.as_ref().map_or_else(String::new, |u| {
                     u.as_str().trim_start_matches("user:").to_owned()
@@ -710,7 +818,7 @@ pub fn pointers_of(
                 name,
                 color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
                 kind: bae_ui::pointers::PointerKind::Collaborator,
-                at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
+                at,
                 doing: p.doing.clone(),
             })
         })
@@ -726,15 +834,13 @@ pub fn pointers_of(
                 .iter()
                 .filter(move |_| here)
                 .filter_map(move |a| {
-                    let (Some(comp), Some(pos)) = (a.pointer.comp.clone(), a.pointer.at) else {
-                        return None;
-                    };
+                    let at = place_of(&a.pointer)?;
                     Some(bae_ui::pointers::Pointer {
-                        id: format!("{}/{}", peer.client.as_str(), a.name),
+                        id: format!("{}/{}#{}", peer.client.as_str(), a.name, kind_tag(&at)),
                         name: a.name.clone(),
                         color: Color32::from_rgb(a.color[0], a.color[1], a.color[2]),
                         kind: bae_ui::pointers::PointerKind::Agent,
-                        at: bae_ui::pointers::PointerAt::Viewer { comp, pos },
+                        at,
                         doing: a.pointer.doing.clone(),
                     })
                 })
@@ -746,18 +852,10 @@ pub fn pointers_of(
 pub fn agents_of(pointers: &[bae_ui::pointers::Pointer]) -> Vec<bae_sync::AgentPresence> {
     pointers
         .iter()
-        .filter_map(|p| match &p.at {
-            bae_ui::pointers::PointerAt::Viewer { comp, pos } => Some(bae_sync::AgentPresence {
-                name: p.name.clone(),
-                color: [p.color.r(), p.color.g(), p.color.b()],
-                pointer: bae_sync::PointerPos {
-                    comp: Some(comp.clone()),
-                    at: Some(*pos),
-                    doing: p.doing.clone(),
-                    ..Default::default()
-                },
-            }),
-            _ => None,
+        .map(|p| bae_sync::AgentPresence {
+            name: p.name.clone(),
+            color: [p.color.r(), p.color.g(), p.color.b()],
+            pointer: wire_of(&p.at, p.doing.clone()),
         })
         .collect()
 }
@@ -1616,6 +1714,65 @@ mod tests {
         );
     }
 
+    /// Every kind of place goes through presence and comes back the same;
+    /// an agent's pointers in the viewer and on a row stay two.
+    #[test]
+    fn every_kind_of_pointer_place_goes_through_presence() {
+        use bae_ui::pointers::PointerAt;
+        let path = |p: &str| -> PrimPath { p.parse().unwrap() };
+        let places = [
+            PointerAt::Viewer {
+                comp: path("/C"),
+                pos: [1.5, 2.5],
+            },
+            PointerAt::Timeline {
+                comp: path("/C"),
+                layer: Some(path("/C/L")),
+                prop: None,
+                time: bae_model::Time(7),
+            },
+            PointerAt::Timeline {
+                comp: path("/C"),
+                layer: Some(path("/C/L")),
+                prop: Some((path("/C/L"), "transform:rotation".into())),
+                time: bae_model::Time(7),
+            },
+            PointerAt::Property {
+                path: path("/C/L/fx"),
+                attr: "param_1".into(),
+            },
+            PointerAt::Control {
+                panel: "effect_controls".into(),
+                control: "Blurriness".into(),
+            },
+        ];
+        for at in &places {
+            assert_eq!(place_of(&wire_of(at, None)).as_ref(), Some(at));
+        }
+        let agent = |at: PointerAt, id: &str| bae_ui::pointers::Pointer {
+            id: id.into(),
+            name: "claude".into(),
+            color: Color32::WHITE,
+            kind: bae_ui::pointers::PointerKind::Agent,
+            at,
+            doing: None,
+        };
+        let peer = PeerPresence {
+            client: ClientId::new("alice").unwrap(),
+            state: PresenceState {
+                agents: agents_of(&[
+                    agent(places[0].clone(), "agent:claude"),
+                    agent(places[3].clone(), "agent:claude#row"),
+                ]),
+                ..Default::default()
+            },
+        };
+        let shown = pointers_of(&[peer], &bae_sync::Line::Main);
+        assert_eq!(shown.len(), 2);
+        assert_ne!(shown[0].id, shown[1].id);
+        assert_eq!(shown[1].at, places[3]);
+    }
+
     /// An agent's pointer stays a moment on each thing it changes: a burst
     /// of calls shows at that pace (the latest wins), and the pointer goes a
     /// few seconds after the last call.
@@ -1683,7 +1840,7 @@ mod tests {
         };
         let shown = pointers_of(std::slice::from_ref(&peer), &bae_sync::Line::Main);
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].id, "alice/claude");
+        assert_eq!(shown[0].id, "alice/claude#viewer");
         assert_eq!(shown[0].kind, bae_ui::pointers::PointerKind::Agent);
         assert_eq!(shown[0].at, mine[0].at);
         assert_eq!(shown[0].doing, mine[0].doing);
