@@ -88,6 +88,8 @@ pub mod sequence;
 pub mod shaders;
 pub mod smart;
 pub mod suites;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod time;
 pub mod ui;
 

@@ -277,7 +277,7 @@
 - [x] AE 插件比在 AE 里慢的原因（2026-12-19，用户反馈；测量方法和数字见 `docs/perf.md` 第 7 节，脚本 `tools/aex-perf/`）：
   - 稳定状态每帧和 AE 持平：插件调用本身一样快，宿主每帧另外约 1.5 ms。差在每次渲染的固定开销：每个 runner 进程的第一帧，插件都要重新做一次性的工作（蓝宝石在这里编译 Metal 计算管线，每个进程 60–600 ms），一次渲染起 3 个 runner。
   - 修复：提前渲染用的 runner 同时在后台启动，每个先在自己的实例上渲染一帧 64×64 预热，渲染线程不再等它们启动或预热。启动不了或者预热时死掉的，这个插件不再提前渲染。输出不变。
-  - 计时：`--log bae_aex::timing=debug`（每帧各段）、`BAE_AEX_TIMING=1`（runner 里每个命令）；`BAE_AEX_RUNNERS` 设提前渲染的 runner 数（测量用）。
+  - 计时：`--log bae_aex::timing=debug`（每帧各段）、`BAE_AEX_TIMING=1`（runner 里每个命令，进 BAE 日志的 info 级，`bae render` 等子命令要加 `--log bae_aex_runner=info` 才在终端看到）；`BAE_AEX_RUNNERS` 设提前渲染的 runner 数（测量用）。
   - 还没解决：效果自己的 runner 第一帧仍要预热（命令行每次渲染都要）；蓝宝石在 runner 里不接受 AE 的 GPU 路径（`GPU_DEVICE_SETUP` 返回不支持）。Point 参数的默认位置已在下一条修好。
 - [x] 点参数的默认位置和 AE 一致（2026-12-19）：插件的 `PF_ADD_POINT` 默认值是图层尺寸的百分比，现在进了效果定义（比例默认值，`ParamFlags::relative_default`，02 的 R02-9），加效果、重置效果时写入“比例 × 图层尺寸”（图层的源尺寸，没有源的图层用合成尺寸；缩放和像素宽高比不影响图层像素）。以前加的、没有存值的点，渲染时按图层范围换算，半分辨率、四分之一分辨率按 AE 的降采样给插件。S_Streaks、S_LensFlare、S_ZapTo、S_WarpChroma 默认参数第 0、15、29 帧和 AE 逐像素一致（数字见 `docs/perf.md` 第 7 节）。`ModelGap::RelativePointDefault` 去掉了。
   - 发现但没改：缩放过的图层半分辨率渲染时，插件效果第 0、1 帧只画出一部分（修复前后一样）。
@@ -303,6 +303,11 @@
   - AEGP Effect Suite 的 `AEGP_DisposeEffect` 在 v1、v2 是第 8 位，v3 起是第 7 位，以前所有版本都按 v1 摆。v3 到 v5 的插件释放效果时拿到 515，调 `AEGP_ApplyEffect` 时跑到释放函数。
   - Effect、Utility、PF AE App 三个 suite 改为按 SDK 每个版本的函数名摆位置，Utility v1、v2、v4 和 App v5、v6（版本号 7 和 1）以前都没有，App 补了 `PF_AppGetLanguage`（`en_US`）。
   - 新给的 suite：PF Color、Color16、ColorFloat（RGB 与 HLS、YIQ 互转，亮度、色相、明度、饱和度），`in_data->utils->colorCB` 以前是未实现的回调，现在也给出同样的函数；PF PointParamSuite、AngleParamSuite（点和角度参数的浮点值）；PF Cache On Load Suite（无事可做）；PF AE Adv Item Suite（时间移动、强制重渲染都不需要做，效果是否启用答“是”）。8 位的换算按 SDK 文档；16 位按 0–32768，浮点按 0–1，这两种文档没写，是推断。
+- [x] 读插件效果时崩溃不再永久记成失败（2026-12-20，#1216：Windows 上 S_ColorFuse 描述时访问冲突一次，之后一直不加载；本机连续描述 5 次都不崩，没能复现）：
+  - 崩溃时当场再读一次，一次性的崩溃就过去了。
+  - 两次都崩的，不写进文件缓存，下次启动再试；连续 3 次启动都崩才放弃，插件文件或 BAE（runner）变了再试。旧缓存里“永不再试”的记录作废。
+  - 每次都发一条“插件没加载上”的通知，写明原因和什么时候再试；日志里也有。
+  - runner 的错误输出（#1203 的崩溃报告、没给的 suite 和回调、插件自己的输出）以前继承 BAE 的错误输出，进不了日志文件（Windows 应用根本没有），描述和渲染都一样。现在逐行转进 BAE 日志，带 runner 的进程号：崩溃报告、没给的、被拒绝的是 warn，拿到的 suite 是 debug，其余 info。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

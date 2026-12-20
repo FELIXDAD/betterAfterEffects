@@ -402,6 +402,7 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
 pub(crate) mod tests {
     use super::*;
     use crate::pipl::{CodeArch, EntryPoint, PluginKind};
+    use crate::testing::{pascal_bytes, pipl_props, rsrc};
 
     /// Windows PiPLs from Adobe's tools give each property's length without
     /// its padding; the after-effects crate pads strings inside the length.
@@ -478,70 +479,6 @@ pub(crate) mod tests {
             (d.declared_flags.flags, d.declared_flags.flags2),
             (0x0200_0000, 0x1400)
         );
-    }
-
-    /// A PiPL as macOS stores it.
-    pub(crate) fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
-        let mut b = Vec::new();
-        b.extend(0u32.to_be_bytes());
-        b.extend((props.len() as u32).to_be_bytes());
-        for (key, data) in props {
-            b.extend(b"8BIM");
-            b.extend(*key);
-            b.extend(0u32.to_be_bytes());
-            b.extend((data.len() as u32).to_be_bytes());
-            b.extend(data);
-            b.extend(std::iter::repeat_n(0, (4 - data.len() % 4) % 4));
-        }
-        b
-    }
-
-    fn pascal_bytes(s: &str) -> Vec<u8> {
-        let mut v = vec![s.len() as u8];
-        v.extend(s.as_bytes());
-        v
-    }
-
-    /// A `.plugin` bundle at `dir` with one PiPL and an empty executable.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn bundle(dir: &Path, pipl: &[u8]) {
-        let stem = dir.file_stem().unwrap().to_str().unwrap();
-        std::fs::create_dir_all(dir.join("Contents/Resources")).unwrap();
-        std::fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
-        std::fs::write(
-            dir.join(format!("Contents/Resources/{stem}.rsrc")),
-            rsrc(pipl),
-        )
-        .unwrap();
-        std::fs::write(dir.join(format!("Contents/MacOS/{stem}")), b"").unwrap();
-    }
-
-    /// A classic resource file with one `PiPL` resource.
-    fn rsrc(pipl: &[u8]) -> Vec<u8> {
-        let data_offset = 256usize;
-        let data_len = 4 + pipl.len();
-        let map_offset = data_offset + data_len;
-        let mut f = vec![0u8; data_offset];
-        f.extend((pipl.len() as u32).to_be_bytes());
-        f.extend(pipl);
-        let mut map = vec![0u8; 24];
-        map.extend(28u16.to_be_bytes()); // type list offset
-        map.extend(50u16.to_be_bytes()); // name list offset
-        map.extend(0u16.to_be_bytes()); // one type
-        map.extend(b"PiPL");
-        map.extend(0u16.to_be_bytes()); // one resource
-        map.extend(10u16.to_be_bytes()); // its list, from the type list
-        map.extend(16000i16.to_be_bytes());
-        map.extend(0xffffu16.to_be_bytes()); // no name
-        map.extend(0u32.to_be_bytes()); // attributes and data offset 0
-        map.extend(0u32.to_be_bytes());
-        let map_len = map.len();
-        f.extend(map);
-        f[0..4].copy_from_slice(&(data_offset as u32).to_be_bytes());
-        f[4..8].copy_from_slice(&(map_offset as u32).to_be_bytes());
-        f[8..12].copy_from_slice(&(data_len as u32).to_be_bytes());
-        f[12..16].copy_from_slice(&(map_len as u32).to_be_bytes());
-        f
     }
 
     #[test]

@@ -167,7 +167,7 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use crate::binary::tests::{bundle, pipl_props};
+    use crate::testing::{bundle, pipl_props};
 
     #[test]
     fn scanning_finds_bundles_in_subfolders_and_skips_what_ae_skips() {

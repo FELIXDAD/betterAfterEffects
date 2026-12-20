@@ -23,11 +23,16 @@ description = "After Effects effect plug-in (.aex / .plugin) compatibility for B
 [lints]
 workspace = true
 
+[features]
+# Plug-in files for other crates' tests (`testing`).
+testing = []
+
 [dependencies]
 bae-ipc.workspace = true
 bae-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 bae-platform.workspace = true
