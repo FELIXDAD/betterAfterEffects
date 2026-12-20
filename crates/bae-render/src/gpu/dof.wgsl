@@ -110,30 +110,43 @@ fn gather(t: texture_2d<f32>, img: Img, q: vec2<f32>, r: f32) -> vec4<f32> {
     return sum / norm;
 }
 
-// Prefiltered reduced copy: the box of source texels each output texel covers.
-@fragment
-fn fs_down(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let q = u.origin + pos.xy * u.scale;
+// Prefiltered reduced copy: the box of source texels each output texel
+// covers. `pos` is the output texel's centre (the fragment position).
+fn down(pos: vec2<f32>) -> vec4<f32> {
+    let q = u.origin + pos * u.scale;
     let d = 0.25 * u.scale;
     return 0.25 * (fetch(t_src, u.src, q + vec2<f32>(-d, -d)) + fetch(t_src, u.src, q + vec2<f32>(d, -d))
         + fetch(t_src, u.src, q + vec2<f32>(-d, d)) + fetch(t_src, u.src, q + vec2<f32>(d, d)));
 }
 
 // The blur at the output's resolution, gathering `t_src`.
-@fragment
-fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let q = u.origin + pos.xy * u.scale;
+fn gather_at(pos: vec2<f32>) -> vec4<f32> {
+    let q = u.origin + pos * u.scale;
     return gather(t_src, u.src, q, radius(q));
 }
 
 // Full resolution: the sharp layer where the blur is under a reduced texel,
 // the gathered reduced copy where it is larger.
-@fragment
-fn fs_resolve(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let q = u.origin + pos.xy * u.scale;
+fn resolve(pos: vec2<f32>) -> vec4<f32> {
+    let q = u.origin + pos * u.scale;
     let r = radius(q);
     let sharp = fetch(t_src, u.src, q);
     let blurred = fetch(t_low, u.low, q);
     let k = clamp((r - 0.5 * u.scale) / max(u.reduction * u.scale, 1e-4), 0.0, 1.0);
     return mix(sharp, blurred, k);
+}
+
+@fragment
+fn fs_down(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return down(pos.xy);
+}
+
+@fragment
+fn fs_gather(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return gather_at(pos.xy);
+}
+
+@fragment
+fn fs_resolve(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    return resolve(pos.xy);
 }

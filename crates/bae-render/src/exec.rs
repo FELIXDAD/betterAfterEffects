@@ -30,6 +30,8 @@ use rustc_hash::FxHashMap;
 
 pub(crate) mod adjust;
 pub(crate) mod dof;
+#[cfg(test)]
+mod dof_tests;
 pub(crate) mod env;
 mod masks;
 pub(crate) mod mesh;
@@ -411,6 +413,9 @@ pub(crate) fn execute(
         pending: Pending::default(),
         dof_uniforms,
         dof_slot,
+        dof_batch: dof::Batch::default(),
+        dof_waiting: vec![false; graph.nodes.len()],
+        dof_compute: dof::batches(device, format),
         depth: graph.depth,
         blend_gamma: graph.blend_gamma.unwrap_or(0.0),
         format,
@@ -442,6 +447,15 @@ pub(crate) fn execute(
                 node_times[index] = started.elapsed();
             }
             continue;
+        }
+        // Depth of field waiting for its batch: encoded before its readers.
+        if !ctx.dof_batch.is_empty() {
+            let mut reads = false;
+            node.kind
+                .for_each_input(|id| reads |= ctx.dof_waiting[id.index()]);
+            if reads {
+                ctx.flush_dof(&mut encoder, format);
+            }
         }
         let mut surface_key = tiles.as_ref().and_then(|cache| match &node.kind {
             NodeKind::Effect(fx)
@@ -856,23 +870,30 @@ pub(crate) fn execute(
                     .clone()
                     .ok_or_else(|| RenderError::Other("depth of field input missing".into()))?;
                 let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
-                let dof = ctx.pipelines.dof();
-                ctx.passes += dof::encode(
-                    &mut dof.lock(),
-                    device,
-                    dof::Uniforms {
-                        buffer: ctx.dof_uniforms,
-                        slot: ctx.dof_slot,
-                        data: &mut ctx.pending.dof,
-                    },
-                    &mut encoder,
-                    pool,
-                    format,
-                    blur,
-                    &input,
-                    &target,
-                )?;
-                target
+                if ctx.dof_compute {
+                    ctx.dof_batch
+                        .push(device, pool, format, blur, input, target.clone())?;
+                    ctx.dof_waiting[index] = true;
+                    target
+                } else {
+                    let dof = ctx.pipelines.dof();
+                    ctx.passes += dof::encode(
+                        &mut dof.lock(),
+                        device,
+                        dof::Uniforms {
+                            buffer: ctx.dof_uniforms,
+                            slot: ctx.dof_slot,
+                            data: &mut ctx.pending.dof,
+                        },
+                        &mut encoder,
+                        pool,
+                        format,
+                        blur,
+                        &input,
+                        &target,
+                    )?;
+                    target
+                }
             }
             (NodeKind::Mask(_), None) => ctx.mask_outs[index]
                 .as_ref()
@@ -954,6 +975,9 @@ pub(crate) fn execute(
                 outputs[id.index()] = None;
             }
         });
+    }
+    if !ctx.dof_batch.is_empty() {
+        ctx.flush_dof(&mut encoder, format);
     }
     let draw_calls = ctx.draw_calls;
     let passes = ctx.passes;
@@ -1286,6 +1310,12 @@ struct ExecCtx<'a> {
     /// filled in `pending.dof`.
     dof_uniforms: &'a wgpu::Buffer,
     dof_slot: u64,
+    /// Depth-of-field nodes not encoded yet (by node index), run together
+    /// before the first node reading one of them ([`dof::Batch`]).
+    dof_batch: dof::Batch,
+    dof_waiting: Vec<bool>,
+    /// The working format runs depth of field as compute passes.
+    dof_compute: bool,
     depth: crate::request::BitDepth,
     /// [`crate::RenderGraph::blend_gamma`], 0 when off: every blend reads the
     /// backdrop.
@@ -1345,6 +1375,24 @@ impl ExecCtx<'_> {
         self.pending.draws.extend_from_slice(draws);
         self.next_draw += draws.len() as u32;
         first
+    }
+
+    /// Encodes the depth-of-field nodes waiting in the batch.
+    fn flush_dof(&mut self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat) {
+        let device = self.gpu.device().clone();
+        let dof = self.pipelines.dof();
+        self.passes += self.dof_batch.flush(
+            &mut dof.lock(),
+            &device,
+            dof::Uniforms {
+                buffer: self.dof_uniforms,
+                slot: self.dof_slot,
+                data: &mut self.pending.dof,
+            },
+            encoder,
+            format,
+        );
+        self.dof_waiting.fill(false);
     }
 
     /// Uploads the records written since the last submission: one write per
