@@ -3,6 +3,7 @@
 //! footage item) it is on, for "Save as AE project" to say so.
 
 use super::effects::{self, EffectDefs};
+use super::layer_styles::{self, Problem};
 use super::{Importer, children, extension, name, split_path, string};
 use crate::Interchange;
 use bae_model::{PrimTree, Value};
@@ -45,9 +46,24 @@ pub enum Unwritable {
     /// Essential Graphics: the comp's published properties and the values
     /// its instances set.
     EssentialGraphics,
-    /// A layer's layer styles (Drop Shadow, Stroke and the rest): read from
-    /// AE files where they differ from AE's defaults, not written back.
+    /// A layer's layer styles as read from an AE file (AE's properties, kept
+    /// as they were): BAE does not take them over as its own yet, so they
+    /// are not written back.
     LayerStyles,
+    /// Pattern Overlay, a layer style BAE does not have (read from an AE
+    /// file).
+    PatternOverlay,
+    /// The gradient of a layer style (its English name) where it shows:
+    /// how AE keeps one could not be measured (AE's scripts cannot set it).
+    StyleGradient(String),
+    /// Blend If ranges a layer's styles took from a PSD file.
+    BlendIf,
+    /// A layer style parameter BAE's styles do not have, or of a type its
+    /// field does not take (the style's English name).
+    StyleParameter(String),
+    /// A footage item that is one layer of a PSD file (AE would show the
+    /// whole file).
+    PsdLayer,
     /// Content under a layer of a kind this writer does not know (the
     /// group's name).
     LayerContent(String),
@@ -66,7 +82,12 @@ impl std::fmt::Display for NotWritable {
             Unwritable::MaskFeather(m) => format!("the variable-width feather of {m}"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
-            Unwritable::LayerStyles => "its layer styles".to_owned(),
+            Unwritable::LayerStyles => "its layer styles, read from an AE project".to_owned(),
+            Unwritable::PatternOverlay => "its Pattern Overlay layer style".to_owned(),
+            Unwritable::StyleGradient(s) => format!("the gradient of its {s} layer style"),
+            Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
+            Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
+            Unwritable::PsdLayer => "one layer of a PSD file".to_owned(),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
         };
         write!(f, "{}: {what}", self.place)
@@ -87,6 +108,15 @@ pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> 
 const LAYER_STYLES: &str = "ADBE Layer Styles";
 /// What a layer holds that the writer knows (`Index::layer`).
 pub(super) const LAYER_GROUPS: [&str; 5] = ["masks", "effects", "markers", "contents", "animators"];
+
+/// A prim under a layer the writer does not write: not one of
+/// `LAYER_GROUPS` nor the layer's styles, holding something (an empty
+/// untyped folder holds nothing).
+pub(super) fn unknown_content(g: &PrimTree) -> bool {
+    !LAYER_GROUPS.contains(&g.name.as_str())
+        && g.name != bae_model::layer_styles::PRIM
+        && (!g.children.is_empty() || g.spec.prim_type.is_some())
+}
 
 fn ty(t: &PrimTree) -> &str {
     t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
@@ -140,6 +170,8 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                     .to_ascii_lowercase();
                 if Importer::of(&ext).is_none() {
                     push(name(t), Unwritable::FootageFormat(ext));
+                } else if super::value(t, bae_model::psd::LayerImage::KEY).is_some() {
+                    push(name(t), Unwritable::PsdLayer);
                 }
             }
         }
@@ -167,8 +199,32 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
             if t.spec.attrs.keys().any(styled) {
                 push(&here, Unwritable::LayerStyles);
             }
+            let pattern = |k: &String| {
+                crate::names::decode(k).is_some_and(|p| {
+                    p.first().is_some_and(|s| s.match_name == LAYER_STYLES)
+                        && p.get(1)
+                            .is_some_and(|s| s.match_name == "patternFill/enabled")
+                })
+            };
+            if t.spec.attrs.keys().any(pattern) {
+                push(&here, Unwritable::PatternOverlay);
+            }
+            if let Some(styles) = layer_styles::of(t) {
+                let mut seen = Vec::new();
+                for (problem, style) in layer_styles::not_written(styles) {
+                    let what = match problem {
+                        Problem::Gradient => Unwritable::StyleGradient(style.to_owned()),
+                        Problem::BlendIf => Unwritable::BlendIf,
+                        Problem::Parameter => Unwritable::StyleParameter(style.to_owned()),
+                    };
+                    if !seen.contains(&what) {
+                        seen.push(what.clone());
+                        push(&here, what);
+                    }
+                }
+            }
             for g in &t.children {
-                if !g.children.is_empty() && !LAYER_GROUPS.contains(&g.name.as_str()) {
+                if unknown_content(g) {
                     push(&here, Unwritable::LayerContent(g.name.clone()));
                 }
             }

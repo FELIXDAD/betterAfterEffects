@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 mod ae_params;
 mod check;
 mod effects;
+mod layer_styles;
 mod property;
 mod streams;
 mod text;
@@ -585,11 +586,11 @@ impl<'a> Index<'a> {
                 name(t)
             )));
         }
-        if let Some(extra) = t.children.iter().find(|g| {
-            !g.children.is_empty()
-                && !peer.is_some_and(|p| p.children.contains(g))
-                && !check::LAYER_GROUPS.contains(&g.name.as_str())
-        }) {
+        if let Some(extra) = t
+            .children
+            .iter()
+            .find(|g| check::unknown_content(g) && !peer.is_some_and(|p| p.children.contains(g)))
+        {
             return Err(format_error(format!("unsupported group {}", extra.name)));
         }
         let timing = Timing {
@@ -748,13 +749,14 @@ impl<'a> Index<'a> {
         if changed("masks") {
             root.masks(t, timing, [w.into(), h.into()])?;
         }
+        // Effects' points are a fraction of the source's size (the comp's
+        // for text and shape layers).
+        let fx_size = match reference(t, "source") {
+            Some(p) if kind != "audio" => size(self.trees[p])?,
+            _ => comp_size,
+        };
         if changed("effects") {
-            // Points are a fraction of the source's size (the comp's for
-            // text and shape layers); layers by their id.
-            let fx_size = match reference(t, "source") {
-                Some(p) if kind != "audio" => size(self.trees[p])?,
-                _ => comp_size,
-            };
+            // Layers by their id.
             let layer_id = |p: &str| self.ids.get(p).copied();
             root.effects(
                 t,
@@ -834,6 +836,12 @@ impl<'a> Index<'a> {
         }
         root.match_name("ADBE Transform Group");
         root.list(b"tdgp", transform.end());
+        // AE keeps Layer Styles after Transform on every layer with an image
+        // (hidden when the layer has no styles).
+        if layer_styles::has_group(kind) {
+            let aspect = f64::from(fx_size.0) / f64::from(fx_size.1);
+            root.layer_styles(layer_styles::of(t), timing, aspect)?;
+        }
         for mn in OPTION_GROUPS {
             let prefix =
                 |k: &String| names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn);
@@ -1273,6 +1281,14 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             .to_ascii_lowercase();
         let importer = Importer::of(&extension)
             .ok_or_else(|| format_error(format!("footage format .{extension}")))?;
+        // One layer of a PSD file: written as the file, AE would show all of
+        // it (`check::Unwritable::PsdLayer`).
+        if value(t, bae_model::psd::LayerImage::KEY).is_some() {
+            return Err(format_error(format!(
+                "{}: one layer of a PSD file",
+                name(t)
+            )));
+        }
         let sequence = string(t, "kind") == Some("sequence");
         let codec = importer.code;
         put(&mut s, 22, codec);

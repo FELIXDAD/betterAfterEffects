@@ -20,6 +20,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 - **交给 AE 的路径要用真实路径**：`Folder.create()` 碰到符号链接会失败，比如 `/tmp` → `/private/tmp`。请用 `/private/tmp/...`、`Folder.temp` 或主目录，并检查 `create()` 的返回值。
 - `aectl` 会自动包上 `app.beginSuppressDialogs()` 和 try/catch，异常不会变成弹框。
 - 全局变量可以照常用：脚本在全局作用域里执行（用 `$.evalFile`）。
+- **菜单命令要先刷新菜单**：脚本里选中图层后直接 `app.executeCommand(id)` 可能什么都不做（图层 › 图层样式里的命令就是这样：投影 9000 到描边 9008，名字是本地化的，只能按编号）。先调用一次 `app.findMenuCommandId(...)`（查什么都行），AE 按当前选择更新了菜单，命令才生效。不用把 AE 切到前台（AE 26.2.1，见 `crates/bae-interop-ae/tests/aep/build_t27.jsx`）。
 
 ## 它处理了哪些情况（都是实际遇到过的）
 
@@ -83,7 +84,7 @@ tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/
 - 一次只开一个文件，每个文件单独拿一次 AE 锁（正常几秒，最长是超时加上结束、重启 AE 的时间），不会连续占着锁。
 - 每个文件有脚本超时（`--timeout`，默认 40 秒）和一个看门狗：每秒看一次 AE 的内存（`ps -o rss`），比打开前多出 `--rss-limit-mb`（默认 4096）就结束 AE。按增量算，是因为渲染过的 AE 本来就可能占好几 GB。超时也结束 AE。结束时一并结束挂在它上面的 `AdobeCrashReport -p <AE 的 pid>`（不结束它，被杀的 AE 会一直停在退出状态，新的 AE 起不来），然后启动一个干净的 AE 再开下一个文件。
 - 输出的 `status`：`ok` 打开了；`error` AE 报错（`result.error.message` 是 AE 的原话，例如“文件已损坏”）；`timeout`、`memory` 是被看门狗结束的。全部 `ok` 时退出码为 0。
-- 读回的内容（`aep_readback.jsx`）：每个素材项的文件、尺寸、时长、帧率、是否静帧、是否缺失、改写的帧率和有无 Alpha；每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式（路径给出顶点和切线，文字给出字符串，图层和蒙版引用给出序号）。
+- 读回的内容（`aep_readback.jsx`）：每个素材项的文件、尺寸、时长、帧率、是否静帧、是否缺失、改写的帧率和有无 Alpha；每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式（路径给出顶点和切线，文字给出字符串，图层和蒙版引用给出序号）；图层样式加了哪些、每个开没开、整组开没开（`layerStyles`，脚本只能这样看到全用默认值的样式）。
 - `aep_readback_diff.py` 按素材名、合成名、图层序号和属性路径比较两份读回，数字容差 0.001，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
 - 先拿一个已知没问题的文件（例如 AE 自己存的工程）跑一次，确认 AE 能正常打开和读回，再开可疑的文件。
 
@@ -114,6 +115,20 @@ BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_
 ```
 
 它比较 AE 另存出来的 t11、t26、levels_channels、hue_saturation 里色阶、曲线、色相/饱和度的数据（`aRbp`，含曲线的 256 级查找表）和原工程里 AE 自己写的。曲线里只有编辑器状态不比：每个通道选中的点（BAE 写“没有选中”），以及点数之后没用到的槽位（AE 留着没清的内存）。
+
+### 图层样式
+
+BAE 自己的图层样式写成 AE 的图层样式组。参考工程 t27 由 `build_t27.jsx` 生成（每种样式全用默认值、改过的值、关键帧、表达式、关掉的样式、整组关掉、混合选项、渐变、每个属性都改过）。核对：
+
+```sh
+BAE_NEW_AEP_OUT=/private/tmp/new bcargo test -p bae-interop-ae --test aep_layout -- new_aep_with_layer_styles layer_styles_added
+gzip -dc crates/bae-interop-ae/tests/aep/t27.aep.gz > /private/tmp/t27.aep
+tools/ae/aep_check --save-copy /private/tmp/saved --out /private/tmp/rb /private/tmp/t27.aep /private/tmp/new/t27_styles.aep /private/tmp/new/t2_styles_edited.aep
+tools/ae/aep_readback_diff.py /private/tmp/rb/t27.aep.json /private/tmp/rb/t27_styles.aep.json
+BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_layout -- what_ae_saves_of_bae_layer_styles_is_aes_own
+```
+
+`t27_styles.aep` 是 BAE 按 t27 的样式写的新工程，`t2_styles_edited.aep` 是从 AE 打开 t2、在一个图层上加了样式再存回去的工程。读回比较样式的开关、值、关键帧和表达式；最后一步比较 AE 另存出来的图层样式组和 t27 里 AE 自己写的，逐字节一致（线性关键帧的缓入缓出除外：AE 不存，BAE 读成 16.67% 再写回去，所有属性都这样）。
 
 ## 测试
 

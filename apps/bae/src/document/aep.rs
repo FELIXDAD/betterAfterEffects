@@ -257,9 +257,35 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
         Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
-        Unwritable::LayerStyles => tr("Layer Styles").to_owned(),
+        Unwritable::LayerStyles => {
+            tr("layer styles read from an AE project (BAE does not take them over yet)").to_owned()
+        }
+        Unwritable::PatternOverlay => {
+            tr("the layer style Pattern Overlay, which BAE does not have").to_owned()
+        }
+        Unwritable::StyleGradient(s) => {
+            tr("the gradient of the layer style “{style}”").replace("{style}", &style_name(s))
+        }
+        Unwritable::BlendIf => {
+            tr("the Blend If ranges of the layer styles (from a PSD file)").to_owned()
+        }
+        Unwritable::StyleParameter(s) => {
+            tr("a parameter of the layer style “{style}”").replace("{style}", &style_name(s))
+        }
+        Unwritable::PsdLayer => tr("footage that is one layer of a PSD file").to_owned(),
         Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
     }
+}
+
+/// A layer style's name (`Unwritable` names it in English) in the UI's
+/// language.
+fn style_name(english: &str) -> String {
+    let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
+    bae_model::layer_styles::GROUPS
+        .iter()
+        .find(|g| g.name == english)
+        .map_or(english, |g| if zh { g.zh } else { g.name })
+        .to_owned()
 }
 
 #[cfg(test)]
