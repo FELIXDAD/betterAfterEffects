@@ -4,6 +4,18 @@ use super::*;
 
 /// AE 26's Frame Render Time value.
 const RENDER_TIME: egui::Color32 = egui::Color32::from_rgb(0x5d, 0xd9, 0xae);
+/// The same green, darker, for the Light appearance: the mint above is
+/// barely 1.3:1 on Light's pale panel gray (only grays follow the
+/// appearance, so it has to be chosen here).
+const RENDER_TIME_LIGHT: egui::Color32 = egui::Color32::from_rgb(0x0e, 0x66, 0x46);
+
+/// The Frame Render Time value's color in appearance `a`.
+fn render_time_color(a: theme::Appearance) -> egui::Color32 {
+    match a {
+        theme::Appearance::Light => RENDER_TIME_LIGHT,
+        theme::Appearance::Darkest | theme::Appearance::Dark => RENDER_TIME,
+    }
+}
 /// The ruler's ticks.
 const TICK: egui::Color32 = egui::Color32::from_rgb(0x5f, 0x5f, 0x5f);
 
@@ -874,7 +886,7 @@ impl TimelinePanel {
             Align2::LEFT_CENTER,
             format!("{ms}{}", tr("ms")),
             theme::body(),
-            RENDER_TIME,
+            render_time_color(theme::appearance()),
         );
         // Toggle Switches / Modes (AE's button under the switch columns; F4).
         let text = tr("Toggle Switches / Modes");
@@ -960,6 +972,45 @@ impl TimelinePanel {
             if dx != 0.0 {
                 self.scroll = axis.start - Time((f64::from(dx) * axis.per_point()) as i64);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod render_time_tests {
+    use super::*;
+    use bae_ui::theme::Appearance;
+
+    /// WCAG relative luminance of an opaque color.
+    fn luminance(c: egui::Color32) -> f64 {
+        let [r, g, b] = [c.r(), c.g(), c.b()].map(|v| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn the_frame_render_time_reads_on_the_footer_in_every_appearance() {
+        for appearance in [Appearance::Darkest, Appearance::Dark, Appearance::Light] {
+            let value = render_time_color(appearance);
+            // As drawn: grays follow the appearance, the green stays.
+            let ground = theme::adjust(color::PANEL, appearance);
+            assert_eq!(theme::adjust(value, appearance), value);
+            let ratio = contrast(value, ground);
+            assert!(
+                ratio >= 4.5,
+                "{appearance:?}: {value:?} on {ground:?} is only {ratio:.2}:1"
+            );
         }
     }
 }

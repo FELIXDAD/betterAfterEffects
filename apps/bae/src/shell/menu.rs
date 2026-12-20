@@ -344,17 +344,40 @@ struct Contributed {
     label: Option<String>,
 }
 
+/// The native window theme for the workbench appearance: the title bar
+/// (macOS also shows it at the top of a full-screen window), and the native
+/// menus and dialogs drawn in the window.
+pub(super) fn title_theme(appearance: bae_ui::theme::Appearance) -> winit::window::Theme {
+    use bae_ui::theme::Appearance;
+    use winit::window::Theme;
+    match appearance {
+        Appearance::Darkest | Appearance::Dark => Theme::Dark,
+        Appearance::Light => Theme::Light,
+    }
+}
+
 /// The native title bar and menu follow the workbench, including live previews.
 #[cfg(windows)]
 pub(super) fn native_themes(
     appearance: bae_ui::theme::Appearance,
 ) -> (winit::window::Theme, muda::MenuTheme) {
-    use bae_ui::theme::Appearance;
     use muda::MenuTheme;
     use winit::window::Theme;
-    match appearance {
-        Appearance::Darkest | Appearance::Dark => (Theme::Dark, MenuTheme::Dark),
-        Appearance::Light => (Theme::Light, MenuTheme::Light),
+    let title = title_theme(appearance);
+    let menu = match title {
+        Theme::Dark => MenuTheme::Dark,
+        Theme::Light => MenuTheme::Light,
+    };
+    (title, menu)
+}
+
+/// Keeps a macOS window's appearance on the workbench's, including the
+/// Appearance dialog's live preview (checked every frame: one AppKit call).
+#[cfg(target_os = "macos")]
+pub(super) fn sync_title_theme(window: &winit::window::Window) {
+    let theme = title_theme(bae_ui::theme::appearance());
+    if window.theme() != Some(theme) {
+        window.set_theme(Some(theme));
     }
 }
 
@@ -1304,6 +1327,17 @@ mod tests {
             }
         }
         assert_eq!(outer_height_with_menu(1368, 1320, 1320), None);
+    }
+
+    #[test]
+    fn the_title_bar_follows_all_three_workbench_themes() {
+        use bae_ui::theme::Appearance;
+        use winit::window::Theme;
+
+        for appearance in [Appearance::Darkest, Appearance::Dark] {
+            assert_eq!(title_theme(appearance), Theme::Dark);
+        }
+        assert_eq!(title_theme(Appearance::Light), Theme::Light);
     }
 
     #[cfg(windows)]
