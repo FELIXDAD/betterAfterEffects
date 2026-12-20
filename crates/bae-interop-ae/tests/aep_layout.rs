@@ -635,7 +635,7 @@ fn gradients_and_vector_footage_are_laid_out_as_ae() {
 /// parameter (t24).
 #[test]
 fn effect_parameters_are_laid_out_as_ae() {
-    for name in ["hue_saturation", "audio_spectrum", "t24"] {
+    for name in ["hue_saturation", "audio_spectrum", "t24", "t26"] {
         compare(name);
     }
 }
@@ -815,5 +815,140 @@ fn hidden_layers_are_placed_as_in_ae() {
                 show(o)
             );
         }
+    }
+}
+
+/// Levels', Curves' and Hue/Saturation's data as AE writes it, byte for
+/// byte: each instance's (one block per key when keyed, the keys counting
+/// down from 1 to 0 in the value's place) and Levels' and Curves' defaults
+/// in the effects' parameter lists. t11 and t26 (Curves from AE's presets,
+/// Levels with each channel set; Levels, Curves and Hue/Saturation keyed),
+/// levels_channels, hue_saturation.
+#[test]
+fn effect_data_is_laid_out_as_ae() {
+    for name in ["t11", "t26", "levels_channels", "hue_saturation"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let ((theirs, ae_defaults), (ours, bae_defaults)) =
+            (effect_data(&ae_bytes), effect_data(&bae_bytes));
+        assert!(!theirs.is_empty(), "{name}");
+        assert_same_effect_data(name, &theirs, &ours);
+        for (mn, d) in &bae_defaults {
+            assert_eq!(Some(d), ae_defaults.get(mn), "{name}: default of {mn}");
+        }
+    }
+}
+
+/// Levels', Curves' and Hue/Saturation's data in what After Effects saved
+/// of BAE's `.aep`
+/// (`tools/ae/aep_check --save-copy`, the folder in `BAE_AE_SAVED_COPIES`;
+/// see `what_ae_saves_of_new_aep_files_reads_back_the_same` in import.rs)
+/// is AE's own, byte for byte (the 256 levels of each curve included): of
+/// t11, t26, levels_channels and hue_saturation, the data in the fixture. Without the
+/// variable it checks nothing (the copies are AE's files, kept out of the
+/// repository).
+#[test]
+fn what_ae_saves_of_effect_data_is_aes_own_data() {
+    let Some(dir) = std::env::var_os("BAE_AE_SAVED_COPIES") else {
+        return;
+    };
+    let mut checked = 0;
+    for name in ["t11", "t26", "levels_channels", "hue_saturation"] {
+        let Ok(copy) = std::fs::read(Path::new(&dir).join(format!("{name}_bae.aep"))) else {
+            continue;
+        };
+        let (theirs, ours) = (effect_data(&fixture(name)).0, effect_data(&copy).0);
+        assert_same_effect_data(name, &theirs, &ours);
+        checked += 1;
+    }
+    assert!(
+        checked > 0,
+        "no t11, t26, levels_channels or hue_saturation in {dir:?}"
+    );
+}
+
+/// Each Levels', Curves' and Hue/Saturation's data parameter of a project,
+/// in order: its
+/// match name, its data (`aRbp`, one per key when keyed) and its keys' value
+/// slots; and the data each one's parameter list holds (by match name).
+type CustomBlocks = Vec<(String, Vec<Vec<u8>>, Vec<f64>)>;
+fn effect_data(bytes: &[u8]) -> (CustomBlocks, BTreeMap<String, Vec<u8>>) {
+    fn data(nodes: &[Node<'_>], out: &mut CustomBlocks, defaults: &mut BTreeMap<String, Vec<u8>>) {
+        let ours = |mn: &str| {
+            [
+                "ADBE Easy Levels2-",
+                "ADBE CurvesCustom-",
+                "ADBE HUE SATURATION-",
+            ]
+            .iter()
+            .any(|e| mn.starts_with(e))
+        };
+        let mut mn = String::new();
+        let mut keys = vec![];
+        for n in nodes {
+            // AE's project-wide effect definitions repeat an instance.
+            if n.kind == Some(*b"EfdG") {
+                continue;
+            }
+            if &n.id == b"tdmn" {
+                mn = utf8(n.data);
+            } else if &n.id == b"aRbp" && n.kind.is_none() && ours(&mn) {
+                // In a parameter list (`parT`): the default.
+                defaults
+                    .entry(mn.clone())
+                    .or_insert_with(|| n.data.to_vec());
+            } else if n.kind == Some(*b"tdbs") {
+                keys = list(n, b"list")
+                    .and_then(|l| child(l, b"ldat"))
+                    .map_or(vec![], |d| {
+                        d.data
+                            .as_chunks::<64>()
+                            .0
+                            .iter()
+                            .map(|r| f64::from_be_bytes(r[16..24].try_into().unwrap()))
+                            .collect()
+                    });
+            } else if n.kind == Some(*b"aRbs") && ours(&mn) {
+                let blocks = n
+                    .children
+                    .iter()
+                    .filter(|c| &c.id == b"aRbp")
+                    .map(|c| c.data.to_vec())
+                    .collect();
+                out.push((mn.clone(), blocks, std::mem::take(&mut keys)));
+            }
+            data(&n.children, out, defaults);
+        }
+    }
+    let (mut blocks, mut defaults) = (vec![], BTreeMap::new());
+    data(&top(bytes), &mut blocks, &mut defaults);
+    (blocks, defaults)
+}
+
+/// `ours` holds AE's data `theirs` byte for byte, but for what is Curves'
+/// editor's: the point each channel had selected (none in BAE's) and the
+/// stale memory AE leaves in the point slots past each channel's count.
+fn assert_same_effect_data(name: &str, theirs: &CustomBlocks, ours: &CustomBlocks) {
+    let points_only = |d: &[u8]| {
+        let mut d = d.to_vec();
+        if d.len() == 1644 {
+            for ch in 0..5 {
+                let r = 4 + 5 * 256 + 72 * ch;
+                let count = u32::from_be_bytes(d[r + 64..r + 68].try_into().unwrap());
+                d[r + 4 * count.min(16) as usize..r + 64].fill(0);
+                d[r + 68..r + 72].fill(0xff);
+            }
+        }
+        d
+    };
+    assert_eq!(theirs.len(), ours.len(), "{name}");
+    for ((mn, t, tk), (_, o, ok)) in theirs.iter().zip(ours) {
+        assert_eq!(t.len(), o.len(), "{name}: {mn} blocks");
+        for (i, (a, b)) in t.iter().zip(o).enumerate() {
+            let (a, b) = (points_only(a), points_only(b));
+            let at = a.iter().zip(&b).position(|(x, y)| x != y);
+            assert!(a == b, "{name}: {mn} block {i} differs at {at:?}");
+        }
+        assert_eq!(tk, ok, "{name}: {mn} keys");
     }
 }
