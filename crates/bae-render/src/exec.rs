@@ -471,6 +471,12 @@ pub(crate) fn execute(
                         .flatten()
                 })
         });
+        // Effects and sources run code outside the executor that may submit
+        // the frame's encoder (an effect flushing its work to read it back):
+        // what is recorded so far needs its records uploaded first.
+        if cached.is_none() && matches!(node.kind, NodeKind::Effect(_) | NodeKind::Source(_)) {
+            ctx.flush_writes();
+        }
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
