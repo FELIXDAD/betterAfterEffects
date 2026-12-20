@@ -30,7 +30,8 @@ pub(crate) struct LiveScene {
 /// thread converts it for the renderer, so the UI thread never does).
 pub(crate) struct LiveJob {
     pub scene: Arc<LiveScene>,
-    pub comp: Box<bae_anim::EvaluatedComp>,
+    /// Shared with the viewer that evaluated it (no copy per edit).
+    pub comp: Arc<bae_anim::EvaluatedComp>,
     /// A 3D view other than Active Camera.
     pub camera: Option<bae_render::Camera>,
     /// The dragged values (effects reading other frames and motion-blur

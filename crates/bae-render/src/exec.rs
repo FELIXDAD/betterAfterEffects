@@ -39,6 +39,8 @@ mod dof_tests;
 pub(crate) mod env;
 mod masks;
 pub(crate) mod mesh;
+#[cfg(test)]
+mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 use crate::pool::TexturePool;
@@ -500,36 +502,39 @@ pub(crate) fn execute(
                 surface_key = None;
                 image
             }
-            (NodeKind::Composite(c), None) => {
-                let px = node_pixels(node);
-                let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
-                let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
-                let scratch = if scratch_needed {
-                    Some(pool.acquire(device, format, px, node.pixel_scale)?)
-                } else {
-                    None
-                };
-                // Image layers casting shadows here, copied into one atlas.
-                let casters = shadow::casters(c, |map| ctx.skipped_maps.contains(&map));
-                let atlas = if casters.is_empty() {
-                    None
-                } else {
-                    let (slots, size) = shadow::layout(&casters, &outputs);
-                    let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
-                    ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
-                    Some((atlas, slots))
-                };
-                ctx.composite(
-                    &mut encoder,
-                    node,
-                    c,
-                    &target,
-                    scratch.as_ref(),
-                    &outputs,
-                    atlas.as_ref(),
-                )?;
-                target
-            }
+            (NodeKind::Composite(c), None) => match ctx.pass_through(node, c, &outputs) {
+                Some(image) => image,
+                None => {
+                    let px = node_pixels(node);
+                    let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
+                    let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
+                    let scratch = if scratch_needed {
+                        Some(pool.acquire(device, format, px, node.pixel_scale)?)
+                    } else {
+                        None
+                    };
+                    // Image layers casting shadows here, copied into one atlas.
+                    let casters = shadow::casters(c, |map| ctx.skipped_maps.contains(&map));
+                    let atlas = if casters.is_empty() {
+                        None
+                    } else {
+                        let (slots, size) = shadow::layout(&casters, &outputs);
+                        let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
+                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
+                        Some((atlas, slots))
+                    };
+                    ctx.composite(
+                        &mut encoder,
+                        node,
+                        c,
+                        &target,
+                        scratch.as_ref(),
+                        &outputs,
+                        atlas.as_ref(),
+                    )?;
+                    target
+                }
+            },
             (NodeKind::Fill(fill), None) => {
                 let target =
                     pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
@@ -1385,7 +1390,83 @@ thread_local! {
     pub(crate) static SPLIT_BACKDROPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: draw every composite, also one that only copies an image (the
+    /// reference [`ExecCtx::pass_through`] must match bit for bit).
+    pub(crate) static DRAW_COPIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a composite that only copies an image hands the image on instead
+/// of drawing it. Off only in tests, for the drawn reference.
+fn passes_copies_through() -> bool {
+    #[cfg(test)]
+    {
+        !DRAW_COPIES.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        true
+    }
+}
+
 impl ExecCtx<'_> {
+    /// The image a composite would only copy, texel for texel, onto
+    /// transparency: its one op draws a premultiplied image of exactly the
+    /// composite's size and place, at full opacity, in Normal mode, through
+    /// the fixed-function blend (no backdrop read, so no clamp or blend
+    /// gamma), untransformed and without masks, matte, lighting or motion.
+    /// Such a draw writes every sampled texel unchanged, so the image itself
+    /// is the result, without the full-frame pass. Stacked adjustment layers
+    /// make one for each layer above the first (its backdrop is the adjusted
+    /// image below), and a comp whose only layer covers it makes one more.
+    fn pass_through(
+        &self,
+        node: &Node,
+        c: &CompositeNode,
+        outputs: &[Option<GpuImage>],
+    ) -> Option<GpuImage> {
+        if !passes_copies_through() {
+            return None;
+        }
+        let [op] = c.ops.as_slice() else {
+            return None;
+        };
+        let OpInput::Image(id) = op.input else {
+            return None;
+        };
+        let plain = op.blend == BlendMode::Normal
+            && self.blend_kind(c, op) == BlendKind::Normal
+            && op.opacity == 1.0
+            && op.transform == DAffine2::IDENTITY
+            && op.quality == bae_anim::LayerQuality::Best
+            && !op.bicubic
+            && !op.preserve_transparency
+            && op.matte.is_none()
+            && op.mask.is_none()
+            && op.projection.is_none()
+            && op.motion.is_none()
+            && op.clips.is_empty()
+            && op.lighting.is_none()
+            && op.occlusion.is_none();
+        if !plain || !op.bounds.contains(&node.rect) {
+            return None;
+        }
+        let px = node_pixels(node);
+        let covered = op.content.x0 <= f64::from(px.x0)
+            && op.content.y0 <= f64::from(px.y0)
+            && op.content.x1 >= f64::from(px.x1)
+            && op.content.y1 >= f64::from(px.y1);
+        let image = outputs[id.index()].as_ref()?;
+        let same = image.rect == px
+            && image.pixel_scale == node.pixel_scale
+            && image.alpha == ImageAlpha::Premultiplied
+            && !image.is_part()
+            && image.origin == [0, 0]
+            && image.texture.format() == self.format;
+        (covered && same && shadow::casters(c, |_| false).is_empty()).then(|| image.clone())
+    }
+
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
         self.blend_kind(c, op) == BlendKind::Replace
     }

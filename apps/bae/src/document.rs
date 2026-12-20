@@ -146,7 +146,8 @@ pub struct Document {
     edit_notes: Vec<bae_model::EditNote>,
 }
 
-/// Something about the shared project the shell tells the user.
+/// Something about the project the shell tells the user (mostly about
+/// sharing it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SharingNotice {
     /// A link closing in the background failed: the last edits to the
@@ -157,6 +158,18 @@ pub enum SharingNotice {
     /// `unsent`: some edits did not reach `place` (they are in the saved
     /// project).
     LeftFolder { place: String, unsent: bool },
+    /// A collaborator's sublayer `layer` was not added: its ID differs from
+    /// `existing`'s only in case or Unicode normalization form, so the two
+    /// would share their files (spec sync 4.1). Its edits are not shown.
+    SameFiles {
+        layer: SublayerId,
+        existing: SublayerId,
+    },
+    /// The project opened lists `layers` but they were not loaded: each has
+    /// the files of a sublayer listed before it (an earlier version let IDs
+    /// that differ only in case or Unicode form stand side by side;
+    /// [`bae_model::Project::skipped_sublayers`]).
+    NotLoaded { layers: Vec<SublayerId> },
 }
 
 /// Where a project is shared.
@@ -233,6 +246,9 @@ pub struct Sharing {
     /// The last access the folder or hub gave (spec 7.5), kept while working
     /// offline and until a new link knows its own: [`Document::read_only`].
     access: Access,
+    /// Collaborators' sublayers not added because they would share the files
+    /// of one we have ([`SharingNotice::SameFiles`], told once each).
+    same_files: std::collections::BTreeSet<SublayerId>,
     /// The project and its versions when nothing of ours was left to reach
     /// the folder or hub, as far as is known: when sharing started (a
     /// project with no unsaved changes), or the last time the remote showed
@@ -1339,6 +1355,16 @@ impl Document {
         bae_text::add_project_fonts(opened.font_data());
         self.aep = None;
         self.project = opened.project;
+        let skipped = self.project.skipped_sublayers();
+        if !skipped.is_empty() {
+            tracing::warn!(
+                "sublayers {skipped:?} were not loaded: each has the files of one listed before \
+                 it (their names differ only in case or Unicode form)"
+            );
+            self.notices.push(SharingNotice::NotLoaded {
+                layers: skipped.to_vec(),
+            });
+        }
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;
         self.viewing = None;
@@ -1836,6 +1862,7 @@ impl Document {
             history_too_large: false,
             paused: false,
             access: Access::Unknown,
+            same_files: std::collections::BTreeSet::new(),
             clean,
             layout: LayoutSync::default(),
             name_checked: None,
@@ -2260,6 +2287,26 @@ impl Document {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
             {
+                // Named like one we have but for case or Unicode form: the
+                // two would share their files (spec sync 4.1). Not added;
+                // the user is told once.
+                if let Some(existing) = self.project.stage.sublayer_sharing_files(id) {
+                    let existing = existing.clone();
+                    let first = self
+                        .sharing
+                        .as_mut()
+                        .is_some_and(|s| s.same_files.insert(id.clone()));
+                    if first {
+                        tracing::warn!(
+                            "collaborator's sublayer {id} not added: its files would be {existing}'s"
+                        );
+                        self.notices.push(SharingNotice::SameFiles {
+                            layer: id.clone(),
+                            existing,
+                        });
+                    }
+                    continue;
+                }
                 let stage = &self.project.stage;
                 let at = match &followed {
                     Some(order) => bae_sync::arriving_sublayer_index_in(stage, id, order),
@@ -4056,6 +4103,130 @@ mod tests {
             "the proposal layer on top"
         );
         assert_eq!(noted(&bob), Some(Value::String("proposal".into())));
+    }
+
+    /// A project an earlier version saved with `fx/ä` and `fx/Ä` (one file
+    /// in a `.bae` folder on macOS and Windows, so both layers showed what
+    /// was saved last) opens with that file loaded once, and says so.
+    #[test]
+    fn a_project_listing_a_layer_under_two_spellings_opens_and_says_so() {
+        use bae_model::SublayerId;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Old.bae");
+        let (lower, upper) = (
+            SublayerId::new("fx/ä").unwrap(),
+            SublayerId::new("fx/Ä").unwrap(),
+        );
+        let mut old = Document::new(None);
+        old.project.stage.create_sublayer(lower.clone(), 0).unwrap();
+        old.save_as(&path).unwrap();
+        let manifest = path.join("project.json");
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+        json["layer_stack"] = serde_json::json!(["fx/ä", "fx/Ä", "root"]);
+        std::fs::write(&manifest, serde_json::to_vec(&json).unwrap()).unwrap();
+        let other = path.join("sublayers/fx/Ä.loro");
+        if !other.exists() {
+            std::fs::copy(path.join("sublayers/fx/ä.loro"), &other).unwrap();
+        }
+
+        let mut doc = Document::new(None);
+        doc.open(&path).unwrap();
+        assert_eq!(doc.stage().layer_stack(), [lower, SublayerId::root()]);
+        assert_eq!(
+            doc.take_sharing_notices(),
+            [SharingNotice::NotLoaded {
+                layers: vec![upper]
+            }]
+        );
+    }
+
+    /// Two machines each made a sublayer whose names differ only in case
+    /// (`agent/Claude`, `agent/claude`; spec sync 4.1): on macOS and Windows
+    /// they would be the same files. Each keeps its own and is told once that
+    /// the other's is not shown (it used to be a line in the log only). The
+    /// shared folder keeps both logs: neither is set aside as damaged.
+    #[test]
+    fn a_collaborators_sublayer_named_like_ours_but_for_case_is_not_shown_and_said_once() {
+        use bae_model::{AuthorId, Op, PrimPath, Specifier, SublayerId};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        let (upper, lower) = (
+            SublayerId::new("agent/Claude").unwrap(),
+            SublayerId::new("agent/claude").unwrap(),
+        );
+        let propose = |doc: &mut Document, layer: &SublayerId, prim: &str| {
+            let who = AuthorId::new("user:x").unwrap();
+            let stage = &mut doc.project.stage;
+            stage.create_sublayer(layer.clone(), 0).unwrap();
+            stage.set_edit_target(layer).unwrap();
+            stage
+                .transact(&who, "propose", |tx| {
+                    tx.apply(Op::CreatePrim {
+                        path: prim.parse::<PrimPath>().unwrap(),
+                        specifier: Specifier::Def,
+                        prim_type: None,
+                        index: None,
+                    })
+                })
+                .unwrap();
+        };
+        propose(&mut alice, &upper, "/FromAlice");
+        propose(&mut bob, &lower, "/FromBob");
+        let told = |doc: &Document| {
+            doc.notices
+                .iter()
+                .filter(|n| matches!(n, SharingNotice::SameFiles { .. }))
+                .count()
+        };
+        sync_until(&mut alice, &mut bob, |a, b| told(a) > 0 && told(b) > 0);
+        for _ in 0..20 {
+            alice.pump_sync();
+            bob.pump_sync();
+        }
+        assert_eq!(
+            alice.take_sharing_notices(),
+            [SharingNotice::SameFiles {
+                layer: lower.clone(),
+                existing: upper.clone(),
+            }]
+        );
+        assert_eq!(
+            bob.take_sharing_notices(),
+            [SharingNotice::SameFiles {
+                layer: upper.clone(),
+                existing: lower.clone(),
+            }]
+        );
+        assert_eq!(alice.stage().layer_stack(), [upper, SublayerId::root()]);
+        assert_eq!(bob.stage().layer_stack(), [lower, SublayerId::root()]);
+        let mut files = Vec::new();
+        let mut todo = vec![path.join("updates")];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                if e.path().is_dir() {
+                    todo.push(e.path());
+                } else {
+                    files.push(e.file_name().to_string_lossy().into_owned());
+                }
+            }
+        }
+        assert!(!files.iter().any(|f| f.contains("corrupt")), "{files:?}");
+        // Each one's log of their sublayer (nothing else was edited).
+        files.sort();
+        assert_eq!(files, ["alice.lock", "alice.log", "bob.lock", "bob.log"]);
     }
 
     #[test]

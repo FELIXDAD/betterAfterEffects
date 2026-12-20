@@ -305,7 +305,7 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
                 sources: None,
                 effects: None,
             }),
-            comp: Box::new(comp),
+            comp: std::sync::Arc::new(comp),
             camera: None,
             overrides: Vec::new(),
             resolution: [1; 2],

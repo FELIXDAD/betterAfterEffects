@@ -75,6 +75,13 @@ pub enum NotWritten {
     /// Usually gone within a poll or two (not if the session cannot export
     /// the snapshot: a Loro snapshot over 4 GiB, spec 4.2).
     Rewriting,
+    /// Its log would be the same file as our log of another document: their
+    /// names differ only in case or Unicode normalization form, which file
+    /// names on macOS, Windows and most SMB shares ignore (spec 4.1; two
+    /// machines made such sublayers, or an earlier version did). The document
+    /// whose log was there first keeps the file. Nothing is written for this
+    /// one on this link, and `close` fails if edits to it were sent.
+    SameFiles,
 }
 
 /// What a transport works around without failing the link, for display

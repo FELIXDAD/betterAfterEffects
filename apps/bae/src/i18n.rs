@@ -410,6 +410,30 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("content of kind {kind}", "{kind} 类型的内容"),
     (
+        "layer styles read from an AE project (BAE does not take them over yet)",
+        "从 AE 项目读进来的图层样式（BAE 还不能转成自己的）",
+    ),
+    (
+        "the layer style Pattern Overlay, which BAE does not have",
+        "图层样式“图案叠加”（BAE 没有这种样式）",
+    ),
+    (
+        "the gradient of the layer style “{style}”",
+        "图层样式“{style}”的渐变",
+    ),
+    (
+        "the Blend If ranges of the layer styles (from a PSD file)",
+        "图层样式的混合颜色带（来自 PSD 文件）",
+    ),
+    (
+        "a parameter of the layer style “{style}”",
+        "图层样式“{style}”的一个参数",
+    ),
+    (
+        "footage that is one layer of a PSD file",
+        "只取 PSD 文件中一个图层的素材",
+    ),
+    (
         "“{what}”, which an AE project has no place for",
         "“{what}”（AE 项目里没有对应的设置）",
     ),

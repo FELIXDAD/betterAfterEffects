@@ -15,6 +15,7 @@ use bae_app::Owner;
 use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
 use bae_render::Effect;
 use bae_render::effect::registry_id;
+use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
 use crate::effect::{AexEffect, Plugin};
@@ -32,6 +33,8 @@ struct CachedFile {
 /// The descriptions one runner build gave.
 #[derive(Serialize, Deserialize)]
 struct Cache {
+    #[serde(skip)]
+    changed: bool,
     runner: (u64, u64),
     files: BTreeMap<PathBuf, CachedFile>,
     /// Plug-in files that crashed the runner when described, and their
@@ -125,21 +128,23 @@ pub struct Registered {
 
 /// Finds the effects in `folders`, describes those not in the cache at
 /// `cache_file` (or described by another build of `runner_exe`) with
-/// `runner_exe`, and registers them. Blocking: run it off the UI thread.
+/// `runner_exe`, and registers them. Publish the PiPL index before starting
+/// any runner so project readers can load individual files. Off the UI thread.
 pub fn register_installed(
     registries: &AppEffectRegistries,
     notices: &Notices,
     runner_exe: &Path,
     cache_file: &Path,
     folders: &[PathBuf],
+    registering: bae_app::Registering,
 ) -> Registered {
     let (found, skipped) = scan(folders);
-    let mut done = Registered {
+    let done = Registered {
         problems: skipped,
         ..Registered::default()
     };
     let runner = stamp(runner_exe);
-    let mut cache = match std::fs::read(cache_file)
+    let cache = match std::fs::read(cache_file)
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
     {
@@ -149,6 +154,7 @@ pub fn register_installed(
         found => {
             let (crashed, blocked) = found.map(|c| (c.crashed, c.blocked)).unwrap_or_default();
             Cache {
+                changed: false,
                 runner,
                 files: BTreeMap::new(),
                 crashed,
@@ -163,10 +169,48 @@ pub fn register_installed(
     let learned = Arc::new(crate::learned::Learned::load(
         cache_file.with_file_name("aex-learned.json"),
     ));
-    let mut changed = false;
-    for (path, effects) in files {
+    let scan = Arc::new(Scan {
+        registries: registries.clone(),
+        notices: notices.clone(),
+        runner: runner_exe.to_owned(),
+        cache: Mutex::new(cache),
+        learned,
+        done: Mutex::new(done),
+    });
+    registering.run(files.into_iter().map(|(path, effects)| {
+        let names = effects
+            .iter()
+            .map(|e| e.descriptor.match_name.as_str().to_owned())
+            .collect();
+        let scan = scan.clone();
+        (names, move || scan.register_file(path, effects))
+    }));
+    let cache = scan.cache.lock();
+    if cache.changed
+        && let Ok(bytes) = serde_json::to_vec(&*cache)
+    {
+        if let Some(dir) = cache_file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(cache_file, bytes);
+    }
+    std::mem::take(&mut *scan.done.lock())
+}
+
+struct Scan {
+    registries: AppEffectRegistries,
+    notices: Notices,
+    runner: PathBuf,
+    cache: Mutex<Cache>,
+    learned: Arc<crate::learned::Learned>,
+    done: Mutex<Registered>,
+}
+
+impl Scan {
+    fn register_file(&self, path: PathBuf, effects: Vec<Installed>) {
         let stamp = stamp(&path);
         let blocked = blocked_quarantine(&path);
+        let mut cache = self.cache.lock();
         let described = match cache.files.get(&path) {
             // A failure from before macOS's block was known is tried again.
             Some(c)
@@ -185,12 +229,16 @@ pub fn register_installed(
                 vec![Err(blocked_message(&path))]
             }
             _ => {
-                let described = Runner::start(runner_exe).and_then(|mut r| r.describe(&path));
+                // A project reader must be able to describe a different file
+                // while this runner is loading its plug-in.
+                let described = MutexGuard::unlocked(&mut cache, || {
+                    Runner::start(&self.runner).and_then(|mut r| r.describe(&path))
+                });
+                cache.changed = true;
                 // A quarantined file the user has not allowed hangs in
                 // macOS's check when it is loaded.
                 if let (Err(RunnerError::Crashed(_)), Some(value)) = (&described, &blocked) {
                     cache.blocked.insert(path.clone(), value.clone());
-                    changed = true;
                     vec![Err(blocked_message(&path))]
                 } else {
                     cache.blocked.remove(&path);
@@ -211,13 +259,14 @@ pub fn register_installed(
                             effects: effects.clone(),
                         },
                     );
-                    changed = true;
                     effects
                 }
             }
         };
-        if blocked.is_some() && cache.blocked.contains_key(&path) {
-            notices.post(Notice {
+        let report_block = blocked.is_some() && cache.blocked.contains_key(&path);
+        drop(cache);
+        if report_block {
+            self.notices.post(Notice {
                 kind: NoticeKind::LoadFailed,
                 plugin: path
                     .file_name()
@@ -233,15 +282,23 @@ pub fn register_installed(
             let info = match entry {
                 Some(Ok(info)) => info,
                 Some(Err(e)) => {
-                    done.problems.push(e.clone());
+                    self.done.lock().problems.push(e.clone());
                     continue;
                 }
                 None => continue,
             };
             let name = installed.descriptor.match_name.as_str();
-            match register(registries, notices, runner_exe, &installed, info, &learned) {
+            match register(
+                &self.registries,
+                &self.notices,
+                &self.runner,
+                &installed,
+                info,
+                &self.learned,
+            ) {
                 Ok(true) => {
                     tracing::debug!("AE plug-in effect {name} registered");
+                    let mut done = self.done.lock();
                     done.effects += 1;
                     if installed.in_ae {
                         done.from_ae.push(name.to_owned());
@@ -252,18 +309,11 @@ pub fn register_installed(
                 // problem, said where it is seen.
                 Err(e) => {
                     tracing::warn!("AE plug-in effect not registered: {e}");
-                    done.problems.push(e);
+                    self.done.lock().problems.push(e);
                 }
             }
         }
     }
-    if changed && let Ok(bytes) = serde_json::to_vec(&cache) {
-        if let Some(dir) = cache_file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(cache_file, bytes);
-    }
-    done
 }
 
 /// Registers one effect; `false` when BAE has its own.
@@ -302,13 +352,14 @@ fn register(
         info.caps,
     ));
     let owner = Owner::plugin(OWNER);
-    registries
-        .definitions
-        .replace(owner.clone(), id.as_str(), Arc::new(def))
-        .map_err(|e| format!("{name}: {e}"))?;
+    // Project readers take a published definition as ready to render.
     registries
         .effects
-        .replace(owner, id.as_str(), effect)
+        .replace(owner.clone(), id.as_str(), effect)
+        .map_err(|e| format!("{name}: {e}"))?;
+    registries
+        .definitions
+        .replace(owner, id.as_str(), Arc::new(def))
         .map_err(|e| format!("{name}: {e}"))?;
     Ok(true)
 }

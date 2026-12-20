@@ -841,13 +841,7 @@ fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
 /// (some layer has an enabled expression, some of them may read others).
 fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
     let any = layers.iter().any(CompiledLayer::has_expressions);
-    let js = any
-        && layers.iter().any(|l| {
-            l.chains()
-                || l.text_animators
-                    .iter()
-                    .any(CompiledPrim::has_selector_expressions)
-        });
+    let js = any && layers.iter().any(CompiledLayer::reads_others);
     (any, js)
 }
 
@@ -1614,14 +1608,35 @@ impl CompiledComp {
     }
 }
 
+/// Layers of an earlier evaluation of a compiled comp at the same time that
+/// are still what sampling them again would give ([`Evaluator::evaluate_comp_shared`]).
+pub(crate) struct Reuse {
+    /// That evaluation's layers, one per layer of the compiled comp.
+    pub(crate) layers: Vec<EvaluatedLayer>,
+    /// The layers to sample again; the others are taken from `layers`.
+    pub(crate) again: Vec<bool>,
+}
+
 impl CompiledComp {
+    /// Evaluates the comp at `time`. With `reuse`, the layers it does not
+    /// sample again are taken as they are, except what depends on other
+    /// layers (visibility under solo, matrices, camera and light state),
+    /// which is worked out for every layer as without it.
     pub(crate) fn evaluate(
         &self,
         time: Time,
         comp_id: usize,
         js: Option<&Ctx<'_>>,
+        reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let n = self.layers.len();
+        let (mut kept, again) = match reuse {
+            Some(r) if r.layers.len() == n && r.again.len() == n => {
+                (r.layers.into_iter().map(Some).collect(), r.again)
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
+        let sample = |i: usize| again.get(i).copied().unwrap_or(true);
         let video_solo = self
             .layers
             .iter()
@@ -1664,6 +1679,22 @@ impl CompiledComp {
             .iter()
             .enumerate()
             .map(|(i, layer)| {
+                if !sample(i)
+                    && let Some(mut l) = kept[i].take()
+                {
+                    // As sampled: the later passes work the rest out again.
+                    l.visible =
+                        layer.switches.enabled && l.active && (!video_solo || layer.switches.solo);
+                    l.transform.auto_orient = AutoOrientRotation::None;
+                    l.local_matrix = DMat4::IDENTITY;
+                    l.world_matrix = DMat4::IDENTITY;
+                    l.camera = None;
+                    l.light = None;
+                    l.material = None;
+                    l.geometry = None;
+                    l.mesh = None;
+                    return l;
+                }
                 let lt = layer.timing.layer_time(time);
                 let cx = Cx {
                     comp: comp_id,
@@ -1747,7 +1778,7 @@ impl CompiledComp {
         // Wiggly and Expression Selectors: the time, and the expression's
         // value for every text unit.
         for (i, layer) in self.layers.iter().enumerate() {
-            if layer.live_selectors {
+            if layer.live_selectors && sample(i) {
                 let cx = Cx {
                     comp: comp_id,
                     layer: i,
@@ -2325,6 +2356,30 @@ pub struct Evaluator {
     /// what they depend on (the comp's dependencies and the layer) and, for a
     /// time-remapped layer with keyed values, the layer time they hold.
     instances: HashMap<(PrimPath, PrimPath), Instance>,
+    /// The comps [`Evaluator::evaluate_comp_shared`] evaluated last (at most
+    /// [`KEPT_EVALUATIONS`], the latest last): switching between a few comps
+    /// does not evaluate each of them again.
+    last: Vec<Last>,
+}
+
+/// Evaluations [`Evaluator::evaluate_comp_shared`] keeps, one per comp.
+const KEPT_EVALUATIONS: usize = 4;
+
+/// An evaluation [`Evaluator::evaluate_comp_shared`] keeps, and what changed
+/// since.
+#[derive(Debug)]
+struct Last {
+    comp: PrimPath,
+    time: Time,
+    out: Arc<EvaluatedComp>,
+    /// The comp's layers edits changed since; `None` when they changed
+    /// anything else of it (settings, its layer list, a source item).
+    dirty: Option<Vec<PrimPath>>,
+    /// Some edit happened since, here or elsewhere: what expressions reading
+    /// other layers or comps give, and pre-comps, may have changed.
+    edited: bool,
+    /// `sampleImage` was still waiting for pixels after it.
+    waiting: bool,
 }
 
 impl Evaluator {
@@ -2336,6 +2391,7 @@ impl Evaluator {
     /// black). The evaluator clears it whenever the project changes.
     pub fn set_image_samples(&mut self, samples: Option<Arc<crate::ImageSamples>>) {
         self.samples = samples;
+        self.last.clear();
     }
 
     /// The cache set by [`Evaluator::set_image_samples`].
@@ -2368,6 +2424,26 @@ impl Evaluator {
     /// Moves the compiled comps `changes` touch to [`Self::stale`] (when they
     /// stay inside some of their layers) or drops them.
     fn mark_stale(&mut self, changes: &[bae_model::Change]) {
+        for last in &mut self.last {
+            last.edited = true;
+            let compiled = self
+                .comps
+                .get(&last.comp)
+                .or_else(|| self.stale.get(&last.comp).map(|(c, _)| c));
+            match (
+                compiled.and_then(|c| dirty_layers(c, changes)),
+                &mut last.dirty,
+            ) {
+                (Some(more), Some(dirty)) => {
+                    for l in more {
+                        if !dirty.contains(&l) {
+                            dirty.push(l);
+                        }
+                    }
+                }
+                _ => last.dirty = None,
+            }
+        }
         self.instances.retain(|_, i| {
             !i.deps
                 .iter()
@@ -2442,11 +2518,107 @@ impl Evaluator {
             Some((layer, layer_time)) => self.instance(stage, comp, layer, layer_time)?,
             None => self.compiled(stage, comp)?,
         };
-        let mut out = if compiled.has_expressions {
-            self.evaluate_with_expressions(stage, &compiled, time)
+        let mut out = self.evaluate_compiled(stage, &compiled, time, None);
+        self.evaluate_precomps(stage, comp, &mut out, stack);
+        Ok(out)
+    }
+
+    /// [`Evaluator::evaluate_comp`], for a caller that asks for the same comp
+    /// again and again (a viewer, frame after frame): unless an edit came in
+    /// between, the same time gives the same evaluation without evaluating
+    /// again. After edits that only changed some of its layers, only those are
+    /// sampled again, with the layers whose expressions may read other layers
+    /// or comps; the pre-comps its layers show are evaluated again. Either way
+    /// the result is what [`Evaluator::evaluate_comp`] gives.
+    pub fn evaluate_comp_shared(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<Arc<EvaluatedComp>, EvalError> {
+        let last = self
+            .last
+            .iter()
+            .position(|l| l.comp == *comp)
+            .map(|i| self.last.remove(i))
+            .filter(|l| l.time == time);
+        if let Some(l) = last.as_ref()
+            && !l.edited
+            && !l.waiting
+            && l.dirty.as_ref().is_some_and(Vec::is_empty)
+        {
+            let out = l.out.clone();
+            self.last.extend(last);
+            return Ok(out);
+        }
+        let compiled = self.compiled(stage, comp)?;
+        // Expression errors are reported per evaluation: with any, every
+        // layer is sampled again.
+        let reuse = last
+            .and_then(|l| Some((l.dirty?, l.out)))
+            .filter(|(_, out)| {
+                out.errors.is_empty()
+                    && out.layers.len() == compiled.layers.len()
+                    && out
+                        .layers
+                        .iter()
+                        .zip(&compiled.layers)
+                        .all(|(a, b)| a.path == b.path)
+            })
+            .map(|(dirty, out)| {
+                let dirty: rustc_hash::FxHashSet<&PrimPath> = dirty.iter().collect();
+                let again = compiled
+                    .layers
+                    .iter()
+                    .map(|l| dirty.contains(&l.path) || l.reads_others())
+                    .collect();
+                let layers = Arc::try_unwrap(out)
+                    .map(|c| c.layers)
+                    .unwrap_or_else(|out| out.layers.clone());
+                Reuse { layers, again }
+            });
+        let mut out = self.evaluate_compiled(stage, &compiled, time, reuse);
+        self.evaluate_precomps(stage, comp, &mut out, &mut Vec::new());
+        let out = Arc::new(out);
+        if self.last.len() == KEPT_EVALUATIONS {
+            self.last.remove(0);
+        }
+        self.last.push(Last {
+            comp: comp.clone(),
+            time,
+            out: out.clone(),
+            dirty: Some(Vec::new()),
+            edited: false,
+            waiting: self.samples.as_ref().is_some_and(|s| s.is_waiting()),
+        });
+        Ok(out)
+    }
+
+    /// `compiled` at `time`, with its expressions when it has any.
+    fn evaluate_compiled(
+        &mut self,
+        stage: &Stage,
+        compiled: &Arc<CompiledComp>,
+        time: Time,
+        reuse: Option<Reuse>,
+    ) -> EvaluatedComp {
+        if compiled.has_expressions {
+            self.evaluate_with_expressions(stage, compiled, time, reuse)
         } else {
-            compiled.evaluate(time, 0, None)
-        };
+            compiled.evaluate(time, 0, None, reuse)
+        }
+    }
+
+    /// Evaluates the pre-comps the layers of `out` (an evaluation of `comp`)
+    /// show, recursively. `stack` holds the comps being evaluated, to cut
+    /// cycles.
+    fn evaluate_precomps(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        out: &mut EvaluatedComp,
+        stack: &mut Vec<PrimPath>,
+    ) {
         stack.push(comp.clone());
         for layer in &mut out.layers {
             let (path, layer_time) = (layer.path.clone(), layer.layer_time);
@@ -2461,7 +2633,6 @@ impl Evaluator {
             }
         }
         stack.pop();
-        Ok(out)
     }
 
     /// `comp` as the pre-comp layer `layer` shows it: compiled again with the
@@ -2606,10 +2777,11 @@ impl Evaluator {
         stage: &Stage,
         compiled: &Arc<CompiledComp>,
         time: Time,
+        reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
         let (mut out, result) = expr::with_scope(scope, || {
-            expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx)))
+            expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
             out.errors.extend(
@@ -2800,6 +2972,7 @@ impl Evaluator {
     pub fn clear(&mut self) {
         self.comps.clear();
         self.stale.clear();
+        self.last.clear();
         self.instances.clear();
         self.comp_list = None;
         self.project = None;
@@ -2984,6 +3157,17 @@ impl CompiledLayer {
         let mut chains = false;
         self.for_each_expr(|e| chains |= e.chains());
         chains
+    }
+
+    /// Some expression of the layer may read other layers, comps or the
+    /// project ([`ExprProp::chains`], Expression Selectors): what it gives
+    /// can change with edits elsewhere.
+    fn reads_others(&self) -> bool {
+        self.chains()
+            || self
+                .text_animators
+                .iter()
+                .any(CompiledPrim::has_selector_expressions)
     }
 
     /// Calls `f` with every property expression of the layer, without

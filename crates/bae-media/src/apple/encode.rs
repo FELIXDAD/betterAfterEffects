@@ -30,12 +30,12 @@ use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::CMTime;
 use objc2_core_video::{
     CVColorPrimariesGetStringForIntegerCodePoint, CVPixelBuffer, CVPixelBufferGetBaseAddress,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferPool, CVPixelBufferUnlockBaseAddress,
-    CVTransferFunctionGetStringForIntegerCodePoint, CVYCbCrMatrixGetStringForIntegerCodePoint,
-    kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey,
-    kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
-    kCVPixelFormatType_64RGBAHalf, kCVReturnSuccess,
+    CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
+    CVPixelBufferUnlockBaseAddress, CVTransferFunctionGetStringForIntegerCodePoint,
+    CVYCbCrMatrixGetStringForIntegerCodePoint, kCVPixelBufferHeightKey,
+    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf, kCVReturnSuccess,
 };
 use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString, NSURL, NSUnderlyingErrorKey};
 use objc2_video_toolbox::{
@@ -436,6 +436,27 @@ impl AvWriterEncoder {
 
     fn append_rows(&mut self, bytes: &[u8], stride: usize) -> Result<(), MediaError> {
         let buffer = self.pixel_buffer(bytes, stride)?;
+        self.append(&buffer)
+    }
+
+    /// Appends a decoder's picture as it is (an exact trim hands over the
+    /// decoder's own 4:2:0): the encoder converts it, with the color tags it
+    /// carries, without a round trip through RGB. `false` when it is not the
+    /// output's size; nothing is written then.
+    pub(super) fn push_pixel_buffer(&mut self, buffer: &CVPixelBuffer) -> Result<bool, MediaError> {
+        let size = (
+            CVPixelBufferGetWidth(buffer) as u32,
+            CVPixelBufferGetHeight(buffer) as u32,
+        );
+        if size != (self.settings.width, self.settings.height) {
+            return Ok(false);
+        }
+        self.append(buffer)?;
+        Ok(true)
+    }
+
+    /// Appends the next frame's picture.
+    fn append(&mut self, buffer: &CVPixelBuffer) -> Result<(), MediaError> {
         // The writer interleaves: with uncompressed audio it takes the next
         // frame only once audio ahead of it is in, so queued audio goes in
         // while the frame waits (#793: PCM audio deadlocked the export).
@@ -454,7 +475,7 @@ impl AvWriterEncoder {
         let appended = unsafe {
             let time = CMTime::new(self.frames as i64 * i64::from(rate.den), rate.num as i32);
             self.adaptor
-                .appendPixelBuffer_withPresentationTime(&buffer, time)
+                .appendPixelBuffer_withPresentationTime(buffer, time)
         };
         if !appended {
             return Err(writer_error(&self.writer, "cannot append a frame"));

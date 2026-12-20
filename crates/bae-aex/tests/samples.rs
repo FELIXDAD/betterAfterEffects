@@ -86,6 +86,7 @@ fn register(
         runner,
         &folder.join("cache.json"),
         &[folder.to_owned()],
+        bae_app::PendingRegistrations::start().1,
     )
 }
 
