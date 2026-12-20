@@ -21,23 +21,27 @@ pub(crate) const HOST_JS: &str = concat!(
     include_str!("project_services.js")
 );
 
-/// The host code as a QuickJS module: `__lib.indexed` (the native
-/// engine's 1-based collections) as a Proxy, and the exports plugins
-/// import from "bae".
-const PRELUDE: &str = concat!(
+/// Before [`HOST_JS`] in the host module: `__lib.indexed` (the native
+/// engine's 1-based collections) as a Proxy.
+const PRELUDE_HEAD: &str = concat!(
     "var __lib = { indexed: function (base, at) { return new Proxy(base, { get: function (t, k) {",
     " return typeof k === 'string' && /^[0-9]+$/.test(k) ? at(Number(k)) : t[k]; } }); } };\n",
-    include_str!("prelude.js"),
-    "\n",
-    include_str!("scriptui.js"),
-    "\n",
-    include_str!("project_services.js"),
+);
+
+/// After [`HOST_JS`] in the host module: the exports plugins import from "bae".
+const PRELUDE_EXPORTS: &str = concat!(
     "\nexport const {\n",
     "  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
     "  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup, MaskPropertyGroup,\n",
     "  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,\n",
     "} = globalThis;\n"
 );
+
+/// The host code as a QuickJS module, put together when it is compiled
+/// (once per process) so the executable holds [`HOST_JS`] only once.
+fn prelude() -> String {
+    [PRELUDE_HEAD, HOST_JS, PRELUDE_EXPORTS].concat()
+}
 
 /// File name of the user's script in QuickJS stack traces (to find the line).
 const SCRIPT_FILE: &str = "script";
@@ -204,7 +208,7 @@ fn host_code() -> Result<&'static HostCode, String> {
         rt.set_max_stack_size(JS_STACK);
         Context::full(&rt).map_err(|e| e.to_string())?.with(|ctx| {
             let compile = || -> rquickjs::Result<HostCode> {
-                let api = Module::declare(ctx.clone(), "bae", PRELUDE)?;
+                let api = Module::declare(ctx.clone(), "bae", prelude())?;
                 // The caller imports the actual plugin in each invocation's runtime.
                 // Wrapping its namespace also keeps an export named "then" callable.
                 Module::declare(ctx.clone(), SCRIPT_FILE, "")?;

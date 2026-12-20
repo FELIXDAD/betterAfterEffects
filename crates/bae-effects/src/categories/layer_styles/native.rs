@@ -17,13 +17,13 @@ use std::sync::Arc;
 
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-coating",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
         include_str!("../../shaders/layer_sampling.wgsl"),
         include_str!("../../shaders/generated_blend.wgsl"),
         include_str!("blend.wgsl"),
-        include_str!("native.wgsl")
-    ),
+        include_str!("native.wgsl"),
+    ],
 };
 
 pub(super) fn builtin() -> Builtin {

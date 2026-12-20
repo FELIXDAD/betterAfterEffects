@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 static BLEND: Shader = Shader {
     label: "bae.effects.cc_time_blend",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
         include_str!("../../shaders/generated_blend.wgsl"),
-        include_str!("time_blend.wgsl")
-    ),
+        include_str!("time_blend.wgsl"),
+    ],
 };
 pub(super) fn register(r: &mut Registry) {
     r.native(prewarm, [builtin(false), builtin(true)]);
