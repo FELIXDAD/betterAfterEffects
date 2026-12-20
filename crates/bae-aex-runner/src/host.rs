@@ -3271,29 +3271,59 @@ static SEQUENCE_DATA_SUITE: ae::PF_EffectSequenceDataSuite1 = ae::PF_EffectSeque
 /// `get_platform_data` says its code and resources are.
 static PLUGIN_PATHS: std::sync::Mutex<Option<(PathBuf, PathBuf)>> = std::sync::Mutex::new(None);
 
+/// Some effects (e.g. Mocha Pro) cancel a render without a valid host HWND.
+/// Commands run on the runner thread. Give it a message-only window on first
+/// use, independent of the editor and valid until the thread exits.
+#[cfg(windows)]
+fn main_window() -> Option<*mut c_void> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE};
+
+    thread_local! {
+        static WINDOW: HWND = {
+            // SAFETY: STATIC is a predefined class, HWND_MESSAGE creates no
+            // visible UI, and the window retains no pointers into the runner.
+            unsafe {
+                CreateWindowExW(
+                    0, windows_sys::core::w!("STATIC"), null(), 0, 0, 0, 0, 0,
+                    HWND_MESSAGE, null_mut(), null_mut(), null(),
+                )
+            }
+        };
+    }
+    WINDOW.with(|&window| (!window.is_null()).then_some(window))
+}
+
 unsafe extern "C" fn get_platform_data(
     _: ae::PF_ProgPtr,
     which: ae::PF_PlatDataID,
     data: *mut c_void,
 ) -> ae::PF_Err {
+    if data.is_null() {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
+    if which as u32 == ae::PF_PlatData_MAIN_WND as u32 {
+        #[cfg(windows)]
+        let Some(window) = main_window() else {
+            return crate::gaps::refused(ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err);
+        };
+        #[cfg(not(windows))]
+        let window = std::ptr::null_mut();
+        // SAFETY: the plug-in passes room for a window handle.
+        unsafe { data.cast::<*mut c_void>().write(window) };
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+
     let paths = PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner());
-    let (Some((exe, res)), false) = (paths.as_ref(), data.is_null()) else {
+    let Some((exe, res)) = paths.as_ref() else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let (path, wide) = match which as u32 {
-        // The application's main window: there is none.
-        x if x == ae::PF_PlatData_MAIN_WND as u32 => {
-            // SAFETY: the plug-in passes room for a window handle.
-            unsafe { data.cast::<*mut c_void>().write(std::ptr::null_mut()) };
-            return ae::PF_Err_NONE as ae::PF_Err;
-        }
         #[cfg(windows)]
         x if x == ae::PF_PlatData_RES_DLLINSTANCE as u32 => {
             use std::os::windows::ffi::OsStrExt;
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn GetModuleHandleW(name: *const u16) -> *mut c_void;
-            }
+            use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
             // The AEX contains its own resources. Borrow its handle while
             // Module owns the library, using the full path used to load it.
             let name: Vec<_> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
@@ -5231,6 +5261,34 @@ mod tests {
         // SAFETY: an out value.
         unsafe { adv.PF_EffectIsActiveOrEnabled.unwrap()(std::ptr::null_mut(), &mut on) };
         assert_eq!(on, 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn main_window_is_valid_hidden_and_stable() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, IsWindowVisible};
+
+        let query = || {
+            let mut window: *mut c_void = std::ptr::null_mut();
+            // SAFETY: the callback writes one HWND to the local slot.
+            let err = unsafe {
+                get_platform_data(
+                    std::ptr::null_mut(),
+                    ae::PF_PlatData_MAIN_WND as _,
+                    (&raw mut window).cast(),
+                )
+            };
+            assert_eq!(err, ae::PF_Err_NONE as ae::PF_Err);
+            window
+        };
+        let window = query();
+        assert!(!window.is_null());
+        assert_eq!(window, query());
+        // SAFETY: both calls only inspect the handle returned by the runner.
+        unsafe {
+            assert_ne!(IsWindow(window), 0);
+            assert_eq!(IsWindowVisible(window), 0);
+        }
     }
 
     #[cfg(windows)]

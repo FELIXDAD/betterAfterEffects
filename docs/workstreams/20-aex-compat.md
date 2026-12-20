@@ -114,7 +114,7 @@
     - PF AE App Suite v6：界面颜色、个人信息（空）、PF_IsRenderEngine（否）。
     - AEGP_GetLayerFlags：图层开着、效果开着，调整图层和 3D 图层照 BAE 的设置。为此 `EffectParams` 新增 `layer_adjustment` 和 `layer_3d`，协议里的 `LayerTimes` 改名为 `LayerInfo`。
     - AEGP_GetNewEffectForEffect、AEGP_DisposeEffect、AEGP_GetEffectParamUnionByIndex（读正在渲染的这一帧的参数）。
-    - get_platform_data 的 0（主窗口：没有，给空）和 1、2（插件路径的窄字符串）。
+    - get_platform_data 的 0（主窗口）和 1、2（插件路径的窄字符串）。
   - Windows 测试用的 `.aex` 改成和 Deep Glow 2 一样的真实布局：字符串的补齐算在 length 里，eINF 两个字节，补齐在 length 后面。
 - [x] P3b 第六批（2026-12-09）：5090 实测之后的修复。
   - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
@@ -308,6 +308,7 @@
   - 两次都崩的，不写进文件缓存，下次启动再试；连续 3 次启动都崩才放弃，插件文件或 BAE（runner）变了再试。旧缓存里“永不再试”的记录作废。
   - 每次都发一条“插件没加载上”的通知，写明原因和什么时候再试；日志里也有。
   - runner 的错误输出（#1203 的崩溃报告、没给的 suite 和回调、插件自己的输出）以前继承 BAE 的错误输出，进不了日志文件（Windows 应用根本没有），描述和渲染都一样。现在逐行转进 BAE 日志，带 runner 的进程号：崩溃报告、没给的、被拒绝的是 warn，拿到的 suite 是 debug，其余 info。
+- [x] Windows 上 Mocha Pro 的 Apply Matte（2026-12-20）。插件请求主窗口时，辅助进程按需提供一个只接收消息的窗口。用带矩形样条的合成验证，渲染结果只保留矩形内的前景，未再出现 `SMART_RENDER failed (517)`。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）
