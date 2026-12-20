@@ -57,13 +57,30 @@
 - 图层的“保持基础透明度”；
 - 蒙版模式和反转。
 
+### 5. 效果“合成选项 › 蒙版”引用的蒙版：只限定效果，不再遮图层
+
+- **规则**：效果的“合成选项”里可以引用本图层的蒙版（Mask Reference）。被引用的蒙版只决定效果作用在哪里：
+  - 蒙版里面是效果的结果；外面是这个效果之前的图层。羽化、扩展照蒙版本身算，所以羽化的蒙版给效果一条柔和的边。
+  - 这个蒙版不再遮图层。效果关着时也一样：整层照常显示。
+  - 没被引用的蒙版照常遮图层。
+  - 这条和保存的版本无关：AE 26 打开老工程时，引用照文件读，不补、不改。BAE 也照文件读。
+- **怎么认**：效果的 `ADBE Effect Built In Params` 里有 `ADBE Effect Mask Parade`，每一项 `ADBE Effect Mask` 的 `ADBE Effect Path Stream Ref` 存蒙版的 id（`tdli`，0 是没选）。BAE 导入成效果的 `compositing:mask` 属性，指向那个蒙版 prim。
+- **依据**：
+  - 文档：Adobe 帮助的“Mask Reference”一页说，在时间轴里点效果“合成选项”下的“+”，就能从菜单里选一个蒙版。只能选和效果在同一图层上的蒙版，一个效果可以引用任意多个。改被引用的蒙版，会改变效果合成的范围，例如给蒙版羽化可以让效果的边缘变柔和（[Mask Reference](https://helpx.adobe.com/after-effects/using/mask-reference.html)）。
+  - 实测（2026-12-20，AE 26.2.1，从零搭的 `t30`，`crates/bae-interop-ae/tests/aep/build_t30.jsx`）：一个 200 × 100 的红色纯色层。“Limit”蒙版是左半边，被一个蓝色的“填充”效果引用；另有一个没被引用的“Cut”蒙版（相减）。AE 画出来左半蓝、右半红，“Cut”照样挖空；“Limit”羽化 40 时，蓝到红沿边缘渐变；效果换成关着的“曝光度”时，整层都是红的，“Limit”没有遮掉右半边。
+  - 实测（同日，只读打开上面那个 2021 年的基准工程）：AE 26 读出全工程 221 个效果里有 2 个引用了蒙版：`Stopwatch` 的“设置遮罩”和 `Purple` 关着的“曝光度”，都引用本层的“蒙版 1”。BAE 导入同一个文件，也正好是这 2 个、引用同一个蒙版、开关一样。
+    - 单独渲染第 175 帧：`Purple` 和 AE 的平均差从 10.8 级降到 0（逐像素相同），以前它的上半透明，全片偏紫。
+    - `Stopwatch` 在秒表不透明的地方，平均差从 129 级降到 15 级，以前它偏暗、半透明。剩下的差别来自“设置遮罩”取的 `Noise` 图层：BAE 的分形杂色按设计只在统计上和 AE 一致。
+    - 这个工程只在本机只读打开，不进仓库。
+  - 测试：`crates/bae-interop-ae/tests/aep.rs` 的 `effect_masks_refer_to_the_layer_mask`（导入）。`crates/bae-render/tests/masks.rs` 的 `an_effect_limited_to_a_mask_works_inside_it_and_the_mask_does_not_cut_the_layer`：按 `t30` 搭三个合成，取 AE 画出来的像素逐个比较；羽化的边允许 4 级以内，其余 1 级以内。
+- **还没做**：一个效果引用了多个蒙版时，BAE 只用第一个，其余在导入报告里列为“还不读”。
+
 ## 还要核对的
 
-- 效果“合成选项”里引用的蒙版：另一项工作在核对，结果写进本页。
 - 更老的工程（AE CC 2018 以前）：手上没有样本。AE 26 只能“另存为”上一个大版本，所以要用实测得到的规则构造测试文件。
 
 ## 怎么核对
 
-1. 拿 AE 锁，用 `tools/ae/aectl run` 跑一个只读脚本：打开工程，逐个合成、逐个图层读出 `hasTrackMatte`、`trackMatteType`、`trackMatteLayer`、`isTrackMatte`、`preserveTransparency`、`blendingMode`，以及每个蒙版的 `maskMode`、`inverted`、`maskFeatherFalloff`、`rotoBezier`、扩展和羽化。写成 JSON 后不保存关闭。
+1. 拿 AE 锁，用 `tools/ae/aectl run` 跑一个只读脚本：打开工程，逐个合成、逐个图层读出 `hasTrackMatte`、`trackMatteType`、`trackMatteLayer`、`isTrackMatte`、`preserveTransparency`、`blendingMode`，以及每个蒙版的 `maskMode`、`inverted`、`maskFeatherFalloff`、`rotoBezier`、扩展和羽化，每个效果“合成选项”里引用的蒙版（`ADBE Effect Mask Parade` 下各项的 `ADBE Effect Path Stream Ref`）。写成 JSON 后不保存关闭。
 2. 用 `bae_interop_ae::read_project` 读同一个文件，按合成名和图层序号对齐，逐项比较。
 3. 不一致的地方，就是导入器要补的规则。规则写进 `legacy.rs` 和本页，并配一条用从零搭的工程做的测试。

@@ -614,20 +614,34 @@ impl AnimEvaluator {
             out.content = self.content(stage, ec, l, depth, inherited)?;
             // A mask a text layer uses as its path does not mask (AE).
             let text_path = l.text_path.as_ref().map(|t| &t.mask);
+            // Nor does one an effect is limited to (Compositing Options >
+            // Masks), even with the effect switched off (AE 26.2.1).
+            let limits = |m: &bae_anim::EvaluatedMask| {
+                l.effects.iter().any(|e| e.mask.as_ref() == Some(&m.path))
+            };
+            let render_mask = |m: &bae_anim::EvaluatedMask| RenderMask {
+                path: m.path.clone(),
+                shape: m.shape.clone(),
+                mode: MaskMode::from_token(&m.mode).unwrap_or_default(),
+                inverted: m.inverted,
+                opacity: m.opacity.clamp(0.0, 1.0) as f32,
+                feather: m.feather.map(|v| v as f32),
+                expansion: m.expansion as f32,
+                linear_falloff: m.linear_falloff,
+                motion: Vec::new(),
+            };
             out.masks = l
                 .masks
                 .iter()
-                .filter(|m| text_path != Some(&m.path))
-                .map(|m| RenderMask {
-                    path: m.path.clone(),
-                    shape: m.shape.clone(),
-                    mode: MaskMode::from_token(&m.mode).unwrap_or_default(),
-                    inverted: m.inverted,
-                    opacity: m.opacity.clamp(0.0, 1.0) as f32,
-                    feather: m.feather.map(|v| v as f32),
-                    expansion: m.expansion as f32,
-                    linear_falloff: m.linear_falloff,
-                    motion: Vec::new(),
+                .filter(|m| text_path != Some(&m.path) && !limits(m))
+                .map(render_mask)
+                .collect();
+            out.effect_masks = l
+                .effects
+                .iter()
+                .filter_map(|e| {
+                    let mask = l.masks.iter().find(|m| Some(&m.path) == e.mask.as_ref())?;
+                    Some((e.path.clone(), render_mask(mask)))
                 })
                 .collect();
             out.layer_styles =

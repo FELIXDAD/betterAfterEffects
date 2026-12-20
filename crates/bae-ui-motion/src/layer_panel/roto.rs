@@ -235,6 +235,7 @@ impl Brush {
                         enabled: true,
                         params: Default::default(),
                         children: Vec::new(),
+                        mask: None,
                     });
                     preview.effects.len() - 1
                 });

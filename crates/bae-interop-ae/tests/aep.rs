@@ -1134,3 +1134,28 @@ fn levels_keep_every_channel() {
     // BAE keeps as 25 numbers so that it animates.
     assert_eq!((data.len(), data[6]), (25, f64::from(0.6f32)));
 }
+
+/// An effect limited to a mask of its layer (Compositing Options > Masks)
+/// refers to that mask (t30: a Fill limited to "Limit", sharp and
+/// feathered, and a switched-off Exposure limited to it).
+#[test]
+fn effect_masks_refer_to_the_layer_mask() {
+    let read = aep::read_aep(&gunzip(&fixtures().join("t30.aep.gz")), "t30.aep").unwrap();
+    let comps = root(&read, "comps");
+    for comp in ["Limited", "Feathered", "Disabled"] {
+        let c = comps.iter().find(|c| name(c) == comp).expect(comp);
+        let layer = &children(c, "layers")[0];
+        let masks = children(layer, "masks");
+        let names: Vec<String> = masks.iter().map(name).collect();
+        assert_eq!(names[0], "Limit", "{comp}: {names:?}");
+        let effect = &children(layer, "effects")[0];
+        let Some(Value::PrimRef(mask)) = value(effect, bae_model::effect::MASK_ATTR) else {
+            panic!("{comp}: {:?}", effect.spec.attrs.keys().collect::<Vec<_>>());
+        };
+        assert_eq!(mask.name(), masks[0].name, "{comp}");
+        assert!(
+            mask.as_str()
+                .ends_with(&format!("/masks/{}", masks[0].name))
+        );
+    }
+}

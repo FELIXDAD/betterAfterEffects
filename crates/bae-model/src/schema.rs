@@ -824,6 +824,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             string("match_name").doc("Effect identity, e.g. ADBE Gaussian Blur 2; required."),
             string("name"),
             boolean("enabled", true),
+            prim_ref(crate::effect::MASK_ATTR).doc(
+                "Compositing Options > Masks: a mask of the layer the effect is limited to (AE's Mask Reference 1). The effect's result shows inside it and the layer as it was outside; the mask no longer masks the layer, even with the effect switched off.",
+            ),
             string("plugin:id").doc("Plugin that provides the effect (none = built-in)."),
             string("plugin:version"),
             AttrDef::new("state", ValueType::Bytes, DefaultValue::None, false)

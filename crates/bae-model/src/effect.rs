@@ -32,6 +32,10 @@ pub fn param_id(attr: &str) -> Option<u32> {
     attr.strip_prefix("param:")?.parse().ok()
 }
 
+/// Attribute of an effect instance naming the mask of its layer it is
+/// limited to (Compositing Options > Masks): a reference to a `Mask` prim.
+pub const MASK_ATTR: &str = "compositing:mask";
+
 /// Attribute of an effect instance holding a pseudo effect's definition
 /// (an [`EffectDef`] as JSON), from the project or preset that brought it.
 pub const DEFINITION_ATTR: &str = "definition";

@@ -480,6 +480,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
     /// Child prims (the Paint effect's strokes).
     pub(crate) children: Vec<CompiledPrim>,
+    /// [`bae_model::effect::MASK_ATTR`].
+    pub(crate) mask: Option<PrimPath>,
 }
 
 #[derive(Debug)]
@@ -1258,6 +1260,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             enabled: setting(&ev, et, fx::ENABLED)
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true),
+            mask: setting_ref(&ev, bae_model::effect::MASK_ATTR),
             params,
             children: stage
                 .children(&ep)
@@ -2307,6 +2310,7 @@ fn sample_effect(e: &CompiledEffect, cx: &Cx<'_, '_>) -> EvaluatedEffect {
         enabled: e.enabled,
         params,
         children: e.children.iter().map(|c| sample_generic(c, cx)).collect(),
+        mask: e.mask.clone(),
     }
 }
 
