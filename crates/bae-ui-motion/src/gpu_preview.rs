@@ -682,6 +682,46 @@ impl GpuPreview {
         camera: Option<bae_render::Camera>,
         measure_layer_times: bool,
     ) -> Option<PreviewImage> {
+        self.frame_of(
+            resources,
+            stage,
+            CompRef::Borrowed(comp),
+            resolution,
+            camera,
+            measure_layer_times,
+        )
+    }
+
+    /// [`GpuPreview::frame`] of a shared evaluation: a frame rendered on the
+    /// live renderer's thread takes it along without a copy.
+    pub(crate) fn frame_shared(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &Arc<EvaluatedComp>,
+        resolution: [u32; 2],
+        camera: Option<bae_render::Camera>,
+        measure_layer_times: bool,
+    ) -> Option<PreviewImage> {
+        self.frame_of(
+            resources,
+            stage,
+            CompRef::Shared(comp),
+            resolution,
+            camera,
+            measure_layer_times,
+        )
+    }
+
+    fn frame_of(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: CompRef<'_>,
+        resolution: [u32; 2],
+        camera: Option<bae_render::Camera>,
+        measure_layer_times: bool,
+    ) -> Option<PreviewImage> {
         if self.cached.take().is_some() {
             self.sampled = None;
             self.pending_pixel = None;
@@ -700,7 +740,7 @@ impl GpuPreview {
         // plug-in works on it: never on this (the UI's) thread. The
         // histogram Effect Controls asks for is taken here, though.
         let wait = !self.engine.renderer.histogram_pending()
-            && self.comp_may_wait(resources, stage, &comp.path);
+            && self.comp_may_wait(resources, stage, &comp.get().path);
         let live =
             (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
@@ -720,7 +760,7 @@ impl GpuPreview {
             self.waiting = arrived || self.samples.is_waiting();
             let request = LiveRequest {
                 revision: stage.revision(),
-                time: comp.time,
+                time: comp.get().time,
                 resolution,
                 camera,
                 view: (self.display, self.roi),
@@ -737,7 +777,7 @@ impl GpuPreview {
                 overrides,
             );
         }
-        let rc = match self.engine.anim.convert(stage, comp, 0) {
+        let rc = match self.engine.anim.convert(stage, comp.get(), 0) {
             Ok(rc) => rc,
             Err(e) => {
                 tracing_warn(&format!("preview: {e}"));
@@ -1146,7 +1186,7 @@ impl GpuPreview {
         &mut self,
         resources: &Resources,
         stage: &Stage,
-        comp: &EvaluatedComp,
+        comp: &Arc<EvaluatedComp>,
         resolution: [u32; 2],
     ) {
         if self.playback.projects_restored() == 0 || self.playback.preparing() {
@@ -1164,7 +1204,7 @@ impl GpuPreview {
         let render = self.live_warm_frame != frame;
         self.live.warm(crate::live_preview::LiveJob {
             scene: scene.clone(),
-            comp: Box::new(comp.clone()),
+            comp: comp.clone(),
             camera: None,
             overrides: Vec::new(),
             resolution,
@@ -1215,6 +1255,11 @@ impl GpuPreview {
             stage.revision(),
             effects.map(|e| e.0.generation()),
         );
+        // Edits since the comp was looked at that change nothing the look
+        // reads (a layer moved, a value changed): no walk over every layer.
+        let _ = stage.changes_since(stage.revision());
+        self.effects_prepared
+            .carry_over(&key, |since| !effects_may_differ(stage, since));
         if !self.effects_prepared.due(key, busy) {
             return;
         }
@@ -1270,7 +1315,7 @@ impl GpuPreview {
         &mut self,
         resources: &Resources,
         stage: &Stage,
-        comp: &EvaluatedComp,
+        comp: CompRef<'_>,
         (request, input): (LiveRequest, bool),
         resolution: [u32; 2],
         measure_layer_times: bool,
@@ -1287,7 +1332,7 @@ impl GpuPreview {
                 let scene = self.live_scene(resources, stage);
                 self.live.submit(LiveJob {
                     scene,
-                    comp: Box::new(comp.clone()),
+                    comp: comp.shared(),
                     camera: request.camera,
                     overrides,
                     resolution,
@@ -1309,7 +1354,7 @@ impl GpuPreview {
             let scene = self.live_scene(resources, stage);
             self.live.submit(LiveJob {
                 scene,
-                comp: Box::new(comp.clone()),
+                comp: comp.shared(),
                 camera: request.camera,
                 overrides,
                 resolution,
@@ -1617,6 +1662,31 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
     ]
 }
 
+/// The evaluated comp [`GpuPreview::frame`] renders: a frame that renders
+/// on the live renderer's thread takes a shared one along as it is.
+#[derive(Clone, Copy)]
+enum CompRef<'a> {
+    Borrowed(&'a EvaluatedComp),
+    Shared(&'a Arc<EvaluatedComp>),
+}
+
+impl CompRef<'_> {
+    fn get(&self) -> &EvaluatedComp {
+        match self {
+            Self::Borrowed(c) => c,
+            Self::Shared(c) => c,
+        }
+    }
+
+    /// For another thread: a copy only of a borrowed one.
+    fn shared(&self) -> Arc<EvaluatedComp> {
+        match self {
+            Self::Borrowed(c) => Arc::new((*c).clone()),
+            Self::Shared(c) => Arc::clone(c),
+        }
+    }
+}
+
 /// A comp, the project version and the effect table's generation: what
 /// a look at the comp's effects holds for.
 pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
@@ -1650,6 +1720,20 @@ impl PrepareKey {
         self.keys.push_back(key);
         self.readiness = bae_render::effect::readiness_generation();
         true
+    }
+
+    /// The comp of `key` counts as looked at in `key`'s project version when
+    /// it was in an older one of which `unchanged` says that the edits since
+    /// cannot change what the look found.
+    pub(crate) fn carry_over(&mut self, key: &CompKey, unchanged: impl FnOnce(u64) -> bool) {
+        if let Some(k) = self
+            .keys
+            .iter_mut()
+            .find(|k| k.0 == key.0 && k.2 == key.2 && k.1 != key.1)
+            && unchanged(k.1)
+        {
+            k.1 = key.1;
+        }
     }
 
     /// The user came back ([`Presence`]): the comps are looked at again if
@@ -1714,6 +1798,31 @@ pub(crate) fn comp_may_wait(
         effects
             .get(&bae_render::effect::registry_id(name))
             .is_some_and(|e| e.may_wait())
+    })
+}
+
+/// Whether the edits since `revision` may change what [`comp_effects`]
+/// finds: anything but changes of attributes it does not read (and a history
+/// that no longer reaches back that far).
+pub(crate) fn effects_may_differ(stage: &Stage, revision: u64) -> bool {
+    const READ: [&str; 8] = [
+        "enabled",
+        "solo",
+        "guide",
+        "track_matte_layer",
+        "effects_enabled",
+        "kind",
+        "source",
+        "match_name",
+    ];
+    let Some(mut events) = stage.changes_since(revision) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| match change {
+            bae_model::Change::AttrChanged { attr, .. } => READ.contains(&attr.as_str()),
+            _ => true,
+        })
     })
 }
 

@@ -269,6 +269,8 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
             custom_ui: ui & PUI_CONTROL != 0,
             relative_default: relative,
             reference_point_default: false,
+            // Written back as AE wrote it.
+            ae_type: f.u8(15),
         },
     })
 }

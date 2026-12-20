@@ -98,7 +98,7 @@
     - 渲染时用 UNFLATTEN 交给插件，帧结束后用 DISPOSE 释放。
     - 读 `.aep` 时，BAE 不认识的自定义数据（`aRbp`，例如 Mocha AE 的跟踪数据）原样存成该参数的 bytes，不再只列为"未读取"。
     - 协议里这部分数据用 base64 传（复用 bae-model 的 `base64_bytes`）。
-  - 打开工程时，如果 AE 插件还在后台注册，读工程的线程会等注册完成（bae-app 的 `PendingRegistrations`）；否则这些效果会变成占位效果，参数值也会丢。File ▸ Import 在界面线程上执行，不等待。
+  - 打开工程时，读工程的线程直接取已注册的效果。缺少定义时，按 matchName 查 PiPL 清单，只加载或等待对应的插件文件。同一文件的多个效果共用一次注册，其他插件继续在后台加载。清单里没有的效果仍保留为占位效果。File ▸ Import 在界面线程上执行，不等待。
   - 补齐常用的 PF 工具回调：
     - 采样：utils 里的 subpixel / area（8、16 位）和 begin / end_sampling，以及 Sampling 8 / 16 / Float suite。像素中心在整数坐标上，双线性采样，图外按透明处理。
     - premultiply；get_pixel_data8 / 16；iterate_lut；iterate_generic（按顺序逐次调用）。
@@ -286,6 +286,7 @@
 - [x] 慢帧不再 10 秒就被停掉（2026-12-19）：先等 10 秒，之后只要 runner 还在用 CPU 就等（30 秒里低于 1 % 才算卡死，最多 10 分钟，拿不到 CPU 时间时 2 分钟）；预览的帧过了 10 秒没人要了（参数、时间、合成变了或播放停了）就停掉 runner 放弃，不算崩溃，导出照旧等；合成里有 AE 插件时，查看器原本在界面线程上直接渲染的帧（通道、曝光、感兴趣区域、渲染时间列、其他 3D 视图）也交给后台线程，界面不等插件。
 - [x] runner 的数量和内存（2026-12-19，数字见 `docs/perf.md` 第 7 节）：提前渲染的 runner 共用一份内存预算（物理内存八分之一，每个按帧的 8 倍、至少 64 MiB 计，可用内存少于 2 GiB 不再启动，借不到就在自己的 runner 里渲染、不等）；提前渲染的 runner 空闲 30 秒（包括占着没被取走的帧的）、效果自己的 runner 30 分钟不用（内存不够时 5 分钟）就停掉，用户回来时在后台再预热。十个蓝宝石效果的合成停下后 runner 从 32 个降到 11 个，播放 15.0 → 18.6 fps；停 10 分钟回来第一下 643 ms（5 分钟回收时 5935 ms）。
 - [x] 插件渲染失败不再“报告成功”（2026-12-20，#1179）：插件某一帧失败（插件报错、runner 崩溃或被禁用）时，这一帧仍显示没有这个效果的图层，但会记下效果和原因；导出把它们按效果和原因汇总成带帧号的警告（`ExportReport::failed_effects`），`bae render` 的 JSON 报告列出 `failed_effects`，退出码是 2。没人要了而放弃的预览帧不算。
+- [x] 插件参数的 AE 种类进效果定义（2026-12-20，[interface] `ParamFlags::ae_type`）：插件宿主记下每个参数声明的 `PF_Param_*`（定点 / 浮点 / 整数滑块、无数据参数），读 .aep 时也记下 AE 写的种类，写 .aep 时先用它。带 AE 插件效果的项目以前根本存不成 .aep（`plugin:id`、`plugin:version` 被当成写不了），现在能存；S_Glow、S_WarpChroma 的定点滑块、颜色、复选框、弹出菜单、点在 AE 26.2.1 里读回全部一致。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
 - [x] 插件崩溃时说出在哪里（2026-12-20，#1061：L3tt3rM4pp3r2、Pixel Sorter 4 在 Windows 上访问冲突，故障点不明）：runner 崩溃时在错误输出（BAE 的日志）里记一行，写明 Windows 异常或信号、读写的地址、出错的模块和偏移，以及插件当时在做什么（`GLOBAL_SETUP`、`SMART_RENDER`、载入、空闲钩子）。再记一行栈，是模块加偏移，最多 16 帧：Windows x64 按模块的展开表，macOS 按帧指针。之后照原样结束，BAE 看到的退出不变。BAE 这边的错误也写明 runner 怎么结束的，例如 `the plug-in crashed (access violation, 0xC0000005)`、`(SIGSEGV)`。偏移可以对照插件或 runner 的符号找到函数（macOS 用 `atos -l`）。

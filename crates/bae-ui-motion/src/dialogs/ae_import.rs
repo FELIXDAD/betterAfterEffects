@@ -107,22 +107,20 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
 }
 
 /// BAE's effect definitions by AE matchName, for reading an AE project off
-/// the UI thread (File ▸ Open Project on an `.aep`). Effects still being
-/// registered in the background (AE plug-ins) are waited for.
+/// the UI thread. Resolve a missing name from the installed AE plug-ins
+/// before deciding whether to keep a placeholder.
 pub fn ae_effect_lookup(
     resources: &bae_app::Resources,
 ) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
-    let defs = crate::effects::registries(resources).map(|r| r.defs);
+    let effects = crate::effects::registries(resources);
     let pending = resources.get::<bae_app::PendingRegistrations>().cloned();
-    move |m: &str| {
-        if let Some(p) = &pending {
-            p.wait();
-        }
-        defs.as_ref()?
-            .snapshot()
-            .iter()
-            .find(|e| e.item().match_name == m)
-            .map(|e| (**e.item()).clone())
+    move |name| {
+        let effects = effects.as_ref()?;
+        let def = effects.def(name).or_else(|| {
+            pending.as_ref()?.resolve(name);
+            effects.def(name)
+        })?;
+        Some((*def).clone())
     }
 }
 
@@ -435,3 +433,38 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("an AE setting BAE does not know", "BAE 不认识的 AE 设置"),
     ("a value type AE does not document", "AE 没有说明的值类型"),
 ];
+
+#[test]
+fn open_project_resolves_an_installed_effect_before_the_scan_finishes() {
+    use crate::effects::EffectRegistries;
+    use bae_app::{Owner, PendingRegistrations, Resources};
+    use bae_render::effect::registry_id;
+
+    let mut resources = Resources::default();
+    let effects = EffectRegistries {
+        defs: Default::default(),
+        infos: Default::default(),
+    };
+    let (pending, scanner) = PendingRegistrations::start();
+    resources.insert(pending);
+    resources.insert(effects.clone());
+    let lookup = ae_effect_lookup(&resources);
+    let name = "Example Plug-in";
+    let read: Box<dyn FnOnce() + Send> = Box::new(move || {
+        assert!(lookup("Missing").is_none());
+        assert_eq!(lookup(name).unwrap().match_name, name);
+    });
+    let register = move || {
+        let def =
+            serde_json::from_value(json!({"match_name": name, "name": name, "params":[]})).unwrap();
+        effects
+            .defs
+            .register(Owner::plugin("test"), registry_id(name).into_owned(), def)
+            .unwrap();
+    };
+    // The reader runs while the normal scan is still on its first file.
+    scanner.run([
+        (vec!["Unrelated".into()], read),
+        (vec![name.into()], Box::new(register)),
+    ]);
+}

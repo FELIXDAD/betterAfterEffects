@@ -123,7 +123,8 @@ impl EvalCache {
 /// The [`EvalCache`] actions share when they need a comp evaluated (an
 /// arrow-key nudge needs the selected layers' current transforms): compiled
 /// comps survive between calls and an edit recompiles only the layers it
-/// touched, instead of compiling the whole comp on every key press. Nothing
+/// touched, instead of compiling the whole comp on every key press, and
+/// evaluates only those again ([`Evaluator::evaluate_comp_shared`]). Nothing
 /// sets overrides or image samples on it, so it gives the values a throwaway
 /// [`Evaluator`] gives.
 #[derive(Clone, Default)]
@@ -136,9 +137,9 @@ impl ActionEval {
         stage: &Stage,
         comp: &PrimPath,
         time: Time,
-    ) -> Result<bae_anim::EvaluatedComp, bae_anim::EvalError> {
+    ) -> Result<Arc<bae_anim::EvaluatedComp>, bae_anim::EvalError> {
         let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        cache.get(stage).evaluate_comp(stage, comp, time)
+        cache.get(stage).evaluate_comp_shared(stage, comp, time)
     }
 }
 

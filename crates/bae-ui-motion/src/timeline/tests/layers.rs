@@ -1453,3 +1453,63 @@ fn mask_and_shape_rows_have_ae_right_click_menus() {
         r.invocations
     );
 }
+
+/// The layer list (numbers, parent menu labels) is kept across edits that
+/// change no layer's name or parent nor the list (a nudge, a value changed):
+/// no walk over every layer after each one. A rename, a new parent and a
+/// new layer show.
+#[test]
+fn the_layer_list_is_kept_across_value_edits() {
+    use crate::timeline::TimelineLayers;
+    use std::sync::Arc;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "null"}))["path"]);
+    // The stage keeps its change journal once asked (the panels ask).
+    let _ = h.stage.changes_since(h.stage.revision());
+    let mut tl = TimelinePanel::default();
+    let first = tl.layer_list(&h.stage, &comp);
+    h.run(
+        "attr.set",
+        json!({"path": a, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    let kept = tl.layer_list(&h.stage, &comp);
+    assert!(Arc::ptr_eq(&first, &kept), "a value edit keeps the list");
+    let fresh = |h: &H| {
+        let l = TimelinePanel::default().layer_list(&h.stage, &comp);
+        (
+            l.paths.clone(),
+            l.parent_numbers.clone(),
+            l.parent_labels.clone(),
+        )
+    };
+    let shown = |l: &TimelineLayers| {
+        (
+            l.paths.clone(),
+            l.parent_numbers.clone(),
+            l.parent_labels.clone(),
+        )
+    };
+    assert_eq!(shown(&kept), fresh(&h));
+    h.run(
+        "attr.set",
+        json!({"path": b, "attr": "name", "value": {"type": "string", "value": "Boss"}}),
+    );
+    let renamed = tl.layer_list(&h.stage, &comp);
+    assert!(!Arc::ptr_eq(&kept, &renamed));
+    assert_eq!(shown(&renamed), fresh(&h));
+    assert!(renamed.parent_labels.iter().any(|l| l.ends_with("Boss")));
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [a], "parent": b, "time": 0}),
+    );
+    let parented = tl.layer_list(&h.stage, &comp);
+    assert_eq!(shown(&parented), fresh(&h));
+    assert!(parented.parent_numbers.iter().any(|n| *n != 0));
+    h.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+    let added = tl.layer_list(&h.stage, &comp);
+    assert_eq!(shown(&added), fresh(&h));
+    assert_eq!(added.paths.len(), 3);
+}
