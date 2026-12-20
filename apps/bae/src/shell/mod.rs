@@ -2148,6 +2148,8 @@ impl Shell {
             &view.egui_ctx,
             &event,
             &mut f.shift,
+            #[cfg(windows)]
+            f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
         // (AE): its keys reach the main pass too, unless a text field in it
@@ -3443,6 +3445,7 @@ fn feed_event(
     ctx: &egui::Context,
     event: &WindowEvent,
     shift: &mut (bool, Option<std::time::Instant>),
+    #[cfg(windows)] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
         let held = m.state().shift_key();
@@ -3453,6 +3456,25 @@ fn feed_event(
     }
     let before = state.egui_input().events.len();
     let response = state.on_window_event(window, event);
+    #[cfg(windows)]
+    if typing
+        && let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: false,
+            ..
+        } = event
+        && key.state.is_pressed()
+    {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        let input = state.egui_input_mut();
+        let mods = numpad::current_modifiers(&input.events, ctx.input(|i| i.modifiers));
+        win_keys::restore_altgr(
+            &mut input.events,
+            before,
+            mods,
+            key.text_with_all_modifiers(),
+        );
+    }
     // Shift+numpad navigation keys (Windows drops Shift around them, #468);
     // the numpad Enter is its own key for shortcuts.
     if let WindowEvent::KeyboardInput { event: key, .. } = event
@@ -3826,12 +3848,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                 .events
                 .push(egui::Event::PointerMoved(pos));
         }
+        #[cfg(windows)]
+        let typing =
+            matches!(event, WindowEvent::KeyboardInput { .. }) && view.egui_ctx.text_edit_focused();
         let (response, _) = feed_event(
             &mut view.egui_state,
             &view.window,
             &view.egui_ctx,
             &event,
             &mut view.shift,
+            #[cfg(windows)]
+            typing,
         );
         tracing::trace!(
             event = egui_winit::short_window_event_description(&event),
