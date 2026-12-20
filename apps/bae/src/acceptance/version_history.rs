@@ -258,6 +258,69 @@ fn the_offline_merge_summary_shows_and_closes() {
     assert!(find_text(&h, "Changes While You Were Offline").is_none());
 }
 
+/// Someone else is shown by the name they go by (#1158): in the offline
+/// summary and as a version's author, not by their account name.
+#[test]
+fn others_show_by_the_name_they_go_by() {
+    let mut h = gui();
+    new_comp(&mut h);
+    let comp = h.state().active_comp().expect("a comp");
+    let bob = bae_model::AuthorId::new("user:bob").unwrap();
+    let names = h
+        .state()
+        .app
+        .resource::<bae_ui::history::AuthorNames>()
+        .expect("the names resource")
+        .clone();
+    names.set([(bob.clone(), "Alex".to_owned())].into());
+    {
+        let state = h.state();
+        state
+            .doc
+            .versions()
+            .lock()
+            .history
+            .create_checkpoint(
+                &bae_sync::Line::Main,
+                state.doc.stage(),
+                &bob,
+                "Bob's cut",
+                "",
+            )
+            .unwrap();
+    }
+    let summary = bae_sync::MergeSummary {
+        merged: vec![bae_sync::PrimDiff {
+            sublayer: bae_model::SublayerId::new("root").unwrap(),
+            path: comp,
+            change: bae_sync::PrimChange::Modified,
+            attrs: vec!["name".into()],
+            fields: Vec::new(),
+            authors: vec![bob.clone()],
+            last_changed: 0,
+        }],
+        ..Default::default()
+    };
+    bae_ui_collab::show_merge_summary(h.state().app.resources(), summary);
+    settle(&mut h);
+    assert!(find_text(&h, "Changes While You Were Offline").is_some());
+    assert_eq!(
+        find_texts(&h, |t| t.contains("Alex")).len(),
+        1,
+        "who changed it"
+    );
+    assert!(find_texts(&h, |t| t.contains("bob")).is_empty());
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+
+    assert!(h.state_mut().menu("shell.window.version_history"));
+    settle(&mut h);
+    to_front(&mut h, "version_history");
+    assert!(find_text(&h, "Bob's cut").is_some());
+    assert!(find_text(&h, "Alex").is_some(), "the version's author");
+    assert!(find_texts(&h, |t| t == "bob").is_empty());
+}
+
 fn rename(h: &mut Ui, path: &bae_model::PrimPath, name: &str) {
     h.state_mut().dispatch(Invocation::with_params(
         "attr.set",
@@ -340,6 +403,11 @@ fn the_hub_dialog_asks_for_address_project_and_token() {
     for label in ["Share Project to Hub", "Address:", "Project:", "Token:"] {
         assert!(find_text(&h, label).is_some(), "no {label}");
     }
+    // The hint is an address that works: the hub's port.
+    assert!(
+        find_text(&h, "192.168.1.20:7341").is_some(),
+        "no address hint with the hub's port"
+    );
     key(&mut h, Modifiers::NONE, Key::Escape);
     settle(&mut h);
     assert!(find_text(&h, "Share Project to Hub").is_none());

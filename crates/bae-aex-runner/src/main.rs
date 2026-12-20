@@ -30,6 +30,8 @@ fn failure(e: bae_aex_runner::host::Error) -> Reply {
 }
 
 fn main() {
+    // A crash says where it happened and what the plug-in was doing.
+    bae_aex_runner::report_crashes();
     #[cfg(windows)]
     find_ae_libraries();
     let args: Vec<String> = std::env::args().skip(1).collect();

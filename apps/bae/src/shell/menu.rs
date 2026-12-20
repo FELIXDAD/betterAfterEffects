@@ -58,6 +58,39 @@ pub const TEXT_EDIT_ACTIONS: &[&str] = &[
     "motion.select_all",
 ];
 
+/// Whether a native menu command `id` runs now. A text field with the
+/// keyboard (`text_focused`) gets [`TEXT_EDIT_ACTIONS`] also while a modal
+/// dialog is open (a hub's token pasted into the hub dialog, a name into
+/// Save Version…, #1159); anything else asks the workspace (`accepts`:
+/// `Workspace::accepts_native_menu`, which holds every command but Quit
+/// while a modal dialog is open).
+pub fn native_menu_runs(id: &str, text_focused: bool, accepts: impl FnOnce() -> bool) -> bool {
+    (text_focused && TEXT_EDIT_ACTIONS.contains(&id)) || accepts()
+}
+
+/// The input a focused text field gets for a [`TEXT_EDIT_ACTIONS`] command
+/// (`clipboard`: the text Paste pastes).
+pub fn text_edit_event(id: &str, clipboard: impl FnOnce() -> String) -> egui::Event {
+    let key = |key: egui::Key, shift: bool| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers {
+            shift,
+            ..egui::Modifiers::COMMAND
+        },
+    };
+    match id {
+        ids::UNDO => key(egui::Key::Z, false),
+        ids::REDO => key(egui::Key::Z, true),
+        "edit.cut" => egui::Event::Cut,
+        "edit.copy" => egui::Event::Copy,
+        "edit.paste" => egui::Event::Paste(clipboard()),
+        _ => key(egui::Key::A, false),
+    }
+}
+
 /// The modifiers of the key press that fired a native key equivalent (`None`
 /// when the menu was used with the mouse). AppKit fires a key equivalent on extra
 /// modifiers too (the ⌃8 item on ⌃⌥8, issue #281): the shell then hands the press
@@ -832,12 +865,15 @@ impl AppMenu {
             {
                 let (_, menu) = native_themes(self.theme.0);
                 let hwnd = win32.hwnd.get();
+                let before = window.inner_size().height;
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
                 if let Err(error) = unsafe { self.menu.init_for_hwnd_with_theme(hwnd, menu) } {
                     tracing::warn!("native menu unavailable: {error}");
                 } else {
-                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(hwnd as _));
+                    let hwnd = windows::Win32::Foundation::HWND(hwnd as _);
+                    super::win_menu_colors::attach(hwnd);
+                    preserve_client_height(window, hwnd, before);
                 }
             }
         }
@@ -847,6 +883,50 @@ impl AppMenu {
             tracing::debug!("native menu bar not implemented on this platform");
         }
     }
+}
+
+#[cfg(windows)]
+fn preserve_client_height(
+    window: &winit::window::Window,
+    hwnd: windows::Win32::Foundation::HWND,
+    before: u32,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+    };
+    if window.is_maximized() || window.is_minimized() == Some(true) || window.fullscreen().is_some()
+    {
+        return;
+    }
+    // SetMenu consumes part of the restored client area. Measure the actual loss
+    // in physical pixels, including any extra rows when the menu wraps.
+    let outer = window.outer_size();
+    let Some(height) = outer_height_with_menu(outer.height, before, window.inner_size().height)
+    else {
+        return;
+    };
+    // SAFETY: same live HWND and UI thread as the menu attachment above.
+    if let Err(error) = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            outer.width as i32,
+            height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } {
+        tracing::warn!("cannot restore the client height after adding the menu: {error}");
+    }
+}
+
+#[cfg(windows)]
+fn outer_height_with_menu(outer: u32, before: u32, after: u32) -> Option<i32> {
+    if after == 0 || after >= before {
+        return None;
+    }
+    i32::try_from(outer.checked_add(before - after)?).ok()
 }
 
 /// A title as the native menu needs it: muda reads a single `&` as a mnemonic
@@ -1237,6 +1317,23 @@ pub(crate) fn undo_redo_text(base: &str, label: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn menu_attachment_preserves_the_saved_client_height_on_every_launch() {
+        // Repeat the save/restore cycle at different scales and with a wrapped bar.
+        for bar in [20, 30, 60] {
+            let mut saved = 1320;
+            for _ in 0..6 {
+                let outer = saved + 48;
+                let after = saved - bar;
+                let resized = outer_height_with_menu(outer, saved, after).unwrap_or(outer as i32);
+                saved = resized as u32 - 48 - bar;
+                assert_eq!(saved, 1320);
+            }
+        }
+        assert_eq!(outer_height_with_menu(1368, 1320, 1320), None);
+    }
 
     #[cfg(windows)]
     #[test]

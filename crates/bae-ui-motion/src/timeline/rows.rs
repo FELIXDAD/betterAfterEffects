@@ -339,13 +339,18 @@ impl TimelinePanel {
                     } else {
                         color::TEXT_STRONG
                     };
+                    // Others changing its properties now: their marks at
+                    // the end of the name.
+                    let editors = crate::presence::changing_in(cx.resources, layer);
                     widgets::clipped_text(
                         ui.painter(),
                         pos2(name_rect.left() + 5.0, cy),
                         &display_name,
                         theme::body(),
                         ink,
-                        name_rect.width() - 3.0,
+                        name_rect.width()
+                            - 3.0
+                            - editors.len() as f32 * crate::presence::EDITING_MARK_STEP,
                     );
                     let resp = ui
                         .interact(name_rect, rid("name"), Sense::click_and_drag())
@@ -355,6 +360,13 @@ impl TimelinePanel {
                             &layer_ctx,
                             layer_selected,
                         );
+                    crate::presence::editing_marks(
+                        ui,
+                        pos2(name_rect.right() - 6.0, cy),
+                        -crate::presence::EDITING_MARK_STEP,
+                        rid("editing"),
+                        &editors,
+                    );
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
                     }
@@ -1227,12 +1239,16 @@ impl TimelinePanel {
         let nresp = ui
             .interact(name_rect, id.with("name"), Sense::click_and_drag())
             .labeled_toggle(egui::WidgetType::SelectableLabel, &prop_name, selected_prop);
-        // A stronger sublayer decides the value: a marker after the name
-        // (after the name's own response, so hovering it shows whose).
-        if let Some(by) = crate::origin::decided_above(stage, path, attr) {
-            let mx = (name_text.right() + 7.0).min(name_rect.right() - 5.0);
-            crate::origin::marker(ui, pos2(mx, cy), id.with("origin"), &by);
-        }
+        // Marks after the name (after the name's own response, so hovering
+        // them shows whose): the source marker when a stronger sublayer
+        // decides the value, an editing mark per person changing it now.
+        crate::origin::Marks::of(cx, path, attr).paint_after(
+            ui,
+            name_text.right() + 7.0,
+            cy,
+            name_rect.right() - 5.0,
+            id.with("origin"),
+        );
         // Dragged to the Essential Graphics panel, it is published there.
         if !attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
             && bae_motion::essential::can_publish(stage, path, attr)

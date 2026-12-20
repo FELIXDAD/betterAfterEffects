@@ -226,6 +226,7 @@ impl VersionHistory {
             .show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 let me = cx.author.clone();
+                let names = bae_ui::history::AuthorNames::of(cx.resources);
                 // The current version first.
                 let current = tr("Current Version").to_owned();
                 let resp = self.row(
@@ -243,7 +244,8 @@ impl VersionHistory {
                 }
                 for c in list {
                     let (name, dim) = shown_name(c);
-                    let author = bae_ui::history::author_label(Some(&c.author), &me).0;
+                    let author =
+                        bae_ui::history::author_label_named(Some(&c.author), &me, Some(&names)).0;
                     let time = local_time(c.created_ms);
                     let shown = viewing == Some(&c.id);
                     let resp =
@@ -361,6 +363,7 @@ impl VersionHistory {
             Ok(diffs) => {
                 ui.label(tr("Changes since this version:"));
                 let me = cx.author.clone();
+                let names = bae_ui::history::AuthorNames::of(cx.resources);
                 let read_only = bae_ui::ProjectReadOnly::of(cx.resources);
                 egui::ScrollArea::vertical()
                     .id_salt("version-diff")
@@ -419,7 +422,7 @@ impl VersionHistory {
                                 ask(cx, Ask::RestoreLayer(c.clone(), owner.clone(), name));
                             }
                             for d in changes {
-                                change_row(ui, cx.stage, &owner, d, &me);
+                                change_row(ui, cx.stage, &owner, d, &me, &names);
                             }
                         }
                     });
@@ -651,6 +654,7 @@ pub(crate) fn change_row(
     owner: &PrimPath,
     d: &PrimDiff,
     me: &bae_model::AuthorId,
+    names: &bae_ui::history::AuthorNames,
 ) {
     let change = match &d.change {
         PrimChange::Added => tr("Added"),
@@ -672,7 +676,7 @@ pub(crate) fn change_row(
     let who: Vec<String> = d
         .authors
         .iter()
-        .map(|a| bae_ui::history::author_label(Some(a), me).0)
+        .map(|a| bae_ui::history::author_label_named(Some(a), me, Some(names)).0)
         .collect();
     if !who.is_empty() {
         line.push_str(&format!(" — {}", who.join(", ")));

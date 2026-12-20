@@ -1193,3 +1193,48 @@ fn parametric_mesh_layers_draw() {
     assert_eq!(img.px(200, 200)[3], 255, "the cube");
     assert_eq!(img.px(5, 5)[3], 0, "around it");
 }
+
+/// Six 3D layers at different depths, each blurred (half of them through a
+/// reduced copy): a worker renderer submitting the frame in slices of a few
+/// nodes renders the same bits as one submission (the records and the depth
+/// of field's uniforms are uploaded before every slice).
+#[test]
+fn depth_of_field_in_slices_matches_one_submission() {
+    let Some(gpu) = gpu() else { return };
+    let zoom = 200.0;
+    let mut comp = RenderComp::new(p("/comps/main"), 240, 120);
+    let mut camera = Camera::new(
+        DMat4::from_translation(DVec3::new(120.0, 60.0, -zoom)),
+        zoom,
+    );
+    camera.depth_of_field = true;
+    camera.focus_distance = zoom;
+    camera.aperture = 60.0;
+    comp.camera = Some(camera);
+    comp.layers = (0..6)
+        .map(|i| {
+            let colour = [1.0 - i as f32 * 0.15, 0.2 + i as f32 * 0.1, 0.5, 1.0];
+            solid_3d(
+                &format!("l{i}"),
+                colour,
+                [50, 40],
+                DVec3::new(30.0 + f64::from(i) * 36.0, 60.0, 80.0 + f64::from(i) * 60.0),
+                DVec3::new(0.0, f64::from(i) * 10.0, 0.0),
+            )
+        })
+        .collect();
+    let frame = |sliced: bool| {
+        let mut r = Renderer::new(gpu.clone());
+        r.set_frame_cache_budget(0);
+        r.yield_to_ui(sliced);
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        let pixels = bae_render::testing::read_pixels(r.gpu(), &frame.image).unwrap();
+        pixels
+            .iter()
+            .map(|p| p.map(f32::to_bits))
+            .collect::<Vec<_>>()
+    };
+    let whole = frame(false);
+    assert!(whole.iter().any(|p| p[3] != 0), "something drawn");
+    assert!(frame(true) == whole, "sliced frame differs");
+}

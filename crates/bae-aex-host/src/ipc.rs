@@ -887,6 +887,84 @@ impl std::fmt::Display for RunnerError {
 
 impl std::error::Error for RunnerError {}
 
+/// How a runner that ended by itself ended, for the message that says the
+/// plug-in crashed: the Windows exception (`access violation, 0xC0000005`)
+/// or the signal (`SIGSEGV`) that ended it, or its exit code.
+pub fn ending(status: std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return match signal_name(signal) {
+                Some(name) => name.to_owned(),
+                None => format!("signal {signal}"),
+            };
+        }
+    }
+    match status.code() {
+        // Windows: a process an exception ended exits with its code.
+        Some(code) if code < 0 => {
+            let code = code as u32;
+            match exception_name(code) {
+                Some(name) => format!("{name}, 0x{code:08X}"),
+                None => format!("exception 0x{code:08X}"),
+            }
+        }
+        Some(code) => format!("exit code {code}"),
+        None => status.to_string(),
+    }
+}
+
+/// What Windows exception `code` (an NTSTATUS) is, for the ones a crashing
+/// plug-in ends with.
+pub fn exception_name(code: u32) -> Option<&'static str> {
+    Some(match code {
+        0x8000_0003 => "breakpoint",
+        0xC000_0005 => "access violation",
+        0xC000_0006 => "in-page error",
+        0xC000_001D => "illegal instruction",
+        0xC000_0025 => "noncontinuable exception",
+        0xC000_008C => "array bounds exceeded",
+        0xC000_008E => "floating-point division by zero",
+        0xC000_0094 => "integer division by zero",
+        0xC000_0095 => "integer overflow",
+        0xC000_0096 => "privileged instruction",
+        0xC000_00FD => "stack overflow",
+        0xC000_0135 => "a DLL was not found",
+        0xC000_0142 => "a DLL failed to initialise",
+        0xC000_0374 => "heap corruption",
+        0xC000_0409 => "stack buffer overrun or fast fail",
+        0xC000_0417 => "invalid C runtime parameter",
+        0xE06D_7363 => "C++ exception",
+        _ => return None,
+    })
+}
+
+/// The name of Unix signal `signal` (`SIGSEGV`), for the ones a crashing
+/// plug-in ends with.
+pub fn signal_name(signal: i32) -> Option<&'static str> {
+    Some(match signal {
+        4 => "SIGILL",
+        5 => "SIGTRAP",
+        6 => "SIGABRT",
+        8 => "SIGFPE",
+        9 => "SIGKILL",
+        #[cfg(target_os = "macos")]
+        10 => "SIGBUS",
+        #[cfg(not(target_os = "macos"))]
+        7 => "SIGBUS",
+        11 => "SIGSEGV",
+        13 => "SIGPIPE",
+        14 => "SIGALRM",
+        15 => "SIGTERM",
+        _ => return None,
+    })
+}
+
+/// How long a runner whose output ended is given to finish exiting, so the
+/// crash message can say how it ended.
+const CRASH_WAIT: Duration = Duration::from_secs(1);
+
 /// A running `bae-aex-runner`.
 pub struct Runner {
     child: Child,
@@ -984,6 +1062,26 @@ impl Runner {
         self.alive
     }
 
+    /// The runner's output ended: it crashed. Says how it ended, once it
+    /// has ([`CRASH_WAIT`]).
+    fn crashed(&mut self) -> RunnerError {
+        let end = std::time::Instant::now() + CRASH_WAIT;
+        let status = loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if std::time::Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => break None,
+            }
+        };
+        let why = match status {
+            Some(status) => format!("the plug-in crashed ({})", ending(status)),
+            None => "the plug-in crashed".into(),
+        };
+        self.stop(why)
+    }
+
     fn stop(&mut self, why: String) -> RunnerError {
         self.alive = false;
         let _ = self.child.kill();
@@ -1021,7 +1119,7 @@ impl Runner {
     fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
         match self.replies.recv_timeout(timeout) {
             Ok(message) => self.reply(message),
-            Err(RecvTimeoutError::Disconnected) => Err(self.stop("the plug-in crashed".into())),
+            Err(RecvTimeoutError::Disconnected) => Err(self.crashed()),
             Err(RecvTimeoutError::Timeout) => Err(self.stop(format!(
                 "the plug-in did not answer within {} s and was stopped",
                 timeout.as_secs()
@@ -1040,7 +1138,7 @@ impl Runner {
             match self.replies.recv_timeout(p.every) {
                 Ok(message) => return self.reply(message),
                 Err(RecvTimeoutError::Disconnected) => {
-                    return Err(self.stop("the plug-in crashed".into()));
+                    return Err(self.crashed());
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -1072,7 +1170,7 @@ impl Runner {
         let reply = match message {
             Ok(bytes) => serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
-            Err(_) => return Err(self.stop("the plug-in crashed".into())),
+            Err(_) => return Err(self.crashed()),
         };
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
@@ -1328,9 +1426,58 @@ mod patience_tests {
     }
 }
 
+#[cfg(test)]
+mod ending_tests {
+    use super::*;
+
+    /// A runner an exception or a signal ended says which; one that
+    /// exited, its code.
+    #[test]
+    fn how_a_runner_ended_is_named() {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::ExitStatusExt;
+            let ended = |code: u32| ending(std::process::ExitStatus::from_raw(code));
+            assert_eq!(ended(0xC000_0005), "access violation, 0xC0000005");
+            assert_eq!(ended(0xC000_0374), "heap corruption, 0xC0000374");
+            assert_eq!(ended(0xC000_1234), "exception 0xC0001234");
+            assert_eq!(ended(1), "exit code 1");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            // Wait statuses: the signal in the low bits, the exit code above.
+            let ended = |raw: i32| ending(std::process::ExitStatus::from_raw(raw));
+            assert_eq!(ended(11), "SIGSEGV");
+            assert_eq!(ended(6), "SIGABRT");
+            assert_eq!(ended(3 << 8), "exit code 3");
+        }
+        assert_eq!(exception_name(0xE06D_7363), Some("C++ exception"));
+        assert_eq!(exception_name(0), None);
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A runner that is killed while it works on a call says how it ended.
+    #[test]
+    fn a_crash_says_how_the_runner_ended() {
+        // It reads the call first, so the call is sent before it ends.
+        let mut killed = script("killed", "head -c 1 >/dev/null; kill -KILL $$");
+        let e = killed.describe(Path::new("x.plugin")).unwrap_err();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m == "the plug-in crashed (SIGKILL)"),
+            "{e:?}"
+        );
+        let mut exits = script("exits", "head -c 1 >/dev/null; exit 3");
+        let e = exits.describe(Path::new("x.plugin")).unwrap_err();
+        assert!(
+            matches!(&e, RunnerError::Crashed(m) if m == "the plug-in crashed (exit code 3)"),
+            "{e:?}"
+        );
+    }
 
     /// A runner that is a Bash script with `body`.
     fn script(name: &str, body: &str) -> Runner {

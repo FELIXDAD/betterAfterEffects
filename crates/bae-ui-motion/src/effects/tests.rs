@@ -2203,3 +2203,41 @@ fn effect_controls_mark_a_checkbox_decided_above_the_edit_target() {
         .count();
     assert_eq!(marked, 1, "the checkbox's marker");
 }
+
+/// Someone else changing a parameter right now: an editing mark at the end
+/// of its name column.
+#[test]
+fn effect_controls_mark_a_parameter_someone_else_is_changing() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "Alex".into(),
+        color: egui::Color32::from_rgb(40, 120, 220),
+        editing: vec![(effect.clone(), bae_model::effect::param_attr(1))],
+        ..Default::default()
+    }]);
+    fx.resources.insert(others);
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::presence::editing_tip("Alex");
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "Blurriness");
+}
