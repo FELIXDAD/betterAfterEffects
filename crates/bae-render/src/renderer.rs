@@ -96,6 +96,9 @@ pub struct RenderedFrame {
     pub stats: FrameStats,
     /// Things that were not rendered faithfully.
     pub warnings: Vec<String>,
+    /// Effects that could not render this frame and were left out of it
+    /// ([`crate::effect::effect_failed`]).
+    pub effect_failures: Vec<crate::effect::EffectFailure>,
     /// Something was still warming up and is missing (a vector or text layer,
     /// an effect): the frame is not cached and should be drawn again when the
     /// warm-up reports progress (`bae_gpu::warm_up::request_redraw`).
@@ -929,6 +932,7 @@ impl Renderer {
                     from_cache: true,
                     stats: FrameStats::default(),
                     warnings: Vec::new(),
+                    effect_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
@@ -1000,6 +1004,7 @@ impl Renderer {
                         ..FrameStats::default()
                     },
                     warnings,
+                    effect_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
@@ -1029,6 +1034,8 @@ impl Renderer {
             .fingerprint(),
             comp,
         });
+        // Failures of this frame's effects only.
+        let _ = crate::effect::take_effect_failures();
         let executed = execute(
             &self.gpu,
             &mut self.pipelines,
@@ -1058,6 +1065,7 @@ impl Renderer {
             output,
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
+        let effect_failures = crate::effect::take_effect_failures();
         if let (Some(read), Some((_, input)), Some((effect, taken))) =
             (executed.histogram.clone(), probe, &mut self.probe)
         {
@@ -1123,6 +1131,7 @@ impl Renderer {
                     encode,
                 },
                 warnings,
+                effect_failures,
                 incomplete,
                 layer_times: layer_times(&graph, &executed.node_times),
                 layer_gpu_times: self.gpu_times.clone(),
