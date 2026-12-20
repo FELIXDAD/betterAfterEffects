@@ -114,6 +114,14 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
   - `tests/history.rs` 的 `a_published_layout_is_read_back_everywhere`：存盘、加载、同步之后都一样；发布同样的内容不写新操作。
   - `docs.rs` 的 `a_published_layout_places_and_orders_sublayers`。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
 
+**协作者的显示名字**（`History::names`、`set_name`，#1158）。
+
+提示和汇总以前写的是作者的账户名（`user:` 后面那段），不是对方在首选项里填的名字。现在：
+
+- **记录**：历史文档的根 map `names`，作者 ID → 显示名字，写者胜。每个人在共享、在线、可以写的时候，首选项里的名字和 map 里记的不一样就写一次自己的那一条（`Document::publish_name`，pump 之前，和 `layout` 一样随这次 pump 发出）；名字留空就删掉自己的那一条。每条连接、每次改名只核对一次：同一个人在两台电脑上填了两个名字，不会来回改写，后写的留下。不分主线和分支（历史文档是整个项目的）。共享文件夹和 Hub 都写：它只是一次普通修改，交给连接以后就不算未保存（`the_names_people_go_by_reach_the_others` 里两边都回到没有未保存修改）。只读成员不写（`a_read_only_member_writes_no_name`）。
+- **显示**：`bae_ui::history::author_label_named` 统一决定怎么叫一个人：自己是“你”，Agent（`agent:` 开头）照旧；别人按 历史文档里记的名字 → 在线状态里的名字（`Collaborator::author` 对上 `PresenceState::user`）→ 账户名 的顺序（`crate::collab::author_names`，外壳把结果放在 `AuthorNames` 资源里，每次 pump 和在线名单变化时更新）。状态栏的冲突提示、“离线期间的修改”、版本历史的作者列和详情、历史面板都用它。Agent 接手和提案的提示只写 Agent 的名字（来自提案层的 ID），没有人名。
+- **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `names`，照常同步和保存（Loro 原样保留不认识的根容器），自己不写也不读，照旧显示账户名；没有 `names` 的旧历史文档照常读（`names_are_written_by_their_authors_and_reach_the_others`）。
+
 ### 2.6 线程
 
 `SyncSession::pump` 在持有 `Stage` 的线程上调用，不做阻塞 I/O。共享目录、网络的 I/O 由传输层放在后台线程里做，通过队列交给会话：`ThreadedTransport::spawn(内层传输, tick, on_receive)` 把任何会阻塞的传输搬到后台线程，收到消息后调用 `on_receive`（接到"请求重绘 / 尽快 pump"上）。
