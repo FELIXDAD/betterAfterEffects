@@ -16,7 +16,9 @@ use bae_aex_host::ipc::{
     Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
-use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
+use bae_aex_runner::host::{
+    Instance, Module, When, World, corner_to_world, layer_corner, moved_point, read_plugin,
+};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
@@ -452,13 +454,17 @@ impl State {
             Request::Render {
                 instance,
                 at,
-                values,
-                frame,
+                mut values,
+                mut frame,
                 others,
                 shm,
                 comp,
-                context,
+                mut context,
             } => {
+                // AE's layer pixels: from the layer's corner.
+                let c = layer_corner(&frame.layer, frame.scale);
+                let from_corner = |o: [i32; 2]| [o[0] - c[0], o[1] - c[1]];
+                to_layer_corner(&mut frame, &mut values, &mut context, c);
                 if let Some(spec) = shm {
                     match spec.open() {
                         Ok(m) => self.shm = Some(m),
@@ -479,18 +485,21 @@ impl State {
                         width: frame.width,
                         height: frame.height,
                         depth: frame.depth,
-                        origin: frame.origin,
+                        origin: from_corner(frame.origin),
                         pixels: input,
                     };
                     let mut other_worlds = Vec::with_capacity(others.len());
                     let mut renders = Vec::new();
                     for o in &others {
                         let pixels = regions.next().unwrap();
+                        // Its own layer at other times is in its pixels;
+                        // other layers keep theirs.
+                        let own = o.render.is_none() && o.param == 0;
                         let world = World {
                             width: o.width,
                             height: o.height,
                             depth: frame.depth,
-                            origin: o.origin,
+                            origin: if own { from_corner(o.origin) } else { o.origin },
                             pixels,
                         };
                         match o.render {
@@ -503,7 +512,7 @@ impl State {
                         width: o.width(),
                         height: o.height(),
                         depth: frame.depth,
-                        origin: [o.left, o.top],
+                        origin: from_corner([o.left, o.top]),
                         pixels: regions.next().unwrap(),
                     };
                     let when = When {
@@ -546,17 +555,23 @@ impl State {
             Request::Bounds {
                 instance,
                 at,
-                values,
-                frame,
+                mut values,
+                mut frame,
                 comp,
-                context,
+                mut context,
             } => {
-                let input = Rect {
-                    left: frame.origin[0],
-                    top: frame.origin[1],
-                    right: frame.origin[0] + frame.width as i32,
-                    bottom: frame.origin[1] + frame.height as i32,
-                };
+                // AE's layer pixels: from the layer's corner, and back.
+                let c = layer_corner(&frame.layer, frame.scale);
+                to_layer_corner(&mut frame, &mut values, &mut context, c);
+                let input = moved(
+                    Rect {
+                        left: frame.origin[0],
+                        top: frame.origin[1],
+                        right: frame.origin[0] + frame.width as i32,
+                        bottom: frame.origin[1] + frame.height as i32,
+                    },
+                    [-c[0], -c[1]],
+                );
                 let when = When {
                     at,
                     scale: frame.scale,
@@ -574,13 +589,17 @@ impl State {
                             input,
                             // An empty output asks for all it can make.
                             (frame.output.width() > 0 && frame.output.height() > 0)
-                                .then_some(frame.output),
+                                .then_some(moved(frame.output, [-c[0], -c[1]])),
                             frame.depth,
                             &comp,
                             &context,
                         )
                     }) {
-                    Ok(r) => Reply::Bounds(r),
+                    Ok(mut r) => {
+                        r.bounds = moved(r.bounds, c);
+                        r.input = r.input.map(|i| moved(i, c));
+                        Reply::Bounds(r)
+                    }
                     Err(e) => failure(e),
                 }
             }
@@ -687,5 +706,107 @@ fn serve() -> u8 {
         if write_message(&mut output, &reply).is_err() {
             return 0;
         }
+    }
+}
+
+/// `r` moved by `by` pixels.
+fn moved(r: Rect, by: [i32; 2]) -> Rect {
+    Rect {
+        left: r.left + by[0],
+        top: r.top + by[1],
+        right: r.right + by[0],
+        bottom: r.bottom + by[1],
+    }
+}
+
+/// What a frame tells the plug-in about its layer, from the layer's corner
+/// `c` (render-scale pixels) as AE has it: its points now and at its
+/// keyframes, its masks and its transform to the world. The worlds and
+/// rects move where they are made.
+fn to_layer_corner(
+    frame: &mut bae_aex_host::ipc::Frame,
+    values: &mut [ParamValue],
+    context: &mut FrameContext,
+    c: [i32; 2],
+) {
+    let by = [-f64::from(c[0]), -f64::from(c[1])];
+    for v in values.iter_mut() {
+        moved_point(v, by);
+    }
+    for key in context
+        .animation
+        .params
+        .iter_mut()
+        .flat_map(|p| p.keys.iter_mut())
+    {
+        moved_point(&mut key.value, by);
+    }
+    // Masks are in full-resolution pixels.
+    let [x, y] = [frame.layer.bounds[0], frame.layer.bounds[1]];
+    if x.is_finite() && y.is_finite() {
+        for m in &mut context.masks {
+            for v in &mut m.vertices {
+                v[0] -= x;
+                v[1] -= y;
+            }
+        }
+    }
+    corner_to_world(&mut frame.layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_aex_host::ipc::{IDENTITY, LayerInfo, LayerKind};
+
+    fn text_layer() -> LayerInfo {
+        LayerInfo {
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            // A 512 × 385 text layer around its anchor.
+            bounds: [-256.0, -384.0, 256.0, 1.0],
+            comp_background: [0.0; 3],
+            to_world: Some(IDENTITY),
+            kind: LayerKind::Text,
+            id: 1,
+        }
+    }
+
+    /// AE's layer pixels start at the layer's corner: a 512 × 385 text
+    /// layer's input is {0, 0, 512, 385} (BAE's {-256, -384, 256, 1}),
+    /// at half resolution too; a point and the transform move with it, and
+    /// what the plug-in says moves back.
+    #[test]
+    fn smartfx_rects_are_from_the_layer_corner() {
+        let layer = text_layer();
+        assert_eq!(layer_corner(&layer, 1.0), [-256, -384]);
+        assert_eq!(layer_corner(&layer, 0.5), [-128, -192]);
+        let footage = LayerInfo {
+            bounds: [0.0, 0.0, 640.0, 360.0],
+            ..text_layer()
+        };
+        assert_eq!(layer_corner(&footage, 1.0), [0, 0]);
+        let c = layer_corner(&layer, 1.0);
+        let bae = Rect {
+            left: -256,
+            top: -384,
+            right: 256,
+            bottom: 1,
+        };
+        let ae = moved(bae, [-c[0], -c[1]]);
+        assert_eq!((ae.left, ae.top, ae.right, ae.bottom), (0, 0, 512, 385));
+        assert_eq!(moved(ae, c), bae);
+        let mut point = ParamValue::Point([0.0, -192.0]);
+        moved_point(&mut point, [256.0, 384.0]);
+        assert_eq!(point, ParamValue::Point([256.0, 192.0]));
+        // The corner's pixel (0, 0) is the layer's (-256, -384) in the world.
+        let mut placed = text_layer();
+        corner_to_world(&mut placed);
+        let m = placed.to_world.unwrap();
+        assert_eq!((m[3][0], m[3][1]), (-256.0, -384.0));
     }
 }
