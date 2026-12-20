@@ -259,6 +259,7 @@ impl FillPanel {
                 match_name: "ADBE Minimax".into(),
                 enabled: true,
                 children: Vec::new(),
+                mask: None,
                 params: [
                     ("0001", Value::Int(1)),
                     ("0002", Value::Float(f64::from(expansion))),

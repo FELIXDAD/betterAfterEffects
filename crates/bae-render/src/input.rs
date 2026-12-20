@@ -348,6 +348,11 @@ pub struct RenderLayer {
     pub masks: Vec<RenderMask>,
     /// Effects in stack order (applied through the effect registry).
     pub effects: Vec<RenderEffect>,
+    /// The masks effects are limited to (Compositing Options > Masks), by
+    /// effect prim: an effect's result shows inside its mask, the layer as it
+    /// was before the effect outside. These masks are not in [`Self::masks`]
+    /// (AE does not mask the layer with them).
+    pub effect_masks: Vec<(PrimPath, RenderMask)>,
     /// Photoshop styles applied in composition space before the matte and blend.
     pub layer_styles: Option<RenderEffect>,
     /// 3D layer (AE-CMP-400): layer space → comp space as a 4×4 matrix (anchor,
@@ -519,6 +524,7 @@ impl RenderLayer {
             adjustment: false,
             masks: Vec::new(),
             effects: Vec::new(),
+            effect_masks: Vec::new(),
             layer_styles: None,
             matrix_3d: None,
             world_3d: None,
@@ -549,6 +555,10 @@ impl RenderLayer {
         self.effects.len().hash(h);
         for e in &self.effects {
             e.hash_into(h);
+        }
+        for (effect, mask) in &self.effect_masks {
+            effect.hash(h);
+            mask.hash_into(h);
         }
     }
 

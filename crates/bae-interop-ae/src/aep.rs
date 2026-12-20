@@ -3081,8 +3081,60 @@ impl Effects<'_> {
         }
     }
 
+    /// Compositing Options > Masks (`ADBE Effect Mask Parade`): each
+    /// `ADBE Effect Mask` refers to a mask of the layer by its id (`tdli`
+    /// of `ADBE Effect Path Stream Ref`, 0: none). The first is kept; AE
+    /// combines more, which BAE does not draw yet.
+    fn effect_masks(
+        &self,
+        parade: &Chunk<'_>,
+        spec: &mut PrimSpec,
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) {
+        let mut current: Option<String> = None;
+        for c in &parade.children {
+            if c.is(b"tdmn") {
+                let mn = Fields(c.data).cstr(0, c.data.len());
+                current = (mn != "ADBE Group End").then_some(mn);
+                continue;
+            }
+            let Some(mn) = current.take() else {
+                continue;
+            };
+            if mn != "ADBE Effect Mask" || !c.is_list(b"tdgp") {
+                continue;
+            }
+            let id = c
+                .group_item("ADBE Effect Path Stream Ref")
+                .and_then(|r| r.child(b"tdli"))
+                .and_then(|t| Fields(t.data).u32(0))
+                .filter(|id| *id != 0);
+            let Some(id) = id else {
+                continue;
+            };
+            let mask = self
+                .masks
+                .iter()
+                .find(|(i, _)| *i == id)
+                .and_then(|(_, m)| {
+                    bae_model::PrimPath::new(&format!("{}/masks/{m}", self.layer_path)).ok()
+                });
+            match mask {
+                Some(mask) if !spec.attrs.contains_key(bae_model::effect::MASK_ATTR) => {
+                    spec.attrs.insert(
+                        bae_model::effect::MASK_ATTR.to_owned(),
+                        AttrSpec::with_value(Value::PrimRef(mask)),
+                    );
+                }
+                _ => unsupported(report, path, Some("ADBE Effect Mask"), NOT_READ_YET),
+            }
+        }
+    }
+
     /// Compositing Options (`ADBE Effect Built In Params`): Effect Opacity
-    /// and the GPU switch, stored as shown ([`compositing_attr`]).
+    /// and the GPU switch, stored as shown ([`compositing_attr`]), and the
+    /// mask the effect is limited to ([`bae_model::effect::MASK_ATTR`]).
     fn compositing(
         &self,
         group: &Chunk<'_>,
@@ -3110,6 +3162,8 @@ impl Effects<'_> {
                 if let Some(a) = a {
                     spec.attrs.insert(compositing_attr(&mn), a);
                 }
+            } else if c.is_list(b"tdgp") && mn == "ADBE Effect Mask Parade" {
+                self.effect_masks(c, spec, path, report);
             } else if c.list.is_some() {
                 // Mask references and anything newer.
                 unsupported(report, path, Some(&mn), NOT_READ_YET);

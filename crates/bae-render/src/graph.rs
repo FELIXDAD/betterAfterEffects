@@ -3756,7 +3756,15 @@ impl Builder<'_, '_> {
                     ahead,
                 })
             });
-        Ok(self.push(Node {
+        let limit = layer
+            .effect_masks
+            .iter()
+            .find(|(effect, _)| *effect == instance.path)
+            .map(|(_, mask)| RenderMask {
+                mode: crate::blend::MaskMode::Add,
+                ..mask.clone()
+            });
+        let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 feedback,
                 scene,
@@ -3775,6 +3783,45 @@ impl Builder<'_, '_> {
             pixel_scale: scale,
             key: h.finish(),
             cacheable: true,
+        });
+        // Compositing Options > Masks: the effect's result inside the mask,
+        // its input outside (AE 26.2.1, tests/aep t30).
+        let Some(limit) = limit else {
+            return Ok(node);
+        };
+        let Some(coverage) = self.coverage(
+            layer,
+            std::slice::from_ref(&limit),
+            frame.layer_bounds,
+            scale,
+        ) else {
+            return Ok(node);
+        };
+        let base_rect = self.nodes[input.index()].rect;
+        let mix_rect = IRect::new(
+            rect.x0.min(base_rect.x0),
+            rect.y0.min(base_rect.y0),
+            rect.x1.max(base_rect.x1),
+            rect.y1.max(base_rect.y1),
+        );
+        let key = hash_of(&(
+            "effect mask mix",
+            self.nodes[input.index()].key,
+            self.nodes[node.index()].key,
+            self.nodes[coverage.index()].key,
+            mix_rect,
+        ));
+        Ok(self.push(Node {
+            kind: NodeKind::Mix(MixNode {
+                layer: layer.path.clone(),
+                base: input,
+                over: node,
+                coverage,
+            }),
+            rect: mix_rect,
+            pixel_scale: scale,
+            key,
+            cacheable: false,
         }))
     }
 
@@ -4001,7 +4048,19 @@ impl Builder<'_, '_> {
                 })
                 .collect(),
         };
-        let stack = MaskStack::new(&picked)?;
+        self.coverage(layer, &picked, bounds, scale)
+    }
+
+    /// The coverage of `masks` (of `layer`) as a layer-space image (alpha)
+    /// over `bounds` (full-resolution pixels); `None` when they cover it all.
+    fn coverage(
+        &mut self,
+        layer: &RenderLayer,
+        picked: &[RenderMask],
+        bounds: IRect,
+        scale: f64,
+    ) -> Option<NodeId> {
+        let stack = MaskStack::new(picked)?;
         let content = bounds.to_rect();
         let roi = units(&content, scale);
         let mask = self.mask(layer, &stack, roi, scale, true, content, 1.0 / scale);

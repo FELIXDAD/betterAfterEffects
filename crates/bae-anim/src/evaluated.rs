@@ -331,6 +331,9 @@ pub struct EvaluatedEffect {
     pub params: Arc<BTreeMap<String, Value>>,
     /// Child prims, generically evaluated (the Paint effect's strokes).
     pub children: Vec<EvaluatedPrim>,
+    /// The mask of its layer it is limited to (Compositing Options > Masks,
+    /// [`bae_model::effect::MASK_ATTR`]).
+    pub mask: Option<PrimPath>,
 }
 
 impl EvaluatedEffect {

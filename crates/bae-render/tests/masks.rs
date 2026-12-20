@@ -1213,3 +1213,182 @@ fn an_effect_submitting_mid_frame_sees_what_was_drawn_before_it() {
         "an effect submitting mid-frame lost what was drawn before it"
     );
 }
+
+/// An effect that paints its region one opaque color (on an opaque layer,
+/// what AE's Fill draws).
+struct Paint(EffectDef, wgpu::Color);
+
+impl Effect for Paint {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let s = input.pixel_scale;
+        let px = |v: i32| (f64::from(v) * s).round() as i32;
+        let rect = IRect::new(
+            px(output_roi.x0),
+            px(output_roi.y0),
+            px(output_roi.x1),
+            px(output_roi.y1),
+        );
+        let out = ctx.allocate(rect, s)?;
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.paint"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.1),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        Ok(out)
+    }
+}
+
+/// An effect limited to a mask of its layer (Compositing Options > Masks,
+/// `compositing:mask`): its result inside the mask, the layer as it was
+/// before the effect outside, and the mask no longer masks the layer, also
+/// with the effect switched off; another mask still does. The three comps of
+/// bae-interop-ae's t30 (`build_t30.jsx`: a red solid, a Fill in blue
+/// limited to the left half, sharp and feathered 40 px, and a switched-off
+/// Exposure), against the frames AE 26.2.1 drew of them (8-bit, straight,
+/// at y = 50).
+#[test]
+fn an_effect_limited_to_a_mask_works_inside_it_and_the_mask_does_not_cut_the_layer() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    r.effects_mut().register(Arc::new(Paint(
+        EffectDef {
+            match_name: "test.blue".into(),
+            name: "Blue".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        },
+        wgpu::Color::BLUE,
+    )));
+    let rate = FrameRate::FPS_30;
+    let mut b = SceneBuilder::new();
+    let mut comps = Vec::new();
+    for (name, feather) in [("Limited", 0.0), ("Feathered", 40.0), ("Disabled", 40.0)] {
+        let comp = b
+            .comp(name, 200, 100, rate, Time::from_seconds(1.0))
+            .unwrap();
+        let layer = b
+            .solid_layer(
+                &comp,
+                &format!("Red{name}"),
+                [1.0, 0.0, 0.0, 1.0],
+                [200, 100],
+                [0.0, 0.0],
+            )
+            .unwrap();
+        let limit = b
+            .mask(&layer, "Limit", rect_path(0.0, 0.0, 100.0, 100.0), "add")
+            .unwrap();
+        b.set(&limit, "feather", Value::Vec2([feather, feather]))
+            .unwrap();
+        let disabled = name == "Disabled";
+        if !disabled {
+            b.mask(
+                &layer,
+                "Cut",
+                rect_path(140.0, 40.0, 160.0, 60.0),
+                "subtract",
+            )
+            .unwrap();
+        }
+        b.prim(&format!("{}/effects", layer.as_str()), "Folder")
+            .unwrap();
+        let fx = b
+            .prim(&format!("{}/effects/fx", layer.as_str()), "Effect")
+            .unwrap();
+        let effect = if disabled {
+            "ADBE Exposure2"
+        } else {
+            "test.blue"
+        };
+        b.set(&fx, "match_name", Value::String(effect.into()))
+            .unwrap();
+        b.set(&fx, "enabled", Value::Bool(!disabled)).unwrap();
+        b.set(&fx, bae_model::effect::MASK_ATTR, Value::PrimRef(limit))
+            .unwrap();
+        comps.push((comp, name));
+    }
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    // AE's pixels (x, RGBA) and how far BAE may be (8-bit steps): the
+    // feather's falloff is BAE's Gaussian (`feather_is_a_gaussian…`).
+    type Expected<'a> = (&'a [(u32, [u8; 4])], i32);
+    let ae: [Expected<'_>; 3] = [
+        (
+            &[
+                (10, [0, 0, 255, 255]),
+                (99, [0, 0, 255, 255]),
+                (100, [255, 0, 0, 255]),
+                (120, [255, 0, 0, 255]),
+                (150, [0, 0, 0, 0]),
+                (190, [255, 0, 0, 255]),
+            ],
+            1,
+        ),
+        (
+            &[
+                (10, [66, 0, 189, 255]),
+                (50, [0, 0, 255, 255]),
+                (80, [28, 0, 227, 255]),
+                (90, [72, 0, 183, 255]),
+                (100, [132, 0, 123, 255]),
+                (110, [191, 0, 64, 255]),
+                (120, [232, 0, 23, 255]),
+                (130, [250, 0, 5, 255]),
+                (150, [0, 0, 0, 0]),
+                (190, [255, 0, 0, 255]),
+            ],
+            4,
+        ),
+        (
+            &[
+                (10, [255, 0, 0, 255]),
+                (100, [255, 0, 0, 255]),
+                (150, [255, 0, 0, 255]),
+                (190, [255, 0, 0, 255]),
+            ],
+            1,
+        ),
+    ];
+    for ((comp, name), (expected, tolerance)) in comps.iter().zip(ae) {
+        let rc = eval.evaluate(&stage, comp, Time::ZERO).unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        assert!(frame.warnings.is_empty(), "{name}: {:?}", frame.warnings);
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        for &(x, want) in expected {
+            let i = ((50 * img.width + x) * 4) as usize;
+            let got = &img.data[i..i + 4];
+            // A transparent pixel's color means nothing.
+            let channels = if want[3] == 0 { 3..4 } else { 0..4 };
+            let off = channels
+                .map(|c| (i32::from(got[c]) - i32::from(want[c])).abs())
+                .max()
+                .unwrap();
+            assert!(off <= tolerance, "{name} x={x}: BAE {got:?}, AE {want:?}");
+        }
+    }
+}
