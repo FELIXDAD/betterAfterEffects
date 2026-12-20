@@ -7,13 +7,18 @@ use crate::{
     params::Params,
     rust_builtin,
 };
+use bae_gpu::wgpu;
 use bae_model::{
     EffectDef, Value,
     layer_styles::{Control, GROUPS, Group, RENDER_ID, SOURCE_BLEND_RANGES},
 };
 use bae_render::graph::layer_styles as graph;
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use std::sync::Arc;
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod tests;
 
 pub(super) static SHADER: Shader = Shader {
     label: "bae.effects/layer-style-coating",
@@ -300,9 +305,9 @@ impl TargetEffect for Stack {
         let params = Params::new(&self.0, p);
         let settings = Style::new(params, 0);
         let fill = (settings.n("ADBE Layer Fill Opacity2") / 100.) as f32;
-        let backdrop = target
-            .effect_layer(&graph::backdrop_input(p.effect, p.comp_time))
-            .cloned();
+        let backdrop_input = graph::backdrop_input(p.effect, p.comp_time);
+        let backdrop = target.effect_layer(&backdrop_input).cloned();
+        let writable = target.writable_effect_layer(&backdrop_input).is_some();
         let matte = target
             .effect_layer(&graph::matte_input(p.effect, p.comp_time))
             .cloned();
@@ -432,11 +437,23 @@ impl TargetEffect for Stack {
             || channels != [1.; 3]
             || !ranges.is_empty()
         {
+            // Outside `work` this pass copies the backdrop. A backdrop that is
+            // ours to overwrite and covers exactly `roi` gets the pass's
+            // `work` written into it instead: the same pixels, without
+            // copying the rest of the frame.
+            let in_place = backdrop.as_ref().filter(|b| {
+                writable
+                    && b.pixel_scale == grid
+                    && !b.is_part()
+                    && b.alpha == ImageAlpha::Premultiplied
+                    && b.texture.format() == target.format()
+                    && image_grid::pixel_rect(b.rect, 1. / grid) == roi
+            });
             result = SHADER.dispatch_at(
                 "main",
                 target,
                 params,
-                roi,
+                if in_place.is_some() { work } else { roi },
                 source,
                 [Some(&result), backdrop.as_ref(), matte.as_ref()],
                 [7, params.f(graph::MATTE) as u32],
@@ -458,9 +475,57 @@ impl TargetEffect for Stack {
                     }
                 },
             )?;
+            if let Some(backdrop) = in_place {
+                return Ok(overwrite(
+                    target,
+                    backdrop,
+                    &result,
+                    [work.x0 - roi.x0, work.y0 - roi.y0],
+                ));
+            }
         }
         Ok(result)
     }
+}
+
+/// `backdrop` with `part` (all of its texels) copied in at texel `at`.
+fn overwrite(
+    target: &mut dyn EffectTarget,
+    backdrop: &GpuImage,
+    part: &GpuImage,
+    at: [i32; 2],
+) -> GpuImage {
+    #[cfg(test)]
+    tests::IN_PLACE.with(|n| n.set(n.get() + 1));
+    let [width, height] = part.texel_size();
+    target.encoder().copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &part.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: part.origin[0],
+                y: part.origin[1],
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: &backdrop.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: backdrop.origin[0] + at[0] as u32,
+                y: backdrop.origin[1] + at[1] as u32,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    backdrop.clone()
 }
 
 fn edge(
