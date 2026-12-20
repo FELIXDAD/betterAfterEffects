@@ -398,7 +398,14 @@ fn a_branch_is_made_merged_and_undone_through_the_ui() {
 #[test]
 fn the_hub_dialog_asks_for_address_project_and_token() {
     let mut h = gui();
-    assert!(h.state_mut().menu("shell.file.collaborate.share_hub"));
+    assert!({
+        // Not in the menus any more (a project folder is edited together
+        // by whoever opens it); the dialog stays for later.
+        h.state_mut().dispatch(bae_ui::Invocation::new(
+            bae_ui_collab::ids::SHARE_HUB_DIALOG,
+        ));
+        true
+    });
     settle(&mut h);
     for label in ["Share Project to Hub", "Address:", "Project:", "Token:"] {
         assert!(find_text(&h, label).is_some(), "no {label}");

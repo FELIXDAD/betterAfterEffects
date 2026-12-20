@@ -35,6 +35,29 @@ pub struct PackagedEntry {
 pub struct PackageReader {
     path: PathBuf,
     entries: BTreeMap<String, PackagedEntry>,
+    /// Length and modification time of the file indexed: a package saved
+    /// again since (by someone else editing it too) is indexed again for
+    /// each entry opened, its byte ranges may have moved.
+    stamp: Option<Stamp>,
+}
+
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+fn stamp_of(file: &fs::File) -> Option<Stamp> {
+    file.metadata().ok().map(|m| (m.len(), m.modified().ok()))
+}
+
+fn packaged(entry: &zip::read::ZipFile<'_, impl Read>) -> Result<PackagedEntry, PackageError> {
+    let name = entry.name()?.into_owned();
+    let offset = entry
+        .data_start()
+        .ok_or_else(|| PackageError::Zip(format!("{name}: data offset unknown")))?;
+    Ok(PackagedEntry {
+        name,
+        size: entry.size(),
+        offset,
+        stored: entry.compression() == CompressionMethod::Stored,
+    })
 }
 
 impl PackageReader {
@@ -43,6 +66,7 @@ impl PackageReader {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PackageError> {
         let path = path.as_ref().to_owned();
         let file = fs::File::open(&path).map_err(io_err(&path))?;
+        let stamp = stamp_of(&file);
         let mut zip = ZipArchive::new(io::BufReader::new(file))?;
         let mut entries = BTreeMap::new();
         for i in 0..zip.len() {
@@ -55,20 +79,27 @@ impl PackageReader {
             if !packed || !is_safe_name(&name) {
                 continue;
             }
-            let offset = entry
-                .data_start()
-                .ok_or_else(|| PackageError::Zip(format!("{name}: data offset unknown")))?;
-            entries.insert(
-                name.clone(),
-                PackagedEntry {
-                    name,
-                    size: entry.size(),
-                    offset,
-                    stored: entry.compression() == CompressionMethod::Stored,
-                },
-            );
+            entries.insert(name, packaged(&entry)?);
         }
-        Ok(PackageReader { path, entries })
+        Ok(PackageReader {
+            path,
+            entries,
+            stamp,
+        })
+    }
+
+    /// `name`'s entry in `file`, the package opened now: as indexed, or,
+    /// if the package was saved again since, as it is now.
+    fn current(&self, file: &fs::File, name: &str) -> Result<PackagedEntry, PackageError> {
+        let entry = self.require(name)?;
+        let now = stamp_of(file);
+        if now.is_none() || now == self.stamp {
+            return Ok(entry.clone());
+        }
+        let handle = file.try_clone().map_err(io_err(&self.path))?;
+        let mut zip = ZipArchive::new(io::BufReader::new(handle))?;
+        let found = zip.by_name(name)?;
+        packaged(&found)
     }
 
     /// The `.baez` file.
@@ -92,13 +123,14 @@ impl PackageReader {
     /// A reader over a stored entry's bytes, with its own file handle (several
     /// can be open at once, e.g. one per decoder thread).
     pub fn open_entry(&self, name: &str) -> Result<EntryReader, PackageError> {
-        let entry = self.require(name)?;
+        self.require(name)?;
+        let mut file = fs::File::open(&self.path).map_err(io_err(&self.path))?;
+        let entry = self.current(&file, name)?;
         if !entry.stored {
             return Err(PackageError::Zip(format!(
                 "{name} is compressed; use read_entry or materialize"
             )));
         }
-        let mut file = fs::File::open(&self.path).map_err(io_err(&self.path))?;
         file.seek(SeekFrom::Start(entry.offset))
             .map_err(io_err(&self.path))?;
         Ok(EntryReader {

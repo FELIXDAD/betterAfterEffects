@@ -301,6 +301,31 @@ fn save_as_onto_a_shared_folder_is_refused() {
     stop(&mut theirs);
 }
 
+/// A .baez others edit keeps their edits since its last save in the
+/// hidden folder next to it: Save As and Save a Copy of another project
+/// onto it are refused, and the package stays as it was.
+#[test]
+fn save_as_onto_a_baez_others_edit_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let theirs = dir.path().join("Film.baez");
+    let mut owner = shared_and_synced(&theirs, "bob");
+    stop(&mut owner);
+    assert!(crate::collab::others_edit(&theirs));
+    let before = std::fs::read(&theirs).unwrap();
+
+    let mut doc = Document::new(None);
+    create(&mut doc, "/Mine");
+    let mut dialogs = GoAhead::default();
+    assert_eq!(
+        files::save_picked(&mut doc, &mut dialogs, theirs.clone(), true),
+        FileOutcome::Failed
+    );
+    assert_eq!(dialogs.errors.len(), 1, "{:?}", dialogs.errors);
+    assert!(dialogs.asked.is_empty(), "{:?}", dialogs.asked);
+    assert!(doc.location().is_none() && doc.is_dirty());
+    assert_eq!(std::fs::read(&theirs).unwrap(), before);
+}
+
 /// A version made while the link had not taken it (still connecting) is
 /// not in the folder: after Stop Sharing the versions are unsaved, and Save
 /// keeps them.

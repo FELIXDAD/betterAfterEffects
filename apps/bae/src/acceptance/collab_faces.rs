@@ -128,9 +128,9 @@ fn the_others_show_as_faces_in_the_toolbar() {
     shared(&mut h, 2);
     let face = faces_named(&h, "小林");
     assert_eq!(face.len(), 1, "no face for 小林");
-    // The faces say how many: the status only "Shared".
-    assert!(find_text(&h, "Shared").is_some());
-    assert!(find_text(&h, "Shared · 2 online").is_none());
+    // The faces say how many: the status only "Online".
+    assert!(find_text(&h, "Online").is_some());
+    assert!(find_text(&h, "Online · 2 others").is_none());
     assert_eq!(faces_named(&h, "alex").len(), 1, "no face for alex");
     let place = h.state().name(&layer);
     assert!(
@@ -179,7 +179,7 @@ fn the_others_show_as_faces_in_the_toolbar() {
     assert!(find_text(&h, "+2").is_some(), "no +2 for the two more");
 }
 
-/// Narrower windows: with room for a face next to "Shared", the status
+/// Narrower windows: with room for a face next to "Online", the status
 /// leaves the count to the faces (fewer of them, the rest in "+N"); without
 /// room for one, no face and the status keeps the count. The tools keep
 /// their place either way.
@@ -215,14 +215,14 @@ fn faces_give_way_in_a_narrow_window() {
             assert!(shown >= 1, "no face at {width} pt");
             assert_eq!(shown + more.unwrap_or(0), 6, "faces and +N at {width} pt");
             assert!(
-                find_text(&h, "Shared").is_some(),
+                find_text(&h, "Online").is_some(),
                 "no short status at {width} pt"
             );
-            assert!(find_text(&h, "Shared · 6 online").is_none());
+            assert!(find_text(&h, "Online · 6 others").is_none());
         } else {
             assert_eq!((shown, more), (0, None), "faces at {width} pt");
             assert!(
-                find_text(&h, "Shared · 6 online").is_some(),
+                find_text(&h, "Online · 6 others").is_some(),
                 "the status lost the count at {width} pt"
             );
         }

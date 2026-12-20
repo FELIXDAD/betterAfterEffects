@@ -43,7 +43,14 @@ fn pause(h: &mut Ui) {
 }
 
 fn hub_dialog(h: &mut Ui) {
-    assert!(h.state_mut().menu("shell.file.collaborate.share_hub"));
+    assert!({
+        // Not in the menus any more (a project folder is edited together
+        // by whoever opens it); the dialog stays for later.
+        h.state_mut().dispatch(bae_ui::Invocation::new(
+            bae_ui_collab::ids::SHARE_HUB_DIALOG,
+        ));
+        true
+    });
     settle(h);
     let modal = h.state().workspace.modal_open(h.state().app.resources());
     assert!(modal, "the hub dialog is not modal");
