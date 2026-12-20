@@ -295,6 +295,14 @@ const ZH: &[(&str, &str)] = &[
         "空间不足，无法保存“{file}”。",
     ),
     ("“{file}” could not be saved.", "无法保存“{file}”。"),
+    (
+        "“{file}” is in use by another program. Close it there, then save again.",
+        "“{file}”正被别的程序占用。请在那个程序里关掉它，再保存一次。",
+    ),
+    (
+        "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
+        "路径“{file}”太长。请存到短一些的文件夹里，或者换一个短一些的名字。",
+    ),
     ("“{file}” could not be opened.", "无法打开“{file}”。"),
     // bae pack
     ("packed", "已打包"),
