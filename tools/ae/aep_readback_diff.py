@@ -67,6 +67,11 @@ def diff(original, written):
             # this was read have none on either side).
             if layer.get("layerStyles") != theirs.get("layerStyles"):
                 out.append(f"{at}: layer styles {layer.get('layerStyles')} != {theirs.get('layerStyles')}")
+            # An AV layer's switches (readbacks from before these were read
+            # have none).
+            for k in ("quality", "samplingQuality", "preserveTransparency", "frameBlendingType"):
+                if k in layer and layer.get(k) != theirs.get(k):
+                    out.append(f"{at}: {k} {layer.get(k)!r} != {theirs.get(k)!r}")
             props = {p["path"]: p for p in theirs["properties"] if informative(p)}
             for p in filter(informative, layer["properties"]):
                 q = props.pop(p["path"], None)

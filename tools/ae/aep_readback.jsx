@@ -159,6 +159,13 @@
             };
             var styles = layerStyles(layer);
             if (styles) entry.layerStyles = styles;
+            // An AV layer's switches kept in its own record.
+            if (layer instanceof AVLayer) {
+                entry.quality = layer.quality;
+                entry.samplingQuality = layer.samplingQuality;
+                entry.preserveTransparency = layer.preserveTransparency;
+                entry.frameBlendingType = layer.frameBlendingType;
+            }
             comp.layers.push(entry);
         }
         result.comps.push(comp);
