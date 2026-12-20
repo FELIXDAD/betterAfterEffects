@@ -65,9 +65,9 @@ fn kernel(
                 workgroup,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
-                    include_str!("../../../shaders/image_grid.wgsl"),
-                    include_str!("dash.wgsl"),
-                    include_str!("contour.wgsl"),
+                    bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("dash.wgsl"),
+                    bae_gpu::wgsl!("contour.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

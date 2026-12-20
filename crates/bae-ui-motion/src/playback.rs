@@ -1595,8 +1595,15 @@ fn render_worker(
         engine.ahead = (1..=8)
             .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k))
             .collect();
-        let result = engine
-            .render(
+        // The parameters, the time or the comp changed, or playback
+        // stopped (a new epoch): this frame is no longer wanted, and an AE
+        // plug-in stuck on it is given up.
+        let wanted: bae_render::effect::FrameWanted = {
+            let (shared, epoch) = (shared.clone(), job.epoch);
+            Arc::new(move || shared.state.lock().unwrap().epoch == epoch)
+        };
+        let result = bae_render::effect::with_frame_wanted(wanted, || {
+            engine.render(
                 &job.stage,
                 &job.rc,
                 job.scene.key.resolution,
@@ -1605,48 +1612,47 @@ fn render_worker(
                 spare,
                 None,
             )
-            .map_err(|e| e.to_string())
-            .and_then(|(target, source, temporal)| {
-                let mut spares_now = spares.lock().unwrap();
-                spares_now.follow(&target);
-                // Not an interactive thread: it waits for the warm-up instead.
-                let Some(source) = source else {
-                    spares_now.give(target);
-                    return Ok(None);
-                };
-                drop(spares_now);
-                let rect = target.rect();
-                let source = job.scene.key.scope_source.then_some(source);
-                let texture = target.view().texture().clone();
-                let channels = engine.channels.clone();
-                let pick_bytes = channels
-                    .as_ref()
-                    .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
-                let slot = Arc::new(Slot {
-                    channels,
-                    registry: registry.clone(),
-                    id: registry.create("playback frame"),
-                    rect,
-                    time: job.time,
-                    errors: job.errors,
-                    bytes: u64::from(texture.width())
-                        * u64::from(texture.height())
-                        * u64::from(
-                            bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4),
-                        )
-                        + pick_bytes
-                        + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
-                    source,
-                    texture,
-                    target: Some(target),
-                    spares: spares.clone(),
-                    content_key: engine.content_key.unwrap_or(0),
-                });
-                registry
-                    .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
-                    .map_err(|e| e.to_string())?;
-                Ok(Some((slot, temporal)))
+        })
+        .map_err(|e| e.to_string())
+        .and_then(|(target, source, temporal)| {
+            let mut spares_now = spares.lock().unwrap();
+            spares_now.follow(&target);
+            // Not an interactive thread: it waits for the warm-up instead.
+            let Some(source) = source else {
+                spares_now.give(target);
+                return Ok(None);
+            };
+            drop(spares_now);
+            let rect = target.rect();
+            let source = job.scene.key.scope_source.then_some(source);
+            let texture = target.view().texture().clone();
+            let channels = engine.channels.clone();
+            let pick_bytes = channels
+                .as_ref()
+                .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
+            let slot = Arc::new(Slot {
+                channels,
+                registry: registry.clone(),
+                id: registry.create("playback frame"),
+                rect,
+                time: job.time,
+                errors: job.errors,
+                bytes: u64::from(texture.width())
+                    * u64::from(texture.height())
+                    * u64::from(bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4))
+                    + pick_bytes
+                    + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
+                source,
+                texture,
+                target: Some(target),
+                spares: spares.clone(),
+                content_key: engine.content_key.unwrap_or(0),
             });
+            registry
+                .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
+                .map_err(|e| e.to_string())?;
+            Ok(Some((slot, temporal)))
+        });
         match result {
             Ok(None) => {
                 // A background pipeline or source is warming up. Keep this

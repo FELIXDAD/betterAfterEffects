@@ -31,7 +31,21 @@ use crate::evaluated::AttrError;
 use crate::reads::{ExprRead, ReadKind};
 use crate::schema::transform as tr;
 
-const PRELUDE: &str = include_str!("prelude.js");
+/// The expression prelude (prelude.js), kept deflated in the executable
+/// (`build.rs`) and inflated when the first expression engine starts.
+fn prelude() -> &'static str {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| {
+        use std::io::Read as _;
+        let mut text = String::new();
+        flate2::read::DeflateDecoder::new(
+            &include_bytes!(concat!(env!("OUT_DIR"), "/prelude.js.deflate"))[..],
+        )
+        .read_to_string(&mut text)
+        .expect("build.rs deflates the UTF-8 prelude");
+        text
+    })
+}
 
 /// Script name used in QuickJS stack traces (to find the failing line).
 const EXPR_FILE: &str = "expression";
@@ -68,7 +82,7 @@ impl Engine {
         let ctx = Context::full(&rt).expect("QuickJS context");
         ctx.with(|ctx| {
             install_host(&ctx).expect("host functions");
-            ctx.eval::<(), _>(PRELUDE)
+            ctx.eval::<(), _>(prelude())
                 .catch(&ctx)
                 .unwrap_or_else(|e| panic!("expression prelude: {e}"));
             ctx.globals()

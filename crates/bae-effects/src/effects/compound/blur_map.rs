@@ -11,7 +11,7 @@ use crate::{
 use super::{Pass, image_grid};
 
 const LABEL: &str = "bae.effects.compound-blur";
-const SOURCE: &str = include_str!("blur_map.wgsl");
+const SOURCE: &str = bae_gpu::wgsl!("blur_map.wgsl");
 const LEVELS: usize = 7;
 const BYTES: u32 = 336;
 const MAX_RADIUS: f64 = 31.;

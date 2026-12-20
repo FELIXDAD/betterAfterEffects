@@ -87,6 +87,26 @@ tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/
 - `aep_readback_diff.py` 按素材名、合成名、图层序号和属性路径比较两份读回，数字容差 0.001，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
 - 先拿一个已知没问题的文件（例如 AE 自己存的工程）跑一次，确认 AE 能正常打开和读回，再开可疑的文件。
 
+### AE 能不能另存（`--save-copy`）
+
+AE 能打开的 `.aep` 不一定能保存：缺了 AE 要的结构时，`Project.save()` 返回 `false`、什么文件都不写，菜单里的“保存”也一样，没有对话框、也不写日志（AE 26.2.1，2026-12-20）。用户在 AE 里改完按保存，什么都没存下来。所以 BAE 写的工程还要核对 AE 能另存：
+
+```sh
+tools/ae/aep_check --save-copy /private/tmp/saved written.aep   # 读回里的 savedCopy 为 true 才算存下来
+```
+
+AE 把打开的工程另存到 `<目录>/<文件名>`。另存出来的文件是 AE 写的，不进仓库。全部对照工程的固定核对：
+
+```sh
+BAE_NEW_AEP_OUT=/private/tmp/new bcargo test -p bae-interop-ae --test import new_aep_files_for_after_effects_to_save
+tools/ae/aep_check --save-copy /private/tmp/saved /private/tmp/new/*.aep
+BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test import what_ae_saves_of_new_aep_files_reads_back_the_same
+```
+
+第一步把 `tests/aep` 里 BAE 写得出的每个工程写成 `<名字>_bae.aep`，最后一步把 AE 另存的文件读回，和原工程逐个属性比较（效果按在效果栈里的位置比，因为 AE 会把没改过名的效果存成它自己语言的名字；AE 存盘时略去的、值等于默认值的属性算作一致）。应用里按冒烟清单建的工程：`BAE_SMOKE_AEP_OUT=<文件> bcargo test -p bae --bin bae -- a_new_comp_with_footage` 把另存的 `.aep` 复制出来。
+
+脚本读不到的数据（色阶、曲线的设置）也靠它核对：比较 AE 另存出来的 `aRbp` 和原文件里的。
+
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。

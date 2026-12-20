@@ -23,6 +23,7 @@ pub mod dirs;
 pub mod disk;
 pub mod logging;
 pub mod memory;
+pub mod process;
 pub mod settings;
 pub mod single_instance;
 mod stack;

@@ -16,7 +16,7 @@ macro_rules! embedded {
             dir: $dir,
             manifest: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/bae-plugin.toml")),
             zh: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/locales/zh-CN.toml")),
-            files: &[$(($file, include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/", $file)))),*],
+            files: &[$(($file, bae_gpu::wgsl!(concat!(env!("CARGO_MANIFEST_DIR"), "/packages/", $dir, "/", $file)))),*],
         }
     };
 }
@@ -48,11 +48,11 @@ impl Embedded {
             .with_file("bae-plugin.toml", self.manifest)
             .with_file(
                 "shaders/channel_math.wgsl",
-                include_str!("../shaders/channel_math.wgsl"),
+                bae_gpu::wgsl!("../shaders/channel_math.wgsl"),
             )
             .with_file(
                 "shaders/blend.wgsl",
-                include_str!("../shaders/generated_blend.wgsl"),
+                bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
             );
         for (path, text) in self.files {
             source = source.with_file(*path, *text);
