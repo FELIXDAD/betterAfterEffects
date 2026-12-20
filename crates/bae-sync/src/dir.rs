@@ -575,6 +575,9 @@ pub struct DirTransport {
     stats: DirStats,
     /// `(len, mtime)` of other clients' presence files when last read.
     presence_seen: BTreeMap<PathBuf, (u64, Option<SystemTime>)>,
+    /// Our presence as last written (not a "left" one): written again with
+    /// the documents we have logs of when we start one ([`announce_logs`](Self::announce_logs)).
+    presence_written: Option<Message>,
     /// When the last cleanup pass started (set at the first scan).
     last_cleanup: Option<Instant>,
     /// The cleanup pass under way, if it did not finish in one poll.
@@ -808,6 +811,7 @@ impl DirTransport {
             notes_seq: 0,
             stats: DirStats::default(),
             presence_seen: BTreeMap::new(),
+            presence_written: None,
             last_cleanup: None,
             pass: None,
             summaries: BTreeMap::new(),
@@ -1186,6 +1190,7 @@ impl DirTransport {
         };
         let own = format!("{}.{PRESENCE_EXT}", self.client);
         let now = local_now();
+        let mut named = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name();
@@ -1232,13 +1237,53 @@ impl DirTransport {
                 continue;
             };
             self.presence_seen.insert(path, stamp);
-            if let Message::Presence { ttl_ms, .. } = &msg {
+            if let Message::Presence { client, ttl_ms, .. } = &msg {
                 if age > Duration::from_millis(u64::from(*ttl_ms)) * 2 {
                     continue;
+                }
+                if let Some(Message::Hello {
+                    client: owner,
+                    versions,
+                    ..
+                }) = records.get(1).and_then(|p| Message::decode(p).ok())
+                    && owner == *client
+                {
+                    named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
                 self.inbox.push_back(msg);
             }
         }
+        for (doc, owner) in named {
+            self.read_named_log(doc, &owner);
+        }
+    }
+
+    /// Read `owner`'s log of `doc`, which their presence names, by its path
+    /// if a listing has not shown it yet (#1222): macOS's SMB client lists a
+    /// folder from its cache until the folder's cached attributes expire (up
+    /// to 30 s, a tenth of the time since the folder last changed), and a
+    /// lookup of a name not there yet is cached as missing just as long. A
+    /// path looked up only once its owner says it is there is not.
+    fn read_named_log(&mut self, doc: DocKey, owner: &ClientId) {
+        if owner == &self.client || self.forgotten.contains(&doc) {
+            return;
+        }
+        let path = self.doc_dir(&doc).join(format!("{owner}.{LOG_EXT}"));
+        if self.sources.contains_key(&path) {
+            return;
+        }
+        self.sources.insert(
+            path.clone(),
+            Source {
+                doc,
+                kind: SourceKind::Log,
+                generation: None,
+                offset: 0,
+                seen: None,
+            },
+        );
+        let r = self.read_source(&path, false);
+        self.note(r);
     }
 
     /// Publish our presence by rewriting our heartbeat file (temporary file +
@@ -1257,7 +1302,7 @@ impl DirTransport {
         }
         let dir = self.root.join(PRESENCE);
         let path = dir.join(format!("{}.{PRESENCE_EXT}", self.client));
-        let bytes = match encode_record(&msg.encode(), self.record_limit()) {
+        let mut bytes = match encode_record(&msg.encode(), self.record_limit()) {
             Ok(bytes) => bytes,
             Err(e) => {
                 self.set_error(format!(
@@ -1267,6 +1312,19 @@ impl DirTransport {
                 return Ok(());
             }
         };
+        let here = matches!(msg, Message::Presence { state: Some(_), .. });
+        self.presence_written = here.then(|| msg.clone());
+        // A second record: the documents we have logs of, as a `Hello` with
+        // no versions. A reader opens those logs by their paths, also before
+        // a listing of their folder shows them (#1222); one from before this
+        // reads the first record only.
+        if here && !self.own.is_empty() {
+            let docs = self.own.keys().map(|d| (d.clone(), VersionVector::new()));
+            let logs = Message::hello(self.client.clone(), docs.collect());
+            if let Ok(record) = encode_record(&logs.encode(), self.record_limit()) {
+                bytes.extend(record);
+            }
+        }
         // Never the project directory: one that went away is not recreated.
         // Nor into an empty directory left in its place (the mount point of
         // an unmounted share) between two polls: files there would be hidden
@@ -1983,19 +2041,36 @@ impl DirTransport {
             let _ = fs::remove_file(&tmp);
             return Err(SyncError::io(&path)(e));
         }
-        self.own.insert(
-            doc.clone(),
-            OwnLog {
-                path,
-                generation,
-                len: bytes.len() as u64,
-                compacted_len: bytes.len() as u64,
-                snapshot_requested: None,
-                vmax: version.clone(),
-                foreign: false,
-            },
-        );
+        let started = self
+            .own
+            .insert(
+                doc.clone(),
+                OwnLog {
+                    path,
+                    generation,
+                    len: bytes.len() as u64,
+                    compacted_len: bytes.len() as u64,
+                    snapshot_requested: None,
+                    vmax: version.clone(),
+                    foreign: false,
+                },
+            )
+            .is_none();
+        if started {
+            self.announce_logs();
+        }
         Ok(())
+    }
+
+    /// We started a log: write our presence again at once, now naming it
+    /// ([`write_presence`](Self::write_presence)), so the others read it
+    /// without waiting for a directory listing to show it (#1222). Not
+    /// before we wrote a presence (none to repeat), and no error: the next
+    /// heartbeat writes it anyway.
+    fn announce_logs(&mut self) {
+        if let Some(msg) = self.presence_written.clone() {
+            let _ = self.write_presence(&msg);
+        }
     }
 
     /// Our log of `doc` at `path` is of format `version`, newer than this build
@@ -3157,6 +3232,10 @@ fn walk_files(dir: &Path, rel: String, depth: usize, out: &mut Vec<(String, Stri
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        #[cfg(test)]
+        if seam::unlisted(&path) {
+            continue;
+        }
         let Ok(kind) = entry.file_type() else {
             continue;
         };
@@ -3581,6 +3660,17 @@ mod seam {
     thread_local! {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
         static CLOCK_AHEAD: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        static UNLISTED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Listings on this thread leave out the files at `paths`, as an SMB
+    /// client listing a folder from its cache does (#1222), until `[]`.
+    pub(super) fn unlist(paths: &[&Path]) {
+        UNLISTED.with(|u| *u.borrow_mut() = paths.iter().map(|p| p.to_path_buf()).collect());
+    }
+
+    pub(super) fn unlisted(path: &Path) -> bool {
+        UNLISTED.with(|u| u.borrow().iter().any(|p| p == path))
     }
 
     /// Our own clock (`local_now`) runs this far ahead on this thread.
@@ -6822,6 +6912,69 @@ mod tests {
                 assert!(t.close().is_ok());
             }
         }
+    }
+
+    /// A log someone starts is read from the path their presence names,
+    /// before a listing of its folder shows it (#1222: macOS's SMB client
+    /// listed `updates/<layer>/` from its cache for about ten seconds after
+    /// a collaborator first wrote that layer, appending to a log it listed
+    /// already showed at once). Without a presence naming it (a build from
+    /// before, or none written yet), the log shows once a listing does.
+    #[test]
+    fn a_new_log_is_read_from_the_path_its_owners_presence_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut alice = transport(tmp.path(), "alice", quick());
+        let mut bob = transport(tmp.path(), "bob", quick());
+        drain(&mut alice);
+        drain(&mut bob);
+        let shot = DocKey::parse("anim/shot").unwrap();
+        let got = |msgs: &[Message], doc: &DocKey| {
+            msgs.iter()
+                .any(|m| matches!(m, Message::Updates { doc: d, .. } if d == doc))
+        };
+
+        // Not named: the listing decides.
+        let root_log = bob.log_path(&root());
+        seam::unlist(&[&root_log]);
+        bob.send(updates(&b.v1, &b.snap1)).unwrap();
+        assert!(!got(&drain(&mut alice), &root()), "not listed yet");
+        seam::unlist(&[]);
+        assert!(got(&drain(&mut alice), &root()), "listed");
+
+        // Bob is present: the log he starts is named at once.
+        bob.send(Message::Presence {
+            client: ClientId::new("bob").unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        })
+        .unwrap();
+        let presence: Vec<_> = drain(&mut alice)
+            .into_iter()
+            .filter(|m| matches!(m, Message::Presence { .. }))
+            .collect();
+        assert_eq!(presence.len(), 1);
+        let shot_log = bob.log_path(&shot);
+        seam::unlist(&[&shot_log]);
+        bob.send(Message::Updates {
+            doc: shot.clone(),
+            version: b.v1.clone(),
+            data: b.snap1.clone(),
+        })
+        .unwrap();
+        let read = drain(&mut alice);
+        seam::unlist(&[]);
+        assert!(got(&read, &shot), "read where Bob's presence says");
+        let raw = fs::read(tmp.path().join(PRESENCE).join("bob.presence")).unwrap();
+        let (records, _) = parse_records(&raw);
+        assert!(
+            matches!(
+                Message::decode(records[0]).unwrap(),
+                Message::Presence { seq: 1, .. }
+            ),
+            "a reader from before reads the first record, the presence"
+        );
     }
 
     /// Our heartbeat goes into the `presence/` that `open` made, and never
