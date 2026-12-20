@@ -5,6 +5,46 @@ use bae_model::{
     Time, Value,
 };
 
+/// The definitions of the effects these projects use (expression controls),
+/// as the app's registry gives them.
+fn controls(m: &str) -> Option<bae_model::EffectDef> {
+    use bae_model::effect::{EffectParamDef, ParamKind};
+    let (name, kind, default) = match m {
+        "ADBE Slider Control" => (
+            "Slider Control",
+            ParamKind::Slider {
+                valid_min: -1e6,
+                valid_max: 1e6,
+                slider_min: 0.,
+                slider_max: 100.,
+                precision: 2,
+                integer: false,
+                display: "none".into(),
+            },
+            Value::Float(0.),
+        ),
+        "ADBE Checkbox Control" => ("Checkbox Control", ParamKind::Checkbox, Value::Bool(false)),
+        _ => return None,
+    };
+    Some(bae_model::EffectDef {
+        match_name: m.into(),
+        name: name.into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![EffectParamDef {
+            id: 1,
+            name: name.into(),
+            match_name: Some(format!("{m}-0001")),
+            kind,
+            default: Some(default),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    })
+}
+const CONTROLS: fn(&str) -> Option<bae_model::EffectDef> = controls;
+
 fn node(name: &str, ty: PrimType, attributes: Vec<(&str, Value)>) -> PrimTree {
     let mut spec = PrimSpec::def(ty);
     for (k, v) in attributes {
@@ -88,7 +128,7 @@ fn example() -> Interchange {
 #[test]
 fn binary_project_has_no_external_template() {
     let doc = example();
-    let bytes = aep::encode(&doc).unwrap();
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
     assert_eq!(
         bytes.len(),
         u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize + 8
@@ -125,7 +165,7 @@ fn missing_source_is_an_error() {
     let mut doc = example();
     doc.prims.remove(0);
     assert!(
-        aep::encode(&doc)
+        aep::encode(&doc, &CONTROLS)
             .unwrap_err()
             .to_string()
             .contains("unresolved source")
@@ -223,7 +263,7 @@ fn expression_marker_mask_effect_and_text_survive_binary_encoding() {
         ),
     ));
     comp.children[0].children.push(shape);
-    let back = aep::read_aep(&aep::encode(&doc).unwrap(), "nested.aep").unwrap();
+    let back = aep::read_aep(&aep::encode(&doc, &CONTROLS).unwrap(), "nested.aep").unwrap();
     let layers = &back
         .prims
         .iter()
@@ -302,7 +342,7 @@ fn box_text_keeps_utf16_style_ranges_and_source_keys() {
     );
     title.spec.attrs.insert(key.into(), spec);
     doc.prims[1].children[0].children[0].children.push(title);
-    let back = aep::read_aep(&aep::encode(&doc).unwrap(), "box.aep").unwrap();
+    let back = aep::read_aep(&aep::encode(&doc, &CONTROLS).unwrap(), "box.aep").unwrap();
     let layer = &back.root("comps").unwrap().children[0].children[0].children[1];
     let keys = &layer.spec.attrs[key].keyframes;
     assert_eq!(keys.len(), 2);
@@ -355,7 +395,7 @@ fn orientation_and_jpeg_survive_a_rename_with_an_opaque_effect() {
         ],
     );
     layer.children.push(group("effects", effect));
-    let bytes = aep::encode(&doc).unwrap();
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
     assert!(bytes.windows(4).any(|w| w == b"pdnm"));
     assert!(bytes.windows(4).any(|w| w == b"ZPEG"));
     // An unencodable property on an unedited group must not prevent the rename.
@@ -372,7 +412,7 @@ fn orientation_and_jpeg_survive_a_rename_with_an_opaque_effect() {
             "name".into(),
             AttrSpec::with_value(Value::String("Edited".into())),
         );
-    let patched = aep::encode_edits(&bytes, &doc, &edited).unwrap();
+    let patched = aep::encode_edits(&bytes, &doc, &edited, &CONTROLS).unwrap();
     let back = aep::read_aep(&patched, "out.aep").unwrap();
     let layer = &back.root("comps").unwrap().children[0].children[0].children[0];
     assert_eq!(
@@ -402,7 +442,7 @@ fn movie_uses_a_rational_duration_and_fixed_point_rate() {
             .attrs
             .insert(key.into(), AttrSpec::with_value(val));
     }
-    let bytes = aep::encode(&doc).unwrap();
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
     let at = bytes.windows(4).position(|w| w == b"sspc").unwrap() + 8;
     assert_eq!(&bytes[at + 150..at + 154], &25u32.to_be_bytes());
     let back = aep::read_aep(&bytes, "movie.aep").unwrap();

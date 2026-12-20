@@ -430,13 +430,26 @@ fn tempdir() -> PathBuf {
 }
 
 /// Imports `tests/aep/<name>.aep.gz` as a `.aep` file.
-fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+/// Fixture `name` (tests/aep), unzipped.
+fn fixture_bytes(name: &str) -> Vec<u8> {
     use std::io::Read as _;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
     let mut bytes = Vec::new();
     flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
         .read_to_end(&mut bytes)
         .unwrap();
+    bytes
+}
+
+/// AE's own definitions of the effects in an AE project (its `EfdG`), as
+/// the app's registry gives BAE's.
+fn ae_defs(bytes: &[u8]) -> impl Fn(&str) -> Option<EffectDef> + use<> {
+    let defs = bae_interop_ae::aep::effect_definitions(bytes).unwrap();
+    move |m: &str| defs.get(m).cloned()
+}
+
+fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+    let bytes = fixture_bytes(name);
     // Its own folder: tests importing the same fixture run in parallel.
     let dir = tempdir();
     let file = dir.join(format!("{name}.aep"));
@@ -1239,7 +1252,8 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
         index("ADBE Text Index End"),
         bae_model::AttrSpec::with_value(Value::Float(4.0)),
     );
-    let saved = bae_interop_ae::aep::encode_edits(&bytes, &before, &after).unwrap();
+    let saved =
+        bae_interop_ae::aep::encode_edits(&bytes, &before, &after, &ae_defs(&bytes)).unwrap();
     if let Ok(out) = std::env::var("BAE_T20_AEP") {
         std::fs::write(out, &saved).unwrap();
     }
@@ -1338,7 +1352,7 @@ fn assert_fresh_aep_round_trip(name: &str) {
     let mut r = Run::new();
     let report = import_aep(&mut r, name);
     let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-    let bytes = bae_interop_ae::aep::encode(&doc).unwrap();
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes(name))).unwrap();
     let dir = tempdir();
     let file = dir.join(format!("{name}_bae.aep"));
     std::fs::write(&file, bytes).unwrap();
@@ -1464,10 +1478,12 @@ fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
 }
 
 /// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
-/// layer and its path (a mask) come back from BAE's own `.aep`.
+/// layer and its path (a mask), and t24's 33 effects of AE's (each kind of
+/// parameter, groups, keys, expressions, a renamed and a second instance)
+/// come back from BAE's own `.aep`.
 #[test]
 fn effect_parameters_round_trip_through_a_new_aep() {
-    for name in ["hue_saturation", "audio_spectrum"] {
+    for name in ["hue_saturation", "audio_spectrum", "t24"] {
         assert_fresh_aep_round_trip(name);
     }
 }
@@ -1490,8 +1506,9 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         let mut r = Run::new();
         import_aep(&mut r, name);
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-        let listed = bae_interop_ae::aep::unwritable(&doc);
-        match bae_interop_ae::aep::encode(&doc) {
+        let defs = ae_defs(&fixture_bytes(name));
+        let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+        match bae_interop_ae::aep::encode(&doc, &defs) {
             Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
             other => panic!("{name}: {other:?}"),
         }
@@ -1535,7 +1552,8 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     let mut r = Run::new();
     import_aep(&mut r, "t2");
     let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-    assert_eq!(bae_interop_ae::aep::unwritable(&doc), []);
+    let defs = ae_defs(&fixture_bytes("t2"));
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
     fn style(t: &mut bae_model::PrimTree) -> Option<String> {
         if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
             let key =
@@ -1548,7 +1566,7 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         t.children.iter_mut().find_map(style)
     }
     let layer = doc.prims.iter_mut().find_map(style).unwrap();
-    let listed = bae_interop_ae::aep::unwritable(&doc);
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].what, Unwritable::LayerStyles);
     assert!(
@@ -1556,7 +1574,7 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         "{listed:?}"
     );
     assert!(matches!(
-        bae_interop_ae::aep::encode(&doc),
+        bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
     ));
 
@@ -1573,7 +1591,7 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         t.children.iter_mut().any(unknown)
     }
     assert!(doc.prims.iter_mut().any(unknown));
-    let listed = bae_interop_ae::aep::unwritable(&doc);
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
 }
