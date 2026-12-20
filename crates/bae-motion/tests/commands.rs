@@ -212,6 +212,32 @@ fn create_comp_defaults_and_names() {
     assert!(fx.try_run("comp.create", json!({"width": 0})).is_err());
 }
 
+/// A composition's frame rate is 1–999 fps, as in AE 26, whether it is made
+/// or changed (the dialogs, scripts and agents all go through these).
+#[test]
+fn composition_frame_rates_are_1_to_999() {
+    let mut fx = Fx::new();
+    let out = fx.run("comp.create", json!({"fps": 999}));
+    let fast = p(out["path"].as_str().unwrap());
+    let rate = |fx: &Fx| query::comp_info(&fx.stage, &fast).unwrap().frame_rate;
+    assert_eq!(rate(&fx), FrameRate::new(999, 1));
+    for fps in [0.5, 1000.0] {
+        assert!(
+            fx.try_run("comp.create", json!({"fps": fps})).is_err(),
+            "{fps}"
+        );
+        assert!(
+            fx.try_run("comp.set_settings", json!({"comp": fast, "fps": fps}))
+                .is_err(),
+            "{fps}"
+        );
+    }
+    fx.run("comp.set_settings", json!({"comp": fast, "fps": 500}));
+    assert_eq!(rate(&fx), FrameRate::new(500, 1));
+    fx.run("comp.set_settings", json!({"comp": fast, "fps": 1}));
+    assert_eq!(rate(&fx), FrameRate::new(1, 1));
+}
+
 #[test]
 fn layers_are_added_on_top_with_ae_defaults() {
     let mut fx = Fx::new();
