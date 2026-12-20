@@ -54,6 +54,31 @@ pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height
         .collect()
 }
 
+/// The glyph draws of `text` encoded once, in layer space, for text that
+/// draws the same every frame (no per-character styles): each frame appends
+/// them with its transform ([`vello::Scene::append`] multiplies the identity
+/// transform of every glyph run by it, giving what drawing with it encodes)
+/// instead of encoding every character's fill and stroke again. A text with
+/// a fill and a stroke draws each character twice, each a call that parses
+/// the font. `None` with per-character styles or a colour or bitmap font
+/// (Vello bakes the transform into those glyphs' paths).
+fn glyph_fragment(text: &TextLayout) -> Option<vello::Scene> {
+    use skrifa::MetadataProvider as _;
+    use skrifa::raw::TableProvider as _;
+    if !text.styles.is_empty() {
+        return None;
+    }
+    for run in &text.runs {
+        let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+        if (font.colr().is_ok() && font.cpal().is_ok()) || !font.bitmap_strikes().is_empty() {
+            return None;
+        }
+    }
+    let mut scene = vello::Scene::new();
+    encode_clipped(&mut scene, text, Affine::IDENTITY, None);
+    Some(scene)
+}
+
 fn encode_clipped(
     scene: &mut vello::Scene,
     text: &TextLayout,
@@ -276,6 +301,17 @@ pub struct TextSource {
     placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
+    fragment: Arc<Fragment>,
+}
+
+/// [`glyph_fragment`] of a source, made on the first draw.
+#[derive(Default)]
+struct Fragment(std::sync::OnceLock<Option<vello::Scene>>);
+
+impl std::fmt::Debug for Fragment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Fragment")
+    }
 }
 
 impl TextSource {
@@ -288,6 +324,7 @@ impl TextSource {
             memo: RenderMemo::default(),
             placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
+            fragment: Arc::default(),
         }
     }
 
@@ -534,12 +571,17 @@ struct PlacedText {
     bounds: IRect,
     hash: u64,
     memo: Arc<RenderMemo>,
+    /// The source's [`glyph_fragment`].
+    fragment: Arc<Fragment>,
 }
 
 impl VectorDraw for PlacedText {
     fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
-        self.layout
-            .encode(scene, to_texels * self.transform, viewport);
+        let transform = to_texels * self.transform;
+        match self.fragment.0.get_or_init(|| glyph_fragment(&self.layout)) {
+            Some(fragment) => scene.append(fragment, Some(transform)),
+            None => self.layout.encode(scene, transform, viewport),
+        }
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
@@ -640,6 +682,7 @@ impl LayerSource for TextSource {
             bounds,
             hash: h.finish(),
             memo,
+            fragment: self.fragment.clone(),
         });
         *cached = Some(text.clone());
         Some(text)
@@ -1109,5 +1152,146 @@ mod placeholder_tests {
         // Bars without a provider have no name; with it, the box is black.
         let bars = bae_render::bars::color_bars([640, 360], Some(&label));
         assert_eq!(bars[(45 * 640 + (w - 1)) as usize], [0, 0, 0, 255]);
+    }
+}
+
+#[cfg(test)]
+mod fragment_tests {
+    use super::*;
+    use vello::low_level::vello_encoding::{Encoding, Patch};
+
+    /// Every stream and resource of `e`, floats as bits.
+    fn bits(e: &Encoding) -> String {
+        let t = |t: &vello::low_level::vello_encoding::Transform| {
+            (t.matrix.map(f32::to_bits), t.translation.map(f32::to_bits))
+        };
+        let mut out = format!(
+            "tags {:?}\ndata {:?}\ndraw {:?}\ndraw data {:?}\ntransforms {:?}\nstyles {:?}\n\
+             counts {} {} {} {} {}\nglyphs {:?}\ncoords {:?}\nstops {}\n",
+            e.path_tags.iter().map(|p| p.0).collect::<Vec<_>>(),
+            e.path_data,
+            e.draw_tags.iter().map(|d| d.0).collect::<Vec<_>>(),
+            e.draw_data,
+            e.transforms.iter().map(t).collect::<Vec<_>>(),
+            e.styles,
+            e.n_paths,
+            e.n_path_segments,
+            e.n_clips,
+            e.n_open_clips,
+            e.flags,
+            e.resources
+                .glyphs
+                .iter()
+                .map(|g| (g.id, g.x.to_bits(), g.y.to_bits()))
+                .collect::<Vec<_>>(),
+            e.resources.normalized_coords,
+            e.resources.color_stops.len(),
+        );
+        for run in &e.resources.glyph_runs {
+            out += &format!(
+                "run {} {} {:?} {:?} {:?} {} {:?} {} {:?} {:?} {:?} {:?}\n",
+                run.font.data.id(),
+                run.font.index,
+                t(&run.transform),
+                run.glyph_transform.as_ref().map(t),
+                run.brush_transform.as_ref().map(t),
+                run.font_size.to_bits(),
+                run.font_embolden,
+                run.hint,
+                run.normalized_coords,
+                run.style,
+                run.glyphs,
+                run.stream_offsets,
+            );
+        }
+        for patch in &e.resources.patches {
+            out += &match patch {
+                Patch::GlyphRun { index } => format!("glyph run patch {index}\n"),
+                _ => "other patch\n".to_owned(),
+            };
+        }
+        out
+    }
+
+    /// Appending a text's glyph fragment with a transform encodes what
+    /// drawing the text with it encodes, after other content too: for a
+    /// fill and a stroke drawn character by character (both orders), every
+    /// fill over every stroke, faux bold and italic, Latin and CJK.
+    #[test]
+    fn the_appended_fragment_is_the_drawn_encoding() {
+        let mut fonts = crate::FontSystem::new();
+        let mut docs = Vec::new();
+        for (text, over, bold) in [
+            ("动效预览 Motion 07", false, false),
+            ("Stroke over fill", true, false),
+            ("Faux 粗斜", false, true),
+        ] {
+            let mut doc = TextDocument::new(text, "Arial", 56.0);
+            doc.style.fill_color = [1.0, 0.9, 0.3, 1.0];
+            doc.style.stroke_color = Some([0.1, 0.1, 0.4, 1.0]);
+            doc.style.stroke_width = 4.0;
+            doc.style.stroke_over_fill = over;
+            doc.style.faux_bold = bold;
+            doc.style.faux_italic = bold;
+            docs.push(doc);
+        }
+        let transform = Affine::translate((812.25, 433.5))
+            * Affine::rotate(0.7123)
+            * Affine::scale_non_uniform(1.75, 1.25);
+        let viewport = Rect::new(0.0, 0.0, 3840.0, 2160.0);
+        for doc in &docs {
+            for order in [
+                FillAndStroke::PerCharacter,
+                FillAndStroke::AllFillsOverAllStrokes,
+            ] {
+                let mut layout = crate::layout_text(&mut fonts, doc);
+                layout.fill_and_stroke = order;
+                let fragment = glyph_fragment(&layout).expect("outline fonts");
+                // Something drawn before it.
+                let before = |scene: &mut vello::Scene| {
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        Affine::scale(2.0),
+                        Color::new([0.2, 0.3, 0.4, 1.0]),
+                        None,
+                        &Rect::new(1.0, 2.0, 30.0, 40.0),
+                    );
+                };
+                let mut drawn = vello::Scene::new();
+                before(&mut drawn);
+                encode_clipped(&mut drawn, &layout, transform, Some(viewport));
+                let mut appended = vello::Scene::new();
+                before(&mut appended);
+                appended.append(&fragment, Some(transform));
+                assert!(!drawn.encoding().resources.glyph_runs.is_empty() || layout.is_empty());
+                assert_eq!(
+                    bits(appended.encoding()),
+                    bits(drawn.encoding()),
+                    "{:?} {order:?}",
+                    doc.text
+                );
+            }
+        }
+    }
+
+    /// Per-character styles (animators) draw anew every frame: no fragment.
+    #[test]
+    fn styled_text_has_no_fragment() {
+        let mut fonts = crate::FontSystem::new();
+        let mut layout = crate::layout_text(&mut fonts, &TextDocument::new("ab", "Arial", 40.0));
+        if layout.is_empty() {
+            return; // no font here
+        }
+        layout.styles = vec![
+            crate::animator::CharacterStyle {
+                transform: Affine::IDENTITY,
+                paint: layout.paint,
+                opacity: 1.0,
+                matrix_3d: None,
+                blur: [0.0; 2],
+            };
+            layout.chars.len()
+        ];
+        assert!(glyph_fragment(&layout).is_none());
     }
 }
