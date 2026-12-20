@@ -446,7 +446,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   | `kind` | string | 可选，见 5.5：`"auto"` 是自动快照；没有这个键是命名版本 |
   | `auto_name`、`prev` | string | 只有自动快照有，见 5.5 |
 
-- 每次修改的 Loro 提交信息和 Stage 一样是 `{"author", "label"}`（`checkpoint.create` / `checkpoint.rename` / `checkpoint.delete`，自动快照 `checkpoint.auto` / `checkpoint.prune`）。多人同时创建命名版本不会冲突（ID 不同）；同时改名命名版本后写者胜（保留自动快照见 5.5）。删除命名版本不影响工程本身的历史。
+- 每次修改的 Loro 提交信息和 Stage 一样有 `author` 和 `label`（Stage 的还有 `at`，见 5.8）（`checkpoint.create` / `checkpoint.rename` / `checkpoint.delete`，自动快照 `checkpoint.auto` / `checkpoint.prune`）。多人同时创建命名版本不会冲突（ID 不同）；同时改名命名版本后写者胜（保留自动快照见 5.5）。删除命名版本不影响工程本身的历史。
 
 ### 5.2 只读视图
 
@@ -665,7 +665,34 @@ sum     := BLAKE3(payload) 的前 8 字节
 - 应用（`apps/bae/src/document.rs`）：两份 `Document` 共享一个文件夹：A 建分支并改名一个合成，B 留在主线、分支带着修改到了 B 那里，B 切过去看到并新建合成，A 收到；A 合并到主线（之后编辑主线），撤销标签是"合并“Client A”"，B 切回主线收到合并和合并记录；A 撤销，B 那里也撤掉，重做回来。保存打开：分支保存后不脏，切回主线不脏，重新打开主线没有分支的修改、切过去有，删掉正在编辑的分支回到主线、保存后文件夹没了。别的分支上的协作者只显示分支名。
 - 验收界面测试（`acceptance/version_history.rs`）：文件 ▸ 分支 ▸ 新建分支... 的对话框、标题里的分支名，两线都改了合并的名字，合并... 的预览列出冲突（分支的值），Enter 合并后回到主线用分支的值，Cmd/Ctrl+Z 撤销。
 
-**还没做**：分支文件只存基点之后的操作；分支第一次发给 Hub、写进共享目录时只带基点之后的操作（要改协议：对方先从同一工程层的主线 fork 出分支，再收分支自己的操作；现在历史超过链路上限的工程层，它的分支一建就同步不了，见上面"分支第一次传输"）；分支在共享目录和 Hub 里不重复存基点之前的历史（现在每个分支多一份）；脚本（ExtendScript）的分支命令；跨工程引用；预览之后、确认之前 T 又变了时重新预览；Hub 的 wss（TLS）。
+**还没做**（5.7）：分支文件只存基点之后的操作；分支第一次发给 Hub、写进共享目录时只带基点之后的操作（要改协议：对方先从同一工程层的主线 fork 出分支，再收分支自己的操作；现在历史超过链路上限的工程层，它的分支一建就同步不了，见上面"分支第一次传输"）；分支在共享目录和 Hub 里不重复存基点之前的历史（现在每个分支多一份）；脚本（ExtendScript）的分支命令；跨工程引用；预览之后、确认之前 T 又变了时重新预览；Hub 的 wss（TLS）。
+
+### 5.8 活动记录（`activity.rs`、`activity/rollback.rs`）
+
+窗口 ▸ 活动记录（`bae-ui-collab` 的 `activity_log` 面板）按时间倒序列出项目的每一次修改：谁、什么时候、改了哪个 Prim 的什么。什么都不另外发：每个工程层的 Loro 历史里，每次提交都带着作者（`Stage::transact` 的提交信息）和时间（`set_record_timestamp`），本机的、同步来的、离线后合并进来的都一样。
+
+**读**：`Activity::update(stage)` 只读上次以来新增的操作（每个工程层按版本向量取差），一个工程层的历史换了（换了项目或分支）就整个重读。`Activity::entries()` 按 `(时间, Lamport, ID)` 排序，倒序给出 `Entry`：作者、第一次和最后一次修改的时间、最后一次的标签、`What`（改了一个 Prim 的一个属性或几个属性、新建、删除、移动、其他）、包含的提交和它们的操作范围、第一次修改的 ID 和 Lamport。同一个人在两分钟内连续改同一个 Prim 的同一个属性（拖动）合成一条，中间有别人的修改就断开。失败事务的自动回滚（标签 `rollback: …`）和只给 BAE 自己用的记账（图层的 AE ID）不列。
+
+**提交信息里的 `at`**：Loro 会把同一个 peer 连续的、提交信息相同的本地提交（1000 秒以内）合成一个 change，之后分不开。提交信息原来只有 `{"author", "label"}`，标签是命令的标题，所以一个人连续改不同的图层（同一个命令）会合成一条，"只撤回这一条"也就用不了。`Stage::commit_layers` 现在在提交信息里加 `at`：这一步改到的路径和属性的哈希（十六进制）。拖动的每一步改的是同一个属性，`at` 相同，仍然合成一个 change；别的步骤各是一个 change。读的一方只认 `author` 和 `label`，旧版本照读。1000 步交替改两个图层，快照大约多 0.7 KB。
+
+**回到这一步之前**（`go_back(stage, author, label, &activity, &entry)`）：把整个项目放回这条之前的样子，用 5.4 的 `revert`（`RevertScope::Project`），所以是一个新的撤销单元，协作者像收到普通修改一样收到，作者能撤销。"这条之前"的版本由 `Activity::before` 算：每个工程层里，找出列在这条（含）之后的提交中 Lamport 最小的那个，取 Lamport 比它小的全部操作。Lamport 切出的集合在因果上是闭合的（一个操作依赖的操作 Lamport 都更小），可以直接当版本用；列在这条之后的修改一定不在里面。代价是：同时在别处做的修改（离线的、当时还没收到的），Lamport 可能比列在后面的修改大，也会一起撤回。没有列在这条之后提交的工程层保持现在的版本。
+
+**只撤回这一条**（`undo_one(stage, author, label, &entry)`，`can_undo_one`）：只在这条修改所在的工程层里，把这一处写回去，也是一个新的撤销单元。"之前"是这条第一个提交的依赖（作者改的时候看到的样子），用 `layer_at` 取出那时的工程层。
+
+- 改了属性（一个或几个）：这些属性设回那时的意见（`Op::SetAttr`，那时没有意见就清除）。之后同一处又被改过（`overwritten` 列出这些条目：同一个工程层、同一个 Prim、同一个属性），会被盖掉；界面先说明是谁、什么时候的修改，再让人确认。Prim 后来被删了：`SyncError::UndoTargetGone`，什么都不改。
+- 新建：删除这一条新建的最上层 Prim。之后对它们（或它们里面的东西）的修改会随之去掉，`overwritten` 同样列出。
+- 删除：被删的最上层 Prim 连同那时的整个子树恢复到原来的父节点下（父节点按 TreeID 找，放在它现在的路径下，序号用那时的）；同名的兄弟已经存在时，用 5.4 的规则加它自己旧节点的后缀。父节点后来也被删了：`SyncError::UndoParentGone`，什么都不改。被删的图层就这样找回来。
+- 移动和其他（改名以外的结构修改、一次改了几个 Prim）：只能和之后的修改一起回退，`SyncError::CannotUndoOne`。
+
+和 5.4 的回滚一样，都在 `restoring` 和 `allow_locked` 里做：锁定的图层也恢复，恢复出来的图层保留原来的 AE ID。
+
+**自己也是一条**：两种操作的提交标签分别以 `GO_BACK_LABEL`（`go back to before `）和 `UNDO_ONE_LABEL`（`undo one edit `）开头，后面是执行者看到的那条的说明（带引号）。活动记录把它们说成"回到了 … 之前"、"撤回了 …"，不和前后的拖动合成一条（`is_going_back`）；编辑菜单的撤销项说成"回到“…”之前"、"还原“…”"。
+
+**应用**：面板发 `activity.go_back` / `activity.undo_one`（`{sublayer, peer, counter, what}`：这条第一次修改的操作 ID，peer 是十进制字符串），外壳调用 `Document::take_back`：重新读一遍活动记录，按 ID 找到这条，再执行。只读成员的按钮是灰的，`ensure_writable` 也会拒绝。
+
+**验证**：`activity/tests.rs`：回到 Bob 的修改之前，他的和之后 Alice 的都撤回、更早的留下，是一个撤销单元，作为单独一条列出，撤销后都回来；回到第一条之前项目清空；只撤回一条属性修改，盖掉的后来修改被列出，别人的修改不动；被删的图层带着里面的效果找回来，同名的新图层保留、恢复的那个加后缀；撤回新建会删掉它，并列出之后对它的修改。`bae-ui-collab` 的 `activity/tests.rs`：问句里的条数和其中别人的名字，执行后那一条的说法。应用（`apps/bae/src/document.rs`，两份 `Document` 共享一个文件夹）：`going_back_from_the_activity_reaches_everyone`：Alice 回到 Bob 改名之前，Bob 那边一致，Bob 同时在改的另一个合成两边都保留，撤销后两边都回来，撤销项的文字；`one_edit_taken_back_alone_reaches_everyone`：Bob 只撤回 Alice 对一个合成的改名，另一个合成不动，撤销后两边都回来；Alice 撤回 Bob 删除合成，两边都找回来。
+
+**还没做**：按 Prim 或属性筛选；回到某条之前时只回退一个工程层或一个图层；移动的单独撤回。
 
 ## 6. 在线状态与建议性锁（PR D）
 

@@ -234,7 +234,10 @@ fn same_run(e: &Entry, c: &Commit) -> bool {
     else {
         return false;
     };
-    e.sublayer == c.sublayer
+    // Going back is an entry of its own, never part of a drag.
+    !is_going_back(e.label.as_deref())
+        && !is_going_back(c.label.as_deref())
+        && e.sublayer == c.sublayer
         && e.author == c.author
         && a == b
         && x == y
@@ -452,6 +455,11 @@ pub fn is_live(stage: &Stage, sublayer: &SublayerId, node: TreeID) -> bool {
         )
     })
 }
+
+mod rollback;
+pub use rollback::{
+    GO_BACK_LABEL, UNDO_ONE_LABEL, can_undo_one, go_back, is_going_back, overwritten, undo_one,
+};
 
 #[cfg(test)]
 mod tests;

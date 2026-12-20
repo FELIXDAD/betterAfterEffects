@@ -4,17 +4,30 @@
 //! offline, once they are merged); a project that is not shared lists one's
 //! own and the local agent's. Show: everyone, one person, or the agents.
 //! Clicking an entry shows its prim: its comp in the Timeline, its layer
-//! selected, the property revealed.
+//! selected, the property revealed. From an entry (the buttons act on the
+//! selected one, the context menu on the one clicked), after a question:
+//! Go Back to Before This (the whole project as it was before it), Undo
+//! Only This (it alone, for properties, prims made and prims deleted).
+//! Either is one edit everyone gets, listed here too, and undoable.
 
+use bae_model::loro::ID;
 use bae_model::{AuthorId, Stage, SublayerId};
-use bae_sync::activity::{Activity, Entry, What, node_info};
+use bae_sync::activity::{
+    Activity, Entry, GO_BACK_LABEL, UNDO_ONE_LABEL, What, can_undo_one, is_going_back, node_info,
+    overwritten,
+};
 use bae_ui::Accessible as _;
 use bae_ui::dialog;
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 
-use crate::panel::attr_name;
+use crate::panel::{Ask, ask, attr_name};
+
+/// The button and menu item going back to before an entry.
+pub(crate) const GO_BACK: &str = "Go Back to Before This...";
+/// The button and menu item taking one entry back alone.
+pub(crate) const UNDO_ONE: &str = "Undo Only This...";
 
 const ROW_H: f32 = 20.0;
 const BAR_H: f32 = 28.0;
@@ -33,6 +46,36 @@ enum Show {
     Person(AuthorId),
 }
 
+/// An entry, by its sublayer and its first edit's op.
+type Key = (SublayerId, ID);
+
+fn key(e: &Entry) -> Key {
+    (e.sublayer.clone(), e.first.0)
+}
+
+/// An entry to take back and the question asked first
+/// ([`Ask::GoBack`], [`Ask::UndoOne`]).
+#[derive(Clone, Debug)]
+pub(crate) struct TakeBack {
+    sublayer: SublayerId,
+    first: ID,
+    /// What the entry did.
+    what: String,
+    pub(crate) question: String,
+}
+
+impl TakeBack {
+    /// The params of `ids::GO_BACK` and `ids::UNDO_ONE`.
+    pub(crate) fn params(&self) -> serde_json::Value {
+        serde_json::json!({
+            "sublayer": self.sublayer.as_str(),
+            "peer": self.first.peer.to_string(),
+            "counter": self.first.counter,
+            "what": self.what,
+        })
+    }
+}
+
 /// The Activity Log panel (`"activity_log"`).
 pub(crate) struct ActivityLog {
     activity: Activity,
@@ -40,7 +83,7 @@ pub(crate) struct ActivityLog {
     /// The stage revision read last.
     revision: Option<u64>,
     show: Show,
-    selected: Option<usize>,
+    selected: Option<Key>,
 }
 
 impl ActivityLog {
@@ -63,8 +106,95 @@ impl ActivityLog {
         self.revision = Some(revision);
         if self.activity.update(stage) {
             self.entries = self.activity.entries();
-            self.selected = None;
         }
+    }
+
+    /// The selected entry, if it is shown.
+    fn selected_entry(&self) -> Option<&Entry> {
+        let key = self.selected.as_ref()?;
+        self.shown().into_iter().find(|e| self::key(e) == *key)
+    }
+
+    /// The question before going back to before `entry` (or, `only`,
+    /// taking it back alone).
+    pub(crate) fn take_back(
+        &self,
+        stage: &Stage,
+        entry: &Entry,
+        only: bool,
+        me: &AuthorId,
+        names: &bae_ui::history::AuthorNames,
+    ) -> TakeBack {
+        let what = sentence(stage, entry);
+        let quoted = format!("“{what}”");
+        let mut lines: Vec<String> = Vec::new();
+        if only {
+            lines.push(tr("Undo only {what}?").replace("{what}", &quoted));
+            let later = overwritten(stage, &self.entries, entry);
+            if !later.is_empty() {
+                let list: Vec<String> = later
+                    .iter()
+                    .map(|e| format!("{} {}", person(e.author.as_ref(), me, names), when(e)))
+                    .collect();
+                let text = if matches!(entry.what, What::Created { .. }) {
+                    tr("Later edits of what it made go with it: {list}.")
+                } else {
+                    tr("It overwrites later changes of the same property: {list}.")
+                };
+                lines.push(text.replace("{list}", &list.join(tr(", "))));
+            }
+        } else {
+            let at = self
+                .entries
+                .iter()
+                .position(|e| key(e) == key(entry))
+                .unwrap_or(0);
+            lines.push(if at == 0 {
+                tr("Go back to before {what}? This edit is taken back.").replace("{what}", &quoted)
+            } else {
+                tr("Go back to before {what}? This edit and the {n} after it are taken back.")
+                    .replace("{what}", &quoted)
+                    .replace("{n}", &at.to_string())
+            });
+            let mut others: Vec<String> = Vec::new();
+            for e in &self.entries[..=at] {
+                if e.author.as_ref() != Some(me) {
+                    let name = person(e.author.as_ref(), me, names);
+                    if !others.contains(&name) {
+                        others.push(name);
+                    }
+                }
+            }
+            if !others.is_empty() {
+                lines.push(
+                    tr("Among them are edits by {names}.")
+                        .replace("{names}", &others.join(tr(", "))),
+                );
+            }
+        }
+        lines.push(
+            tr("Everyone sharing the project gets this. Edit > Undo takes it back.").to_owned(),
+        );
+        TakeBack {
+            sublayer: entry.sublayer.clone(),
+            first: entry.first.0,
+            what: quoted,
+            question: lines.join("\n"),
+        }
+    }
+
+    /// Ask before going back from `entry` (or taking it back alone).
+    fn ask_take_back(&self, cx: &PanelContext<'_>, entry: &Entry, only: bool) {
+        let names = bae_ui::history::AuthorNames::of(cx.resources);
+        let t = self.take_back(cx.stage, entry, only, cx.author, &names);
+        ask(
+            cx,
+            if only {
+                Ask::UndoOne(t)
+            } else {
+                Ask::GoBack(t)
+            },
+        );
     }
 
     fn shown(&self) -> Vec<&Entry> {
@@ -144,8 +274,26 @@ impl ActivityLog {
             .changed()
         {
             self.show = shows[at].clone();
-            self.selected = None;
         }
+        let writable = !bae_ui::ProjectReadOnly::of(cx.resources);
+        let entry = self.selected_entry().cloned();
+        row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let only = writable && entry.as_ref().is_some_and(can_undo_one);
+            if ui
+                .add_enabled(only, egui::Button::new(tr(UNDO_ONE)))
+                .clicked()
+                && let Some(e) = &entry
+            {
+                self.ask_take_back(cx, e, true);
+            }
+            if ui
+                .add_enabled(writable && entry.is_some(), egui::Button::new(tr(GO_BACK)))
+                .clicked()
+                && let Some(e) = &entry
+            {
+                self.ask_take_back(cx, e, false);
+            }
+        });
     }
 
     fn list_ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -181,14 +329,34 @@ impl ActivityLog {
                     }
                     let what = sentence(cx.stage, e);
                     let when = when(e);
-                    let resp = self.row(ui, i, &when, &who, ink, &what);
+                    let resp = self.row(ui, key(e), &when, &who, ink, &what);
                     if resp.clicked() {
                         go = target_of(cx.stage, e);
                     }
+                    let writable = !bae_ui::ProjectReadOnly::of(cx.resources);
+                    resp.context_menu(|ui| {
+                        self.selected = Some(key(e));
+                        if ui
+                            .add_enabled(writable, egui::Button::new(tr(GO_BACK)))
+                            .clicked()
+                        {
+                            self.ask_take_back(cx, e, false);
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                writable && can_undo_one(e),
+                                egui::Button::new(tr(UNDO_ONE)),
+                            )
+                            .clicked()
+                        {
+                            self.ask_take_back(cx, e, true);
+                            ui.close();
+                        }
+                    });
+                    let label = e.label.as_deref().filter(|l| !is_going_back(Some(l)));
                     resp.on_hover_text(
-                        e.label
-                            .as_deref()
-                            .map_or_else(|| what.clone(), |l| format!("{what}\n{}", tr(l))),
+                        label.map_or_else(|| what.clone(), |l| format!("{what}\n{}", tr(l))),
                     );
                 }
             });
@@ -205,7 +373,7 @@ impl ActivityLog {
     fn row(
         &mut self,
         ui: &mut Ui,
-        i: usize,
+        key: Key,
         when: &str,
         who: &str,
         ink: egui::Color32,
@@ -213,9 +381,9 @@ impl ActivityLog {
     ) -> egui::Response {
         let (rect, resp) =
             ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
-        let selected = self.selected == Some(i);
+        let selected = self.selected.as_ref() == Some(&key);
         if resp.clicked() || resp.secondary_clicked() {
-            self.selected = Some(i);
+            self.selected = Some(key);
         }
         let p = ui.painter();
         if selected {
@@ -309,6 +477,14 @@ fn place(stage: &Stage, sublayer: &SublayerId, node: bae_model::loro::TreeID) ->
 
 /// What an entry did, in a sentence.
 pub(crate) fn sentence(stage: &Stage, e: &Entry) -> String {
+    if let Some(label) = e.label.as_deref() {
+        if let Some(what) = label.strip_prefix(GO_BACK_LABEL) {
+            return tr("Went back to before {what}").replace("{what}", what);
+        }
+        if let Some(what) = label.strip_prefix(UNDO_ONE_LABEL) {
+            return tr("Undid {what}").replace("{what}", what);
+        }
+    }
     let at = |node| place(stage, &e.sublayer, node);
     let named = |node| {
         node_info(stage, &e.sublayer, node).map_or_else(|| tr("an item").to_owned(), |i| i.name)
@@ -403,6 +579,37 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Moved {target}", "移动了 {target}"),
     ("Edited {target}", "修改了 {target}"),
     ("Edited {target} and {n} more", "修改了 {target} 等 {n} 处"),
+    (GO_BACK, "回到这一步之前..."),
+    (UNDO_ONE, "只撤回这一条..."),
+    ("Go Back to Before", "回到这一步之前"),
+    ("Undo This Edit", "撤回这一条"),
+    ("Went back to before {what}", "回到了 {what} 之前"),
+    ("Undid {what}", "撤回了 {what}"),
+    ("Undo only {what}?", "只撤回 {what}？"),
+    (
+        "It overwrites later changes of the same property: {list}.",
+        "这会盖掉之后对同一属性的修改：{list}。",
+    ),
+    (
+        "Later edits of what it made go with it: {list}.",
+        "之后对它所建内容的修改会一起去掉：{list}。",
+    ),
+    (
+        "Go back to before {what}? This edit is taken back.",
+        "回到 {what} 之前？这条修改会被撤回。",
+    ),
+    (
+        "Go back to before {what}? This edit and the {n} after it are taken back.",
+        "回到 {what} 之前？这条和之后的 {n} 条修改都会被撤回。",
+    ),
+    (
+        "Among them are edits by {names}.",
+        "其中有 {names} 的修改。",
+    ),
+    (
+        "Everyone sharing the project gets this. Edit > Undo takes it back.",
+        "共享这个项目的人都会收到；“编辑 > 撤消”可以恢复。",
+    ),
 ];
 
 #[cfg(test)]

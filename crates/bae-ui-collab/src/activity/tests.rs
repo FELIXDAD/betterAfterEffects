@@ -97,3 +97,52 @@ fn the_list_shows_one_person_or_the_agents() {
     let agents: Vec<String> = log.shown().iter().map(|e| sentence(&stage, e)).collect();
     assert_eq!(agents, ["Deleted layer Background"]);
 }
+
+/// Going back and taking one entry back: the questions say how much goes
+/// and whose edits are among it; afterwards the step is an entry of its
+/// own, said as such.
+#[test]
+fn going_back_asks_first_and_is_listed() {
+    let mut stage = stage();
+    let me = AuthorId::new("user:alice").unwrap();
+    let names = bae_ui::history::AuthorNames::default();
+    let mut log = ActivityLog::new();
+    log.refresh(&stage);
+    let opacity = log.entries[1].clone();
+    let back = log.take_back(&stage, &opacity, false, &me, &names);
+    assert!(
+        back.question
+            .starts_with("Go back to before “Changed Opacity on Intro ▸ Title”? This edit and the 1 after it are taken back."),
+        "{}",
+        back.question
+    );
+    assert!(
+        back.question.contains("Among them are edits by "),
+        "{}",
+        back.question
+    );
+    assert_eq!(back.params()["what"], "“Changed Opacity on Intro ▸ Title”");
+
+    let one = log.take_back(&stage, &opacity, true, &me, &names);
+    assert!(
+        one.question
+            .starts_with("Undo only “Changed Opacity on Intro ▸ Title”?")
+    );
+    assert!(!one.question.contains("overwrites"), "{}", one.question);
+
+    let label = format!(
+        "{}{}",
+        bae_sync::activity::GO_BACK_LABEL,
+        back.params()["what"].as_str().unwrap()
+    );
+    let mut activity = Activity::new();
+    activity.update(&stage);
+    let entries = activity.entries();
+    bae_sync::activity::go_back(&mut stage, &me, &label, &activity, &entries[1]).unwrap();
+    activity.update(&stage);
+    let newest = &activity.entries()[0];
+    assert_eq!(
+        sentence(&stage, newest),
+        "Went back to before “Changed Opacity on Intro ▸ Title”"
+    );
+}
