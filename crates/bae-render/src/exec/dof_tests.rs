@@ -254,6 +254,8 @@ const SURVEY_FRAME_SHARE: f64 = 0.01;
 /// printed); every other depth-of-field test is bit for bit.
 #[test]
 fn survey_frame_with_a_point_light_and_a_moving_camera() {
+    use std::io::Write;
+
     use bae_model::{FrameRate, Time, Value};
 
     use crate::CompEvaluator;
@@ -390,7 +392,9 @@ fn survey_frame_with_a_point_light_and_a_moving_camera() {
                 );
             }
         }
-        println!(
+        // Straight to stderr (not captured): CI logs show it for passing runs.
+        let _ = writeln!(
+            std::io::stderr(),
             "survey frame, 8-bit {what}: {n} of {} pixels ({:.4} %) differ, by up to {most}/255",
             a.len() / 4,
             100.0 * n as f64 / (a.len() / 4) as f64
@@ -407,7 +411,8 @@ fn survey_frame_with_a_point_light_and_a_moving_camera() {
             }
         }
     }
-    println!(
+    let _ = writeln!(
+        std::io::stderr(),
         "survey frame: {differ} of {} pixels differ, by up to {most}",
         batched.len()
     );
