@@ -261,6 +261,18 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// Preferences ▸ Project ▸ Collaboration: how long a collaborator is away
+/// before a shared folder's logs of theirs are cleaned up (off: never).
+fn apply_collab_prefs(document: &mut Document, prefs: &bae_prefs::Preferences) {
+    use bae_prefs::keys;
+    let days = prefs.int(keys::DEPARTED_DAYS).max(1) as u64;
+    document.set_departed_after(
+        prefs
+            .bool(keys::CLEAN_DEPARTED)
+            .then(|| Duration::from_secs(days * 24 * 3600)),
+    );
+}
+
 /// Preferences ▸ Project ▸ Version History on the open project's
 /// automatic snapshots.
 fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
@@ -515,6 +527,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     bae_ui::settings::apply(&prefs.current());
     document.set_undo_limit(prefs.current().levels_of_undo());
     document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
+    apply_collab_prefs(&mut document, &prefs.current());
     let mut workspace = Workspace::new(&mut app, workbench_state);
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
@@ -1827,6 +1840,7 @@ impl Shell {
         self.publish_collaborators();
         self.document
             .set_display_name(prefs.str(bae_prefs::keys::COLLABORATOR_NAME));
+        apply_collab_prefs(&mut self.document, &prefs);
         apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());

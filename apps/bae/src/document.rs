@@ -110,6 +110,8 @@ pub struct Document {
     /// The name the user goes by (Preferences; empty: none), written to a
     /// shared project's history ([`Document::publish_name`]).
     display_name: String,
+    /// A shared folder's cleanup after collaborators who left (Preferences).
+    cleanup: FolderCleanup,
     /// What agents connected over MCP may call (`agent_host`), built when first
     /// needed for this generation of the module commands.
     agent_commands: Option<(u64, Arc<CommandRegistry>)>,
@@ -324,6 +326,26 @@ impl Sharing {
     }
 }
 
+/// How a shared folder's link cleans up after collaborators who left (spec
+/// sync 4.7, 4.8; Preferences ▸ Project ▸ Collaboration): their logs go once
+/// they have been away `after` and another log holds everything in them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FolderCleanup {
+    /// `DirConfig::inactive_after`; `None`: every log is kept.
+    pub after: Option<std::time::Duration>,
+    /// `DirConfig::cleanup_interval` when not the default (tests).
+    pub every: Option<std::time::Duration>,
+}
+
+impl Default for FolderCleanup {
+    fn default() -> Self {
+        FolderCleanup {
+            after: Some(bae_sync::DirConfig::RECOMMENDED_INACTIVE_AFTER),
+            every: None,
+        }
+    }
+}
+
 /// The link to a shared folder or hub; others see `author` online.
 fn connect(
     target: &Target,
@@ -331,8 +353,13 @@ fn connect(
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
     activity: &bae_sync::Activity,
+    cleanup: FolderCleanup,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    config.folder.inactive_after = cleanup.after;
+    if let Some(every) = cleanup.every {
+        config.folder.cleanup_interval = every;
+    }
     // A large compaction or takeover snapshot (exported on this, the UI,
     // thread) waits for a quiet moment (#1110).
     config.folder.activity = Some(activity.clone());
@@ -483,6 +510,7 @@ impl Document {
             variants: None,
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             display_name: String::new(),
+            cleanup: FolderCleanup::default(),
             agent_commands: None,
             versions: SharedVersions::default(),
             prepared_versions: None,
@@ -1696,6 +1724,13 @@ impl Document {
         self.display_name = name.trim().to_owned();
     }
 
+    /// Delete a shared folder's logs of collaborators away for `after`, once
+    /// another log holds everything in them (`None`: keep every log;
+    /// Preferences ▸ Project ▸ Collaboration). For links made from now on.
+    pub fn set_departed_after(&mut self, after: Option<std::time::Duration>) {
+        self.cleanup.after = after;
+    }
+
     pub fn set_undo_limit(&mut self, limit: usize) {
         self.undo_limit = limit;
         self.project.stage.set_undo_limit(limit);
@@ -2117,6 +2152,7 @@ impl Document {
             wake.clone(),
             &self.author,
             &self.activity,
+            self.cleanup,
         );
         // Not shared at the moment (`share` stops sharing first): a project
         // as it was opened or saved has nothing of ours the others lack, as
@@ -2191,6 +2227,7 @@ impl Document {
     pub fn work_online(&mut self) {
         let author = self.author.clone();
         let activity = self.activity.clone();
+        let cleanup = self.cleanup;
         if let Some(sharing) = self.sharing.as_mut()
             && sharing.connection.is_none()
         {
@@ -2201,6 +2238,7 @@ impl Document {
                 sharing.wake.clone(),
                 &author,
                 &activity,
+                cleanup,
             ));
         }
     }
@@ -4663,6 +4701,99 @@ mod tests {
                 .is_empty()
                 && !changing(b)
         });
+        for doc in [&mut alice, &mut bob] {
+            assert!(stop(doc));
+        }
+    }
+
+    /// A collaborator away longer than Preferences ▸ Project ▸ Collaboration
+    /// allows: once another log holds everything in theirs, their logs are
+    /// deleted (spec sync 4.7, 4.8; the app does this since the NAS tests,
+    /// by default after three days). When they come back their edits are all
+    /// there, and they carry on.
+    #[test]
+    fn a_collaborator_away_long_has_their_logs_cleaned_and_comes_back() {
+        // A project folder, and a `.baez` (through the folder next to it).
+        for name in ["Shared.bae", "Shared.baez"] {
+            away_long_cleaned_and_back(name);
+        }
+    }
+
+    fn away_long_cleaned_and_back(name: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        assert_eq!(
+            FolderCleanup::default().after,
+            Some(bae_sync::DirConfig::RECOMMENDED_INACTIVE_AFTER),
+            "on by default"
+        );
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice.cleanup = FolderCleanup {
+            after: Some(std::time::Duration::from_secs(3600)),
+            every: Some(std::time::Duration::ZERO),
+        };
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake.clone())
+            .unwrap();
+        create(&mut bob, "/FromBob");
+        sync_until(&mut alice, &mut bob, |a, b| {
+            has(a, "/FromBob") && !b.is_dirty()
+        });
+        assert!(stop(&mut bob), "Bob leaves");
+        let team = crate::collab::team_folder(&path).unwrap();
+
+        // Bob's files look two hours old.
+        fn bobs(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    bobs(&p, out);
+                } else if p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("bob."))
+                {
+                    out.push(p);
+                }
+            }
+        }
+        let logs = |root: &Path| {
+            let mut out = Vec::new();
+            bobs(&root.join("updates"), &mut out);
+            out.retain(|p| p.extension().is_some_and(|e| e == "log"));
+            out
+        };
+        assert!(!logs(&team).is_empty(), "{name}");
+        let mut files = Vec::new();
+        bobs(&team.join("updates"), &mut files);
+        bobs(&team.join("presence"), &mut files);
+        let then = SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        for f in &files {
+            fs::File::options()
+                .write(true)
+                .open(f)
+                .unwrap()
+                .set_modified(then)
+                .unwrap();
+        }
+        let mut idle = Document::new(None);
+        sync_until(&mut alice, &mut idle, |_, _| logs(&team).is_empty());
+        assert!(has(&alice, "/FromBob"));
+
+        // Bob comes back: his edit is there, and his next one reaches Alice.
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        sync_until(&mut alice, &mut bob, |_, b| has(b, "/FromBob"));
+        create(&mut bob, "/Again");
+        sync_until(&mut alice, &mut bob, |a, _| has(a, "/Again"));
         for doc in [&mut alice, &mut bob] {
             assert!(stop(doc));
         }

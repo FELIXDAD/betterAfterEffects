@@ -51,7 +51,14 @@ BAE_GROUPS = {
         'Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), '
         'Item::Info("Leave it empty to use your account name.", ""), '
         'Item::P(b("project.show_collaborator_pointers", "Show Collaborators\' Pointers", true)), '
-        'Item::P(b("project.share_my_pointer", "Share My Pointer Position", true))]), '
+        'Item::P(b("project.share_my_pointer", "Share My Pointer Position", true)), '
+        # A team project folder's logs of collaborators away this long go
+        # once another log holds them (bae-sync spec 4.7, 4.8).
+        'Item::Row(&[Item::P(b("project.clean_departed_logs", "Clean Up Logs of Collaborators Away For:", true)), '
+        'Item::P(int("project.departed_after_days", "Days Away", 3, 1, 365).unit("days")'
+        '.when(When::On("project.clean_departed_logs")).quiet())]), '
+        'Item::Info("The project folder keeps a log per collaborator. One is deleted only once '
+        'another log holds all of it; whoever comes back carries on.", "")]), '
         # Window > Version History: automatic snapshots (bae-sync spec 5.5).
         'Item::Group("Version History", &['
         'Item::Row(&[Item::P(b("project.auto_snapshots", "Take an Automatic Snapshot Every:", true)), '
@@ -73,6 +80,11 @@ BAE_GROUPS = {
             "Leave it empty to use your account name.": "留空则使用您的账户名。",
             "Show Collaborators' Pointers": "显示协作者的鼠标",
             "Share My Pointer Position": "共享我的鼠标位置",
+            "Clean Up Logs of Collaborators Away For:": "清理离开超过以下天数的协作者的日志:",
+            "Days Away": "离开天数",
+            "days": "天",
+            "The project folder keeps a log per collaborator. One is deleted only once another log holds all of it; whoever comes back carries on.":
+                "项目文件夹里每个协作者有自己的日志。别人的日志里已经有它的全部内容时才删；离开的人回来照样能接上。",
         },
     ),
     "memory_cpu": (
