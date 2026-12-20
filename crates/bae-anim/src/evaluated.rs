@@ -127,6 +127,27 @@ pub struct EvaluatedLayer {
     /// Other layers this layer's expressions read at this time (`thisComp.layer(…)`,
     /// `parent`, `comp(…)`), so caches can invalidate it when they change.
     pub depends_on: Vec<PrimPath>,
+    /// Pre-comp layers this layer's effects read (layer parameters) that they
+    /// see otherwise than the layers show themselves ([`ReadPrecomp`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub read_precomps: Vec<ReadPrecomp>,
+}
+
+/// A pre-comp layer as an effect of another pre-comp layer of the same comp
+/// reads it (a layer parameter, such as Set Matte's): when both show the same
+/// comp, AE renders the read layer's comp with its Essential Properties and
+/// the reading layer's own values over them (AE 26.2.1: a Set Matte on an
+/// instance overriding a color with 25% grey, taking the luminance of an
+/// instance overriding it with white, gets 25% coverage; with the color left
+/// at the comp's value it gets the white). A layer showing another comp, or
+/// none, reads the layer as it shows itself (also measured: an instance of
+/// another comp whose own Essential Property is 25% grey gets the white).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReadPrecomp {
+    /// The layer read.
+    pub layer: PrimPath,
+    /// Its comp at its time, with both layers' values.
+    pub nested: Box<EvaluatedComp>,
 }
 
 /// Layer switches that matter for rendering.
