@@ -5,7 +5,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::GUID;
 
-use super::platform::{Platform, timestamp};
+use super::platform::{Platform, timestamp, write_error};
 use crate::export::convert_frame_cow;
 use crate::{
     AlphaMode, CpuFrame, EncodeOutput, EncodeSettings, Encoder, EncoderFormat, MediaError,
@@ -193,8 +193,9 @@ impl Writer {
             if let Some(dir) = settings.path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir).map_err(|e| MediaError::io(dir, e))?;
             }
-            let writer: IMFSinkWriter =
-                platform.open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)?;
+            let writer: IMFSinkWriter = platform
+                .open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)
+                .map_err(|e| write_error(&settings.path, e))?;
             let start = || -> windows::core::Result<(u32, Option<u32>)> {
                 let stream = writer.AddStream(&output)?;
                 writer.SetInputMediaType(stream, &input, &params)?;
@@ -211,7 +212,7 @@ impl Writer {
                 Err(error) => {
                     drop(writer);
                     let _ = std::fs::remove_file(&settings.path);
-                    return Err(error.into());
+                    return Err(write_error(&settings.path, error));
                 }
             };
             Ok(Self {
@@ -305,8 +306,9 @@ impl Encoder for Writer {
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         // SAFETY: all frames have been submitted to this synchronous sink.
         if let Err(error) = unsafe { self.writer.Finalize() } {
+            let error = write_error(&self.settings.path, error);
             self.abort();
-            return Err(error.into());
+            return Err(error);
         }
         Ok(EncodeOutput {
             files: vec![self.settings.path.clone()],
@@ -368,7 +370,9 @@ impl Writer {
             sample.AddBuffer(&buffer)?;
             sample.SetSampleTime(pts)?;
             sample.SetSampleDuration(duration)?;
-            self.writer.WriteSample(stream, &sample)?;
+            self.writer
+                .WriteSample(stream, &sample)
+                .map_err(|e| write_error(&self.settings.path, e))?;
         }
         Ok(())
     }

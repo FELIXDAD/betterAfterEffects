@@ -18,6 +18,22 @@ use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, s, w};
 
 use crate::{FrameRate, MediaError};
 
+/// A Media Foundation failure writing `path`: [`MediaError::Write`] with
+/// the Win32 file error when the system says why in file terms (a full disk,
+/// no permission, the file in use, a path too long, a missing folder), so
+/// callers explain it in their own words instead of Media Foundation's text
+/// (#302); the framework's error otherwise.
+pub(super) fn write_error(path: &std::path::Path, error: windows::core::Error) -> MediaError {
+    use bae_platform::disk::{WriteProblem, win32_error};
+    match win32_error(error.code().0).filter(|&code| WriteProblem::from_win32(code).is_some()) {
+        Some(code) => MediaError::Write {
+            path: path.to_owned(),
+            source: std::io::Error::from_raw_os_error(code as i32),
+        },
+        None => error.into(),
+    }
+}
+
 impl From<windows::core::Error> for MediaError {
     fn from(error: windows::core::Error) -> Self {
         Self::Platform {

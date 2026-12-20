@@ -196,7 +196,7 @@ fn classify_save_chain<'a>(
                 _ => None,
             })
     });
-    io.map_or(SaveProblem::Other, |io| SaveProblem::from_kind(io.kind()))
+    io.map_or(SaveProblem::Other, SaveProblem::from_error)
 }
 
 /// The message for a failed save to `path` (the cause goes to the log).
@@ -232,6 +232,14 @@ fn save_sentence(path: &Path, problem: SaveProblem) -> String {
         SaveProblem::DiskFull => {
             tr("There is not enough space to save “{file}”.").replace("{file}", &file)
         }
+        SaveProblem::InUse => {
+            tr("“{file}” is in use by another program. Close it there, then save again.")
+                .replace("{file}", &file)
+        }
+        SaveProblem::PathTooLong => tr(
+            "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
+        )
+        .replace("{file}", &file),
         SaveProblem::Other => tr("“{file}” could not be saved.").replace("{file}", &file),
     }
 }
@@ -387,6 +395,15 @@ mod tests {
             classify_save(&io(ErrorKind::NotFound)),
             SaveProblem::FolderMissing
         );
+        // Another program holds the file (Windows: a sharing violation).
+        assert_eq!(
+            classify_save(&io(ErrorKind::ResourceBusy)),
+            SaveProblem::InUse
+        );
+        assert_eq!(
+            describe_save(Path::new("/x/a.bae"), &io(ErrorKind::ResourceBusy)),
+            "“/x/a.bae” is in use by another program. Close it there, then save again."
+        );
         assert_eq!(
             classify_save(&io(ErrorKind::StorageFull)),
             SaveProblem::DiskFull
@@ -438,6 +455,8 @@ mod tests {
             "The folder “{folder}” does not exist.",
             "There is not enough space to save “{file}”.",
             "“{file}” could not be saved.",
+            "“{file}” is in use by another program. Close it there, then save again.",
+            "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
             "“{file}” could not be opened.",
             "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
             "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
