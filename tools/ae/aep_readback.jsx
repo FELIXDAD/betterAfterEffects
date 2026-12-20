@@ -44,6 +44,22 @@
                 return v;
         }
     }
+    // A layer's layer styles: whether the group is on and each style added
+    // ("on" or "off"; a style not added cannot be turned on). null without
+    // any.
+    function layerStyles(layer) {
+        var group = null;
+        try { group = layer.property("ADBE Layer Styles"); } catch (e) {}
+        if (!group || !group.canSetEnabled) return null;
+        var styles = {};
+        for (var i = 1; i <= group.numProperties; i++) {
+            var p = group.property(i);
+            if (p.matchName.indexOf("/enabled") > 0 && p.canSetEnabled) {
+                styles[p.matchName.split("/")[0]] = p.enabled ? "on" : "off";
+            }
+        }
+        return { enabled: group.enabled, styles: styles };
+    }
     function walk(group, path, out) {
         for (var i = 1; i <= group.numProperties; i++) {
             var p = group.property(i);
@@ -131,7 +147,7 @@
             var layer = item.layer(l);
             var props = [];
             walk(layer, "", props);
-            comp.layers.push({
+            var entry = {
                 index: l,
                 name: layer.name,
                 matchName: layer.matchName,
@@ -140,7 +156,10 @@
                 startTime: layer.startTime,
                 enabled: layer.enabled,
                 properties: props
-            });
+            };
+            var styles = layerStyles(layer);
+            if (styles) entry.layerStyles = styles;
+            comp.layers.push(entry);
         }
         result.comps.push(comp);
     }
