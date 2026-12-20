@@ -493,10 +493,10 @@ impl AnimEvaluator {
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
         for &t in &times {
-            // Transform-only sampling would be cheaper; 03 evaluates whole comps.
+            // Each child samples its own shutter when converted.
             let at = self
                 .inner
-                .evaluate_comp_as(stage, &ec.path, t, instance)
+                .evaluate_local(stage, &ec.path, t, instance)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
