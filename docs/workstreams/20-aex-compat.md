@@ -287,6 +287,11 @@
 - [x] runner 的数量和内存（2026-12-19，数字见 `docs/perf.md` 第 7 节）：提前渲染的 runner 共用一份内存预算（物理内存八分之一，每个按帧的 8 倍、至少 64 MiB 计，可用内存少于 2 GiB 不再启动，借不到就在自己的 runner 里渲染、不等）；提前渲染的 runner 空闲 30 秒（包括占着没被取走的帧的）、效果自己的 runner 30 分钟不用（内存不够时 5 分钟）就停掉，用户回来时在后台再预热。十个蓝宝石效果的合成停下后 runner 从 32 个降到 11 个，播放 15.0 → 18.6 fps；停 10 分钟回来第一下 643 ms（5 分钟回收时 5935 ms）。
 - [ ] 下一批：文字轮廓（Text Layer 套件）和 Dynamic Stream（Swarm Builder 用）；.aep 里扁平化的序列数据；零拷贝第 2 步；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [x] Windows 的 PF_PlatData_RES_DLLINSTANCE 返回当前 AEX 的资源模块句柄。独立测试插件在 GLOBAL_SETUP 和 RENDER 均验证了句柄归属。L3tt3rM4pp3r2 可以加载，之后仍缺 Item 套件的尺寸和像素长宽比查询。Keylight 仍缺 ColorParamSuite。
+- [x] 插件崩溃时说出在哪里（2026-12-20，#1061：L3tt3rM4pp3r2、Pixel Sorter 4 在 Windows 上访问冲突，故障点不明）：runner 崩溃时在错误输出（BAE 的日志）里记一行，写明 Windows 异常或信号、读写的地址、出错的模块和偏移，以及插件当时在做什么（`GLOBAL_SETUP`、`SMART_RENDER`、载入、空闲钩子）。再记一行栈，是模块加偏移，最多 16 帧：Windows x64 按模块的展开表，macOS 按帧指针。之后照原样结束，BAE 看到的退出不变。BAE 这边的错误也写明 runner 怎么结束的，例如 `the plug-in crashed (access violation, 0xC0000005)`、`(SIGSEGV)`。偏移可以对照插件或 runner 的符号找到函数（macOS 用 `atos -l`）。
+  ```text
+  bae-aex-runner: crashed during SMART_RENDER: access violation (0xC0000005) reading 0x10 at Effect.aex+0x1a2b3
+  bae-aex-runner: stack: Effect.aex+0x1a2b3 < Effect.aex+0x4410 < bae-aex-runner.exe+0x2f00
+  ```
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）
