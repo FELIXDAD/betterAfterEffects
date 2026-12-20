@@ -713,7 +713,7 @@ impl CompositionViewer {
         cx: &PanelContext<'_>,
         session: &SharedSession,
         info: &CompInfo,
-    ) -> Option<EvaluatedComp> {
+    ) -> Option<std::sync::Arc<EvaluatedComp>> {
         let time = {
             let s = session.lock();
             s.held_viewer_time
@@ -722,7 +722,7 @@ impl CompositionViewer {
                 .map_or_else(|| s.time(&info.path), |(_, t)| *t)
         };
         live_evaluator(&mut self.eval, cx, session)
-            .evaluate_comp(cx.stage, &info.path, time)
+            .evaluate_comp_shared(cx.stage, &info.path, time)
             .ok()
     }
 
@@ -814,18 +814,13 @@ enum Nudge {
 /// Apply the viewer's own transform drag to an evaluated comp and recompute
 /// world matrices (value drags in panels are evaluated as overrides instead:
 /// [`live_evaluator`]).
-fn apply_overrides(comp: &mut EvaluatedComp, drag: Option<&transform::TransformDrag>) {
+fn apply_overrides(comp: &mut EvaluatedComp, d: &transform::TransformDrag) {
     let mut changed = false;
     for layer in &mut comp.layers {
         let three_d = layer.switches.three_d;
         let mut t: Transform = layer.transform;
         let mut touched = false;
-        if let Some((d, e)) = drag.and_then(|d| {
-            d.edits
-                .iter()
-                .find(|e| e.path == layer.path)
-                .map(|e| (d, e))
-        }) {
+        if let Some(e) = d.edits.iter().find(|e| e.path == layer.path) {
             touched = true;
             // Pan Behind: the masks stay put while the content slides.
             if let Some(shift) = d.mask_shift(e) {
@@ -1717,7 +1712,10 @@ impl Panel for CompositionViewer {
         {
             eval.set_image_samples(Some(g.samples().clone()));
         }
-        let mut comp = match eval.evaluate_comp(cx.stage, &info.path, time) {
+        // The evaluation of the last frame when nothing changed since, and
+        // after an edit only the layers it touched evaluated again; shared
+        // with the live renderer, copied only when drags change it here.
+        let mut comp = match eval.evaluate_comp_shared(cx.stage, &info.path, time) {
             Ok(c) => c,
             Err(e) => {
                 ui.painter().text(
@@ -1741,18 +1739,23 @@ impl Panel for CompositionViewer {
             Some(Nudge::Layers(d, _)) => Some(d),
             _ => None,
         };
-        apply_overrides(
-            &mut comp,
-            self.select
-                .drag
-                .as_ref()
-                .or(nudged)
-                .or(self.type_tool.move_drag()),
-        );
+        if let Some(drag) = self
+            .select
+            .drag
+            .as_ref()
+            .or(nudged)
+            .or(self.type_tool.move_drag())
+            && !drag.edits.is_empty()
+        {
+            apply_overrides(std::sync::Arc::make_mut(&mut comp), drag);
+        }
         // Shape groups being dragged.
-        for d in &self.select.group_drags {
-            if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
-                d.preview(l, self.select.group_copy);
+        if !self.select.group_drags.is_empty() {
+            let comp = std::sync::Arc::make_mut(&mut comp);
+            for d in &self.select.group_drags {
+                if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
+                    d.preview(l, self.select.group_copy);
+                }
             }
         }
         // A mask or shape path being edited shows in the picture, not only as
@@ -1767,7 +1770,7 @@ impl Panel for CompositionViewer {
             previews = d.previews();
         }
         for (prim, path) in &previews {
-            overlay::apply_path_preview(&mut comp, prim, path);
+            overlay::apply_path_preview(std::sync::Arc::make_mut(&mut comp), prim, path);
         }
         // The 3D view: 3D layers are seen through its camera.
         let size = DVec2::new(f64::from(info.width), f64::from(info.height));
@@ -1880,7 +1883,7 @@ impl Panel for CompositionViewer {
                 .and_then(|g| g.show_render_preview(preview))
         } else if direct {
             self.gpu.as_mut().and_then(|g| {
-                g.frame(
+                g.frame_shared(
                     cx.resources,
                     cx.stage,
                     &comp,
@@ -2015,7 +2018,7 @@ impl Panel for CompositionViewer {
                 }
             }
         }
-        let mut vector = std::borrow::Cow::Borrowed(&comp);
+        let mut vector = std::borrow::Cow::Borrowed(&*comp);
         // Whether `vector` has layers to draw on the CPU (no copy of the
         // comp is made when it has none: every frame, a big comp's worth).
         let mut draw_vector = true;
@@ -2036,7 +2039,7 @@ impl Panel for CompositionViewer {
                 // Text renders on the GPU too: nothing is drawn over the image.
                 draw_vector = false;
             } else {
-                let mut text_only = comp.clone();
+                let mut text_only = (*comp).clone();
                 for l in &mut text_only.layers {
                     if l.kind != LayerKind::Text {
                         l.visible = false;
