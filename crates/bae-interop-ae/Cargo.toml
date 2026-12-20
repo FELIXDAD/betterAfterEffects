@@ -10,6 +10,7 @@ publish.workspace = true
 
 # No GPU, window or platform dependencies: imports run headless (agents, CI).
 [dependencies]
+flate2.workspace = true
 effectcraft-psd.workspace = true
 bae-model.workspace = true
 schemars.workspace = true
@@ -19,6 +20,10 @@ thiserror.workspace = true
 
 [dev-dependencies]
 bae-anim.workspace = true
+flate2.workspace = true
+
+[build-dependencies]
+# build.rs deflates the embedded scripts (inflated once at run time).
 flate2.workspace = true
 
 [lints]
