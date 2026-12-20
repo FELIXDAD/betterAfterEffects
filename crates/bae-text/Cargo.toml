@@ -24,6 +24,7 @@ icu_segmenter = { version = "2.3", default-features = false, features = ["compil
 kurbo.workspace = true
 parking_lot.workspace = true
 parley.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 skrifa.workspace = true
 

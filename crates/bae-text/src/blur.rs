@@ -1,6 +1,8 @@
 //! Animate Text > Blur on the CPU: a Gaussian approximated by three box
 //! blurs per axis, on premultiplied RGBA8 pixels.
 
+use rayon::prelude::*;
+
 /// Box widths of three passes approximating a Gaussian of `sigma` texels
 /// (Kovesi: "Fast almost-Gaussian filtering").
 fn boxes(sigma: f64) -> [usize; 3] {
@@ -16,38 +18,58 @@ fn boxes(sigma: f64) -> [usize; 3] {
     std::array::from_fn(|i| if i < m { lower } else { upper })
 }
 
-/// One box pass of width `size` (odd) along rows of `len` texels, `stride`
-/// apart, `count` of them `step` apart; texels outside are transparent.
-fn box_pass(
-    src: &[f32],
-    dst: &mut [f32],
-    len: usize,
-    count: usize,
-    stride: usize,
-    step: usize,
-    size: usize,
-) {
-    let r = size / 2;
+type Pixel = [f32; 4];
+
+/// A running sum per channel, in the original accumulation order. Adjacent
+/// rows are independent. Keep small glyphs together on one thread.
+fn rows(src: &[Pixel], dst: &mut [Pixel], width: usize, size: usize) {
+    let radius = size / 2;
     let k = 1.0 / size as f32;
-    for line in 0..count {
-        let base = line * step;
-        let at = |i: usize| base + i * stride;
-        for c in 0..4 {
-            let mut sum = 0.0;
-            for i in 0..=r.min(len.saturating_sub(1)) {
-                sum += src[at(i) * 4 + c];
-            }
-            for i in 0..len {
-                dst[at(i) * 4 + c] = sum * k;
-                if i + r + 1 < len {
-                    sum += src[at(i + r + 1) * 4 + c];
+    let batch = width * (16384 / width).max(1);
+    dst.par_chunks_mut(batch)
+        .zip(src.par_chunks(batch))
+        .for_each(|(output, input)| {
+            for (src, dst) in input
+                .chunks_exact(width)
+                .zip(output.chunks_exact_mut(width))
+            {
+                let mut sum = [0.; 4];
+                for texel in src.iter().take(radius + 1) {
+                    for c in 0..4 {
+                        sum[c] += texel[c];
+                    }
                 }
-                if i >= r {
-                    sum -= src[at(i - r) * 4 + c];
+                for (i, p) in dst.iter_mut().enumerate() {
+                    *p = sum.map(|v| v * k);
+                    if let Some(next) = src.get(i + radius + 1) {
+                        for c in 0..4 {
+                            sum[c] += next[c];
+                        }
+                    }
+                    if i >= radius {
+                        for c in 0..4 {
+                            sum[c] -= src[i - radius][c];
+                        }
+                    }
                 }
             }
-        }
-    }
+        });
+}
+
+/// Turn columns into contiguous rows for the three vertical passes.
+/// Transpose a band at a time to reuse the source cache lines.
+fn transpose(src: &[Pixel], dst: &mut [Pixel], width: usize, height: usize) {
+    const BAND: usize = 32;
+    dst.par_chunks_mut(height * BAND)
+        .with_min_len((16384 / height / BAND).max(1))
+        .enumerate()
+        .for_each(|(i, band)| {
+            for (y, row) in src.chunks_exact(width).enumerate() {
+                for (x, p) in row[i * BAND..].iter().take(BAND).enumerate() {
+                    band[x * height + y] = *p;
+                }
+            }
+        });
 }
 
 /// Blurs premultiplied RGBA8 `pixels` (`width × height`) with σ `sigma`
@@ -56,22 +78,29 @@ pub fn gaussian(pixels: &mut [u8], width: usize, height: usize, sigma: [f64; 2])
     if width == 0 || height == 0 {
         return;
     }
-    let mut a: Vec<f32> = pixels.iter().map(|&v| f32::from(v)).collect();
-    let mut b = vec![0.0; a.len()];
+    let mut a: Vec<Pixel> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|rgba| rgba.map(f32::from))
+        .collect();
+    let mut b = vec![[0.; 4]; a.len()];
     if sigma[0] > 0.05 {
         for size in boxes(sigma[0]) {
-            box_pass(&a, &mut b, width, height, 1, width, size);
+            rows(&a, &mut b, width, size);
             std::mem::swap(&mut a, &mut b);
         }
     }
     if sigma[1] > 0.05 {
+        transpose(&a, &mut b, width, height);
         for size in boxes(sigma[1]) {
-            box_pass(&a, &mut b, height, width, width, 1, size);
+            rows(&b, &mut a, height, size);
             std::mem::swap(&mut a, &mut b);
         }
+        transpose(&b, &mut a, height, width);
     }
-    for (p, v) in pixels.iter_mut().zip(a) {
-        *p = v.round().clamp(0.0, 255.0) as u8;
+    for (p, v) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(a) {
+        *p = v.map(|x| x.round().clamp(0., 255.) as u8);
     }
 }
 
@@ -114,13 +143,18 @@ mod tests {
             px[20 * 4 + c] = 255;
         }
         // In floats (scaled up so the tails do not round away).
-        let mut f: Vec<f32> = px.iter().map(|&v| f32::from(v) * 40.0).collect();
-        let mut g = vec![0.0; f.len()];
+        let mut f: Vec<Pixel> = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p.map(|v| f32::from(v) * 40.))
+            .collect();
+        let mut g = vec![[0.; 4]; f.len()];
         for size in boxes(3.0) {
-            box_pass(&f, &mut g, w, h, 1, w, size);
+            rows(&f, &mut g, w, size);
             std::mem::swap(&mut f, &mut g);
         }
-        let alpha: Vec<f32> = (0..w).map(|i| f[i * 4 + 3]).collect();
+        let alpha: Vec<f32> = (0..w).map(|i| f[i][3]).collect();
         let total: f32 = alpha.iter().sum();
         assert!((total - 255.0 * 40.0).abs() < 1.0, "{total}");
         assert!(alpha[20] > alpha[17] && alpha[17] > alpha[14], "{alpha:?}");
@@ -130,5 +164,74 @@ mod tests {
         assert!((0.6..0.8).contains(&near), "{near}");
         gaussian(&mut px, w, h, [3.0, 0.0]);
         assert!(px[20 * 4 + 3] < 255 && px[17 * 4 + 3] > 0);
+    }
+
+    #[test]
+    fn tiled_blurs_match_scalar_pixels_on_both_axes() {
+        for (w, h) in [(1, 45), (37, 1), (79, 61), (281, 137)] {
+            for sigma in [[0., 5.3], [2.4, 0.], [2.4, 5.3], [37.4, 14.1]] {
+                let mut actual: Vec<u8> = (0..w * h * 4)
+                    .map(|i| ((i * 119 + 31 * i / 7) % 256) as u8)
+                    .collect();
+                let mut expected = actual.clone();
+                gaussian(&mut actual, w, h, sigma);
+                reference(&mut expected, w, h, sigma);
+                assert!(actual == expected, "{w}x{h} {sigma:?}");
+            }
+        }
+    }
+
+    fn reference(pixels: &mut [u8], width: usize, height: usize, sigma: [f64; 2]) {
+        let mut a: Vec<f32> = pixels.iter().map(|&v| f32::from(v)).collect();
+        let mut b = vec![0.0; a.len()];
+        if sigma[0] > 0.05 {
+            for size in boxes(sigma[0]) {
+                reference_pass(&a, &mut b, width, height, 1, width, size);
+                std::mem::swap(&mut a, &mut b);
+            }
+        }
+        if sigma[1] > 0.05 {
+            for size in boxes(sigma[1]) {
+                reference_pass(&a, &mut b, height, width, width, 1, size);
+                std::mem::swap(&mut a, &mut b);
+            }
+        }
+        for (p, v) in pixels.iter_mut().zip(a) {
+            *p = v.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    /// One box pass of width `size` (odd) along rows of `len` texels, `stride`
+    /// apart, `count` of them `step` apart; texels outside are transparent.
+    fn reference_pass(
+        src: &[f32],
+        dst: &mut [f32],
+        len: usize,
+        count: usize,
+        stride: usize,
+        step: usize,
+        size: usize,
+    ) {
+        let r = size / 2;
+        let k = 1.0 / size as f32;
+        for line in 0..count {
+            let base = line * step;
+            let at = |i: usize| base + i * stride;
+            for c in 0..4 {
+                let mut sum = 0.0;
+                for i in 0..=r.min(len.saturating_sub(1)) {
+                    sum += src[at(i) * 4 + c];
+                }
+                for i in 0..len {
+                    dst[at(i) * 4 + c] = sum * k;
+                    if i + r + 1 < len {
+                        sum += src[at(i + r + 1) * 4 + c];
+                    }
+                    if i >= r {
+                        sum -= src[at(i - r) * 4 + c];
+                    }
+                }
+            }
+        }
     }
 }
