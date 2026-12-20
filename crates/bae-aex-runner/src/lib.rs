@@ -36,7 +36,9 @@ macro_rules! missing {
 }
 
 mod aegp;
+mod color;
 mod crash;
+mod gaps;
 mod gpu;
 pub mod host;
 mod param_utils;

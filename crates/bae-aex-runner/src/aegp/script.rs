@@ -354,7 +354,7 @@ pub(super) unsafe extern "C" fn execute_script(
     }
     match outcome {
         Ok(_) => ok(),
-        Err(_) => ae::A_Err_GENERIC as ae::A_Err,
+        Err(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
     }
 }
 

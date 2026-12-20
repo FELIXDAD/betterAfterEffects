@@ -293,6 +293,15 @@
   bae-aex-runner: crashed during SMART_RENDER: access violation (0xC0000005) reading 0x10 at Effect.aex+0x1a2b3
   bae-aex-runner: stack: Effect.aex+0x1a2b3 < Effect.aex+0x4410 < bae-aex-runner.exe+0x2f00
   ```
+- [x] 插件要了什么没拿到（2026-12-20，#1061：Swarm Builder、mocha shape 报 515，FMT Metallic Paint 报 517；515 就是 `PF_Err_INVALID_CALLBACK`，即 runner 给没实现的回调的回答）：日志里每种只记一次，带上插件当时在做的命令。三种情况：
+  - 没给的 suite：写出名字和版本。BAE 不认识这个版本时，写出它认识哪些版本（after-effects-sys 里有结构的版本）。
+  - 没实现的回调：写出 suite 和序号，以及插件拿到的版本里这个位置的函数名，例如 `callback not provided: AEGP Item Suite #16 (AEGP_GetItemDimensions) during SMART_RENDER`。
+  - runner 的函数拒绝了调用：写出代码位置和错误号，例如 `refused a call from the plug-in (aegp/items.rs:120, error 516)`。
+- [x] suite 的版本（同一天，对照 SDK 的结构逐个查过 runner 给出的 suite）：
+  - PF World Suite v1 的 `new_world` 参数和 v2 不同，以前给的是 v2 的表，v1 的插件会把世界指针当成像素格式读，现在 v1 有自己的表。
+  - AEGP Effect Suite 的 `AEGP_DisposeEffect` 在 v1、v2 是第 8 位，v3 起是第 7 位，以前所有版本都按 v1 摆。v3 到 v5 的插件释放效果时拿到 515，调 `AEGP_ApplyEffect` 时跑到释放函数。
+  - Effect、Utility、PF AE App 三个 suite 改为按 SDK 每个版本的函数名摆位置，Utility v1、v2、v4 和 App v5、v6（版本号 7 和 1）以前都没有，App 补了 `PF_AppGetLanguage`（`en_US`）。
+  - 新给的 suite：PF Color、Color16、ColorFloat（RGB 与 HLS、YIQ 互转，亮度、色相、明度、饱和度），`in_data->utils->colorCB` 以前是未实现的回调，现在也给出同样的函数；PF PointParamSuite、AngleParamSuite（点和角度参数的浮点值）；PF Cache On Load Suite（无事可做）；PF AE Adv Item Suite（时间移动、强制重渲染都不需要做，效果是否启用答“是”）。8 位的换算按 SDK 文档；16 位按 0–32768，浮点按 0–1，这两种文档没写，是推断。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

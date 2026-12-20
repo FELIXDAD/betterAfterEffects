@@ -251,7 +251,7 @@ pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::P
 pub(crate) unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
     // SAFETY: the caller guarantees the world.
     let Some(w) = (unsafe { world.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if !w.reserved0.is_null() {
         // SAFETY: `reserved0` holds the world's boxed pixels.
@@ -272,7 +272,7 @@ unsafe extern "C" fn suite_new_world(
 ) -> ae::PF_Err {
     // SAFETY: `world` is the plug-in's out world.
     let Some(world) = (unsafe { world.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     make_world(width, height, format as u32, world);
     ae::PF_Err_NONE as ae::PF_Err
@@ -300,7 +300,7 @@ unsafe extern "C" fn suite_pixel_format(
             };
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -315,6 +315,72 @@ unsafe extern "C" fn set_options_button_name(
 
 static EFFECT_UI_SUITE: ae::PF_EffectUISuite1 = ae::PF_EffectUISuite1 {
     PF_SetOptionsButtonName: Some(set_options_button_name),
+};
+
+/// PF_WorldSuite1: its new_world takes flags, as the in-data callback does
+/// (PF_WorldSuite2's takes a clear flag and a pixel format).
+static WORLD_SUITE1: ae::PF_WorldSuite1 = ae::PF_WorldSuite1 {
+    new_world: Some(util_new_world),
+    dispose_world: Some(util_dispose_world),
+};
+
+/// PF_SetNoCacheOnLoad: BAE keeps no plug-in cache, nothing to change.
+unsafe extern "C" fn no_cache_on_load(_: ae::PF_ProgPtr, _: ae::A_long) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+static CACHE_ON_LOAD_SUITE1: ae::PF_CacheOnLoadSuite1 = ae::PF_CacheOnLoadSuite1 {
+    PF_SetNoCacheOnLoad: Some(no_cache_on_load),
+};
+
+/// PF_MoveTimeStep, PF_MoveTimeStepActiveItem, PF_TouchActiveItem and
+/// PF_ForceRerender: the runner has no time to move or panel to redraw,
+/// and BAE renders again whenever what a frame depends on changes.
+unsafe extern "C" fn move_time_step(
+    _: *mut ae::PF_InData,
+    _: *mut ae::PF_EffectWorld,
+    _: ae::PF_Step,
+    _: ae::A_long,
+) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn move_active_time_step(_: ae::PF_Step, _: ae::A_long) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn touch_active_item() -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn force_rerender(
+    _: *mut ae::PF_InData,
+    _: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// PF_EffectIsActiveOrEnabled: an effect the runner renders is on.
+unsafe extern "C" fn effect_is_active(
+    _: ae::PF_ContextH,
+    enabled: *mut ae::PF_Boolean,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's out value.
+    match unsafe { enabled.as_mut() } {
+        Some(out) => {
+            *out = 1;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
+    }
+}
+
+static ADV_ITEM_SUITE1: ae::PF_AdvItemSuite1 = ae::PF_AdvItemSuite1 {
+    PF_MoveTimeStep: Some(move_time_step),
+    PF_MoveTimeStepActiveItem: Some(move_active_time_step),
+    PF_TouchActiveItem: Some(touch_active_item),
+    PF_ForceRerender: Some(force_rerender),
+    PF_EffectIsActiveOrEnabled: Some(effect_is_active),
 };
 
 static WORLD_SUITE: ae::PF_WorldSuite2 = ae::PF_WorldSuite2 {
@@ -332,7 +398,7 @@ unsafe extern "C" fn util_new_world(
 ) -> ae::PF_Err {
     // SAFETY: `world` is the plug-in's out world.
     let Some(world) = (unsafe { world.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let deep = flags as u32 & ae::PF_NewWorldFlag_DEEP_PIXELS as u32 != 0;
     let format = if deep { ARGB64 } else { ARGB32 };
@@ -362,7 +428,39 @@ unsafe extern "C" fn acquire_suite(
     let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
     let found: Option<*const c_void> = match name {
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
-        n if n == ae::kPFWorldSuite => Some((&raw const WORLD_SUITE).cast()),
+        n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
+            Some((&raw const WORLD_SUITE1).cast())
+        }
+        n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion2 as i32 => {
+            Some((&raw const WORLD_SUITE).cast())
+        }
+        n if n == ae::kPFColorCallbacksSuite
+            && version == ae::kPFColorCallbacksSuiteVersion1 as i32 =>
+        {
+            Some((&raw const crate::color::COLOR_SUITE8).cast())
+        }
+        n if n == ae::kPFColorCallbacks16Suite
+            && version == ae::kPFColorCallbacks16SuiteVersion1 as i32 =>
+        {
+            Some((&raw const crate::color::COLOR_SUITE16).cast())
+        }
+        n if n == ae::kPFColorCallbacksFloatSuite
+            && version == ae::kPFColorCallbacksFloatSuiteVersion1 as i32 =>
+        {
+            Some((&raw const crate::color::COLOR_SUITE_FLOAT).cast())
+        }
+        n if n == ae::kPFPointParamSuite && version == ae::kPFPointParamSuiteVersion1 as i32 => {
+            Some((&raw const crate::param_utils::POINT_PARAM_SUITE1).cast())
+        }
+        n if n == ae::kPFAngleParamSuite && version == ae::kPFAngleParamSuiteVersion1 as i32 => {
+            Some((&raw const crate::param_utils::ANGLE_PARAM_SUITE1).cast())
+        }
+        n if n == ae::kPFCacheOnLoadSuite && version == ae::kPFCacheOnLoadSuiteVersion1 as i32 => {
+            Some((&raw const CACHE_ON_LOAD_SUITE1).cast())
+        }
+        n if n == ae::kPFAdvItemSuite && version == ae::kPFAdvItemSuiteVersion1 as i32 => {
+            Some((&raw const ADV_ITEM_SUITE1).cast())
+        }
         n if n == ae::kPFEffectUISuite => Some((&raw const EFFECT_UI_SUITE).cast()),
         n if n == ae::kPFPixelDataSuite && version == ae::kPFPixelDataSuiteVersion1 as i32 => {
             Some((&raw const PIXEL_DATA_SUITE1).cast())
@@ -416,9 +514,15 @@ unsafe extern "C" fn acquire_suite(
             ae::kSPNoError as ae::SPErr
         }
         None => {
-            eprintln!(
-                "bae-aex-runner: suite not provided: {} v{version}",
-                String::from_utf8_lossy(&name[..name.len() - 1])
+            let printable = String::from_utf8_lossy(&name[..name.len() - 1]);
+            crate::gaps::once(
+                crate::gaps::Key::Text(format!("suite {printable} v{version}")),
+                || {
+                    format!(
+                        "suite not provided: {printable} v{version}{}",
+                        crate::aegp::sdk_versions(name, version)
+                    )
+                },
             );
             SUITE_NOT_FOUND
         }
@@ -944,7 +1048,7 @@ enum Checkout {
 /// the callback.
 pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
     call.unsupported.get_or_insert_with(|| what.to_owned());
-    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
+    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
 
 /// The call of the command a plug-in is in, for suite functions that are
@@ -1006,7 +1110,7 @@ unsafe extern "C" fn register_ui(
             unsafe { call(effect_ref).custom_ui = Some(*info) };
             ae::PF_Err_NONE as ae::PF_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -1046,7 +1150,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
         frame.defs.get(index).copied()
     } else {
         let Some(&now) = frame.defs.get(index) else {
-            return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
         // A layer parameter's definition holds its pixels now.
         if now.param_type == ae::PF_Param_LAYER {
@@ -1064,7 +1168,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
             *out = def;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -1224,11 +1328,11 @@ unsafe extern "C" fn checkout_layer(
     // SAFETY: `effect_ref` is this command's `Call`.
     let call = unsafe { call(effect_ref) };
     let Some(frame) = call.frame.as_mut() else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: `result` is the plug-in's out struct.
     let Some(result) = (unsafe { result.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let checkout = if !frame.own_layer(index as usize) {
         match frame.param_layer(index as usize) {
@@ -1314,10 +1418,10 @@ unsafe extern "C" fn checkout_layer_pixels(
     let call = unsafe { call(effect_ref) };
     // SAFETY: `pixels` is the plug-in's out pointer.
     let (Some(frame), Some(out)) = (call.frame.as_mut(), unsafe { pixels.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let Some(&(_, checkout)) = frame.checkouts.iter().find(|c| c.0 == checkout_id) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     *out = match checkout {
         Checkout::Input => &raw mut frame.input,
@@ -1345,7 +1449,7 @@ unsafe extern "C" fn checkout_output(
             *out = &raw mut frame.output;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -1360,7 +1464,7 @@ unsafe extern "C" fn const_sequence_data(
             *out = unsafe { call(effect_ref) }.sequence.cast();
             ae::PF_Err_NONE as ae::PF_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -1501,7 +1605,7 @@ unsafe extern "C" fn iterate8(
         trace::world(dst)
     );
     let Some(pix) = pix else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: the plug-in passes worlds the host gave it.
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
@@ -1524,7 +1628,7 @@ unsafe extern "C" fn iterate16(
         trace::world(dst)
     );
     let Some(pix) = pix else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: the plug-in passes worlds the host gave it.
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
@@ -1610,7 +1714,7 @@ unsafe fn copy_world(
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
     let (s, d) = unsafe {
@@ -1734,7 +1838,7 @@ unsafe fn fill_world(
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let Some(world) = (unsafe { world.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
     let r = unsafe { rect.as_ref() }.copied().unwrap_or(whole(world));
@@ -2032,7 +2136,7 @@ unsafe fn transfer(
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
     let (r, mask) = unsafe {
@@ -2151,10 +2255,10 @@ unsafe extern "C" fn transform_world(
         )
     };
     let (Some(src), Some(dst), Some(mode)) = (src, dst, mode) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if matrices.is_null() || count < 1 {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     // SAFETY: the plug-in passes `count` matrices.
     let given = unsafe { std::slice::from_raw_parts(matrices, count as usize) };
@@ -2235,7 +2339,7 @@ unsafe extern "C" fn blend(
             dst.as_ref()
         })
     else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let t = (f64::from(ratio) / 65536.0) as f32;
     let w = dst.width.min(a.width).min(b.width);
@@ -2313,14 +2417,14 @@ unsafe extern "C" fn convolve(
     );
     // SAFETY: the plug-in passes worlds the host gave it.
     let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     if size < 1
         || [a_kernel, r_kernel, g_kernel, b_kernel]
             .iter()
             .any(|k| k.is_null())
     {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     }
     let flags = flags as u32;
     let one_d = flags & ae::PF_KernelFlag_1D != 0;
@@ -2438,7 +2542,7 @@ unsafe extern "C" fn transfer_rect(
     // mode, worlds and rects.
     unsafe {
         let Some(mode) = comp_mode.as_ref() else {
-            return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
         let straight = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
         transfer(
@@ -2510,7 +2614,7 @@ unsafe extern "C" fn layer_channel_count(
             *out = 0;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -2529,7 +2633,7 @@ unsafe extern "C" fn layer_channel_none<T>(
             *out = 0;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -2587,7 +2691,7 @@ macro_rules! iterate_origin {
             dst: *mut ae::PF_EffectWorld,
         ) -> ae::PF_Err {
             let Some(pix) = pix else {
-                return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             };
             // SAFETY: the plug-in passes worlds the host gave it, null or a
             // point.
@@ -2679,7 +2783,7 @@ unsafe extern "C" fn iterate_generic(
 ) -> ae::PF_Err {
     trace!("iterate_generic iterations={iterations}");
     let Some(f) = f else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
     // Once per processor: each thread calls it once, with its index.
@@ -2806,11 +2910,11 @@ unsafe fn sample_into<P>(
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let (Some(p), Some(out)) = (unsafe { params.as_ref() }, unsafe { out.as_mut() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
     let Some(world) = (unsafe { p.src.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let (x, y) = (unfixed(x), unfixed(y));
     let v = match how {
@@ -2933,7 +3037,7 @@ unsafe fn premultiply_with(
 ) -> ae::PF_Err {
     // SAFETY: as the caller accepts.
     let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     for y in 0..src.height.min(dst.height) {
         for x in 0..src.width.min(dst.width) {
@@ -2976,7 +3080,7 @@ unsafe extern "C" fn premultiply_color8(
     );
     // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let matte = [c.red, c.green, c.blue].map(|v| f32::from(v) / 255.0);
     // SAFETY: the plug-in's worlds.
@@ -3001,7 +3105,7 @@ unsafe extern "C" fn premultiply_color16(
     );
     // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let matte = [c.red, c.green, c.blue].map(|v| f32::from(v) / 32768.0);
     // SAFETY: the plug-in's worlds.
@@ -3026,7 +3130,7 @@ unsafe extern "C" fn premultiply_color_float(
     );
     // SAFETY: the plug-in's colour, or null.
     let Some(c) = (unsafe { color.as_ref() }) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: the plug-in's worlds.
     unsafe { premultiply_with(src, [c.red, c.green, c.blue], forward != 0, dst) }
@@ -3048,7 +3152,7 @@ unsafe fn pixel_data<P>(
             *out = if pixels.is_null() { w.data } else { pixels }.cast();
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -3128,7 +3232,7 @@ unsafe extern "C" fn iterate_float(
         trace::world(dst)
     );
     let Some(pix) = pix else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: the plug-in passes worlds the host gave it.
     unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
@@ -3174,7 +3278,7 @@ unsafe extern "C" fn get_platform_data(
 ) -> ae::PF_Err {
     let paths = PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner());
     let (Some((exe, res)), false) = (paths.as_ref(), data.is_null()) else {
-        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     let (path, wide) = match which as u32 {
         // The application's main window: there is none.
@@ -3196,7 +3300,7 @@ unsafe extern "C" fn get_platform_data(
             // SAFETY: name is a NUL-terminated UTF-16 path.
             let instance = unsafe { GetModuleHandleW(name.as_ptr()) };
             if instance.is_null() {
-                return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             }
             // SAFETY: the plug-in passes room for one HINSTANCE.
             unsafe { data.cast::<*mut c_void>().write(instance) };
@@ -3306,15 +3410,7 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.iterate_origin_non_clip_src16 = Some(iterate_origin_non_clip16);
     u.get_pixel_data8 = Some(pixel_data8);
     u.get_pixel_data16 = Some(pixel_data16);
-    let c = &mut u.colorCB;
-    c.RGBtoHLS = missing!(colorCB.RGBtoHLS);
-    c.HLStoRGB = missing!(colorCB.HLStoRGB);
-    c.RGBtoYIQ = missing!(colorCB.RGBtoYIQ);
-    c.YIQtoRGB = missing!(colorCB.YIQtoRGB);
-    c.Luminance = missing!(colorCB.Luminance);
-    c.Hue = missing!(colorCB.Hue);
-    c.Lightness = missing!(colorCB.Lightness);
-    c.Saturation = missing!(colorCB.Saturation);
+    u.colorCB = crate::color::CALLBACKS8;
     let a = &mut u.ansi;
     a.atan = Some(atan);
     a.atan2 = Some(atan2);
@@ -3443,7 +3539,7 @@ unsafe extern "C" fn get_callback_addr(
             *out = f;
             ae::PF_Err_NONE as ae::PF_Err
         }
-        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err),
     }
 }
 
@@ -5066,6 +5162,77 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 mod tests {
     use super::*;
 
+    /// A suite of `name` at `version`, as a plug-in acquires it.
+    fn acquired(name: &[u8], version: u32) -> Option<*const c_void> {
+        let mut suite = std::ptr::null();
+        // SAFETY: a NUL-terminated name and an out pointer.
+        let err = unsafe { acquire_suite(name.as_ptr().cast(), version as i32, &mut suite) };
+        (err == ae::kSPNoError as ae::SPErr).then_some(suite)
+    }
+
+    /// PF World Suite v1's new_world takes flags (v2's a clear flag and a
+    /// pixel format): each version gets its own table.
+    #[test]
+    fn each_world_suite_version_has_its_own_new_world() {
+        let v1 = acquired(ae::kPFWorldSuite, ae::kPFWorldSuiteVersion1).unwrap();
+        // SAFETY: the table acquire_suite gave for version 1.
+        let v1 = unsafe { &*v1.cast::<ae::PF_WorldSuite1>() };
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        let deep = ae::PF_NewWorldFlag_DEEP_PIXELS as ae::PF_NewWorldFlags;
+        // SAFETY: an out world, disposed below.
+        unsafe {
+            assert_eq!(
+                v1.new_world.unwrap()(std::ptr::null_mut(), 4, 2, deep, &mut world),
+                0
+            );
+        }
+        assert_eq!(
+            (world.width, world.height, world_format(&world)),
+            (4, 2, ARGB64)
+        );
+        // SAFETY: the world new_world made.
+        unsafe { v1.dispose_world.unwrap()(std::ptr::null_mut(), &mut world) };
+        assert!(acquired(ae::kPFWorldSuite, ae::kPFWorldSuiteVersion2).is_some());
+        assert!(acquired(ae::kPFWorldSuite, 3).is_none());
+    }
+
+    /// The suites added for plug-ins' render-time calls are there.
+    #[test]
+    fn render_time_suites_are_given() {
+        for (name, version) in [
+            (
+                &ae::kPFColorCallbacksSuite[..],
+                ae::kPFColorCallbacksSuiteVersion1,
+            ),
+            (
+                ae::kPFColorCallbacks16Suite,
+                ae::kPFColorCallbacks16SuiteVersion1,
+            ),
+            (
+                ae::kPFColorCallbacksFloatSuite,
+                ae::kPFColorCallbacksFloatSuiteVersion1,
+            ),
+            (ae::kPFPointParamSuite, ae::kPFPointParamSuiteVersion1),
+            (ae::kPFAngleParamSuite, ae::kPFAngleParamSuiteVersion1),
+            (ae::kPFCacheOnLoadSuite, ae::kPFCacheOnLoadSuiteVersion1),
+            (ae::kPFAdvItemSuite, ae::kPFAdvItemSuiteVersion1),
+        ] {
+            assert!(
+                acquired(name, version).is_some(),
+                "{}",
+                String::from_utf8_lossy(name)
+            );
+        }
+        let adv = acquired(ae::kPFAdvItemSuite, ae::kPFAdvItemSuiteVersion1).unwrap();
+        // SAFETY: the table acquire_suite gave.
+        let adv = unsafe { &*adv.cast::<ae::PF_AdvItemSuite1>() };
+        let mut on = 0;
+        // SAFETY: an out value.
+        unsafe { adv.PF_EffectIsActiveOrEnabled.unwrap()(std::ptr::null_mut(), &mut on) };
+        assert_eq!(on, 1);
+    }
+
     #[cfg(windows)]
     #[test]
     fn resource_instance_is_the_loaded_dll() {
@@ -5118,7 +5285,7 @@ mod tests {
             get(ae::PF_Callback_ITERATE16_NO_MAX_THREADS as u32),
             (0, iterate16)
         );
-        let bad = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+        let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         assert_eq!(get(ae::PF_Callback_NONE as u32).0, bad);
         assert_eq!(get(ae::PF_Callback_OBSOLETE0 as u32).0, bad);
     }
