@@ -237,7 +237,8 @@ fn statistics(
     u: &UniformWriter,
     input: &GpuImage,
 ) -> Result<GpuImage, RenderError> {
-    let bins = target.allocate(IRect::from_size(64, 256), 1.)?;
+    // Two histograms side by side (`shadow.wgsl`).
+    let bins = target.allocate(IRect::from_size(128, 256), 1.)?;
     let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
     super::dispatch(target, "histogram", u, &[input], &bins, [128, 128])?;
     super::dispatch(target, "percentiles", u, &[&bins], &stats, [8, 8])?;
