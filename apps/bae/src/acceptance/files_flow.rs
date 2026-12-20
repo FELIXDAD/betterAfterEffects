@@ -1894,17 +1894,22 @@ fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
     assert_eq!(keys, 2);
     let effects = bae_motion::effect::effects_of(s, &layer("logo.png"));
     assert_eq!(effects.len(), 1, "{effects:?}");
-    // The shadow's opacity, as AE's property (read back as AE keeps it).
-    let opacity = bae_interop_ae::names::encode_names(&[
-        "ADBE Layer Styles",
-        "dropShadow/enabled",
-        "dropShadow/opacity",
-    ]);
-    let opacity = s
-        .prim(&layer("logo.png"))
-        .and_then(|v| bae_motion::query::static_value(&v, &opacity))
-        .and_then(|v| v.as_f64());
-    assert_eq!(opacity, Some(40.0));
+    // The styles come back as BAE's: Drop Shadow (at 40% opacity) and
+    // Stroke, both on.
+    let styles = layer("logo.png")
+        .child(bae_model::layer_styles::PRIM)
+        .unwrap();
+    let param = |id: &str| {
+        s.prim(&styles)
+            .and_then(|v| bae_motion::query::static_value(&v, id))
+            .and_then(|v| v.as_f64().or_else(|| v.as_bool().map(f64::from)))
+    };
+    assert_eq!(param("param:0103"), Some(40.0));
+    assert_eq!(
+        (param("param:0100"), param("param:0900")),
+        (Some(1.0), Some(1.0))
+    );
+    assert_eq!(param("param:0200"), None, "Inner Shadow was not added");
     let three_d = s
         .prim(&layer("标题"))
         .and_then(|v| bae_motion::query::static_value(&v, "three_d"))

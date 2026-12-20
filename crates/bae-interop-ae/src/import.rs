@@ -518,6 +518,23 @@ impl Importer<'_> {
     }
 
     fn layer(&mut self, t: &mut PrimTree, ae: FrameRate, bae: FrameRate, crumbs: &[String]) {
+        // AE's layer styles become BAE's own (timed with the layer below, as
+        // its effects are).
+        if let Some(taken) = crate::ae_styles::take_over(&mut t.spec.attrs) {
+            if taken.pattern {
+                let mut at = crumbs.to_vec();
+                at.push(display_name(t));
+                self.report.add(
+                    EntryKind::Property,
+                    &at,
+                    "ADBE Layer Styles ▸ patternFill/enabled",
+                    "Pattern Overlay: BAE has no such layer style; kept as AE data",
+                );
+            }
+            t.children
+                .retain(|c| c.name != bae_model::layer_styles::PRIM);
+            t.children.push(taken.styles);
+        }
         for attr in LAYER_TIMES {
             convert_time(&mut t.spec, attr, |v| import_time(v, ae, bae));
         }

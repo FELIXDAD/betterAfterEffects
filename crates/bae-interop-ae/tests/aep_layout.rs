@@ -995,22 +995,20 @@ fn without_eases(body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// BAE's own layer styles (the `layer_styles` prim) for t27's layers, as
-/// build_t27.jsx made them: which styles each layer has and whether they
-/// are on (and the whole group), and the values AE kept (as read from t27:
-/// AE's properties, turned into BAE's style parameters here).
+/// t27 as BAE reads it: each layer's layer styles taken over as BAE's own
+/// (the `layer_styles` prim), with the styles build_t27.jsx added, whether
+/// each is on and whether the whole group is.
 fn t27_with_bae_styles() -> bae_interop_ae::Interchange {
     use bae_model::effect::param_attr;
-    use bae_model::layer_styles::{self as styles, Control, GROUPS};
-    use bae_model::{AttrSpec, PrimTree, PrimType, Value};
+    use bae_model::layer_styles::{self as styles, GROUPS};
+    use bae_model::{PrimTree, Value};
     let ae = fixture("t27");
     let file = Path::new("/nonexistent/t27.aep");
     let doc = bae_interop_ae::read_project_bytes(file, &ae).unwrap();
     let mut stage = Stage::new();
     bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
-    let mut doc = export::export(&stage, &Default::default());
-    // Layer → its styles (off: added but turned off) and whether the
-    // group is on.
+    let doc = export::export(&stage, &Default::default());
+    // Layer → its styles on, its styles off, and whether the group is on.
     let all = &[
         "dropShadow",
         "innerShadow",
@@ -1038,96 +1036,61 @@ fn t27_with_bae_styles() -> bae_interop_ae::Interchange {
         ),
         ("every property", all, &[], true),
     ];
-    fn typed(kind: Control, v: &Value) -> Value {
-        match (kind, v) {
-            (Control::Switch(_), v) => Value::Bool(v.as_f64().unwrap() != 0.),
-            (Control::Menu(..), v) => Value::Int(v.as_f64().unwrap().round() as i64),
-            (Control::Point, Value::Vec3(p)) => Value::Vec2([p[0], p[1]]),
-            (_, v) => v.clone(),
-        }
-    }
-    fn each(trees: &mut [PrimTree], f: &mut dyn FnMut(&mut PrimTree)) {
+    fn each(trees: &[PrimTree], f: &mut dyn FnMut(&PrimTree)) {
         for t in trees {
             f(t);
-            each(&mut t.children, f);
+            each(&t.children, f);
         }
     }
+    let number = |t: &PrimTree, k: &str| {
+        let v = t.spec.attrs.get(k)?.value.as_ref()?;
+        v.as_f64().or_else(|| v.as_bool().map(f64::from))
+    };
     let mut done = 0;
-    each(&mut doc.prims, &mut |t| {
+    each(&doc.prims, &mut |t| {
         if t.spec.prim_type.as_ref().map(|p| p.as_str()) != Some("Layer") {
             return;
         }
-        let name = t
-            .spec
-            .attrs
-            .get("name")
-            .and_then(|a| a.value.as_ref())
+        let name = t.spec.attrs["name"]
+            .value
+            .as_ref()
             .and_then(Value::as_str)
-            .unwrap()
-            .to_owned();
+            .unwrap();
         let &(_, on, off, enabled) = layers
             .iter()
             .find(|l| l.0 == name)
             .unwrap_or_else(|| panic!("layer {name}"));
-        let mut attrs = BTreeMap::new();
-        let mut set = |id: u32, a: AttrSpec| {
-            attrs.insert(param_attr(id), a);
-        };
-        set(GROUPS[0].enabled, AttrSpec::with_value(Value::Bool(true)));
-        for f in GROUPS[0].fields {
-            set(f.id, AttrSpec::with_value(f.initial()));
+        let s = t
+            .children
+            .iter()
+            .find(|c| c.name == styles::PRIM)
+            .unwrap_or_else(|| panic!("{name}: no styles"));
+        assert_eq!(
+            number(s, "enabled"),
+            Some(f64::from(u8::from(enabled))),
+            "{name}"
+        );
+        for g in &GROUPS[1..] {
+            let want = if on.contains(&g.token) {
+                Some(1.)
+            } else if off.contains(&g.token) {
+                Some(0.)
+            } else {
+                None
+            };
+            assert_eq!(
+                number(s, &param_attr(g.enabled)),
+                want,
+                "{name}: {}",
+                g.token
+            );
         }
-        for (list, state) in [(on, true), (off, false)] {
-            for token in list {
-                let g = styles::group(token).unwrap();
-                set(g.enabled, AttrSpec::with_value(Value::Bool(state)));
-                for f in g.fields {
-                    set(f.id, AttrSpec::with_value(f.initial()));
-                }
-            }
-        }
-        // AE's values, kept by the reader as AE's properties.
-        let raw: Vec<String> = t
+        let raw = t
             .spec
             .attrs
             .keys()
-            .filter(|k| k.starts_with("ae:ADBE_Layer_Styles:"))
-            .cloned()
-            .collect();
-        for k in raw {
-            let a = t.spec.attrs.remove(&k).unwrap();
-            let path = bae_interop_ae::names::decode(&k).unwrap();
-            let mn = &path.last().unwrap().match_name;
-            let f = GROUPS
-                .iter()
-                .flat_map(|g| g.fields)
-                .find(|f| f.match_name == mn)
-                .unwrap_or_else(|| panic!("{mn}"));
-            let mut a = a.clone();
-            a.value = a.value.map(|v| typed(f.kind, &v));
-            for key in a.keyframes.values_mut() {
-                key.value = typed(f.kind, &key.value);
-            }
-            set(f.id, a);
-        }
-        attrs.insert(
-            "match_name".into(),
-            AttrSpec::with_value(Value::String(styles::RENDER_ID.into())),
-        );
-        attrs.insert(
-            "name".into(),
-            AttrSpec::with_value(Value::String("Layer Styles".into())),
-        );
-        attrs.insert("enabled".into(), AttrSpec::with_value(Value::Bool(enabled)));
-        t.children.push(PrimTree {
-            name: styles::PRIM.into(),
-            spec: bae_model::PrimSpec {
-                prim_type: Some(PrimType::EFFECT),
-                attrs,
-                ..Default::default()
-            },
-            children: vec![],
-        });
+            .find(|k| k.starts_with("ae:ADBE_Layer_Styles"));
+        assert!(raw.is_none(), "{name}: {raw:?} left as AE's");
         done += 1;
     });
     assert_eq!(done, layers.len());
