@@ -29,6 +29,7 @@ mod eval;
 mod evaluated;
 mod expr;
 mod reads;
+mod rename;
 mod samples;
 pub mod schema;
 pub mod text_select;
@@ -55,6 +56,7 @@ pub use expr::{
     set_compiled_expressions,
 };
 pub use reads::{ExprRead, ReadKind, reads_touched};
+pub use rename::{fix_expressions, follow_renames};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};
 pub use transform::{AutoOrientRotation, Transform, default_camera};

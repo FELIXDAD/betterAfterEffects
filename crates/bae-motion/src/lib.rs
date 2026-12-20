@@ -187,6 +187,9 @@ pub use time::{
 
 /// Register every motion command.
 pub fn register_commands(r: &mut CommandRegistry) {
+    // A rename through `attr.set` rewrites the expressions it breaks, as
+    // AE does (bae_anim::fix_expressions).
+    bae_anim::follow_renames();
     let results = [
         r.register(CreateComp),
         r.register(comp::DuplicateItems),
