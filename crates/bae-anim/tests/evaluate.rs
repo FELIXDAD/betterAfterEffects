@@ -764,3 +764,48 @@ fn essential_keys_follow_layer_time_under_time_remap() {
         assert!((opacity - want).abs() < 1e-9, "{t}: {opacity}");
     }
 }
+
+/// Essential Property keys are in the pre-comp layer's time, which is the
+/// pre-comp's: a published property of a layer starting elsewhere in the
+/// pre-comp follows them at the pre-comp's time (AE: the layer's value at
+/// comp time t is the keys' value at the pre-comp layer's time).
+#[test]
+fn essential_keys_are_in_the_precomp_time() {
+    let s = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        let card = b.layer("/comps/inner", "card", "solid");
+        b.set(&card, "start_time", Value::Time(secs(-1.0)))
+            .set(&card, "transform:opacity", 80.0)
+            .folder("/comps/inner/essential")
+            .prim(
+                "/comps/inner/essential/Property_1",
+                PrimType::ESSENTIAL_PROPERTY,
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target",
+                Value::PrimRef(p(&card)),
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target_attr",
+                Value::String("transform:opacity".into()),
+            );
+        let l = b.layer("/comps/main", "a", "pre_comp");
+        b.set(&l, "source", Value::PrimRef(p("/comps/inner"))).keys(
+            &l,
+            "essential:Property_1",
+            vec![(0.0, Keyframe::linear(0.0)), (2.0, Keyframe::linear(40.0))],
+        );
+    });
+    for (t, opacity) in [(0.0, 0.0), (1.0, 0.2), (2.0, 0.4)] {
+        let ec = evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        let LayerSource::Comp { nested, .. } = &ec.layers[0].source else {
+            panic!()
+        };
+        let o = nested.as_ref().unwrap().layers[0].opacity;
+        assert!((o - opacity).abs() < 1e-9, "{t} s: {o}");
+    }
+}

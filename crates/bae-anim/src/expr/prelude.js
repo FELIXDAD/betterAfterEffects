@@ -11,6 +11,8 @@
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
 //   __h.mask(c, l, nameOrIndex) -> object|undefined  mask path, name, index, inverted
+//   __h.master(c, l, nameOrIndex) -> object|null     an Essential Property: own (the layer's
+//                                                    attr) or the comp's (c, l, prim, attr)
 //   __h.xform(c, l, t, kind, point) -> number[]      0 toComp 1 fromComp 2 toCompVec 3 fromCompVec
 //                                                    4 toWorld 5 fromWorld 6 toWorldVec 7 fromWorldVec
 //   __h.seed(c, l, prim, attr) -> number             stable per-property random seed
@@ -1385,6 +1387,19 @@ Layer.prototype = {
     if (t === undefined) t = __now;
     return (t - this.startTime) * 100 / this.stretch;
   },
+  // A pre-comp layer's Essential Property (AE): its own value of a property
+  // its comp publishes, else the comp's (at the layer's source time).
+  // `essentialProperty` is AE's other name for it.
+  masterProperty: function (nameOrIndex) {
+    var m = __h.master(this.__c, this.__l, nameOrIndex);
+    if (m == null) {
+      if (typeof nameOrIndex === "number") throw new Error("masterProperty() index out of range");
+      throw __missing("property", nameOrIndex);
+    }
+    if (m.own) return __prop(this.__c, this.__l, "", m.attr);
+    return __fixed(__prop(m.c, m.l, m.prim, m.attr).valueAtTime(this.sourceTime(__now)));
+  },
+  essentialProperty: function (nameOrIndex) { return this.masterProperty(nameOrIndex); },
   effect: function (nameOrIndex) {
     // The host answers undefined when nothing matches.
     var effect = __h.effect(this.__c, this.__l, nameOrIndex);

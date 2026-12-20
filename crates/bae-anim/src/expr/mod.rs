@@ -3298,6 +3298,56 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     )?;
 
     h.set(
+        "master",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let layer = &comp.layers[li];
+                let mut name = String::new();
+                let found = match which_of(&which, &mut name) {
+                    Some(i) => i.checked_sub(1).and_then(|i| layer.published.get(i)),
+                    None => layer.published.iter().find(|p| p.name == name),
+                };
+                let Some(p) = found else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let info = Object::new(ctx.clone())?;
+                info.set("name", p.name.as_str())?;
+                // The layer's own value, else the comp's property.
+                if layer.essential.iter().any(|(a, _)| *a == p.attr) {
+                    info.set("own", true)?;
+                    info.set("attr", p.attr.as_str())?;
+                    return Ok(Some(info));
+                }
+                let crate::eval::CompiledSource::Comp { path, .. } = &layer.source else {
+                    return Ok(None);
+                };
+                let found = SCOPE.with(|s| {
+                    let s = s.borrow();
+                    let s = s.as_ref()?;
+                    let sc = *s.by_path.get(path)?;
+                    let tl = s.comps[sc]
+                        .layers
+                        .iter()
+                        .position(|l| l.path.is_prefix_of(&p.target))?;
+                    Some((sc, tl))
+                });
+                let Some((sc, tl)) = found else {
+                    return Ok(None);
+                };
+                info.set("own", false)?;
+                info.set("c", sc as i32)?;
+                info.set("l", tl as i32)?;
+                info.set("prim", p.target.as_str())?;
+                info.set("attr", p.target_attr.as_str())?;
+                Ok(Some(info))
+            },
+        )?,
+    )?;
+
+    h.set(
         "param",
         Function::new(
             ctx.clone(),

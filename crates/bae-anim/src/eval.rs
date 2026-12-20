@@ -655,6 +655,24 @@ pub(crate) struct CompiledLayer {
     /// Material Options and the camera / light switches expressions read
     /// (`castsShadows`, `acceptsLights`, `depthOfField` …).
     pub(crate) options: Vec<(&'static str, Prop)>,
+    /// A pre-comp layer's Essential Properties of its own
+    /// (`essential:<property>`, [`bae_model::essential`]), for expressions
+    /// (`masterProperty`).
+    pub(crate) essential: Vec<(String, Prop)>,
+    /// What its comp publishes, in list order (a pre-comp layer).
+    pub(crate) published: Vec<Published>,
+}
+
+/// One property a pre-comp layer's comp publishes ([`bae_model::essential`]).
+#[derive(Debug)]
+pub(crate) struct Published {
+    /// Its name in the list.
+    pub(crate) name: String,
+    /// The layer's attribute overriding it.
+    pub(crate) attr: String,
+    /// The property in the comp.
+    pub(crate) target: PrimPath,
+    pub(crate) target_attr: String,
 }
 
 fn layer_kind(token: &str) -> LayerKind {
@@ -1302,6 +1320,18 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             last_margin: p(l::TEXT_LAST_MARGIN, Value::Float(0.0)),
         });
 
+    let published = match &source {
+        CompiledSource::Comp { path, .. } => bae_model::essential::properties(stage, path)
+            .into_iter()
+            .map(|p| Published {
+                attr: p.override_attr(),
+                name: p.name,
+                target: p.target,
+                target_attr: p.attr,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     CompiledLayer {
         name: v
             .value(l::NAME)
@@ -1345,6 +1375,16 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         ),
         camera,
         options,
+        essential: v
+            .attr_names()
+            .into_iter()
+            .filter(|n| n.starts_with(bae_model::essential::OVERRIDE_PREFIX))
+            .filter_map(|n| {
+                let spec = spec_of(v, n)?;
+                Some((n.to_owned(), Prop::from_spec(&spec, Some(lt), &lpath, n)?))
+            })
+            .collect(),
+        published,
         light,
         path: lpath,
     }
@@ -2679,6 +2719,9 @@ impl Evaluator {
         let mut overrides: Vec<AttrOverride> = self.overrides.iter().cloned().collect();
         let mut any = false;
         let mut held = None;
+        // An expression on an Essential Property runs where the pre-comp layer
+        // is (`thisComp` is the layer's comp, AE): its value at this time.
+        let mut outer = None;
         for p in bae_model::essential::properties(stage, comp) {
             let attr = p.override_attr();
             // A value being dragged, else the layer's own.
@@ -2691,6 +2734,37 @@ impl Evaluator {
             let Some(mut spec) = spec else {
                 continue;
             };
+            if spec
+                .expression
+                .as_ref()
+                .is_some_and(|e| e.enabled && !e.source.trim().is_empty())
+            {
+                let value = self.outer_value(stage, layer, &attr, layer_time);
+                spec.expression = None;
+                if let Some(value) = value {
+                    spec.value = Some(value);
+                    spec.keyframes.clear();
+                }
+                held = Some(layer_time);
+                outer = layer.parent().and_then(|layers| layers.parent());
+            }
+            // Keys are in the pre-comp layer's time, the pre-comp's: the
+            // property they drive samples its own layer's time.
+            if !remapped
+                && !spec.keyframes.is_empty()
+                && let Some(timing) = enclosing_layer(stage, &p.target).and_then(|(l, c)| {
+                    Some(layer_timing(
+                        &stage.prim(&l)?,
+                        comp_duration(&stage.prim(&c)?),
+                    ))
+                })
+                && (timing.start_time != Time::ZERO || timing.stretch != 100.0)
+            {
+                spec.keyframes = std::mem::take(&mut spec.keyframes)
+                    .into_iter()
+                    .map(|(t, k)| (timing.layer_time(t), k))
+                    .collect();
+            }
             if remapped && spec.is_animated() {
                 // The value at the layer's time, whatever pre-comp time shows.
                 let kind = crate::schema::curve_kind(&p.attr, &spec);
@@ -2718,6 +2792,8 @@ impl Evaluator {
         if let Some(folder) = bae_model::essential::folder(comp) {
             deps.push(folder);
         }
+        // What those expressions read: anything in the layer's comp.
+        deps.extend(outer);
         self.instances.insert(
             key,
             Instance {
@@ -2727,6 +2803,24 @@ impl Evaluator {
             },
         );
         Ok(c)
+    }
+
+    /// The value at `layer_time` of the expression on `layer`'s Essential
+    /// Property `attr`, run in the layer's comp; `None` when it does not run.
+    fn outer_value(
+        &mut self,
+        stage: &Stage,
+        layer: &PrimPath,
+        attr: &str,
+        layer_time: Time,
+    ) -> Option<Value> {
+        let view = stage.prim(layer)?;
+        let comp = layer.parent()?.parent()?;
+        let duration = stage
+            .prim(&comp)
+            .map_or(Time::from_seconds(10.0), |c| comp_duration(&c));
+        let time = layer_timing(&view, duration).comp_time(layer_time);
+        self.evaluate_attribute(stage, layer, attr, time).ok()
     }
 
     fn compiled(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Arc<CompiledComp>, EvalError> {
@@ -3139,7 +3233,13 @@ impl CompiledLayer {
                     .options
                     .iter()
                     .find(|(n, _)| *n == attr)
-                    .map(|(_, p)| p),
+                    .map(|(_, p)| p)
+                    .or_else(|| {
+                        self.essential
+                            .iter()
+                            .find(|(n, _)| n == attr)
+                            .map(|(_, p)| p)
+                    }),
             };
         }
         if let Some(m) = self.masks.iter().find(|m| m.path.as_str() == prim) {

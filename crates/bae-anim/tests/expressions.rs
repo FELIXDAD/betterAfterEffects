@@ -3386,3 +3386,78 @@ fn compiled_text_and_selectors_match_javascript() {
         }
     }
 }
+
+/// Essential Properties in expressions (AE): `layer.masterProperty(name or
+/// index)` (and `essentialProperty`) is a pre-comp layer's own value of a
+/// property its comp publishes, else the comp's; an expression on an
+/// Essential Property runs where the pre-comp layer is (`thisComp` is the
+/// layer's comp, not the pre-comp), and the pre-comp shows its value.
+#[test]
+fn master_properties_and_their_expressions() {
+    let s = stage(|b| {
+        b.comp("/comps/inner", "Inner");
+        let ctl = b.layer("/comps/inner", "ctl", "null");
+        b.set(&ctl, "transform:rotation", 10.0)
+            .prim("/comps/inner/essential", PrimType::FOLDER)
+            .prim(
+                "/comps/inner/essential/Property_1",
+                PrimType::ESSENTIAL_PROPERTY,
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target",
+                Value::PrimRef(p(&ctl)),
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target_attr",
+                Value::String("transform:rotation".into()),
+            )
+            .set("/comps/inner/essential/Property_1", "name", "Spin");
+        for name in ["A", "B", "D"] {
+            let l = b.layer("/comps/main", name, "pre_comp");
+            b.set(&l, "source", Value::PrimRef(p("/comps/inner")));
+        }
+        b.set("/comps/main/layers/A", "essential:Property_1", 30.0);
+        b.expr(
+            "/comps/main/layers/B",
+            "essential:Property_1",
+            0.0,
+            r#"thisComp.layer("A").masterProperty("Spin") + 1"#,
+        );
+        let c = b.layer("/comps/main", "C", "null");
+        b.expr(
+            &c,
+            "transform:rotation",
+            0.0,
+            r#"thisComp.layer("A").masterProperty("Spin") * 2 + thisComp.layer("D").masterProperty(1)"#,
+        );
+        let e = b.layer("/comps/main", "E", "null");
+        b.expr(
+            &e,
+            "transform:rotation",
+            0.0,
+            r#"thisComp.layer("B").essentialProperty("Spin")"#,
+        );
+    });
+    let ec = evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let layer = |name: &str| ec.layers.iter().find(|l| &*l.name == name).unwrap();
+    assert_eq!(
+        layer("C").transform.rotation.z,
+        70.0,
+        "30 × 2 + the comp's 10"
+    );
+    assert_eq!(layer("E").transform.rotation.z, 31.0);
+    let inner = |name: &str| {
+        let LayerSource::Comp { nested, .. } = &layer(name).source else {
+            panic!("{name}")
+        };
+        let nested = nested.as_ref().unwrap();
+        assert!(nested.errors.is_empty(), "{name}: {:?}", nested.errors);
+        nested.layers[0].transform.rotation.z
+    };
+    assert_eq!(inner("A"), 30.0);
+    assert_eq!(inner("B"), 31.0, "run in the main comp");
+    assert_eq!(inner("D"), 10.0);
+}
