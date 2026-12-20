@@ -7466,7 +7466,7 @@ fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
     assert!(!key.due(at, false));
 }
 
-/// The comp shown is looked at once per comp, project version and effect
+/// Each comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.
 #[test]
@@ -7486,7 +7486,12 @@ fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
     assert!(key.due(at(3, 2), false));
     // Another comp.
     let other = (PrimPath::new("/comps/Other").unwrap(), 3, Some(2));
-    assert!(key.due(other, false));
+    assert!(key.due(other.clone(), false));
+    // Back to the first comp, unchanged, and back again: not looked at again.
+    assert!(!key.due(at(3, 2), false));
+    assert!(!key.due(other, false));
+    // The first comp changed since: once more.
+    assert!(key.due(at(4, 2), false));
 }
 
 /// Properties marks the transform properties a sublayer above the edit
