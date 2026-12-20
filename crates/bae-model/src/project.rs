@@ -571,8 +571,14 @@ fn write_dir(
 
 /// `path` as macOS and Windows compare file names ([`crate::file_key`]): a
 /// listing may spell a file differently from the path it was written as.
+/// Component by component: on Windows a path built with `/`
+/// (`sublayers/root.loro`) is the one a listing gives with `\`.
 fn path_key(path: &Path) -> String {
-    crate::ids::file_key(&path.to_string_lossy())
+    let parts: Vec<_> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect();
+    crate::ids::file_key(&parts.join("/"))
 }
 
 /// Removes the sublayer snapshots under `dir` that are not in `keep` (by
@@ -1090,6 +1096,28 @@ mod tests {
         assert_eq!(m.extra["future_setting"]["x"], 1);
         let back = serde_json::to_value(&m).unwrap();
         assert_eq!(back["future_setting"]["x"], 1);
+    }
+
+    /// The paths a save keeps are built with `/` (`sublayer_file`); on
+    /// Windows a listing gives the same files with `\`. They must compare
+    /// equal, or the save deletes the snapshots it just wrote.
+    #[test]
+    fn a_path_built_with_slashes_is_the_one_a_listing_gives() {
+        let dir = Path::new("film.bae");
+        let built = dir.join(sublayer_file(&id("anim/shot010")));
+        let listed: PathBuf = ["film.bae", "sublayers", "anim", "shot010.loro"]
+            .iter()
+            .collect();
+        assert_eq!(path_key(&built), path_key(&listed));
+        #[cfg(windows)]
+        assert_eq!(
+            path_key(Path::new(r"C:\Users\RUNNER~1\film.bae\sublayers/root.loro")),
+            path_key(Path::new(r"C:\Users\RUNNER~1\film.bae\sublayers\root.loro"))
+        );
+        assert_ne!(
+            path_key(&dir.join(sublayer_file(&id("anim/a")))),
+            path_key(&dir.join(sublayer_file(&id("anim/b"))))
+        );
     }
 
     #[test]
