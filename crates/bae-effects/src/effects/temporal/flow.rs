@@ -18,10 +18,10 @@ use crate::EffectTarget;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 
 const LABEL: &str = "bae.effects.flow";
-const SHADER: &str = concat!(
-    include_str!("flow_sampling.wgsl"),
-    include_str!("flow.wgsl")
-);
+const SHADER: [&str; 2] = [
+    bae_gpu::wgsl!("flow_sampling.wgsl"),
+    bae_gpu::wgsl!("flow.wgsl"),
+];
 const BYTES: u32 = 224;
 const ENTRIES: [&str; 7] = [
     "luma_base",
@@ -54,8 +54,9 @@ fn kernel(
             label: LABEL,
             wgsl: [
                 image_grid::CHANNEL_MATH,
-                include_str!("../../shaders/image_grid.wgsl"),
-                SHADER,
+                bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                SHADER[0],
+                SHADER[1],
             ]
             .concat()
             .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

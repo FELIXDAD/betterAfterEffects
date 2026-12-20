@@ -28,7 +28,7 @@ use crate::gpu::{
 };
 use crate::target::EffectTarget;
 
-const SOURCE: &str = include_str!("shaders/blur.wgsl");
+const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
 const PARAMS_SIZE: u32 = 96 + 25 * 16;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;

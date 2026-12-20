@@ -78,7 +78,7 @@ fn draw_kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.audio_visual",
-            wgsl: include_str!("display.wgsl")
+            wgsl: bae_gpu::wgsl!("display.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
             entry: "draw",
             bindings: vec![

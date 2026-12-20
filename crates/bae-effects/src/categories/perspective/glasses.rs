@@ -18,8 +18,8 @@ use std::sync::Arc;
 pub(crate) static SHADER: Shader = Shader {
     label: "bae.effects.perspective.3d_glasses",
     source: &[
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("glasses.wgsl"),
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("glasses.wgsl"),
     ],
 };
 

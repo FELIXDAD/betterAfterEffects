@@ -329,7 +329,7 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: color,
-            wgsl: include_str!("warp.wgsl")
+            wgsl: bae_gpu::wgsl!("warp.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("SAMPLE_COLOR", color),
             entry: "warp",

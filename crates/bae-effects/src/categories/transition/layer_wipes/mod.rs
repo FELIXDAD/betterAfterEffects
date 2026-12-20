@@ -31,7 +31,14 @@ fn kernel(
     rt: &gpu::Runtime,
     format: wgpu::TextureFormat,
 ) -> Result<std::sync::Arc<gpu::Kernel>, RenderError> {
-    image_grid::kernel_with_inputs(rt, format, LABEL, include_str!("layer_wipe.wgsl"), BYTES, 3)
+    image_grid::kernel_with_inputs(
+        rt,
+        format,
+        LABEL,
+        bae_gpu::wgsl!("layer_wipe.wgsl"),
+        BYTES,
+        3,
+    )
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel(rt, format)?;
