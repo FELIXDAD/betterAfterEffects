@@ -375,8 +375,14 @@ fn replace_characters(
     })
 }
 
-/// `cp` moved by `shift` code points: within its letter case or the digits
-/// (Preserve Case & Digits), else freely. `None` for no character.
+/// The ASCII symbols, in code order: one group of Preserve Case & Digits
+/// (AE 26.2.1: Character Offset 1 turns `/` into `:`, `@` into `[`, `` ` ``
+/// into `{` and `~` into `!`; 32 is a full turn).
+const SYMBOLS: &[u8; 32] = b"!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+
+/// `cp` moved by `shift` code points: within its letter case, the digits or
+/// the ASCII symbols (Preserve Case & Digits), else freely. `None` for no
+/// character.
 fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
     let wrap = |first: u32, size: i64| {
         let k = (i64::from(cp - first) + shift).rem_euclid(size);
@@ -387,6 +393,11 @@ fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
             'a'..='z' => return wrap('a' as u32, 26),
             'A'..='Z' => return wrap('A' as u32, 26),
             '0'..='9' => return wrap('0' as u32, 10),
+            c if c.is_ascii_punctuation() => {
+                let at = SYMBOLS.iter().position(|s| char::from(*s) == c)?;
+                let k = (at as i64 + shift).rem_euclid(SYMBOLS.len() as i64);
+                return Some(char::from(SYMBOLS[k as usize]));
+            }
             _ => {}
         }
     }
@@ -651,5 +662,39 @@ mod tests {
             Some("A0 b")
         );
         assert_eq!(text("abc", "animator:character_offset", 0.0), None);
+    }
+
+    /// Preserve Case & Digits keeps the ASCII symbols among themselves, in
+    /// code order, wrapping after `~` (what AE 26.2.1 draws: before, `{`
+    /// moved past `~` to characters no font has, shown as boxes). Full
+    /// Unicode still moves them freely.
+    #[test]
+    fn symbols_offset_among_themselves() {
+        let all = || prim(PrimType::TEXT_SELECTOR, &[], Vec::new());
+        let text = |s: &str, v: f64, range: &str| {
+            let doc = bae_model::TextDocument::new(s, "ArialMT", 20.0);
+            let group = prim(
+                PrimType::TEXT_ANIMATOR,
+                &[
+                    ("animator:character_offset", Value::Float(v)),
+                    ("animator:character_range", Value::Enum(range.into())),
+                ],
+                vec![all()],
+            );
+            replace_characters(&doc, &[group]).map(|d| d.text)
+        };
+        let symbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+        let keep = "preserve_case_digits";
+        assert_eq!(
+            text(symbols, 1.0, keep).as_deref(),
+            Some("\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~!")
+        );
+        assert_eq!(
+            text(symbols, 5.0, keep).as_deref(),
+            Some("&'()*+,-./:;<=>?@[\\]^_`{|}~!\"#$%")
+        );
+        assert_eq!(text(symbols, 32.0, keep), None);
+        assert_eq!(text("{}[];", -1.0, keep).as_deref(), Some("`|@\\:"));
+        assert_eq!(text("{", 5.0, "full_unicode").as_deref(), Some("\u{80}"));
     }
 }
