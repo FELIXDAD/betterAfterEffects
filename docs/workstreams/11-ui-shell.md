@@ -186,6 +186,8 @@
 
 - 2026-12-20：Windows 原生浮动面板按上一帧观察到的客户区尺寸识别主动调整大小的请求（#1170）。无窗口测试覆盖连续拖动、松手停留和面板主动增大，实机拖动和重启恢复待复测。Windows 默认仍使用内嵌浮窗。
 
+- 2026-12-20：Windows 原生浮窗调整大小时，按新尺寸重绘（#1197）。实机从 323×247 拖到 850×595，按住鼠标时文字和图标保持原尺寸。[改前](../test-reports/windows-live-resize/before.png) · [改后](../test-reports/windows-live-resize/after.png)。
+
 ## 请求（其他工作流在这里留言）
 
 - 致 01 core/foundation：本分支临时加入了根 `Cargo.toml`（成员 `crates/*`，因为空通配会报错）和 `rust-toolchain.toml`，以便 UI crate 能单独构建；foundation 合并后以 foundation 的版本为准。
