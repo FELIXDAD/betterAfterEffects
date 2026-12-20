@@ -262,6 +262,9 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         collapsed: f.start_collapsed || matches!(kind, ModelKind::Slider { .. }),
         custom_ui,
         relative_default: matches!(p.kind, ParamKind::Point { .. } | ParamKind::Point3D { .. }),
+        // What the plug-in declared, for an .aep: a fixed slider is not a
+        // float one, a no-data parameter not a button.
+        ae_type: Some(pf_param_type(&p.kind)),
     };
     // Checkboxes, popups and references hold in BAE anyway; only numeric
     // params lose the hold-only behaviour.
@@ -335,6 +338,29 @@ pub struct ModelEffect {
     pub def: EffectDef,
     /// Gaps per param (disk id), in definition order.
     pub gaps: Vec<(DiskId, ModelGap)>,
+}
+
+/// The SDK's `PF_Param_*` of a parameter of kind `kind`, as an .aep says
+/// it (`pard` byte 15).
+pub fn pf_param_type(kind: &ParamKind) -> u8 {
+    match kind {
+        ParamKind::Layer { .. } => 0,
+        ParamKind::IntSlider { .. } => 1,
+        ParamKind::FixedSlider { .. } => 2,
+        ParamKind::Angle { .. } => 3,
+        ParamKind::Checkbox { .. } => 4,
+        ParamKind::Color { .. } => 5,
+        ParamKind::Point { .. } => 6,
+        ParamKind::Popup { .. } => 7,
+        ParamKind::NoData => 9,
+        ParamKind::FloatSlider { .. } => 10,
+        ParamKind::ArbitraryData { .. } => 11,
+        ParamKind::Path { .. } => 12,
+        ParamKind::GroupStart => 13,
+        ParamKind::GroupEnd => 14,
+        ParamKind::Button { .. } => 15,
+        ParamKind::Point3D { .. } => 18,
+    }
 }
 
 /// Convert a described and parameterised AE effect. The param list is
@@ -484,6 +510,72 @@ mod tests {
                 label: String::new(),
             },
         ]
+    }
+
+    /// Each parameter keeps the type the plug-in declared (`PF_Param_*`),
+    /// for an .aep: a fixed slider is not a float one, a parameter without
+    /// data not a button, though BAE shows them alike.
+    #[test]
+    fn parameters_keep_the_type_the_plugin_declared() {
+        let mut kinds = all_kinds();
+        kinds.push(ParamKind::NoData);
+        kinds.push(ParamKind::Point {
+            default_percent: (50.0, 50.0),
+            restrict_bounds: false,
+        });
+        kinds.push(ParamKind::Point3D {
+            default: [0.5, 0.5, 0.0],
+        });
+        for (i, k) in kinds.into_iter().enumerate() {
+            let want = match &k {
+                ParamKind::Layer { .. } => 0,
+                ParamKind::IntSlider { .. } => 1,
+                ParamKind::FixedSlider { .. } => 2,
+                ParamKind::Angle { .. } => 3,
+                ParamKind::Checkbox { .. } => 4,
+                ParamKind::Color { .. } => 5,
+                ParamKind::Point { .. } => 6,
+                ParamKind::Popup { .. } => 7,
+                ParamKind::NoData => 9,
+                ParamKind::FloatSlider { .. } => 10,
+                ParamKind::ArbitraryData { .. } => 11,
+                ParamKind::Path { .. } => 12,
+                ParamKind::GroupStart => 13,
+                ParamKind::GroupEnd => 14,
+                ParamKind::Button { .. } => 15,
+                ParamKind::Point3D { .. } => 18,
+            };
+            let m = param_def(&p(i as u32 + 1, k));
+            assert_eq!(m.def.flags.ae_type, Some(want), "{:?}", m.def.kind);
+        }
+        // A fixed and a float slider look the same to BAE.
+        let fixed = param_def(&p(
+            1,
+            ParamKind::FixedSlider {
+                valid: (Fixed(0), Fixed(100 << 16)),
+                slider: (Fixed(0), Fixed(100 << 16)),
+                default: Fixed(50 << 16),
+                precision: 1,
+                display: ValueDisplay::default(),
+            },
+        ));
+        let float = param_def(&p(
+            2,
+            ParamKind::FloatSlider {
+                valid: (0.0, 100.0),
+                slider: (0.0, 100.0),
+                default: 50.0,
+                precision: 1,
+                display: ValueDisplay::default(),
+                want_phase: false,
+                curve_tolerance: 0.0,
+            },
+        ));
+        assert_eq!(fixed.def.kind, float.def.kind);
+        assert_eq!(
+            (fixed.def.flags.ae_type, float.def.flags.ae_type),
+            (Some(2), Some(10))
+        );
     }
 
     #[test]

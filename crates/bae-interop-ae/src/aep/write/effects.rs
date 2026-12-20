@@ -80,6 +80,10 @@ pub(super) fn ae_params(mn: &str) -> Option<Vec<(u32, u8)>> {
 /// not ship (plug-ins, pseudo effects); none for what AE has no parameter
 /// for.
 fn kind_of(p: &EffectParamDef) -> Option<u8> {
+    // As the plug-in declared it (or the .aep it came from said).
+    if let Some(t) = p.flags.ae_type {
+        return Some(t);
+    }
     Some(match &p.kind {
         ParamKind::Slider { integer: true, .. } => SLIDER,
         ParamKind::Slider { display, .. } if display == "fraction" => FIX_SLIDER,
@@ -779,6 +783,34 @@ mod tests {
             [1.; 2],
         );
         assert_eq!((bytes[16], text.as_deref()), (0, Some("Swap Colors")));
+    }
+
+    /// A plug-in's parameter is written with the type it declared (or the
+    /// .aep it came from said): a fixed slider stays fixed, a parameter
+    /// without data is not written as a button. Without one, the kind is
+    /// told from the definition as before.
+    #[test]
+    fn a_plugins_declared_parameter_type_is_written() {
+        let mut fixed = param(
+            1,
+            "Brightness",
+            slider(0., 4., false, "none"),
+            Value::Float(1.),
+        );
+        assert_eq!(kind_of(&fixed), Some(FLOAT_SLIDER));
+        fixed.flags.ae_type = Some(FIX_SLIDER);
+        assert_eq!(kind_of(&fixed), Some(FIX_SLIDER));
+        let mut no_data = param(2, "Hidden", ParamKind::Button, Value::Bool(false));
+        assert_eq!(kind_of(&no_data), Some(BUTTON));
+        no_data.flags.ae_type = Some(NO_DATA);
+        assert_eq!(kind_of(&no_data), Some(NO_DATA));
+        // Read from an .aep: the type AE wrote comes back with it.
+        for (kind, def) in [(FIX_SLIDER, &fixed), (FLOAT_SLIDER, &fixed)] {
+            let (bytes, text) = pard(kind, Some(def), [640., 360.]);
+            let back = super::super::super::pard::param("X-0001", &bytes, text.as_deref()).unwrap();
+            assert_eq!(back.flags.ae_type, Some(kind));
+            assert_eq!(kind_of(&back), Some(kind));
+        }
     }
 
     /// AE's parameters in AE's order; BAE's own parameters are left out when

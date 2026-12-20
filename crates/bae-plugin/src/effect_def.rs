@@ -160,6 +160,7 @@ pub fn param_def(p: &ParamDecl) -> Option<EffectParamDef> {
             custom_ui: false,
             relative_default: p.is_relative_point(),
             reference_point_default: false,
+            ae_type: None,
         },
     })
 }
