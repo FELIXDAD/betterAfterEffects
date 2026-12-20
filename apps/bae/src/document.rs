@@ -83,6 +83,10 @@ const BAEZ: &str = bae_model::project::BAEZ_EXTENSION;
 /// The open project (an untitled one until a file is opened or saved).
 pub struct Document {
     project: Project,
+    /// When the user last did something (input, playback): a shared
+    /// folder's link waits for a quiet moment before it asks for a large
+    /// snapshot that can wait (#1110, `bae_sync::Activity`).
+    activity: bae_sync::Activity,
     /// Where the project's asset files are: its base directory and, for a `.baez`,
     /// the embedded files (`bae-package`).
     assets: AssetLocator,
@@ -236,8 +240,12 @@ fn connect(
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
+    activity: &bae_sync::Activity,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client, wake);
+    // A large compaction or takeover snapshot (exported on this, the UI,
+    // thread) waits for a quiet moment (#1110).
+    config.folder.activity = Some(activity.clone());
     // share() creates updates/ before connecting. A remount must not silently
     // turn an offline folder into a new local project.
     config.folder.rejoin = true;
@@ -331,6 +339,7 @@ impl Document {
     pub fn new(history: Option<Arc<HistoryLog>>) -> Self {
         let project = Project::new();
         let mut doc = Document {
+            activity: bae_sync::Activity::new(),
             saved: vec![(Line::Main, SavePoint::of(&project.stage))],
             project,
             lines: Lines::new(),
@@ -1712,7 +1721,13 @@ impl Document {
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
-        let connection = connect(&target, client.clone(), wake.clone(), &self.author);
+        let connection = connect(
+            &target,
+            client.clone(),
+            wake.clone(),
+            &self.author,
+            &self.activity,
+        );
         // Not shared at the moment (`share` stops sharing first): a project
         // as it was opened or saved has nothing of ours the others lack, as
         // far as is known before the remote says what it has.
@@ -1735,6 +1750,12 @@ impl Document {
             clean,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
+    }
+
+    /// The user is busy now (input, playback): a shared folder's large
+    /// snapshots that can wait, wait (`bae_sync::Activity`, #1110).
+    pub fn note_activity(&self) {
+        self.activity.touch();
     }
 
     /// The shared folder's link, while the project is shared.
@@ -1771,6 +1792,7 @@ impl Document {
     /// Back from working offline: the link reconnects.
     pub fn work_online(&mut self) {
         let author = self.author.clone();
+        let activity = self.activity.clone();
         if let Some(sharing) = self.sharing.as_mut()
             && sharing.connection.is_none()
         {
@@ -1780,6 +1802,7 @@ impl Document {
                 sharing.client.clone(),
                 sharing.wake.clone(),
                 &author,
+                &activity,
             ));
         }
     }
