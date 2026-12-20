@@ -415,6 +415,10 @@ pub(crate) struct GpuPreview {
     /// When the effects of the comp shown were last asked to get ready
     /// ([`GpuPreview::prepare_effects`]).
     effects_prepared: PrepareKey,
+    /// Whether the comp shown has effects that may wait on another process
+    /// ([`comp_may_wait`]), for which comp, project version and effect
+    /// table.
+    may_wait: Option<(CompKey, bool)>,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -514,6 +518,7 @@ impl GpuPreview {
             live_warmed: None,
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
+            may_wait: None,
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -688,7 +693,13 @@ impl GpuPreview {
             .map(|s| s.lock().live_overrides(stage))
             .unwrap_or_default();
         let live_edit = self.live_edit.take();
-        let live = (!overrides.is_empty() || live_edit.is_some()).then(|| overrides.clone());
+        // An AE plug-in's frame waits on its runner for as long as the
+        // plug-in works on it: never on this (the UI's) thread. The
+        // histogram Effect Controls asks for is taken here, though.
+        let wait = !self.engine.renderer.histogram_pending()
+            && self.comp_may_wait(resources, stage, &comp.path);
+        let live =
+            (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
         );
@@ -1198,6 +1209,28 @@ impl GpuPreview {
         }
     }
 
+    /// [`comp_may_wait`] for `comp`, again only when it, the project or
+    /// the effect table changed.
+    fn comp_may_wait(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+    ) -> bool {
+        let Some(effects) = resources.get::<PreviewEffects>() else {
+            return false;
+        };
+        let key = (comp.clone(), stage.revision(), Some(effects.0.generation()));
+        if let Some((k, wait)) = &self.may_wait
+            && *k == key
+        {
+            return *wait;
+        }
+        let wait = comp_may_wait(stage, comp, &effects.0);
+        self.may_wait = Some((key, wait));
+        wait
+    }
+
     /// Live frames shown so far.
     #[cfg(test)]
     pub(crate) fn live_frames(&self) -> u64 {
@@ -1559,21 +1592,39 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
     ]
 }
 
+/// A comp, the project version and the effect table's generation: what
+/// a look at the comp's effects holds for.
+pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
+
 /// The comp, project version and effect table whose effects were last
 /// asked to get ready ([`GpuPreview::prepare_effects`]).
 #[derive(Debug, Default)]
-pub(crate) struct PrepareKey(Option<(bae_model::PrimPath, u64, Option<u64>)>);
+pub(crate) struct PrepareKey(Option<CompKey>);
 
 impl PrepareKey {
     /// Whether to look at the comp of `key` now: never while `busy`, then
     /// once for each comp, project version and effect table.
-    pub(crate) fn due(&mut self, key: (bae_model::PrimPath, u64, Option<u64>), busy: bool) -> bool {
+    pub(crate) fn due(&mut self, key: CompKey, busy: bool) -> bool {
         if busy || self.0.as_ref() == Some(&key) {
             return false;
         }
         self.0 = Some(key);
         true
     }
+}
+
+/// Whether an effect that renders in `comp` ([`comp_effects`]) may wait on
+/// another process ([`bae_render::Effect::may_wait`]).
+pub(crate) fn comp_may_wait(
+    stage: &Stage,
+    comp: &bae_model::PrimPath,
+    effects: &Registry<dyn bae_render::Effect>,
+) -> bool {
+    comp_effects(stage, comp).iter().any(|name| {
+        effects
+            .get(&bae_render::effect::registry_id(name))
+            .is_some_and(|e| e.may_wait())
+    })
 }
 
 /// The match names of the effects that render in `comp` and the comps

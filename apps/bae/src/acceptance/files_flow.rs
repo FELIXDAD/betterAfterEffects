@@ -1845,6 +1845,10 @@ fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
     let aep = dir.path().join("冒烟.aep");
     save_as(&mut h, aep.clone());
     no_surprises(&h);
+    // For After Effects to open and save (tools/ae/aep_check --save-copy).
+    if let Some(out) = std::env::var_os("BAE_SMOKE_AEP_OUT") {
+        fs::copy(&aep, out).unwrap();
+    }
     assert!(
         aep.exists() && title_of(&h).contains("冒烟.aep"),
         "{}",

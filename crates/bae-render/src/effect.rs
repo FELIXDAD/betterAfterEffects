@@ -928,6 +928,13 @@ pub trait Effect: Send + Sync {
     /// nothing. Default: nothing to get ready.
     fn prepare(&self) {}
 
+    /// Whether rendering it can wait on another process for as long as
+    /// that works on the frame (an AE plug-in in its runner): viewers then
+    /// never render it on the UI thread. Default: no.
+    fn may_wait(&self) -> bool {
+        false
+    }
+
     /// Encodes the effect: reads `input`, returns an image covering at least
     /// `output_roi` (usually allocated with [`EncodeContext::allocate`]).
     fn render(
@@ -945,6 +952,32 @@ impl fmt::Debug for dyn Effect {
             .field("match_name", &self.def().match_name)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether the frame a thread renders is still wanted
+/// ([`with_frame_wanted`]).
+pub type FrameWanted = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+
+thread_local! {
+    static FRAME_WANTED: std::cell::RefCell<Option<FrameWanted>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `render` with `wanted` telling whether its frame is still wanted (a
+/// preview's frame stops being wanted when the parameters, the time or the
+/// comp change, or playback stops). An effect that waits on another process
+/// ([`Effect::may_wait`]) may give a frame nobody wants up
+/// ([`frame_wanted`]); without it (an export) every frame is waited for.
+pub fn with_frame_wanted<T>(wanted: FrameWanted, render: impl FnOnce() -> T) -> T {
+    let before = FRAME_WANTED.with(|w| w.replace(Some(wanted)));
+    let out = render();
+    FRAME_WANTED.with(|w| *w.borrow_mut() = before);
+    out
+}
+
+/// The test of whether the frame this thread renders is still wanted, while
+/// [`with_frame_wanted`] runs.
+pub fn frame_wanted() -> Option<FrameWanted> {
+    FRAME_WANTED.with(|w| w.borrow().clone())
 }
 
 /// The id of effect `match_name` in the app registries
@@ -1061,6 +1094,30 @@ impl fmt::Debug for EffectLibrary {
 
 #[cfg(test)]
 mod tests {
+
+    /// While a frame renders, its thread tells whether it is still wanted;
+    /// before and after, it tells nothing (an export's frames).
+    #[test]
+    fn a_frame_tells_whether_it_is_still_wanted_while_it_renders() {
+        assert!(frame_wanted().is_none());
+        let wanted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let w = wanted.clone();
+        let seen = with_frame_wanted(
+            std::sync::Arc::new(move || w.load(std::sync::atomic::Ordering::Relaxed)),
+            || {
+                let f = frame_wanted().unwrap();
+                let first = f();
+                wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+                // Nested: the inner frame's, then the outer's again.
+                let inner =
+                    with_frame_wanted(std::sync::Arc::new(|| true), || frame_wanted().unwrap()());
+                (first, inner, frame_wanted().unwrap()())
+            },
+        );
+        assert_eq!(seen, (true, true, false));
+        assert!(frame_wanted().is_none());
+    }
+
     use super::*;
 
     #[test]
