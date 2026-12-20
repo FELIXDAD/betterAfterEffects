@@ -1,0 +1,80 @@
+//! What the runner tells BAE's log about what it could not give the
+//! plug-in: a suite (name and version) it does not have, a callback it has
+//! no function for, a call one of its functions refused. Each is said once
+//! per process, with what the plug-in was doing then, so a plug-in that
+//! gives up (`SMART_RENDER failed (515)`) can be read against the lines
+//! before.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+/// Writes `line` (and what the plug-in is doing) to the error output the
+/// first time `key` comes.
+pub(crate) fn once(key: Key, line: impl FnOnce() -> String) {
+    static SAID: Mutex<Option<HashSet<Key>>> = Mutex::new(None);
+    let first = SAID
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashSet::new)
+        .insert(key);
+    if first {
+        eprintln!("bae-aex-runner: {}{}", line(), during());
+    }
+}
+
+/// What a line is said once for.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Key {
+    /// A text: a suite and version, a callback.
+    Text(String),
+    /// A place in the runner's code (file, line, column).
+    Place(&'static str, u32, u32),
+}
+
+/// ` during SMART_RENDER`: what the plug-in is doing, or nothing.
+fn during() -> String {
+    crate::crash::now()
+        .map(|what| format!(" during {what}"))
+        .unwrap_or_default()
+}
+
+/// Returns `code` for a call the runner refuses, and says so once for
+/// each place in the runner that refuses (`host.rs:1227`).
+#[track_caller]
+pub(crate) fn refused(code: i32) -> i32 {
+    let at = std::panic::Location::caller();
+    once(Key::Place(at.file(), at.line(), at.column()), || {
+        format!(
+            "refused a call from the plug-in ({}:{}, error {code})",
+            short_path(at.file()),
+            at.line()
+        )
+    });
+    code
+}
+
+/// A source path from the crate's `src` on (`aegp/items.rs`).
+fn short_path(file: &str) -> String {
+    let file = file.replace('\\', "/");
+    match file.rsplit_once("src/") {
+        Some((_, rest)) => rest.to_owned(),
+        None => file,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_is_said_where_it_happened() {
+        assert_eq!(
+            short_path("crates/bae-aex-runner/src/aegp/items.rs"),
+            "aegp/items.rs"
+        );
+        assert_eq!(short_path(r"crates\bae-aex-runner\src\host.rs"), "host.rs");
+        // The code is handed back, whatever was said.
+        assert_eq!(refused(516), 516);
+        assert_eq!(refused(516), 516);
+    }
+}

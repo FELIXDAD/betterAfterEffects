@@ -3578,6 +3578,58 @@ mod tests {
         assert!(!path.join("branches").join(id.as_str()).exists());
     }
 
+    /// A new project saved straight to a share without `F_FULLFSYNC` (macOS's
+    /// SMB client answers `ENOTSUP`, #1188): the project, its named version
+    /// and a branch are saved through the plain sync and reopen, and so is an
+    /// auto-save copy. A disk error from the sync still fails the save and
+    /// leaves the project unsaved.
+    #[test]
+    fn a_project_saves_straight_to_a_share_without_a_full_sync() {
+        use bae_model::durable::fallbacks;
+        use bae_model::durable::fault::{SyncFault, set_full_sync};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let autosave = dir.path().join("BAE Auto-Save");
+        fs::create_dir_all(&autosave).unwrap();
+        let copy = autosave.join("Film auto-save 1.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.create_version("v1", "").unwrap();
+        let before = fallbacks();
+        set_full_sync(Some(SyncFault::Unsupported));
+        let saved = doc.save_as(&path);
+        let line = doc.create_branch("B", "", None);
+        create(&mut doc, "/OnBranch");
+        let saved_branch = doc.save();
+        let copied = doc.save_copy(&copy);
+        set_full_sync(None);
+        saved.unwrap();
+        let line = line.unwrap();
+        saved_branch.unwrap();
+        copied.unwrap();
+        assert!(fallbacks() > before, "the plain sync was not used");
+        assert!(!doc.is_dirty());
+
+        let mut reopened = Document::new(None);
+        reopened.open(&path).unwrap();
+        assert!(has(&reopened, "/Comp1"));
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        assert_eq!(named(&reopened).len(), 1);
+        reopened.switch_line(&line).unwrap();
+        assert!(has(&reopened, "/OnBranch"));
+        let mut auto = Document::new(None);
+        auto.open(&copy).unwrap();
+        assert!(has(&auto, "/Comp1"));
+        assert_eq!(named(&auto).len(), 1);
+
+        create(&mut doc, "/Later");
+        set_full_sync(Some(SyncFault::DiskError));
+        let failed = doc.save();
+        set_full_sync(None);
+        assert!(failed.is_err(), "a disk error did not fail the save");
+        assert!(doc.is_dirty());
+    }
+
     /// Someone on another line shows where they are as that line, not as
     /// prims and times of this one.
     #[test]

@@ -35,6 +35,28 @@ fn all_wipes_have_exact_endpoints() {
 }
 
 #[test]
+fn blinds_repeat_the_same_edge_coverage_on_both_sides_of_the_center() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(256, 8);
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let out = run(
+        &gpu,
+        F32,
+        builtin("ADBE Venetian Blinds"),
+        vec![(1, Value::Float(40.)), (3, Value::Float(20.))],
+        &white,
+        rect,
+        1.,
+    );
+    // At 40% completion, the two edges of each opening are eight pixels
+    // apart. The middle pair in the AE reference has alpha 143 and 112.
+    let alpha = |x| (out.get(x, 0)[3] * 255.).round() as u8;
+    for x in (8..248).step_by(20) {
+        assert_eq!([alpha(x), alpha(x + 8)], [143, 112], "edge at {x}");
+    }
+}
+
+#[test]
 fn layer_and_mask_controls_are_enabled() {
     for id in [3, 4] {
         assert!(

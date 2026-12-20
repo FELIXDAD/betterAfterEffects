@@ -82,7 +82,7 @@ unsafe extern "C" fn for_layer(
     let id = when.layer.id;
     if tree(frame, id).is_none_or(<[TreeEntry]>::is_empty) {
         frame.trees_wanted = true;
-        return ae::A_Err_GENERIC as ae::A_Err;
+        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the plug-in's out value.
     unsafe {
@@ -301,7 +301,7 @@ unsafe extern "C" fn can_add(
 /// changing their flags: refused.
 unsafe extern "C" fn change() -> ae::A_Err {
     eprintln!("bae-aex-runner: a plug-in tried to change a layer's properties");
-    ae::A_Err_GENERIC as ae::A_Err
+    crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
 }
 
 fn implemented() -> Vec<(&'static str, Stub)> {

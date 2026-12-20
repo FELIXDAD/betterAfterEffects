@@ -385,8 +385,8 @@ const ZH: &[(&str, &str)] = &[
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     ("footage in .{ext} format", ".{ext} 格式的素材"),
     (
-        "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
-        "效果“{effect}”的数据（色阶、曲线、网格变形、Cryptomatte、EXtractoR 或带关键帧的数据）",
+        "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
+        "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
     ),
     (
         "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",

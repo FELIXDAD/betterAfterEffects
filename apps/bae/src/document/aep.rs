@@ -235,10 +235,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
     match what {
         Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
         Unwritable::FootageFormat(e) => tr("footage in .{ext} format").replace("{ext}", e),
-        Unwritable::EffectData(e) => tr(
-            "the data of the effect “{effect}” (Levels, Curves, Mesh Warp, Cryptomatte, EXtractoR or keyed data)",
-        )
-        .replace("{effect}", e),
+        Unwritable::EffectData(e) => {
+            tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
+                .replace("{effect}", e)
+        }
         Unwritable::PseudoEffect(e) => {
             tr("the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)")
                 .replace("{effect}", e)

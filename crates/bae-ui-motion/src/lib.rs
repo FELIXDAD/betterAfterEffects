@@ -217,6 +217,9 @@ impl AppModule for MotionUiModule {
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
         }
+        if app.resource::<common::ActionEval>().is_none() {
+            app.insert_resource(common::ActionEval::default());
+        }
         let session = app
             .resource::<SharedSession>()
             .expect("motion session")

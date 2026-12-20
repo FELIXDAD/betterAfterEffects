@@ -213,11 +213,17 @@ pub(super) fn plan<'a>(
     Ok(out)
 }
 
-/// Hue/Saturation's Hue, Saturation and Lightness: AE keeps them at their
-/// defaults and the values in the Channel Range data; BAE's show the slot
-/// Channel Control selects (`super::super::hue_saturation_shown`).
+/// Controls that show the effect's data: Hue/Saturation's Hue, Saturation
+/// and Lightness (the slot Channel Control selects) and Levels' Input,
+/// Gamma and Output (the channel Channel selects). AE keeps the values in
+/// the data and counts a stream for them as set
+/// (`super::super::hue_saturation_shown`, `levels_shown`).
 fn shown(mn: &str, id: u32) -> bool {
-    mn == "ADBE HUE SATURATION" && (4..=6).contains(&id)
+    match mn {
+        "ADBE HUE SATURATION" => (4..=6).contains(&id),
+        "ADBE Easy Levels2" => (3..=7).contains(&id),
+        _ => false,
+    }
 }
 
 /// A value at its definition's default, unkeyed and without expression
@@ -599,6 +605,10 @@ impl Chunks {
                 table.match_name(&param);
                 let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
                 table.leaf(b"pard", &definition);
+                // Levels' and Curves' defaults, as AE lists them.
+                if let Some(default) = super::streams::custom_default(&param) {
+                    table.leaf(b"aRbp", &default);
+                }
                 if let Some(text) = text {
                     let mut s = Self::default();
                     s.text(&text);

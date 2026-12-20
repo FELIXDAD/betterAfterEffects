@@ -409,9 +409,14 @@ fn wipe_coverage(p: vec2<f32>) -> f32 {
     }
     let dir = vec2<f32>(cos(angle), sin(angle));
     let width = max(0.0001, f.arg[0].w);
-    let coord = dot(p - center - 0.5, dir);
-    let x = (fract(coord / width - t * 0.5 + 0.5) - 0.5) * width;
-    return saturate(0.5 + abs(x) - width * t * 0.5);
+    // AE's integer-aligned edges cover about 143/255 and 112/255 of a
+    // pixel. Apply the measured 1/16 px phase in layer space before rotation.
+    let coord = dot(p - center - (0.5 + 1.0 / 16.0), dir);
+    // Use the normalized coordinate only to pick the nearest slat. Measure
+    // both edge distances in pixels so a rounded phase cannot move an edge.
+    let slat = floor(coord / width - t * 0.5 + 0.5);
+    let local = coord - slat * width;
+    return saturate(0.5 + max(-local, local - width * t));
 }
 
 @compute @workgroup_size(8,8)
