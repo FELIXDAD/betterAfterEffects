@@ -496,6 +496,90 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
     );
 }
 
+/// The RAM preview's budget, which follows the memory the system has free,
+/// stays put while free memory swings by a gigabyte or so (an AE plug-in's
+/// runners starting and stopping), so no cached frame is dropped; it shrinks
+/// when the system is short of memory, and grows back only a minute later.
+#[test]
+fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gib = 1u64 << 30;
+    let mut h = super::Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry);
+    let secs = Duration::from_secs;
+    worker.simulate_memory(16 * gib, 5 * gib, false, secs(0));
+    let rate = FrameRate::FPS_30;
+    const FRAMES: i64 = 12;
+    let parked = TimeRange::new(Time::ZERO, rate.frame_to_time(1));
+    let poll = |worker: &mut PlaybackPreview, h: &super::Harness| {
+        worker.poll(
+            &h.stage,
+            &h.resources,
+            &comp,
+            Time::ZERO,
+            rate,
+            parked,
+            false,
+            0,
+            [4; 2],
+            false,
+            &h.ctx,
+        );
+    };
+    let mut pass = crate::session::CachePass {
+        first: 0,
+        next: 0,
+        step: 1,
+        base: 0,
+        frames: FRAMES,
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        poll(&mut worker, &h);
+        if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
+            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
+            break;
+        }
+        assert!(Instant::now() < deadline, "cache stalled at {}", pass.next);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let budget = worker.ram_budget();
+    assert!(budget >= 2 * gib, "{budget}");
+    // Free memory swings (the budget it allows moves by gigabytes).
+    for (free, at) in [
+        (4 * gib, 5),
+        (6 * gib, 10),
+        (7 * gib / 2, 15),
+        (5 * gib, 20),
+    ] {
+        worker.simulate_memory(16 * gib, free, false, secs(at));
+        poll(&mut worker, &h);
+        assert_eq!(worker.ram_budget(), budget, "{at} s");
+        assert_eq!(worker.cached_in_ram(), FRAMES as usize);
+    }
+    // Short of memory: less than a gigabyte free, or the system says so.
+    worker.simulate_memory(16 * gib, 4 * gib, true, secs(25));
+    poll(&mut worker, &h);
+    assert!(worker.ram_budget() < budget);
+    worker.simulate_memory(16 * gib, gib / 2, false, secs(30));
+    poll(&mut worker, &h);
+    let short = worker.ram_budget();
+    assert!(short < budget);
+    // Memory back: not within a minute of shrinking, then once it stayed.
+    for at in [60, 81] {
+        worker.simulate_memory(16 * gib, 5 * gib, false, secs(at));
+        poll(&mut worker, &h);
+        assert_eq!(worker.ram_budget(), short, "{at} s");
+    }
+    worker.simulate_memory(16 * gib, 5 * gib, false, secs(92));
+    poll(&mut worker, &h);
+    assert_eq!(worker.ram_budget(), budget);
+}
+
 /// Consume consecutive worker frames as fast as possible. Shell registration is
 /// emulated here. No window or monitor refresh rate enters this measurement.
 #[test]

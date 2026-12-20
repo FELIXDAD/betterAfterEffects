@@ -562,6 +562,9 @@ struct Shared {
     /// Tests: the RAM preview's budget instead of the system's (0: that).
     #[cfg(test)]
     test_ram_budget: std::sync::atomic::AtomicU64,
+    /// Tests: the memory the budget follows instead of the system's.
+    #[cfg(test)]
+    test_memory: Mutex<Option<SimulatedMemory>>,
     /// Each rendered frame's render time, GPU included.
     cost: crate::frame_cost::FrameCost,
 }
@@ -757,6 +760,52 @@ impl PlaybackPreview {
             state.cache.ram = FrameCache::new(bytes);
             state.cache.private_ram = true;
         }
+    }
+
+    /// Tests: the budget follows `installed` bytes of memory with
+    /// `available` free (beyond the plug-in runners' share) and, with
+    /// `pressure`, the system saying memory is short, `elapsed` after the
+    /// first call. The cache has a budget of its own, as with
+    /// [`Self::set_ram_budget`].
+    #[cfg(test)]
+    pub(crate) fn simulate_memory(
+        &self,
+        installed: u64,
+        available: u64,
+        pressure: bool,
+        elapsed: Duration,
+    ) {
+        let mut state = self.shared.state.lock().unwrap();
+        if !state.cache.private_ram {
+            state.cache.ram = FrameCache::new(0);
+            state.cache.private_ram = true;
+        }
+        let cached = state.cache.ram.stats().bytes;
+        drop(state);
+        let sample = MemorySample {
+            cached,
+            other_resident: Some(512 << 20),
+            available: Some(available),
+        };
+        let mut sim = self.shared.test_memory.lock().unwrap();
+        let sim = sim.get_or_insert_with(|| SimulatedMemory {
+            installed,
+            sample,
+            pressure,
+            start: Instant::now(),
+            now: Instant::now(),
+            governor: RamGovernor::new(),
+        });
+        sim.installed = installed;
+        sim.sample = sample;
+        sim.pressure = pressure;
+        sim.now = sim.start + elapsed;
+    }
+
+    /// The RAM cache's budget.
+    #[cfg(test)]
+    pub(crate) fn ram_budget(&self) -> u64 {
+        self.shared.state.lock().unwrap().cache.ram.stats().budget
     }
 
     /// Bytes of the frames in the RAM cache.
@@ -2083,6 +2132,9 @@ struct MemorySample {
 
 /// Sampled once per second across viewers. RAM already charged to the
 /// preview must not be subtracted again from the application's allowance.
+/// `available` leaves out the part of the AE plug-in runners' share they do
+/// not hold now ([`bae_platform::memory::helpers`]): a runner starting takes
+/// that part, not memory the preview counted on.
 fn memory_sample() -> MemorySample {
     static SAMPLE: Mutex<Option<(Instant, MemorySample)>> = Mutex::new(None);
     static LOGGED: Mutex<MemorySample> = Mutex::new(MemorySample {
@@ -2102,7 +2154,8 @@ fn memory_sample() -> MemorySample {
         cached,
         other_resident: bae_platform::memory::resident_bytes()
             .map(|rss| rss.saturating_sub(cached)),
-        available: bae_platform::memory::available_bytes(),
+        available: bae_platform::memory::available_bytes()
+            .map(|a| a.saturating_sub(bae_platform::memory::helpers().unused())),
     };
     *sample = Some((Instant::now(), s));
     // A line whenever the cache or the rest of the process moved by 512 MB,
@@ -2175,9 +2228,8 @@ fn preview_ram_budget(
     budget.max(quarter.min(room))
 }
 
-/// The RAM preview's budget now ([`preview_ram_budget`]), or the one a test
-/// set ([`PlaybackPreview::set_ram_budget`]).
-#[cfg_attr(not(test), allow(unused_variables))]
+/// The RAM preview's budget now: [`preview_ram_budget`] held steady by the
+/// process's [`RamGovernor`] (or what a test set).
 fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
     #[cfg(test)]
     {
@@ -2187,13 +2239,138 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
         if set > 0 {
             return set;
         }
+        if let Some(sim) = shared.test_memory.lock().unwrap().as_mut() {
+            let target = preview_ram_budget(reserved_gb, explicit, Some(sim.installed), sim.sample);
+            let pressure = sim.pressure || under_pressure(sim.sample);
+            return sim
+                .governor
+                .next(target, pressure, (reserved_gb, explicit), sim.now);
+        }
     }
-    preview_ram_budget(
+    #[cfg(not(test))]
+    let _ = shared;
+    static GOVERNOR: Mutex<RamGovernor> = Mutex::new(RamGovernor::new());
+    let sample = memory_sample();
+    let target = preview_ram_budget(
         reserved_gb,
         explicit,
         bae_platform::memory::total_bytes(),
-        memory_sample(),
-    )
+        sample,
+    );
+    let pressure = bae_platform::memory::under_pressure() || under_pressure(sample);
+    GOVERNOR
+        .lock()
+        .unwrap()
+        .next(target, pressure, (reserved_gb, explicit), Instant::now())
+}
+
+/// The system is short of memory by the sample: less than [`PRESSURE_FREE`]
+/// free beyond the plug-in runners' share.
+fn under_pressure(sample: MemorySample) -> bool {
+    sample.available.is_some_and(|a| a < PRESSURE_FREE)
+}
+
+/// Free memory below which the RAM preview gives memory back
+/// ([`RamGovernor`]). It grows only to leave [`KEEP_FREE`] free, so other
+/// programs can take a gigabyte more before it shrinks.
+const PRESSURE_FREE: u64 = 1 << 30;
+
+/// After it shrank, the RAM preview's budget grows again only this much
+/// later, so memory coming and going does not empty and refill the cache.
+const REGROW_AFTER: Duration = Duration::from_secs(60);
+
+/// The RAM preview's budget grows only when the memory allowed more for
+/// this long (a moment of free memory is not a reason).
+const GROW_AFTER: Duration = Duration::from_secs(10);
+
+/// Holds the RAM preview's budget steady. The budget [`preview_ram_budget`]
+/// gives follows the memory the system has free second by second, and an
+/// AE plug-in's runners starting and stopping (other processes) moved it
+/// both ways: a smaller budget drops cached frames, which then have to be
+/// drawn again. Now:
+///
+/// - it shrinks only while the system is short of memory: less than
+///   [`PRESSURE_FREE`] free beyond the runners' share, or the system's own
+///   memory pressure (macOS) at warning or worse;
+/// - it grows only by a tenth or more, once the memory allowed that for
+///   [`GROW_AFTER`], not under pressure, and not within [`REGROW_AFTER`] of
+///   shrinking;
+/// - a changed setting (Preferences' reserve) applies at once.
+///
+/// The memory is shared like this: the preview keeps up to a quarter of the
+/// installed memory (or what the reserve leaves), the runners rendering
+/// ahead up to an eighth (bae-aex's `ahead_budget`, set aside as soon as a
+/// plug-in's runner is used), and [`KEEP_FREE`] stays free. The preview
+/// counts the runners' share as taken whether they hold it or not, and the
+/// runners start only with 2 GiB free (bae-aex's `WARM_UP_ROOM`), which the
+/// preview leaves them: neither pushes the other out.
+#[derive(Debug)]
+struct RamGovernor {
+    budget: Option<u64>,
+    settings: Option<(i64, bool)>,
+    shrunk: Option<Instant>,
+    /// Since when the memory allows a tenth more.
+    more_since: Option<Instant>,
+}
+
+impl RamGovernor {
+    const fn new() -> Self {
+        Self {
+            budget: None,
+            settings: None,
+            shrunk: None,
+            more_since: None,
+        }
+    }
+
+    /// The budget to keep, given the one the memory allows now (`target`),
+    /// whether the system is short of memory, the settings it follows
+    /// (reserve, set explicitly) and the time.
+    fn next(&mut self, target: u64, pressure: bool, settings: (i64, bool), now: Instant) -> u64 {
+        let budget = match self.budget {
+            Some(budget) if self.settings == Some(settings) => budget,
+            _ => {
+                self.settings = Some(settings);
+                self.budget = Some(target);
+                self.more_since = None;
+                return target;
+            }
+        };
+        let more = !pressure && target >= budget.saturating_add((budget / 10).max(RAM_BLOCK));
+        if !more {
+            self.more_since = None;
+        }
+        let since = |t: Option<Instant>, d: Duration| {
+            t.is_none_or(|t| now.saturating_duration_since(t) >= d)
+        };
+        let kept = if target < budget && pressure {
+            self.shrunk = Some(now);
+            target
+        } else if more {
+            let first = *self.more_since.get_or_insert(now);
+            if since(Some(first), GROW_AFTER) && since(self.shrunk, REGROW_AFTER) {
+                self.more_since = None;
+                target
+            } else {
+                budget
+            }
+        } else {
+            budget
+        };
+        self.budget = Some(kept);
+        kept
+    }
+}
+
+/// Tests: the memory a viewer's budget follows, instead of the system's.
+#[cfg(test)]
+pub(crate) struct SimulatedMemory {
+    installed: u64,
+    sample: MemorySample,
+    pressure: bool,
+    start: Instant,
+    now: Instant,
+    governor: RamGovernor,
 }
 
 /// What the system should still have free when the preview cache grows
@@ -2209,6 +2386,52 @@ const RAM_FLOOR: u64 = 512 << 20;
 
 #[cfg(test)]
 mod tests {
+    /// Free memory going up and down by a gigabyte or two (an AE plug-in's
+    /// runners starting and stopping) leaves the budget where it is.
+    #[test]
+    fn the_ram_budget_stays_while_free_memory_swings() {
+        use std::time::{Duration, Instant};
+        let gib = 1u64 << 30;
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut g = super::RamGovernor::new();
+        let settings = (0, false);
+        assert_eq!(g.next(4 * gib, false, settings, at(0)), 4 * gib);
+        for (s, target) in [
+            (1, 3 * gib),
+            (2, 7 * gib / 2),
+            (3, 2 * gib),
+            (4, 17 * gib / 4),
+        ] {
+            assert_eq!(g.next(target, false, settings, at(s)), 4 * gib, "{s} s");
+        }
+        // A tenth more for a moment: stays; for 10 s: grows.
+        assert_eq!(g.next(5 * gib, false, settings, at(5)), 4 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(10)), 4 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(15)), 5 * gib);
+    }
+
+    /// Short of memory, it shrinks at once; it grows again only a minute
+    /// later, and not while the system is still short.
+    #[test]
+    fn the_ram_budget_shrinks_under_pressure_and_grows_back_late() {
+        use std::time::{Duration, Instant};
+        let gib = 1u64 << 30;
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut g = super::RamGovernor::new();
+        let settings = (0, false);
+        g.next(4 * gib, false, settings, at(0));
+        assert_eq!(g.next(2 * gib, true, settings, at(1)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(30)), 2 * gib);
+        assert_eq!(g.next(4 * gib, true, settings, at(70)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(71)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(81)), 4 * gib);
+        // Preferences' reserve changed: at once, either way.
+        assert_eq!(g.next(gib, false, (6, true), at(72)), gib);
+        assert_eq!(g.next(3 * gib, false, (6, false), at(73)), 3 * gib);
+    }
+
     #[test]
     fn the_cache_leaves_the_reserved_ram_alone() {
         let gib = 1u64 << 30;
