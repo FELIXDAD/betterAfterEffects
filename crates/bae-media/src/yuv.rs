@@ -346,6 +346,85 @@ pub(crate) fn to_rgba_half(
     Some(out)
 }
 
+/// 10-bit 4:2:0 (P010, [`YuvLayout`] with `bits` 10) of an opaque
+/// `Rgba16Float` frame: limited range YCbCr with `color`'s matrix (by the
+/// frame's size when untagged), each chroma sample the mean of its 2 × 2
+/// pixels. What Windows' encoders take for HEVC Main 10.
+#[cfg_attr(not(windows), allow(dead_code))] // Windows encoding; tested everywhere
+pub(crate) fn p010_from_rgba_half(frame: &crate::CpuFrame, color: &ColorInfo) -> Vec<u8> {
+    debug_assert_eq!(frame.format, PixelFormat::Rgba16Float);
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let (kr, kb) = color.matrix.luma_weights(frame.width, frame.height);
+    let kg = 1.0 - kr - kb;
+    let data = &frame.data;
+    let rgb = |x: usize, y: usize| -> [f32; 3] {
+        let i = (y * w + x) * 8;
+        let c = |k: usize| {
+            half::f16::from_ne_bytes([data[i + 2 * k], data[i + 2 * k + 1]])
+                .to_f32()
+                .clamp(0.0, 1.0)
+        };
+        [c(0), c(1), c(2)]
+    };
+    // Code values in the high 10 bits of little-endian u16s.
+    let code = |v: f32, lo: f32, hi: f32| ((v.round().clamp(lo, hi) as u16) << 6).to_le_bytes();
+    let layout = YuvLayout {
+        width: frame.width,
+        height: frame.height,
+        bits: 10,
+    };
+    let (cw, ch) = layout.chroma_size();
+    let (cw, ch) = (cw as usize, ch as usize);
+    let mut out = vec![0u8; layout.len()];
+    let (luma, chroma) = out.split_at_mut(layout.luma_len());
+    let bands = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(16);
+    std::thread::scope(|scope| {
+        let rows = h.div_ceil(bands).max(1);
+        for (i, band) in luma.chunks_mut(rows * w * 2).enumerate() {
+            scope.spawn(move || {
+                for (r, row) in band.chunks_mut(w * 2).enumerate() {
+                    let y = i * rows + r;
+                    for (x, sample) in row.chunks_mut(2).enumerate() {
+                        let [r, g, b] = rgb(x, y);
+                        let v = kr * r + kg * g + kb * b;
+                        sample.copy_from_slice(&code(64.0 + 876.0 * v, 64.0, 940.0));
+                    }
+                }
+            });
+        }
+        let rows = ch.div_ceil(bands).max(1);
+        for (i, band) in chroma.chunks_mut(rows * cw * 4).enumerate() {
+            scope.spawn(move || {
+                for (r, row) in band.chunks_mut(cw * 4).enumerate() {
+                    let cy = i * rows + r;
+                    for (cx, pair) in row.chunks_mut(4).enumerate() {
+                        let mut sum = [0.0f32; 3];
+                        let mut n = 0.0;
+                        for y in [2 * cy, 2 * cy + 1].into_iter().filter(|y| *y < h) {
+                            for x in [2 * cx, 2 * cx + 1].into_iter().filter(|x| *x < w) {
+                                let p = rgb(x, y);
+                                for k in 0..3 {
+                                    sum[k] += p[k];
+                                }
+                                n += 1.0;
+                            }
+                        }
+                        let [r, g, b] = sum.map(|v| v / n);
+                        let luma = kr * r + kg * g + kb * b;
+                        let cb = (b - luma) / (2.0 * (1.0 - kb));
+                        let cr = (r - luma) / (2.0 * (1.0 - kr));
+                        pair[..2].copy_from_slice(&code(512.0 + 896.0 * cb, 64.0, 960.0));
+                        pair[2..].copy_from_slice(&code(512.0 + 896.0 * cr, 64.0, 960.0));
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,6 +529,65 @@ mod tests {
 
     /// The half-float conversion gives `to_rgb`'s colors (within half-float
     /// precision), never above the exact value, and rejects short data.
+    fn half_frame(width: u32, height: u32, rgb: impl Fn(u32, u32) -> [f32; 3]) -> crate::CpuFrame {
+        let mut data = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let [r, g, b] = rgb(x, y);
+                for v in [r, g, b, 1.0] {
+                    data.extend(half::f16::from_f32(v).to_ne_bytes());
+                }
+            }
+        }
+        crate::CpuFrame {
+            width,
+            height,
+            format: PixelFormat::Rgba16Float,
+            data,
+            alpha: crate::AlphaMode::Opaque,
+            color: ColorInfo::default(),
+            pixel_aspect: crate::PixelAspect::SQUARE,
+        }
+    }
+
+    #[test]
+    fn p010_encoding_codes_and_round_trip() {
+        let color = limited(MatrixCoefficients::Bt709);
+        let sample = |data: &[u8], i: usize| u16::from_le_bytes([data[2 * i], data[2 * i + 1]]);
+        // White, black and out of range values: luma 940 / 64, neutral chroma.
+        let frame = half_frame(3, 3, |x, _| {
+            [[1.0; 3], [0.0; 3], [2.0, 2.0, -1.0]][x as usize]
+        });
+        let p010 = p010_from_rgba_half(&frame, &color);
+        let layout = YuvLayout {
+            width: 3,
+            height: 3,
+            bits: 10,
+        };
+        assert_eq!(p010.len(), layout.len());
+        assert_eq!(sample(&p010, 0), 940 << 6);
+        assert_eq!(sample(&p010, 1), 64 << 6);
+        assert_eq!(sample(&p010, 2) & 0x3f, 0);
+        // Solid colours come back through the decoder's own conversion.
+        for rgb in [[0.25, 0.5, 0.75], [1.0, 0.0, 0.0], [0.1, 0.9, 0.3]] {
+            let frame = half_frame(5, 3, |_, _| rgb);
+            let p010 = p010_from_rgba_half(&frame, &color);
+            let t = YuvTransform::new(&color, 10, 5, 3);
+            let layout = YuvLayout {
+                width: 5,
+                height: 3,
+                bits: 10,
+            };
+            let back = to_rgba_half(&p010, layout, 5, 3, &t).unwrap();
+            for (i, px) in back.chunks(8).enumerate() {
+                for k in 0..3 {
+                    let v = half::f16::from_ne_bytes([px[2 * k], px[2 * k + 1]]).to_f32();
+                    assert!((v - rgb[k]).abs() < 0.004, "{rgb:?} pixel {i}: {v}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn half_float_conversion_matches_to_rgb() {
         let color = limited(MatrixCoefficients::Bt709);

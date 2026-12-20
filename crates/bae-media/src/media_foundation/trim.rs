@@ -131,7 +131,7 @@ fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Resu
             VideoInput::LimitedNv12 => source
                 .visible_nv12(index, video.width, video.height)
                 .and_then(|bytes| encoder.write_video(&bytes)),
-            VideoInput::Bgra => source
+            VideoInput::Bgra | VideoInput::P010 => source
                 .decode_cpu(&FrameRequest::new(index))
                 .and_then(|frame| encoder.push_frame(&frame)),
         };
