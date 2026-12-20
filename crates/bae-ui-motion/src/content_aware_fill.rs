@@ -267,7 +267,8 @@ impl FillPanel {
                 ]
                 .into_iter()
                 .map(|(id, v)| (id.to_owned(), v))
-                .collect(),
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into(),
             });
         }
         let dims = egui::vec2(one.width as f32, one.height as f32);

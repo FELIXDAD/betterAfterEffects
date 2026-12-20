@@ -144,7 +144,7 @@ impl Editor {
         };
         let color = (number(12, 7.) as u32).clamp(1, 7) - 1;
         if stride != 0 {
-            effect.params.insert(
+            std::sync::Arc::make_mut(&mut effect.params).insert(
                 lq::VIEW_GRID.to_string(),
                 Value::Int(i64::from(stride * 8 + color)),
             );
